@@ -1,8 +1,8 @@
 # Leither and MiMei Technical Foundation
 
-**Status:** Architecture baseline for LifeDrive and LifeAlbum  
+**Status:** Application-independent technical reference
 **Leither CLI reviewed:** V0.24.02, API contract version 1  
-**Purpose:** Define how this project understands Leither, MiMei, File-type storage, versioning, distribution, identity, and the boundary between applications and the Leither node.
+**Purpose:** Explain Leither, MiMei, storage types, versioning, distribution, identity, and the boundary between applications and a Leither node.
 
 ## 1. Executive Summary
 
@@ -15,7 +15,7 @@ MiMei supports two principal data types:
 - **File type:** A versioned file or directory tree backed by content-addressed data.
 - **Database type:** A versioned key-value database with richer data operations.
 
-For LifeDrive and the LifeAlbum storage layer, **File-type MiMei is the only authoritative storage type**. The database type is excluded because its operational complexity and current stability are not appropriate for lifelong storage. Application objects are represented as JSON files, binary content remains in ordinary files, and directory structure represents relationships between objects.
+File type is the production-ready choice for applications that prioritize durable, portable, file-oriented storage. The database type provides richer operations but introduces substantially greater implementation and recovery complexity. Each application should choose its storage model according to its requirements and the maturity of the relevant Leither subsystem.
 
 ## 2. Leither System Model
 
@@ -51,10 +51,10 @@ The stable `mid` is the application-level identity. CIDs and Mac IDs are impleme
 
 `mimei create` defaults to `--mark "{{auto}}"`, which creates a new identity each time. A non-auto mark, together with the other creation parameters, can derive the same MiMei identity again.
 
-LifeDrive uses both modes deliberately:
+Applications can use both modes deliberately:
 
-- A deterministic mark identifies a user's primary drive or another singleton owned resource.
-- An automatic mark creates an independent share, export, archive, or other intentionally unique MiMei.
+- A deterministic mark identifies a singleton resource whose identity must be reproducible.
+- An automatic mark creates an independent object whose identity must be unique.
 
 Marks must be namespaced by application and purpose. They are identifiers, not user-visible names.
 
@@ -75,15 +75,15 @@ open cur -> apply all related changes -> backup -> last advances
 
 Backing up is the commit boundary. A successful file write does not by itself mean that normal readers or other nodes can see a complete new state.
 
-LifeDrive should batch one logical operation—such as an upload plus its metadata—into one `cur` mutation and one backup. File commands that automatically flush must be used carefully so that a multi-file operation does not accidentally create partially committed history.
+Applications should batch one logical operation—such as content plus its metadata—into one `cur` mutation and one backup. File commands that automatically flush must be used carefully so that a multi-file operation does not accidentally create partially committed history.
 
 `restore` copies a selected historical version back into `cur`; it does not erase history. `release` selects a stable version. `delver` removes selected retained versions when policy permits.
 
 ## 5. File-Type MiMei
 
-### 5.1 Why File Type Is the Project Standard
+### 5.1 Characteristics of File Type
 
-File-type MiMei is the production storage foundation for this project because it offers:
+File-type MiMei is suitable for production file-oriented storage because it offers:
 
 - Ordinary files and directories with understandable recovery behavior.
 - Immutable content-addressed backing.
@@ -93,7 +93,7 @@ File-type MiMei is the production storage foundation for this project because it
 - Independence from a particular database implementation.
 - Recovery and export using standard file-oriented tools.
 
-No authoritative LifeDrive or LifeAlbum record may depend on a MiMei database. A local database may eventually be used only as a disposable cache or search accelerator if it can be rebuilt completely from File-type MiMei content.
+Applications that choose File-type MiMei can still maintain disposable local databases or search indexes as acceleration layers, provided those caches can be rebuilt completely from authoritative files.
 
 ### 5.2 File Operations
 
@@ -115,7 +115,7 @@ The lower-level `files` family supplies mutable-filesystem operations such as `c
 
 ### 5.3 File Paths as Relationships
 
-For LifeDrive, parent-child relationships are represented by directory nesting. A folder object physically contains its child object directories. The directory tree—not a database table—is the authoritative relationship graph.
+File-oriented applications may represent parent-child relationships through directory nesting. A folder object can physically contain its child object directories, allowing the directory tree rather than a database table to serve as the authoritative relationship graph.
 
 Object names in storage should be opaque stable IDs. Human-visible names belong in JSON object metadata. This prevents path escaping and naming collisions, preserves identity across rename operations, and avoids exposing personal filenames to storage providers.
 
@@ -125,12 +125,12 @@ MiMei references connect one MiMei to another or retain referenced resources. Th
 
 Applications must maintain references explicitly because Leither cannot infer semantic relationships hidden inside application files. References are relevant when:
 
-- A primary drive points to a separately shareable File-type MiMei.
-- LifeAlbum points to an independently stored LifeDrive object or collection.
+- A primary container points to a separately shareable File-type MiMei.
+- One application references an independently stored object or collection.
 - A container must retain an attached immutable resource.
 - A provider must synchronize a direct child MiMei together with its parent.
 
-Leither synchronization follows direct references, not an unlimited recursive object graph. LifeDrive therefore treats its directory tree as the primary relationship model and uses cross-MiMei references only at intentional partition boundaries.
+Leither synchronization follows direct references, not an unlimited recursive object graph. Applications must therefore define their own traversal rules and use cross-MiMei references at intentional data boundaries.
 
 ## 7. Publication, Provision, and Synchronization
 
@@ -146,7 +146,7 @@ These operations have different meanings:
 | Unprovide | Withdraw this node's provider announcement |
 | Unpublish | Withdraw publication of the MiMei information |
 
-A production write is not complete merely because backup succeeded. LifeDrive separately tracks:
+A distributed application should not treat a write as fully replicated merely because backup succeeded. It can track separately:
 
 1. Local commit success.
 2. Publication success.
@@ -169,7 +169,7 @@ Synchronization supports selecting versions and a source peer. Minimal synchroni
 
 Leither identities are rooted in asymmetric keys. A node creates and retains a host key; its public-key digest identifies the node. Certificates and passports establish identity and delegated access, while login creates a session ID used by APIs.
 
-MiMei rights determine who may operate on a MiMei, but LifeDrive still requires its own application policy for operations such as sharing, model use, trustee access, and posthumous behavior.
+MiMei rights determine who may operate on a MiMei. Applications may add finer policy for their own domain operations, sharing rules, and lifecycle requirements.
 
 The CLI accepts common connection and identity options:
 
@@ -187,16 +187,16 @@ Applications should use the corresponding APIs directly. The CLI remains valuabl
 There are three distinct integration surfaces:
 
 1. **CLI:** Complete administrative surface with structured JSON for supported commands.
-2. **External API/RPC:** Programmatic counterpart of CLI operations and the preferred LifeDrive service integration.
+2. **External API/RPC:** Programmatic counterpart of CLI operations and the preferred integration when an application needs the full node capability set.
 3. **In-container MApp API:** A smaller runtime interface supplied to application code running inside Leither.
 
 TweetBackendApp demonstrates the MApp model, but the currently exposed in-container Go interface does not contain every external operation. In particular, its limitations around publishing, providing, cross-node application calls, and signature verification do not mean that the Leither node lacks those capabilities; the installed CLI and external API expose them.
 
-LifeDrive should therefore use an external service adapter against the full Leither API. In-container code may be used later for small, well-supported functions, but it is not the authority for the storage workflow.
+Applications that require the full storage and network workflow should use an external service adapter against the complete Leither API. In-container code is appropriate for functions supported by the MApp interface, but applications must not assume that it exposes every node capability.
 
-## 10. Operational Model for Applications
+## 10. Operational Model for File-Oriented Applications
 
-The application must preserve the following invariants:
+A file-oriented application using a JSON object tree can preserve the following invariants:
 
 - Every authoritative container is File type.
 - Every logical object has a stable application object ID.
@@ -219,7 +219,7 @@ The application must preserve the following invariants:
 - Restore creates a new working state based on history; destructive history deletion is a separate policy decision.
 - Removal from approved providers cannot erase a copy already taken by an uncontrolled peer. Sensitive content must be encrypted before distribution.
 
-## 12. Command Families Relevant to This Project
+## 12. Common Command Families
 
 The installed V0.24.02 CLI contains these major families:
 
@@ -234,12 +234,10 @@ The installed V0.24.02 CLI contains these major families:
 - `route`: Path-prefix routing to MiMei applications.
 - `user`: User information associated with the node.
 
-LifeDrive's runtime dependency should be restricted initially to `mimei`, file operations, identity/session operations, node health, and provider discovery. Application hosting, generalized DHT operations, consensus, and credit are outside the storage MVP.
+A storage-oriented application can initially restrict its runtime dependency to `mimei`, file operations, identity/session operations, node health, and provider discovery. Application hosting, generalized DHT operations, consensus, and credit can remain separate concerns.
 
-## 13. Architectural Decision
+## 13. Reference Position
 
-For LifeDrive and the LifeAlbum archive:
+> Leither is a versioned data-and-application container and distributed serving platform. MiMei provides stable identity above immutable content, supports both File and database storage models, and combines versions, references, rights, publication, provision, and synchronization. Applications that use File-type MiMei can represent objects as portable files or JSON and use directory structure for relationships, while applications requiring the complete node capability set should integrate through the full external API.
 
-> Leither is the authoritative versioned storage and distribution platform. File-type MiMei is the only durable data container. JSON files represent application objects, nested directories represent relationships, immutable files represent payloads, and the full external Leither API performs commit, publication, provision, synchronization, rights, and recovery operations.
-
-This decision replaces the earlier simplified description of Leither as only an IPFS serving node.
+This model is more complete than describing Leither as only an IPFS serving node.

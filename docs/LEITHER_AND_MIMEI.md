@@ -1,0 +1,245 @@
+# Leither and MiMei Technical Foundation
+
+**Status:** Architecture baseline for LifeDrive and LifeAlbum  
+**Leither CLI reviewed:** V0.24.02, API contract version 1  
+**Purpose:** Define how this project understands Leither, MiMei, File-type storage, versioning, distribution, identity, and the boundary between applications and the Leither node.
+
+## 1. Executive Summary
+
+Leither is a lightweight data-and-application container that combines stable data identities, versioned storage, application hosting, identity and permissions, and IPFS-compatible distribution.
+
+The central storage unit is a **MiMei**. A MiMei has a stable external identifier, while each committed version points to immutable content. This gives applications a permanent object address without losing the integrity and deduplication benefits of content addressing.
+
+MiMei supports two principal data types:
+
+- **File type:** A versioned file or directory tree backed by content-addressed data.
+- **Database type:** A versioned key-value database with richer data operations.
+
+For LifeDrive and the LifeAlbum storage layer, **File-type MiMei is the only authoritative storage type**. The database type is excluded because its operational complexity and current stability are not appropriate for lifelong storage. Application objects are represented as JSON files, binary content remains in ordinary files, and directory structure represents relationships between objects.
+
+## 2. Leither System Model
+
+A Leither installation can play several roles at once:
+
+- **Container:** Holds MiMei data and Leither applications.
+- **Storage node:** Persists immutable blocks, mutable File-type MiMei trees, versions, and local replicas.
+- **Serving node:** Makes selected MiMei data available to authorized clients.
+- **Provider:** Announces that it can supply the data for a MiMei or IPFS object.
+- **Network participant:** Discovers peers and providers through DHT and IPFS-compatible protocols.
+- **Identity endpoint:** Uses node and user keys, certificates, passports, sessions, and rights.
+- **Application endpoint:** Hosts front-end assets and optional application logic.
+
+Leither is therefore not simply an IPFS daemon. IPFS supplies content-addressed blocks and distributed retrieval, while MiMei supplies stable identity, mutable working state, versions, references, rights, applications, and publication semantics.
+
+## 3. MiMei Identity
+
+### 3.1 Stable MiMei ID
+
+Every MiMei has a stable identifier called a `mid`. The `mid` remains unchanged when the data changes. Applications use it to open, reference, synchronize, publish, and authorize the MiMei.
+
+This differs from an IPFS CID:
+
+| Identifier | Meaning | Changes when content changes? |
+|---|---|---:|
+| MiMei ID (`mid`) | Stable identity of a logical data object | No |
+| MiMei version | Named immutable state of that object | New version is created |
+| CID or Mac ID | Address of immutable content or a content tree | Yes |
+
+The stable `mid` is the application-level identity. CIDs and Mac IDs are implementation-level content identities beneath it.
+
+### 3.2 Unique and Deterministic Creation
+
+`mimei create` defaults to `--mark "{{auto}}"`, which creates a new identity each time. A non-auto mark, together with the other creation parameters, can derive the same MiMei identity again.
+
+LifeDrive uses both modes deliberately:
+
+- A deterministic mark identifies a user's primary drive or another singleton owned resource.
+- An automatic mark creates an independent share, export, archive, or other intentionally unique MiMei.
+
+Marks must be namespaced by application and purpose. They are identifiers, not user-visible names.
+
+## 4. MiMei Versions
+
+A MiMei exposes several version views:
+
+- **`cur`:** Mutable working state. Writers make changes here.
+- **`last`:** Most recently committed backup. Normal readers use this state.
+- **`release`:** A selected stable version, useful for released applications or deliberately frozen data.
+- **Numbered versions:** Immutable historical backups.
+
+The normal write lifecycle is:
+
+```text
+open cur -> apply all related changes -> backup -> last advances
+```
+
+Backing up is the commit boundary. A successful file write does not by itself mean that normal readers or other nodes can see a complete new state.
+
+LifeDrive should batch one logical operation—such as an upload plus its metadata—into one `cur` mutation and one backup. File commands that automatically flush must be used carefully so that a multi-file operation does not accidentally create partially committed history.
+
+`restore` copies a selected historical version back into `cur`; it does not erase history. `release` selects a stable version. `delver` removes selected retained versions when policy permits.
+
+## 5. File-Type MiMei
+
+### 5.1 Why File Type Is the Project Standard
+
+File-type MiMei is the production storage foundation for this project because it offers:
+
+- Ordinary files and directories with understandable recovery behavior.
+- Immutable content-addressed backing.
+- Efficient version reuse through Merkle-DAG structure.
+- Direct compatibility with large media files.
+- JSON as a portable, inspectable application-object format.
+- Independence from a particular database implementation.
+- Recovery and export using standard file-oriented tools.
+
+No authoritative LifeDrive or LifeAlbum record may depend on a MiMei database. A local database may eventually be used only as a disposable cache or search accelerator if it can be rebuilt completely from File-type MiMei content.
+
+### 5.2 File Operations
+
+The installed CLI exposes the main file lifecycle through the `mimei` and `files` command families:
+
+| Purpose | Representative CLI | Corresponding API responsibility |
+|---|---|---|
+| Create container | `mimei create --data-type file` | Create a File-type MiMei |
+| Add local content | `mimei add --mid <mid> <path>` | Import a file or directory |
+| Create directory | `mimei mkdir <path>` | Create a directory in the MiMei tree |
+| Copy/link content | `mimei cp <source> <dest>` | Copy within the tree or attach an IPFS path |
+| Replace root data | `mimei setdata --mid <mid> <filename>` | Set File-type content and commit metadata |
+| Point to content | `mimei setcid --mid <mid> <cidpath>` | Set MiMei content from an existing CID path |
+| Read/list | `mimei get`, `mimei ls` | Read files and enumerate directories |
+| Commit | `mimei backup --mid <mid>` | Advance `last` from `cur` |
+| Inspect | `mimei show --mid <mid>` | Read versions, rights, and state |
+
+The lower-level `files` family supplies mutable-filesystem operations such as `cp`, `mkdir`, `mv`, `rm`, `flush`, `ls`, `stat`, and availability checking. Large or resumable uploads can use temporary-file APIs before attaching the completed immutable object to the MiMei tree.
+
+### 5.3 File Paths as Relationships
+
+For LifeDrive, parent-child relationships are represented by directory nesting. A folder object physically contains its child object directories. The directory tree—not a database table—is the authoritative relationship graph.
+
+Object names in storage should be opaque stable IDs. Human-visible names belong in JSON object metadata. This prevents path escaping and naming collisions, preserves identity across rename operations, and avoids exposing personal filenames to storage providers.
+
+## 6. MiMei References
+
+MiMei references connect one MiMei to another or retain referenced resources. They are separate from relationships inside one File-type MiMei tree.
+
+Applications must maintain references explicitly because Leither cannot infer semantic relationships hidden inside application files. References are relevant when:
+
+- A primary drive points to a separately shareable File-type MiMei.
+- LifeAlbum points to an independently stored LifeDrive object or collection.
+- A container must retain an attached immutable resource.
+- A provider must synchronize a direct child MiMei together with its parent.
+
+Leither synchronization follows direct references, not an unlimited recursive object graph. LifeDrive therefore treats its directory tree as the primary relationship model and uses cross-MiMei references only at intentional partition boundaries.
+
+## 7. Publication, Provision, and Synchronization
+
+These operations have different meanings:
+
+| Operation | Meaning |
+|---|---|
+| Backup | Commit `cur` as a new immutable version and advance `last` |
+| Publish | Announce current MiMei information so the network can discover its state |
+| Provide | Announce that this node can serve the MiMei's data |
+| Find providers | Locate nodes that claim to serve a MiMei |
+| Synchronize | Pull selected MiMei versions and data to the local node |
+| Unprovide | Withdraw this node's provider announcement |
+| Unpublish | Withdraw publication of the MiMei information |
+
+A production write is not complete merely because backup succeeded. LifeDrive separately tracks:
+
+1. Local commit success.
+2. Publication success.
+3. Required provider announcements.
+4. Replica availability according to policy.
+
+The normal distributed lifecycle is:
+
+```text
+mutate cur
+   -> backup to last
+   -> publish MiMei state
+   -> provide from approved nodes
+   -> verify providers and replica health
+```
+
+Synchronization supports selecting versions and a source peer. Minimal synchronization without IPFS payloads is available for metadata-oriented recovery, while full synchronization retrieves the required content.
+
+## 8. Identity, Sessions, and Rights
+
+Leither identities are rooted in asymmetric keys. A node creates and retains a host key; its public-key digest identifies the node. Certificates and passports establish identity and delegated access, while login creates a session ID used by APIs.
+
+MiMei rights determine who may operate on a MiMei, but LifeDrive still requires its own application policy for operations such as sharing, model use, trustee access, and posthumous behavior.
+
+The CLI accepts common connection and identity options:
+
+- `--node`: Target node URL, ID, or configured name.
+- `--key-file`: Key used to authenticate or sign a request.
+- `--ppt`: Passport file.
+- `--dht-ids`: Selected DHT networks where supported.
+- `--api-version`: Explicit API contract version.
+- `--json`: Stable machine-readable command envelope.
+
+Applications should use the corresponding APIs directly. The CLI remains valuable for administration, diagnostics, recovery, and reproducing an API operation manually.
+
+## 9. API Boundaries
+
+There are three distinct integration surfaces:
+
+1. **CLI:** Complete administrative surface with structured JSON for supported commands.
+2. **External API/RPC:** Programmatic counterpart of CLI operations and the preferred LifeDrive service integration.
+3. **In-container MApp API:** A smaller runtime interface supplied to application code running inside Leither.
+
+TweetBackendApp demonstrates the MApp model, but the currently exposed in-container Go interface does not contain every external operation. In particular, its limitations around publishing, providing, cross-node application calls, and signature verification do not mean that the Leither node lacks those capabilities; the installed CLI and external API expose them.
+
+LifeDrive should therefore use an external service adapter against the full Leither API. In-container code may be used later for small, well-supported functions, but it is not the authority for the storage workflow.
+
+## 10. Operational Model for Applications
+
+The application must preserve the following invariants:
+
+- Every authoritative container is File type.
+- Every logical object has a stable application object ID.
+- The directory tree is the authoritative parent-child relationship.
+- Every application object is serialized as versioned JSON, optionally encrypted at rest.
+- Binary payloads are immutable within a committed version.
+- Related content and metadata changes share one MiMei backup boundary.
+- Normal reads use `last`, never partially written `cur`.
+- Publish and provide status are observable separately from commit status.
+- Cross-MiMei references are maintained at every partition boundary.
+- All caches and indexes are reconstructable from files and JSON objects.
+
+## 11. Failure and Recovery Principles
+
+- A failed upload must remain outside the visible directory tree until complete.
+- A failed backup leaves the prior `last` version authoritative.
+- A failed publication does not invalidate the local commit, but it leaves replication pending.
+- A missing provider triggers repair according to replica policy.
+- Conflicting writes are preserved as explicit conflict objects rather than silently overwritten.
+- Restore creates a new working state based on history; destructive history deletion is a separate policy decision.
+- Removal from approved providers cannot erase a copy already taken by an uncontrolled peer. Sensitive content must be encrypted before distribution.
+
+## 12. Command Families Relevant to This Project
+
+The installed V0.24.02 CLI contains these major families:
+
+- `mimei`: Creation, file-tree mutation, versions, references, rights, publication, provision, synchronization, and inspection.
+- `files`: Mutable IPFS filesystem operations.
+- `ipfs`: Immutable content add/get, pinning, provider discovery, and announcements.
+- `lpki`: Keys, certificates, passports, sessions, services, and application execution.
+- `lapp`: Application upload, versioning, release, restoration, and domain binding.
+- `getvar` and `stat`: Node identity, health, capacity, and resource information.
+- `repo`: Repository size, local references, and garbage collection.
+- `dht` and `swarm`: Routing, peer discovery, and connectivity.
+- `route`: Path-prefix routing to MiMei applications.
+- `user`: User information associated with the node.
+
+LifeDrive's runtime dependency should be restricted initially to `mimei`, file operations, identity/session operations, node health, and provider discovery. Application hosting, generalized DHT operations, consensus, and credit are outside the storage MVP.
+
+## 13. Architectural Decision
+
+For LifeDrive and the LifeAlbum archive:
+
+> Leither is the authoritative versioned storage and distribution platform. File-type MiMei is the only durable data container. JSON files represent application objects, nested directories represent relationships, immutable files represent payloads, and the full external Leither API performs commit, publication, provision, synchronization, rights, and recovery operations.
+
+This decision replaces the earlier simplified description of Leither as only an IPFS serving node.

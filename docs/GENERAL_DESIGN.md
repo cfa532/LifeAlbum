@@ -20,7 +20,7 @@ LifeAlbum is intended to be useful while the owner is alive. It can help organiz
 - Give individuals durable ownership and control of their life materials.
 - Preserve original files independently from replaceable AI-generated information.
 - Turn disconnected files into a timeline of people, places, events, relationships, and stories.
-- Use Leither serving nodes and IPFS-based distributed storage as the storage foundation.
+- Use Leither File-type MiMei as the authoritative versioned storage layer, with IPFS-compatible content distribution underneath it.
 - Allow optional cloud services without requiring permanent cloud custody.
 - Ground Digital Person responses in attributable source material.
 - Clearly distinguish recorded, confirmed, inferred, and generated content.
@@ -30,7 +30,7 @@ LifeAlbum is intended to be useful while the owner is alive. It can help organiz
 
 ### Local-first ownership
 
-The archive remains useful on owner-controlled devices. Leither nodes provide distributed storage and retrieval; cloud infrastructure may provide optional backup, remote access, and computation.
+The archive remains useful on owner-controlled devices. Leither nodes provide File-type MiMei storage, versions, distributed retrieval, and approved replicas; cloud infrastructure may provide optional provider nodes, remote access, and computation.
 
 ### Originals are authoritative
 
@@ -60,8 +60,8 @@ Memory | Identity | Expression | Personal Adapter | Voice/Avatar | Policy
 Layer 1 — Life Archive
 Ingestion | Originals | Metadata | Events | Relationships | AI Derivatives
                               |
-Leither / IPFS Storage
-Encrypted Objects | Content Identifiers | Replication | Retrieval
+Leither File-Type MiMei Storage
+JSON Object Tree | Encrypted Files | Versions | Providers | Retrieval
                               |
 Trust Foundation
 Identity | Encryption | Consent | Permissions | Provenance | Audit | Trustee
@@ -88,8 +88,8 @@ If the Machine-Readable Index is lost, it can be rebuilt from the Original Vault
 1. Capture or import an item.
 2. Check integrity and identify duplicates.
 3. Encrypt the item before distributed storage.
-4. Store and replicate the encrypted object through Leither/IPFS.
-5. Record its content identifier, permissions, provenance, and key reference in a private manifest.
+4. Store the encrypted object in the user's File-type MiMei directory tree.
+5. Store permissions, provenance, and key references as JSON objects and commit them with the content in one MiMei backup.
 6. Generate viewing copies and AI derivatives.
 7. Suggest people, dates, places, events, and descriptions.
 8. Let the owner or an authorized contributor confirm or correct suggestions.
@@ -226,7 +226,7 @@ Support separately controlled family archives, shared events, storage providers,
 
 ## 12. Development Priorities
 
-Development should advance through coordinated workstreams:
+The storage implementation is defined in `LEITHER_AND_MIMEI.md` and `LIFEDRIVE_DESIGN.md`. Development should advance through coordinated workstreams:
 
 - **Product:** Owner, contributor, viewer, and trustee journeys.
 - **Archive:** Stable identifiers, manifests, life entities, versioning, and export.

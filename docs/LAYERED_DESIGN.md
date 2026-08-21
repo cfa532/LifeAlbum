@@ -159,23 +159,27 @@ The principal concepts should include:
 
 The distinction between an asset and an assertion is important. A photograph is evidence; a caption identifying its location is an assertion that may be confirmed, inferred, corrected, or disputed.
 
-## 7. Leither and Distributed Storage
+## 7. Leither, MiMei, and Distributed Storage
 
-For this design, a Leither device is a serving node in an IPFS-based distributed storage system. It may store data, retrieve content by identifier, maintain replicas, and serve authorized clients.
+Leither is the authoritative versioned storage and distribution platform, not merely an IPFS serving node. LifeDrive stores all durable data in File-type MiMei. JSON files represent application objects, encrypted files carry binary payloads, and directory nesting represents parent-child relationships. The detailed contract is defined in `LEITHER_AND_MIMEI.md` and `LIFEDRIVE_DESIGN.md`.
 
 ### 7.1 Intended role
 
 Leither nodes provide:
 
-- Local storage close to the owner.
-- Content-addressed retrieval.
+- Stable MiMei identities whose committed versions point to immutable content trees.
+- Local File-type storage close to the owner.
+- JSON object trees that can be exported and recovered without a database engine.
+- Content-addressed block retrieval through the underlying IPFS-compatible layer.
 - Replication across the owner's or family's approved nodes.
 - Availability without dependence on a single central service.
 - A foundation for optional community or commercial storage providers.
 
+The MiMei database type is not used for LifeDrive or authoritative LifeAlbum data. Search databases and indexes may exist only as disposable, rebuildable caches.
+
 ### 7.2 Privacy model
 
-IPFS content addressing does not itself provide privacy. LifeAlbum should encrypt private content before it reaches the distributed storage layer. The content identifier should refer to ciphertext, while the private archive manifest controls how authorized users locate and decrypt it.
+IPFS content addressing does not itself provide privacy. LifeDrive encrypts private payloads before they become distributed blocks. Sensitive object JSON is encrypted or placed in an encrypted metadata envelope. Physical paths use opaque object IDs; human-visible names and private metadata are recovered only after authorization.
 
 Sensitive metadata—names, relationships, dates, locations, permissions, and decryption references—should not be publicly discoverable merely because the media is stored through IPFS.
 

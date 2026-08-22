@@ -26,7 +26,7 @@ A Leither installation can play several roles at once:
 - **Serving node:** Makes selected MiMei data available to authorized clients.
 - **Provider:** Announces that it can supply the data for a MiMei or IPFS object.
 - **Network participant:** Discovers peers and providers through DHT and IPFS-compatible protocols.
-- **Identity endpoint:** Uses node and user keys, certificates, passports, sessions, and rights.
+- **Identity endpoint:** Exposes the developing node/user key, certificate, passport, session, and rights model.
 - **Application endpoint:** Hosts front-end assets and optional application logic.
 
 Leither is therefore not simply an IPFS daemon. IPFS supplies content-addressed blocks and distributed retrieval, while MiMei supplies stable identity, mutable working state, versions, references, rights, applications, and publication semantics.
@@ -167,9 +167,13 @@ Synchronization supports selecting versions and a source peer. Minimal synchroni
 
 ## 8. Identity, Sessions, and Rights
 
-Leither identities are rooted in asymmetric keys. A node creates and retains a host key; its public-key digest identifies the node. Certificates and passports establish identity and delegated access, while login creates a session ID used by APIs.
+Leither identities are rooted in asymmetric keys. A node creates and retains a host key; its public-key digest identifies the node. The intended architecture uses certificates and passports for identity and delegated access, sessions for API use, and MiMei rights for authorization.
 
-MiMei rights determine who may operate on a MiMei. Applications may add finer policy for their own domain operations, sharing rules, and lifecycle requirements.
+That full authentication and authorization system is still under development and should not yet be described as a production-ready application security boundary. A current practical mechanism is a per-user key file supplied to privileged operations. For example, the installed CLI exposes `--key-file` on `mimei publish` and `mimei setright`. Each user should have a distinct key; a shared node or application key would collapse user authority.
+
+Until native delegation, verification, session, revocation, and rights behavior are production-ready, applications may place a fail-closed compatibility authorization layer in front of Leither. Such a layer can enforce application rights and then execute an allowlisted operation with the owner's configured key, but this is application-level enforcement: a node administrator or anyone holding the owner key may bypass it. Applications must disclose that limitation and retain an adapter boundary for later native enforcement.
+
+The private key file must remain outside distributed content, application repositories, logs, diagnostics, and client requests. It is an authority/signing credential, not a content-encryption key. Loss or compromise of the only owner key may cause loss or compromise of owner authority, so encrypted offline recovery and a tested future rotation procedure are required.
 
 The CLI accepts common connection and identity options:
 
@@ -188,11 +192,13 @@ There are three distinct integration surfaces:
 
 1. **CLI:** Complete administrative surface with structured JSON for supported commands.
 2. **External API/RPC:** Programmatic counterpart of CLI operations and the preferred integration when an application needs the full node capability set.
-3. **In-container MApp API:** A smaller runtime interface supplied to application code running inside Leither.
+3. **In-container MApp API:** The runtime interface supplied to application code running inside Leither. JavaScript entries receive `request` and `args` and use built-in `lapi` operations.
 
-TweetBackendApp demonstrates the MApp model, but the currently exposed in-container Go interface does not contain every external operation. In particular, its limitations around publishing, providing, cross-node application calls, and signature verification do not mean that the Leither node lacks those capabilities; the installed CLI and external API expose them.
+TweetBackendApp demonstrates the JavaScript MApp model: plain handler files use built-in APIs for author login, MiMei creation/opening, temporary binary files, file objects, backup, publication, provider routing, and calls to other application entries. Its database-oriented persistence is an application choice and should not be generalized to file-oriented products.
 
-Applications that require the full storage and network workflow should use an external service adapter against the complete Leither API. In-container code is appropriate for functions supported by the MApp interface, but applications must not assume that it exposes every node capability.
+The currently exposed in-container Go interface is not evidence of the complete JavaScript `lapi` surface. The installed CLI operations have corresponding APIs, but an application must confirm the exact JavaScript function names and argument contracts against its installed Leither version before freezing its adapter.
+
+A file-oriented server application can therefore run inside Leither as dependency-free JavaScript and call File-type MiMei APIs directly. External API/RPC and CLI JSON remain important for administration, diagnostics, recovery, and capabilities not intentionally exposed to foreground clients; they do not require a separate Go or Node.js product server.
 
 ## 10. Operational Model for File-Oriented Applications
 
@@ -234,7 +240,7 @@ The installed V0.24.02 CLI contains these major families:
 - `route`: Path-prefix routing to MiMei applications.
 - `user`: User information associated with the node.
 
-A storage-oriented application can initially restrict its runtime dependency to `mimei`, file operations, identity/session operations, node health, and provider discovery. Application hosting, generalized DHT operations, consensus, and credit can remain separate concerns.
+A storage-oriented application can initially restrict its runtime dependency to `mimei`, file operations, per-user key-file authority, security-capability detection, node health, and provider discovery. Native identity/session enforcement should be adopted only after its application contract is production-ready. Application hosting, generalized DHT operations, consensus, and credit can remain separate concerns.
 
 ## 13. Reference Position
 

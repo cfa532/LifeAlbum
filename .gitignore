@@ -1,0 +1,20 @@
+# Private credentials must remain outside this repository.
+# These patterns provide defense in depth but cannot detect an arbitrarily
+# named key file. Store all Leither private-key files outside the project tree.
+
+*.key
+*.pem
+*.p12
+*.pfx
+*.jks
+*.keystore
+
+.secrets/
+secrets/
+private-keys/
+
+# Generated web-demo artifacts.
+node_modules/
+dist/
+.vite/
+.wrangler/

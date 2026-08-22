@@ -1,12 +1,15 @@
 # LifeDrive: File-Type MiMei Cloud Drive Design
 
 **Status:** Refactored architecture baseline  
-**Product relationship:** Independent cloud drive and storage foundation for LifeAlbum  
+**Product relationship:** Standalone cloud-drive product
+**Server:** Dependency-free JavaScript LifeDriveServerApp running inside Leither
 **Authoritative storage rule:** File-type MiMei only; objects are JSON files; directory structure maps relationships
 
 ## 1. Product Definition
 
-LifeDrive is a private, local-first cloud drive that runs on Leither. It can function independently as a general file storage, synchronization, recovery, and sharing product. LifeAlbum uses LifeDrive as its durable storage foundation but does not control LifeDrive's core object model.
+LifeDrive is a private, local-first cloud drive that runs on Leither. Inoku is its consumer-facing application. The product is designed, implemented, and presented as a complete general file storage, synchronization, recovery, and sharing product. Its screens, terminology, navigation, and release decisions do not depend on another application.
+
+LifeDriveServerApp is a required fourth implementation component beside the three foreground clients. It runs as a Leither server application, exposes the LifeDrive client API, and performs all authoritative File-type MiMei operations using plain JavaScript and built-in Leither APIs only.
 
 The first release should let a user:
 
@@ -30,7 +33,7 @@ This applies to:
 - Primary user drives.
 - Share containers.
 - Export packages.
-- LifeAlbum metadata containers.
+- Internal catalog and enrichment metadata.
 - Audit and operation records.
 - Configuration and policy objects.
 
@@ -38,7 +41,7 @@ Search indexes or local databases, if introduced later, are disposable accelerat
 
 ### 2.2 JSON Objects
 
-Every logical entity is represented by a JSON object file. Examples include drives, folders, stored files, shares, policies, devices, imports, and LifeAlbum references.
+Every logical entity is represented by a JSON object file. Examples include drives, folders, stored files, shares, policies, devices, imports, operations, and internal catalog records.
 
 Binary media is not encoded inside JSON. A file object directory contains JSON metadata and one or more binary payload files.
 
@@ -65,19 +68,19 @@ This provides:
 - No collision between repeated display names.
 - Safer path handling across operating systems.
 - Less metadata leakage to storage providers.
-- Durable references from LifeAlbum and share objects.
+- Durable references from internal metadata and share objects.
 
 ## 3. System Architecture
 
 ```text
-LifeDrive clients
-Web | Desktop sync | Mobile import | Administrative tools
+Inoku foreground clients
+Vue web | Swift/UIKit iOS | Kotlin Android
                          |
-LifeDrive service
-Auth | Object operations | Upload sessions | Policy | Conflict handling
+versioned LifeDrive client API
                          |
-Leither adapter
-Full external API | Version control | Publish/provide | Sync | Health
+LifeDriveServerApp in Leither — plain JavaScript, no third-party libraries
+Auth | Object operations | Upload sessions | Metadata | Conflict handling
+SecurityCompat | Version control | Publish/provide | Sync | Health
                          |
 Leither node
 File-type MiMei | Immutable blocks | IPFS | DHT | Provider network
@@ -86,7 +89,7 @@ Approved storage locations
 Owner device | Home node | Cloud node | Trusted replica
 ```
 
-The browser interface may perform much of the interaction logic, consistent with Leither's front-end-first model. A small external Go service coordinates security-sensitive and multi-step storage operations against the full Leither API.
+Foreground clients own presentation, native device integration, transfer scheduling, and rebuildable caches. They do not perform privileged storage mutations directly. LifeDriveServerApp validates client intent, enforces the temporary security boundary, serializes commits, and calls the built-in Leither `lapi` surface. Its source and deployment model follow TweetBackendApp's one-entry-per-JavaScript-file convention, while its storage model is strictly File-type rather than TweetBackendApp's database pattern.
 
 ## 4. Storage Topology
 
@@ -113,7 +116,11 @@ The primary MiMei contains:
 │   ├── policies/
 │   ├── operations/
 │   ├── tombstones/
+│   ├── trash/
+│   ├── devices/
 │   ├── imports/
+│   ├── catalog/
+│   │   └── objects/
 │   └── schema/
 ```
 
@@ -143,12 +150,13 @@ The parent contains a JSON mount object and an explicit MiMei reference to the c
 {
   "schema": "lifedrive.drive/v1",
   "drive_id": "drv_...",
-  "mimei_id": "...",
-  "owner_id": "...",
-  "root_object_id": "fld_...",
+  "mimei_mid": "...",
+  "owner_identity": "...",
+  "root_object_id": "fld_root",
   "created_at": "2026-08-21T00:00:00Z",
-  "encryption_profile": "enc_...",
-  "replica_policy": "replica_...",
+  "operation_sequence": 0,
+  "encryption_profile": "lifedrive-private-v1",
+  "replica_policy_id": "pol_...",
   "extensions": {}
 }
 ```
@@ -159,14 +167,14 @@ Every folder directory contains an `object.json`:
 
 ```json
 {
-  "schema": "lifedrive.object/v1",
+  "schema": "lifedrive.folder/v1",
   "object_id": "fld_...",
   "kind": "folder",
   "display_name": "Family Photos",
   "created_at": "2026-08-21T00:00:00Z",
   "modified_at": "2026-08-21T00:00:00Z",
-  "created_by": "usr_...",
-  "policy_id": "policy_...",
+  "created_by_device": "dev_...",
+  "policy_id": "pol_...",
   "extensions": {}
 }
 ```
@@ -179,36 +187,38 @@ A file object contains metadata and payload:
 
 ```json
 {
-  "schema": "lifedrive.object/v1",
+  "schema": "lifedrive.file/v1",
   "object_id": "fil_...",
   "kind": "file",
   "display_name": "graduation-photo.jpg",
   "media_type": "image/jpeg",
   "plaintext_size": 4281902,
-  "plaintext_digest": "...",
   "payload": {
     "path": "payload.bin",
-    "ciphertext_digest": "...",
-    "chunking": "fixed-v1"
-  },
-  "encryption": {
-    "profile": "xchacha20-poly1305-v1",
-    "wrapped_key_id": "key_..."
+    "format": "lifedrive-chunked-aead/v1",
+    "chunk_plaintext_size": 8388608,
+    "chunk_count": 1,
+    "ciphertext_sha256": "...",
+    "wrapped_key": {
+      "profile": "lifedrive-key-envelope/v1",
+      "key_id": "...",
+      "value": "..."
+    }
   },
   "created_at": "2026-08-21T00:00:00Z",
   "modified_at": "2026-08-21T00:00:00Z",
-  "created_by": "usr_...",
+  "created_by_device": "dev_...",
   "provenance": {
-    "source": "desktop-import",
+    "source": "ios-import",
     "source_name": "graduation-photo.jpg",
     "imported_at": "2026-08-21T00:00:00Z"
   },
-  "policy_id": "policy_...",
+  "policy_id": "pol_...",
   "extensions": {}
 }
 ```
 
-Digests of plaintext are sensitive correlation data. They should be encrypted with the metadata or keyed where privacy policy requires it.
+Global plaintext digests are not stored because they create sensitive cross-user correlation data. Authenticated chunks, declared plaintext length, and the ciphertext digest provide the Phase I integrity contract; any duplicate-detection fingerprint must be keyed and private.
 
 ### 5.4 Operation Records
 
@@ -219,16 +229,19 @@ Important mutations produce immutable JSON operation records under `.system/oper
   "schema": "lifedrive.operation/v1",
   "operation_id": "op_...",
   "type": "move",
-  "actor_id": "usr_...",
-  "object_id": "fil_...",
-  "from_path": ["fld_a", "fil_x"],
-  "to_path": ["fld_b", "fil_x"],
+  "actor_identity": "...",
+  "device_id": "dev_...",
+  "idempotency_key": "...",
+  "sequence": 42,
+  "targets": ["fil_..."],
+  "from_parent_id": "fld_a...",
+  "to_parent_id": "fld_b...",
   "base_version": "41",
-  "created_at": "2026-08-21T00:00:00Z"
+  "prepared_at": "2026-08-21T00:00:00Z"
 }
 ```
 
-These records are not a second relationship model. The committed directory tree remains authoritative.
+The writer increments `drive.json.operation_sequence` before backup. The resulting version is returned by the API rather than embedded in the record, avoiding a circular dependency on a version that does not yet exist. These records are not a second relationship model; the committed directory tree remains authoritative.
 
 ## 6. Encryption and Privacy
 
@@ -237,20 +250,22 @@ IPFS and provider discovery do not make content private. LifeDrive encrypts priv
 Recommended model:
 
 - Generate a random data-encryption key for each file object.
-- Encrypt payloads in chunks so large downloads support ranges and resume.
+- Encrypt payloads as independently authenticated AES-256-GCM chunks so large downloads support ranges and resume across Web Crypto, CryptoKit, and Android cryptographic APIs.
 - Wrap data keys for the owner and other authorized principals.
 - Encrypt sensitive JSON metadata or store sensitive fields in an encrypted metadata envelope.
 - Use opaque object IDs for physical paths.
 - Keep key-recovery material separate from ordinary storage replicas.
 - Never place raw account recovery secrets inside the same MiMei they unlock.
 
-Leither rights protect access through cooperating nodes. Encryption protects content if a ciphertext block or storage copy escapes that policy boundary. Both are required.
+Leither's complete rights and session enforcement is not yet production-ready. Phase I therefore uses the application-owned `SecurityCompat` boundary defined in `LIFEDRIVE_INTERIM_SECURITY.md`. It checks owner or delegated LifeDrive rights and invokes only allowlisted Leither operations with that owner's configured Leither private-key file. The filename is arbitrary and has no security meaning. This is temporary application-level enforcement and cannot prevent bypass by a node administrator or owner-key holder.
+
+Encryption protects content if a ciphertext block or storage copy escapes an authorization boundary. Authorization and encryption are both required, but a View grant does not itself deliver a decryption key.
 
 ## 7. Storage Workflows
 
 ### 7.1 Create Drive
 
-1. Authenticate the owner through Leither identity and obtain an authorized session.
+1. During trusted local bootstrap, verify the configured per-user key handle, register the first application device key, and obtain a short-lived device-proven application session.
 2. Create a deterministic File-type MiMei for the owner and LifeDrive application.
 3. Create `drive.json`, the root folder object, and required `.system` directories in `cur`.
 4. Back up once to establish `last` version 1.
@@ -284,7 +299,7 @@ An incomplete upload never appears in the visible directory tree.
 ### 7.3 Download File
 
 1. Resolve the requested stable object ID through the committed `last` tree.
-2. Authorize the requester against Leither rights and LifeDrive policy.
+2. Authorize the requester through `SecurityCompat`; use native Leither rights as an additional boundary only when the detected implementation is production-ready.
 3. Select a healthy local or remote provider.
 4. Stream the encrypted payload with range support.
 5. Unwrap the data key and decrypt on an authorized device or trusted service.
@@ -352,7 +367,7 @@ Recovery after loss of the primary node:
 
 ## 10. Sharing Model
 
-MiMei rights are container-oriented, while users expect file- and folder-level sharing. LifeDrive should not expose the entire primary drive to share one path.
+Leither's intended MiMei rights are container-oriented, while users expect file- and folder-level sharing. Until those rights are production-ready, sharing remains behind the `SecurityCompat` boundary. LifeDrive should not expose the entire primary drive to share one path.
 
 The initial sharing design creates a separate File-type **Share MiMei**:
 
@@ -364,58 +379,80 @@ The initial sharing design creates a separate File-type **Share MiMei**:
 
 The first implementation may use immutable share snapshots. Live shared folders can follow after conflict handling and multi-writer semantics are proven.
 
-## 11. LifeAlbum Integration
+## 11. Internal Catalog and Enrichment Metadata
 
-LifeDrive remains a general-purpose storage product. LifeAlbum adds meaning without taking ownership of the stored bytes.
+LifeDrive quietly preserves metadata that can make a personal archive more useful over time without turning the drive UI into an event, timeline, topic, or theme application.
 
-The integration contract uses:
+Each object may have an encrypted JSON record under `.system/catalog/objects/<object-id>.json`. It is keyed by stable object ID and may track original timestamps, capture-time confidence, a timeline range, event candidates, topics or tags, themes, places, people candidates, provenance, confidence, review state, and the content revision from which a value was derived.
 
-```text
-LifeDrive object reference = drive MiMei ID + object ID + optional committed version
-```
+The rules are:
 
-LifeAlbum stores its own events, people, assertions, stories, consent records, and AI derivatives as JSON objects in a separate File-type MiMei. Its JSON objects reference LifeDrive objects by stable identity.
+- The normal Inoku UI remains a standalone cloud-drive interface.
+- Objective import facts are recorded when content enters the drive.
+- Inferred values remain candidates and retain their source and confidence.
+- Rename and move preserve the catalog record.
+- Replacing payload content invalidates derivations tied to the old content identity.
+- Metadata processing never becomes the authority for file hierarchy.
+- Metadata processing failure does not block a valid file commit unless structural metadata is also invalid.
+- Catalog data is private, encrypted, portable, and included in complete export.
 
-This separation provides:
+This internal namespace keeps future options open without adding another product's concepts to the LifeDrive experience.
 
-- Independent LifeDrive operation without LifeAlbum.
-- No mutation of original file bytes by AI processing.
-- Separate permissions for personal files and life-story interpretation.
-- Rebuildable derivatives and indexes.
-- Explicit provenance from every LifeAlbum assertion back to stored evidence.
+## 12. Service and Client Components
 
-LifeDrive object JSON reserves an `extensions` namespace for lightweight application annotations, but large or private LifeAlbum metadata stays in the LifeAlbum MiMei.
+Phase I client behavior is specified in `LIFEDRIVE_PHASE1.md`. The server architecture is defined in `LIFEDRIVE_SERVER_APP.md`. Numbered requirements, interface behavior, and the persistent contract are defined respectively in `LIFEDRIVE_FUNCTIONAL_REQUIREMENTS.md`, `LIFEDRIVE_UI_SPEC.md`, and `LIFEDRIVE_DATA_MODEL.md`.
 
-## 12. Service Components
+### 12.1 Web Client
 
-### 12.1 TypeScript Client
-
+- Vue with TypeScript.
 - File browser and upload experience.
 - Drag-and-drop, progress, resume, and local conflict display.
 - Client-side encryption where supported.
-- Shared component model across web and future desktop shells.
+- Browser streaming and a rebuildable IndexedDB cache.
 
-### 12.2 External Go Service
+### 12.2 iOS Client
 
-- Full Leither API integration.
-- Upload-session coordination and streaming.
-- Authorization and policy enforcement.
-- Commit serialization and optimistic concurrency.
-- Publication, provider management, and replica repair.
-- Schema validation, audit records, and recovery orchestration.
+- Swift with UIKit; SwiftUI is excluded from Phase I.
+- Native large-list and grid rendering.
+- Background-capable transfers, document/photo import, preview, and system export.
+- Keychain and iOS data-protection integration.
 
-### 12.3 Leither Adapter
+### 12.3 Android Client
 
-The application should expose an internal interface independent of the transport used to reach Leither. Operations include:
+- Kotlin with native Android APIs.
+- RecyclerView-based large-list and grid rendering.
+- WorkManager, native file/photo import, preview, and system export.
+- Android Keystore and scoped-storage integration.
+
+### 12.4 LifeDriveServerApp
+
+- Runs as a Leither server application.
+- Uses plain JavaScript entry files with no third-party libraries or separate Node.js runtime.
+- Receives structured `request` data and binary `args`, following the TweetBackendApp handler model.
+- Exposes the only supported foreground-client path to privileged LifeDrive operations.
+- Coordinates upload sessions, streaming, verification, and cleanup.
+- Implements `SecurityCompat` authentication, authorization, grant/revocation evaluation, and audit.
+- Executes allowlisted operations using the correct per-user key handle.
+- Serializes commits and enforces expected-version and idempotency behavior.
+- Maintains private catalog metadata as JSON files.
+- Coordinates publication, providers, replica repair, schema validation, and recovery.
+
+### 12.5 Leither Adapter
+
+The server exposes a small first-party adapter around built-in `lapi` functions so business operations do not depend on low-level function names. Operations include:
 
 - Create/open File-type MiMei.
 - Read and mutate file trees.
 - Back up, inspect, restore, release, and delete versions.
 - Add, remove, and inspect cross-MiMei references.
 - Publish, provide, unpublish, unprovide, find providers, and synchronize.
-- Query identity, rights, node health, repository capacity, and file availability.
+- Query key-derived public identity, available security capabilities, node health, repository capacity, and file availability.
 
-The adapter may use the external API directly in production and the CLI's JSON mode for administration and diagnostics.
+The adapter uses File-type MiMei and temporary-file APIs inside Leither. The CLI's JSON mode remains an administration and diagnostic aid, not a foreground-client backend. The adapter must not expose raw command execution, client-selected key paths, database-style storage calls, or temporary numeric Leither right values to clients.
+
+### 12.6 Security Compatibility Layer
+
+`SecurityCompat` separates LifeDrive behavior from unfinished Leither security details. It provides trusted owner bootstrap, application device-key proof, short-lived sessions, stable conceptual rights, committed JSON grants and revocations, authorization decisions, privileged-operation mapping, and secret-free auditing. Its compatibility backend uses one user-owned Leither private-key file per drive for privileged execution but never treats server possession of that key as proof of a remote caller. Its future backend maps the same contract to native Leither passports, sessions, and rights.
 
 ## 13. Development Stages
 
@@ -423,42 +460,55 @@ The adapter may use the external API directly in production and the CLI's JSON m
 
 - Freeze path conventions and reserved names.
 - Define JSON schemas and schema migration rules.
+- Define the LifeDriveServerApp entry catalog, response envelope, and plain-JavaScript runtime boundary.
 - Define object IDs, encryption envelopes, chunking, and key recovery.
 - Define the Leither API adapter and error model.
 - Define expected-version commit semantics.
+- Define `SecurityCompat`, key custody, application rights, grant/revocation schemas, and native-security migration gates.
 
-### Stage 1 — Single-Node Drive
+### Stage 1 — Server Vertical Slice and Single-Node Drive
 
+- Prove the plain-JavaScript MApp runtime and required File-type `lapi` operations.
+- Implement health, device proof, drive open, object listing, resumable upload, backup, and range download in LifeDriveServerApp.
+- Connect the Vue web client first as the reference foreground implementation.
 - Create/open a primary File-type MiMei.
 - Browse folders and file objects from `last`.
 - Upload through staging and one backup boundary.
 - Download, rename, move, copy, trash, restore, and export.
 - Provide local integrity and capacity reporting.
+- Support one owner through a configured per-user key handle and Compatibility Security status.
+- Keep delegated access feature-flagged until key proof and recipient key delivery pass their acceptance gates.
 
-### Stage 2 — Multi-Node Durability
+### Stage 2 — Three Foreground Clients
+
+- Stabilize the v1 server contract from the working web vertical slice.
+- Deliver Swift/UIKit iOS and Kotlin Android clients against the same behavior and error semantics.
+- Preserve native background execution, secure storage, import, preview, and export behavior.
+
+### Stage 3 — Multi-Node Durability
 
 - Publish, provide, discover, and synchronize.
 - Define root-node authority and replica promotion.
 - Monitor replica policy and repair missing copies.
 - Run recovery drills using a replacement node.
 
-### Stage 3 — Controlled Sharing
+### Stage 4 — Controlled Sharing
 
 - Create snapshot Share MiMei containers.
 - Apply rights, share keys, expiration, revocation, and audit.
 - Add trusted cloud-provider replicas.
 - Introduce live shares only after conflict behavior is reliable.
 
-### Stage 4 — LifeAlbum Integration
+### Stage 5 — Internal Metadata Enrichment
 
-- Create a separate File-type LifeAlbum metadata MiMei.
-- Reference LifeDrive objects by `mid`, object ID, and version.
-- Add import provenance and derivative-generation records.
-- Add controlled handoff to OCR, transcription, and semantic indexing.
+- Maintain objective import facts in the internal catalog from the first file commit.
+- Add asynchronous extraction profiles for capture time, event candidates, topics, themes, places, and people candidates.
+- Preserve provenance, confidence, review state, and source object revision.
+- Keep all enrichment concepts out of the normal standalone drive UI.
 
-### Stage 5 — Cross-Platform Sync Clients
+### Stage 6 — Desktop Sync Clients
 
-- Package the TypeScript experience for desktop and mobile.
+- Add macOS, Windows, and Linux desktop targets after the Phase I clients are stable.
 - Add watched-folder synchronization and offline operation queues.
 - Add bandwidth scheduling, selective sync, and conflict resolution.
 
@@ -471,11 +521,12 @@ The adapter may use the external API directly in production and the CLI's JSON m
 - Blockchain, credit, or consensus integration.
 - Search indexes that become authoritative.
 - Automatic permanent deletion from uncontrolled peers.
-- Running the critical storage coordinator inside the limited Go MApp runtime.
+- A separate Go or Node.js foreground backend for operations supported by LifeDriveServerApp.
+- Third-party JavaScript dependencies in the Leither server application.
 
 ## 15. Acceptance Criteria for the Storage Foundation
 
-The design is ready to support LifeAlbum when it can demonstrate:
+The storage foundation is acceptable when it can demonstrate:
 
 - A drive can be reconstructed using only its File-type MiMei versions, JSON objects, payload files, and keys.
 - No MiMei database is required to browse or recover the drive.
@@ -485,9 +536,9 @@ The design is ready to support LifeAlbum when it can demonstrate:
 - A replacement node can discover, synchronize, verify, and serve the drive.
 - Replica status is distinguishable from local commit status.
 - A share does not expose unrelated primary-drive content.
-- LifeAlbum can cite a stable stored object and committed version.
+- Internal metadata remains attached to stable object identity across rename and move.
 - Complete export does not require Leither-specific database decoding.
 
 ## 16. Final Architecture Statement
 
-> LifeDrive is a versioned JSON object tree stored entirely in File-type MiMei. Opaque nested directories define object relationships, encrypted files carry payloads, MiMei backups define commits, and Leither publication/provider operations distribute approved replicas. LifeAlbum integrates through stable object references and maintains its own File-type JSON metadata container.
+> LifeDrive is a standalone cloud drive backed by a versioned JSON object tree stored entirely in File-type MiMei. Inoku clients call a dependency-free JavaScript server application running inside Leither; that server serializes coherent file-tree commits, maintains private forward-compatible metadata, and coordinates publication and approved replicas without exposing low-level storage or unfinished security details to the UI.

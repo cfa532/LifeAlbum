@@ -56,7 +56,7 @@ LifeDrive 是运行在 Leither 上的私有、本地优先云盘。它可以独�
 
 ```text
 LifeDrive 客户端
-网页 | 桌面同步 | 手机导入 | 管理工具
+Vue 网页 | Swift/UIKit iOS | Kotlin Android | 管理工具
                          |
 LifeDrive 服务
 认证 | 对象操作 | 上传会话 | 策略 | 冲突处理
@@ -96,6 +96,8 @@ Leither 节点
 │   ├── policies/
 │   ├── operations/
 │   ├── tombstones/
+│   ├── trash/
+│   ├── devices/
 │   ├── imports/
 │   └── schema/
 ```
@@ -120,13 +122,13 @@ Leither 节点
 
 ### 5.1 云盘对象
 
-`drive.json` 记录 `schema`、`drive_id`、`mimei_id`、`owner_id`、根对象 ID、创建时间、加密配置、副本策略和扩展字段。
+`drive.json` 记录 `schema`、`drive_id`、`mimei_mid`、`owner_identity`、根对象 ID、操作序号、创建时间、加密配置、副本策略和扩展字段。
 
 ### 5.2 文件夹对象
 
 文件夹的 `object.json` 至少记录：
 
-- `schema` 和稳定 `object_id`。
+- `lifedrive.folder/v1` Schema 和稳定 `object_id`。
 - `kind: "folder"`。
 - 用户可见名称。
 - 创建/修改时间和创建者。
@@ -139,25 +141,25 @@ Leither 节点
 
 文件对象的 JSON 至少记录：
 
-- 稳定对象 ID、用户可见名称和 MIME 类型。
-- 明文大小以及按隐私策略保存的完整性摘要。
-- 加密载荷路径、密文摘要和分块方式。
-- 加密算法、密钥封装引用。
+- `lifedrive.file/v1` Schema、稳定对象 ID、用户可见名称和 MIME 类型。
+- 明文大小，以及经过认证的 8 MiB 分块信息。
+- 加密载荷路径、密文 SHA-256 和分块方式。
+- AES-256-GCM 配置和封装后的独立文件密钥。
 - 创建、修改和导入来源信息。
 - 策略 ID 与扩展字段。
 
-文件目录中的 `payload.bin` 保存加密后的二进制内容。明文摘要可能造成跨用户关联泄露，应按策略加密或使用带密钥摘要。
+文件目录中的 `payload.bin` 保存加密后的二进制内容。不保存全局明文摘要，以免造成跨用户关联泄露；查重指纹必须带密钥并保持私有。
 
 ### 5.4 操作记录
 
-重要变更在 `.system/operations` 下写入不可变 JSON，包括操作 ID、类型、操作者、对象 ID、原/新路径、基础弥媒版本和时间。
+重要变更在 `.system/operations` 下写入不可变 JSON，包括操作 ID、类型、操作者、设备、幂等键、连续操作序号、对象 ID、原/新父目录、基础弥媒版本和准备时间。写节点在 backup 前递增 `drive.json.operation_sequence`；结果版本由 API 返回，不写入记录，从而避免引用尚未产生的版本。
 
 操作记录用于审计与恢复，不是第二套关系系统；已提交目录树始终是权威状态。
 
 ## 6. 加密与隐私
 
 - 每个文件对象生成随机数据密钥。
-- 大文件分块加密，支持范围下载和续传。
+- 使用三端均支持的 AES-256-GCM 对大文件进行独立认证分块加密，支持范围下载和续传。
 - 分别为所有者和获准访问者封装数据密钥。
 - 敏感 JSON 使用加密元数据封装。
 - 物理路径只使用不透明对象 ID。
@@ -289,11 +291,30 @@ LifeAlbum 把人物、事件、陈述、故事、授权和 AI 派生结果保存
 - 派生数据和索引可以重建。
 - 每个 LifeAlbum 事实都能追溯到稳定证据和版本。
 
-## 12. 服务组件
+## 12. 服务与客户端组件
 
-### TypeScript 客户端
+第一阶段客户端行为以 `LIFEDRIVE_PHASE1.md` 为准；带编号的需求、界面行为和持久化合约分别见 `LIFEDRIVE_FUNCTIONAL_REQUIREMENTS.md`、`LIFEDRIVE_UI_SPEC.md` 和 `LIFEDRIVE_DATA_MODEL.md`。
 
-负责文件浏览、拖放上传、进度与续传、冲突展示、客户端加密，以及网页与未来桌面外壳之间的组件复用。
+### Web 客户端
+
+- Vue + TypeScript。
+- 文件浏览、拖放上传、进度、续传和冲突展示。
+- 浏览器支持范围内的客户端加密。
+- 浏览器流式处理和可重建 IndexedDB 缓存。
+
+### iOS 客户端
+
+- Swift + UIKit，第一阶段不使用 SwiftUI。
+- 原生高性能大型列表和网格。
+- 支持后台的传输、文档/照片导入、预览和系统导出。
+- 集成 Keychain 和 iOS 数据保护。
+
+### Android 客户端
+
+- Kotlin + 原生 Android API。
+- 基于 RecyclerView 的大型列表和网格。
+- WorkManager、原生文件/照片导入、预览和系统导出。
+- 集成 Android Keystore 和 Scoped Storage。
 
 ### 外部 Go 服务
 
@@ -322,8 +343,9 @@ LifeAlbum 把人物、事件、陈述、故事、授权和 AI 派生结果保存
 - 定义 Leither 适配层和错误模型。
 - 定义预期版本提交语义。
 
-### 阶段 1：单节点云盘
+### 阶段 1：第一阶段客户端与单节点云盘
 
+- 按同一合约交付 Vue Web、Swift/UIKit iOS 和 Kotlin Android 客户端。
 - 创建/打开主文件型弥媒。
 - 从 `last` 浏览目录和对象。
 - 暂存上传并用一次 backup 提交。
@@ -351,9 +373,9 @@ LifeAlbum 把人物、事件、陈述、故事、授权和 AI 派生结果保存
 - 增加导入来源和派生处理记录。
 - 对接 OCR、转录和语义索引。
 
-### 阶段 5：跨平台同步客户端
+### 阶段 5：桌面同步客户端
 
-- 把 TypeScript 体验封装到桌面和移动端。
+- 第一阶段三端稳定后，再增加 macOS、Windows 和 Linux 桌面目标。
 - 增加监控文件夹和离线操作队列。
 - 增加带宽调度、选择性同步和冲突解决。
 

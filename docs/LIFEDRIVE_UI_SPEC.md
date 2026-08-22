@@ -1,0 +1,556 @@
+# LifeDrive Phase I UI and Interaction Specification
+
+**Status:** Implementation baseline
+**Platforms:** Vue web, Swift/UIKit iOS, Kotlin Android
+**Related documents:** `LIFEDRIVE_PHASE1.md`, `LIFEDRIVE_SERVER_APP.md`, `LIFEDRIVE_FUNCTIONAL_REQUIREMENTS.md`, `LIFEDRIVE_DATA_MODEL.md`, `LIFEDRIVE_INTERIM_SECURITY.md`
+
+## 1. UI Goals
+
+The interface should make a distributed, versioned cloud drive feel familiar without hiding important protection state.
+
+The UI must:
+
+- Present Inoku as a complete standalone cloud drive.
+- Feel native on each platform.
+- Remain responsive in large folders and during large transfers.
+- Use ordinary file-management language before Leither terminology.
+- Keep object IDs, MiMei versions, and provider details available but secondary.
+- Distinguish saved locally, published, replicated, offline, and failed states.
+- Prevent accidental permanent deletion or whole-drive restoration.
+- Preserve equivalent behavior across platforms without forcing identical layouts.
+
+The server may privately maintain event, timeline, topic, theme, place, or people candidates for future authorized use. Those concepts do not appear in Phase I navigation, sorting, search filters, file details, onboarding, or status language. The UI consumes ordinary file metadata and protection state only.
+
+## 2. Information Architecture
+
+Primary destinations:
+
+```text
+LifeDrive
+├── Files
+│   ├── Root and folder browser
+│   ├── Object details
+│   └── Preview
+├── Search
+├── Transfers
+├── Trash
+└── Settings
+    ├── Storage and node status
+    ├── Devices
+    ├── Access                         # feature-flagged compatibility grants
+    ├── Offline files
+    └── Version recovery
+```
+
+### 2.1 Web Navigation
+
+The web application uses a persistent left sidebar on wide screens and a collapsible navigation drawer on narrow screens.
+
+```text
+┌──────────────┬────────────────────────────────────────────────┐
+│ LifeDrive    │ Files / Family / 2026                         │
+│              ├────────────────────────────────────────────────┤
+│ Files        │ [Upload] [New folder] [List/Grid] [Sort]       │
+│ Search       ├────────────────────────────────────────────────┤
+│ Transfers  2 │                                                │
+│ Trash        │ Folder and file content                        │
+│              │                                                │
+│ Storage      │                                                │
+│ Settings     │                                                │
+└──────────────┴────────────────────────────────────────────────┘
+```
+
+### 2.2 iOS Navigation
+
+iOS uses `UITabBarController` for primary destinations and `UINavigationController` within each tab.
+
+Recommended tabs:
+
+1. Files
+2. Search
+3. Transfers
+4. Settings
+
+Trash appears in Files as a special location and in Settings. Preview is pushed or presented according to content type. Advanced version recovery is inside Settings.
+
+### 2.3 Android Navigation
+
+Android uses a bottom navigation bar for Files, Search, Transfers, and Settings. Large-screen layouts may use a navigation rail. Folder navigation remains inside the Files destination.
+
+Trash is a special location accessible from Files and Settings. Android system Back returns through folder history before leaving the Files destination.
+
+## 3. Global UI States
+
+Every major screen supports these states explicitly:
+
+| State | Presentation |
+|---|---|
+| Loading first content | Skeleton rows/cards, not an empty white screen |
+| Refreshing cached content | Existing content remains visible with refresh indicator |
+| Empty | Purpose-specific explanation and primary next action |
+| Offline | Persistent non-blocking banner; cached content remains usable |
+| Authentication required | Protected overlay or sign-in route; transfer state retained |
+| Degraded protection | Amber status with explanation and retry/detail action |
+| Fatal error | Error summary, retry, safe diagnostic ID, and navigation escape |
+| Permission denied | Explain unavailable action without implying data loss |
+
+Status must use text and icon in addition to color.
+
+## 4. Connect and Sign-In Experience
+
+### 4.1 Node Screen
+
+Fields and actions:
+
+- Node address.
+- Saved-node selector.
+- Connect action.
+- Advanced area for node ID, API version, security backend, and public owner-key identity.
+
+After connection, show:
+
+- Verified node name/ID.
+- Leither version.
+- Security indicator: **Compatibility Security** or a versioned native Leither security mode.
+- Continue to authorization.
+
+The user must confirm a previously unseen node identity. A changed identity for a saved address is a blocking warning, not a normal reconnect.
+
+### 4.2 Sign-In Screen
+
+- Selected public identity/account and node.
+- **Unlock** or **Authorize** action that proves the registered application device key, normally after platform biometric or device authentication.
+- Clear statement that neither the owner key file nor the device private key is uploaded.
+- Recovery path for an unregistered, revoked, missing, locked, or rejected device credential.
+- Compatibility Security explanation available without blocking ordinary owner use.
+
+Successful sign-in transitions to drive open/create and then Files. It does not show a technical initialization screen unless initialization fails.
+
+The UI never asks the user to paste a private key. A local key-file selection step appears only during trusted node bootstrap, configures protected local custody, and never transfers the file through a normal client request. Adding another device requires approval from an active owner device or a new local bootstrap.
+
+## 5. Files Screen
+
+### 5.1 Header
+
+The Files header contains:
+
+- Current folder name.
+- Back/breadcrumb navigation.
+- Search affordance.
+- Refresh/sync status.
+- View mode and sort.
+- Primary add action.
+
+On web, actions can remain visible. On mobile, the most important action is a navigation-bar button or floating/action menu; secondary actions use overflow menus.
+
+### 5.2 File and Folder Item
+
+Each item shows:
+
+- Thumbnail or type icon.
+- Display name.
+- Folder indicator or file size.
+- Modified time.
+- Offline or transfer indicator when relevant.
+- Protection warning only when the object requires attention.
+- More-actions affordance.
+
+Object ID, CID, and MiMei version are not shown in the primary row.
+
+### 5.3 List and Grid
+
+- List is the default for general folders.
+- Grid is optimized for visual media.
+- Switching presentation retains selection and scroll anchor when feasible.
+- Virtualization is mandatory.
+- Thumbnails load lazily and never block metadata rows.
+
+### 5.4 Selection Mode
+
+Entry:
+
+- Web: checkbox, Shift-click, Command/Ctrl-click, or selection action.
+- iOS: Select action or context menu.
+- Android: long press or selection action.
+
+Selection toolbar actions:
+
+- Download/offline.
+- Move.
+- Copy.
+- Trash.
+- More.
+
+Rename and details require a single selection. Unsupported mixed selections remain visible but disabled with an explanation.
+
+### 5.5 Context Actions
+
+Single-object actions:
+
+- Open/preview.
+- Download or make offline.
+- Rename.
+- Move.
+- Copy.
+- Details.
+- Move to trash.
+
+Permanent purge never appears in the normal Files context menu.
+
+### 5.6 Empty Folder
+
+Message: “This folder is empty.”
+
+Actions:
+
+- Upload files.
+- Create folder.
+
+Offline empty state must say that the folder has no cached items, not assert that the authoritative folder is empty.
+
+## 6. Add and Upload UI
+
+### 6.1 Add Menu
+
+- Upload files.
+- Import photos/videos on supported mobile platforms.
+- Create folder.
+- Scan/camera capture is deferred unless supplied by the platform picker without custom capture work.
+
+### 6.2 Upload Preparation
+
+Before transfer, show:
+
+- Destination folder.
+- Selected item count and total known size.
+- Network warning for large cellular transfer.
+- Name collisions requiring decisions.
+- Start/cancel.
+
+The user does not choose encryption details in the normal flow; the active drive policy is shown in advanced details.
+
+### 6.3 Collision Sheet/Dialog
+
+For each collision or the entire batch where applicable:
+
+- Replace existing object.
+- Keep both using a deterministic new display name.
+- Skip/cancel this item.
+- Apply to all compatible collisions.
+
+Replacing is explicit and describes whether the old object moves to trash or becomes historical state according to policy.
+
+### 6.4 Upload Progress
+
+The Files screen shows a compact progress surface while the full queue lives in Transfers. Closing the compact surface does not cancel work.
+
+Upload completion message distinguishes:
+
+- “Saved” — committed locally.
+- “Protected” — required replicas confirmed.
+- “Saved; protection pending” — committed but degraded.
+
+## 7. Transfer Center
+
+```text
+Transfers
+├── Active
+│   ├── Uploading
+│   ├── Verifying
+│   ├── Committing
+│   └── Waiting / Retrying
+├── Needs attention
+└── Recent
+```
+
+Each transfer row/card shows:
+
+- File name and direction.
+- Destination/source folder.
+- State label.
+- Bytes and percentage when measurable.
+- Speed and remaining size when stable enough to be useful.
+- Pause/resume, retry, or cancel as valid for the state.
+- Protection result after commit.
+
+The transfer center never labels `committing` as cancelable if cancellation could create ambiguous state. At that stage, the user may leave the screen while the service resolves the outcome.
+
+Completed records can be cleared from the client without deleting files.
+
+## 8. Preview and Details
+
+### 8.1 Preview
+
+- Image: zoom, pan, share/export, details.
+- Video/audio: system media controls and streaming/range support where possible.
+- PDF/text: system/native renderer.
+- Unsupported: large type icon, metadata, download/open-in.
+
+Preview loads metadata first, then content. It shows a clear download state rather than appearing frozen.
+
+### 8.2 Details
+
+Primary details:
+
+- Display name.
+- Kind and media type.
+- Size.
+- Created and modified time.
+- Location.
+- Offline availability.
+- Protection state.
+
+Advanced details:
+
+- Stable object ID.
+- Drive `mid`.
+- Last committed version observed.
+- Ciphertext/content integrity state.
+- Provenance/import source.
+- Operation or diagnostic ID when relevant.
+
+Technical values support copy but avoid accidental editing.
+
+## 9. Rename, Move, and Copy UI
+
+### 9.1 Rename
+
+- Prepopulate current display name.
+- Select filename stem without extension where platform conventions support it.
+- Validate locally and confirm with service.
+- Preserve typed input after recoverable errors.
+- Explain sibling collision and invalid-character errors precisely.
+
+### 9.2 Destination Picker
+
+Used by move, copy, restore, and upload destination change.
+
+- Starts at a sensible current location.
+- Allows folder traversal and new-folder creation.
+- Shows selected destination persistently.
+- Disables the object itself and descendants for move.
+- Confirms the final operation and object count.
+
+### 9.3 Conflict UI
+
+When a stale operation cannot be rebased:
+
+- Explain that the item changed on another device.
+- Show local intended name/location and current committed state.
+- Offer refresh, keep both, or cancel as valid.
+- Never make “overwrite remote” the visually dominant default.
+
+## 10. Trash UI
+
+Trash uses a list/grid derived from trash records, not the normal root hierarchy.
+
+Each item shows:
+
+- Name and icon.
+- Original location.
+- Deleted time.
+- Restore action.
+- Permanent delete action.
+
+Global actions:
+
+- Select.
+- Restore selected.
+- Delete selected permanently.
+- Empty trash.
+
+Permanent delete confirmation:
+
+- Names the selected count or object.
+- Explains that retained MiMei history follows version-retention policy.
+- Requires a second deliberate action.
+- Uses stronger confirmation for large folders or empty-trash.
+
+## 11. Search UI
+
+Search begins with name matching and optional filters:
+
+- Files/folders/all.
+- Modified-date range.
+- Current folder or entire drive when supported.
+
+Results show:
+
+- Icon/thumbnail.
+- Name.
+- Containing path expressed through display names.
+- Modified time and size.
+
+Search states distinguish:
+
+- No matches in a complete index.
+- Searching or rebuilding index.
+- Offline results limited to cached metadata.
+
+## 12. Settings and Health
+
+Sections:
+
+### Account and Node
+
+- User identity.
+- Node name/ID and address.
+- Connection and session state.
+- Sign out.
+
+### Storage Protection
+
+- Used/available capacity.
+- Current drive version.
+- Local commit state.
+- Publication state.
+- Approved providers and replica target.
+- Retry protection action.
+
+Use a simple summary:
+
+- **Protected**
+- **Protection pending**
+- **Action required**
+
+The detail screen can expose provider IDs and timestamps.
+
+### Devices
+
+- Current device marker.
+- Device name, platform, registration date, and last activity.
+- Revoke action for other devices.
+- Fresh authorization before revocation when required.
+
+### Access
+
+This section is hidden in owner-only deployments and marked experimental while delegated compatibility mode is feature-flagged.
+
+- List each person, stable public identity, scope, rights, expiry, and status.
+- Grant View, Modify, Publish, and Delete independently.
+- Explain that Modify does not include Publish or Delete.
+- Keep Manage Access owner-only in the first production release.
+- Require fresh owner proof before granting, revoking, or enabling permanent purge.
+- Show revoked and expired grants as historical records rather than silently deleting them.
+- Explain that a View grant also requires secure delivery of a content decryption entitlement.
+
+Do not label this experience “secure sharing” until delegate key proof and recipient content-key wrapping are both active and verified.
+
+### Offline Files
+
+- Mobile-only list of downloaded offline objects.
+- Local size and remove-download action.
+- Removing offline data does not trash the cloud object.
+
+### Advanced
+
+- Version recovery.
+- Diagnostic export with secret redaction.
+- Schema and application version.
+- Security backend, public owner-key identity, and capability status; never private key content or path.
+
+## 13. Version Recovery UI
+
+This is intentionally separated from ordinary undo.
+
+Flow:
+
+1. Reauthenticate.
+2. List retained versions.
+3. Select a version and inspect it read-only.
+4. Show current versus selected version summary.
+5. Confirm that restoration creates a new latest version.
+6. Restore and show commit/publication progress.
+
+The primary button says “Restore as new latest version,” not “Roll back,” because prior history remains.
+
+## 14. Notifications and Feedback
+
+Use transient feedback for reversible or low-risk success:
+
+- Folder created.
+- Rename completed.
+- Transfer queued.
+
+Use persistent surfaces for states requiring action:
+
+- Authentication expired.
+- Transfer failed.
+- Storage full.
+- Protection degraded.
+- Conflict.
+
+Do not show a modal dialog for every successful operation. Do not hide destructive or security failures in a disappearing toast.
+
+## 15. Platform-Specific Interaction
+
+### 15.1 Vue Web
+
+- Sidebar navigation on desktop; drawer on narrow screens.
+- Drag-and-drop target highlights the actual destination folder.
+- Keyboard: arrows for navigation where implemented, Enter to open, Space/select, Delete moves to trash, Command/Ctrl+A selects visible context, Escape exits selection/dialog.
+- Browser Back follows folder/navigation history without leaving unexpectedly.
+- Right-click context menu may supplement but never replace visible actions.
+- Warn that transfers may pause when the browser closes or suspends the tab.
+
+### 15.2 Swift/UIKit iOS
+
+- `UITabBarController` plus per-tab `UINavigationController`.
+- `UICollectionView` compositional layouts and diffable data sources.
+- `UIContextMenuInteraction` for secondary object actions.
+- Sheets for add, sort, collision, destination, and destructive confirmation.
+- Pull to refresh in folder and trash lists.
+- `UIDocumentPickerViewController`, Photos picker, Quick Look, and share sheet.
+- Respect safe areas, Dynamic Type, VoiceOver, Reduce Motion, and platform swipe behavior.
+- Avoid gesture-only critical actions; every swipe action has another accessible route.
+
+### 15.3 Kotlin Android
+
+- Bottom navigation on phones; navigation rail on larger screens.
+- `RecyclerView` list/grid with stable IDs and efficient diff updates.
+- Material-style menus, dialogs, snackbars, and progress indicators using native Android views.
+- Long press enters selection; system Back exits selection before navigating up.
+- Pull to refresh in folder and trash lists.
+- Storage Access Framework, Photo Picker, share intents, WorkManager, and foreground transfer notification where required.
+- Support TalkBack, font scaling, contrast, and system animation preferences.
+
+## 16. Responsive and Large-Screen Behavior
+
+- Web and tablets may show folder content and preview/details side by side.
+- Phones show one primary pane at a time.
+- Selection and transfer state survive rotation/size-class changes.
+- Controls reflow before truncating the current folder name or hiding the primary action.
+- Very long names use line limits with accessible full-name exposure.
+
+## 17. Visual Semantics
+
+Brand styling can evolve, but status semantics remain stable:
+
+- Neutral: ordinary content.
+- Blue/accent: selected or active action.
+- Green plus text/icon: protected or verified.
+- Amber plus text/icon: pending, offline, or degraded.
+- Red plus text/icon: destructive action or failure requiring attention.
+
+Do not use the same icon for local save and replica protection.
+
+## 18. UI Performance Rules
+
+- Never render an entire large folder without virtualization.
+- Apply one committed change set in one UI update where practical.
+- Do not decode full-size media for a grid thumbnail.
+- Cancel thumbnail/preview tasks for off-screen objects.
+- Keep scrolling independent of active transfer callbacks by throttling visible progress updates.
+- Restore cached content immediately, then reconcile in the background.
+- Avoid modal progress screens for transfers that can continue independently.
+
+## 19. UI Acceptance Checklist
+
+- Every P0 requirement maps to at least one screen or background behavior.
+- All screens have loading, empty, error, offline, and accessibility treatment where relevant.
+- The user can always tell whether an upload is transferring, committed, or protected.
+- Technical storage concepts are available without being required for routine tasks.
+- Destructive actions distinguish trash, purge, offline-copy removal, and version restoration.
+- iOS contains no SwiftUI dependency in Phase I UI.
+- Web, iOS, and Android use equivalent terms and state meanings.
+- Large folders and transfers do not block interaction.

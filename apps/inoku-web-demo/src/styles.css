@@ -1011,6 +1011,10 @@ h1 {
   background: rgba(255, 254, 250, 0.8);
 }
 
+.file-list {
+  overflow: visible;
+}
+
 .file-list-head,
 .file-row,
 .trash-row {
@@ -2384,6 +2388,15 @@ h1 {
 
 .card-menu.visible {
   opacity: 1;
+}
+
+.file-card:has(.card-action-menu) {
+  z-index: 20;
+}
+
+.card-action-menu {
+  top: 48px;
+  right: 8px;
 }
 
 .content-thumbnail,

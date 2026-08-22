@@ -127,6 +127,32 @@ All new LifeDrive entries use one response contract from the first version:
 
 A failure returns `success: false` and an `error` object containing a stable code, localization key, retryability, and optional safe details. It never returns raw key material, private paths, stack traces, plaintext metadata, or a serialized exception object.
 
+### 5.4 Application Packaging and Publication
+
+The Leither deployment name is `lifeDrive`. The current server layout is:
+
+```text
+/home/pi/demo/                 Leither server root
+  lifeDrive/                   uploaded application source files
+  lifeDrive.sh                 operator-controlled deployment script
+```
+
+The operator performs the application lifecycle in a fixed order:
+
+```text
+request MiMei service
+  -> upload application directory (`lapp uploadapp lifeDrive`)
+  -> back up application (`lapp backup -a lifeDrive`)
+  -> capture the appId created by backup
+  -> publish that appId (`mimei publish --mid <appId>`)
+```
+
+Copying the directory and running `uploadapp` do not themselves create the application `appId`. The successful `lapp backup` operation creates it. The publish command must use the `appId` returned by that backup operation. The deployment script keeps the value explicit so an operator can inspect and update it before publication.
+
+Application backup packages the executable server application. It must not be confused with the File-type MiMei backup used later by a running LifeDrive entry to commit a user's drive mutation. The two operations share the word “backup” but have different subjects, identifiers, and correctness boundaries.
+
+The deployment script and all application entries may be versioned. Private keys, certificates, passports, and other deployment credentials may not be stored in the application directory or source repository.
+
 ## 6. File-Type Storage Rules
 
 ### 6.1 Mandatory Boundary

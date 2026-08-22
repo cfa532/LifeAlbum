@@ -40,9 +40,21 @@ File-type MiMei uses the runtime data-type value `1`. This constant will be used
 
 ## Deployment
 
-The directory is intended to be uploaded through Leither's application lifecycle. A private key or passport used for deployment must be supplied from an absolute path outside this repository. Do not copy it into this directory, regardless of its filename.
+The deployed Leither application name is `lifeDrive`. On the current node, the Leither root is `/home/pi/demo`, the application source directory is `/home/pi/demo/lifeDrive`, and the operator script is `/home/pi/demo/lifeDrive.sh`.
 
-The deployed application name is expected to be `lifedrive-server`. Application backup and release remain explicit operations after upload.
+Deployment follows this order:
+
+1. Request the MiMei service required by the target node.
+2. Upload the `lifeDrive` application directory with `lapp uploadapp`.
+3. Back up the uploaded application with `lapp backup -a lifeDrive`.
+4. Record the `appId` created and returned by the application-backup step.
+5. Publish that `appId` with `mimei publish --mid <appId>`.
+
+The application `appId` does not exist merely because the source directory was copied or uploaded. It is created when the application is backed up. The value passed to `mimei publish --mid` must therefore come from the successful `lapp backup` result; it must not be guessed or copied from another application.
+
+This application-package backup is separate from the File-type MiMei backups used as commit boundaries for users' drive data.
+
+A private key or passport used for deployment must remain outside the application directory and repository. The deployment script may refer to a configured key basename or path, but key and certificate material must never be copied into this directory or committed, regardless of filename.
 
 ## Current limitation
 
@@ -50,4 +62,3 @@ This revision establishes the callable server boundary and read-only runtime dis
 
 1. Registered device proof and short-lived compatibility sessions.
 2. A runtime-confirmed File-type directory adapter for coherent multi-file `cur` mutations and one `MMBackup` boundary.
-

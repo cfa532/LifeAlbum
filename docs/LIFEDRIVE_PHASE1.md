@@ -465,6 +465,7 @@ Every error contains a stable machine code, localized user message key, retryabi
 ### Milestone 1 — Foundations
 
 - Prove a minimal plain-JavaScript entry inside the installed Leither runtime.
+- Establish the `lifeDrive` deployment directory and operator script; upload the application, run `lapp backup`, record the `appId` created by backup, and publish that returned ID.
 - Confirm built-in JavaScript APIs for File-type MiMei, temporary files, backup, publication, and binary `args`.
 - Freeze the server entry catalog, response envelope, API behavior, and JSON schemas.
 - Implement LifeDriveServerApp health, capabilities, Leither adapter, and centralized authorization entries without third-party libraries.

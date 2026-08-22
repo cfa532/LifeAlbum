@@ -200,6 +200,24 @@ The currently exposed in-container Go interface is not evidence of the complete 
 
 A file-oriented server application can therefore run inside Leither as dependency-free JavaScript and call File-type MiMei APIs directly. External API/RPC and CLI JSON remain important for administration, diagnostics, recovery, and capabilities not intentionally exposed to foreground clients; they do not require a separate Go or Node.js product server.
 
+### 9.1 Leither Application Deployment Lifecycle
+
+A Leither application has a source name and a backed-up application identity. Its basic deployment lifecycle is:
+
+```text
+application source directory
+  -> lapp uploadapp <application-name>
+  -> lapp backup -a <application-name>
+  -> appId returned by backup
+  -> mimei publish --mid <appId>
+```
+
+The application directory name identifies the source supplied to `uploadapp`. The `appId` is created when Leither backs up the application; it is not created by copying the directory or by `uploadapp` alone. Because the backed-up application is published through the MiMei publication command, the resulting `appId` is supplied as the `--mid` value.
+
+An operator script should preserve this ordering, stop on a failed upload or backup, capture or clearly display the returned `appId`, and publish only the ID produced for the intended application. A hard-coded publication ID must be reviewed whenever a new application backup is created. Deployment credentials remain outside the application source and source-control repository.
+
+Application backup and application publication are distinct from an application's own data lifecycle. For a file-oriented application, `lapp backup` packages the application, while `mimei backup --mid <data-mid>` commits a File-type data tree.
+
 ## 10. Operational Model for File-Oriented Applications
 
 A file-oriented application using a JSON object tree can preserve the following invariants:

@@ -39,7 +39,7 @@ const activeView=ref<View>("files"), folderId=ref<string|null>(null), viewMode=r
 const query=ref(""), kindFilter=ref<"all"|Kind>("all"), protectionFilter=ref("all"), filtersOpen=ref(false), selected=ref<Item|null>(null);
 const menuId=ref<string|null>(null), transferMenuId=ref<string|null>(null), addMenu=ref(false), modal=ref<Modal>(null), modalItemId=ref<string|null>(null);
 const selectionMode=ref(false), selectedIds=ref<Set<string>>(new Set());
-const folderName=ref(""), editName=ref(""), destination=ref("root"), pendingFiles=ref<File[]>([]), uploadProgress=ref(0), uploadRunning=ref(false), shareLink=ref(""), toast=ref(""), mobileMenu=ref(false);
+const folderName=ref(""), editName=ref(""), destination=ref("root"), pendingFiles=ref<File[]>([]), uploadRunning=ref(false), shareLink=ref(""), toast=ref(""), mobileMenu=ref(false);
 const fileInput=ref<HTMLInputElement|null>(null), searchInput=ref<HTMLInputElement|null>(null), thumbnailUrls=ref<Record<string,string>>({}), previewUrl=ref(""), previewText=ref<string|null>(null), previewLoading=ref(false); let toastTimer:number|undefined, itemClickTimer:number|undefined, thumbnailRun=0;
 
 const nav=computed(()=>[
@@ -81,7 +81,7 @@ function fileKind(f:File):Kind{
   if(f.type==="application/pdf"||extension==="pdf")return"pdf";
   return"file";
 }
-function notify(message:string){toast.value=message;if(toastTimer)clearTimeout(toastTimer);toastTimer=window.setTimeout(()=>toast.value="",3400)}
+function notify(message:string,duration=3400){toast.value=message;if(toastTimer)clearTimeout(toastTimer);toastTimer=window.setTimeout(()=>toast.value="",duration)}
 function openFolder(item:Item){clearSelection();folderId.value=item.id;go("files")}
 function showDetails(item:Item){selected.value=item;menuId.value=null}
 function toggleSelection(item:Item){const next=new Set(selectedIds.value);next.has(item.id)?next.delete(item.id):next.add(item.id);selectedIds.value=next}
@@ -140,7 +140,7 @@ async function openPreview(item:Item){
 function navigatePreview(direction:number){const current=modalItem.value;if(!current)return;const index=previewItems.value.findIndex(item=>item.id===current.id);if(index<0)return;const next=previewItems.value[(index+direction+previewItems.value.length)%previewItems.value.length];if(next)openPreview(next)}
 function previewDetails(){const item=modalItem.value;if(!item)return;modal.value=null;showDetails(item)}
 function trashFromPreview(){const item=modalItem.value;if(!item)return;modal.value=null;trashItem(item)}
-function openUpload(){addMenu.value=false;pendingFiles.value=[];uploadProgress.value=0;modal.value="upload"}
+function openUpload(){addMenu.value=false;pendingFiles.value=[];modal.value="upload"}
 function takeFiles(files:FileList|File[]){pendingFiles.value=Array.from(files)}
 function chooseFiles(){fileInput.value?.click()}
 function onFileInput(e:Event){const el=e.target as HTMLInputElement;if(el.files)takeFiles(el.files);el.value=""}
@@ -182,20 +182,33 @@ async function upload(){
   if(uploadRunning.value||!pendingFiles.value.length)return;
   uploadRunning.value=true;
   const files=[...pendingFiles.value];
-  for(let index=0;index<files.length;index++){
-    const f=files[index],blobId=`blob_${crypto.randomUUID()}`,objectId=`file_${crypto.randomUUID()}`,kind=fileKind(f),transfer:Transfer={id:`t_${crypto.randomUUID()}`,name:f.name,detail:`${formatSize(f.size)} · Sending to gen8`,progress:1,status:"active",kind};
-    transfers.value.unshift(transfer);
+  const destinationParentId=folderId.value,destinationPath=folderPath(currentFolder.value);
+  const jobs=files.map(f=>{const kind=fileKind(f);return{f,kind,transfer:{id:`t_${crypto.randomUUID()}`,name:f.name,detail:`${formatSize(f.size)} · Waiting to upload`,progress:1,status:"active",kind} as Transfer}});
+  transfers.value.unshift(...jobs.map(job=>job.transfer));
+  pendingFiles.value=[];
+  modal.value=null;
+  notify(`${files.length} file${files.length===1?" is":"s are"} uploading in the background. Keep this page open until finished, especially for large files.`,6500);
+  let completed=0,failed=0;
+  for(const {f,kind,transfer} of jobs){
+    const blobId=`blob_${crypto.randomUUID()}`,objectId=`file_${crypto.randomUUID()}`;
+    let local:Item|null=null;
+    updateTransfer(transfer.id,{detail:`${formatSize(f.size)} · Preparing upload`});
     try{
       await putFileBlob(blobId,f);
       const ts=Date.now();
-      const local:Item={id:objectId,name:f.name,kind,parentId:folderId.value,sizeBytes:f.size,size:formatSize(f.size),modified:"Just now",modifiedAt:ts,detail:"Saved locally · Sending to gen8",accent:accent(kind),protected:false,blobId,mimeType:f.type};items.value.unshift(local);
-      const remote=await uploadToLeither(f,{parentPath:folderPath(currentFolder.value),kind},progress=>{updateTransfer(transfer.id,{progress});uploadProgress.value=Math.round((index+progress/100)/files.length*100)});
+      local={id:objectId,name:f.name,kind,parentId:destinationParentId,sizeBytes:f.size,size:formatSize(f.size),modified:"Just now",modifiedAt:ts,detail:"Saved locally · Sending to gen8",accent:accent(kind),protected:false,blobId,mimeType:f.type};items.value.unshift(local);
+      updateTransfer(transfer.id,{detail:`${formatSize(f.size)} · Sending to gen8`});
+      const remote=await uploadToLeither(f,{parentPath:destinationPath,kind},progress=>updateTransfer(transfer.id,{progress}));
       remoteObjects.value[remote.object_id]=remote;Object.assign(local,{detail:"Stored on gen8 · Direct Leither File path",protected:true,remoteId:remote.object_id});connectionState.value="connected";
-      updateTransfer(transfer.id,{status:"complete",progress:100,detail:`${formatSize(f.size)} · Stored on gen8`});
-    }catch(error){const code=error instanceof Error?error.message:"lifedrive.remote.unavailable";updateTransfer(transfer.id,{status:"failed",detail:`Saved locally · gen8 upload failed · ${code}`});connectionState.value="offline"}
+      updateTransfer(transfer.id,{status:"complete",progress:100,detail:`${formatSize(f.size)} · Stored on gen8`});completed++;
+    }catch(error){const code=error instanceof Error?error.message:"lifedrive.remote.unavailable";if(local)local.detail="Saved locally · gen8 upload failed";updateTransfer(transfer.id,{status:"failed",detail:`${local?"Saved locally · ":""}Upload failed · ${code}`});connectionState.value="offline";failed++}
   }
-  void refreshThumbnails();uploadRunning.value=false;modal.value=null;notify(`${files.length} file${files.length===1?"":"s"} processed.`);
+  void refreshThumbnails();uploadRunning.value=false;
+  if(!failed)notify(`${completed} file${completed===1?"":"s"} uploaded to gen8.`);
+  else if(completed)notify(`${completed} uploaded; ${failed} need${failed===1?"s":""} attention in Transfers.`,5200);
+  else notify(`${failed} upload${failed===1?"":"s"} failed. Open Transfers for details.`,5200);
 }
+function warnBeforeUnload(event:BeforeUnloadEvent){if(!uploadRunning.value)return;event.preventDefault();event.returnValue=""}
 async function createFolder(){
   const name=folderName.value.trim();if(!name)return;
   const local:Item={id:`fld_${crypto.randomUUID()}`,name,kind:"folder",parentId:folderId.value,sizeBytes:0,size:"Empty folder",modified:"Just now",modifiedAt:Date.now(),detail:"Saved locally · Sending to gen8",accent:"folder-new",protected:false};
@@ -265,7 +278,7 @@ function keydown(e:KeyboardEvent){
   if(modal.value==="preview"&&(e.key==="ArrowLeft"||e.key==="ArrowRight")){e.preventDefault();navigatePreview(e.key==="ArrowLeft"?-1:1)}
   if(e.key==="Escape"){modal.value=null;selected.value=null;menuId.value=null;addMenu.value=false;clearSelection()}
 }
-onMounted(()=>{addEventListener("keydown",keydown);addEventListener("hashchange",openSharedItem);openSharedItem();void syncFromLeither()});onBeforeUnmount(()=>{removeEventListener("keydown",keydown);removeEventListener("hashchange",openSharedItem);if(toastTimer)clearTimeout(toastTimer);if(itemClickTimer)clearTimeout(itemClickTimer);releasePreviewUrl();for(const url of Object.values(thumbnailUrls.value))URL.revokeObjectURL(url)});
+onMounted(()=>{addEventListener("keydown",keydown);addEventListener("hashchange",openSharedItem);addEventListener("beforeunload",warnBeforeUnload);openSharedItem();void syncFromLeither()});onBeforeUnmount(()=>{removeEventListener("keydown",keydown);removeEventListener("hashchange",openSharedItem);removeEventListener("beforeunload",warnBeforeUnload);if(toastTimer)clearTimeout(toastTimer);if(itemClickTimer)clearTimeout(itemClickTimer);releasePreviewUrl();for(const url of Object.values(thumbnailUrls.value))URL.revokeObjectURL(url)});
 </script>
 
 <template>
@@ -310,7 +323,7 @@ onMounted(()=>{addEventListener("keydown",keydown);addEventListener("hashchange"
         </div>
         <footer class="preview-footer"><span>{{previewItems.findIndex(item=>item.id===modalItem?.id)+1}} of {{previewItems.length}} in {{modalItem?itemLocation(modalItem):'Home'}}</span><span>← → to browse · Esc to close</span></footer>
       </section>
-      <section v-else-if="modal==='upload'" class="modal-card" role="dialog"><div class="modal-header"><div><p class="eyebrow">ADD TO {{currentFolder?.name?.toUpperCase()??'HOME'}}</p><h2>Upload files</h2></div><button class="icon-button" aria-label="Close" @click="modal=null"><X :size="19"/></button></div><input ref="fileInput" class="visually-hidden" type="file" multiple @change="onFileInput"/><div class="drop-zone" @dragover.prevent @drop.prevent="onDrop"><Upload :size="25"/><strong>Drop files here</strong><p>or choose from your device</p><button class="secondary-button" @click="chooseFiles">Choose files</button></div><div class="prepared-files"><div v-for="f in pendingFiles" :key="`${f.name}-${f.size}`" class="prepared-file"><component :is="icon(fileKind(f))" :size="20"/><div><strong>{{f.name}}</strong><small>{{formatSize(f.size)}} · Ready</small></div><Check :size="18"/></div></div><div v-if="uploadProgress" class="modal-progress"><strong>{{uploadProgress}}%</strong><div class="progress-track"><span :style="{width:`${uploadProgress}%`}"></span></div></div><div class="modal-footer"><button class="secondary-button" :disabled="uploadRunning" @click="modal=null">Cancel</button><button class="primary-button" :disabled="uploadRunning||!pendingFiles.length" @click="upload">{{uploadRunning?'Saving…':`Save ${pendingFiles.length||''} file${pendingFiles.length===1?'':'s'}`}}</button></div></section>
+      <section v-else-if="modal==='upload'" class="modal-card" role="dialog"><div class="modal-header"><div><p class="eyebrow">ADD TO {{currentFolder?.name?.toUpperCase()??'HOME'}}</p><h2>Upload files</h2></div><button class="icon-button" aria-label="Close" @click="modal=null"><X :size="19"/></button></div><input ref="fileInput" class="visually-hidden" type="file" multiple @change="onFileInput"/><div class="drop-zone" @dragover.prevent @drop.prevent="onDrop"><Upload :size="25"/><strong>Drop files here</strong><p>or choose from your device</p><button class="secondary-button" @click="chooseFiles">Choose files</button></div><div class="prepared-files"><div v-for="f in pendingFiles" :key="`${f.name}-${f.size}`" class="prepared-file"><component :is="icon(fileKind(f))" :size="20"/><div><strong>{{f.name}}</strong><small>{{formatSize(f.size)}} · Ready</small></div><Check :size="18"/></div></div><div class="modal-footer"><button class="secondary-button" @click="modal=null">Cancel</button><button class="primary-button" :disabled="uploadRunning||!pendingFiles.length" @click="upload">Upload {{pendingFiles.length||''}} file{{pendingFiles.length===1?'':'s'}}</button></div></section>
       <section v-else-if="modal==='folder'" class="modal-card small-modal" role="dialog"><div class="modal-header"><h2>Create a folder</h2><button class="icon-button" aria-label="Close" @click="modal=null"><X :size="19"/></button></div><label class="field-label">Folder name<input v-model="folderName" autofocus placeholder="e.g. Childhood stories" @keydown.enter="createFolder"/></label><p class="field-help">Created inside {{currentFolder?.name??'Home'}}.</p><div class="modal-footer"><button class="secondary-button" @click="modal=null">Cancel</button><button class="primary-button" :disabled="!folderName.trim()" @click="createFolder">Create folder</button></div></section>
       <section v-else-if="modal==='rename'" class="modal-card small-modal" role="dialog"><div class="modal-header"><h2>Rename item</h2><button class="icon-button" aria-label="Close" @click="modal=null"><X :size="19"/></button></div><label class="field-label">Name<input v-model="editName" autofocus @keydown.enter="rename"/></label><div class="modal-footer"><button class="secondary-button" @click="modal=null">Cancel</button><button class="primary-button" @click="rename">Rename</button></div></section>
       <section v-else-if="modal==='move'" class="modal-card small-modal" role="dialog"><div class="modal-header"><h2>Move {{modalItem?.name}}</h2><button class="icon-button" aria-label="Close" @click="modal=null"><X :size="19"/></button></div><label class="field-label">Destination<select v-model="destination"><option value="root">Home</option><option v-for="f in moveFolders" :key="f.id" :value="f.id">{{f.name}}</option></select></label><div class="modal-footer"><button class="secondary-button" @click="modal=null">Cancel</button><button class="primary-button" @click="move">Move</button></div></section>

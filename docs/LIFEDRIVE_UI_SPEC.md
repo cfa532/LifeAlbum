@@ -239,7 +239,7 @@ Replacing is explicit and describes whether the old object moves to trash or bec
 
 ### 6.4 Upload Progress
 
-The Files screen shows a compact progress surface while the full queue lives in Transfers. Closing the compact surface does not cancel work.
+Submitting the upload dismisses the preparation dialog immediately. A toast confirms that the files are uploading in the background and warns the user to keep the web page open until large files finish. The full queue and per-file progress live in Transfers; navigating within the application does not cancel work. While a browser upload is active, an attempt to close or reload the page invokes the browser's standard unsaved-work warning.
 
 Upload completion message distinguishes:
 
@@ -283,7 +283,7 @@ Completed records can be cleared from the client without deleting files.
 - PDF/text: system/native renderer.
 - Unsupported: large type icon, metadata, download/open-in.
 
-Preview loads metadata first, then content. It shows a clear download state rather than appearing frozen.
+Preview loads metadata first, then content. It shows a clear download state rather than appearing frozen. Images and videos preserve their aspect ratio and scale up or down to fit completely within the current viewport after reserving space for preview controls.
 
 ### 8.2 Details
 

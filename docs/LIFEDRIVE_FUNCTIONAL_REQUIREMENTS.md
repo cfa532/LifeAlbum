@@ -135,6 +135,7 @@ Unless a requirement names one platform, it applies to web, iOS, and Android wit
 | UPL-011 | P0 | Upload result shall expose committed, published, and replicated state independently. | A degraded result remains visible in transfer and health UI. |
 | UPL-012 | P1 | Mobile transfers shall continue in the background where the OS permits. | Background suspension does not corrupt state; work resumes when permitted. |
 | UPL-013 | P1 | The queue shall use configurable bounded concurrency. | Starting many files does not open an unbounded number of network streams. |
+| UPL-014 | P0 | Web shall dismiss the upload-preparation dialog after submission and continue the transfer through the background queue. | A toast directs the user to Transfers and warns against closing the page for a large active upload; reloading or closing an active upload invokes the browser's standard warning. |
 
 ## 8. Download, Offline Availability, and Preview
 

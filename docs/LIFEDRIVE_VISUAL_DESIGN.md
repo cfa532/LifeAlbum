@@ -65,7 +65,7 @@ The warm neutral background differentiates Inoku from blue-white enterprise clou
 
 ### Desktop web
 
-- A 232 px left rail contains the Inoku wordmark, primary destinations, storage use, and the current user.
+- A 232 px left rail contains the Inoku wordmark, primary destinations, storage use, and connection state.
 - The main canvas uses a maximum readable width while file tables can expand.
 - Search occupies the top center and remains accessible from every destination.
 - A contextual details panel opens on the right without taking the user away from the folder.
@@ -122,14 +122,14 @@ Dialogs name the affected file or folder and put the safest normal action first.
 
 ## 8. Phase I Screen Set
 
-1. Node connection and trusted sign-in
+1. Node connection and registration-free drive opening
 2. Files home and nested folder browser
 3. Upload preparation and collision handling
 4. Transfer center
 5. Search and filtered results
 6. Preview and object details
 7. Trash and restore
-8. Storage, protection, devices, and advanced node status
+8. Storage, protection, access model, and advanced node status
 9. Guarded version recovery
 
-The interactive web demo represents the everyday post-sign-in experience. Connection, destructive purge, and version restoration are represented as guarded secondary flows rather than the default first screen.
+The interactive web demo represents the everyday connected-drive experience. Connection, destructive purge, and version restoration are represented as guarded secondary flows rather than the default first screen.

@@ -3,8 +3,10 @@
 
     const API_VERSION = "v1"
     const DRIVE_ID = "lifeDrive"
+    const DRIVE_WORK_ROOT = "/appDrive"
     const TRASH_ROOT = "/.lifedrive-trash"
-    function url(mid, path) { return "mm://" + mid + ":cur" + path }
+    function committedUrl(mid, path) { return "mm://" + mid + ":last" + path }
+    function workPath(path) { return DRIVE_WORK_ROOT + path }
     function requestIdOf(value) { return value && typeof value.request_id === "string" && value.request_id.length <= 128 ? value.request_id : "req_" + Date.now() + "_" + Math.floor(Math.random() * 1000000) }
     function response(success, requestId, data, error) { const result = { success: success, api_version: API_VERSION, request_id: requestId, server_time: new Date().toISOString() }; if (success) result.data = data; else result.error = error; return result }
     function normalizeDirectory(value) {
@@ -44,17 +46,18 @@
         if (!opened || opened.success !== true || !opened.data) return opened
         driveMid = opened.data.drive_mid
         authSid = lapi.BELoginAsAuthor()
-        lapi.FilesStat(authSid, url(driveMid, trashPath))
-        lapi.FilesStat(authSid, url(driveMid, destinationParent))
+        lapi.FilesStat(authSid, workPath(trashPath))
+        lapi.FilesStat(authSid, workPath(destinationParent))
         try {
-            lapi.FilesStat(authSid, url(driveMid, destinationPath))
+            lapi.FilesStat(authSid, workPath(destinationPath))
             return response(false, requestId, null, { code: "lifedrive.file.already_exists", message_key: "error.file.already_exists", retryable: false, details: { path: destinationPath } })
         } catch (_) {}
-        lapi.FilesMv(authSid, url(driveMid, trashPath), url(driveMid, destinationPath), false)
-        const version = lapi.MMBackup(authSid, driveMid, "")
+        lapi.FilesMv(authSid, workPath(trashPath), workPath(destinationPath), false)
+        const rootCid = lapi.FilesFlush(authSid, DRIVE_WORK_ROOT)
+        const version = lapi.MFSetCid(authSid, driveMid, rootCid)
+        lapi.FilesStat(authSid, committedUrl(driveMid, destinationPath))
         return response(true, requestId, { drive_mid: driveMid, version: version, original_path: originalPath, destination_path: destinationPath }, null)
     } catch (error) {
-        if (authSid && driveMid) { try { lapi.MMRestore(authSid, driveMid, "last") } catch (_) {} }
         return response(false, requestId, null, { code: "lifedrive.trash.restore_failed", message_key: "error.trash.restore_failed", retryable: true })
     }
 })(request, args)

@@ -3029,6 +3029,24 @@ button:disabled {
   background: white;
 }
 
+.preview-text {
+  box-sizing: border-box;
+  width: min(920px, 100%);
+  max-height: 100%;
+  margin: 0;
+  padding: 32px 36px;
+  overflow: auto;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 18px;
+  background: #f8f6ef;
+  color: #282b27;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.28);
+  font: 500 16px/1.75 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+  overflow-wrap: anywhere;
+  text-align: left;
+  white-space: pre-wrap;
+}
+
 .preview-audio,
 .preview-placeholder {
   display: flex;

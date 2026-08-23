@@ -3,7 +3,8 @@
 
     const API_VERSION = "v1"
     const DRIVE_ID = "lifeDrive"
-    function url(mid, path) { return "mm://" + mid + ":cur" + path }
+    const DRIVE_WORK_ROOT = "/appDrive"
+    function workPath(path) { return DRIVE_WORK_ROOT + path }
     function requestIdOf(value) { return value && typeof value.request_id === "string" && value.request_id.length <= 128 ? value.request_id : "req_" + Date.now() + "_" + Math.floor(Math.random() * 1000000) }
     function response(success, requestId, data, error) { const result = { success: success, api_version: API_VERSION, request_id: requestId, server_time: new Date().toISOString() }; if (success) result.data = data; else result.error = error; return result }
     function normalizeTrashPath(value) {
@@ -25,12 +26,12 @@
         if (!opened || opened.success !== true || !opened.data) return opened
         driveMid = opened.data.drive_mid
         authSid = lapi.BELoginAsAuthor()
-        lapi.FilesStat(authSid, url(driveMid, trashPath))
-        lapi.FilesRm(authSid, url(driveMid, trashPath), true, false)
-        const version = lapi.MMBackup(authSid, driveMid, "")
+        lapi.FilesStat(authSid, workPath(trashPath))
+        lapi.FilesRm(authSid, workPath(trashPath), true, false)
+        const rootCid = lapi.FilesFlush(authSid, DRIVE_WORK_ROOT)
+        const version = lapi.MFSetCid(authSid, driveMid, rootCid)
         return response(true, requestId, { drive_mid: driveMid, version: version, trash_path: trashPath, purged: true }, null)
     } catch (error) {
-        if (authSid && driveMid) { try { lapi.MMRestore(authSid, driveMid, "last") } catch (_) {} }
         return response(false, requestId, null, { code: "lifedrive.object.purge_failed", message_key: "error.object.purge_failed", retryable: true })
     }
 })(request, args)

@@ -1,0 +1,16 @@
+[Unit]
+Description=LifeDrive streamed upload receiver
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=/home/pi/demo/lifedrive-stream.env
+ExecStart=/home/pi/.nvm/versions/node/v22.14.0/bin/node /home/pi/demo/lifeDriveStream/server.js
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=true
+PrivateTmp=false
+
+[Install]
+WantedBy=default.target

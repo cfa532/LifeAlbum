@@ -40,7 +40,7 @@ const query=ref(""), kindFilter=ref<"all"|Kind>("all"), protectionFilter=ref("al
 const menuId=ref<string|null>(null), transferMenuId=ref<string|null>(null), addMenu=ref(false), modal=ref<Modal>(null), modalItemId=ref<string|null>(null);
 const selectionMode=ref(false), selectedIds=ref<Set<string>>(new Set());
 const folderName=ref(""), editName=ref(""), destination=ref("root"), pendingFiles=ref<File[]>([]), uploadProgress=ref(0), uploadRunning=ref(false), shareLink=ref(""), toast=ref(""), mobileMenu=ref(false);
-const fileInput=ref<HTMLInputElement|null>(null), searchInput=ref<HTMLInputElement|null>(null), thumbnailUrls=ref<Record<string,string>>({}), previewUrl=ref(""), previewLoading=ref(false); let toastTimer:number|undefined, itemClickTimer:number|undefined, thumbnailRun=0;
+const fileInput=ref<HTMLInputElement|null>(null), searchInput=ref<HTMLInputElement|null>(null), thumbnailUrls=ref<Record<string,string>>({}), previewUrl=ref(""), previewText=ref<string|null>(null), previewLoading=ref(false); let toastTimer:number|undefined, itemClickTimer:number|undefined, thumbnailRun=0;
 
 const nav=computed(()=>[
   {id:"files" as View,label:"Files",icon:Files},{id:"search" as View,label:"Search",icon:Search},
@@ -99,7 +99,8 @@ function doubleClickItem(item:Item){
   showDetails(item);
 }
 function activate(item:Item){item.kind==="folder"?openFolder(item):openPreview(item)}
-function releasePreviewUrl(){if(previewUrl.value){URL.revokeObjectURL(previewUrl.value);previewUrl.value=""}}
+function releasePreviewUrl(){if(previewUrl.value){URL.revokeObjectURL(previewUrl.value);previewUrl.value=""}previewText.value=null}
+function isTextFile(item:Item){return Boolean(item.mimeType?.toLowerCase().startsWith("text/")||/\.(txt|md|markdown|json|csv|log|xml|yaml|yml)$/i.test(item.name))}
 async function refreshThumbnails(){
   const run=++thumbnailRun;
   const next:Record<string,string>={};
@@ -133,7 +134,7 @@ function createVideoCover(blob:Blob):Promise<string|null>{
 async function openPreview(item:Item){
   if(item.kind==="folder")return openFolder(item);
   selected.value=null;menuId.value=null;modalItemId.value=item.id;releasePreviewUrl();previewLoading.value=true;modal.value="preview";
-  const blob=await ensureItemBlob(item);if(blob)previewUrl.value=URL.createObjectURL(blob);
+  const blob=await ensureItemBlob(item);if(blob){if(isTextFile(item))previewText.value=await blob.text();else previewUrl.value=URL.createObjectURL(blob)}
   previewLoading.value=false;
 }
 function navigatePreview(direction:number){const current=modalItem.value;if(!current)return;const index=previewItems.value.findIndex(item=>item.id===current.id);if(index<0)return;const next=previewItems.value[(index+direction+previewItems.value.length)%previewItems.value.length];if(next)openPreview(next)}
@@ -193,7 +194,7 @@ async function upload(){
       updateTransfer(transfer.id,{status:"complete",progress:100,detail:`${formatSize(f.size)} · Stored on gen8`});
     }catch(error){const code=error instanceof Error?error.message:"lifedrive.remote.unavailable";updateTransfer(transfer.id,{status:"failed",detail:`Saved locally · gen8 upload failed · ${code}`});connectionState.value="offline"}
   }
-  await refreshThumbnails();uploadRunning.value=false;modal.value=null;notify(`${files.length} file${files.length===1?"":"s"} processed.`);
+  void refreshThumbnails();uploadRunning.value=false;modal.value=null;notify(`${files.length} file${files.length===1?"":"s"} processed.`);
 }
 async function createFolder(){
   const name=folderName.value.trim();if(!name)return;
@@ -303,6 +304,7 @@ onMounted(()=>{addEventListener("keydown",keydown);addEventListener("hashchange"
           <video v-else-if="modalItem?.kind==='video'&&previewUrl" class="preview-video" :src="previewUrl" controls autoplay></video>
           <div v-else-if="modalItem?.kind==='audio'&&previewUrl" class="preview-audio"><span :class="modalItem.accent"><FileAudio :size="54"/></span><h3>{{modalItem.name}}</h3><audio :src="previewUrl" controls autoplay></audio></div>
           <iframe v-else-if="modalItem?.kind==='pdf'&&previewUrl" class="preview-pdf" :src="previewUrl" :title="modalItem.name"></iframe>
+          <pre v-else-if="previewText!==null" class="preview-text">{{previewText}}</pre>
           <div v-else class="preview-placeholder" :class="modalItem?.accent"><component :is="icon(modalItem?.kind??'file')" :size="68"/><h3>{{modalItem?.name}}</h3><p v-if="modalItem?.demo">This sample shows how the preview opens. Its original file bytes are not stored in the demo.</p><p v-else>This file type does not have a browser preview. You can download it to open it in another app.</p><button v-if="modalItem" class="preview-download" @click="download(modalItem)"><Download :size="18"/>Download file</button></div>
           <button v-if="previewItems.length>1" class="preview-nav preview-previous" aria-label="Previous file" @click="navigatePreview(-1)"><ArrowLeft :size="24"/></button><button v-if="previewItems.length>1" class="preview-nav preview-next" aria-label="Next file" @click="navigatePreview(1)"><ArrowRight :size="24"/></button>
         </div>

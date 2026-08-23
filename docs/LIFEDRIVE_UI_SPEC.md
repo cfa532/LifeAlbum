@@ -14,7 +14,7 @@ The UI must:
 - Feel native on each platform.
 - Remain responsive in large folders and during large transfers.
 - Use ordinary file-management language before Leither terminology.
-- Keep object IDs, MiMei versions, and provider details available but secondary.
+- Keep canonical paths, MiMei versions, and provider details available but secondary.
 - Distinguish saved locally, published, replicated, offline, and failed states.
 - Prevent accidental permanent deletion or whole-drive restoration.
 - Preserve equivalent behavior across platforms without forcing identical layouts.
@@ -96,7 +96,7 @@ Every major screen supports these states explicitly:
 
 Status must use text and icon in addition to color.
 
-## 4. Connect and Sign-In Experience
+## 4. Connect and Open-Drive Experience
 
 ### 4.1 Node Screen
 
@@ -105,28 +105,25 @@ Fields and actions:
 - Node address.
 - Saved-node selector.
 - Connect action.
-- Advanced area for node ID, API version, security backend, and public owner-key identity.
+- Advanced area for node ID, API version, security backend, and drive `mid`.
 
 After connection, show:
 
 - Verified node name/ID.
 - Leither version.
 - Security indicator: **Compatibility Security** or a versioned native Leither security mode.
-- Continue to authorization.
+- Open the household drive.
 
 The user must confirm a previously unseen node identity. A changed identity for a saved address is a blocking warning, not a normal reconnect.
 
-### 4.2 Sign-In Screen
+### 4.2 Registration-Free Phase I
 
-- Selected public identity/account and node.
-- **Unlock** or **Authorize** action that proves the registered application device key, normally after platform biometric or device authentication.
-- Clear statement that neither the owner key file nor the device private key is uploaded.
-- Recovery path for an unregistered, revoked, missing, locked, or rejected device credential.
-- Compatibility Security explanation available without blocking ordinary owner use.
+- Show the configured node and deterministic `lifeDrive` drive.
+- State clearly that Phase I has no account or device registration.
+- Explain Compatibility Security without blocking ordinary household-drive use.
+- Never ask the user for a key filename, private key, username, or user ID.
 
-Successful sign-in transitions to drive open/create and then Files. It does not show a technical initialization screen unless initialization fails.
-
-The UI never asks the user to paste a private key. A local key-file selection step appears only during trusted node bootstrap, configures protected local custody, and never transfers the file through a normal client request. Adding another device requires approval from an active owner device or a new local bootstrap.
+Successful connection opens or creates the deterministic File MiMei and transitions to Files. Device sign-in and delegated access remain future security-backend features and are not represented by simulated controls.
 
 ## 5. Files Screen
 
@@ -302,7 +299,7 @@ Primary details:
 
 Advanced details:
 
-- Stable object ID.
+- Canonical File MiMei path.
 - Drive `mid`.
 - Last committed version observed.
 - Ciphertext/content integrity state.
@@ -391,12 +388,12 @@ Search states distinguish:
 
 Sections:
 
-### Account and Node
+### Household Drive and Node
 
-- User identity.
 - Node name/ID and address.
-- Connection and session state.
-- Sign out.
+- Connection state.
+- Deterministic drive mark and `mid`.
+- Compatibility Security disclosure.
 
 ### Storage Protection
 
@@ -417,10 +414,7 @@ The detail screen can expose provider IDs and timestamps.
 
 ### Devices
 
-- Current device marker.
-- Device name, platform, registration date, and last activity.
-- Revoke action for other devices.
-- Fresh authorization before revocation when required.
+Device registration and revocation are not shown in Phase I. This section may be introduced only when the production authentication backend can enforce it.
 
 ### Access
 

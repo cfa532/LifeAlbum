@@ -27,17 +27,9 @@ TweetBackendApp is a structural precedent, not a storage precedent. Its database
 
 Inoku is designed and presented as a standalone cloud drive. Its user interface must be complete and understandable without referring to another product.
 
-The server still preserves useful internal metadata about stored material, including capture time, event candidates, timeline placement, topics, themes, places, and other future enrichment signals. This metadata is:
+Phase I deliberately keeps the storage model equal to the visible filesystem. Directories express relationships, file names are stored names, and file bytes live at their visible paths. No catalog, per-object JSON, relationship JSON, or separate payload object is required by the fundamental drive.
 
-- Private implementation data, not a visible product dependency.
-- Stored as encrypted JSON files in the owner's File-type MiMei.
-- Addressed by stable LifeDrive object ID.
-- Updated as files are imported or their known facts change.
-- Preserved across rename and move operations.
-- Exportable with the drive and safe for future authorized consumers.
-- Excluded from normal Files, Search, Transfers, and Trash UI unless a standalone LifeDrive feature later needs it.
-
-The drive remains useful even when no enrichment process is enabled. A minimal catalog envelope with objective import facts is written as part of the normal file commit; optional enrichment may fail or be disabled without blocking the file operation. Neither form of metadata becomes the authority for the directory hierarchy.
+Future enrichment may track capture time, event candidates, timeline placement, topics, themes, places, and similar signals. Such metadata must remain an optional private sidecar that never becomes necessary for listing, opening, moving, exporting, or recovering the ordinary drive tree.
 
 ## 3. System Position
 
@@ -47,9 +39,11 @@ Vue web | Swift/UIKit iOS | Kotlin Android
                          |
               versioned LifeDrive API
                          |
-LifeDriveServerApp inside Leither
-request validation | SecurityCompat | drive operations | transfers
-commit serialization | internal metadata | publish/replica coordination
+LifeDriveServerApp inside Leither       LifeDriveStreamServer on the node
+request validation | SecurityCompat     one-request HTTP byte streaming
+drive operations | range reads          local IPFS import | serialized commit
+                    \                   /
+                     built-in Leither operations
                          |
                   built-in lapi
                          |
@@ -69,9 +63,9 @@ LifeDriveServerApp owns:
 - Device challenge, proof, session issuance, refresh, and revocation.
 - Drive discovery, deterministic creation, and authoritative-node routing.
 - Reads from committed `last` state.
-- Serialized mutations against `cur` followed by one logical backup.
-- Folder and file operations using stable object IDs.
-- Upload-session allocation, chunk acceptance, resumption, verification, and commit.
+- Serialized mutations against `/appDrive`, followed by one flush and `MFSetCid` commit.
+- Folder and file operations using normalized canonical paths.
+- Streamed-upload validation, bounded temporary storage, length verification, and serialized commit.
 - Download information and verified range delivery.
 - Trash, restore, purge, and version recovery orchestration.
 - Publication, provider, replica, and protection-state reporting.
@@ -174,10 +168,10 @@ Exact JavaScript `lapi` names are confirmed against the installed Leither runtim
 ### 6.2 Read and Write Authority
 
 - Normal reads use `last` or an explicitly requested immutable version.
-- Mutations open the authoritative drive's `cur` state.
-- One server mutation writes every related object, operation, and metadata file before one backup.
-- The server never exposes incomplete `cur` content as committed data.
-- Publication and replication occur after backup and are reported independently.
+- Mutations update the authoritative node's `/appDrive` Files tree.
+- One server mutation writes every related file before one flush and `MFSetCid` commit.
+- The server never exposes an incomplete working-tree CID as committed data.
+- Publication and replication occur after the local File-MiMei commit and are reported independently.
 
 ### 6.3 Single Writer
 
@@ -189,21 +183,19 @@ If the expected version is stale, the server either performs a defined safe reba
 
 ### 7.1 Upload
 
-1. The client asks the server to create an upload session for a destination folder and proposed file metadata.
-2. The server validates name, rights, quota, expected drive version, and object scope.
-3. The server allocates a stable file object ID and a Leither temporary file outside the MiMei tree.
-4. The client sends bounded binary chunks in `args` with session ID, offset, length, and chunk integrity information in `request`.
-5. The server writes chunks at validated offsets and reports authoritative received ranges.
-6. Completion verifies size and integrity before attaching anything to the visible tree.
-7. The server writes the payload, `object.json`, operation record, idempotency record, and initial internal metadata record into `cur`.
-8. One backup commits the complete object.
-9. Publication and replica work continue as separate observable states.
+1. The client sends the file as one HTTP request with canonical destination metadata and a declared length.
+2. The stream companion validates the private-development grant, name, path, length, and object scope.
+3. The request body streams into a private temporary file on the authoritative node; the complete payload is never buffered in JavaScript memory.
+4. The receiver verifies the received length and adds the local path to IPFS.
+5. Under the per-drive mutation queue, it rejects a destination collision, ensures the parent path, and references the file CID at `/appDrive/<path>`.
+6. It flushes `/appDrive` and commits the resulting directory CID to the File MiMei.
+7. Publication and replica work continue as separate observable states.
 
-An abandoned or corrupt upload remains temporary and is removed by expiry policy. It never appears as a file in `last`.
+An abandoned or corrupt upload remains temporary and never appears in `last`; the receiver removes its temporary file when the request ends. Resumable range sessions remain a later protocol extension rather than a reason to route every normal LAN upload through MApp chunks.
 
 ### 7.2 Download
 
-The server authorizes the stable object ID against a committed version, resolves the payload, and supports bounded range reads. The API provides declared length, media type, integrity data, and content disposition separately from the bytes. Decryption occurs on the authorized client whenever the active encryption profile permits it.
+The server authorizes the canonical path against a committed version and supports bounded range reads directly from that path. The API provides length, media type, and content disposition separately from the bytes. Decryption occurs on the authorized client whenever the active encryption profile permits it.
 
 ## 8. Initial Entry Catalog
 
@@ -267,43 +259,37 @@ The first server application should expose these entry groups. Names are illustr
 
 Delegated access entries remain feature-flagged until the security gates in `LIFEDRIVE_INTERIM_SECURITY.md` are satisfied.
 
+### Implemented demo vertical slice
+
+The current implementation uses a smaller concrete entry set while the full v1 entry catalog above remains the target contract:
+
+- `drive_open`, `drive_list`
+- `folder_create`
+- `upload_begin`, `upload_write`, `upload_complete`, `upload_abort` (legacy MApp fallback)
+- `file_get_info`, `file_read`
+- `object_move`, `object_copy`
+- `object_trash`, `trash_list`, `trash_restore`, `object_purge`
+
+The default household drive is resolved deterministically with File MiMei type `1`, extension `lifedrive.app-drive/v1`, and mark `lifeDrive`. It requires no registration or user ID. Normal LAN uploads stream to a node-local temporary file, are added to IPFS locally, referenced under `/appDrive`, flushed, and committed to the File MiMei; readers open `last`.
+
+Normal rename and move use `FilesMv`; copy uses `FilesCopy`. Trash remains filesystem-native: a root object is moved to `/.lifedrive-trash/<encoded-original-path>`, which preserves folder subtrees and makes the original location reversible without a JSON record. Restore moves that entry back to the original or selected parent, and purge uses recursive `FilesRm`. Each successful logical mutation flushes `/appDrive` and commits its root CID with `MFSetCid`.
+
 ## 9. Internal Metadata Tracking
 
-Each stored object may have a private catalog record at:
+Phase I does not create internal JSON metadata. The directory tree and files are sufficient for the standalone cloud-drive functions.
 
-```text
-/.system/catalog/objects/<object-id>.json
-```
-
-The record tracks known facts and inferred candidates without changing the file object or its location in the drive. Its initial fields include:
-
-- Original creation and modification times.
-- Import time and import source.
-- Capture time and time-zone confidence.
-- Optional timeline sort range.
-- Event candidates.
-- Topic or tag candidates.
-- Theme candidates.
-- Place and people candidates when available.
-- The source, algorithm/profile, confidence, and review state of every inference.
-- The object revision from which the metadata was derived.
-
-Facts supplied by the operating system are distinguished from inferred values. Low-confidence guesses are retained as candidates, not promoted to facts. A rename or move does not discard the catalog record because it is keyed by stable object ID. A payload replacement invalidates derivations tied to the earlier content identity.
-
-Phase I creates and maintains the catalog envelope and objective import facts. Expensive media analysis and user-facing semantic experiences are later capabilities. The normal cloud-drive UI does not expose event, timeline, topic, or theme concepts.
+If later features require facts that Leither's filesystem does not supply—such as starred state, capture-time correction, or enrichment candidates—they may use a reserved private sidecar area. Sidecars are optional, must be rebuildable or exportable, and must never replace filesystem paths as the authority for file existence or hierarchy.
 
 ## 10. Security Boundary
 
 The server is the enforcement point for the temporary `SecurityCompat` backend:
 
-- A configured key handle resolves to one owner's Leither key file outside the repository and MiMei.
+- A configured key handle resolves to the deployment's Leither author key file outside the repository and MiMei.
 - A client never supplies a key filename, raw command, passport path, or low-level right value.
-- Possession of a server-side owner key does not authenticate a remote client.
-- Normal clients prove registered device keys and receive short-lived sessions.
-- Every protected entry authorizes the action and stable resource scope.
-- Long-running mutations recheck authorization immediately before backup.
+- Phase I discloses that its private-network compatibility grant is a feature gate, not user authentication.
+- Every protected entry authorizes an allowlisted action against the fixed `lifeDrive` resource.
 - Privileged Leither calls are allowlisted by server action.
-- Audit records exclude secrets and are committed as JSON files.
+- Logs and responses exclude keys, key paths, file bytes, and raw exception objects.
 
 The compatibility layer remains replaceable by native Leither security without changing the client API or storage operations.
 
@@ -334,7 +320,7 @@ The compatibility layer remains replaceable by native Leither security without c
 
 ### Server milestone 2 — First complete file path
 
-- Implement resumable upload, verification, object JSON, catalog JSON, one backup, and range download.
+- Implement resumable upload, size verification, direct final-path placement, one backup, and range download.
 - Demonstrate one file traveling from the browser into Leither and back unchanged.
 
 ### Server milestone 3 — File management
@@ -358,13 +344,13 @@ LifeDriveServerApp's Phase I foundation is acceptable when:
 - It has no third-party runtime dependency or package installation step.
 - No authoritative path uses database-type MiMei or database-style persistence calls.
 - Clients perform privileged storage work only through versioned server entries.
-- A large upload is chunked, resumable, and invisible until one complete backup.
+- A large upload is streamed with bounded memory and remains invisible until the complete tree CID is committed.
 - A lost response cannot duplicate a committed mutation.
 - Reads use committed versions and stale writes never silently overwrite them.
 - The same file is visible and downloadable through web, iOS, and Android contracts.
-- Internal event, timeline, topic, and theme metadata remains private, portable, and independent of the primary UI.
-- Clearing every rebuildable cache does not lose drive data or catalog metadata.
+- Optional event, timeline, topic, and theme metadata remains private and independent of the primary UI.
+- Clearing every rebuildable cache does not lose the ordinary drive directory tree or file contents.
 
 ## 14. Final Server Statement
 
-> LifeDriveServerApp is a dependency-free JavaScript application running inside Leither. It is the authoritative service boundary for Inoku clients, translates versioned cloud-drive operations into File-type MiMei changes, commits coherent file trees, maintains private forward-compatible metadata, and keeps unfinished Leither security behind one replaceable compatibility layer.
+> LifeDriveServerApp is a dependency-free JavaScript application running inside Leither. It is the authoritative service boundary for Inoku clients, maps cloud-drive operations to one File-type MiMei directory tree marked `lifeDrive`, commits flushed `/appDrive` roots with `MFSetCid`, and keeps unfinished Leither security behind one replaceable compatibility layer.

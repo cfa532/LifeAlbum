@@ -1,15 +1,17 @@
 # LifeDrive Interim Security and Authorization Compatibility Layer
 
-**Status:** Phase I compatibility design; not a claim of production-ready Leither authorization  
+**Status:** Future production-compatibility design; current Phase I remains registration-free private development
 **Applies to:** LifeDrive service, Leither adapter, Vue web, Swift/UIKit iOS, and Kotlin Android  
-**Current root credential:** One user-owned Leither private-key file; the filename is arbitrary (`gen8.key` is only one local example)  
+**Current root credential:** One deployment-configured Leither author key file; the filename is arbitrary (`gen8.key` is only one local example)
 **Replacement target:** Native Leither identity, passport, session, and MiMei-right enforcement when production-ready
 
 ## 1. Decision
 
 Leither's intended key, certificate, passport, session, and MiMei-right model is the long-term security foundation. That complete authentication and authorization path is still under development and is not yet a production dependency for LifeDrive.
 
-Phase I introduces an application-owned **Security Compatibility Layer**, called `SecurityCompat` in this document. It is implemented at the LifeDriveServerApp boundary inside Leither. Every LifeDrive authentication decision, rights check, and privileged Leither operation passes through this layer; foreground clients do not invoke privileged `lapi` operations directly. It provides one stable application contract with two replaceable backends:
+The current Phase I household build has no account, username, device registration, or delegated-access flow. LifeDriveServerApp places an application-owned **Security Compatibility Layer**, called `SecurityCompat`, around privileged Leither operations and discloses that it is a private-development feature gate rather than authentication. Foreground clients do not invoke privileged `lapi` operations directly.
+
+The longer-term contract described in the remainder of this document has two replaceable backends:
 
 1. **Compatibility backend:** Uses the user's configured Leither private-key file for owner-authorized operations and enforces delegated rights in LifeDrive.
 2. **Native backend:** Will use production Leither passports, sessions, and MiMei rights without changing client behavior or LifeDrive business rules.
@@ -32,7 +34,7 @@ These commands demonstrate the intended security model, but LifeDrive must not a
 
 ### 3.1 What the owner key means
 
-Each LifeDrive owner has a distinct Leither key file. Its public identity binds the owner to the drive. Possession of the private key authorizes owner-level operations that Leither currently protects, such as publication.
+The current household deployment has one configured Leither author key file. A later multi-owner product must give each owner a distinct key file whose public identity binds that owner to a drive. Possession of the private key authorizes operations that Leither currently protects, such as publication.
 
 The owner key is a signing and authority credential. It is not:
 
@@ -49,7 +51,7 @@ The compatibility backend runs beside the trusted Leither node or inside another
 
 Clients never provide an arbitrary key path. A request identifies an already registered key handle; deployment configuration resolves that handle to the local key file. This prevents path substitution and accidental use of another user's credential.
 
-Normal client authentication uses a separate application device key registered during trusted owner enrollment. The device private key stays in the platform's protected storage and signs session challenges. The executor must never “authenticate” a remote caller by signing the caller's challenge with the server-held owner key; that would prove only that the server has the key, not who made the request.
+Device registration is not implemented in the registration-free household phase. When production client authentication is introduced, it should use a separate application device key registered during trusted owner enrollment. The device private key stays in the platform's protected storage and signs session challenges. The executor must never “authenticate” a remote caller by signing the caller's challenge with the server-held owner key; that would prove only that the server has the key, not who made the request.
 
 ### 3.3 Current limitation
 

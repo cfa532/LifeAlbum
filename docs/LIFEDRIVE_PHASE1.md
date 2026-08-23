@@ -6,13 +6,13 @@
 **iOS:** Swift with UIKit; SwiftUI is not used
 **Android:** Kotlin with native Android APIs
 **Server:** Plain JavaScript LifeDriveServerApp running in Leither; no third-party libraries
-**Storage:** File-type MiMei only; JSON objects and directory relationships
+**Storage:** One direct File-type MiMei directory tree marked `lifeDrive`
 
 Detailed implementation contracts:
 
 - `LIFEDRIVE_FUNCTIONAL_REQUIREMENTS.md` — numbered behavior and acceptance rules.
 - `LIFEDRIVE_UI_SPEC.md` — shared information architecture and native platform interaction.
-- `LIFEDRIVE_DATA_MODEL.md` — canonical File-type MiMei tree and JSON format.
+- `LIFEDRIVE_DATA_MODEL.md` — canonical direct File-type MiMei tree and path rules.
 - `LIFEDRIVE_SERVER_APP.md` — server entries, responsibilities, API boundary, and development plan.
 - `LIFEDRIVE_INTERIM_SECURITY.md` — temporary per-user key, session, rights, and migration boundary.
 
@@ -49,19 +49,19 @@ The clients do not share UI code. They share:
 
 ### 3.1 Included
 
-- One personal drive per user.
+- One default household drive marked `lifeDrive`, with no registration requirement.
 - A LifeDriveServerApp deployed inside Leither using plain JavaScript entry files and built-in `lapi` only.
 - A versioned client/server API through which all privileged drive operations pass.
 - Connection to an existing Leither node.
-- Leither key-derived owner identity and security-capability detection.
-- Interim `SecurityCompat` owner authentication and authorization using one configured Leither private-key file per user; its filename is deployment-specific.
+- Server-author key handling and security-capability detection.
+- Interim `SecurityCompat` authorization using the server's configured Leither author key; its filename is deployment-specific.
 - File and folder browsing.
 - Upload, download, preview, rename, move, copy, trash, restore, and purge.
 - Multiple-file transfer queues with progress, retry, cancel, and resume.
 - Foreground synchronization on every platform.
 - Supported background transfers on iOS and Android.
 - Basic filename search.
-- Private internal catalog records for import facts and forward-compatible event, timeline, topic, and theme candidates.
+- Optional private metadata only when a standalone LifeDrive feature cannot be represented by normal filesystem paths.
 - MiMei commit history and guarded whole-drive recovery.
 - Node, storage, publication, and replica-health status.
 - English and Chinese interface foundations.
@@ -83,36 +83,32 @@ The clients do not share UI code. They share:
 
 ## 4. User Roles and Authority
 
-Phase I has one production human role: the drive owner. Each owner has a distinct Leither key file. LifeDriveServerApp references that key through a fixed server-side handle; the private key is never uploaded by a web or mobile client.
+Phase I has one local household role: the drive user. It deliberately has no account, username, or device-registration flow. LifeDriveServerApp uses its deployment-specific Leither author key through a fixed server-side handle; the key filename can vary and its private bytes are never sent to a web or mobile client.
 
-Because native Leither authentication and delegated authorization are still under development, Phase I routes every security decision through the `SecurityCompat` contract implemented by LifeDriveServerApp. Trusted local bootstrap verifies the owner key and registers an application device key. Normal clients prove the device key—not access to the server-held owner key—to obtain short-lived sessions. The compatibility backend checks LifeDrive rights and invokes allowlisted Leither operations with the correct owner's key. Delegated View, Modify, Publish, and Delete grants are modeled now but remain feature-flagged until their cryptographic and content-key paths are proven.
+Because native Leither authentication and delegated authorization are still under development, Phase I routes privileged operations through the `SecurityCompat` wrapper in LifeDriveServerApp. The wrapper identifies the current mode honestly as **Compatibility Security** and invokes only allowlisted Leither operations. Device identity, sign-in, delegated View/Modify/Publish/Delete grants, and multi-owner isolation remain future security-backend capabilities; they are not simulated with a mandatory JSON catalog inside the drive.
 
 One Leither node is the authoritative write node for the drive. Other approved nodes may serve read replicas. Clients never select a replica as the write authority merely because it responds faster.
 
 The owner can:
 
-- Add and remove authorized devices.
 - View the authoritative node and replica state.
 - Manage files and folders.
 - Restore from trash or a retained MiMei version.
-- Export all drive content and JSON metadata.
-- Create and revoke experimental scoped grants when delegated mode is explicitly enabled.
+- Export the complete file and directory tree.
 
 ## 5. Fundamental Functions
 
-### 5.1 Node Connection and Sign-In
+### 5.1 Node Connection and Drive Opening
 
 The user can:
 
 - Enter or select a Leither node address.
 - See whether the node is reachable and compatible.
-- Complete trusted owner bootstrap locally, then authenticate normal sessions by proving a registered application device key.
-- Create a new primary drive or open the existing deterministic drive MiMei.
-- Register the current device and its public key.
-- Reconnect automatically while credentials remain valid.
-- Sign out and remove local decrypted state.
+- Open or create the deterministic File MiMei with mark `lifeDrive`.
+- Reconnect automatically to the configured household drive.
+- See that the current build is registration-free and uses Compatibility Security.
 
-The client displays the target node and public owner-key identities before first authorization so a user does not unknowingly connect to the wrong node or key. Diagnostics label the interim backend **Compatibility Security**.
+The client displays the target node identity in diagnostics so the user can recognize the configured household server. It does not present registration, login, device, or delegated-right controls before those capabilities are real.
 
 ### 5.2 File and Folder Browser
 
@@ -124,10 +120,10 @@ The main browser provides:
 - Sorting by name, modified time, size, and type.
 - Manual refresh and current sync state.
 - Multi-selection.
-- Object details: name, type, size, timestamps, object ID, and committed version.
+- Object details: name, type, size, timestamps where available, canonical path, and committed version.
 - Empty, loading, offline, degraded, and error states.
 
-The client addresses objects by stable object ID, not by user-entered physical paths. Human names are presentation metadata.
+The Phase I server addresses remote objects by normalized paths inside the File MiMei. Clients may retain local UI identifiers, but every remote mutation resolves and validates the canonical path on the server.
 
 ### 5.3 Folder Operations
 
@@ -153,7 +149,7 @@ The owner can upload one or many files from platform-native sources:
 
 Required upload behavior:
 
-- Stream in chunks; never load the whole file into memory.
+- Stream the request body directly to node-local temporary storage; never load the whole file into JavaScript memory.
 - Encrypt before distributed storage.
 - Show per-file and aggregate progress.
 - Retry transient errors with bounded backoff.
@@ -162,7 +158,7 @@ Required upload behavior:
 - Detect a name collision before commit and offer replace, keep both, or cancel.
 - Keep incomplete data outside the committed MiMei tree.
 - Verify integrity before attaching the object to `cur`.
-- Commit payload, object JSON, and operation record in one backup.
+- Copy the completed temporary file to its canonical `cur` path and create one backup.
 
 ### 5.5 Download, Preview, and Export
 
@@ -181,9 +177,9 @@ Decrypted temporary files are protected and removed after use according to platf
 
 ### 5.6 Rename, Move, and Copy
 
-- Rename updates `display_name` and preserves object ID.
-- Move changes the object's parent directory and preserves object ID.
-- Copy creates a new object ID and records source provenance.
+- Rename changes the canonical path and preserves the file bytes.
+- Move changes the canonical path and parent directory.
+- Copy creates a second directory entry at a new canonical path.
 - Every mutation supplies an expected base MiMei version and an idempotency key.
 - A conflicting mutation creates a clearly named conflict copy or asks the user; it never silently overwrites newer data.
 
@@ -209,7 +205,7 @@ Phase I search is intentionally limited to object metadata:
 - Results identify their containing folder.
 - Selecting a result opens its location or preview.
 
-Search may use a local platform index—IndexedDB on web and a rebuildable local store on mobile—but that index is never authoritative. It can be deleted and reconstructed from the committed JSON object tree.
+Search may use a local platform index—IndexedDB on web and a rebuildable local store on mobile—but that index is never authoritative. It can be deleted and reconstructed from the committed File MiMei tree.
 
 ### 5.9 Transfer Center
 
@@ -229,12 +225,11 @@ The settings/status experience shows:
 
 - Connected Leither node identity and version.
 - Authoritative drive `mid` and current committed version.
-- Reachability and authentication status.
+- Reachability and Compatibility Security status.
 - Used and available storage.
 - Local commit, publication, and replica-policy status.
 - Known approved provider count.
 - Last successful refresh and last error.
-- Device registration and sign-out controls.
 
 Technical identifiers can be placed behind a detail view rather than dominating the normal interface.
 
@@ -247,20 +242,20 @@ MiMei backups preserve whole-drive versions. Phase I provides a guarded recovery
 - Restore a selected version into a new `cur` state.
 - Create a new backup after restoration.
 
-Per-file version history and merge are deferred. Trash and operation records are the normal user-level recovery tools.
+Per-file version history and merge are deferred. Trash and whole-drive backups are the normal user-level recovery tools.
 
 ## 6. Shared Screens and Navigation
 
 All three clients implement the same conceptual destinations:
 
-1. **Connect and Sign In**
+1. **Connect**
 2. **Files** — root and folder browser
 3. **Search**
 4. **Transfers**
 5. **Trash**
 6. **Preview or File Details**
 7. **Storage and Node Status**
-8. **Settings and Devices**
+8. **Settings**
 9. **Version Recovery** — guarded advanced function
 
 Navigation follows platform conventions rather than forcing pixel-identical behavior.
@@ -271,32 +266,20 @@ The clients use one logical service contract exposed by LifeDriveServerApp. Exac
 
 The server source is dependency-free plain JavaScript. Public entry names use lower snake case and map to the logical operations below. Each entry accepts structured request fields plus optional binary `args` and returns the standard success/error envelope defined in `LIFEDRIVE_SERVER_APP.md`.
 
-### 7.1 Session and Device
-
-- `Session.Connect`
-- `Session.BeginDeviceChallenge`
-- `Session.CompleteDeviceProof`
-- `Session.Refresh`
-- `Session.Logout`
-- `Device.Register`
-- `Device.List`
-- `Device.Revoke`
-
-### 7.2 Access and Rights
-
-- `Access.GetSecurityMode`
-- `Access.GetMyRights`
-- `Access.ListGrants`
-- `Access.CreateGrant`
-- `Access.RevokeGrant`
-- `Access.Check`
-
-The client uses stable LifeDrive rights and never sends a key-file path, raw CLI argument, passport implementation detail, or numeric Leither right.
-
-### 7.3 Drive and Objects
+### 7.1 Connection
 
 - `Drive.OpenOrCreate`
 - `Drive.GetState`
+- `Access.GetSecurityMode`
+
+### 7.2 Future Access and Rights
+
+- `Access.Check`
+
+The Phase I client never sends a key-file path, raw CLI argument, passport implementation detail, or numeric Leither right. Grant-management entries remain deferred until the security backend is production-ready.
+
+### 7.3 Drive and Objects
+
 - `Object.Get`
 - `Object.ListChildren`
 - `Object.CreateFolder`
@@ -332,13 +315,10 @@ The client uses stable LifeDrive rights and never sends a key-file path, raw CLI
 
 Every mutation carries:
 
-- Authenticated actor and device.
-- Drive `mid`.
-- Stable target object ID.
+- Canonical target path relative to the `lifeDrive` root.
 - Expected base `last` version.
 - Unique idempotency key.
 - Client operation timestamp for diagnostics, not ordering authority.
-- Security backend and grant references supplied by the service, not trusted from the client.
 
 ### 7.7 Required Mutation Result
 
@@ -348,7 +328,7 @@ A successful response distinguishes:
 accepted -> committed -> published -> replicated
 ```
 
-It returns the new committed version, affected object IDs, operation ID, and replication state. A request can be committed successfully while publication or replication remains pending.
+It returns the new committed version, affected canonical paths, operation ID where supported, and replication state. A request can be committed successfully while publication or replication remains pending.
 
 ## 8. Transfer State Machine
 
@@ -372,7 +352,7 @@ Side states:
 - `failed`
 - `canceled`
 
-The client persists enough non-secret session information to resume after restart. LifeDriveServerApp remains the authority for uploaded chunk ranges and commit state.
+The current private-LAN web path restarts an interrupted single-request upload. Persisted received ranges and cross-restart resumption remain a later transfer-protocol extension; the authoritative node remains responsible for commit state.
 
 ## 9. Synchronization Model
 
@@ -397,9 +377,9 @@ Authoritative content never lives only in a client cache.
 - Vue and TypeScript application.
 - IndexedDB for rebuildable metadata, search, and resumable-transfer state.
 - Web Crypto for supported cryptographic operations.
-- Browser file and stream APIs for chunked transfer.
+- Browser file and stream APIs for continuous HTTP transfer with progress reporting.
 - Clear warning that browser background execution is limited.
-- Sensitive state removed on sign-out.
+- Decrypted temporary state is short-lived and removable from settings.
 
 ### 10.2 iOS
 
@@ -426,7 +406,7 @@ The full `DocumentsProvider` integration is deferred, so Phase I does not mount 
 
 ### 10.4 Local Caches
 
-Platform databases are allowed only for local, rebuildable caches. They are not MiMei databases and never become the source of truth. A user must be able to delete the application cache and reconstruct the same drive view from File-type MiMei JSON and files.
+Platform databases are allowed only for local, rebuildable caches. They are not MiMei databases and never become the source of truth. A user must be able to delete the application cache and reconstruct the same drive view directly from File-type MiMei directories and files.
 
 ## 11. Performance Principles
 
@@ -467,10 +447,10 @@ Every error contains a stable machine code, localized user message key, retryabi
 - Prove a minimal plain-JavaScript entry inside the installed Leither runtime.
 - Establish the `lifeDrive` deployment directory and operator script; upload the application, run `lapp backup`, record the `appId` created by backup, and publish that returned ID.
 - Confirm built-in JavaScript APIs for File-type MiMei, temporary files, backup, publication, and binary `args`.
-- Freeze the server entry catalog, response envelope, API behavior, and JSON schemas.
+- Freeze the server entry catalog, response envelope, direct-path API behavior, and error codes.
 - Implement LifeDriveServerApp health, capabilities, Leither adapter, and centralized authorization entries without third-party libraries.
 - Establish Vue, UIKit, and Kotlin application shells.
-- Implement `SecurityCompat`, fixed per-owner key handles, trusted owner bootstrap, application device-key proof, short-lived sessions, and drive open/create.
+- Implement `SecurityCompat`, the fixed deployment key handle, and registration-free drive open/create.
 - Enforce safe key-file permissions, allowlisted privileged calls, and Compatibility Security disclosure.
 - Establish shared fixtures and error-code catalog.
 
@@ -478,7 +458,7 @@ Every error contains a stable machine code, localized user message key, retryabi
 
 - Open a real File-type MiMei through LifeDriveServerApp and list root and nested folders in Vue.
 - Upload one real file, commit it once, and download the same verified bytes through the server.
-- Create the object's private internal catalog record without adding semantic concepts to the UI.
+- Reconstruct the visible hierarchy directly from the committed File MiMei tree.
 - Freeze the proven v1 behavior before reproducing it on mobile.
 
 ### Milestone 3 — Native Read-Only Parity
@@ -515,7 +495,7 @@ Every error contains a stable machine code, localized user message key, retryabi
 ### Milestone 8 — Product Hardening
 
 - Accessibility and English/Chinese localization.
-- Security review of keys, temporary files, logs, and sign-out.
+- Security review of keys, temporary files, logs, and explicit local-state cleanup.
 - Network interruption, process termination, low-storage, and large-folder handling.
 - Cross-platform behavior parity review.
 
@@ -523,13 +503,13 @@ Every error contains a stable machine code, localized user message key, retryabi
 
 Phase I is complete when:
 
-- The same account and drive can be opened from web, iOS, and Android.
-- All clients render the same committed object tree and stable object IDs.
+- The same default household drive can be opened from web, iOS, and Android without registration.
+- All clients render the same committed directory tree and canonical paths.
 - Every foreground client reaches privileged storage operations through LifeDriveServerApp.
 - The deployed server uses plain JavaScript and built-in Leither APIs with no third-party runtime dependencies.
 - A large file transfers without being fully loaded into memory.
 - An interrupted transfer resumes without creating a visible partial file.
-- Rename and move preserve object identity.
+- Rename and move preserve content while updating the canonical path.
 - Trash, restore, and purge behave consistently across clients.
 - Concurrent stale mutations never silently overwrite newer data.
 - Client caches can be deleted and rebuilt from the File-type MiMei.
@@ -537,7 +517,7 @@ Phase I is complete when:
 - Common previews and native import/export work on all applicable platforms.
 - A retained MiMei version can be inspected and restored safely.
 - No authoritative object depends on database-type MiMei.
-- Internal catalog metadata survives rename and move but remains absent from the normal cloud-drive UI.
+- Fundamental drive behavior does not depend on internal catalog metadata.
 
 ## 15. Phase I Product Statement
 

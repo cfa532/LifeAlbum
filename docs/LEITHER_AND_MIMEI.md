@@ -2,6 +2,8 @@
 
 **Status:** Application-independent technical reference
 **Leither CLI reviewed:** V0.24.02, API contract version 1  
+**Online documentation reviewed:** `vzhan.cn/#doc.html`, August 2026
+**Reference implementation reviewed:** TweetBackendApp JavaScript and Go MApps, plus TweetWeb's browser RPC client
 **Purpose:** Explain Leither, MiMei, storage types, versioning, distribution, identity, and the boundary between applications and a Leither node.
 
 ## 1. Executive Summary
@@ -113,11 +115,32 @@ The installed CLI exposes the main file lifecycle through the `mimei` and `files
 
 The lower-level `files` family supplies mutable-filesystem operations such as `cp`, `mkdir`, `mv`, `rm`, `flush`, `ls`, `stat`, and availability checking. Large or resumable uploads can use temporary-file APIs before attaching the completed immutable object to the MiMei tree.
 
+The corresponding JavaScript MApp pattern verified against the installed API is:
+
+| Purpose | JavaScript `lapi` operation | Contract |
+|---|---|---|
+| Create a File MiMei | `MMCreate(sid, appId, ext, mark, 1, right)` | Data type `1` is File; a non-auto mark deterministically resolves the same MiMei |
+| Open writable state | `MMOpen(sid, mid, "cur")` | Returns the writable MiMei session used by file operations and backup |
+| Open committed state | `MMOpen(sid, mid, "last")` | Opens the latest committed File MiMei version |
+| Open a File-MiMei path | `MMOpenUrl(sid, "mm://<mid>:<ver>/<path>")` | Opens a file or directory from an ordinary File MiMei using its explicit versioned URL |
+| Write JSON-compatible data | `MFSetObject(fileSid, value)` | Stores structured application objects without Database calls |
+| Read JSON-compatible data | `MFGetObject(fileSid)` | Reads a structured object from the selected MiMei version |
+| Write bytes | `MFSetData(fileSid, bytes, offset)` | Supports bounded or resumable binary writes |
+| Read bytes | `MFGetData(fileSid, start, count)` | Supports bounded range reads; `-1` may be used where the installed API permits read-to-end |
+| Inspect size | `MFGetSize(fileSid)` | Completion should compare actual and declared byte sizes |
+| Create staging file | `MFOpenTempFile(sid)` | Creates an upload staging handle outside the committed visible tree |
+| Attach staged content | `MFTemp2Files(tempSid, "/appDrive/<path>")` | Places a completed temporary upload in the writable Files directory tree |
+| Mutate directories | `FilesMkdir`, `FilesMv`, `FilesRm`, `FilesCopy` | Operate on ordinary paths under the writable `/appDrive` tree |
+| Flush the tree | `FilesFlush(sid, "/appDrive")` | Returns the CID of the completed directory tree |
+| Commit the File MiMei | `MFSetCid(sid, mid, rootCid)` | Creates the new File-MiMei version and advances `last` to the flushed tree |
+| Close a handle | `MMClose(handle)` or the installed file-close equivalent | Every successful or failed path must release opened handles |
+| Commit | `MMBackup(authorSid, mid, memo, ...options)` | Creates a new immutable version and advances `last` |
+
+The author session used for creation and backup is obtained with `BELoginAsAuthor()`. An open MiMei or file handle is not a substitute for the author session argument unless an installed overload explicitly documents that form.
+
 ### 5.3 File Paths as Relationships
 
-File-oriented applications may represent parent-child relationships through directory nesting. A folder object can physically contain its child object directories, allowing the directory tree rather than a database table to serve as the authoritative relationship graph.
-
-Object names in storage should be opaque stable IDs. Human-visible names belong in JSON object metadata. This prevents path escaping and naming collisions, preserves identity across rename operations, and avoids exposing personal filenames to storage providers.
+File-oriented applications may represent parent-child relationships through directory nesting. For a cloud drive, the directory tree is the authoritative relationship graph and human-visible file names may be the stored path names, just as in a regular filesystem. Server entries must normalize paths, reject traversal and path separators in individual names, and define explicit conflict behavior.
 
 ## 6. MiMei References
 
@@ -194,13 +217,112 @@ There are three distinct integration surfaces:
 2. **External API/RPC:** Programmatic counterpart of CLI operations and the preferred integration when an application needs the full node capability set.
 3. **In-container MApp API:** The runtime interface supplied to application code running inside Leither. JavaScript entries receive `request` and `args` and use built-in `lapi` operations.
 
+CLI automation should request `--json` where supported and parse the documented envelope rather than terminal prose:
+
+```json
+{"exit_code": 0, "data": {}, "error": null}
+```
+
+An application-level MApp response is a separate contract and may use its own versioned success/error envelope.
+
 TweetBackendApp demonstrates the JavaScript MApp model: plain handler files use built-in APIs for author login, MiMei creation/opening, temporary binary files, file objects, backup, publication, provider routing, and calls to other application entries. Its database-oriented persistence is an application choice and should not be generalized to file-oriented products.
 
 The currently exposed in-container Go interface is not evidence of the complete JavaScript `lapi` surface. The installed CLI operations have corresponding APIs, but an application must confirm the exact JavaScript function names and argument contracts against its installed Leither version before freezing its adapter.
 
 A file-oriented server application can therefore run inside Leither as dependency-free JavaScript and call File-type MiMei APIs directly. External API/RPC and CLI JSON remain important for administration, diagnostics, recovery, and capabilities not intentionally exposed to foreground clients; they do not require a separate Go or Node.js product server.
 
-### 9.1 Leither Application Deployment Lifecycle
+### 9.1 MApp Runtime and Entry Routing
+
+Leither supports Go and JavaScript MApps, but their entry structure differs:
+
+- A JavaScript MApp uses one self-contained `.js` file per entry. The filename without `.js` is the entry name. The file evaluates an expression such as `((request, args) => { ... })(request, args)` and uses the injected `lapi` global.
+- A Go MApp is one flat interpreted package with a `RunMApp` function and an internal dispatch table. In container mode, the routing layer may place the effective entry name in `Request["entry"]` even when the positional `Entry` argument is empty.
+
+MApps run inside the Leither interpreter and are not independent Node.js or native server processes. JavaScript entries must not assume npm modules, a Node filesystem, child processes, or third-party libraries. Go MApps must stay within the standard-library and `lapi` subset supported by the installed interpreter.
+
+Deployment automatically registers the HTTP execution route:
+
+```text
+GET /entry?aid=<application-id>&ver=<version>&entry=<entry-name>
+```
+
+The documented `/entry` parameters are:
+
+| Parameter | Meaning |
+|---|---|
+| `aid` | Backed-up application ID |
+| `ver` | Application version, normally `last` for clients and `cur` only during controlled development |
+| `entry` | JavaScript filename or Go dispatch entry |
+| `mid` | Optional MiMei data source selected by the application contract |
+| `nid` | Optional remote node identifier for cross-node execution |
+
+`/entry` is useful for simple GET-style calls, operational checks, and debugging. It is not the preferred transport for chunked binary application traffic.
+
+### 9.2 Browser RPC and Binary Arguments
+
+Leither exposes Hprose RPC over HTTP and WebSocket endpoints:
+
+```text
+https://<node-or-gateway>/webapi/
+wss://<node-or-gateway>/ws/
+```
+
+A browser client creates an Hprose client with an explicit allowlist of node methods and invokes a MApp through:
+
+```javascript
+client.RunMApp(entryName, request, args)
+```
+
+The two call channels have distinct responsibilities:
+
+- `request` is a JSON-compatible parameter map. It carries `aid`, `ver`, API version, IDs, offsets, declared sizes, media types, and authorization material defined by the application.
+- `args` carries positional values that do not belong in query parameters, especially binary chunks. A JavaScript upload entry should normalize a received chunk with `new Uint8Array(args[0])` before calling `MFSetData`.
+
+Every foreground call should explicitly send the backed-up application `aid` and normally use `ver: "last"`. Binary uploads should use bounded chunks, authoritative offsets returned by the server, an increased but finite RPC timeout, and a separate completion call. The completion entry—not the final chunk write—performs validation and the MiMei backup.
+
+TweetBackendApp's `upload_ipfs` entry and TweetWeb upload client demonstrate the proven transport sequence:
+
+```text
+open or reuse upload handle
+  -> RunMApp(upload entry, metadata including offset, [Uint8Array chunk])
+  -> repeat with returned handle
+  -> RunMApp(upload entry, finished=true)
+  -> convert or attach completed data
+```
+
+A File-tree application may keep bytes in a temporary file, attach the completed file to its final path under a writable Files directory, flush that directory, and assign the resulting root CID to the File MiMei. `MFSetCid` creates the committed File-MiMei version exposed through `last`; no catalog is required for this boundary.
+
+### 9.3 Proven MApp Conventions from TweetBackendApp
+
+TweetBackendApp is a useful behavioral reference for:
+
+- `BELoginAsAuthor()` before owner-authorized creation or mutation.
+- `MMCreate` with application ID, namespaced extension, deliberate mark, data type, and rights.
+- `mm://<mid>:cur/...` paths for File-MiMei tree writes and `mm://<mid>:last/...` for committed reads.
+- One backup after a successful logical mutation.
+- Explicit application-version response envelopes so transport failure and application rejection remain distinguishable.
+- Passing `aid` and `ver: "last"` when one entry calls another.
+- Binary upload chunks in `args`, with offsets and session handles in `request`.
+- Logging contextual entry and object identifiers without logging private keys or raw credentials.
+- Closing handles on every exit path. The Go port improves on older JavaScript entries by making this invariant explicit.
+
+Its Database calls—`Get`, `Set`, hashes, lists, and sorted sets—belong to its type-`2` MiMei model. They are not required by the MApp runtime and must not be copied into an application whose authoritative model is File type. A basic cloud drive can use ordinary directories and files directly; JSON is needed only for optional information the filesystem cannot represent.
+
+### 9.4 Public Web Gateway Boundary
+
+A public HTTPS application should not expose a private Leither node's entire `/webapi/` or `/ws/` surface merely to make one MApp reachable. It should use a restricted same-origin gateway that:
+
+- Terminates public TLS.
+- Proxies only the required RPC transport.
+- Allows only `RunMApp` calls for an explicit application ID and entry allowlist.
+- Rejects client-selected application IDs, node administration methods, arbitrary entry names, and raw key paths.
+- Applies request-size, chunk-size, rate, timeout, and origin limits.
+- Preserves application envelopes while separating gateway failures from MApp failures.
+- Reaches the owner-controlled Leither node through a private or authenticated upstream route.
+
+This pattern also avoids browser mixed-content and Private Network Access restrictions that arise when a public page attempts to call LAN, RFC6598, localhost, or private tailnet addresses directly. Private or Leither-hosted applications may still connect directly to a node when their browser origin and network policy permit it.
+
+### 9.5 Leither Application Deployment Lifecycle
 
 A Leither application has a source name and a backed-up application identity. Its basic deployment lifecycle is:
 
@@ -220,14 +342,12 @@ Application backup and application publication are distinct from an application'
 
 ## 10. Operational Model for File-Oriented Applications
 
-A file-oriented application using a JSON object tree can preserve the following invariants:
+A file-oriented cloud-drive application can preserve the following invariants:
 
 - Every authoritative container is File type.
-- Every logical object has a stable application object ID.
 - The directory tree is the authoritative parent-child relationship.
-- Every application object is serialized as versioned JSON, optionally encrypted at rest.
-- Binary payloads are immutable within a committed version.
-- Related content and metadata changes share one MiMei backup boundary.
+- Canonical paths identify files and folders in the fundamental API.
+- File bytes and directory mutations share one MiMei backup boundary.
 - Normal reads use `last`, never partially written `cur`.
 - Publish and provide status are observable separately from commit status.
 - Cross-MiMei references are maintained at every partition boundary.
@@ -260,8 +380,20 @@ The installed V0.24.02 CLI contains these major families:
 
 A storage-oriented application can initially restrict its runtime dependency to `mimei`, file operations, per-user key-file authority, security-capability detection, node health, and provider discovery. Native identity/session enforcement should be adopted only after its application contract is production-ready. Application hosting, generalized DHT operations, consensus, and credit can remain separate concerns.
 
-## 13. Reference Position
+## 13. Verification Sources
 
-> Leither is a versioned data-and-application container and distributed serving platform. MiMei provides stable identity above immutable content, supports both File and database storage models, and combines versions, references, rights, publication, provision, and synchronization. Applications that use File-type MiMei can represent objects as portable files or JSON and use directory structure for relationships, while applications requiring the complete node capability set should integrate through the full external API.
+This reference was reconciled against:
+
+- The current public Leither documentation at `http://vzhan.cn/#doc.html`, including CLI commands, MApp structure, `/entry`, and the public `lapi` categories.
+- The installed Leither `MiMei`, application, and API documentation for File-type constants and function signatures.
+- TweetBackendApp's JavaScript entries for real `request`/`args`, `RunMApp`, author-session, version, backup, publication, and binary-upload behavior.
+- TweetBackendApp's Go MApp for handle lifecycle, `cur`/`last` invariants, entry dispatch, and interpreter constraints.
+- TweetWeb's browser client for the deployed `/webapi/` and `/ws/` Hprose transports, explicit API method lists, timeout handling, chunked binary calls, and public-gateway boundary.
+
+Where the public documentation, installed runtime, and an older application differ, the installed runtime is authoritative for callable names and signatures. Existing applications are behavioral evidence, not a substitute for capability detection.
+
+## 14. Reference Position
+
+> Leither is a versioned data-and-application container and distributed serving platform. MiMei provides stable identity above immutable content, supports both File and database storage models, and combines versions, references, rights, publication, provision, and synchronization. Applications that use File-type MiMei can expose an ordinary directory tree directly and add JSON sidecars only when their product needs metadata beyond filesystem semantics.
 
 This model is more complete than describing Leither as only an IPFS serving node.

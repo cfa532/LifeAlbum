@@ -26,10 +26,10 @@ Node.js may be used by developers for a syntax-only check. It is not a server de
 | `drive_open` | Development protected | Resolve the deterministic File MiMei marked `lifeDrive` |
 | `drive_list` | Development protected | Walk the committed directory tree in `last` |
 | `folder_create` | Development protected | Create a directory path and back up the drive |
-| `upload_begin` | Development protected | Validate a destination path and open a temporary upload file |
-| `upload_write` | Development protected | Write a bounded byte range with `MFSetData` |
-| `upload_complete` | Development protected | Attach the verified file under `/appDrive`, flush the tree, and commit its CID to the File MiMei |
-| `upload_abort` | Development protected | Close an abandoned temporary upload |
+| `upload_begin` | Legacy development fallback | Validate a destination path and open a temporary upload file |
+| `upload_write` | Legacy development fallback | Write a bounded byte range with `MFSetData` |
+| `upload_complete` | Legacy development fallback | Attach the verified file under `/appDrive`, flush the tree, and commit its CID to the File MiMei |
+| `upload_abort` | Legacy development fallback | Close an abandoned temporary upload |
 | `file_get_info` | Development protected | Inspect a committed file by path |
 | `file_read` | Development protected | Read a bounded file range from `last` with `MFGetData` |
 | `object_move` | Development protected | Rename or move a committed file or directory by canonical path |
@@ -47,7 +47,7 @@ The deterministic root is created or resolved with `MMCreate(authorSid, APP_ID, 
 
 The MiMei directory tree is the data model. A visible path such as `/Family photos/picnic.jpg` is the stored file path, and directory nesting is the parent-child relationship. There is no global catalog, per-object JSON, relationship JSON, or separate payload MiMei in the fundamental drive layer.
 
-Upload bytes remain in a temporary file until their declared size is verified. Completion copies the temporary file to `/appDrive/<path>`, flushes `/appDrive` to obtain its directory CID, and calls `MFSetCid(authorSid, driveMid, rootCid)`. That File-MiMei operation creates the new committed version addressed by `last`; ordinary lists and reads therefore never expose an unfinished upload.
+The Phase I web client sends file bytes through the dependency-free `LifeDriveStreamServer` companion on the same gen8 node. One HTTP request streams into a temporary operating-system file. After length verification, the companion adds that local path to IPFS, references its CID at `/appDrive/<path>`, flushes `/appDrive`, and assigns the resulting root CID to the File MiMei. Ordinary lists and reads therefore never expose an unfinished upload. The MApp chunk entries remain as a compatibility fallback, not the preferred LAN transport.
 
 Trash is implemented without JSON metadata. Each trashed root is moved to `/.lifedrive-trash/<encoded-original-path>`. The encoded name makes the original path reversible, keeps trashed folder subtrees intact, and prevents the hidden trash directory from appearing in normal drive listings.
 
@@ -62,7 +62,7 @@ Version:      last
 RPC method:   RunMApp
 ```
 
-Each call has the form `RunMApp(entry, request, args)`. The request includes the application ID, `ver: "last"`, LifeDrive API version, request ID, and the temporary private-development compatibility grant. Upload byte chunks are passed as `Uint8Array` values in `args`, not encoded into the request map.
+Each MApp call has the form `RunMApp(entry, request, args)`. The request includes the application ID, `ver: "last"`, LifeDrive API version, request ID, and the temporary private-development compatibility grant. Metadata and ordinary operations use this interface. Large upload bytes use the streamed HTTP companion so they cross the LAN once without repeated MApp dispatch.
 
 This private address is intentionally temporary. It is reachable only from a network that can route to gen8 and cannot be called by a normal public HTTPS page because of browser mixed-content and private-network restrictions.
 
@@ -71,7 +71,7 @@ This private address is intentionally temporary. It is reachable only from a net
 The capability entry recognizes the installed API families verified in the local Leither source:
 
 - MiMei lifecycle: `MMCreate`, `MMOpen`, `MMClose`, `MMBackup`, `MMRelease`, `MMRestore`, `MMDelVers`.
-- File sessions: `MMOpenUrl` for committed `mm://<mid>:last/...` reads. Uploads use `MFOpenTempFile`, `MFSetData`, `MFTemp2Files`, `FilesFlush`, and `MFSetCid` to commit the complete `/appDrive` directory tree as a File-MiMei version.
+- File sessions: `MMOpenUrl` for committed `mm://<mid>:last/...` reads. Streamed uploads use local `ipfs add`, `files cp`, `files flush`, and `mimei setcid`; the legacy MApp fallback uses `MFOpenTempFile`, `MFSetData`, `MFTemp2Files`, `FilesFlush`, and `MFSetCid`.
 - File data: `MFSetData`, `MFGetData`, `MFGetSize`, `MFStat`, `MFGetMimeType`, and `MFReaddir`.
 - Mutable file tree: current `Files*` names and legacy `FS*` names are detected separately so the adapter can be frozen against the installed runtime.
 - Distribution: `MiMeiPublish`, `MiMeiProvide`, `MiMeiFindProvs`, `MiMeiSync`.

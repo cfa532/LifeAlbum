@@ -21,7 +21,7 @@ Unless a requirement names one platform, it applies to web, iOS, and Android wit
 | ID | Priority | Requirement | Acceptance |
 |---|---|---|---|
 | INV-001 | P0 | File-type MiMei is the only authoritative storage. | The drive can be browsed and reconstructed without database-type MiMei. |
-| INV-002 | P0 | Every logical object has a stable object ID independent of name and location. | Rename and move do not change the object ID. |
+| INV-002 | P0 | Every remote file and folder has one normalized canonical path. | Rename and move update the path consistently on every client. |
 | INV-003 | P0 | The committed `last` tree is the normal read authority. | A client never presents an uncommitted `cur` change as committed content. |
 | INV-004 | P0 | Directory nesting is the authoritative parent-child relationship. | Rebuilding metadata from the tree yields one parent for every non-root object. |
 | INV-005 | P0 | Incomplete uploads remain outside the committed MiMei tree. | Process termination during upload creates no visible partial object. |
@@ -36,15 +36,15 @@ Unless a requirement names one platform, it applies to web, iOS, and Android wit
 | ID | Priority | Requirement | Acceptance |
 |---|---|---|---|
 | AUTH-001 | P0 | The client shall connect to a manually entered or previously saved Leither node. | A valid node can be reached and its identity and version displayed. |
-| AUTH-002 | P0 | The client shall reject an incompatible node or API contract. | The user sees an actionable compatibility error before login. |
-| AUTH-003 | P0 | Trusted bootstrap shall verify the configured owner key and register the first application device key; normal login shall prove that device key. | A server-held owner key alone cannot create a remote client session, and no private key bytes are sent or returned. |
-| AUTH-004 | P0 | First connection shall show the node identity, owner public identity, and active security backend before authorization. | The user confirms all three and a later unexpected change blocks connection. |
-| AUTH-005 | P0 | The service shall register an application device ID and public key under the current principal. | The device appears in the owner's device list without claiming native Leither device authorization. |
-| AUTH-006 | P0 | Compatibility sessions shall refresh through current proof or request reauthentication without losing transfer state. | An expired session pauses protected work and continues only after successful proof. |
-| AUTH-007 | P0 | Sign-out shall remove decrypted cache data, session secrets, and temporary files. | A signed-out user cannot browse cached private filenames or open decrypted content. |
-| AUTH-008 | P1 | The owner shall list and revoke registered devices and their compatibility sessions. | A revoked device cannot start a new authorized request. |
-| AUTH-009 | P1 | The client shall remember multiple node profiles without mixing their caches or credentials. | Switching profiles shows only data belonging to the selected identity and node. |
-| AUTH-010 | P0 | A new owner device shall require approval by an active owner device or another trusted local bootstrap. | An unknown device cannot self-register through an unauthenticated network request. |
+| AUTH-002 | P0 | The client shall reject an incompatible node or API contract. | The user sees an actionable compatibility error before opening the drive. |
+| AUTH-003 | P0 | Phase I shall open the configured household drive without account, username, or device registration. | A fresh client can resolve the same `lifeDrive` MiMei without a registration screen. |
+| AUTH-004 | P0 | The client shall show the node identity and active security backend in diagnostics. | The connected node and **Compatibility Security** state are visible without blocking ordinary drive use. |
+| AUTH-005 | P1 | A future security backend may add device identity without changing file and folder APIs. | The direct-path drive contract contains no required user or device ID. |
+| AUTH-006 | P1 | A future authenticated session shall pause and resume transfers without losing acknowledged ranges. | Adding authentication does not require restarting a completed upload range. |
+| AUTH-007 | P1 | When sign-in is introduced, sign-out shall remove decrypted cache data, session secrets, and temporary files. | A signed-out user cannot browse protected cached content. |
+| AUTH-008 | P2 | Device listing and revocation are deferred until the authentication backend is production-ready. | Phase I exposes no misleading device-security controls. |
+| AUTH-009 | P2 | Multiple household or node profiles are deferred. | Phase I cache data belongs only to the configured node and `lifeDrive` drive. |
+| AUTH-010 | P2 | New-device approval is deferred with device registration. | The Phase I API does not pretend to enforce an unavailable registration flow. |
 
 ### 3.1 Interim Access Rights
 
@@ -52,13 +52,13 @@ Unless a requirement names one platform, it applies to web, iOS, and Android wit
 |---|---|---|---|
 | ACC-001 | P0 | All protected operations shall pass through `SecurityCompat`. | No client route or background worker invokes a privileged Leither operation directly. |
 | ACC-002 | P0 | The service shall use stable rights named View, Modify, Publish, Delete, and Manage Access. | No client behavior depends on temporary numeric Leither right values. |
-| ACC-003 | P0 | Rights shall be scoped by stable drive, folder, file, or MiMei ID. | Renaming an object does not alter its grant and a client path cannot broaden scope. |
+| ACC-003 | P1 | Future delegated rights shall be scoped by drive and normalized canonical path. | Path traversal cannot broaden scope; rename or move explicitly changes the scoped path. |
 | ACC-004 | P0 | Modify shall not imply Publish, Delete, or Manage Access. | Each independent denied action remains denied for a Modify-only principal. |
 | ACC-005 | P0 | Delete shall move to trash; permanent purge shall additionally require `allow_purge`, fresh proof, and policy approval. | A Delete-only grant without `allow_purge` cannot permanently purge content. |
-| ACC-006 | P0 | Every delegated decision shall validate grant signature, time, scope, rights, issuer, and revocation. | A malformed, expired, future, revoked, or out-of-scope grant fails closed. |
-| ACC-007 | P0 | Long-running mutations shall recheck authorization immediately before commit. | Revoking Modify during upload prevents the upload from entering a backup. |
-| ACC-008 | P0 | Compatibility grants and revocations shall be committed JSON records. | Cache deletion reconstructs the same access-policy state from MiMei. |
-| ACC-009 | P0 | Every privileged operation shall cite the backend, principal, device, grants, action, resource IDs, and decision in a secret-free audit record. | A decision can be explained without exposing key or session material. |
+| ACC-006 | P1 | When delegated access is enabled, every decision shall validate grant signature, time, scope, rights, issuer, and revocation. | A malformed, expired, future, revoked, or out-of-scope grant fails closed. |
+| ACC-007 | P1 | When delegated access is enabled, long-running mutations shall recheck authorization immediately before commit. | Revoking Modify during upload prevents the upload from entering a backup. |
+| ACC-008 | P1 | Compatibility policy state shall remain outside the fundamental drive hierarchy and catalog model. | Listing and reading `lifeDrive` never depends on a grant JSON tree. |
+| ACC-009 | P1 | Every privileged operation shall cite the backend, action, canonical path, and decision in a secret-free audit record when auditing is enabled. | A decision can be explained without exposing key or session material. |
 | ACC-010 | P0 | The trusted executor shall map application actions to an allowlist of Leither operations and a fixed owner key handle. | Requests cannot supply raw commands, arguments, or key paths. |
 | ACC-011 | P1 | Delegated rights shall remain feature-flagged until key-proof and recipient-key delivery gates pass. | A deployment lacking either capability exposes owner-only mode. |
 | ACC-012 | P1 | The security backend shall be replaceable by versioned native Leither enforcement. | Clients and business operations do not change when the backend switches. |
@@ -67,16 +67,16 @@ Unless a requirement names one platform, it applies to web, iOS, and Android wit
 
 | ID | Priority | Requirement | Acceptance |
 |---|---|---|---|
-| SRV-001 | P0 | The server shall run as a Leither application composed of plain JavaScript entry files. | A clean deployment runs without Node.js, npm, a package installation step, or a third-party runtime library. |
+| SRV-001 | P0 | Storage operations shall run as plain JavaScript Leither entries; the LAN byte receiver may use Node.js built-in modules only. | A clean deployment requires no npm package or third-party runtime library. |
 | SRV-002 | P0 | Each public entry shall accept structured `request` data and optional binary `args`, following the established MApp handler convention. | Metadata and binary chunks reach the handler without base64-encoding the entire file into JSON. |
 | SRV-003 | P0 | Every entry shall return the versioned LifeDrive success/error envelope. | Web, iOS, and Android make the same retry and localization decision for the same server result. |
 | SRV-004 | P0 | The server shall translate client intent into an allowlisted Leither operation. | A client-supplied command name, `lapi` symbol, key path, passport path, or numeric right is rejected. |
-| SRV-005 | P0 | Authoritative server persistence shall use File-type MiMei and JSON/files only. | Source inspection and a clean-drive scenario contain no database-type MiMei or database-style `Get`, `Set`, hash, sorted-set, or list persistence. |
+| SRV-005 | P0 | Authoritative server persistence shall use one direct File-type MiMei directory tree. | Source inspection and a clean-drive scenario contain no database-type MiMei, database-style persistence, or mandatory JSON catalog. |
 | SRV-006 | P0 | Normal reads shall use `last`; a logical mutation shall write complete `cur` state and create one backup. | Readers observe either the previous state or the complete new operation, never an intermediate file tree. |
 | SRV-007 | P0 | The server shall serialize commits per drive and enforce expected version plus idempotency. | Concurrent stale writes conflict safely, and retrying a lost response produces one logical commit. |
-| SRV-008 | P0 | Upload chunks shall use bounded binary arguments and temporary-file storage outside the drive tree. | A file larger than server memory uploads without whole-file buffering or a visible partial object. |
-| SRV-009 | P0 | The server shall create and maintain a private internal catalog record for every committed file object. | Import facts survive cache deletion, rename, and move because the record is keyed by stable object ID. |
-| SRV-010 | P1 | Internal catalog records shall preserve provenance, confidence, review state, and source revision for event, timeline, topic, theme, place, and people candidates. | A stale or low-confidence inference cannot be mistaken for a user-confirmed fact. |
+| SRV-008 | P0 | Upload bodies shall stream to temporary-file storage outside the drive tree and enter Leither through a node-local import. | A file larger than server memory crosses the LAN once without whole-file buffering, repeated MApp byte calls, or a visible partial object. |
+| SRV-009 | P0 | The registration-free household server shall deterministically resolve one File MiMei using mark `lifeDrive`. | Repeated calls return the same drive MiMei without a username or user ID. |
+| SRV-010 | P1 | Optional metadata shall be introduced only for information the filesystem cannot represent and shall remain outside the fundamental path model. | Disabling or deleting rebuildable metadata does not prevent listing or reading the drive tree. |
 | SRV-011 | P0 | Internal enrichment shall not block ordinary file storage or become hierarchy authority. | Disabling enrichment still permits correct browse, upload, download, rename, move, trash, restore, and export. |
 | SRV-012 | P0 | Server errors and logs shall exclude secrets and private content. | Responses and logs contain request IDs and safe codes but no keys, tokens, private paths, plaintext filenames where protected, binary content, or raw exception objects. |
 
@@ -85,38 +85,38 @@ Unless a requirement names one platform, it applies to web, iOS, and Android wit
 | ID | Priority | Requirement | Acceptance |
 |---|---|---|---|
 | DRV-001 | P0 | The service shall open the owner's existing deterministic drive or create it once. | Repeating open/create returns the same drive `mid`. |
-| DRV-002 | P0 | A newly created drive shall contain valid drive metadata, root object, system directories, and schema information. | Validation succeeds on committed version 1. |
+| DRV-002 | P0 | A newly created drive shall be an ordinary empty File MiMei directory. | It can immediately accept a directory or file without creating a catalog, root object, or schema file. |
 | DRV-003 | P0 | The client shall display drive owner, node, capacity, current `last` version, and protection state. | Values match the authoritative service response. |
 | DRV-004 | P0 | Only the authoritative write node shall accept normal mutations. | A write sent to a replica returns the authoritative-node information and does not alter the replica. |
-| DRV-005 | P1 | The owner shall export all readable content and JSON metadata. | Export reconstructs the logical hierarchy without proprietary database decoding. |
-| DRV-006 | P1 | Schema incompatibility shall block writes while permitting safe read/export when possible. | An older client cannot rewrite unknown newer schema data. |
+| DRV-005 | P1 | The owner shall export all readable files and directories. | Export reconstructs the hierarchy without proprietary database or catalog decoding. |
+| DRV-006 | P2 | Optional sidecar metadata shall be versioned independently if introduced later. | Unknown optional metadata never blocks ordinary file reads or exports. |
 
 ## 5. Folder Browsing
 
 | ID | Priority | Requirement | Acceptance |
 |---|---|---|---|
-| BRW-001 | P0 | The client shall list direct children of root and nested folders. | Results contain stable IDs, kind, display name, size, modified time, and thumbnail state. |
+| BRW-001 | P0 | The client shall list direct children of root and nested folders. | Results contain canonical path, kind, display name, size where available, and preview state. |
 | BRW-002 | P0 | Folder listing shall support cursor pagination. | Large folders load incrementally without duplicates or missing items in an unchanged version. |
 | BRW-003 | P0 | The user shall sort by name, modified time, size, and type. | All clients produce equivalent ordering for the same committed data and locale rules. |
 | BRW-004 | P0 | The client shall provide list and grid views. | The selected presentation persists per device without changing stored drive data. |
 | BRW-005 | P0 | Navigation shall preserve folder history. | Back returns to the previous folder and restores scroll position when practical. |
-| BRW-006 | P0 | Manual refresh shall compare the current drive version and apply changes. | New committed objects appear without a complete reinstall or sign-out. |
+| BRW-006 | P0 | Manual refresh shall compare the current drive version and apply changes. | New committed paths appear without clearing or reinstalling the client. |
 | BRW-007 | P0 | The client shall display loading, empty, offline, error, and degraded states. | No state is represented as a permanently spinning blank screen. |
 | BRW-008 | P1 | Multi-selection shall support valid batch operations. | Invalid mixed selections disable unsupported actions and explain why. |
-| BRW-009 | P1 | Object details shall expose technical identifiers through an advanced section. | Normal users see useful metadata; support users can copy object ID and version. |
+| BRW-009 | P1 | Object details shall expose technical identifiers through an advanced section. | Normal users see useful metadata; support users can copy canonical path, drive `mid`, and version. |
 
 ## 6. Folder and Object Management
 
 | ID | Priority | Requirement | Acceptance |
 |---|---|---|---|
-| OBJ-001 | P0 | The owner shall create a folder with a valid sibling-unique name. | The committed folder appears once with a stable ID. |
-| OBJ-002 | P0 | The owner shall rename a file or folder. | Only display metadata changes; object ID and payload identity remain stable. |
-| OBJ-003 | P0 | The owner shall move an object to another folder. | The committed tree has the same object ID under the new parent only. |
+| OBJ-001 | P0 | The owner shall create a folder with a valid sibling-unique name. | The committed folder appears once at its canonical path. |
+| OBJ-002 | P0 | The owner shall rename a file or folder. | The directory entry moves to the new canonical path and its bytes remain unchanged. |
+| OBJ-003 | P0 | The owner shall move an object to another folder. | The committed tree contains the object only at the new canonical path. |
 | OBJ-004 | P0 | The service shall reject a move into the object itself or its descendant. | The original tree remains unchanged and a cycle error is returned. |
-| OBJ-005 | P1 | The owner shall copy a file or folder. | The copy has a new object ID and source provenance; the source remains unchanged. |
+| OBJ-005 | P1 | The owner shall copy a file or folder. | The copy has a new canonical path and the source remains unchanged. |
 | OBJ-006 | P0 | Name collision handling shall offer replace, keep both, or cancel where valid. | The selected behavior is committed deterministically across all clients. |
 | OBJ-007 | P0 | Mutations shall carry expected base version and idempotency key. | Retrying the same request does not create duplicate objects or commits. |
-| OBJ-008 | P0 | A successful logical mutation shall create one operation record and one coherent new `last`. | Content and metadata are never split across visible versions. |
+| OBJ-008 | P0 | A successful logical mutation shall create one coherent new `last`. | Readers see the entire resulting directory-tree change in one backup. |
 
 ## 7. Upload Requirements
 
@@ -124,14 +124,14 @@ Unless a requirement names one platform, it applies to web, iOS, and Android wit
 |---|---|---|---|
 | UPL-001 | P0 | Clients shall import one or multiple files from platform-native pickers. | Each selected readable file enters the transfer queue. |
 | UPL-002 | P0 | Web shall support drag-and-drop into the current folder. | Dropped files are queued for the visible destination after confirmation when needed. |
-| UPL-003 | P0 | Upload shall be chunked and streamed. | Memory use remains bounded while uploading a file larger than available memory. |
+| UPL-003 | P0 | Upload shall use continuous HTTP streaming with bounded memory. | A file larger than available memory is written incrementally, and the browser does not wait for a separate response after every small block. |
 | UPL-004 | P0 | Private payload shall be encrypted before entering distributed storage. | Stored payload bytes do not contain the original plaintext. |
-| UPL-005 | P0 | The service shall expose authoritative received ranges for resumption. | A restarted client continues from acknowledged data rather than restarting unnecessarily. |
+| UPL-005 | P1 | A later resumable-transfer extension shall expose authoritative received ranges. | When enabled, a restarted client continues from acknowledged data rather than restarting unnecessarily. |
 | UPL-006 | P0 | The client shall show item and aggregate progress. | Progress does not report 100% until data transfer and verification complete. |
 | UPL-007 | P0 | The user shall cancel an upload. | Transfer stops, temporary state becomes eligible for cleanup, and no visible object is committed. |
 | UPL-008 | P0 | Transient failures shall retry with bounded backoff. | Retryable errors recover without unbounded rapid requests. |
 | UPL-009 | P0 | Completion shall verify length and integrity before commit. | Corrupt or incomplete data fails without entering the committed tree. |
-| UPL-010 | P0 | Commit shall attach payload, object JSON, and operation record in one backup. | Readers see either the prior state or the complete uploaded object. |
+| UPL-010 | P0 | Commit shall copy the completed temporary file to its canonical `cur` path and create one backup. | Readers see either the prior tree or the complete uploaded file in `last`. |
 | UPL-011 | P0 | Upload result shall expose committed, published, and replicated state independently. | A degraded result remains visible in transfer and health UI. |
 | UPL-012 | P1 | Mobile transfers shall continue in the background where the OS permits. | Background suspension does not corrupt state; work resumes when permitted. |
 | UPL-013 | P1 | The queue shall use configurable bounded concurrency. | Starting many files does not open an unbounded number of network streams. |
@@ -154,8 +154,8 @@ Unless a requirement names one platform, it applies to web, iOS, and Android wit
 | ID | Priority | Requirement | Acceptance |
 |---|---|---|---|
 | TRS-001 | P0 | Normal delete shall move objects to trash. | The object disappears from its folder and appears in trash after one commit. |
-| TRS-002 | P0 | Trash shall retain original parent, name, deletion time, and actor. | The information is available after client cache deletion. |
-| TRS-003 | P0 | Restore shall return an object to its original parent when valid. | The same object ID reappears and the tombstone is resolved. |
+| TRS-002 | P0 | Trash shall retain the original path and name through a reversible filesystem convention. | The restore destination can be reconstructed after client cache deletion without a catalog. |
+| TRS-003 | P0 | Restore shall return an object to its original parent when valid. | The object reappears at its restored canonical path and the trash entry is resolved. |
 | TRS-004 | P0 | Restore shall allow another destination if the original parent is unavailable. | The object is restored once under the chosen parent. |
 | TRS-005 | P0 | Purge shall require explicit destructive confirmation. | Cancel leaves the object and retained versions unchanged. |
 | TRS-006 | P0 | Purge shall remove the visible object and eligible references in a new backup. | The object is absent from the new tree and prior retained versions remain governed by retention policy. |
@@ -201,7 +201,7 @@ Unless a requirement names one platform, it applies to web, iOS, and Android wit
 |---|---|---|---|
 | VER-001 | P1 | The owner shall list retained MiMei versions. | Each entry includes version, timestamp, and available operation summary. |
 | VER-002 | P1 | A retained version shall be inspectable read-only. | Inspection cannot mutate `cur` or `last`. |
-| VER-003 | P1 | Restore shall require reauthentication and explicit confirmation. | Accidental single-tap restoration is impossible. |
+| VER-003 | P1 | Restore shall require explicit destructive confirmation; a future authenticated mode shall also require fresh proof. | Accidental single-tap restoration is impossible. |
 | VER-004 | P1 | Restore shall copy selected history into `cur` and then create a new backup. | The restored state becomes a new latest version without erasing earlier history. |
 | VER-005 | P2 | Per-file historical extraction may be offered without per-file merge. | Extraction creates a copy and does not rewrite history. |
 
@@ -212,11 +212,11 @@ Unless a requirement names one platform, it applies to web, iOS, and Android wit
 | SEC-001 | P0 | Network traffic shall use an authenticated secure transport. | Clients reject invalid server identity according to deployment policy. |
 | SEC-002 | P0 | Encryption keys shall use platform-protected storage. | Ordinary application storage does not contain raw long-term secrets. |
 | SEC-003 | P0 | Logs shall exclude plaintext content, credentials, keys, and decrypted filenames where policy marks them sensitive. | Diagnostic export passes secret-field inspection. |
-| SEC-004 | P0 | Physical object paths shall use opaque stable IDs. | A storage listing does not reveal human filenames. |
-| SEC-005 | P0 | Decrypted cache and temporary files shall follow sign-out and expiration cleanup. | A new unauthenticated session cannot open earlier decrypted material. |
-| SEC-006 | P0 | Destructive and key-affecting actions shall require fresh authorization when risk warrants it. | Device revocation, purge, and version restore cannot rely indefinitely on a stale session. |
-| SEC-007 | P1 | The user shall see and revoke active devices. | Revocation invalidates future access and updates audit records. |
-| SEC-008 | P0 | Each owner shall use a distinct configured Leither key file. | Two customer drives never resolve to one shared authority key. |
+| SEC-004 | P0 | Canonical paths shall be normalized and confined to the drive root. | Traversal, NUL, and path-separator injection cannot address data outside `lifeDrive`. |
+| SEC-005 | P0 | Decrypted cache and temporary files shall follow expiration and explicit cleanup. | Removed temporary material cannot be reopened by the client. |
+| SEC-006 | P0 | Destructive actions shall require explicit confirmation; future authenticated deployments may additionally require fresh proof. | Purge and version restore cannot occur from an accidental single action. |
+| SEC-007 | P2 | Active-device visibility and revocation are deferred until device authentication exists. | The Phase I UI makes no unsupported revocation claim. |
+| SEC-008 | P0 | Each deployment shall use its configured Leither author key file. | The server never assumes the filename is `gen8.key`, and clients never supply a key path. |
 | SEC-009 | P0 | Owner key files shall remain outside MiMei, repositories, logs, diagnostics, and client requests. | Secret inspection finds no owner key or key bytes in those locations. |
 | SEC-010 | P0 | POSIX key files shall require mode `0600` and a non-shared location outside explicit development override. | Unsafe permissions prevent privileged production startup. |
 | SEC-011 | P0 | The owner signing key shall not be used directly for payload encryption. | File objects use independently generated data keys and wrapped-key envelopes. |
@@ -241,7 +241,7 @@ Unless a requirement names one platform, it applies to web, iOS, and Android wit
 | OPS-002 | P0 | API errors shall include stable code, localization key, retryability, and optional safe detail. | All clients make the same retry decision for the same code. |
 | OPS-003 | P0 | Temporary uploads shall expire and be cleaned without deleting committed payloads. | Cleanup removes abandoned sessions only. |
 | OPS-004 | P1 | The service shall expose metrics for transfer failures, commit failures, publication delay, and replica degradation. | Operators can distinguish storage, network, and client failure classes. |
-| OPS-005 | P0 | Unknown JSON fields shall be preserved or safely ignored according to schema rules. | An older compatible reader does not erase newer extension data. |
+| OPS-005 | P1 | Unknown fields in API envelopes or optional sidecars shall be safely ignored according to their version rules. | An older compatible reader does not damage the direct filesystem tree. |
 
 ## 17. Cross-Platform Release Scenarios
 
@@ -249,18 +249,18 @@ These scenarios must behave consistently on all applicable clients:
 
 1. Sign in, open the same drive, and list the same root objects.
 2. Upload on iOS, refresh web, and download the same verified bytes.
-3. Rename on web, refresh Android, and retain the same object ID.
+3. Rename on web, refresh Android, and observe the same content at the new canonical path.
 4. Interrupt an Android upload, restart, resume, and commit one object.
 5. Move a folder on one client while another holds a stale version; preserve both user intent and current data.
 6. Trash on one client and restore on another.
 7. Lose a provider after local commit; show degraded state without hiding the file.
 8. Clear each client cache and rebuild from the same `last` version.
-9. Expire authentication during a transfer and continue safely after reauthentication.
+9. Interrupt connectivity during a transfer and continue safely from acknowledged ranges.
 10. Inspect and restore a retained MiMei version without erasing later history.
 11. Revoke a delegated Modify grant during upload and confirm that no object commits.
 12. Give one principal View without Modify, Publish, or Delete and confirm all four decisions independently.
 13. Upload through the Vue client, verify one File-type MiMei commit through LifeDriveServerApp, and download byte-identical content through a second client.
-14. Rename and move an object, then verify that its private catalog record retains the same object ID without adding timeline or theme controls to the normal UI.
+14. Reconstruct the complete visible hierarchy from File MiMei directory listing without consulting a catalog.
 
 ## 18. Traceability
 

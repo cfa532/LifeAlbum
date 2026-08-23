@@ -377,6 +377,25 @@ kbd {
   box-shadow: 0 0 0 3px rgba(93, 138, 111, 0.13);
 }
 
+.connection-pill.connecting span {
+  background: #b58a47;
+  box-shadow: 0 0 0 3px rgba(181, 138, 71, 0.14);
+}
+
+.connection-pill.offline {
+  background: rgba(238, 232, 224, 0.86);
+  color: #766454;
+}
+
+.connection-pill.offline span {
+  background: #a39383;
+  box-shadow: 0 0 0 3px rgba(163, 147, 131, 0.14);
+}
+
+.node-details strong {
+  overflow-wrap: anywhere;
+}
+
 .icon-button {
   display: inline-grid;
   width: 38px;
@@ -417,6 +436,76 @@ kbd {
   max-width: 1450px;
   margin: 0 auto;
   padding: 42px 42px 70px;
+}
+
+.page-files {
+  padding-top: 24px;
+}
+
+.files-topbar {
+  display: flex;
+  min-height: 58px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  margin-bottom: 13px;
+}
+
+.files-title {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 18px;
+}
+
+.files-title .eyebrow {
+  margin-bottom: 3px;
+  font-size: 11px;
+}
+
+.files-title h1 {
+  overflow: hidden;
+  font-size: clamp(27px, 2.4vw, 36px);
+  font-weight: 610;
+  letter-spacing: -1.2px;
+  line-height: 1.08;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.local-save-status {
+  display: inline-flex;
+  min-height: 34px;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  border: 1px solid rgba(89, 117, 104, 0.14);
+  border-radius: 99px;
+  background: rgba(228, 235, 230, 0.7);
+  color: var(--moss);
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.compact-browser-heading {
+  min-height: 44px;
+  align-items: center;
+  margin-bottom: 14px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(32, 48, 43, 0.08);
+}
+
+.compact-browser-heading .breadcrumbs {
+  margin: 0;
+}
+
+.folder-count {
+  margin-left: 8px;
+  padding-left: 12px;
+  border-left: 1px solid var(--line);
+  color: var(--muted);
+  white-space: nowrap;
 }
 
 .welcome-row,
@@ -2177,6 +2266,33 @@ h1 {
     flex: 1;
   }
 
+  .page-files {
+    padding-top: 17px;
+  }
+
+  .files-topbar {
+    min-height: 48px;
+    margin-bottom: 9px;
+  }
+
+  .files-topbar .welcome-actions {
+    width: auto;
+  }
+
+  .files-topbar .welcome-actions .add-action-wrap,
+  .files-topbar .welcome-actions .primary-button {
+    flex: 0 0 auto;
+  }
+
+  .files-title {
+    gap: 10px;
+  }
+
+  .compact-browser-heading {
+    align-items: center;
+    flex-direction: row;
+  }
+
   .add-menu {
     right: auto;
     left: 0;
@@ -2283,6 +2399,38 @@ h1 {
   .browser-heading {
     align-items: flex-start;
     flex-direction: column;
+  }
+
+  .files-title h1 {
+    max-width: 42vw;
+    font-size: 27px;
+  }
+
+  .local-save-status span {
+    display: none;
+  }
+
+  .local-save-status {
+    width: 34px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .local-save-status svg:last-child {
+    display: none;
+  }
+
+  .compact-browser-heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .guide-steps {
+    grid-template-columns: 1fr;
+  }
+
+  .guide-steps p {
+    min-height: 0;
   }
 
   .browser-tools {
@@ -2674,6 +2822,61 @@ button:disabled {
 
 .help-content p {
   margin: 0;
+}
+
+.guide-modal {
+  width: min(560px, 100%);
+}
+
+.guide-status {
+  display: flex;
+  align-items: flex-start;
+  gap: 13px;
+  margin-bottom: 20px;
+  padding: 16px;
+  border: 1px solid rgba(89, 117, 104, 0.14);
+  border-radius: 15px;
+  background: rgba(228, 235, 230, 0.64);
+  color: var(--moss);
+}
+
+.guide-status > svg {
+  flex: 0 0 auto;
+  margin-top: 1px;
+}
+
+.guide-status p {
+  margin: 5px 0 0;
+  color: #65756d;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.guide-steps {
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  padding: 0 0 18px;
+}
+
+.guide-steps p {
+  display: flex;
+  min-height: 104px;
+  flex-direction: column;
+  gap: 7px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--paper);
+}
+
+.guide-steps strong {
+  color: var(--ink);
+}
+
+.guide-steps span {
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.45;
 }
 
 .profile-modal-content {

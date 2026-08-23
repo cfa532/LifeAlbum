@@ -61,12 +61,14 @@
         }
 
         const accessResult = lapi.RunMApp("access_check", {
+            aid: safeRequest.aid,
+            ver: "last",
             api_version: API_VERSION,
             request_id: requestId,
             action: "view",
             resource_kind: "drive",
-            resource_id: driveMid,
-            session_token: typeof safeRequest.session_token === "string" ? safeRequest.session_token : ""
+            resource_id: "lifeDrive",
+            compatibility_grant: safeRequest.compatibility_grant
         }, [])
 
         if (!accessResult || accessResult.success !== true || !accessResult.data || accessResult.data.allowed !== true) {
@@ -99,4 +101,3 @@
         })
     }
 })(request, args)
-

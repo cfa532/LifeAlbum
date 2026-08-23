@@ -40,14 +40,14 @@
 
     return response(true, requestId, {
         mode: "compatibility",
-        backend_version: "compatibility-bootstrap/v1",
-        status: "bootstrap_required",
+        backend_version: "compatibility-private-development/v1",
+        status: "private_development_active",
         owner_device_proof: false,
         short_lived_sessions: false,
         delegated_access: false,
         native_leither_enforcement: false,
-        protected_operations: "denied_until_configured",
-        disclosure_key: "security.compatibility.bootstrap_required"
+        protected_operations: "file_management_in_isolated_drive_only",
+        private_network_only: true,
+        disclosure_key: "security.compatibility.private_development"
     }, null)
 })(request, args)
-

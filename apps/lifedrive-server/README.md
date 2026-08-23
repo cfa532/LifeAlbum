@@ -14,7 +14,7 @@ LifeDriveServerApp is the Leither-hosted backend for the Inoku foreground client
 
 Node.js may be used by developers for a syntax-only check. It is not a server dependency and is not deployed with the application.
 
-## Initial entries
+## Entries
 
 | Entry | Exposure | Purpose |
 |---|---|---|
@@ -23,16 +23,56 @@ Node.js may be used by developers for a syntax-only check. It is not a server de
 | `access_get_security_mode` | Public | Disclose the active compatibility-security state |
 | `access_check` | Internal | Central fail-closed authorization decision boundary |
 | `drive_get_state` | Protected | Read MiMei information and version state after authorization |
+| `drive_open` | Development protected | Resolve the deterministic File MiMei marked `lifeDrive` |
+| `drive_list` | Development protected | Walk the committed directory tree in `last` |
+| `folder_create` | Development protected | Create a directory path and back up the drive |
+| `upload_begin` | Development protected | Validate a destination path and open a temporary upload file |
+| `upload_write` | Development protected | Write a bounded byte range with `MFSetData` |
+| `upload_complete` | Development protected | Attach the verified file under `/appDrive`, flush the tree, and commit its CID to the File MiMei |
+| `upload_abort` | Development protected | Close an abandoned temporary upload |
+| `file_get_info` | Development protected | Inspect a committed file by path |
+| `file_read` | Development protected | Read a bounded file range from `last` with `MFGetData` |
+| `object_move` | Development protected | Rename or move a committed file or directory by canonical path |
+| `object_copy` | Development protected | Copy a committed file or directory to a new canonical path |
+| `object_trash` | Development protected | Move an item into the hidden drive trash and back up the drive |
+| `trash_list` | Development protected | List reversible top-level trash entries without a metadata catalog |
+| `trash_restore` | Development protected | Restore a trash entry to its original or selected parent |
+| `object_purge` | Development protected | Recursively remove one trash entry and back up the drive |
 
-`access_check` deliberately denies protected operations in this foundation revision. It must not be changed to trust a client-provided username, device ID, token, key path, or boolean. The next security milestone will verify a registered device challenge against committed File-type MiMei records.
+`access_check` remains fail closed except for one explicit private-development compatibility grant. That grant is a feature gate rather than a credential: it can view and manage files, including trash and purge, only in the default `lifeDrive`. It cannot publish, delegate rights, or address another MiMei. A future production security backend will replace this development mode.
+
+## File MiMei layout
+
+The deterministic root is created or resolved with `MMCreate(authorSid, APP_ID, "lifedrive.app-drive/v1", "lifeDrive", 1, 0x07276704)`. The returned MiMei is the household `appDrive`; no registration or user ID is required in Phase I.
+
+The MiMei directory tree is the data model. A visible path such as `/Family photos/picnic.jpg` is the stored file path, and directory nesting is the parent-child relationship. There is no global catalog, per-object JSON, relationship JSON, or separate payload MiMei in the fundamental drive layer.
+
+Upload bytes remain in a temporary file until their declared size is verified. Completion copies the temporary file to `/appDrive/<path>`, flushes `/appDrive` to obtain its directory CID, and calls `MFSetCid(authorSid, driveMid, rootCid)`. That File-MiMei operation creates the new committed version addressed by `last`; ordinary lists and reads therefore never expose an unfinished upload.
+
+Trash is implemented without JSON metadata. Each trashed root is moved to `/.lifedrive-trash/<encoded-original-path>`. The encoded name makes the original path reversible, keeps trashed folder subtrees intact, and prevents the hidden trash directory from appearing in normal drive listings.
+
+## Private development client
+
+The current Phase I web client is pinned to gen8 on the private network:
+
+```text
+RPC endpoint: http://192.168.99.1:8002/webapi/
+Application:  FKI2uZtAp6ZjUeecxQ4PvBq4bvK
+Version:      last
+RPC method:   RunMApp
+```
+
+Each call has the form `RunMApp(entry, request, args)`. The request includes the application ID, `ver: "last"`, LifeDrive API version, request ID, and the temporary private-development compatibility grant. Upload byte chunks are passed as `Uint8Array` values in `args`, not encoded into the request map.
+
+This private address is intentionally temporary. It is reachable only from a network that can route to gen8 and cannot be called by a normal public HTTPS page because of browser mixed-content and private-network restrictions.
 
 ## Leither API mapping
 
 The capability entry recognizes the installed API families verified in the local Leither source:
 
 - MiMei lifecycle: `MMCreate`, `MMOpen`, `MMClose`, `MMBackup`, `MMRelease`, `MMRestore`, `MMDelVers`.
-- File sessions: `MFOpenByPath`, `MFClose`, `MFOpenTempFile`, `MFTemp2MacFile`.
-- File data: `MFSetObject`, `MFGetObject`, `MFSetData`, `MFGetData`, `MFGetSize`, `MFStat`, `MFIsExist`, `MFReaddir`, `MFTruncate`.
+- File sessions: `MMOpenUrl` for committed `mm://<mid>:last/...` reads. Uploads use `MFOpenTempFile`, `MFSetData`, `MFTemp2Files`, `FilesFlush`, and `MFSetCid` to commit the complete `/appDrive` directory tree as a File-MiMei version.
+- File data: `MFSetData`, `MFGetData`, `MFGetSize`, `MFStat`, `MFGetMimeType`, and `MFReaddir`.
 - Mutable file tree: current `Files*` names and legacy `FS*` names are detected separately so the adapter can be frozen against the installed runtime.
 - Distribution: `MiMeiPublish`, `MiMeiProvide`, `MiMeiFindProvs`, `MiMeiSync`.
 
@@ -58,7 +98,4 @@ A private key or passport used for deployment must remain outside the applicatio
 
 ## Current limitation
 
-This revision establishes the callable server boundary and read-only runtime discovery. It does not yet create drives or accept file bytes. Those operations depend on the next two foundations:
-
-1. Registered device proof and short-lived compatibility sessions.
-2. A runtime-confirmed File-type directory adapter for coherent multi-file `cur` mutations and one `MMBackup` boundary.
+This revision implements direct folder creation, upload, list, read, rename, move, copy, trash, restore, and permanent deletion for the isolated private-network development drive. Quotas, persisted resumable sessions, production authentication, delegated access, and publication remain future work. The compatibility grant must not be reused for production data or exposed through an unrestricted public node endpoint.

@@ -55,6 +55,26 @@
         })
     }
 
+    // Temporary, deliberately narrow compatibility grant for private-network development.
+    // This string is a feature gate, not a secret or an authentication claim.
+    // It can authorize only the isolated demo drive and never publish,
+    // manage access, or address an arbitrary MiMei. Delete is enabled only so
+    // the private-drive trash and purge flows can be exercised end to end.
+    if (safeRequest.compatibility_grant === "inoku-private-development-v1" &&
+        safeRequest.resource_id === "lifeDrive" &&
+        (action === "view" || action === "modify" || action === "delete") &&
+        (resourceKind === "drive" || resourceKind === "folder" || resourceKind === "file")) {
+        return response(true, requestId, {
+            allowed: true,
+            decision: "allow",
+            reason_code: "lifedrive.security.private_development_grant",
+            security_backend: "compatibility-private-development/v1",
+            action: action,
+            resource_kind: resourceKind,
+            limitations: ["private_network_only", "no_publish", "no_delegation"]
+        }, null)
+    }
+
     if (typeof lapi !== "undefined" && lapi && typeof lapi.Debug === "function") {
         lapi.Debug("LifeDrive access denied while compatibility bootstrap is incomplete: request_id=%s action=%s resource_kind=%s", requestId, action, resourceKind)
     }
@@ -68,4 +88,3 @@
         resource_kind: resourceKind
     }, null)
 })(request, args)
-

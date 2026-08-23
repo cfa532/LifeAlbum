@@ -2,7 +2,7 @@
     "use strict"
 
     const API_VERSION = "v1"
-    const SERVER_VERSION = "0.1.0"
+    const SERVER_VERSION = "0.3.0"
 
     function requestIdOf(value) {
         if (value && typeof value.request_id === "string" && value.request_id.length > 0 && value.request_id.length <= 128) {
@@ -43,11 +43,10 @@
         service: "LifeDriveServerApp",
         server_version: SERVER_VERSION,
         status: "ok",
-        development_stage: "foundation",
+        development_stage: "file-storage-api",
         storage_authority: "file-type-mimei",
         database_mimei_allowed: false,
-        security_mode: "compatibility",
-        protected_operations: "fail_closed"
+        security_mode: "compatibility-private-development/v1",
+        protected_operations: "private-node compatibility grant"
     }, null)
 })(request, args)
-

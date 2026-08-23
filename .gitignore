@@ -17,4 +17,5 @@ private-keys/
 node_modules/
 dist/
 .vite/
+.vinext/
 .wrangler/

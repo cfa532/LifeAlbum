@@ -76,6 +76,7 @@
         const mimei = inspect([
             "MMCreate",
             "MMOpen",
+            "MMOpenUrl",
             "MMClose",
             "MMBackup",
             "MMRelease",
@@ -87,6 +88,9 @@
             "MFClose",
             "MFOpenTempFile",
             "MFTemp2MacFile",
+            "MFTemp2Files",
+            "MFTemp2Ipfs",
+            "MFSetCid",
             "MFSetObject",
             "MFGetObject",
             "MFSetData",
@@ -121,13 +125,15 @@
             "MiMeiSync"
         ])
 
-        const fileReadReady = mimei.MMOpen && file.MFOpenByPath && file.MFGetObject && file.MFGetData && file.MFReaddir
-        const temporaryWriteReady = runtime.BELoginAsAuthor && file.MFOpenTempFile && file.MFSetData && file.MFGetSize
+        const fileReadReady = mimei.MMOpenUrl && file.MFGetData && file.MFGetSize
+        const temporaryWriteReady = runtime.BELoginAsAuthor && mimei.MMCreate && file.MFOpenTempFile && file.MFTemp2Files && file.MFSetCid && file.MFSetData && file.MFGetSize && currentFileTree.FilesMkdir && currentFileTree.FilesFlush
         const directoryMutationReady = everyAvailable(currentFileTree) || everyAvailable(legacyFileTree)
 
         return response(true, requestId, {
             service: "LifeDriveServerApp",
             storage_type: "file",
+            storage_model: "direct-filesystem/v1",
+            drive_mark: "lifeDrive",
             mimei_data_type_value: 1,
             groups: {
                 runtime: runtime,
@@ -141,9 +147,10 @@
                 file_read: fileReadReady,
                 temporary_write: temporaryWriteReady,
                 directory_mutation: directoryMutationReady,
-                commit: mimei.MMBackup,
+                commit: file.MFSetCid,
                 distribution: everyAvailable(distribution),
-                protected_operations: false
+                private_development_operations: true,
+                production_authorization: false
             },
             missing: {
                 runtime: missingOf(runtime),
@@ -165,4 +172,3 @@
         })
     }
 })(request, args)
-

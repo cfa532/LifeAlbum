@@ -28,7 +28,7 @@
         if (!opened || opened.success !== true || !opened.data) return opened
         driveMid = opened.data.drive_mid
         authSid = lapi.BELoginAsAuthor()
-        try { lapi.FilesMkdir(authSid, workPath(TRASH_ROOT), true) } catch (_) { lapi.FilesStat(authSid, workPath(TRASH_ROOT)) }
+        try { lapi.FilesMkdir(authSid, workPath(TRASH_ROOT), false) } catch (_) { lapi.FilesStat(authSid, workPath(TRASH_ROOT)) }
         lapi.FilesStat(authSid, workPath(sourcePath))
         try {
             lapi.FilesStat(authSid, workPath(trashPath))

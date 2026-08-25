@@ -122,8 +122,17 @@
             "MiMeiPublish",
             "MiMeiProvide",
             "MiMeiFindProvs",
-            "MiMeiSync"
+            "MiMeiSync",
+            "MiMeiIsProvider",
+            "MiMeiUnprovide",
+            "MiMeiUnpublish"
         ])
+        const distributionCore = {
+            MiMeiPublish: distribution.MiMeiPublish,
+            MiMeiProvide: distribution.MiMeiProvide,
+            MiMeiFindProvs: distribution.MiMeiFindProvs,
+            MiMeiSync: distribution.MiMeiSync
+        }
 
         const fileReadReady = mimei.MMOpenUrl && file.MFGetData && file.MFGetSize
         const temporaryWriteReady = runtime.BELoginAsAuthor && mimei.MMCreate && file.MFOpenTempFile && file.MFTemp2Files && file.MFSetCid && file.MFSetData && file.MFGetSize && currentFileTree.FilesMkdir && currentFileTree.FilesFlush
@@ -135,6 +144,22 @@
             storage_model: "direct-filesystem/v1",
             drive_mark: "lifeDrive",
             mimei_data_type_value: 1,
+            runtime_contract: {
+                language: "javascript",
+                module_loading: false,
+                self_contained_entries: true,
+                explicit_self_invocation: true
+            },
+            mutation_contract: {
+                work_root: "/appDrive",
+                commit: "FilesFlush+MFSetCid",
+                mix_mmbackup_with_setcid: false
+            },
+            synchronization_contract: {
+                exposed_by_lifedrive: false,
+                resolve_owner_before_sync: true,
+                skip_when_local_owner: true
+            },
             groups: {
                 runtime: runtime,
                 mimei: mimei,
@@ -148,7 +173,7 @@
                 temporary_write: temporaryWriteReady,
                 directory_mutation: directoryMutationReady,
                 commit: file.MFSetCid,
-                distribution: everyAvailable(distribution),
+                distribution: everyAvailable(distributionCore),
                 private_development_operations: true,
                 production_authorization: false
             },

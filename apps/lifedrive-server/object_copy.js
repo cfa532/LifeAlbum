@@ -4,7 +4,8 @@
     const API_VERSION = "v1"
     const DRIVE_ID = "lifeDrive"
     const RESERVED_ROOT = ".lifedrive-trash"
-    function url(mid, path) { return "mm://" + mid + ":cur" + path }
+    const DRIVE_WORK_ROOT = "/appDrive"
+    function workPath(path) { return DRIVE_WORK_ROOT + path }
     function requestIdOf(value) { return value && typeof value.request_id === "string" && value.request_id.length <= 128 ? value.request_id : "req_" + Date.now() + "_" + Math.floor(Math.random() * 1000000) }
     function response(success, requestId, data, error) { const result = { success: success, api_version: API_VERSION, request_id: requestId, server_time: new Date().toISOString() }; if (success) result.data = data; else result.error = error; return result }
     function normalizePath(value, allowRoot) {
@@ -23,7 +24,7 @@
 
     const safeRequest = request && typeof request === "object" ? request : {}
     const requestId = requestIdOf(safeRequest)
-    let authSid = "", driveMid = ""
+    let authSid = "", driveMid = "", destinationWork = "", copied = false, committed = false
     try {
         const sourcePath = normalizePath(safeRequest.source_path, false)
         const destinationParent = normalizePath(safeRequest.destination_parent, true)
@@ -37,17 +38,27 @@
         if (!opened || opened.success !== true || !opened.data) return opened
         driveMid = opened.data.drive_mid
         authSid = lapi.BELoginAsAuthor()
-        lapi.FilesStat(authSid, url(driveMid, sourcePath))
-        lapi.FilesStat(authSid, url(driveMid, destinationParent))
+        const sourceWork = workPath(sourcePath)
+        destinationWork = workPath(destinationPath)
+        lapi.FilesStat(authSid, sourceWork)
+        lapi.FilesStat(authSid, workPath(destinationParent))
         try {
-            lapi.FilesStat(authSid, url(driveMid, destinationPath))
+            lapi.FilesStat(authSid, destinationWork)
             return response(false, requestId, null, { code: "lifedrive.file.already_exists", message_key: "error.file.already_exists", retryable: false, details: { path: destinationPath } })
         } catch (_) {}
-        lapi.FilesCopy(authSid, url(driveMid, sourcePath), url(driveMid, destinationPath), false)
-        const version = lapi.MMBackup(authSid, driveMid, "")
+        lapi.FilesCopy(authSid, sourceWork, destinationWork, false)
+        copied = true
+        const rootCid = lapi.FilesFlush(authSid, DRIVE_WORK_ROOT)
+        const version = lapi.MFSetCid(authSid, driveMid, rootCid)
+        committed = true
         return response(true, requestId, { drive_mid: driveMid, version: version, source_path: sourcePath, destination_path: destinationPath }, null)
     } catch (error) {
-        if (authSid && driveMid) { try { lapi.MMRestore(authSid, driveMid, "last") } catch (_) {} }
+        if (authSid && copied && !committed) {
+            try {
+                lapi.FilesRm(authSid, destinationWork, true, false)
+                lapi.FilesFlush(authSid, DRIVE_WORK_ROOT)
+            } catch (_) {}
+        }
         return response(false, requestId, null, { code: "lifedrive.object.copy_failed", message_key: "error.object.copy_failed", retryable: true })
     }
 })(request, args)

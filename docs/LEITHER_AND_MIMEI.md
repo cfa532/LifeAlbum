@@ -3,6 +3,7 @@
 **Status:** Application-independent technical reference
 **Leither CLI reviewed:** V0.24.02, API contract version 1  
 **Online documentation reviewed:** `vzhan.cn/#doc.html`, August 2026
+**Source repository reviewed:** `github.com/3and4/Leither`, August 2026
 **Reference implementation reviewed:** TweetBackendApp JavaScript and Go MApps, plus TweetWeb's browser RPC client
 **Purpose:** Explain Leither, MiMei, storage types, versioning, distribution, identity, and the boundary between applications and a Leither node.
 
@@ -32,6 +33,13 @@ A Leither installation can play several roles at once:
 - **Application endpoint:** Hosts front-end assets and optional application logic.
 
 Leither is therefore not simply an IPFS daemon. IPFS supplies content-addressed blocks and distributed retrieval, while MiMei supplies stable identity, mutable working state, versions, references, rights, applications, and publication semantics.
+
+Leither exposes two related filesystem surfaces that must not be confused:
+
+- The node-level **Files filesystem** is an IPFS-backed mutable filesystem addressed by ordinary root paths and operated through `Files*` calls.
+- A **File-type MiMei filesystem** belongs to one stable `mid`, is opened at a selected version, and is operated through the returned MiMei/file handles and `MF*` calls.
+
+The node-level Files filesystem can be used to assemble and flush a directory DAG before assigning its root CID to a File MiMei. It is a construction surface, not the identity or version boundary of the File MiMei itself.
 
 ## 3. MiMei Identity
 
@@ -97,7 +105,39 @@ File-type MiMei is suitable for production file-oriented storage because it offe
 
 Applications that choose File-type MiMei can still maintain disposable local databases or search indexes as acceleration layers, provided those caches can be rebuilt completely from authoritative files.
 
-### 5.2 File Operations
+### 5.2 Two Filesystem Surfaces
+
+The Leither repository makes the separation explicit:
+
+| Surface | Identity and scope | Representative operations | Typical purpose |
+|---|---|---|---|
+| File-type MiMei filesystem | One `mid`, opened at `cur`, `last`, `release`, or a numbered version | `MMOpen`, `MFOpenByPath`, `MFOpenMacFile`, `MFReaddir`, `MFSetData`, `MFGetData`, `MFStat` | Authoritative versioned application data |
+| Node Files filesystem | Node-local IPFS-backed mutable tree rooted at `/` | `FilesMkdir`, `FilesLs`, `FilesCopy`, `FilesMv`, `FilesRm`, `FilesStat`, `FilesFlush` | Staging, assembling, moving, and flushing an IPFS directory tree |
+| Immutable IPFS/Mac content | Content ID rather than mutable path | `MFTemp2MacFile`, `MFTemp2Ipfs`, IPFS add/get operations | Immutable payload storage and reuse |
+
+`MMOpen(sid, mid, ver)` returns an operational MiMei session (`mmsid`), not another MiMei ID. For File type, that session can represent the selected filesystem root. The repository's File-MiMei example opens a version and calls `MFReaddir(mmsid, -1)` directly to enumerate its root. A file below that root may be opened by path with `MFOpenByPath(sid, mmsid, path, flag)`, after which the returned file session is used for byte, object, size, type, and stat operations.
+
+This produces the direct conceptual workflow:
+
+```text
+login -> MMCreate or resolve mid -> MMOpen(mid, "cur")
+      -> open/mutate files and directories through the MiMei filesystem handle
+      -> close resource handles -> MMBackup -> last advances
+```
+
+Older repository documentation also describes `FSFind`, `FSMkDir`, `FSStat`, `FSCopy`, and `FSRename` against a File-MiMei filesystem. Those calls are valuable architectural evidence, but they are absent from the repository's current Go `LApiStub`. Their exact availability, flags, signatures, and JavaScript names must therefore be confirmed against the installed runtime before an application depends on them.
+
+The separate node-Files assembly workflow is:
+
+```text
+temporary file -> MFTemp2Files(node path)
+               -> mutate with Files* -> FilesFlush(path) returns root CID
+               -> MFSetCid(mid, root CID) assigns the completed tree to the File MiMei
+```
+
+This workflow is useful for large uploads and whole-tree assembly. It does not turn `/appDrive` or any other node path into the MiMei identity: the stable identity remains `mid`, and committed readers open a MiMei version.
+
+### 5.3 File Operations
 
 The installed CLI exposes the main file lifecycle through the `mimei` and `files` command families:
 
@@ -113,16 +153,18 @@ The installed CLI exposes the main file lifecycle through the `mimei` and `files
 | Commit | `mimei backup --mid <mid>` | Advance `last` from `cur` |
 | Inspect | `mimei show --mid <mid>` | Read versions, rights, and state |
 
-The lower-level `files` family supplies mutable-filesystem operations such as `cp`, `mkdir`, `mv`, `rm`, `flush`, `ls`, `stat`, and availability checking. Large or resumable uploads can use temporary-file APIs before attaching the completed immutable object to the MiMei tree.
+The node-level `files` family supplies mutable-filesystem operations such as `cp`, `mkdir`, `mv`, `rm`, `flush`, `ls`, and `stat`. Large or resumable uploads can use temporary-file APIs before attaching the completed immutable object to a File MiMei, either directly as a Mac/IPFS file or indirectly through a flushed Files tree.
 
 The corresponding JavaScript MApp pattern verified against the installed API is:
 
 | Purpose | JavaScript `lapi` operation | Contract |
 |---|---|---|
 | Create a File MiMei | `MMCreate(sid, appId, ext, mark, 1, right)` | Data type `1` is File; a non-auto mark deterministically resolves the same MiMei |
-| Open writable state | `MMOpen(sid, mid, "cur")` | Returns the writable MiMei session used by file operations and backup |
+| Open writable state | `MMOpen(sid, mid, "cur")` | Returns the writable MiMei session used by operations on that MiMei |
 | Open committed state | `MMOpen(sid, mid, "last")` | Opens the latest committed File MiMei version |
 | Open a File-MiMei path | `MMOpenUrl(sid, "mm://<mid>:<ver>/<path>")` | Opens a file or directory from an ordinary File MiMei using its explicit versioned URL |
+| Open a path from a MiMei handle | `MFOpenByPath(sid, mmsid, path, flag)` | Returns a resource session below an already opened File-MiMei root; flags require runtime confirmation |
+| Enumerate an opened directory | `MFReaddir(fileSid, count)` | Lists directory entries; the repository example uses `-1` to request all entries |
 | Write JSON-compatible data | `MFSetObject(fileSid, value)` | Stores structured application objects without Database calls |
 | Read JSON-compatible data | `MFGetObject(fileSid)` | Reads a structured object from the selected MiMei version |
 | Write bytes | `MFSetData(fileSid, bytes, offset)` | Supports bounded or resumable binary writes |
@@ -132,13 +174,27 @@ The corresponding JavaScript MApp pattern verified against the installed API is:
 | Attach staged content | `MFTemp2Files(tempSid, "/appDrive/<path>")` | Places a completed temporary upload in the writable Files directory tree |
 | Mutate directories | `FilesMkdir`, `FilesMv`, `FilesRm`, `FilesCopy` | Operate on ordinary paths under the writable `/appDrive` tree |
 | Flush the tree | `FilesFlush(sid, "/appDrive")` | Returns the CID of the completed directory tree |
-| Commit the File MiMei | `MFSetCid(sid, mid, rootCid)` | Creates the new File-MiMei version and advances `last` to the flushed tree |
+| Assign a flushed root | `MFSetCid(sid, mid, rootCid)` | Installed-runtime path for assigning a completed Files-tree CID to the File MiMei; returned version semantics must follow that runtime |
 | Close a handle | `MMClose(handle)` or the installed file-close equivalent | Every successful or failed path must release opened handles |
-| Commit | `MMBackup(authorSid, mid, memo, ...options)` | Creates a new immutable version and advances `last` |
+| Snapshot/commit | `MMBackup(session, mid, memo, ...options)` | Creates a new immutable version and advances `last`; verify whether the installed binding expects an authenticated session or opened MiMei session |
 
-The author session used for creation and backup is obtained with `BELoginAsAuthor()`. An open MiMei or file handle is not a substitute for the author session argument unless an installed overload explicitly documents that form.
+The session contract deserves explicit verification. The repository API document names the first `MMBackup` argument `sid`, while its runnable database-backup example passes the `mmsid` returned by `MMOpen`. Existing JavaScript applications may use an author session obtained from `BELoginAsAuthor()`. This is API-version drift, not a semantic difference in what backup means. Adapters must probe or pin the installed signature rather than infer the required session type from the parameter name.
 
-### 5.3 File Paths as Relationships
+`MMBackup` and `MFSetCid` must likewise not be called blindly as two mandatory commits for one mutation. `MMBackup` is the general MiMei snapshot operation. `MFSetCid` is the installed File-MiMei path used to assign a completed root CID and may itself return the resulting version. The application adapter must follow the installed runtime's verified commit contract and expose one logical commit to callers.
+
+### 5.4 Handle Ownership and Cleanup
+
+Leither uses several handle types with different scopes:
+
+- `sid`: authenticated API session.
+- `mid`: stable MiMei identity.
+- `mmsid`: opened MiMei/version session returned by `MMOpen`.
+- `fsid`: opened file, directory, or temporary-file resource session.
+- CID/Mac ID: immutable content identity, not a session.
+
+Code must not substitute one kind for another merely because each is represented as a string. Opened MiMei and resource sessions must be closed on every success and failure path. Repository documentation names `MFClose` for file resources, while the current Go stub and examples expose `MMClose` for opened handles; the installed binding decides which close operation is callable.
+
+### 5.5 File Paths as Relationships
 
 File-oriented applications may represent parent-child relationships through directory nesting. For a cloud drive, the directory tree is the authoritative relationship graph and human-visible file names may be the stored path names, just as in a regular filesystem. Server entries must normalize paths, reject traversal and path separators in individual names, and define explicit conflict behavior.
 
@@ -188,6 +244,24 @@ mutate cur
 
 Synchronization supports selecting versions and a source peer. Minimal synchronization without IPFS payloads is available for metadata-oriented recovery, while full synchronization retrieves the required content.
 
+**Do not synchronize a MiMei this node already owns.** On V0.24.02, `SyncMiMei` panics
+with a bounds error when the object exists but no *other* node provides it — the
+provider list resolves to empty and is then indexed at `[0]`. The node reports it as a
+recovered runtime error rather than a normal failure:
+
+```text
+SyncMiMei:(runtime.boundsError{x:0, y:0, signed:false, code:0x0})
+  Leither/pnet.(*MiMei).getSyncInfo   dhtMiMei.go:495
+```
+
+Isolating cases: a MiMei with a genuine remote provider synchronizes cleanly; a
+nonexistent MiMei is rejected earlier with a clean `30000:No MiMei mid[...]`; a MiMei
+whose announced providers are all this node's own addresses panics. The node's own
+background routines reach the same fault, so an application cannot avoid it entirely —
+but it can avoid causing it by resolving the owning host first and skipping the
+synchronize call when the owner is this node. That check is also correct on its own
+terms: there is nothing to pull from yourself.
+
 ## 8. Identity, Sessions, and Rights
 
 Leither identities are rooted in asymmetric keys. A node creates and retains a host key; its public-key digest identifies the node. The intended architecture uses certificates and passports for identity and delegated access, sessions for API use, and MiMei rights for authorization.
@@ -217,6 +291,13 @@ There are three distinct integration surfaces:
 2. **External API/RPC:** Programmatic counterpart of CLI operations and the preferred integration when an application needs the full node capability set.
 3. **In-container MApp API:** The runtime interface supplied to application code running inside Leither. JavaScript entries receive `request` and `args` and use built-in `lapi` operations.
 
+The public repository adds two useful forms of evidence inside those boundaries:
+
+- `lapi/stub.go` describes the currently exported Go RPC client surface and handle/result types.
+- `example/rpc/` demonstrates intended call sequences, including authentication, opening a MiMei, operating on the returned session, backup, temporary files, the node Files filesystem, and read-back.
+
+Neither is automatically the contract of a newer installed binary. Repository Markdown, generated/client stubs, runnable examples, JavaScript MApp bindings, CLI help, and the binary can evolve at different times. A missing function in the current Go stub does not prove that the installed CLI or JavaScript runtime lacks the capability; conversely, a function described in an older Markdown file is not callable evidence.
+
 CLI automation should request `--json` where supported and parse the documented envelope rather than terminal prose:
 
 ```json
@@ -238,7 +319,33 @@ Leither supports Go and JavaScript MApps, but their entry structure differs:
 - A JavaScript MApp uses one self-contained `.js` file per entry. The filename without `.js` is the entry name. The file evaluates an expression such as `((request, args) => { ... })(request, args)` and uses the injected `lapi` global.
 - A Go MApp is one flat interpreted package with a `RunMApp` function and an internal dispatch table. In container mode, the routing layer may place the effective entry name in `Request["entry"]` even when the positional `Entry` argument is empty.
 
-MApps run inside the Leither interpreter and are not independent Node.js or native server processes. JavaScript entries must not assume npm modules, a Node filesystem, child processes, or third-party libraries. Go MApps must stay within the standard-library and `lapi` subset supported by the installed interpreter.
+MApps run inside the Leither interpreter and are not independent Node.js or native server processes. Go MApps must stay within the exact standard-library, third-party-package, and `lapi` allowlist registered by the installed interpreter.
+
+A JavaScript MApp has **no module loading of any kind**. `require` exists as a
+function, but on V0.24.02 every call fails with `GoError: Invalid module` — sibling
+files in the same application, Node built-ins such as `fs` and `path`, and third-party
+packages alike. Verified by probe.
+
+Two consequences for application structure:
+
+- Every entry file must be wholly self-contained. Shared helpers cannot be imported and
+  must be repeated in each file, or generated into it by a build step before upload.
+  TweetBackendApp's JavaScript entries repeat their response-wrapping helpers in 65 of
+  68 files for exactly this reason; it is a platform constraint, not an oversight.
+- An entry that calls `require` is dead on arrival — it throws on that line every time.
+  A JavaScript entry needing filesystem, archive, or subprocess work cannot be written;
+  the capability has to come from `lapi` or move out of the MApp entirely.
+
+A JavaScript entry file must also **invoke** itself. The file is evaluated as an
+expression and must end with the call, or the entry returns nothing and the caller sees
+HTTP 200 with an empty body:
+
+```javascript
+((request, args) => {
+    // ...
+    return result
+})(request, args)     // the trailing call is required
+```
 
 Deployment automatically registers the HTTP execution route:
 
@@ -258,7 +365,141 @@ The documented `/entry` parameters are:
 
 `/entry` is useful for simple GET-style calls, operational checks, and debugging. It is not the preferred transport for chunked binary application traffic.
 
-### 9.2 Browser RPC and Binary Arguments
+### 9.2 Go MApp Interpreter Contract
+
+The TweetBackendApp Go port supplies a tested model for Go applications hosted by Leither:
+
+- The uploaded source is compiled by Leither's `ixgo` interpreter, not executed as a prebuilt native binary.
+- The application is one flat package named `lapp`; subpackages are not part of the promised MApp format.
+- The package exposes one `RunMApp` function and performs its own entry dispatch.
+- `go.mod` is useful for local syntax and type checking but is not read when Leither builds the uploaded application.
+- Runtime imports must use the exact paths registered by Leither, including `Leither/lapi`.
+- In local CLI mode the entry may arrive in the positional `Entry` argument. In deployed/container mode, verified versions may place it in `Request["entry"]` while leaving `Entry` empty. A portable dispatcher checks both.
+- JavaScript files must not be mixed into the uploaded Go application tree on the verified runtime. Recursive `.js` discovery can cause the router to build a JavaScript entry list and reject the Go dispatcher before `RunMApp` executes.
+- Clients should address a backed-up version such as `last`. A verified runtime served a stale compiled `cur` after source upload until application backup created a new version.
+- `--local` is suitable for read-only and dispatch probes, but a verified runtime did not provide author identity there, causing `BELoginAsAuthor` writes to fail. Container-mode testing is required for authorized mutations.
+
+#### Interpreter-Provided Go Packages
+
+Leither exposes an allowlisted package environment rather than unrestricted module
+download, **and the allowlist changes between versions — it has shrunk.** Several
+packages listed by earlier revisions of this document no longer resolve.
+
+Verified on **V0.24.02, linux/amd64**, by compiling a one-import probe MApp on the
+installed node. An unavailable import fails at compile time with
+`could not import <path> (not found package)`.
+
+| Import path | V0.24.02 | Note |
+|---|---|---|
+| `errors` | available | proven in production |
+| `fmt` | available | proven in production |
+| `io` | available | proven in production |
+| `os` | available | probe returned `os.PathSeparator` |
+| `sort` | available | proven in production |
+| `strconv` | available | proven in production |
+| `strings` | available | proven in production |
+| `time` | available | probe returned `time.Second` |
+| `encoding/json` | available | full `Marshal`/`Unmarshal` round trip verified, map keys sorted |
+| `Leither/lapi` | available | in-container Leither API |
+| `bytes` | **not found** | listed as available by earlier revisions |
+| `encoding/gob` | **not found** | listed as available by earlier revisions |
+| `net/http` | **not found** | listed as available by earlier revisions |
+| `crypto/sha256`, `crypto/ed25519` | **not found** | no in-app hashing or signature verification |
+| `unicode/utf16` | **not found** | surrogate-pair handling must be written by hand |
+| `github.com/shirou/gopsutil/*` | **not found** | `mem` tested |
+| `github.com/hprose/hprose-golang/v3/*` | **not found** | `rpc/core` tested |
+
+Two consequences follow from the absences rather than the presences:
+
+- With no `crypto/*` and no `net/http`, an application cannot hash, verify a
+  signature, or make an outbound request on its own. Anything of that kind must come
+  from `lapi`, and if `lapi` does not expose it, the capability simply does not exist
+  for that application.
+- `encoding/json` is available and sorts map keys, so a hand-written JSON encoder is
+  not required for deterministic output.
+
+Do not infer the package set from a successful local `go build`, and do not carry a
+package list forward across a version upgrade. Re-probe against the installed binary.
+
+Import availability is not sufficient proof of correct behavior. On the verified Go-MApp runtime, `init()` functions and package-level variable initializers did not run: variables silently retained their zero values. Consequently:
+
+- Construct dispatch tables, maps, sentinels, and configuration inside functions or an explicit per-call initialization path.
+- Do not depend on imported libraries whose correctness requires package initialization until their required operations pass an installed-runtime probe.
+- Treat a successful local `go build` only as a syntax/type check, not as a runtime-compatibility test.
+
+#### Reaching lapi Capabilities Not on the Published Interface
+
+`lapi.GetLApi()` returns a value typed as the `lapi.LApi` interface, but the object
+behind it is a `*frame.LApi` whose method set is **larger**. Several operations exist
+on the concrete value, are absent from `lapi.LApi`, and are absent from
+`github.com/3and4/Leither/lapi` at every published version, so an application written
+against the published interface cannot see them and will conclude they do not exist.
+
+Verified present on V0.24.02, with signatures read from the live node using
+`fmt.Sprintf("%T", ...)`:
+
+| Method | Signature |
+|---|---|
+| `MiMeiSync` | `func(sid, dhts, mid string, param map[string]string) error` |
+| `MiMeiPublish` | `func(sid, dhts, mid string) ([]lapi.DhtReply, error)` |
+| `MiMeiProvide` | `func(sid, dhts, mid string) ([]lapi.DhtReply, error)` |
+| `MiMeiUnprovide` | `func(sid, dhts, mid string) ([]lapi.DhtReply, error)` |
+| `MiMeiUnpublish` | `func(sid, dhts, mid string) ([]lapi.DhtReply, error)` |
+| `MiMeiIsProvider` | `func(sid, mid string) (bool, error)` |
+| `RunMApp` | `func(entry string, req map[string]string, args []any, opts ...string) (any, error)` |
+
+The `dhts` argument selects which DHTs to act on; `""` means all, which is what the
+JavaScript runtime passes.
+
+Reach them by asserting the handle to a locally declared interface, one per operation:
+
+```go
+type mimeiSyncer interface {
+	MiMeiSync(sid, dhts, mid string, param map[string]string) error
+}
+
+if s, ok := api.(mimeiSyncer); ok {
+	err := s.MiMeiSync(sid, "", mid, param)
+}
+```
+
+This keeps the application importing only `Leither/lapi`. The internal `Leither/api`
+package also exposes them, but its `GetLApi()` hands back `*frame.LApi` directly, which
+couples the application to a node-internal type for no benefit. An assertion also
+degrades safely: on a build without the method the assertion fails and the caller can
+report an unavailable capability instead of failing to compile.
+
+`Ed25519Verify` is **not** reachable by any route tested. Applications that verify
+signatures must treat that as unavailable rather than degrading to a well-formedness
+check that reads like verification.
+
+#### Interpreter Memory Cost Per Request
+
+Each Go MApp request retains interpreter compilation state that is never released.
+Measured on two independent nodes, same trivial entry, 30 sequential requests, with a
+JavaScript MApp on the same node as control:
+
+| Node | Go MApp | JavaScript MApp |
+|---|---|---|
+| Node A | +609 MB (20.3 MB/request) | +22.7 MB (0.76 MB/request) |
+| Node B | +242 MB (8.1 MB/request) | +22.7 MB (0.76 MB/request) |
+
+A heap profile of a node holding 610 MB is dominated by compilation, not application
+data: `ixgo.(*function).regInstr`, `go/types.(*Checker).recordTypeAndValue`,
+`go/ssa.createFunction`. Goroutine count stays low, so this is retention, not leaked
+concurrency.
+
+The operational consequence is severe and easy to misdiagnose. Past roughly 3 GB a node
+still answers a plain HTTP probe in milliseconds while every application call takes
+minutes, so port-level monitoring reports the node healthy while clients time out. One
+node was measured answering `HEAD /` in 8 ms and a trivial `health` entry in 2 m 3.8 s.
+
+There is no application-side mitigation — the allocation happens before application
+code runs. Plan for scheduled restarts, monitor RSS of the process that owns the
+listening socket rather than the first process matching the binary name, and treat
+sustained Go MApp request volume as the capacity limit.
+
+### 9.3 Browser RPC and Binary Arguments
 
 Leither exposes Hprose RPC over HTTP and WebSocket endpoints:
 
@@ -290,9 +531,9 @@ open or reuse upload handle
   -> convert or attach completed data
 ```
 
-A File-tree application may keep bytes in a temporary file, attach the completed file to its final path under a writable Files directory, flush that directory, and assign the resulting root CID to the File MiMei. `MFSetCid` creates the committed File-MiMei version exposed through `last`; no catalog is required for this boundary.
+A File-tree application may keep bytes in a temporary file, attach the completed file to its final path under a writable node Files directory, flush that directory, and assign the resulting root CID to the File MiMei. In the installed workflow, `MFSetCid` returns the assigned File-MiMei version exposed through `last`; no catalog is required for this boundary. This is the node-Files assembly route described in Section 5.2, not evidence that the node Files root and the File-MiMei filesystem are the same namespace.
 
-### 9.3 Proven MApp Conventions from TweetBackendApp
+### 9.4 Proven MApp Conventions from TweetBackendApp
 
 TweetBackendApp is a useful behavioral reference for:
 
@@ -308,7 +549,7 @@ TweetBackendApp is a useful behavioral reference for:
 
 Its Database calls—`Get`, `Set`, hashes, lists, and sorted sets—belong to its type-`2` MiMei model. They are not required by the MApp runtime and must not be copied into an application whose authoritative model is File type. A basic cloud drive can use ordinary directories and files directly; JSON is needed only for optional information the filesystem cannot represent.
 
-### 9.4 Public Web Gateway Boundary
+### 9.5 Public Web Gateway Boundary
 
 A public HTTPS application should not expose a private Leither node's entire `/webapi/` or `/ws/` surface merely to make one MApp reachable. It should use a restricted same-origin gateway that:
 
@@ -322,7 +563,7 @@ A public HTTPS application should not expose a private Leither node's entire `/w
 
 This pattern also avoids browser mixed-content and Private Network Access restrictions that arise when a public page attempts to call LAN, RFC6598, localhost, or private tailnet addresses directly. Private or Leither-hosted applications may still connect directly to a node when their browser origin and network policy permit it.
 
-### 9.5 Leither Application Deployment Lifecycle
+### 9.6 Leither Application Deployment Lifecycle
 
 A Leither application has a source name and a backed-up application identity. Its basic deployment lifecycle is:
 
@@ -385,12 +626,28 @@ A storage-oriented application can initially restrict its runtime dependency to 
 This reference was reconciled against:
 
 - The current public Leither documentation at `http://vzhan.cn/#doc.html`, including CLI commands, MApp structure, `/entry`, and the public `lapi` categories.
+- The `3and4/Leither` repository, especially `api/MiMei.md`, `lapi/stub.go`, and the `example/rpc/files`, `example/rpc/mfile`, and backup examples.
 - The installed Leither `MiMei`, application, and API documentation for File-type constants and function signatures.
 - TweetBackendApp's JavaScript entries for real `request`/`args`, `RunMApp`, author-session, version, backup, publication, and binary-upload behavior.
-- TweetBackendApp's Go MApp for handle lifecycle, `cur`/`last` invariants, entry dispatch, and interpreter constraints.
+- TweetBackendApp's Go MApp, `go/README.md`, and live-node issue record for handle lifecycle, `cur`/`last` invariants, entry dispatch, registered imports, and interpreter constraints.
+- Direct probes against an installed **V0.24.02, linux/amd64** node (2026-08-25) for the
+  Go package allowlist, the `lapi` methods reachable only by type assertion and their
+  signatures, per-request interpreter memory growth, the `SyncMiMei` empty-provider
+  panic, and the absence of JavaScript module loading. Where this document and an
+  earlier revision disagree, the probe result is the later evidence: the Go package
+  allowlist in particular has **shrunk** between versions, so treat any package list —
+  including this one — as version-pinned.
 - TweetWeb's browser client for the deployed `/webapi/` and `/ws/` Hprose transports, explicit API method lists, timeout handling, chunked binary calls, and public-gateway boundary.
 
-Where the public documentation, installed runtime, and an older application differ, the installed runtime is authoritative for callable names and signatures. Existing applications are behavioral evidence, not a substitute for capability detection.
+When sources differ, use this evidence order:
+
+1. Observed behavior and help from the installed Leither binary being deployed.
+2. A successful round-trip through the installed API binding used by the application.
+3. Working applications against the same Leither version.
+4. Current repository stubs and runnable examples.
+5. Repository and website Markdown documentation.
+
+The lower-ranked sources remain valuable for architecture, intent, and discovering capabilities to verify. Existing applications and examples are behavioral evidence, not substitutes for version pinning and capability detection.
 
 ## 14. Reference Position
 

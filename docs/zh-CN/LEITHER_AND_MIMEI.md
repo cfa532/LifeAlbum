@@ -2,6 +2,7 @@
 
 **状态：** 与具体应用无关的技术参考
 **核对版本：** Leither CLI V0.24.02，API 合约版本 1  
+**源码参考：** `github.com/3and4/Leither`，2026 年 8 月
 **目的：** 说明 Leither、弥媒、存储类型、版本、分发、身份和应用与节点之间的边界。
 
 ## 1. 核心结论
@@ -30,6 +31,13 @@ Leither 不是单纯的 IPFS 节点，而是一个轻量级的数据和应用容
 - **应用端点：** 保存并运行前端资源以及可选的应用逻辑。
 
 IPFS 负责不可变内容块和分布式获取；弥媒在其上增加稳定身份、可修改当前态、版本、引用、权限、应用和发布语义。
+
+Leither 有两个相关但不同的文件系统界面：
+
+- 节点级 **Files 文件系统**是一个以普通根路径寻址、通过 `Files*` 操作的 IPFS 可变文件系统。
+- **文件型弥媒文件系统**属于一个稳定的 `mid`，先打开指定版本，再通过返回的弥媒/文件句柄和 `MF*` 操作。
+
+节点 Files 文件系统可以用来组装目录 DAG、执行 flush，再把根 CID 赋给文件型弥媒；它是构建工作区，不是弥媒本身的身份或版本边界。
 
 ## 3. 弥媒身份
 
@@ -86,7 +94,37 @@ IPFS 负责不可变内容块和分布式获取；弥媒在其上增加稳定身
 
 选择文件型弥媒的应用仍可使用本地数据库或搜索索引加速，但这些缓存应能从权威文件完整重建。
 
-### 5.2 主要文件操作
+### 5.2 两个文件系统界面
+
+| 界面 | 身份与范围 | 代表操作 | 典型用途 |
+|---|---|---|---|
+| 文件型弥媒文件系统 | 一个 `mid`，打开 `cur`、`last`、`release` 或数字版本 | `MMOpen`、`MFOpenByPath`、`MFOpenMacFile`、`MFReaddir`、`MFSetData`、`MFGetData`、`MFStat` | 权威的版本化应用数据 |
+| 节点 Files 文件系统 | 节点本地、以 `/` 为根的 IPFS 可变目录树 | `FilesMkdir`、`FilesLs`、`FilesCopy`、`FilesMv`、`FilesRm`、`FilesStat`、`FilesFlush` | 暂存、组装、移动并 flush IPFS 目录树 |
+| 不可变 IPFS/Mac 内容 | 使用内容 ID，不使用可变路径 | `MFTemp2MacFile`、`MFTemp2Ipfs`、IPFS add/get | 保存和复用不可变内容 |
+
+`MMOpen(sid, mid, ver)` 返回操作会话 `mmsid`，不是新的弥媒 ID。对于文件型弥媒，该会话可以代表所选版本的文件系统根。仓库中的文件型弥媒示例打开版本后直接调用 `MFReaddir(mmsid, -1)` 枚举根目录；也可以使用 `MFOpenByPath(sid, mmsid, path, flag)` 打开根下的文件，再用返回的资源会话读写字节、对象和状态。
+
+直接的弥媒文件系统流程是：
+
+```text
+登录 -> MMCreate 或定位 mid -> MMOpen(mid, "cur")
+     -> 通过弥媒文件系统句柄打开并修改文件/目录
+     -> 关闭资源句柄 -> MMBackup -> last 前移
+```
+
+仓库的旧版 API 文档还描述了 `FSFind`、`FSMkDir`、`FSStat`、`FSCopy` 和 `FSRename`。这些接口能说明架构意图，但没有出现在仓库当前的 Go `LApiStub` 中。应用采用之前，必须在实际安装版本中核对函数是否存在、参数、flag 和 JavaScript 名称。
+
+另一条节点 Files 组装流程是：
+
+```text
+临时文件 -> MFTemp2Files(节点路径)
+         -> Files* 修改 -> FilesFlush(path) 返回根 CID
+         -> MFSetCid(mid, 根 CID) 把完整目录树赋给文件型弥媒
+```
+
+这条流程适合大文件上传和整棵目录树组装，但节点路径不是弥媒身份；稳定身份仍然是 `mid`，正式读取应打开弥媒版本。
+
+### 5.3 主要文件操作
 
 | 目的 | CLI 示例 | API 职责 |
 |---|---|---|
@@ -99,13 +137,35 @@ IPFS 负责不可变内容块和分布式获取；弥媒在其上增加稳定身
 | 提交 | `mimei backup --mid <mid>` | 把 `cur` 提交为新的 `last` |
 | 检查 | `mimei show --mid <mid>` | 查看版本、权限和状态 |
 
-底层 `files` 命令族还提供 `cp`、`mkdir`、`mv`、`rm`、`flush`、`ls`、`stat` 和文件可用性检查。大文件和断点续传可先写临时文件，完成校验后再接入弥媒目录树。
+节点级 `files` 命令族还提供 `cp`、`mkdir`、`mv`、`rm`、`flush`、`ls` 和 `stat`。大文件和断点续传可先写临时文件，完成校验后直接转为弥媒中的 Mac/IPFS 文件，或先接入节点 Files 目录树、flush 后把根 CID 赋给文件型弥媒。
 
-### 5.3 目录表达关系
+仓库确认的关键 API 关系包括：
 
-文件化应用可以通过目录层级表达父子关系：文件夹对象的子目录就是它的子对象，使目录树而不是数据库表成为权威关系图。
+- `MMCreate(sid, appid, ext, mark, tp, right)` 返回稳定的 `mid`。
+- `MMOpen(sid, mid, ver)` 返回所选版本的操作会话 `mmsid`。
+- `MFOpenByPath` 和 `MFOpenMacFile` 返回文件资源会话 `fsid`。
+- `MFSetData`/`MFGetData`、`MFSetObject`/`MFGetObject`、`MFGetSize`、`MFGetMimeType`、`MFStat` 和 `MFReaddir` 都操作已打开的资源会话。
+- `MFOpenTempFile` 创建临时资源；`MFTemp2MacFile`、`MFTemp2Ipfs` 和 `MFTemp2Files` 对应不同的完成去向。
+- `FilesFlush` 返回节点 Files 子树的根 CID；已验证的安装版本可用 `MFSetCid` 把该 CID 赋给文件型弥媒。
+- `MMBackup` 是通用弥媒快照操作，生成不可变版本并推进 `last`。
 
-物理目录名使用不透明的稳定对象 ID；用户看到的名称保存在 JSON 对象中。这样可以避免跨系统文件名冲突和路径注入，重命名或移动时对象身份不变，并减少向支撑节点暴露个人文件名。
+`MMBackup` 的第一个参数存在版本差异：仓库 API 文档称为登录 `sid`，仓库可运行的数据库备份示例却传入 `MMOpen` 返回的 `mmsid`；现有 JavaScript 应用也可能使用 `BELoginAsAuthor()` 返回的作者会话。适配层必须以安装版本的实测签名为准。
+
+同样，不能把 `MMBackup` 与 `MFSetCid` 固定地当作每次修改都要连续调用的两个提交。前者是通用快照；后者是安装版本中把完成的根 CID 赋给文件型弥媒的路径，并可能直接返回新版本。对上层应用只能暴露一个经过验证的逻辑提交。
+
+### 5.4 句柄类型与关闭规则
+
+- `sid`：已认证 API 会话。
+- `mid`：稳定弥媒身份。
+- `mmsid`：`MMOpen` 返回的弥媒/版本操作会话。
+- `fsid`：已打开的文件、目录或临时文件资源会话。
+- CID/Mac ID：不可变内容身份，不是会话。
+
+这些值即使都以字符串表示，也不能互换。所有打开的弥媒和资源会话都要在成功与失败路径关闭。仓库 Markdown 对文件资源写作 `MFClose`，而当前 Go stub 和示例主要使用 `MMClose`；实际可调用名称以安装版本为准。
+
+### 5.5 目录表达关系
+
+文件化应用可以通过目录层级表达父子关系：文件夹的子目录和文件就是它的子内容，使目录树而不是数据库表成为权威关系图。应用可以采用用户可见文件名，也可以采用不透明 ID；这属于应用数据模型选择，不是 Leither 的强制要求。无论采用哪种方式，服务端都应规范化路径、拒绝路径穿越，并定义重名、移动和改名规则。
 
 ## 6. 弥媒引用
 
@@ -140,6 +200,21 @@ Leither 只能自动跟随直接引用，不能无限递归整个对象图。因
 
 应用必须分别记录本地提交、网络发布、支撑声明和副本策略是否满足。Backup 成功不等于异地副本已经完成。
 
+**不要同步本节点自己已经拥有的弥媒。** 在 V0.24.02 上，当弥媒存在但没有**其它**节点
+提供它时，`SyncMiMei` 会以越界错误 panic：提供者列表解析为空，随后仍被按 `[0]` 取值。
+节点把它作为已恢复的运行时错误报告，而不是普通失败：
+
+```text
+SyncMiMei:(runtime.boundsError{x:0, y:0, signed:false, code:0x0})
+  Leither/pnet.(*MiMei).getSyncInfo   dhtMiMei.go:495
+```
+
+三种情况可以区分触发条件：有真实远程提供者的弥媒同步正常；不存在的弥媒会更早被拒绝，
+返回干净的 `30000:No MiMei mid[...]`；而所有已公告提供者都是本节点自身地址的弥媒会
+panic。节点自身的后台例程也会触发同一缺陷，应用无法完全规避；但应用可以避免自己触发
+它——先解析属主节点，属主是本节点时跳过同步调用。这个判断本身也是正确的：无法从自己
+拉取数据。
+
 ## 8. 身份、会话和权限
 
 Leither 身份以非对称密钥为基础。节点密钥的公钥摘要标识节点；证书和通行证用于证明身份和委托访问；登录产生 API 使用的会话 ID。
@@ -163,9 +238,158 @@ Leither 身份以非对称密钥为基础。节点密钥的公钥摘要标识节
 2. **外部 API/RPC：** CLI 操作的程序化接口；应用需要完整节点能力时应优先使用。
 3. **容器内 MApp API：** Leither 给容器内应用代码提供的较小接口集合。
 
-TweetBackendApp 展示了 MApp 模式，但当前容器内 Go 接口并未暴露所有外部能力。它在发布、支撑、跨节点应用调用和签名验证方面的限制，不代表 Leither 节点本身缺少这些能力；已安装的 CLI 和外部 API 能提供这些操作。
+公开仓库又提供了两种重要证据：
 
-需要完整存储和网络流程的应用应通过外部服务适配完整 Leither API。容器内代码适合 MApp 接口已经明确支持的功能，但应用不能假定它暴露了节点的所有能力。
+- `lapi/stub.go` 描述当前导出的 Go RPC 客户端接口以及句柄/返回类型。
+- `example/rpc/` 展示登录、打开弥媒、使用返回会话、备份、临时文件、节点 Files 文件系统和读回验证的调用顺序。
+
+这些内容不自动等于更新版安装程序的合约。仓库 Markdown、客户端 stub、示例、JavaScript MApp 绑定、CLI 帮助和二进制程序可能在不同时间更新。Go stub 中没有某个函数，不代表安装版 CLI 或 JavaScript 运行时一定没有；旧 Markdown 写有某个函数，也不能证明它在当前运行时可调用。
+
+TweetBackendApp 展示了 MApp 模式，但某个容器内 Go 接口没有暴露全部外部能力，不代表 Leither 节点本身缺少这些能力；安装版 CLI 和外部 API 可能仍然提供。
+
+容器内 JavaScript 可以在经过验证的 MApp 接口范围内直接实现文件型服务；外部 API/RPC 和 CLI 仍用于管理、诊断、恢复以及容器内未开放的能力。应用不能假定任意一个接口面暴露节点的全部能力。
+
+### 9.1 Go MApp 解释器合约
+
+TweetBackendApp 的 Go 版本验证了以下运行模型：
+
+- Leither 使用 `ixgo` 解释器编译上传的源码，不运行预编译的原生二进制。
+- 应用是一个名为 `lapp` 的扁平 package，不应依赖子 package。
+- package 只暴露一个 `RunMApp`，并在内部完成 entry 分派。
+- `go.mod` 只用于本地语法和类型检查；Leither 构建上传应用时不读取它。
+- 运行时 import 必须使用 Leither 注册的准确路径，包括 `Leither/lapi`。
+- 本地 CLI 模式可能通过位置参数 `Entry` 传入入口名；容器模式的已验证版本可能把入口名放在 `Request["entry"]`，同时令 `Entry` 为空。分派器应兼容两种来源。
+- 已验证版本不能在 Go 应用目录中混放 `.js` 文件；递归发现 JavaScript 文件可能导致路由器建立 JS entry 列表，使请求在进入 `RunMApp` 前就被拒绝。
+- 客户端应访问备份后的 `last` 或数字版本。已验证版本在 upload 后仍可能让 `cur` 运行旧编译结果，直到执行应用 backup。
+- `--local` 可用于只读和分派探测，但已验证版本在该模式没有作者身份，`BELoginAsAuthor` 写入会失败；授权修改必须在容器模式验证。
+
+Leither Go 程序使用的是允许列表，不是可以任意下载模块的 Go 环境，**而且这个列表会随版本
+变化，并且已经缩小**。本文档早期修订列出的若干 package 现在已无法解析。
+
+以下结果通过在安装节点上编译单 import 探测 MApp 得到，环境为 **V0.24.02, linux/amd64**。
+不可用的 import 在编译期失败，错误为 `could not import <路径> (not found package)`。
+
+| Import 路径 | V0.24.02 | 说明 |
+|---|---|---|
+| `errors` | 可用 | 生产环境已验证 |
+| `fmt` | 可用 | 生产环境已验证 |
+| `io` | 可用 | 生产环境已验证 |
+| `os` | 可用 | 探测返回 `os.PathSeparator` |
+| `sort` | 可用 | 生产环境已验证 |
+| `strconv` | 可用 | 生产环境已验证 |
+| `strings` | 可用 | 生产环境已验证 |
+| `time` | 可用 | 探测返回 `time.Second` |
+| `encoding/json` | 可用 | 完整 `Marshal`/`Unmarshal` 往返已验证，map 键有序 |
+| `Leither/lapi` | 可用 | 容器内 Leither API |
+| `bytes` | **未找到** | 早期修订曾列为可用 |
+| `encoding/gob` | **未找到** | 早期修订曾列为可用 |
+| `net/http` | **未找到** | 早期修订曾列为可用 |
+| `crypto/sha256`、`crypto/ed25519` | **未找到** | 应用内无法做哈希或签名校验 |
+| `unicode/utf16` | **未找到** | 代理对处理必须自行实现 |
+| `github.com/shirou/gopsutil/*` | **未找到** | 已测 `mem` |
+| `github.com/hprose/hprose-golang/v3/*` | **未找到** | 已测 `rpc/core` |
+
+真正重要的是"缺失"而不是"存在"：
+
+- 没有 `crypto/*` 和 `net/http`，应用无法自行哈希、校验签名或发起对外请求。这类能力只能
+  来自 `lapi`；`lapi` 不提供，就等于该应用没有这个能力。
+- `encoding/json` 可用且会对 map 键排序，因此不需要为确定性输出手写 JSON 编码器。
+
+不要用本地 `go build` 成功来推断 package 集合，也不要把某个版本的清单沿用到升级之后。
+请针对安装的二进制重新探测。
+
+import 成功不等于运行行为与原生 Go 一致。在已验证的 Go MApp 运行时中，`init()` 和 package 级变量初始化器不会执行，变量会静默保留零值。因此分派表、map、错误哨兵和配置应在函数或显式的每次调用初始化路径中构造；依赖 package 初始化的库必须先在目标 Leither 版本做实际操作探测。本地 `go build` 只能证明语法和类型正确。
+
+#### 访问未在公开接口上暴露的 lapi 能力
+
+`lapi.GetLApi()` 返回的值静态类型是 `lapi.LApi` 接口，但其背后的对象是 `*frame.LApi`，
+方法集**更大**。若干操作存在于该具体类型上，却不在 `lapi.LApi` 接口中，也不在
+`github.com/3and4/Leither/lapi` 的任何已发布版本中。因此按公开接口编写的应用看不到它们，
+并会得出"这些能力不存在"的错误结论。
+
+在 V0.24.02 上确认存在，签名通过 `fmt.Sprintf("%T", ...)` 从运行节点读取：
+
+| 方法 | 签名 |
+|---|---|
+| `MiMeiSync` | `func(sid, dhts, mid string, param map[string]string) error` |
+| `MiMeiPublish` | `func(sid, dhts, mid string) ([]lapi.DhtReply, error)` |
+| `MiMeiProvide` | `func(sid, dhts, mid string) ([]lapi.DhtReply, error)` |
+| `MiMeiUnprovide` | `func(sid, dhts, mid string) ([]lapi.DhtReply, error)` |
+| `MiMeiUnpublish` | `func(sid, dhts, mid string) ([]lapi.DhtReply, error)` |
+| `MiMeiIsProvider` | `func(sid, mid string) (bool, error)` |
+| `RunMApp` | `func(entry string, req map[string]string, args []any, opts ...string) (any, error)` |
+
+`dhts` 参数选择要操作的 DHT，`""` 表示全部，JavaScript 运行时传的也是 `""`。
+
+访问方式是把句柄断言到本地声明的接口，每个操作一个：
+
+```go
+type mimeiSyncer interface {
+	MiMeiSync(sid, dhts, mid string, param map[string]string) error
+}
+
+if s, ok := api.(mimeiSyncer); ok {
+	err := s.MiMeiSync(sid, "", mid, param)
+}
+```
+
+这样应用仍然只 import `Leither/lapi`。内部的 `Leither/api` package 同样暴露这些方法，
+但它的 `GetLApi()` 直接返回 `*frame.LApi`，会让应用依赖节点内部类型，没有任何收益。
+类型断言还能安全降级：在没有该方法的版本上断言失败，调用方可以报告能力不可用，而不是
+无法编译。
+
+`Ed25519Verify` 通过所有已测试路径都**不可达**。需要校验签名的应用应把它视为不可用，
+而不是降级成"检查格式是否正确"这种看起来像校验的替代品。
+
+#### 每次请求的解释器内存开销
+
+每次 Go MApp 请求都会保留解释器的编译状态，且不会释放。在两个独立节点上测量，使用同一个
+最简单的 entry，连续 30 次请求，并以同节点上的 JavaScript MApp 作为对照：
+
+| 节点 | Go MApp | JavaScript MApp |
+|---|---|---|
+| 节点 A | +609 MB（20.3 MB/请求） | +22.7 MB（0.76 MB/请求） |
+| 节点 B | +242 MB（8.1 MB/请求） | +22.7 MB（0.76 MB/请求） |
+
+对占用 610 MB 的节点做堆剖析，占比最高的是编译过程而不是应用数据：
+`ixgo.(*function).regInstr`、`go/types.(*Checker).recordTypeAndValue`、
+`go/ssa.createFunction`。goroutine 数量始终很低，因此这是内存滞留，不是并发泄漏。
+
+运行影响严重且容易误判。超过约 3 GB 之后，节点对普通 HTTP 探测仍在毫秒级响应，而每个应用
+调用都要几分钟——端口级监控会报告节点健康，客户端却在超时。实测某节点 `HEAD /` 用时 8 ms，
+而最简单的 `health` entry 用时 2 分 3.8 秒。
+
+应用侧没有任何缓解手段——内存分配发生在应用代码运行之前。应对方式是计划性重启、监控**持有
+监听套接字的那个进程**的 RSS（而不是按二进制名匹配到的第一个进程），并把持续的 Go MApp
+请求量视为容量上限。
+
+#### JavaScript MApp 没有模块加载
+
+JavaScript MApp **完全没有模块加载能力**。`require` 作为函数存在，但在 V0.24.02 上每次
+调用都会失败并抛出 `GoError: Invalid module`——同一应用内的兄弟文件、`fs` 和 `path` 等
+Node 内置模块、第三方包，全部如此。已通过探测验证。
+
+对应用结构有两个后果：
+
+- 每个 entry 文件必须完全自包含。公共辅助函数无法 import，只能在每个文件里重复，或在上传
+  前由构建步骤生成进去。TweetBackendApp 的 JavaScript entry 在 68 个文件中有 65 个重复了
+  各自的响应包装函数，原因正在于此——这是平台约束，不是疏漏。
+- 调用了 `require` 的 entry 一定失败——每次都会在那一行抛异常。需要文件系统、解压或子进程
+  的 JavaScript entry 无法实现；这类能力必须来自 `lapi`，或者移出 MApp。
+
+JavaScript entry 文件还必须**调用自身**。文件是作为表达式求值的，末尾必须带调用，否则
+entry 不返回任何内容，调用方看到的是 HTTP 200 加空响应体：
+
+```javascript
+((request, args) => {
+    // ...
+    return result
+})(request, args)     // 末尾这个调用是必需的
+```
+
+以上探测结果的环境为安装的 **V0.24.02, linux/amd64** 节点（2026-08-25）。本文档与早期修订
+冲突时，以探测结果为准；Go package 允许列表尤其**已经缩小**，任何 package 清单——包括这一
+份——都应视为与版本绑定。
 
 ## 10. 文件化应用的运行模型
 
@@ -182,6 +406,16 @@ TweetBackendApp 展示了 MApp 模式，但当前容器内 Go 接口并未暴露
 - 任何敏感内容进入分布式存储前必须加密。
 
 ## 11. 参考定位
+
+本参考采用以下证据优先级：
+
+1. 目标安装版 Leither 二进制的实测行为和帮助。
+2. 应用实际使用的安装版 API 绑定完成的成功往返测试。
+3. 使用同一 Leither 版本并已正常工作的应用。
+4. 当前仓库 stub 和可运行示例。
+5. 仓库及网站 Markdown 文档。
+
+较低优先级的资料仍然非常适合了解架构、设计意图和发现待验证能力，但不能替代版本固定和能力检测。
 
 > Leither 是一个版本化的数据与应用容器，也是分布式服务平台。弥媒在不可变内容之上提供稳定身份，支持文件和数据库两种存储模型，并组合了版本、引用、权限、发布、支撑和同步能力。采用文件型弥媒的应用可以用普通文件或 JSON 表达对象、用目录表达关系；需要完整节点能力的应用应通过外部 API 集成。
 

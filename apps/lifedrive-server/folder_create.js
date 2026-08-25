@@ -3,8 +3,9 @@
 
     const API_VERSION = "v1"
     const DRIVE_ID = "lifeDrive"
+    const DRIVE_WORK_ROOT = "/appDrive"
 
-    function mimeiUrl(mid, version, path) { return "mm://" + mid + ":" + version + (path.charAt(0) === "/" ? path : "/" + path) }
+    function workPath(path) { return DRIVE_WORK_ROOT + path }
     function requestIdOf(value) { return value && typeof value.request_id === "string" ? value.request_id : "req_" + Date.now() + "_" + Math.floor(Math.random() * 1000000) }
     function response(success, requestId, data, error) { const result = { success: success, api_version: API_VERSION, request_id: requestId, server_time: new Date().toISOString() }; if (success) result.data = data; else result.error = error; return result }
     function cleanName(value) {
@@ -20,24 +21,39 @@
         return "/" + parts.join("/")
     }
     function joinPath(parent, name) { return (parent === "/" ? "" : parent) + "/" + name }
-    function ensureDirectory(authSid, driveMid, path) {
+    function ensureDirectory(authSid, path) {
         const parts = path.split("/").filter(Boolean)
         let current = ""
+        const created = []
         for (let index = 0; index < parts.length; index += 1) {
             current += "/" + parts[index]
-            const target = mimeiUrl(driveMid, "cur", current)
-            try { lapi.FilesMkdir(authSid, target, true) }
-            catch (error) {
-                try { lapi.FilesStat(authSid, target) }
-                catch (_) { throw error }
+            const target = workPath(current)
+            try {
+                lapi.FilesStat(authSid, target)
+            } catch (_) {
+                try {
+                    lapi.FilesMkdir(authSid, target, false)
+                    created.push(target)
+                } catch (error) {
+                    try { lapi.FilesStat(authSid, target) }
+                    catch (_) { throw error }
+                }
             }
         }
+        return created
+    }
+    function rollbackDirectories(authSid, created) {
+        if (!authSid || !created.length) return
+        try {
+            lapi.FilesRm(authSid, created[0], true, false)
+            lapi.FilesFlush(authSid, DRIVE_WORK_ROOT)
+        } catch (_) {}
     }
 
     const safeRequest = request && typeof request === "object" ? request : {}
     const requestId = requestIdOf(safeRequest)
     const name = cleanName(safeRequest.name)
-    let authSid = "", driveMid = ""
+    let authSid = "", driveMid = "", created = [], committed = false
     if (!name) return response(false, requestId, null, { code: "lifedrive.request.invalid_folder", message_key: "error.request.invalid_folder", retryable: false })
 
     try {
@@ -50,12 +66,17 @@
 
         driveMid = opened.data.drive_mid
         authSid = lapi.BELoginAsAuthor()
-        ensureDirectory(authSid, driveMid, path)
-        const version = lapi.MMBackup(authSid, driveMid, "")
+        created = ensureDirectory(authSid, path)
+        let version = null
+        if (created.length) {
+            const rootCid = lapi.FilesFlush(authSid, DRIVE_WORK_ROOT)
+            version = lapi.MFSetCid(authSid, driveMid, rootCid)
+            committed = true
+        }
         const now = new Date().toISOString()
-        return response(true, requestId, { drive_mid: driveMid, version: version, object: { object_id: path, path: path, kind: "folder", display_name: name, parent_id: parent === "/" ? "root" : parent, parent_path: parent === "/" ? "root" : parent, media_type: "inode/directory", plaintext_size: 0, created_at: now, modified_at: now } }, null)
+        return response(true, requestId, { drive_mid: driveMid, version: version, changed: created.length > 0, object: { object_id: path, path: path, kind: "folder", display_name: name, parent_id: parent === "/" ? "root" : parent, parent_path: parent === "/" ? "root" : parent, media_type: "inode/directory", plaintext_size: 0, created_at: now, modified_at: now } }, null)
     } catch (error) {
-        if (authSid && driveMid) { try { lapi.MMRestore(authSid, driveMid, "last") } catch (_) {} }
+        if (!committed) rollbackDirectories(authSid, created)
         return response(false, requestId, null, { code: "lifedrive.folder.create_failed", message_key: "error.folder.create_failed", retryable: true })
     }
 })(request, args)

@@ -320,7 +320,7 @@ The compatibility layer remains replaceable by native Leither security without c
 
 ### Server milestone 2 — First complete file path
 
-- Implement resumable upload, size verification, direct final-path placement, one backup, and range download.
+- Implement resumable upload, size verification, direct final-path placement, one `/appDrive` flush plus `MFSetCid` commit, and range download.
 - Demonstrate one file traveling from the browser into Leither and back unchanged.
 
 ### Server milestone 3 — File management

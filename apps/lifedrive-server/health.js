@@ -2,7 +2,7 @@
     "use strict"
 
     const API_VERSION = "v1"
-    const SERVER_VERSION = "0.3.0"
+    const SERVER_VERSION = "0.4.0"
 
     function requestIdOf(value) {
         if (value && typeof value.request_id === "string" && value.request_id.length > 0 && value.request_id.length <= 128) {
@@ -45,6 +45,9 @@
         status: "ok",
         development_stage: "file-storage-api",
         storage_authority: "file-type-mimei",
+        runtime: "leither-javascript-mapp",
+        module_loading: false,
+        mutation_commit: "FilesFlush+MFSetCid",
         database_mimei_allowed: false,
         security_mode: "compatibility-private-development/v1",
         protected_operations: "private-node compatibility grant"

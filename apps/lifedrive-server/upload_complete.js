@@ -45,7 +45,7 @@
         let current = ""
         for (let index = 0; index < parts.length; index += 1) {
             current += "/" + parts[index]
-            try { lapi.FilesMkdir(authSid, current, true) }
+            try { lapi.FilesMkdir(authSid, current, false) }
             catch (error) {
                 try { lapi.FilesStat(authSid, current) }
                 catch (_) { throw error }

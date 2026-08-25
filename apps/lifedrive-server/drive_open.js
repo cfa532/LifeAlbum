@@ -19,7 +19,7 @@
             lapi.FilesStat(authSid, root)
             return false
         } catch (_) {
-            try { lapi.FilesMkdir(authSid, DRIVE_WORK_ROOT, true) }
+            try { lapi.FilesMkdir(authSid, DRIVE_WORK_ROOT, false) }
             catch (error) {
                 try { lapi.FilesStat(authSid, DRIVE_WORK_ROOT) }
                 catch (_) { throw error }

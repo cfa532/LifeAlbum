@@ -57,7 +57,7 @@ validation | compatibility security | paths | transfers
 directories | files | versions | IPFS content
 ```
 
-The clients express cloud-drive intent. The server owns path validation, Leither sessions, mutation ordering, backup, safe errors, and future authorization.
+The clients express cloud-drive intent. The server owns path validation, Leither sessions, mutation ordering, File-MiMei commits, safe errors, and future authorization.
 
 ## 4. Storage Topology
 
@@ -204,7 +204,7 @@ Version recovery uses Leither's MiMei version and restore functions. The direct 
 
 ### Stage 2 — File Management Vertical Slice
 
-- Rename, move, and copy use direct File MiMei paths.
+- Rename, move, and copy mutate canonical paths below the `/appDrive` Files work root, then flush and commit with `MFSetCid`.
 - Trash, restore, and purge use the hidden path-preserving trash directory.
 - The web client applies path conflict UX and batch operations through the server entries.
 - Native-client parity and concurrency hardening remain subsequent work.

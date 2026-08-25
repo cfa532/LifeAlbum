@@ -72,7 +72,7 @@ Unless a requirement names one platform, it applies to web, iOS, and Android wit
 | SRV-003 | P0 | Every entry shall return the versioned LifeDrive success/error envelope. | Web, iOS, and Android make the same retry and localization decision for the same server result. |
 | SRV-004 | P0 | The server shall translate client intent into an allowlisted Leither operation. | A client-supplied command name, `lapi` symbol, key path, passport path, or numeric right is rejected. |
 | SRV-005 | P0 | Authoritative server persistence shall use one direct File-type MiMei directory tree. | Source inspection and a clean-drive scenario contain no database-type MiMei, database-style persistence, or mandatory JSON catalog. |
-| SRV-006 | P0 | Normal reads shall use `last`; a logical mutation shall write complete `cur` state and create one backup. | Readers observe either the previous state or the complete new operation, never an intermediate file tree. |
+| SRV-006 | P0 | Normal reads shall use `last`; a logical mutation shall complete its `/appDrive` changes, flush once, and assign that root with `MFSetCid`. | Readers observe either the previous state or the complete new operation, never an intermediate file tree. |
 | SRV-007 | P0 | The server shall serialize commits per drive and enforce expected version plus idempotency. | Concurrent stale writes conflict safely, and retrying a lost response produces one logical commit. |
 | SRV-008 | P0 | Upload bodies shall stream to temporary-file storage outside the drive tree and enter Leither through a node-local import. | A file larger than server memory crosses the LAN once without whole-file buffering, repeated MApp byte calls, or a visible partial object. |
 | SRV-009 | P0 | The registration-free household server shall deterministically resolve one File MiMei using mark `lifeDrive`. | Repeated calls return the same drive MiMei without a username or user ID. |
@@ -116,14 +116,14 @@ Unless a requirement names one platform, it applies to web, iOS, and Android wit
 | OBJ-005 | P1 | The owner shall copy a file or folder. | The copy has a new canonical path and the source remains unchanged. |
 | OBJ-006 | P0 | Name collision handling shall offer replace, keep both, or cancel where valid. | The selected behavior is committed deterministically across all clients. |
 | OBJ-007 | P0 | Mutations shall carry expected base version and idempotency key. | Retrying the same request does not create duplicate objects or commits. |
-| OBJ-008 | P0 | A successful logical mutation shall create one coherent new `last`. | Readers see the entire resulting directory-tree change in one backup. |
+| OBJ-008 | P0 | A successful logical mutation shall create one coherent new `last`. | Readers see the entire resulting directory-tree change in one File-MiMei commit. |
 
 ## 7. Upload Requirements
 
 | ID | Priority | Requirement | Acceptance |
 |---|---|---|---|
 | UPL-001 | P0 | Clients shall import one or multiple files from platform-native pickers. | Each selected readable file enters the transfer queue. |
-| UPL-002 | P0 | Web shall support drag-and-drop into the current folder. | Dropped files are queued for the visible destination after confirmation when needed. |
+| UPL-002 | P0 | The Files page shall accept dropped files and folder trees into the current folder without opening the upload dialog. | Dropped files begin uploading immediately; dropped directories are created in depth order and preserve their relative hierarchy. |
 | UPL-003 | P0 | Upload shall use continuous HTTP streaming with bounded memory. | A file larger than available memory is written incrementally, and the browser does not wait for a separate response after every small block. |
 | UPL-004 | P0 | Private payload shall be encrypted before entering distributed storage. | Stored payload bytes do not contain the original plaintext. |
 | UPL-005 | P1 | A later resumable-transfer extension shall expose authoritative received ranges. | When enabled, a restarted client continues from acknowledged data rather than restarting unnecessarily. |
@@ -131,7 +131,7 @@ Unless a requirement names one platform, it applies to web, iOS, and Android wit
 | UPL-007 | P0 | The user shall cancel an upload. | Transfer stops, temporary state becomes eligible for cleanup, and no visible object is committed. |
 | UPL-008 | P0 | Transient failures shall retry with bounded backoff. | Retryable errors recover without unbounded rapid requests. |
 | UPL-009 | P0 | Completion shall verify length and integrity before commit. | Corrupt or incomplete data fails without entering the committed tree. |
-| UPL-010 | P0 | Commit shall copy the completed temporary file to its canonical `cur` path and create one backup. | Readers see either the prior tree or the complete uploaded file in `last`. |
+| UPL-010 | P0 | Commit shall attach the completed temporary file at its canonical `/appDrive` path, flush the tree once, and assign the root with `MFSetCid`. | Readers see either the prior tree or the complete uploaded file in `last`. |
 | UPL-011 | P0 | Upload result shall expose committed, published, and replicated state independently. | A degraded result remains visible in transfer and health UI. |
 | UPL-012 | P1 | Mobile transfers shall continue in the background where the OS permits. | Background suspension does not corrupt state; work resumes when permitted. |
 | UPL-013 | P1 | The queue shall use configurable bounded concurrency. | Starting many files does not open an unbounded number of network streams. |

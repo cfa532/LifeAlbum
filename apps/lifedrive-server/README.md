@@ -6,6 +6,7 @@ LifeDriveServerApp is the Leither-hosted backend for the Inoku foreground client
 
 - Plain JavaScript only.
 - No Node.js runtime, npm packages, framework, module loader, or third-party library.
+- Every entry is wholly self-contained and ends by invoking itself with `(request, args)`. Leither V0.24.02 exposes a `require` function, but every module request fails with `GoError: Invalid module`; repeated helpers across entries are therefore intentional.
 - File-type MiMei only for authoritative persistence.
 - No database-style `Get`, `Set`, hash, list, set, or sorted-set persistence.
 - Normal storage reads use committed `last` or an explicit immutable version.
@@ -25,7 +26,7 @@ Node.js may be used by developers for a syntax-only check. It is not a server de
 | `drive_get_state` | Protected | Read MiMei information and version state after authorization |
 | `drive_open` | Development protected | Resolve the deterministic File MiMei marked `lifeDrive` |
 | `drive_list` | Development protected | Walk the committed directory tree in `last` |
-| `folder_create` | Development protected | Create a directory path and back up the drive |
+| `folder_create` | Development protected | Create a directory path in `/appDrive`, flush the tree, and commit its CID |
 | `upload_begin` | Legacy development fallback | Validate a destination path and open a temporary upload file |
 | `upload_write` | Legacy development fallback | Write a bounded byte range with `MFSetData` |
 | `upload_complete` | Legacy development fallback | Attach the verified file under `/appDrive`, flush the tree, and commit its CID to the File MiMei |
@@ -34,10 +35,10 @@ Node.js may be used by developers for a syntax-only check. It is not a server de
 | `file_read` | Development protected | Read a bounded file range from `last` with `MFGetData` |
 | `object_move` | Development protected | Rename or move a committed file or directory by canonical path |
 | `object_copy` | Development protected | Copy a committed file or directory to a new canonical path |
-| `object_trash` | Development protected | Move an item into the hidden drive trash and back up the drive |
+| `object_trash` | Development protected | Move an item into the hidden drive trash and commit the updated tree |
 | `trash_list` | Development protected | List reversible top-level trash entries without a metadata catalog |
 | `trash_restore` | Development protected | Restore a trash entry to its original or selected parent |
-| `object_purge` | Development protected | Recursively remove one trash entry and back up the drive |
+| `object_purge` | Development protected | Recursively remove one trash entry and commit the updated tree |
 
 `access_check` remains fail closed except for one explicit private-development compatibility grant. That grant is a feature gate rather than a credential: it can view and manage files, including trash and purge, only in the default `lifeDrive`. It cannot publish, delegate rights, or address another MiMei. A future production security backend will replace this development mode.
 
@@ -46,6 +47,10 @@ Node.js may be used by developers for a syntax-only check. It is not a server de
 The deterministic root is created or resolved with `MMCreate(authorSid, APP_ID, "lifedrive.app-drive/v1", "lifeDrive", 1, 0x07276704)`. The returned MiMei is the household `appDrive`; no registration or user ID is required in Phase I.
 
 The MiMei directory tree is the data model. A visible path such as `/Family photos/picnic.jpg` is the stored file path, and directory nesting is the parent-child relationship. There is no global catalog, per-object JSON, relationship JSON, or separate payload MiMei in the fundamental drive layer.
+
+LifeDrive uses the node Files tree at `/appDrive` as its single mutable assembly surface. Folder creation, upload completion, move, copy, trash, restore, and purge mutate paths below that root, call `FilesFlush` once for the completed mutation, and pass the resulting root CID to `MFSetCid`. These operations do not also call `MMBackup`: direct File-MiMei `cur` mutation plus `MMBackup` is a separate valid Leither workflow, but mixing both commit paths in one drive can commit a stale tree.
+
+Upgrade note: a node that ran an earlier LifeDrive build may already have differences between its committed `last` tree and `/appDrive`, because older folder, move, and copy entries used the separate `cur`/`MMBackup` workflow. Before deploying this revision over real data, the operator must compare those trees and rebuild `/appDrive` from the intended committed version when they differ. The application does not guess which divergent tree should win.
 
 The Phase I web client sends file bytes through the dependency-free `LifeDriveStreamServer` companion on the same gen8 node. One HTTP request streams into a temporary operating-system file. After length verification, the companion adds that local path to IPFS, references its CID at `/appDrive/<path>`, flushes `/appDrive`, and assigns the resulting root CID to the File MiMei. Ordinary lists and reads therefore never expose an unfinished upload. The MApp chunk entries remain as a compatibility fallback, not the preferred LAN transport.
 
@@ -74,7 +79,7 @@ The capability entry recognizes the installed API families verified in the local
 - File sessions: `MMOpenUrl` for committed `mm://<mid>:last/...` reads. Streamed uploads use local `ipfs add`, `files cp`, `files flush`, and `mimei setcid`; the legacy MApp fallback uses `MFOpenTempFile`, `MFSetData`, `MFTemp2Files`, `FilesFlush`, and `MFSetCid`.
 - File data: `MFSetData`, `MFGetData`, `MFGetSize`, `MFStat`, `MFGetMimeType`, and `MFReaddir`.
 - Mutable file tree: current `Files*` names and legacy `FS*` names are detected separately so the adapter can be frozen against the installed runtime.
-- Distribution: `MiMeiPublish`, `MiMeiProvide`, `MiMeiFindProvs`, `MiMeiSync`.
+- Distribution: `MiMeiPublish`, `MiMeiProvide`, `MiMeiFindProvs`, `MiMeiSync`, `MiMeiIsProvider`, `MiMeiUnprovide`, and `MiMeiUnpublish` are probed independently. LifeDrive does not yet expose synchronization to clients. Any future synchronization entry must resolve the owner/provider first and skip `MiMeiSync` when the MiMei is owned by the same node; V0.24.02 can panic when self-sync has no other provider.
 
 File-type MiMei uses the runtime data-type value `1`. This constant will be used only inside the future Leither adapter and will never be accepted from a client request.
 

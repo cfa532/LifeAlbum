@@ -143,7 +143,7 @@ The service rejects moves that would create a directory cycle.
 
 The owner can upload one or many files from platform-native sources:
 
-- Web drag-and-drop and browser file picker.
+- Web file picker, plus immediate Files-page drag-and-drop for files and recursively preserved folder trees.
 - iOS document picker, photo picker, camera roll, and share/import flow.
 - Android Storage Access Framework, photo picker, and share/import intent.
 
@@ -158,7 +158,7 @@ Required upload behavior:
 - Detect a name collision before commit and offer replace, keep both, or cancel.
 - Keep incomplete data outside the committed MiMei tree.
 - Verify integrity before attaching the object to `cur`.
-- Copy the completed temporary file to its canonical `cur` path and create one backup.
+- Attach the completed temporary file at its canonical `/appDrive` path, flush the tree once, and commit the root with `MFSetCid`.
 
 ### 5.5 Download, Preview, and Export
 
@@ -240,7 +240,7 @@ MiMei backups preserve whole-drive versions. Phase I provides a guarded recovery
 - List retained versions with timestamp and operation summary.
 - Inspect a version in read-only mode.
 - Restore a selected version into a new `cur` state.
-- Create a new backup after restoration.
+- Flush and commit the restored tree with `MFSetCid`.
 
 Per-file version history and merge are deferred. Trash and whole-drive backups are the normal user-level recovery tools.
 

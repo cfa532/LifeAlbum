@@ -137,11 +137,15 @@ The operator performs the application lifecycle in a fixed order:
 request MiMei service
   -> upload application directory (`lapp uploadapp lifeDrive`)
   -> back up application (`lapp backup -a lifeDrive`)
-  -> capture the appId created by backup
-  -> publish that appId (`mimei publish --mid <appId>`)
+  -> query the appId after backup with the same publisher identity
+  -> publish that appId with the same identity (`mimei publish --mid <appId>`)
 ```
 
-Copying the directory and running `uploadapp` do not themselves create the application `appId`. The successful `lapp backup` operation creates it. The publish command must use the `appId` returned by that backup operation. The deployment script keeps the value explicit so an operator can inspect and update it before publication.
+The application `appId` is determined by the publisher identity and application directory name and becomes publishable after `lapp backup`. The publish command must query the authoritative `appId` after the successful backup instead of embedding it in the script. Every lifecycle command must use the same publisher identity; omitting a configured key only for publication would switch to the node identity and address a different application.
+
+The browser build is packaged in the same `lifeDrive` directory as the MApp entries. A Leither domain bootstrap exposes the application ID and provider addresses through `window.getParam()`, so the production browser bundle does not embed a deployment-specific MID or node IP. AV1 domain binding remains a separate administrator operation authorized by AV1's `hostkey.cfg`.
+
+During registration, the user chooses an available `<name>.inoku.uk` label. AV1 binds that domain to the discovered application MID, and `<name>` becomes the user's initial public username. The domain registry is a discoverable name-to-MID mapping rather than proof of write authority: the LAN publisher identity still controls application and data mutations, while AV1's node identity controls domain creation and rebinding. This separation lets AV1 rebind a username to a recovered application MID without changing the immutable data preserved under the prior MID.
 
 Application backup packages the executable server application. It must not be confused with the File-type MiMei backup used later by a running LifeDrive entry to commit a user's drive mutation. The two operations share the word “backup” but have different subjects, identifiers, and correctness boundaries.
 

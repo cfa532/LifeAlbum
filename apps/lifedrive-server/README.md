@@ -44,7 +44,7 @@ Node.js may be used by developers for a syntax-only check. It is not a server de
 
 ## File MiMei layout
 
-The deterministic root is created or resolved with `MMCreate(authorSid, APP_ID, "lifedrive.app-drive/v1", "lifeDrive", 1, 0x07276704)`. The returned MiMei is the household `appDrive`; no registration or user ID is required in Phase I.
+The deterministic root is created or resolved with `MMCreate(authorSid, request.aid, "lifedrive.app-drive/v1", "lifeDrive", 1, 0x07276704)`. The application ID comes from the active Leither runtime request, so each publisher's `lifeDrive` application resolves its own household drive. The returned MiMei is the household `appDrive`; no registration or user ID is required in Phase I.
 
 The MiMei directory tree is the data model. A visible path such as `/Family photos/picnic.jpg` is the stored file path, and directory nesting is the parent-child relationship. There is no global catalog, per-object JSON, relationship JSON, or separate payload MiMei in the fundamental drive layer.
 
@@ -58,7 +58,9 @@ Trash is implemented without JSON metadata. Each trashed root is moved to `/.lif
 
 ## Private development client
 
-The current Phase I web client is pinned to gen8 on the private network:
+When served through a Leither-bound domain, the web client reads the application ID and provider addresses from the bootstrap page's `window.getParam()` block. The node that served the page is used for `/webapi/`, and the companion upload service is reached on that host's configured stream port.
+
+Local development falls back to the current gen8 private-network target:
 
 ```text
 RPC endpoint: http://192.168.99.1:8002/webapi/
@@ -92,10 +94,12 @@ Deployment follows this order:
 1. Request the MiMei service required by the target node.
 2. Upload the `lifeDrive` application directory with `lapp uploadapp`.
 3. Back up the uploaded application with `lapp backup -a lifeDrive`.
-4. Record the `appId` created and returned by the application-backup step.
-5. Publish that `appId` with `mimei publish --mid <appId>`.
+4. Query `lapp showapp --json` with the same publisher identity and extract the authoritative `app_id`.
+5. Publish that `app_id` with the same publisher identity using `mimei publish --mid <appId>`.
 
-The application `appId` does not exist merely because the source directory was copied or uploaded. It is created when the application is backed up. The value passed to `mimei publish --mid` must therefore come from the successful `lapp backup` result; it must not be guessed or copied from another application.
+The application `appId` is determined by the publisher identity and application directory name and becomes publishable after backup. The value passed to `mimei publish --mid` must therefore be queried after the successful backup; it must not be hardcoded or copied from another publisher's application.
+
+The included `lifeDrive.sh` implements this sequence. It defaults to the node identity from `hostkey.cfg`; an existing installation created with a separate publisher key can set `LIFEDRIVE_PUBLISHER_KEY` and `LIFEDRIVE_PUBLISHER_CERT`. Domain binding is intentionally absent because `*.inoku.uk` bindings are administered separately on AV1 using AV1's node identity.
 
 This application-package backup is separate from the File-type MiMei backups used as commit boundaries for users' drive data.
 

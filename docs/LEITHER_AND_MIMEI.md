@@ -571,13 +571,13 @@ A Leither application has a source name and a backed-up application identity. It
 application source directory
   -> lapp uploadapp <application-name>
   -> lapp backup -a <application-name>
-  -> appId returned by backup
-  -> mimei publish --mid <appId>
+  -> query appId with lapp showapp --json under the same identity
+  -> mimei publish --mid <appId> under the same identity
 ```
 
-The application directory name identifies the source supplied to `uploadapp`. The `appId` is created when Leither backs up the application; it is not created by copying the directory or by `uploadapp` alone. Because the backed-up application is published through the MiMei publication command, the resulting `appId` is supplied as the `--mid` value.
+The application directory name identifies the source supplied to `uploadapp`. The `appId` is determined by the publisher identity and application name and becomes publishable after backup; a different publisher using the same name addresses a different application. Because the backed-up application is published through the MiMei publication command, the authoritative `appId` queried after backup is supplied as the `--mid` value.
 
-An operator script should preserve this ordering, stop on a failed upload or backup, capture or clearly display the returned `appId`, and publish only the ID produced for the intended application. A hard-coded publication ID must be reviewed whenever a new application backup is created. Deployment credentials remain outside the application source and source-control repository.
+An operator script should preserve this ordering, stop on a failed upload or backup, query the application with the same publisher identity, validate its name, and publish only the returned `appId`. It must not embed a deployment-specific publication ID. Deployment credentials remain outside the application source and source-control repository.
 
 Application backup and application publication are distinct from an application's own data lifecycle. For a file-oriented application, `lapp backup` packages the application, while `mimei backup --mid <data-mid>` commits a File-type data tree.
 

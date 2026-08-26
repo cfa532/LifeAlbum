@@ -16,7 +16,7 @@ LifeDrive uses Leither's File MiMei as a cloud-drive filesystem. Phase I does no
 The household drive is resolved deterministically:
 
 ```text
-appId:  FKI2uZtAp6ZjUeecxQ4PvBq4bvK
+appId:  request.aid supplied by the active Leither application runtime
 ext:    lifedrive.app-drive/v1
 mark:   lifeDrive
 type:   1 (File)
@@ -26,7 +26,7 @@ right:  0x07276704
 Conceptually:
 
 ```js
-driveMid = MMCreate(authorSid, APP_ID, DRIVE_EXT, "lifeDrive", 1, DRIVE_RIGHT)
+driveMid = MMCreate(authorSid, request.aid, DRIVE_EXT, "lifeDrive", 1, DRIVE_RIGHT)
 ```
 
 For a non-auto mark, repeated calls with the same creation inputs return the same MiMei ID. `MMCreate` returns the MiMei ID; `MMOpen` returns an operational session for `cur` or `last`.

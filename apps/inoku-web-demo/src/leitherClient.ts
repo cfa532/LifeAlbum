@@ -1,10 +1,8 @@
 import hprose from "hprose-html5";
-import { LIFEDRIVE_APP_ID } from "./driveStorage";
+import { LIFEDRIVE_APP_ID, LEITHER_NODE_URL, LIFEDRIVE_STREAM_URL, requireLeitherRuntime } from "./leitherRuntime";
+import { isAuthenticationError, normalizeLoginReply, readOwnerSession, removeOwnerSession, type OwnerSession, writeOwnerSession } from "./ownerAuth";
 
 const API_VERSION = "v1";
-const COMPATIBILITY_GRANT = "inoku-private-development-v1";
-const GEN8_PRIVATE_NODE = "http://192.168.99.1:8002";
-const GEN8_STREAM_NODE = "http://192.168.99.1:8011";
 const MAX_READ_CHUNK = 524288;
 
 export type RemoteObject = {
@@ -29,16 +27,15 @@ type Envelope<T> = {
   error?: { code?: string; retryable?: boolean; details?: unknown };
 };
 
-// Phase I development target. This intentionally bypasses node discovery until
-// the restricted public gateway and production identity flow are available.
-export const LEITHER_NODE_URL = GEN8_PRIVATE_NODE;
-export const LIFEDRIVE_STREAM_URL = GEN8_STREAM_NODE;
+export { LEITHER_NODE_URL, LIFEDRIVE_STREAM_URL };
 
 let rpcClient: ReturnType<typeof hprose.Client.create> | null = null;
+let ownerSession: OwnerSession | null = null;
 
 function client() {
+  requireLeitherRuntime();
   if (!rpcClient) {
-    rpcClient = hprose.Client.create(`${LEITHER_NODE_URL}/webapi/`, ["RunMApp"]);
+    rpcClient = hprose.Client.create(`${LEITHER_NODE_URL}/webapi/`, ["RunMApp", "Login", "Logout"]);
     rpcClient.timeout = 45000;
   }
   return rpcClient;
@@ -49,20 +46,63 @@ function requestId() {
 }
 
 async function run<T>(entry: string, values: Record<string, unknown> = {}, args: unknown[] = []): Promise<T> {
+  const session = getOwnerSession();
+  if (!session) throw new Error("lifedrive.auth.required");
   const request = {
     aid: LIFEDRIVE_APP_ID,
     ver: "last",
     api_version: API_VERSION,
     request_id: requestId(),
-    compatibility_grant: COMPATIBILITY_GRANT,
+    sid: session.sid,
     ...values,
   };
   const envelope = (await client().RunMApp(entry, request, args)) as Envelope<T>;
   if (!envelope || envelope.success !== true || envelope.data === undefined) {
     const details = envelope?.error?.details as { stage?: string } | undefined;
-    throw new Error([envelope?.error?.code || "lifedrive.remote.unavailable", details?.stage].filter(Boolean).join(" · "));
+    const code = envelope?.error?.code || "lifedrive.remote.unavailable";
+    if (isAuthenticationError(code)) clearOwnerSession();
+    throw new Error([code, details?.stage].filter(Boolean).join(" · "));
   }
   return envelope.data;
+}
+
+export function getOwnerSession() {
+  if (!ownerSession) ownerSession = readOwnerSession();
+  return ownerSession;
+}
+
+export function clearOwnerSession() {
+  ownerSession = null;
+  removeOwnerSession();
+}
+
+export async function loginOwner(username: string, password: string) {
+  requireLeitherRuntime();
+  const reply = await client().Login(username.trim(), password);
+  const session = normalizeLoginReply(reply, username);
+  ownerSession = session;
+  writeOwnerSession(session);
+  return session;
+}
+
+export async function logoutOwner() {
+  const session = getOwnerSession();
+  clearOwnerSession();
+  if (!session) return;
+  try { await client().Logout(session.sid, "LifeDrive owner logout"); } catch { /* local session is already cleared */ }
+}
+
+export async function validateOwnerSession() {
+  const result = await run<{ allowed: boolean; uid?: string }>("access_check", {
+    action: "view",
+    resource_kind: "drive",
+    resource_id: "lifeDrive",
+  });
+  if (!result.allowed) {
+    clearOwnerSession();
+    throw new Error("lifedrive.auth.not_owner");
+  }
+  return result;
 }
 
 export async function getLeitherHealth() {
@@ -84,6 +124,7 @@ export async function uploadToLeither(
   item: { parentPath: string; kind: string },
   onProgress?: (progress: number) => void,
 ): Promise<RemoteObject> {
+  requireLeitherRuntime();
   const query = new URLSearchParams({
     parent_path: item.parentPath,
     name: file.name,
@@ -97,7 +138,9 @@ export async function uploadToLeither(
     xhr.open("PUT", `${LIFEDRIVE_STREAM_URL}/upload?${query.toString()}`);
     xhr.timeout = 30 * 60 * 1000;
     xhr.setRequestHeader("Content-Type", file.type || "application/octet-stream");
-    xhr.setRequestHeader("X-LifeDrive-Grant", COMPATIBILITY_GRANT);
+    const session = getOwnerSession();
+    if (!session) return reject(new Error("lifedrive.auth.required"));
+    xhr.setRequestHeader("X-LifeDrive-Sid", session.sid);
     xhr.upload.addEventListener("progress", (event) => {
       if (!event.lengthComputable) return;
       onProgress?.(Math.max(1, Math.round((event.loaded / Math.max(1, event.total)) * 95)));

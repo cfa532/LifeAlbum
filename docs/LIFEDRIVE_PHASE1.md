@@ -83,9 +83,11 @@ The clients do not share UI code. They share:
 
 ## 4. User Roles and Authority
 
-Phase I has one local household role: the drive user. It deliberately has no account, username, or device-registration flow. LifeDriveServerApp uses its deployment-specific Leither author key through a fixed server-side handle; the key filename can vary and its private bytes are never sent to a web or mobile client.
+Phase I has one local household role: the drive owner. A new device exposes a one-time, phone-friendly setup page on its private LAN. After a physical setup code is accepted, the local service publishes LifeDrive, registers the username/password identity on the physically owned Leither node, and grants its UID rights on the deterministic drive. It then asks AV1 to reserve the globally unique public username and bind that name to the household app MID under AV1's retained program identity. The browser keeps only the expiring SID returned by native `Login`; it never receives a key filename or private key.
 
-Because native Leither authentication and delegated authorization are still under development, Phase I routes privileged operations through the `SecurityCompat` wrapper in LifeDriveServerApp. The wrapper identifies the current mode honestly as **Compatibility Security** and invokes only allowlisted Leither operations. Device identity, sign-in, delegated View/Modify/Publish/Delete grants, and multi-owner isolation remain future security-backend capabilities; they are not simulated with a mandatory JSON catalog inside the drive.
+Setup progress is durable and resumable, but credentials are not. If AV1 is unavailable, the local owner and drive remain ready and only public-address registration is pending. A retry does not create another owner or republish the same application.
+
+LifeDriveServerApp routes privileged operations through `access_check`, which verifies the caller SID and native MiMei rights. The deployment-specific publisher or node host key remains the local recovery authority. Delegated users, device-specific identities, and anonymous upload capabilities remain future layers.
 
 One Leither node is the authoritative write node for the drive. Other approved nodes may serve read replicas. Clients never select a replica as the write authority merely because it responds faster.
 

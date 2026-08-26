@@ -145,7 +145,9 @@ The application `appId` is determined by the publisher identity and application 
 
 The browser build is packaged in the same `lifeDrive` directory as the MApp entries. A Leither domain bootstrap exposes the application ID and provider addresses through `window.getParam()`, so the production browser bundle does not embed a deployment-specific MID or node IP. AV1 domain binding remains a separate administrator operation authorized by AV1's `hostkey.cfg`.
 
-During registration, the user chooses an available `<name>.inoku.uk` label. AV1 binds that domain to the discovered application MID, and `<name>` becomes the user's initial public username. The domain registry is a discoverable name-to-MID mapping rather than proof of write authority: the LAN publisher identity still controls application and data mutations, while AV1's node identity controls domain creation and rebinding. This separation lets AV1 rebind a username to a recovered application MID without changing the immutable data preserved under the prior MID.
+During registration, the user chooses an available `<name>.inoku.uk` label in the local setup page. The AV1 registry derives a deterministic username MID with its single retained program identity and the fixed tuple `("", "inoku.username/v1", canonicalUsername, 2, 0x07276704)`. Following TweetBackendApp's uniqueness pattern, any provider for that MID rejects the name; provider lookup failure also rejects registration. AV1 then binds that domain to the household application MID, and `<name>` becomes the user's initial public username. The registry is a discoverable name-to-MID mapping rather than proof of write authority: the LAN publisher identity still controls application and data mutations, while AV1's node identity controls username reservation, domain creation, and rebinding.
+
+The setup browser never calls AV1 directly. A LAN-only Node service invokes the local publication and owner scripts, keeps the owner password in memory only, and sends the normalized username, app MID, and provisioning enrollment code to a narrow AV1 HTTPS endpoint. AV1 runs the registry operation and `mimei setdomain` as its protected program user. The endpoint cannot accept raw Leither commands, key paths, domains outside `inoku.uk`, or caller-selected MiMei derivation parameters.
 
 Application backup packages the executable server application. It must not be confused with the File-type MiMei backup used later by a running LifeDrive entry to commit a user's drive mutation. The two operations share the word “backup” but have different subjects, identifiers, and correctness boundaries.
 
@@ -274,7 +276,7 @@ The current implementation uses a smaller concrete entry set while the full v1 e
 - `object_move`, `object_copy`
 - `object_trash`, `trash_list`, `trash_restore`, `object_purge`
 
-The default household drive is resolved deterministically with File MiMei type `1`, extension `lifedrive.app-drive/v1`, and mark `lifeDrive`. It requires no registration or user ID. Normal LAN uploads stream to a node-local temporary file, are added to IPFS locally, referenced under `/appDrive`, flushed, and committed to the File MiMei; readers open `last`.
+The default household drive is resolved deterministically with File MiMei type `1`, extension `lifedrive.app-drive/v1`, and mark `lifeDrive`. Its node-local owner is registered once and granted native MiMei rights. Normal LAN uploads stream to a node-local temporary file, are added to IPFS locally, referenced under `/appDrive`, flushed, and committed to the File MiMei; readers open `last`.
 
 Normal rename and move use `FilesMv`; copy uses `FilesCopy`. Trash remains filesystem-native: a root object is moved to `/.lifedrive-trash/<encoded-original-path>`, which preserves folder subtrees and makes the original location reversible without a JSON record. Restore moves that entry back to the original or selected parent, and purge uses recursive `FilesRm`. Each successful logical mutation flushes `/appDrive` and commits its root CID with `MFSetCid`.
 
@@ -286,16 +288,16 @@ If later features require facts that Leither's filesystem does not supply—such
 
 ## 10. Security Boundary
 
-The server is the enforcement point for the temporary `SecurityCompat` backend:
+The server is the enforcement point for native Leither owner authentication:
 
 - A configured key handle resolves to the deployment's Leither author key file outside the repository and MiMei.
 - A client never supplies a key filename, raw command, passport path, or low-level right value.
-- Phase I discloses that its private-network compatibility grant is a feature gate, not user authentication.
-- Every protected entry authorizes an allowlisted action against the fixed `lifeDrive` resource.
+- The browser obtains an expiring SID from native username/password `Login` and stores it only in session storage.
+- Every protected entry authorizes an allowlisted action by opening the fixed `lifeDrive` resource with that SID.
 - Privileged Leither calls are allowlisted by server action.
 - Logs and responses exclude keys, key paths, file bytes, and raw exception objects.
 
-The compatibility layer remains replaceable by native Leither security without changing the client API or storage operations.
+The same boundary will later add delegated and anonymous-link rights without changing storage operations.
 
 ## 11. Failure Model
 

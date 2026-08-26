@@ -36,9 +36,9 @@
         if (destinationPath === sourcePath) return response(true, requestId, { source_path: sourcePath, destination_path: destinationPath, changed: false }, null)
         if (destinationParent === sourcePath || destinationParent.indexOf(sourcePath + "/") === 0) return response(false, requestId, null, { code: "lifedrive.folder.cycle", message_key: "error.folder.cycle", retryable: false })
 
-        const access = lapi.RunMApp("access_check", { aid: safeRequest.aid, ver: "last", api_version: API_VERSION, request_id: requestId, action: "modify", resource_kind: "file", resource_id: DRIVE_ID, compatibility_grant: safeRequest.compatibility_grant }, [])
+        const access = lapi.RunMApp("access_check", { aid: safeRequest.aid, ver: "last", api_version: API_VERSION, request_id: requestId, action: "modify", resource_kind: "file", resource_id: DRIVE_ID, sid: safeRequest.sid }, [])
         if (!access || access.success !== true || !access.data || access.data.allowed !== true) return response(false, requestId, null, { code: "lifedrive.security.permission_denied", message_key: "error.security.permission_denied", retryable: false })
-        const opened = lapi.RunMApp("drive_open", { aid: safeRequest.aid, ver: "last", api_version: API_VERSION, request_id: requestId, compatibility_grant: safeRequest.compatibility_grant }, [])
+        const opened = lapi.RunMApp("drive_open", { aid: safeRequest.aid, ver: "last", api_version: API_VERSION, request_id: requestId, sid: safeRequest.sid }, [])
         if (!opened || opened.success !== true || !opened.data) return opened
         driveMid = opened.data.drive_mid
         authSid = lapi.BELoginAsAuthor()

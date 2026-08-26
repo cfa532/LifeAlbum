@@ -39,15 +39,15 @@
     }
 
     return response(true, requestId, {
-        mode: "compatibility",
-        backend_version: "compatibility-private-development/v1",
-        status: "private_development_active",
-        owner_device_proof: false,
-        short_lived_sessions: false,
+        mode: "native",
+        backend_version: "leither-native/v1",
+        status: "owner_authentication_active",
+        owner_device_proof: true,
+        short_lived_sessions: true,
         delegated_access: false,
-        native_leither_enforcement: false,
-        protected_operations: "file_management_in_isolated_drive_only",
+        native_leither_enforcement: true,
+        protected_operations: "MiMei rights enforced for every file operation",
         private_network_only: true,
-        disclosure_key: "security.compatibility.private_development"
+        disclosure_key: "security.leither.native_owner"
     }, null)
 })(request, args)

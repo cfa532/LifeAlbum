@@ -10,7 +10,7 @@ LifeDriveServerApp is the Leither-hosted backend for the Inoku foreground client
 - File-type MiMei only for authoritative persistence.
 - No database-style `Get`, `Set`, hash, list, set, or sorted-set persistence.
 - Normal storage reads use committed `last` or an explicit immutable version.
-- Privileged operations pass through `access_check` and fail closed while compatibility security is not configured.
+- Privileged operations pass through `access_check`, require an expiring native Leither SID, and fail closed unless that identity can open the drive with the required MiMei rights.
 - Responses use the LifeDrive v1 envelope and never serialize raw exceptions or requests.
 
 Node.js may be used by developers for a syntax-only check. It is not a server dependency and is not deployed with the application.
@@ -21,7 +21,7 @@ Node.js may be used by developers for a syntax-only check. It is not a server de
 |---|---|---|
 | `health` | Public | Basic service liveness and architecture identity |
 | `server_capabilities` | Public | Report the installed JavaScript `lapi` functions required by LifeDrive |
-| `access_get_security_mode` | Public | Disclose the active compatibility-security state |
+| `access_get_security_mode` | Public | Disclose the active native-security state |
 | `access_check` | Internal | Central fail-closed authorization decision boundary |
 | `drive_get_state` | Protected | Read MiMei information and version state after authorization |
 | `drive_open` | Development protected | Resolve the deterministic File MiMei marked `lifeDrive` |
@@ -40,11 +40,11 @@ Node.js may be used by developers for a syntax-only check. It is not a server de
 | `trash_restore` | Development protected | Restore a trash entry to its original or selected parent |
 | `object_purge` | Development protected | Recursively remove one trash entry and commit the updated tree |
 
-`access_check` remains fail closed except for one explicit private-development compatibility grant. That grant is a feature gate rather than a credential: it can view and manage files, including trash and purge, only in the default `lifeDrive`. It cannot publish, delegate rights, or address another MiMei. A future production security backend will replace this development mode.
+`access_check` derives the deterministic drive with the application author identity, then calls `MMOpen` with the browser caller's SID. Views require access to `last`; mutations and deletion require access to `cur`. The caller UID is obtained from that same SID. A missing, expired, or unauthorized session is denied without falling back to an application secret.
 
 ## File MiMei layout
 
-The deterministic root is created or resolved with `MMCreate(authorSid, request.aid, "lifedrive.app-drive/v1", "lifeDrive", 1, 0x07276704)`. The application ID comes from the active Leither runtime request, so each publisher's `lifeDrive` application resolves its own household drive. The returned MiMei is the household `appDrive`; no registration or user ID is required in Phase I.
+The deterministic root is created or resolved with `MMCreate(authorSid, request.aid, "lifedrive.app-drive/v1", "lifeDrive", 1, 0x07276704)`. The application ID comes from the active Leither runtime request, so each publisher's `lifeDrive` application resolves its own household drive. A native node-local account is registered once and granted rights to that MiMei by `lifeDrive-owner.sh`.
 
 The MiMei directory tree is the data model. A visible path such as `/Family photos/picnic.jpg` is the stored file path, and directory nesting is the parent-child relationship. There is no global catalog, per-object JSON, relationship JSON, or separate payload MiMei in the fundamental drive layer.
 
@@ -69,7 +69,7 @@ Version:      last
 RPC method:   RunMApp
 ```
 
-Each MApp call has the form `RunMApp(entry, request, args)`. The request includes the application ID, `ver: "last"`, LifeDrive API version, request ID, and the temporary private-development compatibility grant. Metadata and ordinary operations use this interface. Large upload bytes use the streamed HTTP companion so they cross the LAN once without repeated MApp dispatch.
+Each MApp call has the form `RunMApp(entry, request, args)`. The request includes the application ID, `ver: "last"`, LifeDrive API version, request ID, and the SID returned by native `Login(username, password)`. Metadata and ordinary operations use this interface. Large upload bytes use the streamed HTTP companion with the same SID so they cross the LAN once without repeated MApp dispatch.
 
 This private address is intentionally temporary. It is reachable only from a network that can route to gen8 and cannot be called by a normal public HTTPS page because of browser mixed-content and private-network restrictions.
 
@@ -99,7 +99,17 @@ Deployment follows this order:
 
 The application `appId` is determined by the publisher identity and application directory name and becomes publishable after backup. The value passed to `mimei publish --mid` must therefore be queried after the successful backup; it must not be hardcoded or copied from another publisher's application.
 
-The included `lifeDrive.sh` implements this sequence. It defaults to the node identity from `hostkey.cfg`; an existing installation created with a separate publisher key can set `LIFEDRIVE_PUBLISHER_KEY` and `LIFEDRIVE_PUBLISHER_CERT`. Domain binding is intentionally absent because `*.inoku.uk` bindings are administered separately on AV1 using AV1's node identity.
+The included `lifeDrive.sh` implements this sequence. It defaults to the node identity from `hostkey.cfg`; an existing installation created with a separate publisher key can set `LIFEDRIVE_PUBLISHER_KEY` and `LIFEDRIVE_PUBLISHER_CERT`. After a successful keyed publication, the script saves only the key path in the protected `lifeDrive.publisher-key` state file. Publication and owner recovery automatically reuse that path. If the selected identity's derived app MID disagrees with the saved app MID, publication stops before upload instead of creating an accidental second application. `LifeDriveSetupServer` invokes this script from a one-time LAN setup page, then invokes `lifeDrive-owner.sh` to register (or recover) the node-local owner and grant its UID rights on this publisher's deterministic drive. The password is never written to the application directory or setup state.
+
+Globally unique username reservation and domain binding still execute on AV1 under AV1's retained program identity. The local setup server sends AV1 only the normalized username, published app MID, and a provisioning enrollment code. It never sends the owner password, SID, UID, publisher key, or node host key. If AV1 is unavailable, the local owner remains usable and only the public-address step is retried.
+
+`lifeDrive-owner.sh` does not assume that an interactive shell loaded NVM. It checks `LIFEDRIVE_NODE_PATH`, then the executable `node` on `PATH`, then installed NVM versions in the operating-system account's real home directory. This remains correct when the Leither work directory is a mounted volume or symlink, and keeps setup working from SSH, system services, and the LAN setup server. An unusual installation can set `LIFEDRIVE_NODE_PATH` explicitly.
+
+On Leither V0.24.04, native account creation uses `auth.SetUserInfo(authorSid, {newname, newpass})`. This binds the login to the node identity, so the helper obtains that UID with `lapi.GetVar(authorSid, "userid")`; the Lua `auth` module does not expose `Login`. The CLI wraps the Lua return value under `data.result`; the helper validates that envelope and reports a safe native error before saving owner state. It must not silently treat a JSON error envelope as a successful command.
+
+`lpki runscript -r` consumes semicolon-delimited `key=value` fields rather than JSON or URL query encoding. Because a password may itself contain semicolons, equals signs, spaces, or Unicode, the helper converts all user-controlled values to hexadecimal fields and decodes their UTF-8 bytes inside Lua. This preserves the owner's unrestricted password choice while keeping it separate from Leither's injected SID.
+
+LifeDrive does not impose a password-length rule. The owner controls the physical node and chooses the local account password, including accepting the consequences of a short or empty value. If the installed Leither runtime has its own credential constraint, owner setup reports that native error rather than substituting a LifeDrive policy.
 
 This application-package backup is separate from the File-type MiMei backups used as commit boundaries for users' drive data.
 
@@ -107,4 +117,4 @@ A private key or passport used for deployment must remain outside the applicatio
 
 ## Current limitation
 
-This revision implements direct folder creation, upload, list, read, rename, move, copy, trash, restore, and permanent deletion for the isolated private-network development drive. Quotas, persisted resumable sessions, production authentication, delegated access, and publication remain future work. The compatibility grant must not be reused for production data or exposed through an unrestricted public node endpoint.
+This revision implements native owner login and direct folder creation, upload, list, read, rename, move, copy, trash, restore, and permanent deletion. Quotas, persisted resumable uploads, delegated sharing, anonymous upload links, and multi-server owner identity remain future work. Losing the browser session or password does not make data unreadable; the physically owned node and its publisher/host key can rerun owner setup to recover the grant.

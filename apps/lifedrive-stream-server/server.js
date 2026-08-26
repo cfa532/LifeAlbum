@@ -9,6 +9,7 @@ const { Transform } = require("stream");
 const { pipeline } = require("stream/promises");
 const { execFile } = require("child_process");
 const { promisify } = require("util");
+const { createSidAuthorizer } = require("./auth");
 
 const execFileAsync = promisify(execFile);
 
@@ -17,14 +18,20 @@ const HOST = process.env.LIFEDRIVE_STREAM_HOST || "127.0.0.1";
 const LEITHER_PATH = process.env.LIFEDRIVE_LEITHER_PATH || "/home/pi/demo/Leither";
 const LEITHER_WORKDIR = process.env.LIFEDRIVE_WORKDIR || "/home/pi/demo";
 const KEY_FILE = process.env.LIFEDRIVE_KEY_FILE;
-const DRIVE_MID = process.env.LIFEDRIVE_DRIVE_MID;
-const COMPATIBILITY_GRANT = process.env.LIFEDRIVE_COMPATIBILITY_GRANT || "inoku-private-development-v1";
+function readStateFile(filename) {
+  try { return fs.readFileSync(filename, "utf8").trim(); } catch (_) { return ""; }
+}
+const DRIVE_MID = process.env.LIFEDRIVE_DRIVE_MID || readStateFile(process.env.LIFEDRIVE_DRIVE_STATE || path.join(LEITHER_WORKDIR, "lifeDrive.drivemid"));
+const APP_ID = process.env.LIFEDRIVE_APP_ID || readStateFile(process.env.LIFEDRIVE_PUBLICATION_STATE || path.join(LEITHER_WORKDIR, "lifeDrive.appid"));
 const DRIVE_WORK_ROOT = "/appDrive";
 const MAX_UPLOAD_SIZE = Number(process.env.LIFEDRIVE_MAX_UPLOAD_SIZE || Number.MAX_SAFE_INTEGER);
 const VALID_KINDS = new Set(["image", "video", "audio", "pdf", "file"]);
 
-if (!KEY_FILE || !DRIVE_MID) {
-  throw new Error("LIFEDRIVE_KEY_FILE and LIFEDRIVE_DRIVE_MID are required");
+if (!DRIVE_MID) {
+  throw new Error("LIFEDRIVE_DRIVE_MID is required");
+}
+if (!APP_ID) {
+  throw new Error("LIFEDRIVE_APP_ID is required");
 }
 
 let mutationQueue = Promise.resolve();
@@ -39,7 +46,7 @@ function corsHeaders() {
   return {
     "Access-Control-Allow-Origin": "*",
     "Access-Control-Allow-Methods": "GET, PUT, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type, X-LifeDrive-Grant",
+    "Access-Control-Allow-Headers": "Content-Type, X-LifeDrive-Sid",
     "Access-Control-Allow-Private-Network": "true",
     "Access-Control-Max-Age": "86400",
     "Cache-Control": "no-store",
@@ -89,7 +96,8 @@ function extractCid(output) {
 }
 
 async function runLeither(args, timeout = 10 * 60 * 1000) {
-  const result = await execFileAsync(LEITHER_PATH, [...args, "-k", KEY_FILE], {
+  const identityArgs = KEY_FILE ? ["-k", KEY_FILE] : [];
+  const result = await execFileAsync(LEITHER_PATH, [...args, ...identityArgs], {
     cwd: LEITHER_WORKDIR,
     encoding: "utf8",
     maxBuffer: 16 * 1024 * 1024,
@@ -97,6 +105,8 @@ async function runLeither(args, timeout = 10 * 60 * 1000) {
   });
   return `${result.stdout || ""}\n${result.stderr || ""}`;
 }
+
+const authorizeSid = createSidAuthorizer({ appId: APP_ID, runLeither, randomUUID: () => crypto.randomUUID() });
 
 async function fileExists(target) {
   try {
@@ -176,7 +186,7 @@ function uploadLimiter(expectedSize) {
 }
 
 async function receiveUpload(req, res, url) {
-  if (req.headers["x-lifedrive-grant"] !== COMPATIBILITY_GRANT) {
+  if (!(await authorizeSid(req.headers["x-lifedrive-sid"]))) {
     sendJson(res, 403, { success: false, error: { code: "lifedrive.security.permission_denied" } });
     return;
   }

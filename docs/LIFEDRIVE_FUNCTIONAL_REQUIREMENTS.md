@@ -37,14 +37,14 @@ Unless a requirement names one platform, it applies to web, iOS, and Android wit
 |---|---|---|---|
 | AUTH-001 | P0 | The client shall connect to a manually entered or previously saved Leither node. | A valid node can be reached and its identity and version displayed. |
 | AUTH-002 | P0 | The client shall reject an incompatible node or API contract. | The user sees an actionable compatibility error before opening the drive. |
-| AUTH-003 | P0 | Phase I shall open the configured household drive without account, username, or device registration. | A fresh client can resolve the same `lifeDrive` MiMei without a registration screen. |
-| AUTH-004 | P0 | The client shall show the node identity and active security backend in diagnostics. | The connected node and **Compatibility Security** state are visible without blocking ordinary drive use. |
-| AUTH-005 | P1 | A future security backend may add device identity without changing file and folder APIs. | The direct-path drive contract contains no required user or device ID. |
-| AUTH-006 | P1 | A future authenticated session shall pause and resume transfers without losing acknowledged ranges. | Adding authentication does not require restarting a completed upload range. |
-| AUTH-007 | P1 | When sign-in is introduced, sign-out shall remove decrypted cache data, session secrets, and temporary files. | A signed-out user cannot browse protected cached content. |
+| AUTH-003 | P0 | A new appliance shall complete owner and public-address setup from a phone on its private LAN without requiring a terminal. | A one-time physical code opens a resumable local setup page that publishes the app, creates the owner, and requests the public address. |
+| AUTH-004 | P0 | The client shall show the node identity and active native security backend in diagnostics. | The connected node and Leither-native security state are visible after owner sign-in. |
+| AUTH-005 | P0 | Owner credentials shall remain on the physically owned node. | Setup state, browser storage, AV1 requests, and logs contain no owner password or node/publisher private key. |
+| AUTH-006 | P1 | An authenticated session shall pause and resume transfers without losing acknowledged ranges. | Session renewal does not require restarting a completed upload range. |
+| AUTH-007 | P0 | Sign-out shall remove the browser SID and protected temporary view state. | A signed-out user cannot browse protected drive content without native Leither login. |
 | AUTH-008 | P2 | Device listing and revocation are deferred until the authentication backend is production-ready. | Phase I exposes no misleading device-security controls. |
 | AUTH-009 | P2 | Multiple household or node profiles are deferred. | Phase I cache data belongs only to the configured node and `lifeDrive` drive. |
-| AUTH-010 | P2 | New-device approval is deferred with device registration. | The Phase I API does not pretend to enforce an unavailable registration flow. |
+| AUTH-010 | P0 | Public username registration shall execute only on AV1 under its retained program identity. | The household request contains only the normalized username, published app MID, and enrollment code; AV1 never releases its host key. |
 
 ### 3.1 Interim Access Rights
 

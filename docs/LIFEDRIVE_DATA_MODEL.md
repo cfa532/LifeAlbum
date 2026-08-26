@@ -138,7 +138,7 @@ If a mutation fails before `MFSetCid`, the prior File-MiMei `last` version remai
 
 ## 11. Security Boundary
 
-The server obtains its author session from Leither and never accepts key filenames from clients. The temporary compatibility grant can manage files only inside the deterministic `lifeDrive` scope and cannot publish, delegate rights, or access arbitrary MiMeis.
+The server obtains its author session from Leither and never accepts key filenames from clients. Each caller supplies an expiring native Leither SID; `access_check` requires that identity to open the deterministic `lifeDrive` MiMei with the rights appropriate to the operation.
 
 The drive key and deployment keys remain outside the repository regardless of filename.
 

@@ -10,7 +10,7 @@
     const uploadId = typeof safeRequest.upload_id === "string" ? safeRequest.upload_id : ""
 
     try {
-        const access = lapi.RunMApp("access_check", { aid: safeRequest.aid, ver: "last", api_version: API_VERSION, request_id: requestId, action: "modify", resource_kind: "file", resource_id: "lifeDrive", compatibility_grant: safeRequest.compatibility_grant }, [])
+        const access = lapi.RunMApp("access_check", { aid: safeRequest.aid, ver: "last", api_version: API_VERSION, request_id: requestId, action: "modify", resource_kind: "file", resource_id: "lifeDrive", sid: safeRequest.sid }, [])
         if (!access || access.success !== true || !access.data || access.data.allowed !== true) return response(false, requestId, null, { code: "lifedrive.security.permission_denied", message_key: "error.security.permission_denied", retryable: false })
         closeFile(uploadId)
         return response(true, requestId, { upload_id: uploadId, state: "aborted" }, null)

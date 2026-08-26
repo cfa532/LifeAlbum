@@ -68,7 +68,7 @@
             action: "view",
             resource_kind: "drive",
             resource_id: "lifeDrive",
-            compatibility_grant: safeRequest.compatibility_grant
+            sid: safeRequest.sid
         }, [])
 
         if (!accessResult || accessResult.success !== true || !accessResult.data || accessResult.data.allowed !== true) {

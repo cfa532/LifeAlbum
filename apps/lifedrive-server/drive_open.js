@@ -2,7 +2,6 @@
     "use strict"
 
     const API_VERSION = "v1"
-    const APP_ID = "FKI2uZtAp6ZjUeecxQ4PvBq4bvK"
     const DRIVE_EXT = "lifedrive.app-drive/v1"
     const DRIVE_MARK = "lifeDrive"
     const DRIVE_WORK_ROOT = "/appDrive"
@@ -46,9 +45,16 @@
 
     const safeRequest = request && typeof request === "object" ? request : {}
     const requestId = requestIdOf(safeRequest)
+    const appId = typeof safeRequest.aid === "string" && safeRequest.aid.length > 0 && safeRequest.aid.length <= 128
+        ? safeRequest.aid
+        : ""
 
     if ((safeRequest.api_version || API_VERSION) !== API_VERSION) {
         return response(false, requestId, null, { code: "lifedrive.api.unsupported_version", message_key: "error.api.unsupported_version", retryable: false })
+    }
+
+    if (!appId) {
+        return response(false, requestId, null, { code: "lifedrive.request.missing_app_id", message_key: "error.request.missing_app_id", retryable: false })
     }
 
     try {
@@ -60,14 +66,14 @@
             action: "modify",
             resource_kind: "drive",
             resource_id: DRIVE_MARK,
-            compatibility_grant: safeRequest.compatibility_grant
+            sid: safeRequest.sid
         }, [])
         if (!access || access.success !== true || !access.data || access.data.allowed !== true) {
             return response(false, requestId, null, { code: "lifedrive.security.permission_denied", message_key: "error.security.permission_denied", retryable: false })
         }
 
         const authSid = lapi.BELoginAsAuthor()
-        const driveMid = lapi.MMCreate(authSid, APP_ID, DRIVE_EXT, DRIVE_MARK, FILE_TYPE, DRIVE_RIGHT)
+        const driveMid = lapi.MMCreate(authSid, appId, DRIVE_EXT, DRIVE_MARK, FILE_TYPE, DRIVE_RIGHT)
         const initialized = ensureFileRoot(authSid, driveMid)
 
         return response(true, requestId, {
@@ -78,7 +84,7 @@
             initialized: initialized,
             storage_type: "file",
             storage_model: "direct-filesystem/v1",
-            security_mode: "compatibility-private-development/v1"
+            security_mode: "leither-native/v1"
         }, null)
     } catch (error) {
         if (typeof lapi.Error === "function") lapi.Error("LifeDrive drive_open failed request_id=%s error=%s", requestId, String(error && error.message ? error.message : error))

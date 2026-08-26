@@ -105,7 +105,7 @@ Implemented server entries map rename, move, copy, trash, restore, and purge dir
 2. Call deterministic `MMCreate` with mark `lifeDrive` and type `1`.
 3. Return the MiMei ID and root path.
 
-No registration, username, or user ID is required.
+The browser must first obtain a native Leither SID for the registered node-local owner. The publisher/host identity resolves the drive; the owner SID must have native MiMei rights to open it.
 
 ### 6.2 Create Folder
 
@@ -169,20 +169,23 @@ Clients may keep local item IDs for UI stability, but the Phase I remote identit
 
 ## 8. Security
 
-Leither's complete authorization system is not yet production-ready. All privileged operations pass through the replaceable compatibility-security entry.
+All privileged operations pass through `access_check`. It requires an expiring SID returned by Leither's username/password `Login`, derives the drive with the publisher identity, and verifies the caller's native MiMei rights by opening `last` for views or `cur` for mutations. Streamed uploads use the same decision before any bytes are accepted.
 
-The current private-development grant:
+The username/password key remains on the physically owned node. The browser stores only the SID in session storage. The publisher or node host key is the recovery root and can rerun owner setup to restore a grant; it is never sent to the browser or stored in the application directory.
 
-- Is restricted to the `lifeDrive` resource.
-- Allows only the operations explicitly needed by the private demo.
-- Does not publish or delegate rights.
-- Is not a credential and must not be exposed as production authentication.
+The public username is reserved by the AV1 registry under one fixed program identity. It is not derived under each household's publisher identity, because different LifeDrive publishers would otherwise produce separate MIDs for the same name.
+
+A new appliance exposes a one-time setup page only on its private LAN, normally through `lifedrive.local`. Physical possession is proved with a high-entropy code printed on the device or shown by its installer. The setup service publishes the application, creates the native local owner, and asks AV1 for the selected public address. It persists only durable, non-secret progress and can resume after power loss. The owner password exists only in memory while the node-local registration command runs.
+
+AV1 exposes a narrow TLS registration endpoint backed by its program user. An enrollment code authorizes the request, which contains only the public username and household application MID. AV1 keeps `hostkey.cfg`, performs `mimei setdomain`, and publishes the deterministic username reservation without exposing general node authority. A pre-provisioned appliance can carry the enrollment code so the ordinary setup flow has no extra field.
 
 Key files remain outside the source tree and Git repository regardless of filename.
 
 ## 9. Concurrency and Failure Handling
 
 Phase I assumes one authoritative writer. Upload bytes remain temporary until completion. A failed mutation does not update the File MiMei CID; ordinary readers continue using the previous `last` tree.
+
+Onboarding is a resumable local-first state machine: unclaimed, application published, local owner ready, public address registered, complete. Loss of internet or AV1 stops only the public-address transition. The local owner and drive remain ready, and the address can be retried without republishing the app or storing/re-entering the owner password.
 
 Later hardening adds per-drive commit serialization, expected-version checks, persistent idempotency keys, restart-safe upload sessions, quotas, and integrity verification.
 
@@ -242,7 +245,7 @@ Version recovery uses Leither's MiMei version and restore functions. The direct 
 
 - The server application remains dependency-free plain JavaScript.
 - The default drive is resolved with mark `lifeDrive` and File type `1`.
-- No registration or user ID is required.
+- A registered node-local owner can log in, while an absent, expired, or unauthorized SID is denied.
 - A folder maps to a real directory path.
 - A file maps to a real file path.
 - Upload, File-MiMei commit, listing, and download work without JSON catalogs.

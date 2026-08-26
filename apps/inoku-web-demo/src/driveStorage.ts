@@ -1,4 +1,4 @@
-export const LIFEDRIVE_APP_ID = "FKI2uZtAp6ZjUeecxQ4PvBq4bvK";
+export { LIFEDRIVE_APP_ID } from "./leitherRuntime";
 
 const STATE_KEY = "inoku.lifedrive.web.v1";
 const DATABASE_NAME = "inoku-lifedrive";

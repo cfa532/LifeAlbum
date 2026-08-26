@@ -3,20 +3,18 @@ import { defineConfig } from "vite";
 
 export default defineConfig({
   plugins: [vue()],
+  base: "./",
   define: {
     "process.env.NODE_ENV": JSON.stringify("production"),
   },
   build: {
-    outDir: "public/inoku",
+    outDir: "dist/lifedrive-web",
     emptyOutDir: true,
-    lib: {
-      entry: "src/main.ts",
-      formats: ["es"],
-      fileName: () => "inoku.js",
-    },
     rollupOptions: {
       output: {
-        assetFileNames: "inoku.[ext]",
+        entryFileNames: "web/lifedrive.js",
+        chunkFileNames: "web/[name].js",
+        assetFileNames: "web/[name].[ext]",
       },
     },
   },

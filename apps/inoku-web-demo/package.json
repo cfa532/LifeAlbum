@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "npm run build:vue && vinext dev",
     "dev:vue": "vite --host 127.0.0.1 --config vite.vue.config.ts",
+    "test": "node --test src/ownerAuth.test.ts",
     "build:vue": "vite build --config vite.vue.config.ts",
     "build": "npm run build:vue && vinext build",
     "start": "vinext start"

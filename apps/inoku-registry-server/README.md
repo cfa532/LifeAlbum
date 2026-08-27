@@ -25,7 +25,7 @@ The household node never receives AV1's key. Its local Leither username/password
 
 ## SSH installer registration gateway
 
-`server.js` is a narrow HTTP gateway for the household node's SSH setup command. `POST /v1/usernames/check` performs a rate-limited, read-only availability check for a DNS-safe username. `POST /v1/usernames/register` accepts that username, a published LifeDrive app MID, and an enrollment code; it rechecks while reserving, then binds the domain. Both operations run as AV1's dedicated program user. The protected `hostkey.cfg` remains in that user's Leither work directory and is never returned or copied to a household node.
+`server.js` is a narrow HTTP gateway for the household node's SSH setup command. `POST /v1/usernames/check` performs a rate-limited, read-only availability check for a DNS-safe username. `POST /v1/usernames/register` accepts that username and a published LifeDrive app MID; it rechecks while reserving, then binds the domain. Both operations run as AV1's dedicated program user. The protected `hostkey.cfg` remains in that user's Leither work directory and is never returned or copied to a household node.
 
 The operator helper resolves Node through `INOKU_REGISTRY_NODE_PATH`, the service `PATH`, or an NVM installation in the operating-system account's real home directory. It therefore does not rely on an interactive profile or on the Leither work directory being located under that home directory.
 
@@ -33,11 +33,10 @@ The safe listener default is `127.0.0.1:8020`; expose it through AV1's TLS rever
 
 ```text
 INOKU_REGISTRY_WORKDIR=/srv/inoku-registry
-INOKU_REGISTRY_ENROLLMENT_CODES_FILE=/srv/inoku-registry/enrollment-codes.sha256
 ```
 
-Before provisioning an appliance, its administrator runs `node issue-enrollment-code.js`. The command prints the enrollment code once and stores only its SHA-256 digest with mode `0600`. Put the printed value into that appliance's `LIFEDRIVE_REGISTRATION_CODE` or supply it to the user. AV1 consumes the digest only after a successful username reservation, so each appliance code can register one address and a failed attempt can be retried safely. A secret-free receipt keyed by that digest makes a lost successful HTTP response idempotent for the same username and app MID.
+Self-service registration is the default because a LifeDrive owner has no account or shell access on the developer-operated AV1 console. The public endpoint is first-claim, rate-limited, restricted to one validated `inoku.uk` label and one published app MID, and serialized with the final deterministic uniqueness check. It cannot accept a domain suffix, Leither command, key path, or any AV1 credential.
 
-The enrollment value may be preloaded into an appliance's `LIFEDRIVE_REGISTRATION_CODE`. A manually built server enters the code once in the SSH installer. The gateway rate-limits registrations and never logs the code. `INOKU_REGISTRY_ENROLLMENT_SECRET` remains available as a shared development fallback, but production provisioning should use single-use codes. An explicitly public registry is possible only by setting `INOKU_REGISTRY_ALLOW_OPEN_REGISTRATION=1`; that mode permits username squatting and is not the production default.
+An operator may set `INOKU_REGISTRY_REQUIRE_ENROLLMENT=1` for a private or managed deployment. That optional mode supports one-time codes from `issue-enrollment-code.js` or `INOKU_REGISTRY_ENROLLMENT_SECRET`; it is not used by ordinary Inoku self-service signup. `INOKU_REGISTRY_ALLOW_OPEN_REGISTRATION=1` remains a compatibility override for older deployments.
 
 AV1 should terminate HTTPS, limit request body size, overwrite (rather than append untrusted values to) `X-Forwarded-For`, and forward only `/v1/usernames/check` and `/v1/usernames/register` to this process. The public endpoint grants no general Leither operation: its only mutation authority is reserving one deterministic username and binding that name to the supplied published LifeDrive app MID.

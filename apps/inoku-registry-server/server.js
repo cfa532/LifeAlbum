@@ -16,12 +16,13 @@ const REGISTER_SCRIPT = process.env.INOKU_REGISTRY_REGISTER_SCRIPT || path.join(
 const ENROLLMENT_SECRET = process.env.INOKU_REGISTRY_ENROLLMENT_SECRET || "";
 const ENROLLMENT_CODES_FILE = process.env.INOKU_REGISTRY_ENROLLMENT_CODES_FILE || path.join(WORKDIR, "enrollment-codes.sha256");
 const ENROLLMENT_RECEIPTS_FILE = process.env.INOKU_REGISTRY_ENROLLMENT_RECEIPTS_FILE || path.join(WORKDIR, "enrollment-receipts.json");
-const ALLOW_OPEN_REGISTRATION = process.env.INOKU_REGISTRY_ALLOW_OPEN_REGISTRATION === "1";
+const REQUIRE_ENROLLMENT = process.env.INOKU_REGISTRY_REQUIRE_ENROLLMENT === "1"
+  && process.env.INOKU_REGISTRY_ALLOW_OPEN_REGISTRATION !== "1";
 const MAX_BODY_SIZE = 8 * 1024;
 const WINDOW_MS = 10 * 60 * 1000;
 const REQUEST_LIMIT = Number(process.env.INOKU_REGISTRY_REQUEST_LIMIT || 20);
 
-if (!ENROLLMENT_SECRET && !fs.existsSync(ENROLLMENT_CODES_FILE) && !ALLOW_OPEN_REGISTRATION) {
+if (REQUIRE_ENROLLMENT && !ENROLLMENT_SECRET && !fs.existsSync(ENROLLMENT_CODES_FILE)) {
   throw new Error("Issue an enrollment code or configure INOKU_REGISTRY_ENROLLMENT_SECRET before starting the registry");
 }
 
@@ -82,7 +83,7 @@ function readReceipts() {
 }
 
 function enrollmentTicket(value, username, appMid) {
-  if (ALLOW_OPEN_REGISTRATION) return { type: "open" };
+  if (!REQUIRE_ENROLLMENT) return { type: "open" };
   if (ENROLLMENT_SECRET && constantTimeEqual(value || "", ENROLLMENT_SECRET)) return { type: "shared" };
   const digest = crypto.createHash("sha256").update(String(value || "")).digest("hex");
   const receipt = readReceipts()[digest];
@@ -182,7 +183,7 @@ const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
     if (req.method === "GET" && url.pathname === "/health") {
-      sendJson(res, 200, { success: true, data: { service: "InokuRegistryServer", status: "ready", version: "2" } });
+      sendJson(res, 200, { success: true, data: { service: "InokuRegistryServer", status: "ready", version: "3", registration: REQUIRE_ENROLLMENT ? "enrollment" : "self_service" } });
       return;
     }
     const isCheck = req.method === "POST" && url.pathname === "/v1/usernames/check";

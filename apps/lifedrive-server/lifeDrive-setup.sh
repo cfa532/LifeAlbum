@@ -138,7 +138,6 @@ if (( RESET_PASSWORD )) || [[ "$owner_name" != "$saved_owner_name" ]] || ! is_id
 fi
 
 registration_enabled=0
-registration_code=""
 if [[ -s "$domain_state" ]]; then
   domain=$(tr -d '\r\n' < "$domain_state")
   echo "Public address already registered: https://$domain/"
@@ -151,17 +150,6 @@ else
     echo "Local LifeDrive owner '$owner_name' already exists; its public address is not registered yet."
   fi
   LIFEDRIVE_PUBLIC_USERNAME="$owner_name" "$SCRIPT_DIR/lifeDrive-register.sh" --check "$owner_name"
-  registration_code="${LIFEDRIVE_REGISTRATION_CODE:-}"
-  unset LIFEDRIVE_REGISTRATION_CODE
-  if [[ -z "$registration_code" ]]; then
-    read -r -s -p "One-time AV1 enrollment code for https://$owner_name.inoku.uk/: " registration_code
-    echo
-  fi
-  if [[ -z "$registration_code" ]]; then
-    echo "A one-time AV1 enrollment code is required to claim the public address." >&2
-    echo "Rerun with --skip-domain only if you want a LAN-only installation." >&2
-    exit 1
-  fi
 fi
 
 echo "Publishing LifeDrive with this node's retained identity..."
@@ -178,10 +166,7 @@ unset owner_password owner_password_confirmation LIFEDRIVE_OWNER_PASSWORD LIFEDR
 unset LIFEDRIVE_RESET_PASSWORD
 
 if (( registration_enabled )); then
-  LIFEDRIVE_REGISTRATION_CODE="$registration_code" \
-    LIFEDRIVE_PUBLIC_USERNAME="$owner_name" \
-    "$SCRIPT_DIR/lifeDrive-register.sh"
-  unset registration_code
+  LIFEDRIVE_PUBLIC_USERNAME="$owner_name" "$SCRIPT_DIR/lifeDrive-register.sh"
 elif [[ ! -s "$domain_state" && "$SKIP_DOMAIN" != "1" ]]; then
   echo "Local LifeDrive setup is complete."
   echo "Rerun with --registry-url when the AV1 registration endpoint is available."

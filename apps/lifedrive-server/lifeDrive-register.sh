@@ -104,17 +104,10 @@ if (( ${#app_mid} < 8 || ${#app_mid} > 256 )) || [[ ! "$app_mid" =~ ^[A-Za-z0-9_
   exit 1
 fi
 
-enrollment_code="${LIFEDRIVE_REGISTRATION_CODE:-}"
-if [[ -z "$enrollment_code" ]]; then
-  read -r -s -p "One-time AV1 enrollment code for https://$username.inoku.uk/: " enrollment_code
-  echo
-fi
-
 set +e
 registration_output=$(LIFEDRIVE_REGISTRY_URL_VALUE="$REGISTRY_URL" \
   LIFEDRIVE_REGISTRY_USERNAME="$username" \
   LIFEDRIVE_REGISTRY_APP_MID="$app_mid" \
-  LIFEDRIVE_REGISTRY_CODE="$enrollment_code" \
   "$NODE_BIN" -e '
     const controller=new AbortController();
     const timer=setTimeout(()=>controller.abort(),120000);
@@ -124,8 +117,7 @@ registration_output=$(LIFEDRIVE_REGISTRY_URL_VALUE="$REGISTRY_URL" \
         headers:{"Content-Type":"application/json","Accept":"application/json"},
         body:JSON.stringify({
           username:process.env.LIFEDRIVE_REGISTRY_USERNAME,
-          app_mid:process.env.LIFEDRIVE_REGISTRY_APP_MID,
-          enrollment_code:process.env.LIFEDRIVE_REGISTRY_CODE
+          app_mid:process.env.LIFEDRIVE_REGISTRY_APP_MID
         }),
         signal:controller.signal
       });
@@ -140,7 +132,6 @@ registration_output=$(LIFEDRIVE_REGISTRY_URL_VALUE="$REGISTRY_URL" \
     })().catch(error=>{console.error(error?.name==="AbortError"?"registry_timeout":"registry_unavailable");process.exit(1)}).finally(()=>clearTimeout(timer));' 2>&1)
 registration_status=$?
 set -e
-unset enrollment_code LIFEDRIVE_REGISTRATION_CODE
 
 if (( registration_status != 0 )); then
   echo "Public-address registration stopped: $registration_output" >&2

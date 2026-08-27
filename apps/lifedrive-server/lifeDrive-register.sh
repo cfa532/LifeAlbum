@@ -156,4 +156,4 @@ umask 077
 printf '%s\n' "$username" > "$USERNAME_STATE_FILE"
 printf '%s\n' "$domain" > "$DOMAIN_STATE_FILE"
 
-echo "Public address registered: http://$domain/"
+echo "Public address registered: https://$domain/"

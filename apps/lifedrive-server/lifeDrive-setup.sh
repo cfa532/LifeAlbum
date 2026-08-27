@@ -140,7 +140,7 @@ fi
 registration_enabled=0
 if [[ -s "$domain_state" ]]; then
   domain=$(tr -d '\r\n' < "$domain_state")
-  echo "Public address already registered: http://$domain/"
+  echo "Public address already registered: https://$domain/"
 elif (( SKIP_DOMAIN )); then
   echo "Public-address registration skipped."
 else
@@ -175,7 +175,7 @@ echo
 echo "LifeDrive setup finished."
 if [[ -s "$domain_state" ]]; then
   domain=$(tr -d '\r\n' < "$domain_state")
-  echo "Open http://$domain/"
+  echo "Open LifeDrive: https://$domain/"
 else
   app_mid=$(tr -d '\r\n' < "$LEITHER_WORKDIR/lifeDrive.appid")
   echo "App MID: $app_mid"

@@ -13,7 +13,7 @@ usage() {
 Usage: lifedrive-install.sh [installer options] [setup options]
 
 Installer options:
-  --leither-root DIR        Leither working directory containing the executable.
+  --leither-root DIR        Select one service when multiple Leither instances are running.
   --release-base URL        Alternate GitHub Release asset base URL.
 
 Setup options are forwarded to lifeDrive-setup.sh. Common examples:
@@ -42,22 +42,93 @@ while (( $# )); do
   shift
 done
 
-if [[ -z "$LEITHER_WORKDIR" ]]; then
-  if [[ -x "$PWD/Leither" ]]; then
-    LEITHER_WORKDIR="$PWD"
-  else
-    leither_on_path=$(command -v Leither 2>/dev/null || true)
-    if [[ -n "$leither_on_path" ]]; then
-      LEITHER_WORKDIR=$(cd "$(dirname "$leither_on_path")" && pwd)
-    fi
-  fi
-fi
-if [[ -z "$LEITHER_WORKDIR" || ! -x "$LEITHER_WORKDIR/Leither" ]]; then
-  echo "LifeDrive installer could not locate the Leither root." >&2
-  echo "Run it from that directory or pass --leither-root DIR." >&2
+running_pids=$(ps -axo pid=,comm= 2>/dev/null | awk '$2 == "Leither" || $2 ~ /\/Leither$/ { print $1 }')
+if [[ -z "$running_pids" ]]; then
+  echo "LifeDrive installation stopped: Leither is not running." >&2
+  echo "Start the Leither service, then run this command again." >&2
   exit 1
 fi
-LEITHER_WORKDIR=$(cd "$LEITHER_WORKDIR" && pwd)
+
+running_roots=()
+while IFS= read -r leither_pid; do
+  [[ "$leither_pid" =~ ^[0-9]+$ ]] || continue
+  leither_executable=""
+  leither_cwd=""
+  if [[ -e "/proc/$leither_pid/exe" ]]; then
+    leither_executable=$(readlink "/proc/$leither_pid/exe" 2>/dev/null || true)
+    leither_executable="${leither_executable% (deleted)}"
+  fi
+  if [[ -z "$leither_executable" ]]; then
+    leither_executable=$(ps -p "$leither_pid" -o comm= 2>/dev/null | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' || true)
+  fi
+  if [[ -z "$leither_executable" || "$leither_executable" != /* ]]; then
+    leither_command=$(ps -p "$leither_pid" -o args= 2>/dev/null | sed -e 's/^[[:space:]]*//' || true)
+    command_executable="${leither_command%% *}"
+    if [[ "$command_executable" == /* ]]; then
+      leither_executable="$command_executable"
+    fi
+  fi
+  if [[ -L "/proc/$leither_pid/cwd" ]]; then
+    leither_cwd=$(readlink "/proc/$leither_pid/cwd" 2>/dev/null || true)
+  fi
+  if [[ -z "$leither_cwd" ]] && command -v lsof >/dev/null 2>&1; then
+    leither_cwd=$(lsof -a -p "$leither_pid" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p' | head -n 1 || true)
+  fi
+
+  discovered_root=""
+  if [[ "$leither_executable" == /* && "${leither_executable##*/}" == "Leither" ]]; then
+    executable_dir="${leither_executable%/*}"
+    if [[ -x "$executable_dir/Leither" ]]; then
+      discovered_root=$(cd "$executable_dir" && pwd -P)
+    fi
+  elif [[ -n "$leither_cwd" && -x "$leither_cwd/Leither" ]]; then
+    discovered_root=$(cd "$leither_cwd" && pwd -P)
+  fi
+
+  if [[ -n "$discovered_root" ]]; then
+    duplicate=0
+    for known_root in "${running_roots[@]:-}"; do
+      if [[ "$known_root" == "$discovered_root" ]]; then duplicate=1; break; fi
+    done
+    if (( ! duplicate )); then running_roots+=("$discovered_root"); fi
+  fi
+done <<< "$running_pids"
+
+if (( ${#running_roots[@]} == 0 )); then
+  echo "LifeDrive installation stopped: Leither is running, but its root directory could not be determined." >&2
+  echo "Ensure the account running setup can inspect the Leither process." >&2
+  exit 1
+fi
+
+if [[ -n "$LEITHER_WORKDIR" ]]; then
+  if [[ ! -d "$LEITHER_WORKDIR" ]]; then
+    echo "LifeDrive installation stopped: $LEITHER_WORKDIR is not a directory." >&2
+    exit 1
+  fi
+  requested_root=$(cd "$LEITHER_WORKDIR" && pwd -P)
+  root_is_running=0
+  for known_root in "${running_roots[@]}"; do
+    if [[ "$known_root" == "$requested_root" ]]; then root_is_running=1; break; fi
+  done
+  if (( ! root_is_running )); then
+    echo "LifeDrive installation stopped: no running Leither service uses $requested_root." >&2
+    exit 1
+  fi
+  LEITHER_WORKDIR="$requested_root"
+elif (( ${#running_roots[@]} == 1 )); then
+  LEITHER_WORKDIR="${running_roots[0]}"
+else
+  echo "LifeDrive installation stopped: more than one Leither service is running." >&2
+  printf '  %s\n' "${running_roots[@]}" >&2
+  echo "Rerun with --leither-root and one of the directories above." >&2
+  exit 1
+fi
+
+if [[ ! -x "$LEITHER_WORKDIR/Leither" ]]; then
+  echo "LifeDrive installation stopped: the running Leither executable is not accessible at $LEITHER_WORKDIR/Leither." >&2
+  exit 1
+fi
+echo "Found running Leither service at $LEITHER_WORKDIR"
 
 if ! command -v curl >/dev/null 2>&1; then
   echo "LifeDrive installation requires curl." >&2

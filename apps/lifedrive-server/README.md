@@ -89,24 +89,24 @@ File-type MiMei uses the runtime data-type value `1`. This constant will be used
 
 ## Deployment
 
-The public npm launcher is the shortest installation path. Run it from the Leither root:
+The public npm launcher is the shortest installation path and may be run from any directory on the Leither server:
 
 ```bash
 npx --yes @inoku/lifedrive
 ```
 
-It accepts the same installer options, including an explicit Leither location:
+It first requires a running Leither service and discovers that process's executable directory automatically. If multiple Leither services intentionally run on one server, select the target explicitly:
 
 ```bash
 npx --yes @inoku/lifedrive --leither-root /path/to/leither
 ```
 
-The launcher downloads the public GitHub Release bootstrap. A node without npm can invoke that bootstrap directly:
+The launcher checks for Leither before downloading the public GitHub Release bootstrap. A node without npm can invoke that bootstrap directly; the bootstrap performs the same running-service check and automatic root discovery:
 
 ```bash
 curl -fLO https://github.com/cfa532/lifedrive-installer/releases/latest/download/lifedrive-install.sh
 chmod +x lifedrive-install.sh
-./lifedrive-install.sh --leither-root /path/to/leither
+./lifedrive-install.sh
 ```
 
 The private source repository publishes these assets and synchronizes the dependency-free npm launcher to the separate public `cfa532/lifedrive-installer` repository. The release workflow requires a `LIFEDRIVE_RELEASE_TOKEN` repository secret with permission to push source and workflow changes and create releases in that public repository; the source repository's default workflow token cannot publish across repositories.
@@ -129,7 +129,7 @@ The application `appId` is determined by the publisher identity and application 
 
 The included `lifeDrive.sh` implements this sequence. It defaults to the node identity from `hostkey.cfg`; an existing installation created with a separate publisher key can set `LIFEDRIVE_PUBLISHER_KEY` and `LIFEDRIVE_PUBLISHER_CERT`. After a successful keyed publication, the script saves only the key path in the protected `lifeDrive.publisher-key` state file. Publication and owner recovery automatically reuse that path. If the selected identity's derived app MID disagrees with the saved app MID, publication stops before upload instead of creating an accidental second application.
 
-`@inoku/lifedrive` is a small Node.js launcher that downloads and runs `lifedrive-install.sh`, the public GitHub Release bootstrap. The bootstrap verifies the release bundle SHA-256 before installing the application beneath the Leither root. `lifeDrive-setup.sh` coordinates the AV1 availability check, app publication, local owner creation, immediate AV1 reservation/domain binding, and removal of any retired 8011 companion. Setup and recovery are terminal operations on the physically controlled node; there is no temporary web setup service.
+`@inoku/lifedrive` is a small Node.js launcher that requires a running Leither service before it downloads and runs `lifedrive-install.sh`, the public GitHub Release bootstrap. The bootstrap independently confirms that service, derives the Leither root from its executable, verifies the release bundle SHA-256, and installs the application beneath the detected root. `--leither-root` is only needed to disambiguate multiple running instances. `lifeDrive-setup.sh` coordinates the AV1 availability check, app publication, local owner creation, immediate AV1 reservation/domain binding, and removal of any retired 8011 companion. Setup and recovery are terminal operations on the physically controlled node; there is no temporary web setup service.
 
 Globally unique username checking, reservation, and domain binding execute on AV1 under AV1's retained program identity. The read-only check sends only the normalized username. The final registration sends AV1 only that username, the published app MID, and a provisioning enrollment code. It never sends the owner password, SID, UID, publisher key, or node host key. If final binding fails after local owner creation, the local owner remains usable and setup can retry the idempotent reservation for the same app MID.
 

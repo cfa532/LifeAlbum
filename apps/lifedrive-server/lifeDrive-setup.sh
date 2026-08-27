@@ -128,9 +128,33 @@ fi
 
 owner_password="${LIFEDRIVE_OWNER_PASSWORD:-}"
 owner_password_provided="${LIFEDRIVE_OWNER_PASSWORD_PROVIDED:-0}"
+saved_owner_ready=0
+if [[ "$owner_name" == "$saved_owner_name" ]] && is_identifier "$saved_owner_uid"; then
+  saved_owner_ready=1
+fi
+
+if (( saved_owner_ready && ! RESET_PASSWORD )); then
+  if [[ "$owner_password_provided" == "1" ]]; then
+    RESET_PASSWORD=1
+  elif [[ -t 0 ]]; then
+    while true; do
+      read -r -p "Change the existing owner password? [y/N]: " change_owner_password
+      case "${change_owner_password,,}" in
+        ""|n|no) break ;;
+        y|yes) RESET_PASSWORD=1; break ;;
+        *) echo "Enter y to change it, or n to keep it." ;;
+      esac
+    done
+  fi
+fi
+
 if (( RESET_PASSWORD )) || [[ "$owner_name" != "$saved_owner_name" ]] || ! is_identifier "$saved_owner_uid"; then
   if [[ "$owner_password_provided" != "1" ]]; then
-    read -r -s -p "Owner password: " owner_password
+    if (( saved_owner_ready )); then
+      read -r -s -p "New owner password: " owner_password
+    else
+      read -r -s -p "Owner password: " owner_password
+    fi
     echo
     read -r -s -p "Confirm password: " owner_password_confirmation
     echo

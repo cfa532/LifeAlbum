@@ -1821,7 +1821,7 @@ h1 {
 
 .node-details {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
   margin: 15px 0;
 }
@@ -3054,6 +3054,30 @@ button:disabled {
 .profile-modal-content p {
   margin: 4px 0 0;
   color: var(--muted);
+}
+
+.owner-details {
+  margin: 14px 0 0;
+}
+
+.owner-details div {
+  display: grid;
+  gap: 3px;
+}
+
+.owner-details dt {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.owner-details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
 }
 
 .local-mode {

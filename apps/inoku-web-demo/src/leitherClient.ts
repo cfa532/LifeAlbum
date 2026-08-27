@@ -111,7 +111,7 @@ export async function logoutOwner() {
 }
 
 export async function validateOwnerSession() {
-  const result = await run<{ allowed: boolean; uid?: string }>("access_check", {
+  const result = await run<{ allowed: boolean; uid?: string; drive_mid?: string }>("access_check", {
     action: "view",
     resource_kind: "drive",
     resource_id: "lifeDrive",

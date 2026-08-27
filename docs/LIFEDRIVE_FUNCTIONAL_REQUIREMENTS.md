@@ -25,7 +25,7 @@ Unless a requirement names one platform, it applies to web, iOS, and Android wit
 | INV-003 | P0 | The committed `last` tree is the normal read authority. | A client never presents an uncommitted `cur` change as committed content. |
 | INV-004 | P0 | Directory nesting is the authoritative parent-child relationship. | Rebuilding metadata from the tree yields one parent for every non-root object. |
 | INV-005 | P0 | Incomplete uploads remain outside the committed MiMei tree. | Process termination during upload creates no visible partial object. |
-| INV-006 | P0 | Local commit, publication, and replica completion are distinct states. | UI and API never describe a locally committed but unreplicated upload as fully protected. |
+| INV-006 | P0 | Household drive data remains local and private by default. | File and folder mutations commit with `FilesFlush` plus `MFSetCid` and never invoke `MiMeiPublish`, `MiMeiProvide`, or provider advertisement. |
 | INV-007 | P0 | Client caches are disposable. | Clearing a client cache and reconnecting reconstructs the same committed drive view. |
 | INV-008 | P0 | Stale writes do not silently overwrite new state. | A mutation with an obsolete base version returns conflict or produces an explicit conflict copy. |
 | INV-009 | P0 | Privileged client operations pass through LifeDriveServerApp. | No foreground client invokes a raw Leither command, `lapi` function, or owner key path. |
@@ -48,6 +48,7 @@ Unless a requirement names one platform, it applies to web, iOS, and Android wit
 | AUTH-011 | P0 | The local owner name and public LifeDrive subdomain label shall be the same canonical username. | Setup prompts once, AV1 checks availability before local account creation, final registration rechecks and binds `<username>.inoku.uk` to the newly published app MID, and the owner password never leaves the node. |
 | AUTH-012 | P0 | AV1 shall maintain a one-to-one public username and LifeDrive app MID binding. | Repeating the same username/app MID pair is idempotent; a different app for that username or a different username for that app MID is rejected. |
 | AUTH-013 | P0 | AV1 shall keep username/AppID reservation records private. | Forward and reverse records are committed locally on AV1 without `MiMeiPublish` or provider advertisement; public responses expose only availability and the resulting domain. |
+| AUTH-014 | P0 | A setup rerun with an existing local owner shall recover an idempotent AV1 binding. | When local domain state is missing, setup skips the availability-only check, submits the saved username with the published app MID, accepts the same existing pair, and rejects a conflicting pair. |
 
 ### 3.1 Interim Access Rights
 
@@ -135,7 +136,7 @@ Unless a requirement names one platform, it applies to web, iOS, and Android wit
 | UPL-008 | P0 | Transient failures shall retry with bounded backoff. | Retryable errors recover without unbounded rapid requests. |
 | UPL-009 | P0 | Completion shall verify length and integrity before commit. | Corrupt or incomplete data fails without entering the committed tree. |
 | UPL-010 | P0 | Commit shall attach the completed temporary file at its canonical `/appDrive` path, flush the tree once, and assign the root with `MFSetCid`. | Readers see either the prior tree or the complete uploaded file in `last`. |
-| UPL-011 | P0 | Upload result shall expose committed, published, and replicated state independently. | A degraded result remains visible in transfer and health UI. |
+| UPL-011 | P0 | Upload result shall expose local commit completion without implying publication. | A completed transfer is described as stored on the owner's Leither node; no publication or replica state is scheduled. |
 | UPL-012 | P1 | Mobile transfers shall continue in the background where the OS permits. | Background suspension does not corrupt state; work resumes when permitted. |
 | UPL-013 | P1 | The queue shall use configurable bounded concurrency. | Starting many files does not open an unbounded number of network streams. |
 | UPL-014 | P0 | Web shall dismiss the upload-preparation dialog after submission and continue the transfer through the background queue. | A toast directs the user to Transfers and warns against closing the page for a large active upload; reloading or closing an active upload invokes the browser's standard warning. |
@@ -188,16 +189,16 @@ Unless a requirement names one platform, it applies to web, iOS, and Android wit
 | SYN-007 | P0 | File-content conflicts shall preserve both versions when automatic rebase is unsafe. | Neither payload is discarded and the conflict is visibly named. |
 | SYN-008 | P1 | Non-conflicting operations may be rebased automatically. | The operation result records the actual base and resulting version. |
 
-## 12. Publication, Providers, and Health
+## 12. Private Storage and Health
 
 | ID | Priority | Requirement | Acceptance |
 |---|---|---|---|
 | HLT-001 | P0 | The service shall expose node reachability, version, identity, and storage capacity. | Settings displays current values or a timestamped unavailable state. |
-| HLT-002 | P0 | Every committed mutation shall schedule publication. | A publication failure produces degraded state and retry work. |
-| HLT-003 | P0 | The service shall expose approved provider count and replica-policy satisfaction. | The client can distinguish protected from under-replicated content. |
-| HLT-004 | P1 | Replica repair shall retry or request another approved provider. | Loss of one replica moves health to degraded and repair can return it to protected. |
-| HLT-005 | P0 | Health errors shall not roll back a valid local commit automatically. | The committed version remains readable while distribution retries. |
-| HLT-006 | P1 | The user shall manually retry failed publication or replication. | Retry updates the existing operation rather than creating a duplicate file mutation. |
+| HLT-002 | P0 | The service shall explicitly report the drive distribution policy as private-local. | Health and capabilities report that the drive is neither published nor provider-advertised. |
+| HLT-003 | P0 | The owner shall view the configured node-wide Leither `StorageMax` limit. | Settings explains that the value covers all data on the active Leither node, reads `ds/config`, and exposes neither its path nor other configuration values. |
+| HLT-004 | P0 | The owner shall change `StorageMax` in whole decimal gigabytes. | The server validates the value, changes only `Datastore.StorageMax` using an atomic local file replacement, and returns a restart-required state. |
+| HLT-005 | P0 | Storage-limit management shall require native owner authorization. | An expired, missing, or non-owner SID cannot read or modify the node capacity setting. |
+| HLT-006 | P0 | LifeDrive shall not restart Leither or the server from a browser request. | After saving, the UI tells the physical node owner to restart the Leither service through its existing service manager, or restart the server, to apply the new limit. |
 
 ## 13. MiMei Version Recovery
 
@@ -244,7 +245,7 @@ Unless a requirement names one platform, it applies to web, iOS, and Android wit
 | OPS-001 | P0 | Every request shall carry a traceable operation/request ID without exposing secrets. | Client and service logs can correlate a failed operation. |
 | OPS-002 | P0 | API errors shall include stable code, localization key, retryability, and optional safe detail. | All clients make the same retry decision for the same code. |
 | OPS-003 | P0 | Temporary uploads shall expire and be cleaned without deleting committed payloads. | Cleanup removes abandoned sessions only. |
-| OPS-004 | P1 | The service shall expose metrics for transfer failures, commit failures, publication delay, and replica degradation. | Operators can distinguish storage, network, and client failure classes. |
+| OPS-004 | P1 | The service shall expose metrics for transfer failures, local commit failures, and datastore-capacity pressure. | Operators can distinguish storage, network, and client failure classes without publishing drive state. |
 | OPS-005 | P1 | Unknown fields in API envelopes or optional sidecars shall be safely ignored according to their version rules. | An older compatible reader does not damage the direct filesystem tree. |
 
 ## 17. Cross-Platform Release Scenarios
@@ -257,7 +258,7 @@ These scenarios must behave consistently on all applicable clients:
 4. Interrupt an Android upload, restart, resume, and commit one object.
 5. Move a folder on one client while another holds a stale version; preserve both user intent and current data.
 6. Trash on one client and restore on another.
-7. Lose a provider after local commit; show degraded state without hiding the file.
+7. Approach the configured local storage limit; show capacity pressure without hiding committed files.
 8. Clear each client cache and rebuild from the same `last` version.
 9. Interrupt connectivity during a transfer and continue safely from acknowledged ranges.
 10. Inspect and restore a retained MiMei version without erasing later history.

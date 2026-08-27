@@ -1819,6 +1819,111 @@ h1 {
 .legend-docs { background: var(--moss); }
 .storage-legend strong { color: var(--ink); }
 
+.capacity-panel {
+  margin-bottom: 18px;
+}
+
+.capacity-panel .panel-heading > span {
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: var(--moss-soft);
+  color: var(--moss);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.capacity-summary {
+  display: grid;
+  gap: 8px;
+  margin: 18px 0 20px;
+}
+
+.capacity-summary > div:first-child {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.capacity-summary > div:first-child strong { color: var(--ink); }
+.capacity-summary > small { color: var(--muted); font-size: 12px; }
+
+.capacity-track {
+  height: 9px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #e8e5dd;
+}
+
+.capacity-track span {
+  display: block;
+  height: 100%;
+  min-width: 2px;
+  border-radius: inherit;
+  background: var(--moss);
+}
+
+.capacity-form {
+  display: flex;
+  align-items: end;
+  gap: 12px;
+}
+
+.capacity-form label {
+  display: grid;
+  flex: 1;
+  max-width: 340px;
+  gap: 7px;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.capacity-form label > div {
+  display: flex;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.capacity-form input {
+  min-width: 0;
+  flex: 1;
+  border: 0;
+  outline: 0;
+  padding: 11px 13px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+}
+
+.capacity-form label strong {
+  display: grid;
+  place-items: center;
+  padding: 0 13px;
+  border-left: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.capacity-note,
+.capacity-restart {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 16px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.capacity-note svg,
+.capacity-restart svg { flex: 0 0 auto; margin-top: 1px; }
+.capacity-restart { color: var(--moss); font-weight: 650; }
+.capacity-error { margin: 10px 0 0; color: #a04632; font-size: 13px; }
+
 .node-details {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -3318,6 +3423,14 @@ button:disabled {
 .preview-next { right: 22px; }
 
 @media (max-width: 760px) {
+  .capacity-form {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .capacity-form label { max-width: none; }
+  .capacity-form .primary-button { justify-content: center; }
+
   .row-main-button {
     grid-template-columns: minmax(0, 1fr) 90px;
   }

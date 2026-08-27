@@ -18,7 +18,7 @@ Detailed implementation contracts:
 
 ## 1. Phase I Goal
 
-Phase I delivers a dependable personal cloud drive on three client platforms. It proves that a user can create a drive on Leither, manage files from multiple devices, complete large transfers safely, recover from interruptions, and understand whether data is committed and replicated.
+Phase I delivers a dependable personal cloud drive on three client platforms. It proves that a user can create a drive on Leither, manage files from multiple devices, complete large transfers safely, recover from interruptions, and understand whether data is committed to the private local node.
 
 This phase builds Inoku as a standalone storage product. The same server behavior and object contract apply to all three clients, while each client uses its platform's native UI, background execution, security, and file-selection facilities. Internal event, timeline, topic, and theme metadata may be maintained privately, but it does not shape the Phase I interface or navigation.
 
@@ -63,7 +63,7 @@ The clients do not share UI code. They share:
 - Basic filename search.
 - Optional private metadata only when a standalone LifeDrive feature cannot be represented by normal filesystem paths.
 - MiMei commit history and guarded whole-drive recovery.
-- Node, storage, publication, and replica-health status.
+- Node, storage-capacity, local-commit, and private-distribution status.
 - English and Chinese interface foundations.
 
 ### 3.2 Excluded
@@ -217,7 +217,7 @@ Every client has a transfer center showing:
 - Waiting, paused, retrying, verifying, committing, and completed work.
 - Failure reason and retry action.
 - Per-item progress, total progress, speed, and remaining size when available.
-- Whether a completed upload is only locally committed or also replicated.
+- Whether an upload is still transferring or has been committed to the local Leither node.
 
 Users can pause, resume, cancel, retry, or clear completed transfer records.
 
@@ -228,9 +228,10 @@ The settings/status experience shows:
 - Connected Leither node identity and version.
 - Authoritative drive `mid` and current committed version.
 - Reachability and Compatibility Security status.
+- Current Leither `StorageMax`, an owner-only whole-GB adjustment, and a restart-required notice after saving.
+- Explicit private-local distribution status for the household File MiMei.
 - Used and available storage.
-- Local commit, publication, and replica-policy status.
-- Known approved provider count.
+- Local commit status without publication or provider-advertisement language.
 - Last successful refresh and last error.
 
 Technical identifiers can be placed behind a detail view rather than dominating the normal interface.
@@ -327,10 +328,10 @@ Every mutation carries:
 A successful response distinguishes:
 
 ```text
-accepted -> committed -> published -> replicated
+accepted -> committed locally -> complete
 ```
 
-It returns the new committed version, affected canonical paths, operation ID where supported, and replication state. A request can be committed successfully while publication or replication remains pending.
+It returns the new committed version, affected canonical paths, and operation ID where supported. Completion means the mutation is committed on the owner's Leither node; it does not mean that drive data was published.
 
 ## 8. Transfer State Machine
 
@@ -340,7 +341,6 @@ queued
   -> transferring
   -> verifying
   -> committing
-  -> publishing
   -> complete
 ```
 
@@ -350,7 +350,7 @@ Side states:
 - `waiting_for_network`
 - `waiting_for_auth`
 - `retrying`
-- `degraded` — committed, but publication or replica policy is incomplete
+- `degraded` — the local node cannot confirm a completed commit or required storage state
 - `failed`
 - `canceled`
 
@@ -437,7 +437,7 @@ The shared contract defines at least these error classes:
 - Upload session expired.
 - Integrity verification failure.
 - Commit failure.
-- Publication or replica degradation.
+- Local commit or storage-capacity failure.
 - Unsupported file or preview type.
 
 Every error contains a stable machine code, localized user message key, retryability, and optional technical detail. Clients must not infer retry behavior from human-readable text.
@@ -448,7 +448,7 @@ Every error contains a stable machine code, localized user message key, retryabi
 
 - Prove a minimal flat Go dispatcher inside the installed Leither runtime.
 - Establish the `lifeDrive` deployment directory and operator script; upload the application, run `lapp backup`, record the `appId` created by backup, and publish that returned ID.
-- Confirm built-in Go `lapi` methods for File-type MiMei, temporary files, commit, publication, and binary `args`.
+- Confirm built-in Go `lapi` methods for File-type MiMei, temporary files, local commit, storage status, and binary `args`.
 - Freeze the server entry catalog, response envelope, direct-path API behavior, and error codes.
 - Implement LifeDriveServerApp health, capabilities, Leither adapter, and centralized authorization entries without third-party libraries.
 - Establish Vue, UIKit, and Kotlin application shells.
@@ -484,7 +484,7 @@ Every error contains a stable machine code, localized user message key, retryabi
 ### Milestone 6 — Multi-Device Reliability
 
 - Add change synchronization and cache invalidation.
-- Add publication/replica status and degraded-state recovery.
+- Add private-local health, capacity management, and degraded-state recovery.
 
 ### Milestone 7 — Delegated Security Pilot
 
@@ -515,7 +515,7 @@ Phase I is complete when:
 - Trash, restore, and purge behave consistently across clients.
 - Concurrent stale mutations never silently overwrite newer data.
 - Client caches can be deleted and rebuilt from the File-type MiMei.
-- Commit status is visibly distinct from publication and replica status.
+- Completed transfers are visibly committed to the private local node without implying publication or replication.
 - Common previews and native import/export work on all applicable platforms.
 - A retained MiMei version can be inspected and restored safely.
 - No authoritative object depends on database-type MiMei.

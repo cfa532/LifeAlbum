@@ -116,6 +116,7 @@ func entryHealth(c *ctx) (any, error) {
 		"security_mode": "leither-native/v1", "protected_operations": "expiring SID plus MiMei rights",
 		"upload_transport": "leither-hprose-chunks", "upload_chunk_size": uploadInitialChunkSize,
 		"upload_max_chunk_size": uploadMaxChunkSize, "upload_chunk_strategy": "adaptive",
+		"data_distribution": "private-local", "drive_published": false, "provider_advertised": false,
 	}), nil
 }
 
@@ -144,6 +145,10 @@ func entryServerCapabilities(c *ctx) (any, error) {
 		},
 		"mutation_contract": map[string]any{
 			"work_root": driveWorkRoot, "commit": "FilesFlush+MFSetCid", "mix_mmbackup_with_setcid": false,
+			"distribution": "private-local", "publish_drive": false, "advertise_provider": false,
+		},
+		"storage_limit": map[string]any{
+			"source": "Leither ds/config Datastore.StorageMax", "owner_managed": true, "restart_required": true,
 		},
 		"upload_contract": map[string]any{
 			"transport": "RunMApp binary args", "chunk_size": uploadInitialChunkSize,

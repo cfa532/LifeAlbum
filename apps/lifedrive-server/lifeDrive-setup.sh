@@ -146,10 +146,12 @@ elif (( SKIP_DOMAIN )); then
 else
   registration_enabled=1
   export LIFEDRIVE_REGISTRY_URL="$REGISTRY_URL"
-  if [[ -n "$saved_owner_name" && "$owner_name" == "$saved_owner_name" ]]; then
-    echo "Local LifeDrive owner '$owner_name' already exists; its public address is not registered yet."
+  if [[ -n "$saved_owner_name" && "$owner_name" == "$saved_owner_name" ]] && is_identifier "$saved_owner_uid"; then
+    echo "Local LifeDrive owner '$owner_name' already exists."
+    echo "Its saved app identity will be verified with AV1 after publication."
+  else
+    LIFEDRIVE_PUBLIC_USERNAME="$owner_name" "$SCRIPT_DIR/lifeDrive-register.sh" --check "$owner_name"
   fi
-  LIFEDRIVE_PUBLIC_USERNAME="$owner_name" "$SCRIPT_DIR/lifeDrive-register.sh" --check "$owner_name"
 fi
 
 echo "Publishing LifeDrive with this node's retained identity..."

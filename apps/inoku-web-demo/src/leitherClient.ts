@@ -21,6 +21,19 @@ export type RemoteObject = {
   trash_path?: string;
 };
 
+export type StorageSettings = {
+  storage_max: string;
+  storage_max_bytes: number;
+  storage_max_gb: number;
+  used_bytes?: number;
+  object_count?: number;
+  usage_available: boolean;
+  restart_required: boolean;
+  data_distribution: "private-local";
+  published: false;
+  provider_advertised: false;
+};
+
 type Envelope<T> = {
   success: boolean;
   data?: T;
@@ -125,6 +138,14 @@ export async function validateOwnerSession() {
 
 export async function getLeitherHealth() {
   return run<{ service: string; status: string; storage_authority: string }>("health");
+}
+
+export async function getStorageSettings() {
+  return run<StorageSettings>("storage_get");
+}
+
+export async function setStorageMax(storageMaxGb: string) {
+  return run<StorageSettings>("storage_set_limit", { storage_max_gb: storageMaxGb });
 }
 
 export async function listLeitherObjects() {

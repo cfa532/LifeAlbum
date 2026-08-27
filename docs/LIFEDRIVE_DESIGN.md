@@ -189,9 +189,11 @@ SSH installation is a resumable local-first sequence: release installed, applica
 
 Later hardening adds per-drive commit serialization, expected-version checks, persistent idempotency keys, restart-safe upload sessions, quotas, and integrity verification.
 
-## 10. Replication and Recovery
+## 10. Private Storage and Recovery
 
-`MFSetCid` is the local File-MiMei commit boundary after `/appDrive` has been flushed. MiMei publication, provider registration, synchronization, and replica health are subsequent states. A successful local upload must not be reported as publicly distributed until those separate operations succeed.
+`MFSetCid` is the final household File-MiMei commit boundary after `/appDrive` has been flushed. LifeDrive does not publish that drive MiMei, register it as a provider, or advertise uploaded files. Publishing the application package so browsers can open LifeDrive is a separate deployment operation and does not publish the owner's drive data.
+
+The owner-only Settings screen reads the running node's `ds/config` `Datastore.StorageMax` value and can replace it with a whole decimal-gigabyte limit. `StorageMax` applies to the complete Leither datastore, including LifeDrive and any other local Leither data; it is not a per-drive quota. The MApp derives the configuration location from the running Leither process, never accepts a path from the browser, changes only that JSON value with an atomic local replacement, and never returns the path or configuration contents. After a change, LifeDrive tells the physical node owner to restart the Leither service through its existing service manager, or restart the server. A browser request never attempts either action.
 
 Version recovery uses Leither's MiMei version and restore functions. The direct filesystem model makes an exported or restored version understandable without a catalog rebuild.
 
@@ -219,8 +221,8 @@ Version recovery uses Leither's MiMei version and restore functions. The direct 
 
 ### Stage 4 — Reliability
 
-- Commit serialization, idempotency, restart recovery, quotas, and integrity checks.
-- Publication, replication, provider health, synchronization, and guarded restore.
+- Commit serialization, idempotency, restart recovery, capacity management, quotas, and integrity checks.
+- Private-local health, client refresh, and guarded restore; drive publication remains disabled.
 
 ### Stage 5 — Accounts and Sharing
 

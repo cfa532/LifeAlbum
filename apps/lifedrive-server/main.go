@@ -48,6 +48,8 @@ func entryTable() map[string]entryFunc {
 		"access_get_security_mode": entryAccessGetSecurityMode,
 		"access_check":             entryAccessCheck,
 		"drive_get_state":          entryDriveGetState,
+		"storage_get":              entryStorageGet,
+		"storage_set_limit":        entryStorageSetLimit,
 		"drive_open":               entryDriveOpen,
 		"drive_list":               entryDriveList,
 		"folder_create":            entryFolderCreate,

@@ -48,7 +48,7 @@ Vue web | Swift/UIKit iOS | Kotlin Android
                   built-in lapi
                          |
 Leither node
-File-type MiMei | versions | IPFS | publication | providers
+File-type MiMei | versions | local IPFS datastore | private-local policy
 ```
 
 Clients never invoke privileged Leither operations directly. They express user intent through the LifeDrive API. The server validates identity, rights, object scope, version, and idempotency before translating that intent into an allowlisted Leither operation.
@@ -68,7 +68,7 @@ LifeDriveServerApp owns:
 - Streamed-upload validation, bounded temporary storage, length verification, and serialized commit.
 - Download information and verified range delivery.
 - Trash, restore, purge, and version recovery orchestration.
-- Publication, provider, replica, and protection-state reporting.
+- Private-local distribution status and owner-managed Leither datastore capacity.
 - Operation records, idempotency records, and internal metadata maintenance.
 - Schema compatibility, migration gating, and complete export.
 
@@ -167,7 +167,7 @@ The server uses the File-type operations corresponding to Leither's `mimei` and 
 - Copy, move, and remove file-tree entries.
 - Back up `cur` to create the next `last` version.
 - Inspect, restore, release, and retain versions.
-- Publish, provide, discover, and synchronize MiMei state.
+- Keep household drive state local: do not publish, provide, advertise, or synchronize the File MiMei.
 
 Exact Go `lapi` methods and import availability are confirmed against the installed Leither runtime during the server foundation spike. Those names remain inside a small first-party adapter so the public API and business rules do not depend on an unstable low-level symbol.
 
@@ -177,7 +177,7 @@ Exact Go `lapi` methods and import availability are confirmed against the instal
 - Mutations update the authoritative node's `/appDrive` Files tree.
 - One server mutation writes every related file before one flush and `MFSetCid` commit.
 - The server never exposes an incomplete working-tree CID as committed data.
-- Publication and replication occur after the local File-MiMei commit and are reported independently.
+- The local File-MiMei commit is final for ordinary household storage; no publication or provider advertisement follows it.
 
 ### 6.3 Single Writer
 
@@ -332,9 +332,9 @@ The same boundary will later add delegated and anonymous-link rights without cha
 
 - Implement folders, rename, move, copy, trash, restore, purge, operation history, idempotency, and conflicts.
 
-### Server milestone 4 — Distribution and recovery
+### Server milestone 4 — Private storage and recovery
 
-- Implement publication, protection status, provider checks, synchronization, version inspection, and guarded restore.
+- Implement private-local status, owner-managed `StorageMax`, version inspection, and guarded restore without publishing the drive.
 
 ### Server milestone 5 — Multi-client and hardening
 

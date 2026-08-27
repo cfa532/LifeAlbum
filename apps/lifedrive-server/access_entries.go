@@ -37,6 +37,13 @@ func authorize(c *ctx, action, resourceKind string) (*driveAccess, bool, error) 
 		version = "last"
 	}
 	handle, err := c.api.MMOpen(callerSID, mid, version)
+	// A newly granted drive has writable state before its first committed
+	// version exists. Verify the same MiMei right against cur so the owner can
+	// initialize that first version after signing in.
+	if err != nil && version == "last" {
+		version = "cur"
+		handle, err = c.api.MMOpen(callerSID, mid, version)
+	}
 	if err != nil {
 		return nil, false, nil
 	}

@@ -169,7 +169,7 @@ Clients may keep local item IDs for UI stability, but the Phase I remote identit
 
 ## 8. Security
 
-All privileged operations pass through the shared Go authorization boundary. It requires an expiring SID returned by Leither's username/password `Login`, derives the drive with the publisher identity, and verifies the caller's native MiMei rights by opening `last` for views or `cur` for mutations. Every upload chunk is authenticated before it is written.
+All privileged operations pass through the shared Go authorization boundary. It requires an expiring SID returned by Leither's username/password `Login`, derives the drive with the publisher identity, and verifies the caller's native MiMei rights by opening `last` for views or `cur` for mutations. A newly granted empty drive has no `last` yet, so its first owner check falls back to the same MiMei's `cur` rights and immediately initializes the first committed root through `drive_open`. Every upload chunk is authenticated before it is written.
 
 The username/password key remains on the physically owned node. The browser stores only the SID in session storage. The publisher or node host key is the recovery root and can rerun owner setup to restore a grant; it is never sent to the browser or stored in the application directory.
 

@@ -241,7 +241,7 @@ async function submitOwnerLogin(){
   if(authBusy.value||!ownerName.value.trim())return;
   authBusy.value=true;authError.value="";
   try{const session=await loginOwner(ownerName.value,ownerPassword.value);const access=await validateOwnerSession();ownerMid.value=access.drive_mid??"";ownerSession.value=session;ownerPassword.value="";authState.value="authenticated";await syncFromLeither()}
-  catch(error){await logoutOwner();ownerMid.value="";ownerSession.value=null;const code=error instanceof Error?error.message:"";authError.value=code.includes("not_owner")||code.includes("permission")?"This Leither account is not a LifeDrive owner. Rerun the SSH installer with --recover on your server.":"The owner name or password was not accepted."}
+  catch(error){await logoutOwner();ownerMid.value="";ownerSession.value=null;const code=error instanceof Error?error.message:"";authError.value=code.includes("not_owner")||code.includes("permission")?"This Leither account is not a LifeDrive owner.":"The owner name or password was not accepted."}
   finally{ownerPassword.value="";authBusy.value=false}
 }
 async function loadStorageSettings(){
@@ -409,7 +409,7 @@ onMounted(()=>{addEventListener("keydown",keydown);addEventListener("hashchange"
         <label class="field-label">Password<input v-model="ownerPassword" type="password" autocomplete="current-password" placeholder="Your Leither password"/></label>
         <p v-if="authError" class="owner-auth-error" role="alert">{{authError}}</p>
         <button class="primary-button owner-auth-submit" type="submit" :disabled="authBusy||!ownerName.trim()"><RefreshCw v-if="authBusy" class="preview-spinner" :size="17"/><LockKeyhole v-else :size="17"/>{{authBusy?'Signing in…':'Open LifeDrive'}}</button>
-        <small>First time here? Run <a href="https://www.npmjs.com/package/@inoku/lifedrive" target="_blank" rel="noreferrer">npx --yes @inoku/lifedrive</a> once over SSH on your Leither server. The node’s retained identity remains the recovery authority.</small>
+        <small>First time here? Run <a href="https://www.npmjs.com/package/@inoku/lifedrive" target="_blank" rel="noreferrer">npx --yes @inoku/lifedrive</a> once on your Leither server. The node’s retained identity remains the recovery authority.</small>
       </form>
     </section>
   </div>

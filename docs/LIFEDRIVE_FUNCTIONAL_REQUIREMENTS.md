@@ -49,6 +49,7 @@ Unless a requirement names one platform, it applies to web, iOS, and Android wit
 | AUTH-012 | P0 | AV1 shall maintain a one-to-one public username and LifeDrive app MID binding. | Repeating the same username/app MID pair is idempotent; a different app for that username or a different username for that app MID is rejected. |
 | AUTH-013 | P0 | AV1 shall keep username/AppID reservation records private. | Forward and reverse records are committed locally on AV1 without `MiMeiPublish` or provider advertisement; public responses expose only availability and the resulting domain. |
 | AUTH-014 | P0 | A setup rerun with an existing local owner shall preserve or deliberately replace the owner password and recover an idempotent AV1 binding. | Interactive setup offers to keep the current password by default or enter and confirm a replacement; `--recover` goes directly to replacement. When local domain state is missing, setup skips the availability-only check, submits the saved username with the published app MID, accepts the same existing pair, and rejects a conflicting pair. |
+| AUTH-015 | P0 | A newly granted owner shall be able to sign in before the drive has a committed version. | Authorization falls back from missing `last` to rights on the same drive's `cur`, then `drive_open` commits the initial root before normal reads begin. |
 
 ### 3.1 Interim Access Rights
 

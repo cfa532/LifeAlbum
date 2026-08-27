@@ -133,7 +133,8 @@ export async function validateOwnerSession() {
     clearOwnerSession();
     throw new Error("lifedrive.auth.not_owner");
   }
-  return result;
+  const opened = await run<{ drive_mid?: string }>("drive_open");
+  return { ...result, drive_mid: result.drive_mid || opened.drive_mid };
 }
 
 export async function getLeitherHealth() {

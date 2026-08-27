@@ -109,9 +109,12 @@ leither_lan_ip() {
 
 owner_name="${LIFEDRIVE_OWNER_NAME:-}"
 if [[ -z "$owner_name" ]]; then
-  owner_default="${saved_owner_name:-drive}"
-  read -r -p "LifeDrive username [$owner_default]: " owner_name
-  owner_name="${owner_name:-$owner_default}"
+  if [[ -n "$saved_owner_name" ]]; then
+    read -r -p "LifeDrive username [$saved_owner_name]: " owner_name
+    owner_name="${owner_name:-$saved_owner_name}"
+  else
+    read -r -p "LifeDrive username: " owner_name
+  fi
 fi
 owner_name=$(printf '%s' "$owner_name" | tr '[:upper:]' '[:lower:]')
 if (( ${#owner_name} < 1 || ${#owner_name} > 63 )) || [[ ! "$owner_name" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]]; then

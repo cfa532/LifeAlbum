@@ -64,12 +64,13 @@ fi
 
 owner_name="${LIFEDRIVE_OWNER_NAME:-}"
 if [[ -z "$owner_name" ]]; then
-  owner_default="${saved_owner_name:-drive}"
   if [[ -n "$saved_owner_name" && ! -t 0 ]]; then
     owner_name="$saved_owner_name"
+  elif [[ -n "$saved_owner_name" ]]; then
+    read -r -p "LifeDrive owner name [$saved_owner_name]: " owner_name
+    owner_name="${owner_name:-$saved_owner_name}"
   else
-    read -r -p "LifeDrive owner name [$owner_default]: " owner_name
-    owner_name="${owner_name:-$owner_default}"
+    read -r -p "LifeDrive owner name: " owner_name
   fi
 fi
 owner_name=$(printf '%s' "$owner_name" | tr '[:upper:]' '[:lower:]')

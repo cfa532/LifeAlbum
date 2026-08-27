@@ -38,7 +38,7 @@ const initialTransfers=(saved?.transfers??seedTransfers).filter(transfer=>!legac
 const items=ref(initialItems), transfers=ref(initialTransfers);
 const connectionState=ref<"connecting"|"connected"|"offline">("connecting"), remoteObjects=ref<Record<string,RemoteObject>>({});
 const ownerSession=ref<OwnerSession|null>(getOwnerSession()),authState=ref<"checking"|"required"|"authenticated">(ownerSession.value?"checking":"required");
-const ownerName=ref(ownerSession.value?.username??"drive"),ownerPassword=ref(""),authBusy=ref(false),authError=ref("");
+const ownerName=ref(ownerSession.value?.username??""),ownerPassword=ref(""),authBusy=ref(false),authError=ref("");
 const ownerMid=ref("");
 
 const activeView=ref<View>("files"), folderId=ref<string|null>(null), viewMode=ref<"grid"|"list">("grid"), sortBy=ref("Recently modified");
@@ -387,7 +387,7 @@ onMounted(()=>{addEventListener("keydown",keydown);addEventListener("hashchange"
         <span class="owner-auth-shield"><ShieldCheck :size="29"/></span>
         <p class="eyebrow">YOUR LIFEDRIVE</p><h1 id="owner-auth-title">Sign in as the owner</h1>
         <p>Your password stays on your Leither server. This browser keeps only an expiring session.</p>
-        <label class="field-label">Owner name<input v-model="ownerName" autocomplete="username" autofocus placeholder="drive"/></label>
+        <label class="field-label">Owner name<input v-model="ownerName" autocomplete="username" autofocus placeholder="Your LifeDrive username"/></label>
         <label class="field-label">Password<input v-model="ownerPassword" type="password" autocomplete="current-password" placeholder="Your Leither password"/></label>
         <p v-if="authError" class="owner-auth-error" role="alert">{{authError}}</p>
         <button class="primary-button owner-auth-submit" type="submit" :disabled="authBusy||!ownerName.trim()"><RefreshCw v-if="authBusy" class="preview-spinner" :size="17"/><LockKeyhole v-else :size="17"/>{{authBusy?'Signing in…':'Open LifeDrive'}}</button>

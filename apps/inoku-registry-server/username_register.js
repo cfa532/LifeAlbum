@@ -23,37 +23,22 @@
         return result
     }
 
-    function containsProvider(value) {
-        if (value === null || value === undefined || value === "") return false
-        let current = value
-        for (let index = 0; index < 2 && typeof current === "string"; index += 1) {
-            const trimmed = current.trim()
-            if (!trimmed || trimmed === "null" || trimmed === "[]" || trimmed === "{}") return false
-            try { current = JSON.parse(trimmed) }
-            catch (_) { return true }
-        }
-        if (Array.isArray(current)) return current.some(containsProvider)
-        if (current && typeof current === "object") return Object.keys(current).some(key => containsProvider(current[key]))
-        return Boolean(current)
-    }
-
     function readRecord(authorSid, mid, key) {
         try {
             const sid = lapi.MMOpen(authorSid, mid, "last")
             let value = lapi.Get(sid, key)
             if (typeof value === "string") {
                 try { value = JSON.parse(value) }
-                catch (_) { return null }
+                catch (_) { return { exists: true, value: null } }
             }
-            return value && typeof value === "object" ? value : null
-        } catch (_) { return null }
+            return { exists: true, value: value && typeof value === "object" ? value : null }
+        } catch (_) { return { exists: false, value: null } }
     }
 
     function writeRecord(authorSid, mid, key, value, memo) {
         const sid = lapi.MMOpen(authorSid, mid, "cur")
         lapi.Set(sid, key, value)
         lapi.MMBackup(authorSid, mid, memo)
-        lapi.MiMeiPublish(authorSid, "", mid)
     }
 
     const safeRequest = request && typeof request === "object" ? request : {}
@@ -85,24 +70,22 @@
         // username mark, and the single AV1 program identity form one global
         // deterministic namespace. Household app IDs never enter this derivation.
         const usernameMid = lapi.MMCreate(authorSid, USERNAME_APP_ID, USERNAME_EXT, username, USERNAME_TYPE, USERNAME_RIGHT)
-        // TweetBackendApp treats a provider for the deterministic username MID
-        // as proof that the name is already registered. Inspect the raw provider
-        // structure here so private-LAN providers count too. A lookup failure is
-        // allowed to reach the outer catch and fails registration closed.
-        const providerExists = containsProvider(lapi.GetVar("", "mmprovsips", usernameMid))
+        // Registration records stay local to AV1. Their committed `last` values,
+        // rather than public provider advertisements, establish existence.
+        const usernameRecord = readRecord(authorSid, usernameMid, USERNAME_DATA_KEY)
+        const usernameExists = usernameRecord.exists
         const appBindingMid = appMid
             ? lapi.MMCreate(authorSid, USERNAME_APP_ID, APP_BINDING_EXT, appMid, USERNAME_TYPE, USERNAME_RIGHT)
             : ""
-        const appBindingExists = appBindingMid
-            ? containsProvider(lapi.GetVar("", "mmprovsips", appBindingMid))
-            : false
+        const appBindingRecord = appBindingMid
+            ? readRecord(authorSid, appBindingMid, APP_BINDING_DATA_KEY)
+            : { exists: false, value: null }
+        const appBindingExists = appBindingRecord.exists
 
-        if (providerExists && operation === "reserve" && appMid) {
-            const existing = readRecord(authorSid, usernameMid, USERNAME_DATA_KEY)
+        if (usernameExists && operation === "reserve" && appMid) {
+            const existing = usernameRecord.value
             if (existing && existing.username === username && existing.app_mid === appMid) {
-                const existingBinding = appBindingExists
-                    ? readRecord(authorSid, appBindingMid, APP_BINDING_DATA_KEY)
-                    : null
+                const existingBinding = appBindingRecord.value
                 if (appBindingExists && (!existingBinding || existingBinding.username !== username || existingBinding.app_mid !== appMid)) {
                     return response(false, requestId, null, {
                         code: "inoku.registry.app_already_registered",
@@ -129,7 +112,7 @@
                 }, null)
             }
         }
-        if (providerExists) {
+        if (usernameExists) {
             return response(false, requestId, null, {
                 code: "inoku.registry.username_taken",
                 retryable: false,
@@ -141,7 +124,7 @@
         }
 
         if (appBindingExists) {
-            const existingBinding = readRecord(authorSid, appBindingMid, APP_BINDING_DATA_KEY)
+            const existingBinding = appBindingRecord.value
             if (!existingBinding || existingBinding.username !== username || existingBinding.app_mid !== appMid) {
                 return response(false, requestId, null, {
                     code: "inoku.registry.app_already_registered",

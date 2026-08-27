@@ -168,7 +168,7 @@ async function checkUsername(username) {
     const output = `${result.stdout || ""}\n${result.stderr || ""}`;
     const usernameMid = output.match(/^Username MID:\s*(\S+)\s*$/m)?.[1] || "";
     if (!validMid(usernameMid)) throw new Error("registry did not return a username MID");
-    return { username, username_mid: usernameMid, available: true, domain: `${username}.inoku.uk` };
+    return { username, available: true, domain: `${username}.inoku.uk` };
   } catch (error) {
     const output = `${error?.stdout || ""}\n${error?.stderr || ""}`;
     if (/already registered|already in use|username_taken/i.test(output)) {
@@ -186,7 +186,7 @@ const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
     if (req.method === "GET" && url.pathname === "/health") {
-      sendJson(res, 200, { success: true, data: { service: "InokuRegistryServer", status: "ready", version: "4", registration: REQUIRE_ENROLLMENT ? "enrollment" : "self_service" } });
+      sendJson(res, 200, { success: true, data: { service: "InokuRegistryServer", status: "ready", version: "5", registration: REQUIRE_ENROLLMENT ? "enrollment" : "self_service", records: "private" } });
       return;
     }
     const isCheck = req.method === "POST" && url.pathname === "/v1/usernames/check";
@@ -241,7 +241,10 @@ const server = http.createServer(async (req, res) => {
         return registered;
       });
       console.log(`[InokuRegistry] registered username=${username} app=${crypto.createHash("sha256").update(appMid).digest("hex").slice(0, 12)}`);
-      sendJson(res, 201, { success: true, data });
+      sendJson(res, 201, {
+        success: true,
+        data: { username: data.username, domain: data.domain, registered: true },
+      });
     } catch (error) {
       const code = error.code || "inoku.registry.registration_failed";
       console.error(`[InokuRegistry] registration failed username=${username} code=${code}`);

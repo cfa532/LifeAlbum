@@ -37,7 +37,7 @@ Unless a requirement names one platform, it applies to web, iOS, and Android wit
 |---|---|---|---|
 | AUTH-001 | P0 | The client shall connect to a manually entered or previously saved Leither node. | A valid node can be reached and its identity and version displayed. |
 | AUTH-002 | P0 | The client shall reject an incompatible node or API contract. | The user sees an actionable compatibility error before opening the drive. |
-| AUTH-003 | P0 | A self-hosting owner shall install and configure LifeDrive with `npx --yes @inoku/lifedrive` over SSH on the Leither node. | The npm launcher invokes a checksum-verifying GitHub Release bootstrap that publishes the app, creates or recovers the owner, disables any retired upload companion, and requests the public address before directing the owner to the webpage. |
+| AUTH-003 | P0 | A self-hosting owner shall install and configure LifeDrive with `npx --yes @inoku/lifedrive` over SSH on the Leither node. | The npm launcher invokes a checksum-verifying GitHub Release bootstrap that checks the chosen username with AV1, publishes the app, creates or recovers the owner, immediately binds the same username to the app MID, disables any retired upload companion, and directs the owner to `<username>.inoku.uk`. |
 | AUTH-004 | P0 | The client shall show the node identity and active native security backend in diagnostics. | The connected node and Leither-native security state are visible after owner sign-in. |
 | AUTH-005 | P0 | Owner credentials shall remain on the physically owned node. | Setup state, browser storage, AV1 requests, and logs contain no owner password or node/publisher private key. |
 | AUTH-006 | P1 | An authenticated session shall pause and resume transfers without losing acknowledged ranges. | Session renewal does not require restarting a completed upload range. |
@@ -45,6 +45,7 @@ Unless a requirement names one platform, it applies to web, iOS, and Android wit
 | AUTH-008 | P2 | Device listing and revocation are deferred until the authentication backend is production-ready. | Phase I exposes no misleading device-security controls. |
 | AUTH-009 | P2 | Multiple household or node profiles are deferred. | Phase I cache data belongs only to the configured node and `lifeDrive` drive. |
 | AUTH-010 | P0 | Public username registration shall execute only on AV1 under its retained program identity. | The household request contains only the normalized username, published app MID, and enrollment code; AV1 never releases its host key. |
+| AUTH-011 | P0 | The local owner name and public LifeDrive subdomain label shall be the same canonical username. | Setup prompts once, AV1 checks availability before local account creation, final registration rechecks and binds `<username>.inoku.uk` to the newly published app MID, and the owner password never leaves the node. |
 
 ### 3.1 Interim Access Rights
 

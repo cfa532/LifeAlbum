@@ -122,6 +122,19 @@ for old_entry in "${old_entry_files[@]}"; do
   old_path="$LEITHER_WORKDIR/lifeDrive/$old_entry"
   if [[ -f "$old_path" ]]; then rm -f -- "$old_path"; fi
 done
+# Remove the obsolete nested web build. The Leither entry bootstrap resolves
+# the current top-level browser objects below /mm/<app-mid>:<version>/.
+old_web_dir="$LEITHER_WORKDIR/lifeDrive/web"
+if [[ -d "$old_web_dir" ]]; then rm -rf -- "$old_web_dir"; fi
+# Tahoe V0.24.05 derives the same application-entry short name, "index", from
+# index.html and index_entry.js. Remove the rejected TweetWeb-era filename when
+# upgrading to the distinct top-level browser object lifedrive.js.
+old_browser_entry="$LEITHER_WORKDIR/lifeDrive/index_entry.js"
+if [[ -f "$old_browser_entry" ]]; then rm -f -- "$old_browser_entry"; fi
+# CSS is embedded in index.html. An index.css object collides with index.html
+# under the same V0.24.05 short-name normalization.
+old_browser_style="$LEITHER_WORKDIR/lifeDrive/index.css"
+if [[ -f "$old_browser_style" ]]; then rm -f -- "$old_browser_style"; fi
 cp -R "$INSTALL_TEMP/bundle/lifeDrive/." "$LEITHER_WORKDIR/lifeDrive/"
 chmod 700 "$LEITHER_WORKDIR/lifeDrive"
 chmod 700 "$LEITHER_WORKDIR/lifeDrive/"*.sh

@@ -152,14 +152,42 @@ async function register(username, appMid) {
   }
 }
 
+async function checkUsername(username) {
+  try {
+    const result = await execFileAsync(REGISTER_SCRIPT, ["--check", username], {
+      cwd: WORKDIR,
+      env: { ...process.env, INOKU_REGISTRY_WORKDIR: WORKDIR },
+      encoding: "utf8",
+      maxBuffer: 8 * 1024 * 1024,
+      timeout: 2 * 60 * 1000,
+    });
+    const output = `${result.stdout || ""}\n${result.stderr || ""}`;
+    const usernameMid = output.match(/^Username MID:\s*(\S+)\s*$/m)?.[1] || "";
+    if (!validMid(usernameMid)) throw new Error("registry did not return a username MID");
+    return { username, username_mid: usernameMid, available: true, domain: `${username}.inoku.uk` };
+  } catch (error) {
+    const output = `${error?.stdout || ""}\n${error?.stderr || ""}`;
+    if (/already registered|already in use|username_taken/i.test(output)) {
+      error.code = "inoku.registry.username_taken";
+      error.retryable = false;
+    } else {
+      error.code = "inoku.registry.availability_failed";
+      error.retryable = true;
+    }
+    throw error;
+  }
+}
+
 const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
     if (req.method === "GET" && url.pathname === "/health") {
-      sendJson(res, 200, { success: true, data: { service: "InokuRegistryServer", status: "ready", version: "1" } });
+      sendJson(res, 200, { success: true, data: { service: "InokuRegistryServer", status: "ready", version: "2" } });
       return;
     }
-    if (req.method !== "POST" || url.pathname !== "/v1/usernames/register") {
+    const isCheck = req.method === "POST" && url.pathname === "/v1/usernames/check";
+    const isRegister = req.method === "POST" && url.pathname === "/v1/usernames/register";
+    if (!isCheck && !isRegister) {
       sendJson(res, 404, { success: false, error: { code: "inoku.registry.not_found", retryable: false } });
       return;
     }
@@ -178,8 +206,19 @@ const server = http.createServer(async (req, res) => {
       sendJson(res, 400, { success: false, error: { code: "inoku.registry.invalid_username", retryable: false } });
       return;
     }
-    if (!validMid(appMid)) {
+    if (isRegister && !validMid(appMid)) {
       sendJson(res, 400, { success: false, error: { code: "inoku.registry.invalid_app_mid", retryable: false } });
+      return;
+    }
+    if (isCheck) {
+      try {
+        const data = await serialize(() => checkUsername(username));
+        sendJson(res, 200, { success: true, data });
+      } catch (error) {
+        const code = error.code || "inoku.registry.availability_failed";
+        const status = code === "inoku.registry.username_taken" ? 409 : 503;
+        sendJson(res, status, { success: false, error: { code, retryable: error.retryable !== false } });
+      }
       return;
     }
     try {

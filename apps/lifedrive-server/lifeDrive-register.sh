@@ -8,6 +8,11 @@ USERNAME_STATE_FILE="${LIFEDRIVE_USERNAME_STATE:-$LEITHER_WORKDIR/$APP_NAME.user
 DOMAIN_STATE_FILE="${LIFEDRIVE_DOMAIN_STATE:-$LEITHER_WORKDIR/$APP_NAME.domain}"
 REGISTRY_URL="${LIFEDRIVE_REGISTRY_URL:-}"
 NODE_BIN="${LIFEDRIVE_NODE_PATH:-}"
+CHECK_ONLY=0
+if [[ "${1:-}" == "--check" ]]; then
+  CHECK_ONLY=1
+  shift
+fi
 
 if [[ -z "$NODE_BIN" ]]; then
   NODE_BIN=$(command -v node 2>/dev/null || true)
@@ -36,18 +41,7 @@ if [[ -z "$REGISTRY_URL" ]]; then
   echo "Set LIFEDRIVE_REGISTRY_URL to the AV1 registration endpoint and rerun setup." >&2
   exit 1
 fi
-if [[ ! -s "$STATE_FILE" ]]; then
-  echo "Public-address registration stopped: publish LifeDrive first." >&2
-  exit 1
-fi
-
-app_mid=$(tr -d '[:space:]' < "$STATE_FILE")
-if (( ${#app_mid} < 8 || ${#app_mid} > 256 )) || [[ ! "$app_mid" =~ ^[A-Za-z0-9_-]+$ ]]; then
-  echo "Public-address registration stopped: the saved app MID is invalid." >&2
-  exit 1
-fi
-
-username="${LIFEDRIVE_PUBLIC_USERNAME:-}"
+username="${1:-${LIFEDRIVE_PUBLIC_USERNAME:-}}"
 if [[ -z "$username" && -s "$USERNAME_STATE_FILE" ]]; then
   username=$(tr -d '\r\n' < "$USERNAME_STATE_FILE")
 fi
@@ -57,6 +51,56 @@ fi
 username=$(printf '%s' "$username" | tr '[:upper:]' '[:lower:]')
 if (( ${#username} < 1 || ${#username} > 63 )) || [[ ! "$username" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]]; then
   echo "Use 1-63 lowercase letters, numbers, or interior hyphens." >&2
+  exit 1
+fi
+
+if (( CHECK_ONLY )); then
+  check_url="${LIFEDRIVE_REGISTRY_CHECK_URL:-}"
+  if [[ -z "$check_url" ]]; then
+    if [[ "$REGISTRY_URL" == */register ]]; then
+      check_url="${REGISTRY_URL%/register}/check"
+    else
+      check_url="${REGISTRY_URL%/}/check"
+    fi
+  fi
+  set +e
+  check_output=$(LIFEDRIVE_REGISTRY_CHECK_URL_VALUE="$check_url" \
+    LIFEDRIVE_REGISTRY_USERNAME="$username" \
+    "$NODE_BIN" -e '
+      const controller=new AbortController();
+      const timer=setTimeout(()=>controller.abort(),120000);
+      (async()=>{
+        const response=await fetch(process.env.LIFEDRIVE_REGISTRY_CHECK_URL_VALUE,{
+          method:"POST",
+          headers:{"Content-Type":"application/json","Accept":"application/json"},
+          body:JSON.stringify({username:process.env.LIFEDRIVE_REGISTRY_USERNAME}),
+          signal:controller.signal
+        });
+        const reply=await response.json().catch(()=>null);
+        if(!response.ok||!reply||reply.success!==true||reply?.data?.available!==true){
+          console.error(reply?.error?.code||`registry_http_${response.status}`);
+          process.exit(1);
+        }
+        process.stdout.write(reply.data.domain||`${process.env.LIFEDRIVE_REGISTRY_USERNAME}.inoku.uk`);
+      })().catch(error=>{console.error(error?.name==="AbortError"?"registry_timeout":"registry_unavailable");process.exit(1)}).finally(()=>clearTimeout(timer));' 2>&1)
+  check_status=$?
+  set -e
+  if (( check_status != 0 )); then
+    echo "Username availability check stopped: $check_output" >&2
+    exit "$check_status"
+  fi
+  echo "Username available: $check_output"
+  exit 0
+fi
+
+if [[ ! -s "$STATE_FILE" ]]; then
+  echo "Public-address registration stopped: publish LifeDrive first." >&2
+  exit 1
+fi
+
+app_mid=$(tr -d '[:space:]' < "$STATE_FILE")
+if (( ${#app_mid} < 8 || ${#app_mid} > 256 )) || [[ ! "$app_mid" =~ ^[A-Za-z0-9_-]+$ ]]; then
+  echo "Public-address registration stopped: the saved app MID is invalid." >&2
   exit 1
 fi
 
@@ -112,4 +156,4 @@ umask 077
 printf '%s\n' "$username" > "$USERNAME_STATE_FILE"
 printf '%s\n' "$domain" > "$DOMAIN_STATE_FILE"
 
-echo "Public address registered: https://$domain/"
+echo "Public address registered: http://$domain/"

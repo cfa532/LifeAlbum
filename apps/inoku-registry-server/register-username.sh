@@ -29,6 +29,12 @@ if [[ -z "$NODE_BIN" || ! -x "$NODE_BIN" ]]; then
   exit 1
 fi
 
+operation="register"
+if [[ "${1:-}" == "--check" ]]; then
+  operation="check"
+  shift
+fi
+
 username="${1:-${INOKU_USERNAME:-}}"
 app_mid="${2:-${INOKU_LIFEDRIVE_APP_ID:-}}"
 username=$(printf '%s' "$username" | tr '[:upper:]' '[:lower:]')
@@ -42,7 +48,7 @@ if [[ ! "$username" =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]]; then
   echo "Use a DNS-safe username with 1-63 lowercase letters, numbers, or interior hyphens." >&2
   exit 1
 fi
-if ! is_identifier "$app_mid"; then
+if [[ "$operation" == "register" ]] && ! is_identifier "$app_mid"; then
   echo "A valid published LifeDrive app MID is required." >&2
   exit 1
 fi
@@ -72,24 +78,34 @@ exec 9>"$REGISTRY_LOCK_FILE"
 flock -x 9
 cd "$LEITHER_WORKDIR"
 
-check_request="api_version=v1&request_id=username_check&operation=check&username=$username"
-check_output=$("$LEITHER_BIN" lpki runapp --id "$registry_app_id" --app-ver last username_register -r "$check_request" --json)
-check_data=$(parse_reply "$check_output")
-available=$(INOKU_REGISTRY_DATA="$check_data" "$NODE_BIN" -e 'const value=JSON.parse(process.env.INOKU_REGISTRY_DATA);process.stdout.write(value.available===true?"true":"false")')
-if [[ "$available" != "true" ]]; then
-  echo "The username '$username' is already registered." >&2
-  exit 1
+if [[ "$operation" == "check" ]]; then
+  check_request="api_version=v1&request_id=username_check&operation=check&username=$username"
+  check_output=$("$LEITHER_BIN" lpki runapp --id "$registry_app_id" --app-ver last username_register -r "$check_request" --json)
+  check_data=$(parse_reply "$check_output")
+  available=$(INOKU_REGISTRY_DATA="$check_data" "$NODE_BIN" -e 'const value=JSON.parse(process.env.INOKU_REGISTRY_DATA);process.stdout.write(value.available===true?"true":"false")')
+  if [[ "$available" != "true" ]]; then
+    echo "The username '$username' is already registered." >&2
+    exit 1
+  fi
+  username_mid=$(INOKU_REGISTRY_DATA="$check_data" "$NODE_BIN" -e 'const value=JSON.parse(process.env.INOKU_REGISTRY_DATA);if(typeof value.username_mid!=="string")process.exit(1);process.stdout.write(value.username_mid)')
+  echo "Inoku username available"
+  echo "Username: $username"
+  echo "Username MID: $username_mid"
+  exit 0
 fi
-
-"$LEITHER_BIN" mimei setdomain "$app_mid" "$username.inoku.uk"
 
 reserve_request="api_version=v1&request_id=username_reserve&operation=reserve&username=$username&app_mid=$app_mid"
 reserve_output=$("$LEITHER_BIN" lpki runapp --id "$registry_app_id" --app-ver last username_register -r "$reserve_request" --json)
 reserve_data=$(parse_reply "$reserve_output")
 username_mid=$(INOKU_REGISTRY_DATA="$reserve_data" "$NODE_BIN" -e 'const value=JSON.parse(process.env.INOKU_REGISTRY_DATA);if(value.reserved!==true||typeof value.username_mid!=="string")process.exit(1);process.stdout.write(value.username_mid)')
 
+# No -k option is used: AV1's protected hostkey.cfg is the domain authority.
+# Reservation is idempotent for the same app MID, so a failed setdomain can be
+# retried without losing the username.
+"$LEITHER_BIN" mimei setdomain "$app_mid" "$username.inoku.uk"
+
 echo "Inoku username registered"
 echo "Username: $username"
 echo "Username MID: $username_mid"
 echo "LifeDrive app MID: $app_mid"
-echo "Domain: https://$username.inoku.uk/"
+echo "Domain: http://$username.inoku.uk/"

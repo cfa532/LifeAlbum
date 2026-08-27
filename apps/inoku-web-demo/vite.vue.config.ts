@@ -1,8 +1,89 @@
+import { readFile, unlink, writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import vue from "@vitejs/plugin-vue";
 import { defineConfig } from "vite";
 
+const outputDirectory = fileURLToPath(new URL("./dist/lifedrive-web", import.meta.url));
+
+const leitherModuleLoader = String.raw`(() => {
+  const value = (candidate) => typeof candidate === "string" ? candidate.trim() : "";
+  let bootstrap = {};
+  try {
+    if (typeof window.getParam === "function") bootstrap = window.getParam() || {};
+  } catch {}
+  const query = new URLSearchParams(window.location.search);
+  const appId = value(bootstrap.aid) || value(bootstrap.mid) || value(query.get("aid")) || value(query.get("mid"));
+  const version = value(bootstrap.ver) || value(query.get("ver")) || "last";
+  let nodeOrigin = window.location.origin;
+  if (Array.isArray(bootstrap.ips) && bootstrap.ips.length > 0) {
+    const index = Number.isInteger(bootstrap.CurNode) ? bootstrap.CurNode : 0;
+    const address = value(bootstrap.ips[index]) || value(bootstrap.ips[0]);
+    if (address) {
+      try {
+        nodeOrigin = new URL(/^https?:\/\//i.test(address) ? address : "http://" + address).origin;
+      } catch {}
+    }
+  }
+  if (!appId) {
+    document.body.textContent = "LifeDrive could not determine its Leither application ID.";
+    return;
+  }
+  const module = document.createElement("script");
+  module.type = "module";
+  module.crossOrigin = "anonymous";
+  module.src = nodeOrigin + "/mm/" + encodeURIComponent(appId) + ":" + encodeURIComponent(version) + "/lifedrive.js";
+  document.head.appendChild(module);
+})()`;
+
+function leitherEntryBootstrap() {
+  return {
+    name: "lifedrive-leither-entry-bootstrap",
+    apply: "build" as const,
+    enforce: "post" as const,
+    transformIndexHtml(html: string) {
+      const withBarePaths = html.replace(
+        /(src|href)="\.\/([^"?#]+(?:[?#][^"]*)?)"/g,
+        (_match, attribute: string, path: string) => `${attribute}="${path}"`,
+      );
+      const entryPattern = /<script\b(?=[^>]*\btype="module")(?=[^>]*\bsrc="lifedrive\.js")[^>]*><\/script>/;
+      if (!entryPattern.test(withBarePaths)) {
+        throw new Error("LifeDrive build did not contain the expected lifedrive.js module tag.");
+      }
+      // A domain bootstrap supplies getParam(); a direct node /entry response
+      // supplies aid and ver in its URL. Both paths load the same MiMei object.
+      return withBarePaths.replace(entryPattern, () => `<script>${leitherModuleLoader}</script>`);
+    },
+  };
+}
+
+function inlineLifeDriveStyle() {
+  return {
+    name: "lifedrive-inline-style",
+    apply: "build" as const,
+    async closeBundle() {
+      const htmlPath = resolve(outputDirectory, "index.html");
+      const stylePath = resolve(outputDirectory, "index.css");
+      const [sourceHtml, sourceStyle] = await Promise.all([
+        readFile(htmlPath, "utf8"),
+        readFile(stylePath, "utf8"),
+      ]);
+      const stylePattern = /<link[^>]*href="index\.css"[^>]*>/;
+      if (!stylePattern.test(sourceHtml)) {
+        throw new Error("LifeDrive build did not contain the expected index.css tag.");
+      }
+      const html = sourceHtml.replace(
+        stylePattern,
+        () => `<style>${sourceStyle.replace(/<\/style/gi, "<\\/style")}</style>`,
+      );
+      await writeFile(htmlPath, html, "utf8");
+      await unlink(stylePath);
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [vue()],
+  plugins: [vue(), leitherEntryBootstrap(), inlineLifeDriveStyle()],
   base: "./",
   define: {
     "process.env.NODE_ENV": JSON.stringify("production"),
@@ -12,9 +93,9 @@ export default defineConfig({
     emptyOutDir: true,
     rollupOptions: {
       output: {
-        entryFileNames: "web/lifedrive.js",
-        chunkFileNames: "web/[name].js",
-        assetFileNames: "web/[name].[ext]",
+        entryFileNames: "lifedrive.js",
+        chunkFileNames: "[name].js",
+        assetFileNames: "[name].[ext]",
       },
     },
   },

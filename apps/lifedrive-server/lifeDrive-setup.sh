@@ -62,21 +62,51 @@ export LIFEDRIVE_WORKDIR="$LEITHER_WORKDIR"
 export LIFEDRIVE_LEITHER_PATH="$LEITHER_BIN"
 export LIFEDRIVE_APP_NAME="lifeDrive"
 
-echo "Publishing LifeDrive with this node's retained identity..."
-"$SCRIPT_DIR/lifeDrive.sh"
-
-if (( RESET_PASSWORD )); then
-  export LIFEDRIVE_RESET_PASSWORD=1
-fi
-"$SCRIPT_DIR/lifeDrive-owner.sh"
-unset LIFEDRIVE_RESET_PASSWORD
-
-"$SCRIPT_DIR/lifeDrive-remove-stream-service.sh"
-
+owner_state="$LEITHER_WORKDIR/lifeDrive.owner"
 domain_state="$LEITHER_WORKDIR/lifeDrive.domain"
+saved_owner_name=""
+saved_owner_uid=""
+if [[ -s "$owner_state" ]]; then
+  saved_owner_name=$(sed -n '1p' "$owner_state")
+  saved_owner_uid=$(sed -n '2p' "$owner_state")
+fi
+
+is_identifier() {
+  local value="$1"
+  (( ${#value} >= 8 && ${#value} <= 256 )) && [[ "$value" =~ ^[A-Za-z0-9_-]+$ ]]
+}
+
+owner_name="${LIFEDRIVE_OWNER_NAME:-}"
+if [[ -z "$owner_name" ]]; then
+  owner_default="${saved_owner_name:-drive}"
+  read -r -p "LifeDrive username [$owner_default]: " owner_name
+  owner_name="${owner_name:-$owner_default}"
+fi
+owner_name=$(printf '%s' "$owner_name" | tr '[:upper:]' '[:lower:]')
+if (( ${#owner_name} < 1 || ${#owner_name} > 63 )) || [[ ! "$owner_name" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]]; then
+  echo "Use 1-63 lowercase letters, numbers, or interior hyphens for the LifeDrive username." >&2
+  exit 1
+fi
+
+owner_password="${LIFEDRIVE_OWNER_PASSWORD:-}"
+owner_password_provided="${LIFEDRIVE_OWNER_PASSWORD_PROVIDED:-0}"
+if (( RESET_PASSWORD )) || [[ "$owner_name" != "$saved_owner_name" ]] || ! is_identifier "$saved_owner_uid"; then
+  if [[ "$owner_password_provided" != "1" ]]; then
+    read -r -s -p "Owner password: " owner_password
+    echo
+    read -r -s -p "Confirm password: " owner_password_confirmation
+    echo
+    if [[ "$owner_password" != "$owner_password_confirmation" ]]; then
+      echo "The passwords did not match." >&2
+      exit 1
+    fi
+  fi
+fi
+
+registration_enabled=0
 if [[ -s "$domain_state" ]]; then
   domain=$(tr -d '\r\n' < "$domain_state")
-  echo "Public address already registered: https://$domain/"
+  echo "Public address already registered: http://$domain/"
 elif (( SKIP_DOMAIN )); then
   echo "Public-address registration skipped."
 else
@@ -84,19 +114,39 @@ else
     read -r -p "AV1 registration URL (leave blank to finish locally): " REGISTRY_URL
   fi
   if [[ -n "$REGISTRY_URL" ]]; then
+    registration_enabled=1
     export LIFEDRIVE_REGISTRY_URL="$REGISTRY_URL"
-    "$SCRIPT_DIR/lifeDrive-register.sh"
-  else
-    echo "Local LifeDrive setup is complete."
-    echo "Rerun with --registry-url when the AV1 registration endpoint is available."
+    LIFEDRIVE_PUBLIC_USERNAME="$owner_name" "$SCRIPT_DIR/lifeDrive-register.sh" --check "$owner_name"
   fi
 fi
+
+echo "Publishing LifeDrive with this node's retained identity..."
+"$SCRIPT_DIR/lifeDrive.sh"
+
+if (( RESET_PASSWORD )); then
+  export LIFEDRIVE_RESET_PASSWORD=1
+fi
+LIFEDRIVE_OWNER_NAME="$owner_name" \
+  LIFEDRIVE_OWNER_PASSWORD="$owner_password" \
+  LIFEDRIVE_OWNER_PASSWORD_PROVIDED=1 \
+  "$SCRIPT_DIR/lifeDrive-owner.sh"
+unset owner_password owner_password_confirmation LIFEDRIVE_OWNER_PASSWORD LIFEDRIVE_OWNER_PASSWORD_PROVIDED
+unset LIFEDRIVE_RESET_PASSWORD
+
+if (( registration_enabled )); then
+  LIFEDRIVE_PUBLIC_USERNAME="$owner_name" "$SCRIPT_DIR/lifeDrive-register.sh"
+elif [[ ! -s "$domain_state" && "$SKIP_DOMAIN" != "1" ]]; then
+  echo "Local LifeDrive setup is complete."
+  echo "Rerun with --registry-url when the AV1 registration endpoint is available."
+fi
+
+"$SCRIPT_DIR/lifeDrive-remove-stream-service.sh"
 
 echo
 echo "LifeDrive setup finished."
 if [[ -s "$domain_state" ]]; then
   domain=$(tr -d '\r\n' < "$domain_state")
-  echo "Open https://$domain/"
+  echo "Open http://$domain/"
 else
   app_mid=$(tr -d '\r\n' < "$LEITHER_WORKDIR/lifeDrive.appid")
   echo "App MID: $app_mid"

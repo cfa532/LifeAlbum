@@ -70,6 +70,26 @@
         // allowed to reach the outer catch and fails registration closed.
         const providerExists = containsProvider(lapi.GetVar("", "mmprovsips", usernameMid))
 
+        if (providerExists && operation === "reserve" && appMid) {
+            try {
+                const existingSid = lapi.MMOpen(authorSid, usernameMid, "last")
+                let existing = lapi.Get(existingSid, USERNAME_DATA_KEY)
+                if (typeof existing === "string") {
+                    try { existing = JSON.parse(existing) }
+                    catch (_) { existing = null }
+                }
+                if (existing && existing.username === username && existing.app_mid === appMid) {
+                    return response(true, requestId, {
+                        username: username,
+                        username_mid: usernameMid,
+                        app_mid: appMid,
+                        domain: username + ".inoku.uk",
+                        reserved: true,
+                        already_reserved: true
+                    }, null)
+                }
+            } catch (_) {}
+        }
         if (providerExists) {
             return response(false, requestId, null, {
                 code: "inoku.registry.username_taken",

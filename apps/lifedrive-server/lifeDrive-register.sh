@@ -89,7 +89,7 @@ if (( CHECK_ONLY )); then
     echo "Username availability check stopped: $check_output" >&2
     exit "$check_status"
   fi
-  echo "Username available: $check_output"
+  echo "Public LifeDrive address available: https://$check_output/"
   exit 0
 fi
 
@@ -106,7 +106,7 @@ fi
 
 enrollment_code="${LIFEDRIVE_REGISTRATION_CODE:-}"
 if [[ -z "$enrollment_code" ]]; then
-  read -r -s -p "AV1 enrollment code: " enrollment_code
+  read -r -s -p "One-time AV1 enrollment code for https://$username.inoku.uk/: " enrollment_code
   echo
 fi
 

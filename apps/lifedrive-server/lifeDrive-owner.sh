@@ -11,6 +11,7 @@ PUBLISHER_KEY="${LIFEDRIVE_PUBLISHER_KEY:-}"
 PUBLISHER_KEY_STATE="${LIFEDRIVE_PUBLISHER_KEY_STATE:-$LEITHER_WORKDIR/$APP_NAME.publisher-key}"
 SERVICE_NODE="${LIFEDRIVE_SERVICE_NODE:-}"
 NODE_BIN="${LIFEDRIVE_NODE_PATH:-}"
+RESET_PASSWORD="${LIFEDRIVE_RESET_PASSWORD:-0}"
 
 if [[ -z "$PUBLISHER_KEY" && -s "$PUBLISHER_KEY_STATE" ]]; then
   PUBLISHER_KEY=$(tr -d '\r\n' < "$PUBLISHER_KEY_STATE")
@@ -25,7 +26,7 @@ if [[ -z "$NODE_BIN" ]]; then
     USER_HOME_DIR=$(getent passwd "$(id -u)" 2>/dev/null | cut -d: -f6 || true)
   fi
   USER_HOME_DIR="${USER_HOME_DIR:-${HOME:-}}"
-  for candidate in "$USER_HOME_DIR"/.nvm/versions/node/*/bin/node; do
+  for candidate in "$USER_HOME_DIR"/.nvm/versions/node/*/bin/node /opt/homebrew/bin/node /usr/local/bin/node; do
     if [[ -x "$candidate" ]]; then
       NODE_BIN="$candidate"
       break
@@ -44,7 +45,12 @@ if [[ ! -s "$STATE_FILE" ]]; then
 fi
 
 app_id=$(tr -d '[:space:]' < "$STATE_FILE")
-if [[ ! "$app_id" =~ ^[A-Za-z0-9_-]{8,256}$ ]]; then
+is_identifier() {
+  local value="$1"
+  (( ${#value} >= 8 && ${#value} <= 256 )) && [[ "$value" =~ ^[A-Za-z0-9_-]+$ ]]
+}
+
+if ! is_identifier "$app_id"; then
   echo "LifeDrive owner setup stopped: the saved application MID is invalid." >&2
   exit 1
 fi
@@ -73,7 +79,7 @@ if [[ ! "$owner_name" =~ ^[A-Za-z0-9._-]{1,64}$ ]]; then
 fi
 
 owner_uid=""
-if [[ "$owner_name" == "$saved_owner_name" && "$saved_owner_uid" =~ ^[A-Za-z0-9_-]{8,256}$ ]]; then
+if [[ "$RESET_PASSWORD" != "1" && "$owner_name" == "$saved_owner_name" ]] && is_identifier "$saved_owner_uid"; then
   owner_uid="$saved_owner_uid"
 fi
 
@@ -90,10 +96,16 @@ if [[ -z "$owner_uid" && -z "$owner_password" && "$owner_password_provided" != "
   fi
 fi
 
-identity_args=()
-node_args=()
-if [[ -n "$PUBLISHER_KEY" ]]; then identity_args=(-k "$PUBLISHER_KEY"); fi
-if [[ -n "$SERVICE_NODE" ]]; then node_args=(-n "$SERVICE_NODE"); fi
+run_leither() {
+  local command_args=("$@")
+  if [[ -n "$PUBLISHER_KEY" ]]; then
+    command_args+=(-k "$PUBLISHER_KEY")
+  fi
+  if [[ -n "$SERVICE_NODE" ]]; then
+    command_args+=(-n "$SERVICE_NODE")
+  fi
+  "$LEITHER_BIN" "${command_args[@]}"
+}
 
 request_data=$(LIFEDRIVE_SETUP_NAME="$owner_name" LIFEDRIVE_SETUP_PASSWORD="$owner_password" LIFEDRIVE_SETUP_UID="$owner_uid" LIFEDRIVE_SETUP_APP_ID="$app_id" "$NODE_BIN" -e '
   const hex=value=>Buffer.from(value||"","utf8").toString("hex");
@@ -104,9 +116,13 @@ setup_script="local auth=require('auth'); local mimei=require('mimei'); local fu
 
 cd "$LEITHER_WORKDIR"
 set +e
-setup_output=$("$LEITHER_BIN" lpki runscript -t lua -s "$setup_script" -r "$request_data" --json "${identity_args[@]}" "${node_args[@]}")
+setup_output=$(run_leither lpki runscript -t lua -s "$setup_script" -r "$request_data" --json)
 setup_status=$?
 set -e
+if (( setup_status != 0 )); then
+  echo "LifeDrive owner setup stopped: Leither command exited with status $setup_status." >&2
+  exit "$setup_status"
+fi
 setup_values=$(LIFEDRIVE_SETUP_OUTPUT="$setup_output" "$NODE_BIN" -e '
   const reply=JSON.parse(process.env.LIFEDRIVE_SETUP_OUTPUT);
   const result=reply?.data?.result??reply?.data;
@@ -115,13 +131,9 @@ setup_values=$(LIFEDRIVE_SETUP_OUTPUT="$setup_output" "$NODE_BIN" -e '
   const uid=result?.uid,mid=result?.mid;
   if(typeof uid!=="string"||!uid||typeof mid!=="string"||!mid){console.error("LifeDrive owner setup stopped: Leither returned an incomplete owner result.");process.exit(1)}
   process.stdout.write(`${uid}\n${mid}`);')
-if (( setup_status != 0 )); then
-  echo "LifeDrive owner setup stopped: Leither command exited with status $setup_status." >&2
-  exit "$setup_status"
-fi
 registered_uid=$(sed -n '1p' <<<"$setup_values")
 drive_mid=$(sed -n '2p' <<<"$setup_values")
-if [[ ! "$drive_mid" =~ ^[A-Za-z0-9_-]{8,256}$ ]]; then
+if ! is_identifier "$drive_mid"; then
   echo "LifeDrive owner setup stopped: Leither did not return a valid drive MID." >&2
   exit 1
 fi
@@ -133,4 +145,4 @@ printf '%s\n' "$drive_mid" > "$DRIVE_STATE_FILE"
 echo "LifeDrive owner '$owner_name' is ready."
 echo "Open the LifeDrive domain and sign in with this owner name."
 echo "Running this setup again restores the saved owner's grant after a node repair."
-echo "If the password is lost, choose a new owner name; the node key can grant the replacement account access."
+echo "Run lifeDrive-setup.sh --recover to reset the password with the retained node identity."

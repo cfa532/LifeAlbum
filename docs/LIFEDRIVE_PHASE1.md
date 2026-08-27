@@ -83,9 +83,9 @@ The clients do not share UI code. They share:
 
 ## 4. User Roles and Authority
 
-Phase I has one local household role: the drive owner. A new device exposes a one-time, phone-friendly setup page on its private LAN. After a physical setup code is accepted, the local service publishes LifeDrive, registers the username/password identity on the physically owned Leither node, and grants its UID rights on the deterministic drive. It then asks AV1 to reserve the globally unique public username and bind that name to the household app MID under AV1's retained program identity. The browser keeps only the expiring SID returned by native `Login`; it never receives a key filename or private key.
+Phase I has one local household role: the drive owner. A self-hosting user runs `npx --yes @inoku/lifedrive` over SSH on the physically controlled Leither node. The dependency-free npm launcher fetches the versioned GitHub Release installer; the setup publishes LifeDrive, registers the username/password identity, grants its UID rights on the deterministic drive, installs the persistent stream receiver, and asks AV1 to reserve the globally unique public username and bind that name to the household app MID under AV1's retained program identity. Afterward, the browser keeps only the expiring SID returned by native `Login`; it never receives a key filename or private key.
 
-Setup progress is durable and resumable, but credentials are not. If AV1 is unavailable, the local owner and drive remain ready and only public-address registration is pending. A retry does not create another owner or republish the same application.
+Installation state is durable and resumable, but credentials are not. If AV1 is unavailable, the local owner and drive remain ready and only public-address registration is pending. A retry resolves the same deterministic app and drive rather than creating another identity. Recovery is an explicit SSH operation authenticated by the retained node or publisher key.
 
 LifeDriveServerApp routes privileged operations through `access_check`, which verifies the caller SID and native MiMei rights. The deployment-specific publisher or node host key remains the local recovery authority. Delegated users, device-specific identities, and anonymous upload capabilities remain future layers.
 

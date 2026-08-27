@@ -33,11 +33,16 @@ username="${1:-${INOKU_USERNAME:-}}"
 app_mid="${2:-${INOKU_LIFEDRIVE_APP_ID:-}}"
 username=$(printf '%s' "$username" | tr '[:upper:]' '[:lower:]')
 
+is_identifier() {
+  local value="$1"
+  (( ${#value} >= 8 && ${#value} <= 256 )) && [[ "$value" =~ ^[A-Za-z0-9_-]+$ ]]
+}
+
 if [[ ! "$username" =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]]; then
   echo "Use a DNS-safe username with 1-63 lowercase letters, numbers, or interior hyphens." >&2
   exit 1
 fi
-if [[ ! "$app_mid" =~ ^[A-Za-z0-9_-]{8,256}$ ]]; then
+if ! is_identifier "$app_mid"; then
   echo "A valid published LifeDrive app MID is required." >&2
   exit 1
 fi
@@ -47,7 +52,7 @@ if [[ ! -s "$REGISTRY_STATE_FILE" ]]; then
 fi
 
 registry_app_id=$(tr -d '[:space:]' < "$REGISTRY_STATE_FILE")
-if [[ ! "$registry_app_id" =~ ^[A-Za-z0-9_-]{8,256}$ ]]; then
+if ! is_identifier "$registry_app_id"; then
   echo "The saved AV1 registry application MID is invalid." >&2
   exit 1
 fi

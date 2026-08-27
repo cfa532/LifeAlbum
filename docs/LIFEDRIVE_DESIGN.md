@@ -175,9 +175,9 @@ The username/password key remains on the physically owned node. The browser stor
 
 The public username is reserved by the AV1 registry under one fixed program identity. It is not derived under each household's publisher identity, because different LifeDrive publishers would otherwise produce separate MIDs for the same name.
 
-A new appliance exposes a one-time setup page only on its private LAN, normally through `lifedrive.local`. Physical possession is proved with a high-entropy code printed on the device or shown by its installer. The setup service publishes the application, creates the native local owner, and asks AV1 for the selected public address. It persists only durable, non-secret progress and can resume after power loss. The owner password exists only in memory while the node-local registration command runs.
+A self-hosting owner installs LifeDrive through SSH on the physically controlled Leither node with `npx --yes @inoku/lifedrive`. The npm package is only a dependency-free launcher for the GitHub Release bootstrap. That bootstrap verifies the bundle checksum, publishes the application with the retained node identity, creates the native local owner, installs the stream service, and asks AV1 for the selected public address. The owner password exists only in the setup process memory while `auth.SetUserInfo` runs. After setup, ordinary use moves entirely to the LifeDrive webpage.
 
-AV1 exposes a narrow TLS registration endpoint backed by its program user. An enrollment code authorizes the request, which contains only the public username and household application MID. AV1 keeps `hostkey.cfg`, performs `mimei setdomain`, and publishes the deterministic username reservation without exposing general node authority. A pre-provisioned appliance can carry the enrollment code so the ordinary setup flow has no extra field.
+AV1 exposes a narrow TLS registration endpoint backed by its program user. An enrollment code authorizes the request, which contains only the public username and household application MID. AV1 keeps `hostkey.cfg`, performs `mimei setdomain`, and publishes the deterministic username reservation without exposing general node authority. A pre-provisioned appliance can carry the enrollment code; a manually installed server prompts for it in the SSH setup command.
 
 Key files remain outside the source tree and Git repository regardless of filename.
 
@@ -185,7 +185,7 @@ Key files remain outside the source tree and Git repository regardless of filena
 
 Phase I assumes one authoritative writer. Upload bytes remain temporary until completion. A failed mutation does not update the File MiMei CID; ordinary readers continue using the previous `last` tree.
 
-Onboarding is a resumable local-first state machine: unclaimed, application published, local owner ready, public address registered, complete. Loss of internet or AV1 stops only the public-address transition. The local owner and drive remain ready, and the address can be retried without republishing the app or storing/re-entering the owner password.
+SSH installation is a resumable local-first sequence: release installed, application published, local owner ready, stream service active, public address registered. Loss of internet or AV1 stops only the public-address step. The local owner and drive remain ready, and the address can be retried without changing the deterministic app or drive identity.
 
 Later hardening adds per-drive commit serialization, expected-version checks, persistent idempotency keys, restart-safe upload sessions, quotas, and integrity verification.
 

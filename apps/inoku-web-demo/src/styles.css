@@ -3420,6 +3420,7 @@ button:disabled {
 .owner-auth-submit { width: 100%; justify-content: center; margin: 22px 0 16px; }
 .owner-auth-card small { display: block; color: #7a827b; line-height: 1.5; }
 .owner-auth-card small strong { color: #4e5d52; }
+.owner-auth-card small a { color: #4e6d57; font-weight: 700; }
 .owner-auth-error { margin: 15px 0 0 !important; padding: 11px 13px; border-radius: 11px; background: #faece8; color: #a04331; font-size: 13px; line-height: 1.45; }
 .owner-auth-spinner { display: block; margin: 20px 0 25px; color: #55745e; }
 

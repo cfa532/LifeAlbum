@@ -37,7 +37,7 @@ Unless a requirement names one platform, it applies to web, iOS, and Android wit
 |---|---|---|---|
 | AUTH-001 | P0 | The client shall connect to a manually entered or previously saved Leither node. | A valid node can be reached and its identity and version displayed. |
 | AUTH-002 | P0 | The client shall reject an incompatible node or API contract. | The user sees an actionable compatibility error before opening the drive. |
-| AUTH-003 | P0 | A new appliance shall complete owner and public-address setup from a phone on its private LAN without requiring a terminal. | A one-time physical code opens a resumable local setup page that publishes the app, creates the owner, and requests the public address. |
+| AUTH-003 | P0 | A self-hosting owner shall install and configure LifeDrive with `npx --yes @inoku/lifedrive` over SSH on the Leither node. | The npm launcher invokes a checksum-verifying GitHub Release bootstrap that publishes the app, creates or recovers the owner, installs the stream service, and requests the public address before directing the owner to the webpage. |
 | AUTH-004 | P0 | The client shall show the node identity and active native security backend in diagnostics. | The connected node and Leither-native security state are visible after owner sign-in. |
 | AUTH-005 | P0 | Owner credentials shall remain on the physically owned node. | Setup state, browser storage, AV1 requests, and logs contain no owner password or node/publisher private key. |
 | AUTH-006 | P1 | An authenticated session shall pause and resume transfers without losing acknowledged ranges. | Session renewal does not require restarting a completed upload range. |

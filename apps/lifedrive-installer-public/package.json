@@ -1,0 +1,27 @@
+{
+  "name": "@inoku/lifedrive",
+  "version": "0.0.0-development",
+  "description": "Install LifeDrive on a locally owned Leither server",
+  "bin": {
+    "lifedrive": "bin/lifedrive.js"
+  },
+  "files": [
+    "bin/lifedrive.js"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/cfa532/lifedrive-installer.git"
+  },
+  "homepage": "https://github.com/cfa532/lifedrive-installer#readme",
+  "bugs": {
+    "url": "https://github.com/cfa532/lifedrive-installer/issues"
+  },
+  "license": "UNLICENSED",
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  }
+}

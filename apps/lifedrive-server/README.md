@@ -87,6 +87,32 @@ File-type MiMei uses the runtime data-type value `1`. This constant will be used
 
 ## Deployment
 
+The public npm launcher is the shortest installation path. Run it from the Leither root:
+
+```bash
+npx --yes @inoku/lifedrive
+```
+
+It accepts the same installer options, including an explicit Leither location:
+
+```bash
+npx --yes @inoku/lifedrive --leither-root /path/to/leither
+```
+
+The launcher downloads the public GitHub Release bootstrap. A node without npm can invoke that bootstrap directly:
+
+```bash
+curl -fLO https://github.com/cfa532/lifedrive-installer/releases/latest/download/lifedrive-install.sh
+chmod +x lifedrive-install.sh
+./lifedrive-install.sh --leither-root /path/to/leither
+```
+
+The private source repository publishes these assets and synchronizes the dependency-free npm launcher to the separate public `cfa532/lifedrive-installer` repository. The release workflow requires a `LIFEDRIVE_RELEASE_TOKEN` repository secret with permission to push source and workflow changes and create releases in that public repository; the source repository's default workflow token cannot publish across repositories.
+
+The npm package is `@inoku/lifedrive`. The public repository's `publish-npm.yml` workflow publishes the package when a LifeDrive release is created. npm trusted publishing must authorize the public repository and that workflow; the workflow requests an OIDC identity and publishes with provenance. The npm scope and first package publication must be established once by the Inoku npm owner before automatic releases can continue.
+
+The registry URL remains configurable until the production AV1 endpoint is provisioned. `--skip-domain` completes a fully usable local installation without a public address. `--recover` resets the saved owner password through the retained node identity and restores the existing drive grant without changing the app MID.
+
 The deployed Leither application name is `lifeDrive`. On the current node, the Leither root is `/home/pi/demo`, the application source directory is `/home/pi/demo/lifeDrive`, and the operator script is `/home/pi/demo/lifeDrive.sh`.
 
 Deployment follows this order:
@@ -99,11 +125,13 @@ Deployment follows this order:
 
 The application `appId` is determined by the publisher identity and application directory name and becomes publishable after backup. The value passed to `mimei publish --mid` must therefore be queried after the successful backup; it must not be hardcoded or copied from another publisher's application.
 
-The included `lifeDrive.sh` implements this sequence. It defaults to the node identity from `hostkey.cfg`; an existing installation created with a separate publisher key can set `LIFEDRIVE_PUBLISHER_KEY` and `LIFEDRIVE_PUBLISHER_CERT`. After a successful keyed publication, the script saves only the key path in the protected `lifeDrive.publisher-key` state file. Publication and owner recovery automatically reuse that path. If the selected identity's derived app MID disagrees with the saved app MID, publication stops before upload instead of creating an accidental second application. `LifeDriveSetupServer` invokes this script from a one-time LAN setup page, then invokes `lifeDrive-owner.sh` to register (or recover) the node-local owner and grant its UID rights on this publisher's deterministic drive. The password is never written to the application directory or setup state.
+The included `lifeDrive.sh` implements this sequence. It defaults to the node identity from `hostkey.cfg`; an existing installation created with a separate publisher key can set `LIFEDRIVE_PUBLISHER_KEY` and `LIFEDRIVE_PUBLISHER_CERT`. After a successful keyed publication, the script saves only the key path in the protected `lifeDrive.publisher-key` state file. Publication and owner recovery automatically reuse that path. If the selected identity's derived app MID disagrees with the saved app MID, publication stops before upload instead of creating an accidental second application.
 
-Globally unique username reservation and domain binding still execute on AV1 under AV1's retained program identity. The local setup server sends AV1 only the normalized username, published app MID, and a provisioning enrollment code. It never sends the owner password, SID, UID, publisher key, or node host key. If AV1 is unavailable, the local owner remains usable and only the public-address step is retried.
+`@inoku/lifedrive` is a small Node.js launcher that downloads and runs `lifedrive-install.sh`, the public GitHub Release bootstrap. The bootstrap verifies the release bundle SHA-256 before installing the application and stream companion beneath the Leither root. `lifeDrive-setup.sh` then publishes the app, invokes `lifeDrive-owner.sh`, installs the persistent stream service, and optionally invokes `lifeDrive-register.sh`. Setup and recovery are terminal operations on the physically controlled node; there is no temporary web setup service.
 
-`lifeDrive-owner.sh` does not assume that an interactive shell loaded NVM. It checks `LIFEDRIVE_NODE_PATH`, then the executable `node` on `PATH`, then installed NVM versions in the operating-system account's real home directory. This remains correct when the Leither work directory is a mounted volume or symlink, and keeps setup working from SSH, system services, and the LAN setup server. An unusual installation can set `LIFEDRIVE_NODE_PATH` explicitly.
+Globally unique username reservation and domain binding still execute on AV1 under AV1's retained program identity. The CLI registration step sends AV1 only the normalized username, published app MID, and a provisioning enrollment code. It never sends the owner password, SID, UID, publisher key, or node host key. If AV1 is unavailable, the local owner remains usable and only the public-address step is retried.
+
+`lifeDrive-owner.sh` does not assume that an interactive shell loaded NVM. It checks `LIFEDRIVE_NODE_PATH`, then the executable `node` on `PATH`, then installed NVM versions in the operating-system account's real home directory. This remains correct when the Leither work directory is a mounted volume or symlink, and keeps setup working from SSH and system services. An unusual installation can set `LIFEDRIVE_NODE_PATH` explicitly.
 
 On Leither V0.24.04, native account creation uses `auth.SetUserInfo(authorSid, {newname, newpass})`. This binds the login to the node identity, so the helper obtains that UID with `lapi.GetVar(authorSid, "userid")`; the Lua `auth` module does not expose `Login`. The CLI wraps the Lua return value under `data.result`; the helper validates that envelope and reports a safe native error before saving owner state. It must not silently treat a JSON error envelope as a successful command.
 

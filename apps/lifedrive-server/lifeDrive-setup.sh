@@ -176,7 +176,6 @@ else
   export LIFEDRIVE_REGISTRY_URL="$REGISTRY_URL"
   if [[ -n "$saved_owner_name" && "$owner_name" == "$saved_owner_name" ]] && is_identifier "$saved_owner_uid"; then
     echo "Local LifeDrive owner '$owner_name' already exists."
-    echo "Its saved app identity will be verified with AV1 after publication."
   else
     LIFEDRIVE_PUBLIC_USERNAME="$owner_name" "$SCRIPT_DIR/lifeDrive-register.sh" --check "$owner_name"
   fi

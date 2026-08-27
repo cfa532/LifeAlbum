@@ -142,7 +142,10 @@ async function register(username, appMid) {
     return { username, username_mid: usernameMid, app_mid: appMid, domain: `${username}.inoku.uk` };
   } catch (error) {
     const output = `${error?.stdout || ""}\n${error?.stderr || ""}`;
-    if (/already registered|already in use|username_taken/i.test(output)) {
+    if (/app_already_registered/i.test(output)) {
+      error.code = "inoku.registry.app_already_registered";
+      error.retryable = false;
+    } else if (/already registered|already in use|username_taken/i.test(output)) {
       error.code = "inoku.registry.username_taken";
       error.retryable = false;
     } else {
@@ -183,7 +186,7 @@ const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
     if (req.method === "GET" && url.pathname === "/health") {
-      sendJson(res, 200, { success: true, data: { service: "InokuRegistryServer", status: "ready", version: "3", registration: REQUIRE_ENROLLMENT ? "enrollment" : "self_service" } });
+      sendJson(res, 200, { success: true, data: { service: "InokuRegistryServer", status: "ready", version: "4", registration: REQUIRE_ENROLLMENT ? "enrollment" : "self_service" } });
       return;
     }
     const isCheck = req.method === "POST" && url.pathname === "/v1/usernames/check";
@@ -242,7 +245,7 @@ const server = http.createServer(async (req, res) => {
     } catch (error) {
       const code = error.code || "inoku.registry.registration_failed";
       console.error(`[InokuRegistry] registration failed username=${username} code=${code}`);
-      const status = code === "inoku.registry.username_taken" ? 409 : code === "inoku.registry.enrollment_required" ? 403 : 503;
+      const status = code === "inoku.registry.username_taken" || code === "inoku.registry.app_already_registered" ? 409 : code === "inoku.registry.enrollment_required" ? 403 : 503;
       sendJson(res, status, {
         success: false,
         error: { code, retryable: error.retryable !== false },

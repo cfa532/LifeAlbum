@@ -5,6 +5,8 @@
     const USERNAME_APP_ID = ""
     const USERNAME_EXT = "inoku.username/v1"
     const USERNAME_DATA_KEY = "inoku.username"
+    const APP_BINDING_EXT = "inoku.app-binding/v1"
+    const APP_BINDING_DATA_KEY = "inoku.app-binding"
     const USERNAME_TYPE = 2
     const USERNAME_RIGHT = 0x07276704
 
@@ -33,6 +35,25 @@
         if (Array.isArray(current)) return current.some(containsProvider)
         if (current && typeof current === "object") return Object.keys(current).some(key => containsProvider(current[key]))
         return Boolean(current)
+    }
+
+    function readRecord(authorSid, mid, key) {
+        try {
+            const sid = lapi.MMOpen(authorSid, mid, "last")
+            let value = lapi.Get(sid, key)
+            if (typeof value === "string") {
+                try { value = JSON.parse(value) }
+                catch (_) { return null }
+            }
+            return value && typeof value === "object" ? value : null
+        } catch (_) { return null }
+    }
+
+    function writeRecord(authorSid, mid, key, value, memo) {
+        const sid = lapi.MMOpen(authorSid, mid, "cur")
+        lapi.Set(sid, key, value)
+        lapi.MMBackup(authorSid, mid, memo)
+        lapi.MiMeiPublish(authorSid, "", mid)
     }
 
     const safeRequest = request && typeof request === "object" ? request : {}
@@ -69,26 +90,44 @@
         // structure here so private-LAN providers count too. A lookup failure is
         // allowed to reach the outer catch and fails registration closed.
         const providerExists = containsProvider(lapi.GetVar("", "mmprovsips", usernameMid))
+        const appBindingMid = appMid
+            ? lapi.MMCreate(authorSid, USERNAME_APP_ID, APP_BINDING_EXT, appMid, USERNAME_TYPE, USERNAME_RIGHT)
+            : ""
+        const appBindingExists = appBindingMid
+            ? containsProvider(lapi.GetVar("", "mmprovsips", appBindingMid))
+            : false
 
         if (providerExists && operation === "reserve" && appMid) {
-            try {
-                const existingSid = lapi.MMOpen(authorSid, usernameMid, "last")
-                let existing = lapi.Get(existingSid, USERNAME_DATA_KEY)
-                if (typeof existing === "string") {
-                    try { existing = JSON.parse(existing) }
-                    catch (_) { existing = null }
+            const existing = readRecord(authorSid, usernameMid, USERNAME_DATA_KEY)
+            if (existing && existing.username === username && existing.app_mid === appMid) {
+                const existingBinding = appBindingExists
+                    ? readRecord(authorSid, appBindingMid, APP_BINDING_DATA_KEY)
+                    : null
+                if (appBindingExists && (!existingBinding || existingBinding.username !== username || existingBinding.app_mid !== appMid)) {
+                    return response(false, requestId, null, {
+                        code: "inoku.registry.app_already_registered",
+                        retryable: false,
+                        details: { app_mid: appMid }
+                    })
                 }
-                if (existing && existing.username === username && existing.app_mid === appMid) {
-                    return response(true, requestId, {
+                if (!appBindingExists) {
+                    writeRecord(authorSid, appBindingMid, APP_BINDING_DATA_KEY, {
                         username: username,
-                        username_mid: usernameMid,
                         app_mid: appMid,
                         domain: username + ".inoku.uk",
-                        reserved: true,
-                        already_reserved: true
-                    }, null)
+                        created_at: existing.created_at || new Date().toISOString()
+                    }, "Inoku app binding")
                 }
-            } catch (_) {}
+                return response(true, requestId, {
+                    username: username,
+                    username_mid: usernameMid,
+                    app_binding_mid: appBindingMid,
+                    app_mid: appMid,
+                    domain: username + ".inoku.uk",
+                    reserved: true,
+                    already_reserved: true
+                }, null)
+            }
         }
         if (providerExists) {
             return response(false, requestId, null, {
@@ -101,19 +140,37 @@
             return response(true, requestId, { username: username, username_mid: usernameMid, available: true }, null)
         }
 
-        const usernameSid = lapi.MMOpen(authorSid, usernameMid, "cur")
-        lapi.Set(usernameSid, USERNAME_DATA_KEY, {
+        if (appBindingExists) {
+            const existingBinding = readRecord(authorSid, appBindingMid, APP_BINDING_DATA_KEY)
+            if (!existingBinding || existingBinding.username !== username || existingBinding.app_mid !== appMid) {
+                return response(false, requestId, null, {
+                    code: "inoku.registry.app_already_registered",
+                    retryable: false,
+                    details: { app_mid: appMid }
+                })
+            }
+        }
+
+        const createdAt = new Date().toISOString()
+        writeRecord(authorSid, usernameMid, USERNAME_DATA_KEY, {
             username: username,
             app_mid: appMid,
             domain: username + ".inoku.uk",
-            created_at: new Date().toISOString()
-        })
-        lapi.MMBackup(authorSid, usernameMid, "Inoku username reservation")
-        lapi.MiMeiPublish(authorSid, "", usernameMid)
+            created_at: createdAt
+        }, "Inoku username reservation")
+        if (!appBindingExists) {
+            writeRecord(authorSid, appBindingMid, APP_BINDING_DATA_KEY, {
+                username: username,
+                app_mid: appMid,
+                domain: username + ".inoku.uk",
+                created_at: createdAt
+            }, "Inoku app binding")
+        }
 
         return response(true, requestId, {
             username: username,
             username_mid: usernameMid,
+            app_binding_mid: appBindingMid,
             app_mid: appMid,
             domain: username + ".inoku.uk",
             reserved: true

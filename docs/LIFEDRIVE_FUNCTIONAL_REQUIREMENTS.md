@@ -46,6 +46,7 @@ Unless a requirement names one platform, it applies to web, iOS, and Android wit
 | AUTH-009 | P2 | Multiple household or node profiles are deferred. | Phase I cache data belongs only to the configured node and `lifeDrive` drive. |
 | AUTH-010 | P0 | Public username registration shall execute only on AV1 under its retained program identity. | The rate-limited household request contains only the normalized username and published app MID; AV1 never releases its host key or requires the owner to access its management console. |
 | AUTH-011 | P0 | The local owner name and public LifeDrive subdomain label shall be the same canonical username. | Setup prompts once, AV1 checks availability before local account creation, final registration rechecks and binds `<username>.inoku.uk` to the newly published app MID, and the owner password never leaves the node. |
+| AUTH-012 | P0 | AV1 shall maintain a one-to-one public username and LifeDrive app MID binding. | Repeating the same username/app MID pair is idempotent; a different app for that username or a different username for that app MID is rejected. |
 
 ### 3.1 Interim Access Rights
 

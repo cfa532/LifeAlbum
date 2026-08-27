@@ -1,24 +1,20 @@
-# LifeDrive Interim Security and Authorization Compatibility Layer
+# LifeDrive Native Owner Security and Future Authorization Layers
 
-**Status:** Future production-compatibility design; current Phase I remains registration-free private development
+**Status:** Current native owner baseline with deferred delegation design
 **Applies to:** LifeDrive service, Leither adapter, Vue web, Swift/UIKit iOS, and Kotlin Android  
-**Current root credential:** One deployment-configured Leither author key file; the filename is arbitrary (`gen8.key` is only one local example)
-**Replacement target:** Native Leither identity, passport, session, and MiMei-right enforcement when production-ready
+**Current recovery authority:** The node's retained publisher or host identity
+**Current browser credential:** Expiring SID returned by native Leither username/password `Login`
+**Future target:** Device proof, delegation, revocation, passport interoperability, and multi-server owner identity
 
 ## 1. Decision
 
-Leither's intended key, certificate, passport, session, and MiMei-right model is the long-term security foundation. That complete authentication and authorization path is still under development and is not yet a production dependency for LifeDrive.
+The current Phase I household build has one native local owner. Terminal setup calls `auth.SetUserInfo` under the retained node or publisher identity, records only the resulting username and UID, creates the deterministic drive MiMei, and grants that UID its MiMei right. The password is not written to LifeDrive state or sent to AV1.
 
-The current Phase I household build has no account, username, device registration, or delegated-access flow. LifeDriveServerApp places an application-owned **Security Compatibility Layer**, called `SecurityCompat`, around privileged Leither operations and discloses that it is a private-development feature gate rather than authentication. Foreground clients do not invoke privileged `lapi` operations directly.
+The browser calls native Leither `Login`, stores only the returned expiring SID in session storage, and sends that SID with every protected `RunMApp` request. LifeDriveServerApp derives the fixed drive MID and verifies that the SID can open it. Views normally verify `last`; mutations verify `cur`. If a newly granted empty drive has no `last`, the first check verifies the same MID's `cur` and immediately invokes `drive_open` to establish the initial committed root.
 
-The longer-term contract described in the remainder of this document has two replaceable backends:
+The retained publisher or host identity is recovery authority, not a browser credential. Setup reruns may preserve the current password, deliberately replace it, or use `--recover` to go directly to replacement. Delegated users, device-specific identities, anonymous upload capabilities, and multi-server owner identity are not implemented. The later compatibility and delegation material below is retained as future design and must not be read as a description of the active owner-login path.
 
-1. **Compatibility backend:** Uses the user's configured Leither private-key file for owner-authorized operations and enforces delegated rights in LifeDrive.
-2. **Native backend:** Will use production Leither passports, sessions, and MiMei rights without changing client behavior or LifeDrive business rules.
-
-The compatibility backend is a temporary enforcement layer, not a substitute for completed Leither security.
-
-## 2. Verified Current Mechanism
+## 2. Verified Identity Mechanisms
 
 Leither identities are based on asymmetric keys. The installed CLI exposes the following relevant behavior:
 
@@ -28,13 +24,13 @@ Leither identities are based on asymmetric keys. The installed CLI exposes the f
 - `mimei setright` exists and accepts a MiMei ID, user ID, and numeric right.
 - LPki commands expose key, public-key, certificate, passport, session, and service concepts.
 
-These commands demonstrate the intended security model, but LifeDrive must not assume that all related enforcement, remote authentication, delegation, revocation, and client interoperability are production-ready.
+The current owner path additionally verifies `auth.SetUserInfo`, native `Login`, SID-to-UID lookup, `MMSetRight`, and SID-authorized `MMOpen`. These mechanisms are sufficient for the physically owned single-owner node baseline, but LifeDrive does not claim that delegation, remote device proof, revocation, or passport interoperability is production-ready.
 
 ## 3. Security Boundary
 
-### 3.1 What the owner key means
+### 3.1 What the publisher or host key means
 
-The current household deployment has one configured Leither author key file. A later multi-owner product must give each owner a distinct key file whose public identity binds that owner to a drive. Possession of the private key authorizes operations that Leither currently protects, such as publication.
+The current household deployment publishes with the node's retained identity unless an explicit publisher key was selected at first publication and saved by path. A later multi-server or transferable-owner product may require a distinct user key, but the current single-node owner does not receive another key merely to duplicate the node identity. Possession of the publisher or host key authorizes recovery and operations that Leither protects, such as application publication.
 
 The owner key is a signing and authority credential. It is not:
 
@@ -45,24 +41,24 @@ The owner key is a signing and authority credential. It is not:
 - A shared service-wide key for multiple users.
 - Proof that a remote caller is the owner merely because the server can access the file.
 
-### 3.2 Trusted owner-side executor
+### 3.2 Deferred trusted owner-side executor
 
-The compatibility backend runs beside the trusted Leither node or inside another owner-controlled execution environment. It holds only a configured key handle or fixed local path. After authenticating a request and checking LifeDrive rights, it invokes the corresponding Leither API or CLI operation using that owner's key.
+This subsection describes a deferred compatibility backend, not the active Phase I owner request path. Such a backend would run beside the trusted Leither node or inside another owner-controlled execution environment, hold only a configured key handle or fixed local path, authenticate a request, check LifeDrive rights, and invoke the corresponding Leither API or CLI operation using that owner's key.
 
 Clients never provide an arbitrary key path. A request identifies an already registered key handle; deployment configuration resolves that handle to the local key file. This prevents path substitution and accidental use of another user's credential.
 
-Device registration is not implemented in the registration-free household phase. When production client authentication is introduced, it should use a separate application device key registered during trusted owner enrollment. The device private key stays in the platform's protected storage and signs session challenges. The executor must never “authenticate” a remote caller by signing the caller's challenge with the server-held owner key; that would prove only that the server has the key, not who made the request.
+Device registration is not implemented in the current single-owner household phase. A future device flow should use a separate application device key registered during trusted owner enrollment. The device private key stays in the platform's protected storage and signs session challenges. An executor must never “authenticate” a remote caller by signing the caller's challenge with the server-held owner key; that would prove only that the server has the key, not who made the request.
 
-### 3.3 Current limitation
+### 3.3 Deferred delegation limitations
 
-Delegated rights are enforced by the LifeDrive service before it performs an owner-authorized Leither operation. Until native Leither rights are ready, the underlying Leither node does not independently prove every LifeDrive grant.
+The active Phase I release exposes no delegated grants. If a future compatibility backend temporarily proxies delegated operations through an owner-authorized executor, the following limitations apply until native delegated rights are authoritative.
 
 Consequences:
 
-- A person with direct filesystem, process, CLI, or owner-key access can bypass `SecurityCompat`.
+- A person with direct filesystem, process, CLI, or owner-key access can bypass an application compatibility layer.
 - Compromise of the owner key compromises the drive's root authority.
 - App-level revocation cannot erase content or keys already copied by a recipient.
-- This mode must be labeled **Compatibility Security** in diagnostics and deployment documentation, not “fully decentralized authorization.”
+- Such a mode must be labeled **Compatibility Security** in diagnostics and deployment documentation, not “fully decentralized authorization.”
 
 ## 4. Rights Model
 
@@ -186,19 +182,19 @@ Revocation is append-only and takes precedence over the referenced grant. Deleti
 
 ## 6. Authentication and Session Flow
 
-### 6.1 Owner bootstrap and device enrollment
+### 6.1 Implemented owner bootstrap
 
-The minimum safe Phase I mode is one owner using a trusted node on which the key file is already configured:
+The implemented Phase I mode is one owner on a physically controlled node:
 
-1. A local trusted setup action resolves the configured Leither private-key file, derives its public identity, and confirms that it matches the drive owner.
-2. Setup registers the first application's device public key while local owner authority is present.
-3. The device stores its private key in Keychain, Android Keystore-backed storage, or a protected non-exportable web credential facility.
-4. For normal login, `SecurityCompat` sends a fresh challenge to the device.
-5. The device signs the challenge; the service verifies it against the committed device binding and issues a short-lived application session bound to principal, device, node, and owner-key identity.
-6. A new device requires approval by an active owner device or another local owner bootstrap action.
-7. Every request re-evaluates current device, grant, and owner state; a session is not a cached authorization decision.
+1. Terminal setup publishes the application under the retained node or selected publisher identity.
+2. `auth.SetUserInfo` establishes the chosen native username and password for that identity.
+3. Setup obtains the resulting UID, deterministically resolves the `lifeDrive` File MiMei, and grants that UID its native MiMei right.
+4. The browser calls native `Login` and stores only the returned expiring SID in session storage.
+5. Every protected request rechecks that SID against the fixed drive MID. A newly granted empty drive verifies `cur` once and commits its first root before normal `last` reads.
+6. Sign-out clears the browser session and calls native `Logout`.
+7. The retained publisher or host identity can rerun setup to replace a forgotten password and restore the drive grant.
 
-This separation is deliberate: the configured owner key file authorizes Leither operations, while the registered application device key authenticates the remote client during compatibility mode.
+No application device key or compatibility session is created in the current implementation.
 
 ### 6.2 Delegated mode
 
@@ -324,7 +320,7 @@ A failure before MiMei backup leaves no committed data change. An uncertain resu
 - The UI never asks the user to paste a private key into a form.
 - A local key-file picker, if needed for setup, imports into protected configuration and never uploads the file.
 - Settings show the public key identity and key status, never private key content.
-- Diagnostics show **Compatibility Security** while the temporary backend is active.
+- Diagnostics show the versioned native owner-security backend; a future compatibility backend must label itself separately.
 - Grant UI exposes View, Modify, Publish, and Delete independently.
 - Permanent purge and access delegation require fresh owner proof.
 - Delegated sharing remains labeled experimental until both authorization and content-key delivery are enforced.
@@ -343,21 +339,22 @@ Migration occurs behind the same `SecurityCompat` contract:
 
 Migration is complete only when owner, delegate, expiry, revocation, device loss, node replacement, and recovery scenarios behave consistently across Vue, iOS, Android, the LifeDrive service, and Leither.
 
-## 15. Phase I Release Boundary
+## 15. Current Phase I Release Boundary
 
 ### Required
 
-- One configured key handle per owner.
-- Trusted owner bootstrap, registered application device proof, and short-lived LifeDrive sessions.
-- Allowlisted privileged execution using the correct owner key.
-- Fail-closed rights checks on every request and immediately before commit.
-- Rights vocabulary and persistent grant/revocation schemas.
-- Complete audit trail without secrets.
-- Clear Compatibility Security status.
+- One native local owner per household node.
+- Terminal bootstrap using the retained publisher or host identity.
+- Native username/password `Login`, expiring SID storage, and native `Logout`.
+- Deterministic drive grant and fail-closed MiMei-right checks on every protected request.
+- Allowlisted privileged execution with no client-supplied command, session, or key path.
+- Secret-free setup and application logs.
+- Clear native owner-security and private-local distribution status.
 
 ### Feature-flagged until proven
 
 - Delegated key-proof authentication.
+- Registered application device proof and revocation.
 - Delegated View, Modify, Publish, and Delete grants.
 - Recipient content-key wrapping.
 - Access-management UI.

@@ -5,11 +5,14 @@
 **Storage authority:** One File-type MiMei directory tree
 
 **Default drive mark:** `lifeDrive`
-**Registration:** Not required
+**Local owner:** Required by the current web implementation
+**Public address:** Registered by default; `--skip-domain` keeps setup LAN-only
 
 ## 1. Purpose
 
 LifeDrive uses Leither's File MiMei as a cloud-drive filesystem. Phase I does not place a database or JSON object graph above that filesystem. Directories, names, and file paths are the authoritative model.
+
+The username and AV1 subdomain are control-plane identity, not part of the drive tree. The deterministic drive remains keyed by the published application ID, extension, fixed mark, type, and publisher identity. Changing or retrying public-address registration never migrates file content or publishes the drive MiMei.
 
 ## 2. Default Drive Identity
 

@@ -13,7 +13,7 @@ This directory contains the current partner-level product and business documents
 - [LifeDrive UI Specification](LIFEDRIVE_UI_SPEC.md) — Information architecture, screen behavior, native platform patterns, states, and wording.
 - [Inoku / LifeDrive Visual Design](LIFEDRIVE_VISUAL_DESIGN.md) — Brand architecture, color, typography, layout, components, status semantics, and accessibility.
 - [LifeDrive Data Model](LIFEDRIVE_DATA_MODEL.md) — Canonical File-type MiMei tree, JSON objects, encryption envelopes, commits, trash, and synchronization.
-- [LifeDrive Interim Security](LIFEDRIVE_INTERIM_SECURITY.md) — Per-user Leither key-file custody, Compatibility Security, scoped rights, grants, revocation, auditing, and native-Leither migration.
+- [LifeDrive Owner Security](LIFEDRIVE_INTERIM_SECURITY.md) — Native local-owner login, SID and MiMei-right enforcement, retained-node recovery, and deferred device/delegation design.
 - [General Design](GENERAL_DESIGN.md) — Product vision, layered architecture, personal AI strategy, implementation stages, and development priorities.
 - [Simple Business Plan](BUSINESS_PLAN.md) — Customers, product tiers, revenue model, go-to-market plan, costs, risks, milestones, and metrics.
 - [Detailed Layered Design](LAYERED_DESIGN.md) — Extended architecture, implementation detail, safeguards, and open decisions.

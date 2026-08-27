@@ -37,7 +37,7 @@ Unless a requirement names one platform, it applies to web, iOS, and Android wit
 |---|---|---|---|
 | AUTH-001 | P0 | The client shall connect to a manually entered or previously saved Leither node. | A valid node can be reached and its identity and version displayed. |
 | AUTH-002 | P0 | The client shall reject an incompatible node or API contract. | The user sees an actionable compatibility error before opening the drive. |
-| AUTH-003 | P0 | A self-hosting owner shall install and configure LifeDrive with `npx --yes @inoku/lifedrive` over SSH on the Leither node. | The npm launcher invokes a checksum-verifying GitHub Release bootstrap that checks the chosen username with AV1, publishes the app, creates or recovers the owner, immediately binds the same username to the app MID, disables any retired upload companion, and directs the owner to `<username>.inoku.uk`. |
+| AUTH-003 | P0 | A self-hosting owner shall install and configure LifeDrive with `npx --yes @inoku/lifedrive` from a terminal on the Leither node. | The npm package verifies its included installer bundle, checks the chosen username with AV1, publishes the app, creates or recovers the owner, immediately binds the same username to the app MID, disables any retired upload companion, and directs the owner to `<username>.inoku.uk`. |
 | AUTH-004 | P0 | The client shall show the node identity and active native security backend in diagnostics. | The connected node and Leither-native security state are visible after owner sign-in. |
 | AUTH-005 | P0 | Owner credentials shall remain on the physically owned node. | Setup state, browser storage, AV1 requests, and logs contain no owner password or node/publisher private key. |
 | AUTH-006 | P1 | An authenticated session shall pause and resume transfers without losing acknowledged ranges. | Session renewal does not require restarting a completed upload range. |
@@ -50,12 +50,13 @@ Unless a requirement names one platform, it applies to web, iOS, and Android wit
 | AUTH-013 | P0 | AV1 shall keep username/AppID reservation records private. | Forward and reverse records are committed locally on AV1 without `MiMeiPublish` or provider advertisement; public responses expose only availability and the resulting domain. |
 | AUTH-014 | P0 | A setup rerun with an existing local owner shall preserve or deliberately replace the owner password and recover an idempotent AV1 binding. | Interactive setup offers to keep the current password by default or enter and confirm a replacement; `--recover` goes directly to replacement. When local domain state is missing, setup skips the availability-only check, submits the saved username with the published app MID, accepts the same existing pair, and rejects a conflicting pair. |
 | AUTH-015 | P0 | A newly granted owner shall be able to sign in before the drive has a committed version. | Authorization falls back from missing `last` to rights on the same drive's `cur`, then `drive_open` commits the initial root before normal reads begin. |
+| AUTH-016 | P0 | Login guidance shall describe the required node command without prescribing a remote-shell tool. | The login page links `npx --yes @inoku/lifedrive`, says to run it on the Leither server, and does not tell an experienced owner to use SSH or rerun recovery for an authorization error. |
 
-### 3.1 Interim Access Rights
+### 3.1 Native Owner and Future Delegated Rights
 
 | ID | Priority | Requirement | Acceptance |
 |---|---|---|---|
-| ACC-001 | P0 | All protected operations shall pass through `SecurityCompat`. | No client route or background worker invokes a privileged Leither operation directly. |
+| ACC-001 | P0 | All protected operations shall pass through the shared native authorization boundary. | No client route or background worker invokes a privileged Leither operation without an expiring SID and MiMei-right check. |
 | ACC-002 | P0 | The service shall use stable rights named View, Modify, Publish, Delete, and Manage Access. | No client behavior depends on temporary numeric Leither right values. |
 | ACC-003 | P1 | Future delegated rights shall be scoped by drive and normalized canonical path. | Path traversal cannot broaden scope; rename or move explicitly changes the scoped path. |
 | ACC-004 | P0 | Modify shall not imply Publish, Delete, or Manage Access. | Each independent denied action remains denied for a Modify-only principal. |
@@ -64,9 +65,9 @@ Unless a requirement names one platform, it applies to web, iOS, and Android wit
 | ACC-007 | P1 | When delegated access is enabled, long-running mutations shall recheck authorization immediately before commit. | Revoking Modify during upload prevents the upload from entering a backup. |
 | ACC-008 | P1 | Compatibility policy state shall remain outside the fundamental drive hierarchy and catalog model. | Listing and reading `lifeDrive` never depends on a grant JSON tree. |
 | ACC-009 | P1 | Every privileged operation shall cite the backend, action, canonical path, and decision in a secret-free audit record when auditing is enabled. | A decision can be explained without exposing key or session material. |
-| ACC-010 | P0 | The trusted executor shall map application actions to an allowlist of Leither operations and a fixed owner key handle. | Requests cannot supply raw commands, arguments, or key paths. |
+| ACC-010 | P0 | The MApp shall map application actions to an allowlist of Leither operations and derive its author session internally. | Requests cannot supply raw commands, `lapi` symbols, publisher sessions, or key paths. |
 | ACC-011 | P1 | Delegated rights shall remain feature-flagged until key-proof and recipient-key delivery gates pass. | A deployment lacking either capability exposes owner-only mode. |
-| ACC-012 | P1 | The security backend shall be replaceable by versioned native Leither enforcement. | Clients and business operations do not change when the backend switches. |
+| ACC-012 | P1 | Future device and delegated enforcement shall extend the versioned native owner boundary. | Clients and business operations retain the same action vocabulary when device proof or delegated grants are added. |
 
 ### 3.2 LifeDriveServerApp
 
@@ -80,7 +81,7 @@ Unless a requirement names one platform, it applies to web, iOS, and Android wit
 | SRV-006 | P0 | Normal reads shall use `last`; a logical mutation shall complete its `/appDrive` changes, flush once, and assign that root with `MFSetCid`. | Readers observe either the previous state or the complete new operation, never an intermediate file tree. |
 | SRV-007 | P0 | The server shall serialize commits per drive and enforce expected version plus idempotency. | Concurrent stale writes conflict safely, and retrying a lost response produces one logical commit. |
 | SRV-008 | P0 | Upload bodies shall enter through Leither's configured RPC endpoint and assemble in temporary-file storage outside the drive tree. | Negotiated bounded chunks use authoritative offsets; neither browser nor MApp buffers the complete file, and no partial object is visible. |
-| SRV-009 | P0 | The registration-free household server shall deterministically resolve one File MiMei using mark `lifeDrive`. | Repeated calls return the same drive MiMei without a username or user ID. |
+| SRV-009 | P0 | The single-owner household server shall deterministically resolve one File MiMei using mark `lifeDrive`. | Repeated calls under the same published application identity return the same drive MiMei; the username and AV1 domain do not change its storage identity. |
 | SRV-010 | P1 | Optional metadata shall be introduced only for information the filesystem cannot represent and shall remain outside the fundamental path model. | Disabling or deleting rebuildable metadata does not prevent listing or reading the drive tree. |
 | SRV-011 | P0 | Internal enrichment shall not block ordinary file storage or become hierarchy authority. | Disabling enrichment still permits correct browse, upload, download, rename, move, trash, restore, and export. |
 | SRV-012 | P0 | Server errors and logs shall exclude secrets and private content. | Responses and logs contain request IDs and safe codes but no keys, tokens, private paths, plaintext filenames where protected, binary content, or raw exception objects. |
@@ -226,7 +227,7 @@ Unless a requirement names one platform, it applies to web, iOS, and Android wit
 | SEC-009 | P0 | Owner key files shall remain outside MiMei, repositories, logs, diagnostics, and client requests. | Secret inspection finds no owner key or key bytes in those locations. |
 | SEC-010 | P0 | POSIX key files shall require mode `0600` and a non-shared location outside explicit development override. | Unsafe permissions prevent privileged production startup. |
 | SEC-011 | P0 | The owner signing key shall not be used directly for payload encryption. | File objects use independently generated data keys and wrapped-key envelopes. |
-| SEC-012 | P0 | The product shall disclose Compatibility Security and its bypass limitations. | UI and diagnostics do not claim native decentralized enforcement. |
+| SEC-012 | P0 | The product shall disclose the native single-owner boundary and physical-node limitations. | UI and diagnostics identify native Leither owner authentication without claiming device proof, delegated access, or protection from the node administrator. |
 
 ## 15. Accessibility, Localization, and Usability
 

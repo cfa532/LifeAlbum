@@ -14,13 +14,15 @@ Detailed implementation contracts:
 - `LIFEDRIVE_UI_SPEC.md` — shared information architecture and native platform interaction.
 - `LIFEDRIVE_DATA_MODEL.md` — canonical direct File-type MiMei tree and path rules.
 - `LIFEDRIVE_SERVER_APP.md` — server entries, responsibilities, API boundary, and development plan.
-- `LIFEDRIVE_INTERIM_SECURITY.md` — temporary per-user key, session, rights, and migration boundary.
+- `LIFEDRIVE_INTERIM_SECURITY.md` — current native owner boundary plus deferred delegation and compatibility history.
 
 ## 1. Phase I Goal
 
 Phase I delivers a dependable personal cloud drive on three client platforms. It proves that a user can create a drive on Leither, manage files from multiple devices, complete large transfers safely, recover from interruptions, and understand whether data is committed to the private local node.
 
 This phase builds Inoku as a standalone storage product. The same server behavior and object contract apply to all three clients, while each client uses its platform's native UI, background execution, security, and file-selection facilities. Internal event, timeline, topic, and theme metadata may be maintained privately, but it does not shape the Phase I interface or navigation.
+
+The implemented web vertical slice uses one Vue client, one flat interpreted Go MApp, one deterministic File MiMei, native username/password login, Leither-only adaptive chunk uploads, private-local drive commits, owner-managed node capacity, and AV1-backed public subdomains. The iOS and Android sections remain the cross-platform target rather than a claim that those clients already implement every web capability.
 
 ## 2. Platform Decision
 
@@ -49,12 +51,12 @@ The clients do not share UI code. They share:
 
 ### 3.1 Included
 
-- One default household drive marked `lifeDrive`, with no registration requirement.
+- One default household drive marked `lifeDrive`, protected by one native local owner.
 - A LifeDriveServerApp deployed inside Leither as one flat Go MApp using built-in `lapi` only.
 - A versioned client/server API through which all privileged drive operations pass.
 - Connection to an existing Leither node.
-- Server-author key handling and security-capability detection.
-- Interim `SecurityCompat` authorization using the server's configured Leither author key; its filename is deployment-specific.
+- Retained publisher or host identity for application publication and owner recovery.
+- Native Leither username/password login, expiring browser SID, and MiMei-right authorization.
 - File and folder browsing.
 - Upload, download, preview, rename, move, copy, trash, restore, and purge.
 - Multiple-file transfer queues with progress, retry, cancel, and resume.
@@ -83,9 +85,9 @@ The clients do not share UI code. They share:
 
 ## 4. User Roles and Authority
 
-Phase I has one local household role: the drive owner. A self-hosting user runs `npx --yes @inoku/lifedrive` over SSH on the physically controlled Leither node. The dependency-free npm launcher fetches the versioned GitHub Release installer. Setup asks once for the canonical username and local password, has AV1 check that username before local account creation, publishes LifeDrive, registers the local identity, grants its UID rights on the deterministic drive, and immediately asks AV1 to recheck, reserve, and bind `<username>.inoku.uk` to the household app MID under AV1's retained program identity. It then disables any retired upload companion and directs the owner to that domain. The password never leaves the node. Afterward, the browser keeps only the expiring SID returned by native `Login`; it never receives a key filename or private key.
+Phase I has one local household role: the drive owner. A self-hosting user runs `npx --yes @inoku/lifedrive` in a terminal on the physically controlled Leither node. The npm package already contains the versioned installer, checksum, and application bundle. Setup asks once for the canonical username and local password, has AV1 check that username before local account creation, publishes LifeDrive, registers the local identity, grants its UID rights on the deterministic drive, and immediately asks AV1 to recheck, reserve, and bind `<username>.inoku.uk` to the household app MID under AV1's retained program identity. It then disables any retired upload companion and directs the owner to that domain. The password never leaves the node. A rerun defaults to retaining it and offers deliberate replacement. Afterward, the browser keeps only the expiring SID returned by native `Login`; it never receives a key filename or private key.
 
-Installation state is durable and resumable, but credentials are not. If AV1 is unavailable, the local owner and drive remain ready and only public-address registration is pending. A retry resolves the same deterministic app and drive rather than creating another identity. Recovery is an explicit SSH operation authenticated by the retained node or publisher key.
+Installation state is durable and resumable, but credentials are not stored by LifeDrive. If AV1 is unavailable, the local owner and drive remain ready and only public-address registration is pending. A retry resolves the same deterministic app and drive rather than creating another identity. Recovery is an explicit terminal operation authenticated by the retained node or publisher key.
 
 LifeDriveServerApp routes privileged operations through `access_check`, which verifies the caller SID and native MiMei rights. The deployment-specific publisher or node host key remains the local recovery authority. Delegated users, device-specific identities, and anonymous upload capabilities remain future layers.
 
@@ -108,9 +110,10 @@ The user can:
 - See whether the node is reachable and compatible.
 - Open or create the deterministic File MiMei with mark `lifeDrive`.
 - Reconnect automatically to the configured household drive.
-- See that the current build is registration-free and uses Compatibility Security.
+- Sign in with the native local owner created during node setup.
+- See the native security backend, owner MID, active node, and private-local drive policy.
 
-The client displays the target node identity in diagnostics so the user can recognize the configured household server. It does not present registration, login, device, or delegated-right controls before those capabilities are real.
+The client displays the target node identity in diagnostics so the user can recognize the configured household server. It presents owner login and sign-out, but does not present device or delegated-right controls before those capabilities are implemented.
 
 ### 5.2 File and Folder Browser
 
@@ -227,7 +230,7 @@ The settings/status experience shows:
 
 - Connected Leither node identity and version.
 - Authoritative drive `mid` and current committed version.
-- Reachability and Compatibility Security status.
+- Reachability and native owner-security status.
 - Current Leither `StorageMax`, an owner-only whole-GB adjustment, and a restart-required notice after saving.
 - Explicit private-local distribution status for the household File MiMei.
 - Used and available storage.
@@ -452,8 +455,8 @@ Every error contains a stable machine code, localized user message key, retryabi
 - Freeze the server entry catalog, response envelope, direct-path API behavior, and error codes.
 - Implement LifeDriveServerApp health, capabilities, Leither adapter, and centralized authorization entries without third-party libraries.
 - Establish Vue, UIKit, and Kotlin application shells.
-- Implement `SecurityCompat`, the fixed deployment key handle, and registration-free drive open/create.
-- Enforce safe key-file permissions, allowlisted privileged calls, and Compatibility Security disclosure.
+- Implement native owner setup, login SID handling, deterministic drive rights, and first-version drive initialization.
+- Enforce retained-key isolation, allowlisted privileged calls, and native-security disclosure.
 - Establish shared fixtures and error-code catalog.
 
 ### Milestone 2 — Web and Server Vertical Slice

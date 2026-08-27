@@ -11,6 +11,7 @@ LifeDriveServerApp is the Leither-hosted backend for the Inoku foreground client
 - No database-style `Get`, `Set`, hash, list, set, or sorted-set persistence.
 - Normal storage reads use committed `last` or an explicit immutable version.
 - Privileged operations pass through `access_check`, require an expiring native Leither SID, and fail closed unless that identity can open the drive with the required MiMei rights.
+- A newly granted empty drive may verify the same MID's `cur` right when `last` does not exist; the web client then calls `drive_open` to create the first committed root before normal reads.
 - Responses use the LifeDrive v1 envelope and never serialize raw exceptions or requests.
 
 The ordinary Go compiler may be used for syntax and type checking. Leither remains the only deployed server dependency.
@@ -134,6 +135,8 @@ Deployment follows this order:
 The application `appId` is determined by the publisher identity and application directory name and becomes publishable after backup. The value passed to `mimei publish --mid` must therefore be queried after the successful backup; it must not be hardcoded or copied from another publisher's application.
 
 The included `lifeDrive.sh` implements this sequence. It defaults to the node identity from `hostkey.cfg`; an existing installation created with a separate publisher key can set `LIFEDRIVE_PUBLISHER_KEY` and `LIFEDRIVE_PUBLISHER_CERT`. After a successful keyed publication, the script saves only the key path in the protected `lifeDrive.publisher-key` state file. Publication and owner recovery automatically reuse that path. If the selected identity's derived app MID disagrees with the saved app MID, publication stops before upload instead of creating an accidental second application.
+
+The application lifecycle is not complete merely because new files can be read from application `cur`. `lapp backup` must advance `last`, `lapp showapp` must return the expected App MID, and `mimei publish` must succeed. If upload or backup times out, setup reports publication failure and the prior `last` remains the active web and MApp version; retrying continues with the same application identity.
 
 `@inoku/lifedrive` is a small, self-contained Node.js launcher package holding `lifedrive-install.sh`, the checksum, and the matching release bundle. It requires a running Leither service, then executes the packaged bootstrap without contacting GitHub. The bootstrap independently confirms that service, derives the Leither root from its executable, verifies the bundled archive SHA-256, and installs the application beneath the detected root. `--leither-root` is only needed to disambiguate multiple running instances. `lifeDrive-setup.sh` coordinates the AV1 availability check, app publication, local owner creation, immediate AV1 reservation/domain binding, and removal of any retired 8011 companion. Setup and recovery are terminal operations on the physically controlled node; there is no temporary web setup service.
 

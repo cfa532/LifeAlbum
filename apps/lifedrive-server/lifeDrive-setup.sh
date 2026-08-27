@@ -62,6 +62,10 @@ export LIFEDRIVE_WORKDIR="$LEITHER_WORKDIR"
 export LIFEDRIVE_LEITHER_PATH="$LEITHER_BIN"
 export LIFEDRIVE_APP_NAME="lifeDrive"
 
+detail_log="$LEITHER_WORKDIR/lifeDrive-setup.log"
+umask 077
+: > "$detail_log"
+
 owner_state="$LEITHER_WORKDIR/lifeDrive.owner"
 domain_state="$LEITHER_WORKDIR/lifeDrive.domain"
 saved_owner_name=""
@@ -154,21 +158,51 @@ else
   fi
 fi
 
-echo "Publishing LifeDrive with this node's retained identity..."
-"$SCRIPT_DIR/lifeDrive.sh"
+echo "Publishing the LifeDrive application..."
+if ! "$SCRIPT_DIR/lifeDrive.sh" >> "$detail_log" 2>&1; then
+  echo "LifeDrive application publication failed." >&2
+  echo "Details: $detail_log" >&2
+  exit 1
+fi
+app_mid=$(tr -d '[:space:]' < "$LEITHER_WORKDIR/lifeDrive.appid")
+echo "LifeDrive application published."
 
 if (( RESET_PASSWORD )); then
   export LIFEDRIVE_RESET_PASSWORD=1
 fi
-LIFEDRIVE_OWNER_NAME="$owner_name" \
+echo "Preparing the LifeDrive owner..."
+if ! LIFEDRIVE_OWNER_NAME="$owner_name" \
   LIFEDRIVE_OWNER_PASSWORD="$owner_password" \
   LIFEDRIVE_OWNER_PASSWORD_PROVIDED=1 \
-  "$SCRIPT_DIR/lifeDrive-owner.sh"
+  "$SCRIPT_DIR/lifeDrive-owner.sh" >> "$detail_log" 2>&1; then
+  echo "LifeDrive owner setup failed." >&2
+  echo "Details: $detail_log" >&2
+  exit 1
+fi
+echo "LifeDrive owner '$owner_name' is ready."
 unset owner_password owner_password_confirmation LIFEDRIVE_OWNER_PASSWORD LIFEDRIVE_OWNER_PASSWORD_PROVIDED
 unset LIFEDRIVE_RESET_PASSWORD
 
 if (( registration_enabled )); then
-  LIFEDRIVE_PUBLIC_USERNAME="$owner_name" "$SCRIPT_DIR/lifeDrive-register.sh"
+  echo "Registering the public LifeDrive address..."
+  set +e
+  registration_output=$(LIFEDRIVE_PUBLIC_USERNAME="$owner_name" "$SCRIPT_DIR/lifeDrive-register.sh" 2>&1)
+  registration_status=$?
+  set -e
+  printf '%s\n' "$registration_output" >> "$detail_log"
+  if (( registration_status != 0 )); then
+    echo
+    echo "LifeDrive was updated locally, but its public address was not registered." >&2
+    case "$registration_output" in
+      *inoku.registry.username_taken*) echo "The requested username is bound to a different LifeDrive app." >&2 ;;
+      *inoku.registry.app_already_registered*) echo "This LifeDrive app is already bound to a different username." >&2 ;;
+      *registry_timeout*|*registry_unavailable*) echo "AV1 could not be reached. The local drive remains ready." >&2 ;;
+      *) echo "AV1 rejected the address request." >&2 ;;
+    esac
+    echo "Details: $detail_log" >&2
+    exit "$registration_status"
+  fi
+  echo "Public address registered."
 elif [[ ! -s "$domain_state" && "$SKIP_DOMAIN" != "1" ]]; then
   echo "Local LifeDrive setup is complete."
   echo "Rerun with --registry-url when the AV1 registration endpoint is available."
@@ -177,13 +211,13 @@ fi
 "$SCRIPT_DIR/lifeDrive-remove-stream-service.sh"
 
 echo
-echo "LifeDrive setup finished."
+echo "LifeDrive setup complete."
+echo "Owner: $owner_name"
+echo "App MID: $app_mid"
 if [[ -s "$domain_state" ]]; then
   domain=$(tr -d '\r\n' < "$domain_state")
   echo "Open LifeDrive: https://$domain/"
 else
-  app_mid=$(tr -d '\r\n' < "$LEITHER_WORKDIR/lifeDrive.appid")
-  echo "App MID: $app_mid"
   lan_ip=$(leither_lan_ip)
   service_port=$(leither_service_port)
   if [[ -n "$lan_ip" ]]; then

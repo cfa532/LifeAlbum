@@ -10,6 +10,8 @@ MMCreate(av1ProgramSid, "", "inoku.username/v1", username, 2, 0x07276704)
 
 It also derives a reverse binding MID from the submitted LifeDrive app MID using the fixed extension `inoku.app-binding/v1`. This makes the registry one-to-one: a username cannot name two apps, and an app MID cannot acquire two usernames. Repeating the same pair is idempotent; any different pairing is rejected. Both deterministic records are committed locally on AV1 with `MMBackup` but are never published or provided. Their `last` values are private control-plane state; only the resulting domain resolution is public.
 
+An availability check may create the deterministic username MiMei as a side effect of `MMCreate`, but that empty MiMei is not a reservation. Existence is established only when the fixed `inoku.username` key contains a committed record. Repeated checks therefore remain read-only in registry semantics and cannot poison the later reservation.
+
 Only a caller with the same UID as the registry application author may check or reserve a name. The `register-username.sh` operator command must therefore run as AV1's program user from the Leither work directory containing the protected `hostkey.cfg`. It serializes registrations, reserves the name for the supplied LifeDrive app MID, then runs `Leither mimei setdomain <app-mid> <username>.inoku.uk` without `-k`, intentionally using AV1's retained node identity. A reservation retry for the same app MID is idempotent, so a transient domain-binding failure can be retried safely.
 
 Usage after the registry application has been published and its MID saved in `inokuRegistry.appid`:

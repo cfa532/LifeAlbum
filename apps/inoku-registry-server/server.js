@@ -186,7 +186,7 @@ const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
     if (req.method === "GET" && url.pathname === "/health") {
-      sendJson(res, 200, { success: true, data: { service: "InokuRegistryServer", status: "ready", version: "5", registration: REQUIRE_ENROLLMENT ? "enrollment" : "self_service", records: "private" } });
+      sendJson(res, 200, { success: true, data: { service: "InokuRegistryServer", status: "ready", version: "6", registration: REQUIRE_ENROLLMENT ? "enrollment" : "self_service", records: "private" } });
       return;
     }
     const isCheck = req.method === "POST" && url.pathname === "/v1/usernames/check";

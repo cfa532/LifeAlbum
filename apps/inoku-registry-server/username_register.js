@@ -27,6 +27,12 @@
         try {
             const sid = lapi.MMOpen(authorSid, mid, "last")
             let value = lapi.Get(sid, key)
+            // MMCreate establishes the deterministic MiMei even during a
+            // read-only availability check. An openable but empty MiMei is not
+            // a reservation; only the fixed record key establishes one.
+            if (value === undefined || value === null || value === "") {
+                return { exists: false, value: null }
+            }
             if (typeof value === "string") {
                 try { value = JSON.parse(value) }
                 catch (_) { return { exists: true, value: null } }

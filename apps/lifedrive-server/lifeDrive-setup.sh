@@ -4,7 +4,7 @@ set -euo pipefail
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 LEITHER_WORKDIR="${LIFEDRIVE_WORKDIR:-$(cd "$SCRIPT_DIR/.." && pwd)}"
 LEITHER_BIN="${LIFEDRIVE_LEITHER_PATH:-$LEITHER_WORKDIR/Leither}"
-REGISTRY_URL="${LIFEDRIVE_REGISTRY_URL:-}"
+REGISTRY_URL="${LIFEDRIVE_REGISTRY_URL:-https://registry.inoku.uk/v1/usernames/register}"
 RESET_PASSWORD=0
 SKIP_DOMAIN=0
 
@@ -76,6 +76,37 @@ is_identifier() {
   (( ${#value} >= 8 && ${#value} <= 256 )) && [[ "$value" =~ ^[A-Za-z0-9_-]+$ ]]
 }
 
+leither_service_port() {
+  local vars_file="$LEITHER_WORKDIR/SystemVars.json"
+  if [[ ! -f "$vars_file" ]]; then vars_file="$LEITHER_WORKDIR/systemvars.json"; fi
+  local port=""
+  if [[ -f "$vars_file" ]]; then
+    port=$(sed -n 's/.*"ServicePort"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p' "$vars_file" | head -n 1)
+  fi
+  if [[ ! "$port" =~ ^[0-9]+$ ]] || (( port < 1 || port > 65535 )); then port=4800; fi
+  printf '%s' "$port"
+}
+
+leither_lan_ip() {
+  local candidates="" candidate="" fallback=""
+  if command -v hostname >/dev/null 2>&1; then
+    candidates=$(hostname -I 2>/dev/null || true)
+  fi
+  if [[ -z "$candidates" ]] && command -v ifconfig >/dev/null 2>&1; then
+    candidates=$(ifconfig 2>/dev/null | awk '/inet / { print $2 }' | tr '\n' ' ')
+  fi
+  for candidate in $candidates; do
+    [[ "$candidate" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || continue
+    [[ "$candidate" == 127.* || "$candidate" == 169.254.* ]] && continue
+    if [[ "$candidate" == 10.* || "$candidate" == 192.168.* || "$candidate" =~ ^172\.(1[6-9]|2[0-9]|3[01])\. ]]; then
+      printf '%s' "$candidate"
+      return
+    fi
+    fallback="${fallback:-$candidate}"
+  done
+  printf '%s' "$fallback"
+}
+
 owner_name="${LIFEDRIVE_OWNER_NAME:-}"
 if [[ -z "$owner_name" ]]; then
   owner_default="${saved_owner_name:-drive}"
@@ -110,14 +141,9 @@ if [[ -s "$domain_state" ]]; then
 elif (( SKIP_DOMAIN )); then
   echo "Public-address registration skipped."
 else
-  if [[ -z "$REGISTRY_URL" ]]; then
-    read -r -p "AV1 registration URL (leave blank to finish locally): " REGISTRY_URL
-  fi
-  if [[ -n "$REGISTRY_URL" ]]; then
-    registration_enabled=1
-    export LIFEDRIVE_REGISTRY_URL="$REGISTRY_URL"
-    LIFEDRIVE_PUBLIC_USERNAME="$owner_name" "$SCRIPT_DIR/lifeDrive-register.sh" --check "$owner_name"
-  fi
+  registration_enabled=1
+  export LIFEDRIVE_REGISTRY_URL="$REGISTRY_URL"
+  LIFEDRIVE_PUBLIC_USERNAME="$owner_name" "$SCRIPT_DIR/lifeDrive-register.sh" --check "$owner_name"
 fi
 
 echo "Publishing LifeDrive with this node's retained identity..."
@@ -150,4 +176,11 @@ if [[ -s "$domain_state" ]]; then
 else
   app_mid=$(tr -d '\r\n' < "$LEITHER_WORKDIR/lifeDrive.appid")
   echo "App MID: $app_mid"
+  lan_ip=$(leither_lan_ip)
+  service_port=$(leither_service_port)
+  if [[ -n "$lan_ip" ]]; then
+    echo "Open on this LAN: http://$lan_ip:$service_port/entry?aid=$app_mid&ver=last"
+  else
+    echo "Open from another device with this server's LAN IP: http://<LAN-IP>:$service_port/entry?aid=$app_mid&ver=last"
+  fi
 fi

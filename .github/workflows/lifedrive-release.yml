@@ -43,7 +43,7 @@ jobs:
           cp apps/lifedrive-server/*.sh release/lifeDrive/
           cp -R apps/inoku-web-demo/dist/lifedrive-web/. release/lifeDrive/
           chmod 700 release/lifeDrive/*.sh
-          tar -C release -czf lifedrive-bundle.tar.gz lifeDrive
+          COPYFILE_DISABLE=1 tar --no-xattrs -C release -czf lifedrive-bundle.tar.gz lifeDrive
           sha256sum lifedrive-bundle.tar.gz > lifedrive-bundle.tar.gz.sha256
           cp apps/lifedrive-server/lifedrive-install.sh .
 

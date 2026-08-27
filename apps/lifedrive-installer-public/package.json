@@ -6,7 +6,8 @@
     "lifedrive": "bin/lifedrive.js"
   },
   "files": [
-    "bin/lifedrive.js"
+    "bin/lifedrive.js",
+    "dist"
   ],
   "engines": {
     "node": ">=18"

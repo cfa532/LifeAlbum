@@ -147,7 +147,11 @@ cleanup() {
 }
 trap cleanup EXIT HUP INT TERM
 
-echo "Downloading the latest LifeDrive release from GitHub..."
+if [[ "$RELEASE_BASE" == file://* ]]; then
+  echo "Loading the LifeDrive release included with the npm package..."
+else
+  echo "Downloading the latest LifeDrive release from GitHub..."
+fi
 curl -fL --retry 3 --connect-timeout 20 -o "$INSTALL_TEMP/$ARCHIVE_NAME" "$RELEASE_BASE/$ARCHIVE_NAME"
 curl -fL --retry 3 --connect-timeout 20 -o "$INSTALL_TEMP/$CHECKSUM_NAME" "$RELEASE_BASE/$CHECKSUM_NAME"
 

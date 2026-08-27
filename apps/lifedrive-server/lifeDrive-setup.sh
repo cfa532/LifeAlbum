@@ -17,7 +17,6 @@ Options:
   --skip-domain             Finish local setup without registering an inoku.uk address.
   --registry-url URL        AV1 public-address registration endpoint.
   --publisher-key FILE      Publish with a retained key instead of hostkey.cfg.
-  --stream-host ADDRESS     Stream listener address (default: 0.0.0.0).
   -h, --help                Show this help.
 EOF
 }
@@ -35,11 +34,6 @@ while (( $# )); do
       shift
       [[ $# -gt 0 ]] || { echo "--publisher-key requires a file" >&2; exit 2; }
       export LIFEDRIVE_PUBLISHER_KEY="$1"
-      ;;
-    --stream-host)
-      shift
-      [[ $# -gt 0 ]] || { echo "--stream-host requires an address" >&2; exit 2; }
-      export LIFEDRIVE_STREAM_HOST="$1"
       ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Unknown option: $1" >&2; usage >&2; exit 2 ;;
@@ -77,7 +71,7 @@ fi
 "$SCRIPT_DIR/lifeDrive-owner.sh"
 unset LIFEDRIVE_RESET_PASSWORD
 
-"$SCRIPT_DIR/lifeDrive-install-service.sh"
+"$SCRIPT_DIR/lifeDrive-remove-stream-service.sh"
 
 domain_state="$LEITHER_WORKDIR/lifeDrive.domain"
 if [[ -s "$domain_state" ]]; then

@@ -84,14 +84,14 @@ Partitioning by account, collection, or sharing boundary is deferred until it so
 
 ## 5. Server API Shape
 
-Metadata, reads, and ordinary mutations use Hprose `RunMApp(entry, request, args)` against Leither's `/webapi/` endpoint. Large file bytes use one continuous HTTP request to the dependency-free LifeDrive stream companion on the same node. The companion writes to a local temporary file and invokes Leither locally, avoiding repeated MApp serialization and dispatch for the payload.
+Metadata, reads, mutations, and uploads use Hprose `RunMApp(entry, request, args)` against Leither's configured `/webapi/` endpoint. LifeDrive is one flat interpreted Go MApp. Upload chunks travel as binary `args` and use authoritative offsets. The browser starts at 1 MiB, grows fast successful transfers up to 4 MiB, and reduces the next chunk after a slow request; the MApp enforces the 4 MiB ceiling.
 
 Current direct-tree entries:
 
 - `drive_open`: resolve the deterministic File MiMei.
 - `drive_list`: walk committed directories and return path-derived objects.
 - `folder_create`: create a directory path and back up.
-- `upload_begin`, `upload_write`, `upload_complete`, `upload_abort`: legacy MApp upload fallback.
+- `upload_begin`, `upload_write`, `upload_complete`, `upload_abort`: primary Leither-only upload path.
 - `file_get_info`: inspect a committed path.
 - `file_read`: read a committed byte range.
 
@@ -169,13 +169,13 @@ Clients may keep local item IDs for UI stability, but the Phase I remote identit
 
 ## 8. Security
 
-All privileged operations pass through `access_check`. It requires an expiring SID returned by Leither's username/password `Login`, derives the drive with the publisher identity, and verifies the caller's native MiMei rights by opening `last` for views or `cur` for mutations. Streamed uploads use the same decision before any bytes are accepted.
+All privileged operations pass through the shared Go authorization boundary. It requires an expiring SID returned by Leither's username/password `Login`, derives the drive with the publisher identity, and verifies the caller's native MiMei rights by opening `last` for views or `cur` for mutations. Every upload chunk is authenticated before it is written.
 
 The username/password key remains on the physically owned node. The browser stores only the SID in session storage. The publisher or node host key is the recovery root and can rerun owner setup to restore a grant; it is never sent to the browser or stored in the application directory.
 
 The public username is reserved by the AV1 registry under one fixed program identity. It is not derived under each household's publisher identity, because different LifeDrive publishers would otherwise produce separate MIDs for the same name.
 
-A self-hosting owner installs LifeDrive through SSH on the physically controlled Leither node with `npx --yes @inoku/lifedrive`. The npm package is only a dependency-free launcher for the GitHub Release bootstrap. That bootstrap verifies the bundle checksum, publishes the application with the retained node identity, creates the native local owner, installs the stream service, and asks AV1 for the selected public address. The owner password exists only in the setup process memory while `auth.SetUserInfo` runs. After setup, ordinary use moves entirely to the LifeDrive webpage.
+A self-hosting owner installs LifeDrive through SSH on the physically controlled Leither node with `npx --yes @inoku/lifedrive`. The npm package is only a dependency-free launcher for the GitHub Release bootstrap. That bootstrap verifies the bundle checksum, publishes the Go MApp with the retained node identity, creates the native local owner, disables any retired 8011 companion, and asks AV1 for the selected public address. The owner password exists only in the setup process memory while `auth.SetUserInfo` runs. After setup, ordinary use moves entirely to the LifeDrive webpage.
 
 AV1 exposes a narrow TLS registration endpoint backed by its program user. An enrollment code authorizes the request, which contains only the public username and household application MID. AV1 keeps `hostkey.cfg`, performs `mimei setdomain`, and publishes the deterministic username reservation without exposing general node authority. A pre-provisioned appliance can carry the enrollment code; a manually installed server prompts for it in the SSH setup command.
 
@@ -185,7 +185,7 @@ Key files remain outside the source tree and Git repository regardless of filena
 
 Phase I assumes one authoritative writer. Upload bytes remain temporary until completion. A failed mutation does not update the File MiMei CID; ordinary readers continue using the previous `last` tree.
 
-SSH installation is a resumable local-first sequence: release installed, application published, local owner ready, stream service active, public address registered. Loss of internet or AV1 stops only the public-address step. The local owner and drive remain ready, and the address can be retried without changing the deterministic app or drive identity.
+SSH installation is a resumable local-first sequence: release installed, application published, local owner ready, retired stream service disabled, public address registered. Loss of internet or AV1 stops only the public-address step. The local owner and drive remain ready, and the address can be retried without changing the deterministic app or drive identity.
 
 Later hardening adds per-drive commit serialization, expected-version checks, persistent idempotency keys, restart-safe upload sessions, quotas, and integrity verification.
 
@@ -243,7 +243,7 @@ Version recovery uses Leither's MiMei version and restore functions. The direct 
 
 ## 13. Acceptance Criteria
 
-- The server application remains dependency-free plain JavaScript.
+- The server application remains a dependency-free flat Go MApp interpreted by Leither.
 - The default drive is resolved with mark `lifeDrive` and File type `1`.
 - A registered node-local owner can log in, while an absent, expired, or unauthorized SID is denied.
 - A folder maps to a real directory path.

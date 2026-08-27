@@ -1,36 +1,36 @@
 # LifeDriveServerApp
 
-LifeDriveServerApp is the Leither-hosted backend for the Inoku foreground clients. It follows TweetBackendApp's plain JavaScript MApp structure: each callable entry is one self-contained JavaScript file that receives `request` and `args`, calls built-in `lapi` functions, and returns JSON-compatible data.
+LifeDriveServerApp is the Leither-hosted backend for the Inoku foreground clients. It is one flat Go package named `lapp`. Leither compiles its source with the `ixgo` interpreter and calls the exported `RunMApp` dispatcher for every entry.
 
 ## Runtime contract
 
-- Plain JavaScript only.
-- No Node.js runtime, npm packages, framework, module loader, or third-party library.
-- Every entry is wholly self-contained and ends by invoking itself with `(request, args)`. Leither V0.24.02 exposes a `require` function, but every module request fails with `GoError: Invalid module`; repeated helpers across entries are therefore intentional.
+- Interpreted Go source only; this is not a native binary or a Leither server plugin.
+- One flat `lapp` package with no subpackages, package initializers, downloaded modules, or third-party runtime dependencies.
+- `RunMApp` dispatches entries to ordinary Go functions. Internal entry reuse stays inside the same invocation and does not recursively compile another MApp request.
 - File-type MiMei only for authoritative persistence.
 - No database-style `Get`, `Set`, hash, list, set, or sorted-set persistence.
 - Normal storage reads use committed `last` or an explicit immutable version.
 - Privileged operations pass through `access_check`, require an expiring native Leither SID, and fail closed unless that identity can open the drive with the required MiMei rights.
 - Responses use the LifeDrive v1 envelope and never serialize raw exceptions or requests.
 
-Node.js may be used by developers for a syntax-only check. It is not a server dependency and is not deployed with the application.
+The ordinary Go compiler may be used for syntax and type checking. Leither remains the only deployed server dependency.
 
 ## Entries
 
 | Entry | Exposure | Purpose |
 |---|---|---|
 | `health` | Public | Basic service liveness and architecture identity |
-| `server_capabilities` | Public | Report the installed JavaScript `lapi` functions required by LifeDrive |
+| `server_capabilities` | Public | Report the installed Go-MApp and `lapi` contract required by LifeDrive |
 | `access_get_security_mode` | Public | Disclose the active native-security state |
 | `access_check` | Internal | Central fail-closed authorization decision boundary |
 | `drive_get_state` | Protected | Read MiMei information and version state after authorization |
 | `drive_open` | Development protected | Resolve the deterministic File MiMei marked `lifeDrive` |
 | `drive_list` | Development protected | Walk the committed directory tree in `last` |
 | `folder_create` | Development protected | Create a directory path in `/appDrive`, flush the tree, and commit its CID |
-| `upload_begin` | Legacy development fallback | Validate a destination path and open a temporary upload file |
-| `upload_write` | Legacy development fallback | Write a bounded byte range with `MFSetData` |
-| `upload_complete` | Legacy development fallback | Attach the verified file under `/appDrive`, flush the tree, and commit its CID to the File MiMei |
-| `upload_abort` | Legacy development fallback | Close an abandoned temporary upload |
+| `upload_begin` | Protected | Validate a destination path, authorize the owner, and open a temporary upload file |
+| `upload_write` | Protected | Write a negotiated binary chunk at an authoritative offset with `MFSetData` |
+| `upload_complete` | Protected | Attach the verified file under `/appDrive`, flush the tree, and commit its CID to the File MiMei |
+| `upload_abort` | Protected | Close an abandoned temporary upload |
 | `file_get_info` | Development protected | Inspect a committed file by path |
 | `file_read` | Development protected | Read a bounded file range from `last` with `MFGetData` |
 | `object_move` | Development protected | Rename or move a committed file or directory by canonical path |
@@ -52,13 +52,13 @@ LifeDrive uses the node Files tree at `/appDrive` as its single mutable assembly
 
 Upgrade note: a node that ran an earlier LifeDrive build may already have differences between its committed `last` tree and `/appDrive`, because older folder, move, and copy entries used the separate `cur`/`MMBackup` workflow. Before deploying this revision over real data, the operator must compare those trees and rebuild `/appDrive` from the intended committed version when they differ. The application does not guess which divergent tree should win.
 
-The Phase I web client sends file bytes through the dependency-free `LifeDriveStreamServer` companion on the same gen8 node. One HTTP request streams into a temporary operating-system file. After length verification, the companion adds that local path to IPFS, references its CID at `/appDrive/<path>`, flushes `/appDrive`, and assigns the resulting root CID to the File MiMei. Ordinary lists and reads therefore never expose an unfinished upload. The MApp chunk entries remain as a compatibility fallback, not the preferred LAN transport.
+The web client sends file bytes through Leither's configured `/webapi/` endpoint. `upload_begin` opens a Leither temporary file, `upload_write` carries binary chunks in `RunMApp` arguments, and `upload_complete` validates the assembled size before referencing it under `/appDrive`, flushing once, and assigning the resulting root CID to the File MiMei. Ordinary lists and reads therefore never expose an unfinished upload. The MApp negotiates an adaptive upload range: the browser starts at 1 MiB, may grow successful fast transfers to 4 MiB, and reduces the next chunk after a slow request. The server rejects chunks above 4 MiB.
 
 Trash is implemented without JSON metadata. Each trashed root is moved to `/.lifedrive-trash/<encoded-original-path>`. The encoded name makes the original path reversible, keeps trashed folder subtrees intact, and prevents the hidden trash directory from appearing in normal drive listings.
 
 ## Private development client
 
-When served through a Leither-bound domain, the web client reads the application ID and provider addresses from the bootstrap page's `window.getParam()` block. The node that served the page is used for `/webapi/`, and the companion upload service is reached on that host's configured stream port.
+When served through a Leither-bound domain, the web client reads the application ID and provider addresses from the bootstrap page's `window.getParam()` block. The selected node and its configured Leither port are used for metadata, reads, mutations, and uploads through `/webapi/`.
 
 Local development falls back to the current gen8 private-network target:
 
@@ -69,7 +69,7 @@ Version:      last
 RPC method:   RunMApp
 ```
 
-Each MApp call has the form `RunMApp(entry, request, args)`. The request includes the application ID, `ver: "last"`, LifeDrive API version, request ID, and the SID returned by native `Login(username, password)`. Metadata and ordinary operations use this interface. Large upload bytes use the streamed HTTP companion with the same SID so they cross the LAN once without repeated MApp dispatch.
+Each MApp call has the form `RunMApp(entry, request, args)`. The request includes the application ID, `ver: "last"`, LifeDrive API version, request ID, and the SID returned by native `Login(username, password)`. Upload chunks use the same call with a `Uint8Array` in `args` and an explicit offset in the request.
 
 This private address is intentionally temporary. It is reachable only from a network that can route to gen8 and cannot be called by a normal public HTTPS page because of browser mixed-content and private-network restrictions.
 
@@ -78,7 +78,7 @@ This private address is intentionally temporary. It is reachable only from a net
 The capability entry recognizes the installed API families verified in the local Leither source:
 
 - MiMei lifecycle: `MMCreate`, `MMOpen`, `MMClose`, `MMBackup`, `MMRelease`, `MMRestore`, `MMDelVers`.
-- File sessions: `MMOpenUrl` for committed `mm://<mid>:last/...` reads. Streamed uploads use local `ipfs add`, `files cp`, `files flush`, and `mimei setcid`; the legacy MApp fallback uses `MFOpenTempFile`, `MFSetData`, `MFTemp2Files`, `FilesFlush`, and `MFSetCid`.
+- File sessions: `MMOpenUrl` for committed `mm://<mid>:last/...` reads. Uploads use `MFOpenTempFile`, `MFSetData`, `MFTemp2Files`, `FilesFlush`, and `MFSetCid` inside the MApp.
 - File data: `MFSetData`, `MFGetData`, `MFGetSize`, `MFStat`, `MFGetMimeType`, and `MFReaddir`.
 - Mutable file tree: current `Files*` names and legacy `FS*` names are detected separately so the adapter can be frozen against the installed runtime.
 - Distribution: `MiMeiPublish`, `MiMeiProvide`, `MiMeiFindProvs`, `MiMeiSync`, `MiMeiIsProvider`, `MiMeiUnprovide`, and `MiMeiUnpublish` are probed independently. LifeDrive does not yet expose synchronization to clients. Any future synchronization entry must resolve the owner/provider first and skip `MiMeiSync` when the MiMei is owned by the same node; V0.24.02 can panic when self-sync has no other provider.
@@ -127,7 +127,7 @@ The application `appId` is determined by the publisher identity and application 
 
 The included `lifeDrive.sh` implements this sequence. It defaults to the node identity from `hostkey.cfg`; an existing installation created with a separate publisher key can set `LIFEDRIVE_PUBLISHER_KEY` and `LIFEDRIVE_PUBLISHER_CERT`. After a successful keyed publication, the script saves only the key path in the protected `lifeDrive.publisher-key` state file. Publication and owner recovery automatically reuse that path. If the selected identity's derived app MID disagrees with the saved app MID, publication stops before upload instead of creating an accidental second application.
 
-`@inoku/lifedrive` is a small Node.js launcher that downloads and runs `lifedrive-install.sh`, the public GitHub Release bootstrap. The bootstrap verifies the release bundle SHA-256 before installing the application and stream companion beneath the Leither root. `lifeDrive-setup.sh` then publishes the app, invokes `lifeDrive-owner.sh`, installs the persistent stream service, and optionally invokes `lifeDrive-register.sh`. Setup and recovery are terminal operations on the physically controlled node; there is no temporary web setup service.
+`@inoku/lifedrive` is a small Node.js launcher that downloads and runs `lifedrive-install.sh`, the public GitHub Release bootstrap. The bootstrap verifies the release bundle SHA-256 before installing the application beneath the Leither root. `lifeDrive-setup.sh` then publishes the app, invokes `lifeDrive-owner.sh`, disables any retired 8011 companion from an older installation, and optionally invokes `lifeDrive-register.sh`. Setup and recovery are terminal operations on the physically controlled node; there is no temporary web setup service.
 
 Globally unique username reservation and domain binding still execute on AV1 under AV1's retained program identity. The CLI registration step sends AV1 only the normalized username, published app MID, and a provisioning enrollment code. It never sends the owner password, SID, UID, publisher key, or node host key. If AV1 is unavailable, the local owner remains usable and only the public-address step is retried.
 

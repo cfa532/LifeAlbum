@@ -1,5 +1,5 @@
 import hprose from "hprose-html5";
-import { LIFEDRIVE_APP_ID, LEITHER_NODE_URL, LIFEDRIVE_STREAM_URL, requireLeitherRuntime } from "./leitherRuntime";
+import { LIFEDRIVE_APP_ID, LEITHER_NODE_URL, requireLeitherRuntime } from "./leitherRuntime";
 import { isAuthenticationError, normalizeLoginReply, readOwnerSession, removeOwnerSession, type OwnerSession, writeOwnerSession } from "./ownerAuth";
 
 const API_VERSION = "v1";
@@ -27,9 +27,10 @@ type Envelope<T> = {
   error?: { code?: string; retryable?: boolean; details?: unknown };
 };
 
-export { LEITHER_NODE_URL, LIFEDRIVE_STREAM_URL };
+export { LEITHER_NODE_URL };
 
 let rpcClient: ReturnType<typeof hprose.Client.create> | null = null;
+let uploadRpcClient: ReturnType<typeof hprose.Client.create> | null = null;
 let ownerSession: OwnerSession | null = null;
 
 function client() {
@@ -41,11 +42,20 @@ function client() {
   return rpcClient;
 }
 
+function uploadClient() {
+  requireLeitherRuntime();
+  if (!uploadRpcClient) {
+    uploadRpcClient = hprose.Client.create(`${LEITHER_NODE_URL}/webapi/`, ["RunMApp"]);
+    uploadRpcClient.timeout = 10 * 60 * 1000;
+  }
+  return uploadRpcClient;
+}
+
 function requestId() {
   return `web_${Date.now()}_${crypto.randomUUID()}`;
 }
 
-async function run<T>(entry: string, values: Record<string, unknown> = {}, args: unknown[] = []): Promise<T> {
+async function runWith<T>(rpc: ReturnType<typeof hprose.Client.create>, entry: string, values: Record<string, unknown> = {}, args: unknown[] = []): Promise<T> {
   const session = getOwnerSession();
   if (!session) throw new Error("lifedrive.auth.required");
   const request = {
@@ -56,7 +66,7 @@ async function run<T>(entry: string, values: Record<string, unknown> = {}, args:
     sid: session.sid,
     ...values,
   };
-  const envelope = (await client().RunMApp(entry, request, args)) as Envelope<T>;
+  const envelope = (await rpc.RunMApp(entry, request, args)) as Envelope<T>;
   if (!envelope || envelope.success !== true || envelope.data === undefined) {
     const details = envelope?.error?.details as { stage?: string } | undefined;
     const code = envelope?.error?.code || "lifedrive.remote.unavailable";
@@ -64,6 +74,14 @@ async function run<T>(entry: string, values: Record<string, unknown> = {}, args:
     throw new Error([code, details?.stage].filter(Boolean).join(" · "));
   }
   return envelope.data;
+}
+
+async function run<T>(entry: string, values: Record<string, unknown> = {}, args: unknown[] = []): Promise<T> {
+  return runWith<T>(client(), entry, values, args);
+}
+
+async function runUpload<T>(entry: string, values: Record<string, unknown> = {}, args: unknown[] = []): Promise<T> {
+  return runWith<T>(uploadClient(), entry, values, args);
 }
 
 export function getOwnerSession() {
@@ -125,42 +143,66 @@ export async function uploadToLeither(
   onProgress?: (progress: number) => void,
 ): Promise<RemoteObject> {
   requireLeitherRuntime();
-  const query = new URLSearchParams({
+  const begun = await runUpload<{
+    upload_id: string;
+    target_path: string;
+    chunk_size: number;
+    min_chunk_size?: number;
+    max_chunk_size?: number;
+  }>("upload_begin", {
     parent_path: item.parentPath,
     name: file.name,
     size: String(file.size),
-    mime_type: file.type || "application/octet-stream",
-    kind: item.kind,
   });
-
-  const envelope = await new Promise<Envelope<{ object: RemoteObject }>>((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open("PUT", `${LIFEDRIVE_STREAM_URL}/upload?${query.toString()}`);
-    xhr.timeout = 30 * 60 * 1000;
-    xhr.setRequestHeader("Content-Type", file.type || "application/octet-stream");
-    const session = getOwnerSession();
-    if (!session) return reject(new Error("lifedrive.auth.required"));
-    xhr.setRequestHeader("X-LifeDrive-Sid", session.sid);
-    xhr.upload.addEventListener("progress", (event) => {
-      if (!event.lengthComputable) return;
-      onProgress?.(Math.max(1, Math.round((event.loaded / Math.max(1, event.total)) * 95)));
+  const uploadId = begun.upload_id;
+  const minChunkSize = Math.max(
+    64 * 1024,
+    Math.min(1 * 1024 * 1024, Math.floor(Number(begun.min_chunk_size) || 256 * 1024)),
+  );
+  const maxChunkSize = Math.max(
+    minChunkSize,
+    Math.min(4 * 1024 * 1024, Math.floor(Number(begun.max_chunk_size) || 4 * 1024 * 1024)),
+  );
+  let chunkSize = Math.max(
+    minChunkSize,
+    Math.min(maxChunkSize, Math.floor(Number(begun.chunk_size) || 1 * 1024 * 1024)),
+  );
+  let offset = 0;
+  onProgress?.(1);
+  try {
+    while (offset < file.size) {
+      const bytes = new Uint8Array(await file.slice(offset, Math.min(file.size, offset + chunkSize)).arrayBuffer());
+      const chunkStartedAt = performance.now();
+      const written = await runUpload<{ next_offset: number }>("upload_write", {
+        upload_id: uploadId,
+        offset: String(offset),
+      }, [bytes]);
+      const nextOffset = Number(written.next_offset);
+      if (!Number.isSafeInteger(nextOffset) || nextOffset <= offset || nextOffset > file.size) {
+        throw new Error("lifedrive.upload.invalid_offset");
+      }
+      offset = nextOffset;
+      const chunkDuration = performance.now() - chunkStartedAt;
+      if (bytes.byteLength === chunkSize && chunkDuration < 500) {
+        chunkSize = Math.min(maxChunkSize, chunkSize * 2);
+      } else if (chunkDuration > 3000) {
+        chunkSize = Math.max(minChunkSize, Math.floor(chunkSize / 2));
+      }
+      onProgress?.(Math.max(2, Math.min(95, Math.round((offset / Math.max(1, file.size)) * 95))));
+    }
+    const completed = await runUpload<{ object: RemoteObject }>("upload_complete", {
+      upload_id: uploadId,
+      target_path: begun.target_path,
+      size: String(file.size),
+      mime_type: file.type || "application/octet-stream",
+      kind: item.kind,
     });
-    xhr.addEventListener("load", () => {
-      let response: Envelope<{ object: RemoteObject }> | null = null;
-      try { response = JSON.parse(xhr.responseText) as Envelope<{ object: RemoteObject }>; } catch { /* handled below */ }
-      if (xhr.status >= 200 && xhr.status < 300 && response) resolve(response);
-      else reject(new Error(response?.error?.code || `lifedrive.upload.http_${xhr.status}`));
-    });
-    xhr.addEventListener("error", () => reject(new Error("lifedrive.upload.stream_unavailable")));
-    xhr.addEventListener("timeout", () => reject(new Error("lifedrive.upload.timeout")));
-    xhr.send(file);
-  });
-
-  if (!envelope.success || !envelope.data?.object) {
-    throw new Error(envelope.error?.code || "lifedrive.upload.stream_failed");
+    onProgress?.(100);
+    return completed.object;
+  } catch (error) {
+    try { await runUpload("upload_abort", { upload_id: uploadId }); } catch { /* best-effort cleanup */ }
+    throw error;
   }
-  onProgress?.(100);
-  return envelope.data.object;
 }
 
 export async function createFolderOnLeither(name: string, parentPath: string): Promise<RemoteObject> {

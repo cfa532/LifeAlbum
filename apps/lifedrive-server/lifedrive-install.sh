@@ -96,25 +96,35 @@ fi
 
 mkdir -p "$INSTALL_TEMP/bundle"
 tar -xzf "$INSTALL_TEMP/$ARCHIVE_NAME" -C "$INSTALL_TEMP/bundle"
-if [[ ! -x "$INSTALL_TEMP/bundle/lifeDrive/lifeDrive-setup.sh" || ! -f "$INSTALL_TEMP/bundle/lifeDriveStream/server.js" ]]; then
+if [[ ! -x "$INSTALL_TEMP/bundle/lifeDrive/lifeDrive-setup.sh" || ! -f "$INSTALL_TEMP/bundle/lifeDrive/main.go" ]]; then
   echo "LifeDrive release verification failed; required files are missing." >&2
   exit 1
 fi
 
 backup_dir="$LEITHER_WORKDIR/deploy-backups/lifedrive-$(date -u +%Y%m%dT%H%M%SZ)"
-if [[ -d "$LEITHER_WORKDIR/lifeDrive" || -d "$LEITHER_WORKDIR/lifeDriveStream" ]]; then
+if [[ -d "$LEITHER_WORKDIR/lifeDrive" ]]; then
   mkdir -p "$backup_dir"
   if [[ -d "$LEITHER_WORKDIR/lifeDrive" ]]; then cp -R "$LEITHER_WORKDIR/lifeDrive" "$backup_dir/"; fi
-  if [[ -d "$LEITHER_WORKDIR/lifeDriveStream" ]]; then cp -R "$LEITHER_WORKDIR/lifeDriveStream" "$backup_dir/"; fi
   echo "Previous LifeDrive files backed up to $backup_dir"
 fi
 
-mkdir -p "$LEITHER_WORKDIR/lifeDrive" "$LEITHER_WORKDIR/lifeDriveStream"
+mkdir -p "$LEITHER_WORKDIR/lifeDrive"
+# Remove the previous top-level JavaScript MApp entries before installing the
+# Go dispatcher. Web assets below their hashed asset directory are retained.
+old_entry_files=(
+  access_check.js access_get_security_mode.js drive_get_state.js drive_list.js drive_open.js
+  file_get_info.js file_read.js folder_create.js health.js object_copy.js object_move.js
+  object_purge.js object_trash.js server_capabilities.js trash_list.js trash_restore.js
+  upload_abort.js upload_begin.js upload_complete.js upload_write.js access_check.test.mjs
+  lifeDrive-install-service.sh
+)
+for old_entry in "${old_entry_files[@]}"; do
+  old_path="$LEITHER_WORKDIR/lifeDrive/$old_entry"
+  if [[ -f "$old_path" ]]; then rm -f -- "$old_path"; fi
+done
 cp -R "$INSTALL_TEMP/bundle/lifeDrive/." "$LEITHER_WORKDIR/lifeDrive/"
-cp -R "$INSTALL_TEMP/bundle/lifeDriveStream/." "$LEITHER_WORKDIR/lifeDriveStream/"
-chmod 700 "$LEITHER_WORKDIR/lifeDrive" "$LEITHER_WORKDIR/lifeDriveStream"
+chmod 700 "$LEITHER_WORKDIR/lifeDrive"
 chmod 700 "$LEITHER_WORKDIR/lifeDrive/"*.sh
-chmod 600 "$LEITHER_WORKDIR/lifeDriveStream/"*.js
 
 export LIFEDRIVE_WORKDIR="$LEITHER_WORKDIR"
 export LIFEDRIVE_LEITHER_PATH="$LEITHER_WORKDIR/Leither"

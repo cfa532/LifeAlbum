@@ -375,7 +375,11 @@ The TweetBackendApp Go port supplies a tested model for Go applications hosted b
 - `go.mod` is useful for local syntax and type checking but is not read when Leither builds the uploaded application.
 - Runtime imports must use the exact paths registered by Leither, including `Leither/lapi`.
 - In local CLI mode the entry may arrive in the positional `Entry` argument. In deployed/container mode, verified versions may place it in `Request["entry"]` while leaving `Entry` empty. A portable dispatcher checks both.
-- JavaScript files must not be mixed into the uploaded Go application tree on the verified runtime. Recursive `.js` discovery can cause the router to build a JavaScript entry list and reject the Go dispatcher before `RunMApp` executes.
+- Do not leave JavaScript MApp entry files beside the Go dispatcher. On V0.24.05,
+  `darwin/arm64`, a Go LifeDrive package compiled and dispatched correctly while
+  browser assets remained below `web/*.js`; the previous top-level JavaScript entry
+  files had been removed. Treat that layout distinction as version-specific and probe
+  it again after a Leither upgrade.
 - Clients should address a backed-up version such as `last`. A verified runtime served a stale compiled `cur` after source upload until application backup created a new version.
 - `--local` is suitable for read-only and dispatch probes, but a verified runtime did not provide author identity there, causing `BELoginAsAuthor` writes to fail. Container-mode testing is required for authorized mutations.
 
@@ -494,10 +498,18 @@ still answers a plain HTTP probe in milliseconds while every application call ta
 minutes, so port-level monitoring reports the node healthy while clients time out. One
 node was measured answering `HEAD /` in 8 ms and a trivial `health` entry in 2 m 3.8 s.
 
-There is no application-side mitigation — the allocation happens before application
-code runs. Plan for scheduled restarts, monitor RSS of the process that owns the
-listening socket rather than the first process matching the binary name, and treat
-sustained Go MApp request volume as the capacity limit.
+V0.24.05 is materially better but does not yet prove the retention is gone. A
+LifeDrive probe on `darwin/arm64` uploaded 128 MiB in eight 16 MiB `upload_write`
+calls, then trashed and purged the test object. The complete 12-call sequence took
+about 2.44 seconds and process RSS rose from 257,984 KiB to 300,800 KiB. That
+42 MiB upper bound includes upload/IPFS buffers and was not separated with a heap
+profile, so it cannot be labelled entirely as interpreter retention; it also did not
+return immediately after the probe.
+
+Use large bounded chunks to reduce invocation count, monitor the RSS of the process
+that owns the listening socket, and remeasure after every Leither upgrade. Scheduled
+restarts remain a prudent guard until a long-run V0.24.05 heap profile demonstrates
+that compilation state is released.
 
 ### 9.3 Browser RPC and Binary Arguments
 

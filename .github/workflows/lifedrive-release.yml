@@ -37,16 +37,13 @@ jobs:
 
       - name: Assemble release bundle
         run: |
-          mkdir -p release/lifeDrive release/lifeDriveStream
+          mkdir -p release/lifeDrive
           cp apps/lifedrive-server/README.md release/lifeDrive/
-          cp apps/lifedrive-server/*.js release/lifeDrive/
+          cp apps/lifedrive-server/*.go release/lifeDrive/
           cp apps/lifedrive-server/*.sh release/lifeDrive/
           cp -R apps/inoku-web-demo/dist/lifedrive-web/. release/lifeDrive/
-          cp apps/lifedrive-stream-server/README.md release/lifeDriveStream/
-          cp apps/lifedrive-stream-server/server.js release/lifeDriveStream/
-          cp apps/lifedrive-stream-server/auth.js release/lifeDriveStream/
           chmod 700 release/lifeDrive/*.sh
-          tar -C release -czf lifedrive-bundle.tar.gz lifeDrive lifeDriveStream
+          tar -C release -czf lifedrive-bundle.tar.gz lifeDrive
           sha256sum lifedrive-bundle.tar.gz > lifedrive-bundle.tar.gz.sha256
           cp apps/lifedrive-server/lifedrive-install.sh .
 

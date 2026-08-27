@@ -5,7 +5,7 @@
 **Web:** Vue with TypeScript
 **iOS:** Swift with UIKit; SwiftUI is not used
 **Android:** Kotlin with native Android APIs
-**Server:** Plain JavaScript LifeDriveServerApp running in Leither; no third-party libraries
+**Server:** Flat Go LifeDriveServerApp interpreted by Leither; no third-party libraries
 **Storage:** One direct File-type MiMei directory tree marked `lifeDrive`
 
 Detailed implementation contracts:
@@ -26,7 +26,7 @@ This phase builds Inoku as a standalone storage product. The same server behavio
 
 Phase I uses three native presentation implementations rather than one cross-platform UI runtime:
 
-These are the only end-user application targets in Phase I. LifeDriveServerApp is a required server component, not an end-user platform. It follows TweetBackendApp's Leither-hosted JavaScript entry model but replaces its database storage pattern with File-type MiMei exclusively.
+These are the only end-user application targets in Phase I. LifeDriveServerApp is a required server component, not an end-user platform. It follows TweetBackendApp's flat Go MApp dispatcher model but replaces its database storage pattern with File-type MiMei exclusively.
 
 | Platform | Language and UI | Reason |
 |---|---|---|
@@ -50,7 +50,7 @@ The clients do not share UI code. They share:
 ### 3.1 Included
 
 - One default household drive marked `lifeDrive`, with no registration requirement.
-- A LifeDriveServerApp deployed inside Leither using plain JavaScript entry files and built-in `lapi` only.
+- A LifeDriveServerApp deployed inside Leither as one flat Go MApp using built-in `lapi` only.
 - A versioned client/server API through which all privileged drive operations pass.
 - Connection to an existing Leither node.
 - Server-author key handling and security-capability detection.
@@ -83,7 +83,7 @@ The clients do not share UI code. They share:
 
 ## 4. User Roles and Authority
 
-Phase I has one local household role: the drive owner. A self-hosting user runs `npx --yes @inoku/lifedrive` over SSH on the physically controlled Leither node. The dependency-free npm launcher fetches the versioned GitHub Release installer; the setup publishes LifeDrive, registers the username/password identity, grants its UID rights on the deterministic drive, installs the persistent stream receiver, and asks AV1 to reserve the globally unique public username and bind that name to the household app MID under AV1's retained program identity. Afterward, the browser keeps only the expiring SID returned by native `Login`; it never receives a key filename or private key.
+Phase I has one local household role: the drive owner. A self-hosting user runs `npx --yes @inoku/lifedrive` over SSH on the physically controlled Leither node. The dependency-free npm launcher fetches the versioned GitHub Release installer; the setup publishes LifeDrive, registers the username/password identity, grants its UID rights on the deterministic drive, disables any retired upload companion, and asks AV1 to reserve the globally unique public username and bind that name to the household app MID under AV1's retained program identity. Afterward, the browser keeps only the expiring SID returned by native `Login`; it never receives a key filename or private key.
 
 Installation state is durable and resumable, but credentials are not. If AV1 is unavailable, the local owner and drive remain ready and only public-address registration is pending. A retry resolves the same deterministic app and drive rather than creating another identity. Recovery is an explicit SSH operation authenticated by the retained node or publisher key.
 
@@ -151,7 +151,7 @@ The owner can upload one or many files from platform-native sources:
 
 Required upload behavior:
 
-- Stream the request body directly to node-local temporary storage; never load the whole file into JavaScript memory.
+- Send bounded binary chunks to Leither temporary storage; never load the whole file into browser or MApp memory.
 - Encrypt before distributed storage.
 - Show per-file and aggregate progress.
 - Retry transient errors with bounded backoff.
@@ -266,7 +266,7 @@ Navigation follows platform conventions rather than forcing pixel-identical beha
 
 The clients use one logical service contract exposed by LifeDriveServerApp. Exact Leither transport paths may evolve, but these capabilities and semantics are stable. Foreground clients never send a raw Leither command, `lapi` function name, key path, passport path, or database operation.
 
-The server source is dependency-free plain JavaScript. Public entry names use lower snake case and map to the logical operations below. Each entry accepts structured request fields plus optional binary `args` and returns the standard success/error envelope defined in `LIFEDRIVE_SERVER_APP.md`.
+The server source is one dependency-free flat Go package interpreted by Leither. Public entry names use lower snake case and map to the logical operations below. Each entry accepts structured request fields plus optional binary `args` and returns the standard success/error envelope defined in `LIFEDRIVE_SERVER_APP.md`.
 
 ### 7.1 Connection
 
@@ -379,7 +379,7 @@ Authoritative content never lives only in a client cache.
 - Vue and TypeScript application.
 - IndexedDB for rebuildable metadata, search, and resumable-transfer state.
 - Web Crypto for supported cryptographic operations.
-- Browser file and stream APIs for continuous HTTP transfer with progress reporting.
+- Browser file and binary-chunk APIs for Leither RPC transfer with progress reporting.
 - Clear warning that browser background execution is limited.
 - Decrypted temporary state is short-lived and removable from settings.
 
@@ -446,9 +446,9 @@ Every error contains a stable machine code, localized user message key, retryabi
 
 ### Milestone 1 — Foundations
 
-- Prove a minimal plain-JavaScript entry inside the installed Leither runtime.
+- Prove a minimal flat Go dispatcher inside the installed Leither runtime.
 - Establish the `lifeDrive` deployment directory and operator script; upload the application, run `lapp backup`, record the `appId` created by backup, and publish that returned ID.
-- Confirm built-in JavaScript APIs for File-type MiMei, temporary files, backup, publication, and binary `args`.
+- Confirm built-in Go `lapi` methods for File-type MiMei, temporary files, commit, publication, and binary `args`.
 - Freeze the server entry catalog, response envelope, direct-path API behavior, and error codes.
 - Implement LifeDriveServerApp health, capabilities, Leither adapter, and centralized authorization entries without third-party libraries.
 - Establish Vue, UIKit, and Kotlin application shells.
@@ -508,7 +508,7 @@ Phase I is complete when:
 - The same default household drive can be opened from web, iOS, and Android without registration.
 - All clients render the same committed directory tree and canonical paths.
 - Every foreground client reaches privileged storage operations through LifeDriveServerApp.
-- The deployed server uses plain JavaScript and built-in Leither APIs with no third-party runtime dependencies.
+- The deployed server uses interpreted Go and built-in Leither APIs with no third-party runtime dependencies.
 - A large file transfers without being fully loaded into memory.
 - An interrupted transfer resumes without creating a visible partial file.
 - Rename and move preserve content while updating the canonical path.
@@ -523,4 +523,4 @@ Phase I is complete when:
 
 ## 15. Phase I Product Statement
 
-> Phase I delivers one reliable standalone personal drive through Vue on the web, Swift with UIKit on iOS, and Kotlin on Android. All three foreground clients use one dependency-free JavaScript LifeDriveServerApp running inside Leither. They remain native and independent at the UI layer while sharing one server contract, object model, transfer state machine, security model, and definition of correctness. File-type MiMei remains the sole authoritative storage system.
+> Phase I delivers one reliable standalone personal drive through Vue on the web, Swift with UIKit on iOS, and Kotlin on Android. All three foreground clients use one dependency-free flat Go LifeDriveServerApp interpreted by Leither. They remain native and independent at the UI layer while sharing one server contract, object model, transfer state machine, security model, and definition of correctness. File-type MiMei remains the sole authoritative storage system.

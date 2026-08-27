@@ -37,7 +37,7 @@ Unless a requirement names one platform, it applies to web, iOS, and Android wit
 |---|---|---|---|
 | AUTH-001 | P0 | The client shall connect to a manually entered or previously saved Leither node. | A valid node can be reached and its identity and version displayed. |
 | AUTH-002 | P0 | The client shall reject an incompatible node or API contract. | The user sees an actionable compatibility error before opening the drive. |
-| AUTH-003 | P0 | A self-hosting owner shall install and configure LifeDrive with `npx --yes @inoku/lifedrive` over SSH on the Leither node. | The npm launcher invokes a checksum-verifying GitHub Release bootstrap that publishes the app, creates or recovers the owner, installs the stream service, and requests the public address before directing the owner to the webpage. |
+| AUTH-003 | P0 | A self-hosting owner shall install and configure LifeDrive with `npx --yes @inoku/lifedrive` over SSH on the Leither node. | The npm launcher invokes a checksum-verifying GitHub Release bootstrap that publishes the app, creates or recovers the owner, disables any retired upload companion, and requests the public address before directing the owner to the webpage. |
 | AUTH-004 | P0 | The client shall show the node identity and active native security backend in diagnostics. | The connected node and Leither-native security state are visible after owner sign-in. |
 | AUTH-005 | P0 | Owner credentials shall remain on the physically owned node. | Setup state, browser storage, AV1 requests, and logs contain no owner password or node/publisher private key. |
 | AUTH-006 | P1 | An authenticated session shall pause and resume transfers without losing acknowledged ranges. | Session renewal does not require restarting a completed upload range. |
@@ -67,14 +67,14 @@ Unless a requirement names one platform, it applies to web, iOS, and Android wit
 
 | ID | Priority | Requirement | Acceptance |
 |---|---|---|---|
-| SRV-001 | P0 | Storage operations shall run as plain JavaScript Leither entries; the LAN byte receiver may use Node.js built-in modules only. | A clean deployment requires no npm package or third-party runtime library. |
+| SRV-001 | P0 | Storage operations shall run as one flat interpreted Go MApp using only Leither's registered packages. | A clean deployment requires no companion service, downloaded Go module, or third-party runtime library. |
 | SRV-002 | P0 | Each public entry shall accept structured `request` data and optional binary `args`, following the established MApp handler convention. | Metadata and binary chunks reach the handler without base64-encoding the entire file into JSON. |
 | SRV-003 | P0 | Every entry shall return the versioned LifeDrive success/error envelope. | Web, iOS, and Android make the same retry and localization decision for the same server result. |
 | SRV-004 | P0 | The server shall translate client intent into an allowlisted Leither operation. | A client-supplied command name, `lapi` symbol, key path, passport path, or numeric right is rejected. |
 | SRV-005 | P0 | Authoritative server persistence shall use one direct File-type MiMei directory tree. | Source inspection and a clean-drive scenario contain no database-type MiMei, database-style persistence, or mandatory JSON catalog. |
 | SRV-006 | P0 | Normal reads shall use `last`; a logical mutation shall complete its `/appDrive` changes, flush once, and assign that root with `MFSetCid`. | Readers observe either the previous state or the complete new operation, never an intermediate file tree. |
 | SRV-007 | P0 | The server shall serialize commits per drive and enforce expected version plus idempotency. | Concurrent stale writes conflict safely, and retrying a lost response produces one logical commit. |
-| SRV-008 | P0 | Upload bodies shall stream to temporary-file storage outside the drive tree and enter Leither through a node-local import. | A file larger than server memory crosses the LAN once without whole-file buffering, repeated MApp byte calls, or a visible partial object. |
+| SRV-008 | P0 | Upload bodies shall enter through Leither's configured RPC endpoint and assemble in temporary-file storage outside the drive tree. | Negotiated bounded chunks use authoritative offsets; neither browser nor MApp buffers the complete file, and no partial object is visible. |
 | SRV-009 | P0 | The registration-free household server shall deterministically resolve one File MiMei using mark `lifeDrive`. | Repeated calls return the same drive MiMei without a username or user ID. |
 | SRV-010 | P1 | Optional metadata shall be introduced only for information the filesystem cannot represent and shall remain outside the fundamental path model. | Disabling or deleting rebuildable metadata does not prevent listing or reading the drive tree. |
 | SRV-011 | P0 | Internal enrichment shall not block ordinary file storage or become hierarchy authority. | Disabling enrichment still permits correct browse, upload, download, rename, move, trash, restore, and export. |
@@ -124,7 +124,7 @@ Unless a requirement names one platform, it applies to web, iOS, and Android wit
 |---|---|---|---|
 | UPL-001 | P0 | Clients shall import one or multiple files from platform-native pickers. | Each selected readable file enters the transfer queue. |
 | UPL-002 | P0 | The Files page shall accept dropped files and folder trees into the current folder without opening the upload dialog. | Dropped files begin uploading immediately; dropped directories are created in depth order and preserve their relative hierarchy. |
-| UPL-003 | P0 | Upload shall use continuous HTTP streaming with bounded memory. | A file larger than available memory is written incrementally, and the browser does not wait for a separate response after every small block. |
+| UPL-003 | P0 | Upload shall use bounded binary chunks through Leither with negotiated chunk size and authoritative offsets. | A file larger than available memory is written incrementally without a second listener or whole-file buffering. |
 | UPL-004 | P0 | Private payload shall be encrypted before entering distributed storage. | Stored payload bytes do not contain the original plaintext. |
 | UPL-005 | P1 | A later resumable-transfer extension shall expose authoritative received ranges. | When enabled, a restarted client continues from acknowledged data rather than restarting unnecessarily. |
 | UPL-006 | P0 | The client shall show item and aggregate progress. | Progress does not report 100% until data transfer and verification complete. |

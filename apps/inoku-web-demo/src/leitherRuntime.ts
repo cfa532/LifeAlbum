@@ -1,6 +1,5 @@
 const DEVELOPMENT_APP_ID = "FKI2uZtAp6ZjUeecxQ4PvBq4bvK";
 const DEVELOPMENT_NODE = "http://192.168.99.1:8002";
-const DEFAULT_STREAM_PORT = "8011";
 
 type LeitherBootstrap = {
   aid?: unknown;
@@ -62,20 +61,12 @@ function servingNode(param: LeitherBootstrap | null): string {
   return "";
 }
 
-function streamNode(nodeUrl: string): string {
-  const configuredPort = text(import.meta.env.VITE_LIFEDRIVE_STREAM_PORT) || DEFAULT_STREAM_PORT;
-  const url = new URL(nodeUrl);
-  url.port = configuredPort;
-  return url.origin;
-}
-
 const param = bootstrap();
 const runtimeAppId = text(param?.aid) || text(param?.mid) || appIdFromLocation();
 const runtimeNode = servingNode(param);
 
 export const LIFEDRIVE_APP_ID = runtimeAppId || (import.meta.env.DEV ? DEVELOPMENT_APP_ID : "");
 export const LEITHER_NODE_URL = runtimeNode || (import.meta.env.DEV ? DEVELOPMENT_NODE : "");
-export const LIFEDRIVE_STREAM_URL = LEITHER_NODE_URL ? streamNode(LEITHER_NODE_URL) : "";
 
 export function requireLeitherRuntime(): void {
   if (!LIFEDRIVE_APP_ID || !LEITHER_NODE_URL) {

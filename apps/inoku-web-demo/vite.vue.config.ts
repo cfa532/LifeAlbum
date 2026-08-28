@@ -1,10 +1,11 @@
-import { readFile, unlink, writeFile } from "node:fs/promises";
+import { copyFile, readFile, unlink, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import vue from "@vitejs/plugin-vue";
 import { defineConfig } from "vite";
 
 const outputDirectory = fileURLToPath(new URL("./dist/lifedrive-web", import.meta.url));
+const releaseManifest = fileURLToPath(new URL("./public/lifedrive-release.json", import.meta.url));
 
 const leitherModuleLoader = String.raw`(() => {
   const value = (candidate) => typeof candidate === "string" ? candidate.trim() : "";
@@ -82,9 +83,22 @@ function inlineLifeDriveStyle() {
   };
 }
 
+function copyLifeDriveReleaseManifest() {
+  return {
+    name: "lifedrive-copy-release-manifest",
+    apply: "build" as const,
+    async closeBundle() {
+      await copyFile(releaseManifest, resolve(outputDirectory, "lifedrive-release.json"));
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [vue(), leitherEntryBootstrap(), inlineLifeDriveStyle()],
+  plugins: [vue(), leitherEntryBootstrap(), inlineLifeDriveStyle(), copyLifeDriveReleaseManifest()],
   base: "./",
+  // The hosted demo keeps generated assets in public/inoku. They are not part
+  // of the native Leither app and collide with its MiMei entry names.
+  publicDir: false,
   define: {
     "process.env.NODE_ENV": JSON.stringify("production"),
   },

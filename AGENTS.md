@@ -288,6 +288,10 @@ lifeDrive/lifeDrive-setup.sh
 lifeDrive/profile_entries.go
 ```
 
+It must not contain `lifeDrive/inoku/`. That directory belongs to the hosted
+demo; Leither V0.24.05 rejects its duplicated MiMei short names during an app
+upgrade.
+
 Also inspect the complete listing for accidental credentials, keys, node configuration, or unrelated source.
 
 ### 4. Update only the allowlisted public repository files

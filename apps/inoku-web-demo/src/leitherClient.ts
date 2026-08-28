@@ -34,6 +34,16 @@ export type StorageSettings = {
   provider_advertised: false;
 };
 
+export type OwnerProfile = {
+  version: number;
+  mid: string;
+  display_name: string;
+  bio: string;
+  avatar_cid?: string;
+  avatar_media_type?: string;
+  updated_at: string;
+};
+
 type Envelope<T> = {
   success: boolean;
   data?: T;
@@ -147,6 +157,63 @@ export async function getStorageSettings() {
 
 export async function setStorageMax(storageMaxGb: string) {
   return run<StorageSettings>("storage_set_limit", { storage_max_gb: storageMaxGb });
+}
+
+export async function getOwnerProfile() {
+  return run<{ drive_mid: string; profile_mid: string; exists: boolean; profile: OwnerProfile }>("profile_get");
+}
+
+export async function setOwnerProfile(profile: {
+  displayName: string;
+  bio: string;
+  avatarAction: "keep" | "replace" | "remove";
+  avatarCid?: string;
+  avatarMediaType?: string;
+}) {
+  const result = await run<{ drive_mid: string; profile_mid: string; version: string; profile: OwnerProfile }>("profile_set", {
+    display_name: profile.displayName,
+    bio: profile.bio,
+    avatar_action: profile.avatarAction,
+    avatar_cid: profile.avatarCid || "",
+    avatar_media_type: profile.avatarMediaType || "",
+  });
+  return result.profile;
+}
+
+export async function uploadProfileAvatar(file: File): Promise<{ cid: string; mediaType: string }> {
+  requireLeitherRuntime();
+  const chunkSize = 256 * 1024;
+  let uploadId = "";
+  let offset = 0;
+  try {
+    while (offset < file.size) {
+      const bytes = new Uint8Array(await file.slice(offset, Math.min(file.size, offset + chunkSize)).arrayBuffer());
+      const written = await runUpload<{ upload_id: string; next_offset: number }>("profile_avatar_upload", {
+        upload_id: uploadId,
+        offset: String(offset),
+      }, [bytes]);
+      uploadId = written.upload_id;
+      const nextOffset = Number(written.next_offset);
+      if (!uploadId || !Number.isSafeInteger(nextOffset) || nextOffset <= offset || nextOffset > file.size) {
+        throw new Error("lifedrive.upload.invalid_offset");
+      }
+      offset = nextOffset;
+    }
+    if (!uploadId) throw new Error("lifedrive.profile.avatar_upload_failed");
+    const completed = await runUpload<{ cid: string; media_type: string }>("profile_avatar_upload", {
+      upload_id: uploadId,
+      finished: "true",
+      size: String(file.size),
+      mime_type: file.type,
+    });
+    if (!completed.cid) throw new Error("lifedrive.profile.avatar_upload_failed");
+    return { cid: completed.cid, mediaType: completed.media_type || file.type };
+  } catch (error) {
+    if (uploadId) {
+      try { await runUpload("profile_avatar_abort", { upload_id: uploadId }); } catch { /* best-effort cleanup */ }
+    }
+    throw error;
+  }
 }
 
 export async function listLeitherObjects() {

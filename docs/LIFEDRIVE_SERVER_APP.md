@@ -161,7 +161,7 @@ The deployment script and all application entries may be versioned. Private keys
 
 ### 6.1 Mandatory Boundary
 
-LifeDriveServerApp must not create or use database-type MiMei for drives, users, sessions, metadata, operations, search, or queues. Database-oriented `Get`, `Set`, hash, sorted-set, or list calls used by TweetBackendApp are not part of the LifeDrive persistence design.
+LifeDriveServerApp must not create or use database-type MiMei for drives, users, sessions, metadata, operations, search, or queues. Database-oriented `Get`, `Set`, hash, sorted-set, or list calls used by TweetBackendApp are not part of the LifeDrive persistence design. Optional profile presentation fields are stored as a JSON object in a deterministic user-profile File MiMei, not as a user database or a hidden drive-tree entry. Its avatar is an IPFS object referenced from that profile MiMei.
 
 The server uses the File-type operations corresponding to Leither's `mimei` and `files` command families:
 
@@ -285,7 +285,7 @@ Normal rename and move use `FilesMv`; copy uses `FilesCopy`. Trash remains files
 
 ## 9. Internal Metadata Tracking
 
-Phase I does not create internal JSON metadata. The directory tree and files are sufficient for the standalone cloud-drive functions.
+Phase I does not create a JSON catalog or metadata graph. The directory tree and visible files are sufficient for standalone cloud-drive functions. The one exception is the separate optional user-profile File MiMei. Its JSON object and referenced avatar CID cannot determine drive file existence or hierarchy.
 
 If later features require facts that Leither's filesystem does not supply—such as starred state, capture-time correction, or enrichment candidates—they may use a reserved private sidecar area. Sidecars are optional, must be rebuildable or exportable, and must never replace filesystem paths as the authority for file existence or hierarchy.
 

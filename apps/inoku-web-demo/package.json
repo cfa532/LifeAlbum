@@ -4,11 +4,12 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "npm run build:vue && vinext dev",
+    "dev": "npm run build:demo && vinext dev",
     "dev:vue": "vite --host 127.0.0.1 --config vite.vue.config.ts",
     "test": "node --test src/ownerAuth.test.ts",
     "build:vue": "vite build --config vite.vue.config.ts",
-    "build": "npm run build:vue && vinext build",
+    "build:demo": "vite build --config vite.demo.config.ts",
+    "build": "npm run build:vue && npm run build:demo && vinext build",
     "start": "vinext start"
   },
   "dependencies": {

@@ -10,7 +10,7 @@
 
 ## 1. Purpose
 
-LifeDrive uses Leither's File MiMei as a cloud-drive filesystem. Phase I does not place a database or JSON object graph above that filesystem. Directories, names, and file paths are the authoritative model.
+LifeDrive uses Leither's File MiMei as a cloud-drive filesystem. Phase I does not place a database or JSON object graph above that filesystem. Directories, names, and file paths remain the authoritative content model; a separate deterministic File-type MiMei stores the authenticated user's optional JSON profile without becoming a file catalog.
 
 The username and AV1 subdomain are control-plane identity, not part of the drive tree. The deterministic drive remains keyed by the published application ID, extension, fixed mark, type, and publisher identity. Changing or retrying public-address registration never migrates file content or publishes the drive MiMei.
 
@@ -147,6 +147,10 @@ The drive key and deployment keys remain outside the repository regardless of fi
 
 ## 12. Optional Future Metadata
 
+The current owner profile is a dedicated deterministic File-type MiMei derived from the application ID, extension `lifedrive.user-profile/v1`, and authenticated Leither UID. The resulting profile MiMei MID is LifeDrive's application-level user identifier. Its content is one JSON object containing the schema version, its own MID, display name, profile content, optional avatar CID and media type, and update time. The native UID remains internal to Leither authentication and rights assignment; the username, password, UID, SID, and access rights are not stored in this JSON object.
+
+Avatar bytes follow TweetWeb's proven temporary-file upload sequence: `MFOpenTempFile` → chunked `MFSetData` → `MFTemp2Ipfs`. When replacing an avatar, the profile mutation calls `MMDelRef` for the prior CID before attaching the new CID with `MMAddRef`; `MMBackup` then advances `last`. Removing an avatar calls only `MMDelRef`. The profile MiMei is private-local and is not published, provided, or advertised.
+
 Optional metadata is allowed only for capabilities that the filesystem cannot express, such as:
 
 - Starred or favorite state.
@@ -165,7 +169,7 @@ Such data should be added only when a product feature requires it. It is not par
 - Visible file bytes live at the visible file path.
 - Ordinary reads use `last`.
 - Completed logical mutations end by flushing `/appDrive` and committing its root CID with `MFSetCid`.
-- No fundamental operation depends on Database MiMei or JSON catalogs.
+- No fundamental drive operation depends on Database MiMei or JSON catalogs; the optional user-profile File MiMei is not a drive catalog.
 - Paths cannot escape the drive root.
 - Private keys are never stored in the drive or repository.
 

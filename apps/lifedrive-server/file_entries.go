@@ -50,7 +50,7 @@ func entryDriveList(c *ctx) (any, error) {
 			if len(objects) >= maxItems {
 				break
 			}
-			if link.Name == "" || (directory == "/" && link.Name == ".lifedrive-trash") {
+			if link.Name == "" || (directory == "/" && reservedRootName(link.Name)) {
 				continue
 			}
 			path := joinPath(directory, link.Name)

@@ -11,7 +11,7 @@ import (
 
 const (
 	apiVersion    = "v1"
-	serverVersion = "0.7.6"
+	serverVersion = "0.7.7"
 	driveID       = "lifeDrive"
 	driveExt      = "lifedrive.app-drive/v1"
 	driveWorkRoot = "/appDrive"
@@ -132,7 +132,7 @@ func normalizeDirectory(value string) (string, error) {
 		return "/", nil
 	}
 	parts, err := splitCleanPath(value)
-	if err != nil || len(parts) == 0 || parts[0] == ".lifedrive-trash" {
+	if err != nil || len(parts) == 0 || reservedRootName(parts[0]) {
 		return "", fmt.Errorf("invalid directory")
 	}
 	return "/" + strings.Join(parts, "/"), nil
@@ -140,7 +140,7 @@ func normalizeDirectory(value string) (string, error) {
 
 func normalizeObjectPath(value string) (string, error) {
 	parts, err := splitCleanPath(value)
-	if err != nil || len(parts) == 0 || parts[0] == ".lifedrive-trash" {
+	if err != nil || len(parts) == 0 || reservedRootName(parts[0]) {
 		return "", fmt.Errorf("invalid path")
 	}
 	return "/" + strings.Join(parts, "/"), nil
@@ -151,11 +151,15 @@ func cleanName(value string) string {
 	if len(value) > 255 {
 		value = value[:255]
 	}
-	if value == "" || value == "." || value == ".." || value == ".lifedrive-trash" ||
+	if value == "" || value == "." || value == ".." || reservedRootName(value) ||
 		strings.Contains(value, "/") || strings.Contains(value, "\\") || strings.Contains(value, "\x00") {
 		return ""
 	}
 	return value
+}
+
+func reservedRootName(value string) bool {
+	return value == ".lifedrive-trash"
 }
 
 func joinPath(parent, name string) string {

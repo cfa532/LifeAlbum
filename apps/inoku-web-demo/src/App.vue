@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import {
-  ArchiveRestore, ArrowLeft, ArrowRight, ArrowUpFromLine, Check, ChevronDown, ChevronRight, CircleHelp,
+  ArchiveRestore, ArrowLeft, ArrowRight, ArrowUpFromLine, Camera, Check, ChevronDown, ChevronRight, CircleHelp,
   Clock3, Cloud, Copy, Download, Ellipsis, File as FileIcon, FileArchive, FileAudio, FileCode2, FileImage,
   FileSpreadsheet, FileText, FileType2, FileVideo, Files, Folder, FolderOpen, Grid2X2, HardDrive, Info, LayoutList, Link2, LockKeyhole,
   Menu, MoreHorizontal, Move, Pause, Play, Plus, RefreshCw, Search, Settings,
   Presentation, ShieldCheck, SlidersHorizontal, Trash2, Upload, Wifi, X,
 } from "lucide-vue-next";
 import { deleteFileBlob, getFileBlob, LIFEDRIVE_APP_ID, loadDriveState, putFileBlob, saveDriveState } from "./driveStorage";
-import { copyOnLeither, createFolderOnLeither, getLeitherHealth, getOwnerSession, getStorageSettings, LEITHER_NODE_URL, listLeitherObjects, listLeitherTrash, loginOwner, logoutOwner, moveOnLeither, purgeOnLeither, readFromLeither, restoreOnLeither, setStorageMax, trashOnLeither, type RemoteObject, type StorageSettings, uploadToLeither, validateOwnerSession } from "./leitherClient";
+import { copyOnLeither, createFolderOnLeither, getLeitherHealth, getOwnerProfile, getOwnerSession, getStorageSettings, LEITHER_NODE_URL, listLeitherObjects, listLeitherTrash, loginOwner, logoutOwner, moveOnLeither, purgeOnLeither, readFromLeither, restoreOnLeither, setOwnerProfile, setStorageMax, trashOnLeither, type RemoteObject, type StorageSettings, uploadProfileAvatar, uploadToLeither, validateOwnerSession } from "./leitherClient";
 import type { OwnerSession } from "./ownerAuth";
 
 type View = "files" | "search" | "transfers" | "trash" | "settings";
@@ -17,12 +17,14 @@ type Modal = "folder" | "upload" | "rename" | "move" | "batchMove" | "share" | "
 type Item = { id:string; name:string; kind:Kind; parentId:string|null; sizeBytes:number; size:string; modified:string; modifiedAt:number; detail:string; accent:string; protected:boolean; trashedAt?:number|null; originalParentId?:string|null; blobId?:string; mimeType?:string; remoteId?:string; trashPath?:string; demo?:boolean };
 type Transfer = { id:string; name:string; detail:string; progress:number; status:"active"|"paused"|"failed"|"complete"; kind:Kind };
 type ShareRecord = { token:string; itemId:string; createdAt:number; expiresAt:number; maxDownloads:number; downloads:number; password?:string };
-type State = { version:number; items:Item[]; transfers:Transfer[]; shares?:ShareRecord[] };
+type UserProfile = { mid:string; displayName:string; bio:string; avatarDataUrl:string; updatedAt:number };
+type State = { version:number; items:Item[]; transfers:Transfer[]; shares?:ShareRecord[]; profiles?:Record<string,UserProfile> };
 type UploadCandidate = { file:File; parentPath:string; parentId:string|null };
 type DroppedFile = { file:File; relativePath:string };
 type UpdateManifest = { product:string; version:string; releasedAt:string; command:string };
 
 const stamp = Date.now();
+const demoMode=import.meta.env.VITE_INOKU_DEMO==="true";
 const seedItems:Item[] = [
   {id:"family",name:"Family photos",kind:"folder",parentId:null,sizeBytes:0,size:"1 item",modified:"Today",modifiedAt:stamp-1e3,detail:"Photographs gathered from family devices.",accent:"folder-family",protected:true,demo:true},
   {id:"letters",name:"Letters & documents",kind:"folder",parentId:null,sizeBytes:0,size:"Empty folder",modified:"Yesterday",modifiedAt:stamp-864e5,detail:"Scanned letters and certificates.",accent:"folder-letters",protected:true,demo:true},
@@ -37,12 +39,14 @@ const saved = loadDriveState<State>();
 const legacyDemoItems=new Set(["recipe","notes"]),legacyDemoTransfers=new Set(["t1","t2","t3","t4"]);
 const initialItems=(saved?.items??seedItems).filter(item=>!legacyDemoItems.has(item.id));
 const initialTransfers=(saved?.transfers??seedTransfers).filter(transfer=>!legacyDemoTransfers.has(transfer.id)).map(transfer=>transfer.status==="active"||transfer.status==="paused"?{...transfer,status:"failed" as const,detail:"Interrupted before completion"}:transfer);
-const items=ref(initialItems), transfers=ref(initialTransfers), shares=ref(saved?.shares??[]);
+const items=ref(initialItems), transfers=ref(initialTransfers), shares=ref(saved?.shares??[]), profiles=ref(saved?.profiles??{});
 const connectionState=ref<"connecting"|"connected"|"offline">("connecting"), remoteObjects=ref<Record<string,RemoteObject>>({});
-const ownerSession=ref<OwnerSession|null>(getOwnerSession()),authState=ref<"checking"|"required"|"authenticated">(ownerSession.value?"checking":"required");
+const restoredOwnerSession=getOwnerSession()??(demoMode?{sid:"demo-session",uid:"demo-owner",username:"local-owner"}:null);
+const ownerSession=ref<OwnerSession|null>(restoredOwnerSession),authState=ref<"checking"|"required"|"authenticated">(demoMode?"authenticated":ownerSession.value?"checking":"required");
 const ownerName=ref(ownerSession.value?.username??""),ownerPassword=ref(""),authBusy=ref(false),authError=ref("");
 const ownerMid=ref("");
 const storageSettings=ref<StorageSettings|null>(null),storageLimitGb=ref(""),storageBusy=ref(false),storageSaving=ref(false),storageError=ref(""),storageRestartRequired=ref(false);
+const profile=ref<UserProfile|null>(demoMode&&ownerSession.value?profiles.value[ownerSession.value.uid]??null:null),profileSaving=ref(false),profileSaveError=ref("");
 
 const activeView=ref<View>("files"), folderId=ref<string|null>(null), viewMode=ref<"grid"|"list">("grid"), sortBy=ref("Recently modified");
 const query=ref(""), kindFilter=ref<"all"|Kind>("all"), protectionFilter=ref("all"), filtersOpen=ref(false), selected=ref<Item|null>(null);
@@ -52,8 +56,9 @@ const folderName=ref(""), editName=ref(""), destination=ref("root"), pendingFile
 const shareExpiresAt=ref(""), shareMaxDownloads=ref(10), sharePasswordEnabled=ref(false), sharePassword=ref(""), shareCreatedToken=ref("");
 const shareAccessPassword=ref(""), shareAccessError=ref(""), shareAccessBlocked=ref(false), activeShareToken=ref("");
 const installedServerVersion=ref(""), updateManifest=ref<UpdateManifest|null>(null);
+const profileDisplayName=ref(""), profileBio=ref(""), profileAvatarDataUrl=ref(""), profileAvatarFile=ref<File|null>(null), profileAvatarError=ref("");
 const driveDropActive=ref(false);let driveDragDepth=0;
-const fileInput=ref<HTMLInputElement|null>(null), searchInput=ref<HTMLInputElement|null>(null), thumbnailUrls=ref<Record<string,string>>({}), previewUrl=ref(""), previewText=ref<string|null>(null), previewLoading=ref(false); let toastTimer:number|undefined, itemClickTimer:number|undefined, thumbnailRun=0;
+const fileInput=ref<HTMLInputElement|null>(null), profileFileInput=ref<HTMLInputElement|null>(null), searchInput=ref<HTMLInputElement|null>(null), thumbnailUrls=ref<Record<string,string>>({}), previewUrl=ref(""), previewText=ref<string|null>(null), previewLoading=ref(false); let toastTimer:number|undefined, itemClickTimer:number|undefined, thumbnailRun=0;
 
 const nav=computed(()=>[
   {id:"files" as View,label:"Files",icon:Files},{id:"search" as View,label:"Search",icon:Search},
@@ -78,10 +83,14 @@ const storageStatusLabel=computed(()=>connectionState.value==="connected"?"Store
 const updateAvailable=computed(()=>Boolean(installedServerVersion.value&&updateManifest.value?.version&&installedServerVersion.value!==updateManifest.value.version));
 const createdShare=computed(()=>shares.value.find(share=>share.token===shareCreatedToken.value)??null);
 const shareSettingsValid=computed(()=>Number.isInteger(shareMaxDownloads.value)&&shareMaxDownloads.value>0&&shareMaxDownloads.value<=10000&&Date.parse(shareExpiresAt.value)>Date.now()&&(!sharePasswordEnabled.value||sharePassword.value.length===6));
-const ownerInitials=computed(()=>ownerSession.value?.username.trim().split(/\s+/).map(part=>part[0]).join("").slice(0,2).toUpperCase()||"LO");
+const activeProfile=computed(()=>profile.value??undefined);
+const ownerDisplayName=computed(()=>activeProfile.value?.displayName.trim()||ownerSession.value?.username||"LifeDrive owner");
+const ownerAvatarDataUrl=computed(()=>activeProfile.value?.avatarDataUrl||"");
+const ownerInitials=computed(()=>ownerDisplayName.value.trim().split(/\s+/).map(part=>part[0]).join("").slice(0,2).toUpperCase()||"LO");
+const profileDraftInitials=computed(()=>profileDisplayName.value.trim().split(/\s+/).map(part=>part[0]).join("").slice(0,2).toUpperCase()||ownerInitials.value);
 
-saveDriveState({version:3,items:items.value,transfers:transfers.value,shares:shares.value});
-watch([items,transfers,shares],()=>saveDriveState({version:3,items:items.value,transfers:transfers.value,shares:shares.value}),{deep:true});
+saveDriveState({version:4,items:items.value,transfers:transfers.value,shares:shares.value,profiles:demoMode?profiles.value:{}});
+watch([items,transfers,shares,profiles],()=>saveDriveState({version:4,items:items.value,transfers:transfers.value,shares:shares.value,profiles:demoMode?profiles.value:{}}),{deep:true});
 watch(()=>items.value.map(item=>`${item.id}:${item.blobId??""}:${item.trashedAt??""}`).join("|"),refreshThumbnails,{immediate:true});
 watch(shareAccessPassword,()=>{if(!shareAccessBlocked.value)shareAccessError.value=""});
 watch(modal,(next,previous)=>{if(previous==="preview"&&next!=="preview")releasePreviewUrl()});
@@ -255,15 +264,16 @@ async function syncFromLeither(){
   }catch{connectionState.value="offline";if(!getOwnerSession()){ownerSession.value=null;authState.value="required"}}
 }
 async function bootstrapOwner(){
+  if(demoMode){ownerMid.value="demo-lifeDrive-file-mimei";authState.value="authenticated";connectionState.value="offline";await loadOwnerProfile();return}
   const restored=getOwnerSession();
   if(!restored){authState.value="required";return}
-  try{const access=await validateOwnerSession();ownerMid.value=access.drive_mid??"";ownerSession.value=restored;authState.value="authenticated";await syncFromLeither()}
+  try{const access=await validateOwnerSession();ownerMid.value=access.drive_mid??"";ownerSession.value=restored;authState.value="authenticated";await Promise.all([loadOwnerProfile(),syncFromLeither()])}
   catch{ownerMid.value="";ownerSession.value=null;authState.value="required";authError.value="Your session ended. Sign in again."}
 }
 async function submitOwnerLogin(){
   if(authBusy.value||!ownerName.value.trim())return;
   authBusy.value=true;authError.value="";
-  try{const session=await loginOwner(ownerName.value,ownerPassword.value);const access=await validateOwnerSession();ownerMid.value=access.drive_mid??"";ownerSession.value=session;ownerPassword.value="";authState.value="authenticated";await syncFromLeither()}
+  try{const session=await loginOwner(ownerName.value,ownerPassword.value);const access=await validateOwnerSession();ownerMid.value=access.drive_mid??"";ownerSession.value=session;ownerPassword.value="";authState.value="authenticated";await Promise.all([loadOwnerProfile(),syncFromLeither()])}
   catch(error){await logoutOwner();ownerMid.value="";ownerSession.value=null;const code=error instanceof Error?error.message:"";authError.value=code.includes("not_owner")||code.includes("permission")?"This Leither account is not a LifeDrive owner.":"The owner name or password was not accepted."}
   finally{ownerPassword.value="";authBusy.value=false}
 }
@@ -282,7 +292,52 @@ async function saveStorageLimit(){
   catch(error){const code=error instanceof Error?error.message:"";storageError.value=code.includes("limit_below_usage")?"Choose a limit larger than the data already stored on this Leither node.":"The storage limit could not be saved on the Leither node."}
   finally{storageSaving.value=false;storageBusy.value=false}
 }
-async function signOutOwner(){await logoutOwner();ownerMid.value="";ownerSession.value=null;storageSettings.value=null;storageLimitGb.value="";storageRestartRequired.value=false;authState.value="required";modal.value=null;selected.value=null;clearSelection();authError.value=""}
+function openProfile(){
+  const current=activeProfile.value;
+  profileDisplayName.value=current?.displayName||ownerSession.value?.username||"";
+  profileBio.value=current?.bio||"";
+  profileAvatarDataUrl.value=current?.avatarDataUrl||"";
+  profileAvatarFile.value=null;
+  profileAvatarError.value="";profileSaveError.value="";
+  modal.value="profile";
+}
+function avatarUrl(cid?:string){return cid?`${LEITHER_NODE_URL}/ipfs/${cid}`:""}
+async function loadOwnerProfile(){
+  const session=ownerSession.value;if(!session)return;
+  if(demoMode){profile.value=profiles.value[session.uid]??{mid:"demo-user-profile-mimei",displayName:"Local Owner",bio:"Keeping family memories close.",avatarDataUrl:"",updatedAt:Date.now()};return}
+  try{
+    const result=await getOwnerProfile(),savedProfile=result.profile;
+    profile.value={mid:result.profile_mid,displayName:result.exists?savedProfile.display_name:session.username,bio:result.exists?savedProfile.bio:"",avatarDataUrl:result.exists?avatarUrl(savedProfile.avatar_cid):"",updatedAt:result.exists?Date.parse(savedProfile.updated_at)||Date.now():0};
+  }catch{profile.value={mid:"",displayName:session.username,bio:"",avatarDataUrl:"",updatedAt:0}}
+}
+function chooseProfileAvatar(){profileFileInput.value?.click()}
+function readAvatarFile(file:File){return new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>typeof reader.result==="string"?resolve(reader.result):reject(new Error("invalid image"));reader.onerror=()=>reject(reader.error??new Error("image read failed"));reader.readAsDataURL(file)})}
+async function onProfileAvatar(event:Event){
+  const input=event.target as HTMLInputElement,file=input.files?.[0];input.value="";if(!file)return;
+  profileAvatarError.value="";
+  if(!["image/jpeg","image/png","image/webp","image/gif","image/avif"].includes(file.type)){profileAvatarError.value="Choose a JPG, PNG, WebP, GIF, or AVIF image.";return}
+  if(file.size>1_500_000){profileAvatarError.value="Choose an image smaller than 1.5 MB.";return}
+  try{profileAvatarDataUrl.value=await readAvatarFile(file);profileAvatarFile.value=file}catch{profileAvatarError.value="That image could not be opened."}
+}
+function removeProfileAvatar(){profileAvatarDataUrl.value="";profileAvatarFile.value=null;profileAvatarError.value=""}
+async function saveProfile(){
+  const session=ownerSession.value,displayName=profileDisplayName.value.trim();if(!session||!displayName)return;
+  profileSaving.value=true;profileSaveError.value="";
+  const next={mid:profile.value?.mid??"",displayName,bio:profileBio.value.trim(),avatarDataUrl:profileAvatarDataUrl.value,updatedAt:Date.now()};
+  try{
+    if(demoMode){profiles.value={...profiles.value,[session.uid]:next};profile.value=next;notify("Demo profile saved in this browser.")}
+    else{
+      const uploaded=profileAvatarFile.value?await uploadProfileAvatar(profileAvatarFile.value):null;
+      const avatarAction=uploaded?"replace":profileAvatarDataUrl.value?"keep":"remove";
+      const savedProfile=await setOwnerProfile({displayName:next.displayName,bio:next.bio,avatarAction,avatarCid:uploaded?.cid,avatarMediaType:uploaded?.mediaType});
+      profile.value={...next,displayName:savedProfile.display_name,bio:savedProfile.bio,avatarDataUrl:avatarUrl(savedProfile.avatar_cid),updatedAt:Date.parse(savedProfile.updated_at)||Date.now()};
+      profileAvatarFile.value=null;notify("Profile saved privately on your LifeDrive node.")
+    }
+    modal.value=null;
+  }catch{profileSaveError.value="Your profile could not be saved on the LifeDrive node."}
+  finally{profileSaving.value=false}
+}
+async function signOutOwner(){if(!demoMode)await logoutOwner();ownerMid.value="";ownerSession.value=null;profile.value=null;storageSettings.value=null;storageLimitGb.value="";storageRestartRequired.value=false;authState.value="required";modal.value=null;selected.value=null;clearSelection();authError.value=""}
 async function runUploads(candidates:UploadCandidate[]){
   if(uploadRunning.value||!candidates.length)return false;
   uploadRunning.value=true;
@@ -495,10 +550,10 @@ onMounted(()=>{
       <div class="brand-row"><button class="brand-mark" aria-label="Inoku home" @click="goHome"><span class="brand-seed"></span></button><button class="brand-name" @click="goHome">Inoku</button><button class="icon-button sidebar-close" aria-label="Close menu" @click="mobileMenu=false"><X :size="20"/></button></div>
       <nav class="primary-nav" aria-label="Primary navigation"><button v-for="n in nav" :key="n.id" class="nav-item" :class="{active:activeView===n.id}" @click="n.id==='files'?goHome():go(n.id)"><component :is="n.icon" :size="19"/><span>{{n.label}}</span><span v-if="n.badge" class="nav-badge">{{n.badge}}</span></button></nav>
       <div class="sidebar-spacer"></div><section class="storage-card"><div class="storage-title"><span>Local storage</span><span>{{formatSize(usedBytes)}} in this browser</span></div><div class="storage-track"><span :style="{width:`${Math.min(100,usedBytes/1e7)}%`}"></span></div><button @click="go('settings')">View storage <ChevronRight :size="14"/></button></section>
-      <button class="profile-card" @click="modal='profile'"><span class="avatar">{{ownerInitials}}</span><span class="profile-copy"><strong>{{ownerSession?.username}}</strong><small>LifeDrive owner</small></span><MoreHorizontal :size="18"/></button>
+      <button class="profile-card" @click="openProfile"><span class="avatar" :class="{'avatar-has-image':ownerAvatarDataUrl}"><img v-if="ownerAvatarDataUrl" :src="ownerAvatarDataUrl" alt=""/><template v-else>{{ownerInitials}}</template></span><span class="profile-copy"><strong>{{ownerDisplayName}}</strong><small>@{{ownerSession?.username}}</small></span><MoreHorizontal :size="18"/></button>
     </aside><div v-if="mobileMenu" class="sidebar-scrim" @click="mobileMenu=false"></div>
     <main class="main-shell">
-      <header class="topbar"><button class="icon-button mobile-menu" aria-label="Open menu" @click="mobileMenu=true"><Menu :size="21"/></button><label class="global-search"><Search :size="18"/><input ref="searchInput" v-model="query" type="search" placeholder="Search your drive" aria-label="Search your drive" @focus="activeView='search'"/><kbd>⌘ K</kbd></label><div class="topbar-actions"><button v-if="updateAvailable" class="update-available-button" aria-label="Update available" @click="modal='update'"><ArrowUpFromLine :size="16"/><span>Update available</span></button><span class="connection-pill" :class="connectionState"><span></span>{{connectionLabel}}</span><button class="icon-button" aria-label="Help" @click="modal='help'"><CircleHelp :size="19"/></button><button class="avatar avatar-button" aria-label="Open profile" @click="modal='profile'">{{ownerInitials}}</button></div></header>
+      <header class="topbar"><button class="icon-button mobile-menu" aria-label="Open menu" @click="mobileMenu=true"><Menu :size="21"/></button><label class="global-search"><Search :size="18"/><input ref="searchInput" v-model="query" type="search" placeholder="Search your drive" aria-label="Search your drive" @focus="activeView='search'"/><kbd>⌘ K</kbd></label><div class="topbar-actions"><button v-if="updateAvailable" class="update-available-button" aria-label="Update available" @click="modal='update'"><ArrowUpFromLine :size="16"/><span>Update available</span></button><span class="connection-pill" :class="connectionState"><span></span>{{connectionLabel}}</span><button class="icon-button" aria-label="Help" @click="modal='help'"><CircleHelp :size="19"/></button><button class="avatar avatar-button" :class="{'avatar-has-image':ownerAvatarDataUrl}" aria-label="Open profile" @click="openProfile"><img v-if="ownerAvatarDataUrl" :src="ownerAvatarDataUrl" alt=""/><template v-else>{{ownerInitials}}</template></button></div></header>
       <div class="content-scroll">
         <section v-if="activeView==='files'" class="page page-files" @dragenter.prevent="onDriveDragEnter" @dragover.prevent="onDriveDragOver" @dragleave="onDriveDragLeave" @drop.prevent="onDriveDrop">
           <div v-if="driveDropActive" class="drive-drop-overlay"><span><Upload :size="38"/></span><strong>Drop to upload to {{currentFolder?.name??'Files'}}</strong><p>Files upload immediately. Folder structure is preserved.</p></div>
@@ -541,7 +596,7 @@ onMounted(()=>{
             <p v-if="storageError" class="capacity-error">{{storageError}}</p>
           </section>
           <section class="panel node-panel"><div class="panel-heading"><div><p class="eyebrow">SERVER TARGET</p><h2>LifeDrive on Leither</h2></div><span class="connection-pill" :class="connectionState"><span></span>{{connectionLabel}}</span></div><div class="node-details"><span><i><HardDrive :size="18"/></i><small>App ID</small><strong class="app-id-value">{{LIFEDRIVE_APP_ID}}</strong></span><span><i><Cloud :size="18"/></i><small>Node</small><strong>{{LEITHER_NODE_URL}}</strong></span></div><div class="compatibility-note"><ShieldCheck :size="17"/><p><strong>Native owner authentication</strong><br/>Leither verifies the expiring browser session and the owner’s MiMei rights before every operation.</p><button @click="modal='info'">Learn more</button></div></section>
-          <section class="panel devices-panel"><div class="panel-heading"><div><p class="eyebrow">ACCESS MODEL</p><h2>Household drive</h2></div><LockKeyhole :size="22"/></div><div class="device-row"><span><HardDrive :size="20"/></span><div><strong>{{ownerSession?.username}}</strong><small>The password remains on this physically owned Leither node. The node host key can recover access.</small></div><span class="device-trust"><ShieldCheck :size="16"/>Owner</span><span></span></div></section>
+          <section class="panel devices-panel"><div class="panel-heading"><div><p class="eyebrow">ACCESS MODEL</p><h2>Household drive</h2></div><LockKeyhole :size="22"/></div><div class="device-row"><span><HardDrive :size="20"/></span><div><strong>{{ownerDisplayName}}</strong><small>@{{ownerSession?.username}} · The password remains on this physically owned Leither node.</small></div><span class="device-trust"><ShieldCheck :size="16"/>Owner</span><span></span></div></section>
         </section>
       </div>
     </main>
@@ -612,7 +667,31 @@ onMounted(()=>{
         <div class="modal-footer"><button class="primary-button" @click="modal=null">Done</button></div>
       </section>
       <section v-else-if="modal==='help'" class="modal-card guide-modal" role="dialog"><div class="modal-header"><div><p class="eyebrow">BEGINNER'S GUIDE</p><h2>Using Inoku</h2></div><button class="icon-button" aria-label="Close" @click="modal=null"><X :size="19"/></button></div><div class="guide-status"><ShieldCheck :size="22"/><div><strong>{{connectionState==='connected'?'Your uploads are stored on LifeDrive':'Your files remain available locally'}}</strong><p>Completed uploads are committed to the LifeDrive File MiMei, and this browser keeps a local cache for fast previews.</p></div></div><div class="help-content guide-steps"><p><strong>Open content</strong><span>Click a folder to enter it. Click a file to preview it.</span></p><p><strong>See details</strong><span>Double-click an item or choose Details from its three-dot menu.</span></p><p><strong>Add and organize</strong><span>Choose Add to upload files or create a folder. Use Select for batch actions.</span></p><p><strong>Find anything</strong><span>Use Search or press ⌘K / Ctrl+K.</span></p></div><div class="modal-footer"><button class="secondary-button" @click="modal='info'">Protection details</button><button class="primary-button" @click="modal=null">Start using Inoku</button></div></section>
-      <section v-else-if="modal==='profile'" class="modal-card small-modal" role="dialog"><div class="modal-header"><h2>LifeDrive owner</h2><button class="icon-button" aria-label="Close" @click="modal=null"><X :size="19"/></button></div><div class="profile-modal-content"><span class="avatar profile-modal-avatar">{{ownerInitials}}</span><div><strong>{{ownerSession?.username}}</strong><p>Authenticated by your Leither node for this browser session.</p><dl class="owner-details"><div><dt>Owner MID</dt><dd>{{ownerMid||'—'}}</dd></div></dl></div></div><div class="modal-footer"><button class="secondary-button" @click="go('settings');modal=null">Open settings</button><button class="danger-quiet" @click="signOutOwner">Sign out</button></div></section>
+      <section v-else-if="modal==='profile'" class="modal-card profile-editor-modal" role="dialog" aria-modal="true" aria-labelledby="profile-title">
+        <div class="modal-header"><div><p class="eyebrow">YOUR PROFILE</p><h2 id="profile-title">Profile and account</h2></div><button class="icon-button" aria-label="Close" @click="modal=null"><X :size="19"/></button></div>
+        <div class="profile-avatar-editor">
+          <button class="profile-avatar-picker" type="button" aria-label="Choose profile picture" @click="chooseProfileAvatar">
+            <img v-if="profileAvatarDataUrl" :src="profileAvatarDataUrl" alt="Profile picture preview"/>
+            <span v-else>{{profileDraftInitials}}</span>
+            <i><Camera :size="17"/></i>
+          </button>
+          <input ref="profileFileInput" class="visually-hidden" type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" @change="onProfileAvatar"/>
+          <div><strong>Profile picture</strong><p>JPG, PNG, WebP, GIF, or AVIF · up to 1.5 MB</p><div class="profile-avatar-actions"><button type="button" @click="chooseProfileAvatar">{{profileAvatarDataUrl?'Change':'Add picture'}}</button><button v-if="profileAvatarDataUrl" type="button" class="danger-text-button" @click="removeProfileAvatar">Remove</button></div></div>
+        </div>
+        <p v-if="profileAvatarError" class="profile-avatar-error" role="alert">{{profileAvatarError}}</p>
+        <div class="profile-fields">
+          <label class="field-label">Display name<input v-model="profileDisplayName" maxlength="80" placeholder="Name shown in LifeDrive"/></label>
+          <label class="field-label">Profile content<textarea v-model="profileBio" maxlength="500" rows="4" placeholder="A short introduction, family note, or anything you want to remember."></textarea><small>{{profileBio.length}} / 500</small></label>
+        </div>
+        <div class="profile-storage-note"><ShieldCheck :size="20"/><div><strong>Where this information is saved</strong><p v-if="demoMode">This is the hosted demo, so its sample profile stays only in this browser. An installed LifeDrive saves the profile in a private user-profile MiMei.</p><p v-else>Your username, UID, password, and access rights are managed by Leither. Display name and profile content are saved as JSON in your private profile MiMei. The picture is stored in IPFS and retained by a reference from that MiMei.</p></div></div>
+        <p v-if="profileSaveError" class="profile-save-error" role="alert">{{profileSaveError}}</p>
+        <dl class="profile-account-details">
+          <div><dt>Leither username</dt><dd>@{{ownerSession?.username}}</dd></div>
+          <div><dt>User profile MiMei</dt><dd>{{activeProfile?.mid||'—'}}</dd></div>
+          <div><dt>Drive MiMei</dt><dd>{{ownerMid||'—'}}</dd></div>
+        </dl>
+        <div class="modal-footer profile-modal-footer"><button v-if="!demoMode" class="danger-quiet" @click="signOutOwner">Sign out</button><span></span><button class="secondary-button" @click="modal=null">Cancel</button><button class="primary-button" :disabled="profileSaving||!profileDisplayName.trim()" @click="saveProfile"><RefreshCw v-if="profileSaving" class="preview-spinner" :size="16"/>{{profileSaving?'Saving…':'Save profile'}}</button></div>
+      </section>
       <section v-else class="modal-card" role="dialog"><div class="modal-header"><div><p class="eyebrow">LIFEDRIVE STATUS</p><h2>Technical details</h2></div><button class="icon-button" aria-label="Close" @click="modal=null"><X :size="19"/></button></div><div class="technical-grid"><div><small>Leither app ID</small><strong>{{LIFEDRIVE_APP_ID}}</strong></div><div><small>Node</small><strong>{{LEITHER_NODE_URL}}</strong></div><div><small>Server storage</small><strong>Private local File MiMei</strong></div><div><small>Distribution</small><strong>Not published or advertised</strong></div><div><small>Local cache</small><strong>IndexedDB</strong></div><div><small>Read state</small><strong>last</strong></div><div><small>Write commit</small><strong>/appDrive → MFSetCid</strong></div><div><small>Data model</small><strong>Direct files and directories</strong></div><div><small>Authorization</small><strong>Leither SID + native MiMei rights</strong></div></div><div class="modal-footer"><button class="primary-button" @click="modal=null">Done</button></div></section>
     </div>
     <Transition name="toast"><div v-if="toast" class="toast-message"><Check :size="20"/>{{toast}}</div></Transition>

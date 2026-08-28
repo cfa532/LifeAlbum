@@ -27,6 +27,10 @@ The ordinary Go compiler may be used for syntax and type checking. Leither remai
 | `drive_get_state` | Protected | Read MiMei information and version state after authorization |
 | `storage_get` | Owner protected | Read the active Leither datastore limit and optional runtime usage without exposing the config path |
 | `storage_set_limit` | Owner protected | Atomically update local `Datastore.StorageMax` in whole GB and report that the Leither service or server must restart |
+| `profile_get` | Owner protected | Read the authenticated owner's JSON profile from its deterministic File-type MiMei |
+| `profile_set` | Owner protected | Commit profile JSON and maintain the avatar CID reference with `MMAddRef`/`MMDelRef` |
+| `profile_avatar_upload` | Owner protected | Stream avatar bytes to a temporary file and convert the completed image to IPFS |
+| `profile_avatar_abort` | Owner protected | Close an abandoned avatar upload handle |
 | `drive_open` | Development protected | Resolve the deterministic File MiMei marked `lifeDrive` |
 | `drive_list` | Development protected | Walk the committed directory tree in `last` |
 | `folder_create` | Development protected | Create a directory path in `/appDrive`, flush the tree, and commit its CID |

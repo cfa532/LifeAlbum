@@ -1973,6 +1973,10 @@ h1 {
   background: var(--paper);
 }
 
+.node-details > .version-detail {
+  grid-column: 1 / -1;
+}
+
 .node-details i {
   display: grid;
   grid-row: 1 / 3;

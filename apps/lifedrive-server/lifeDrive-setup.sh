@@ -114,6 +114,28 @@ leither_lan_ip() {
   printf '%s' "$fallback"
 }
 
+restart_leither_runtime() {
+  [[ "$(uname -s)" == "Linux" ]] || return 1
+  command -v systemctl >/dev/null 2>&1 || return 1
+  local pid="" executable="" unit=""
+  while IFS= read -r pid; do
+    [[ "$pid" =~ ^[0-9]+$ ]] || continue
+    executable=$(readlink "/proc/$pid/exe" 2>/dev/null || true)
+    executable="${executable% (deleted)}"
+    [[ "$executable" == "$LEITHER_BIN" ]] || continue
+    unit=$(sed -n 's#^.*/\([^/]*\.service\)$#\1#p' "/proc/$pid/cgroup" 2>/dev/null | head -n 1)
+    [[ "$unit" =~ ^[A-Za-z0-9_.@-]+\.service$ ]] || continue
+    if systemctl restart "$unit" >/dev/null 2>&1 ||
+      { command -v sudo >/dev/null 2>&1 && sudo -n systemctl restart "$unit" >/dev/null 2>&1; }; then
+      echo "Restarted $unit to activate the new LifeDrive backend."
+      return 0
+    fi
+    echo "Restart Leither to activate the new LifeDrive backend: sudo systemctl restart $unit" >&2
+    return 1
+  done < <(ps -axo pid=,comm= 2>/dev/null | awk '$2 == "Leither" || $2 ~ /\/Leither$/ { print $1 }')
+  return 1
+}
+
 if (( UPGRADE_ONLY )); then
   app_state="$LEITHER_WORKDIR/lifeDrive.appid"
   if [[ ! -s "$owner_state" || ! -s "$app_state" ]]; then
@@ -142,6 +164,9 @@ if (( UPGRADE_ONLY )); then
   fi
 
   "$SCRIPT_DIR/lifeDrive-remove-stream-service.sh"
+  if ! restart_leither_runtime; then
+    echo "The upgraded files are published, but restart the Leither service before reloading LifeDrive." >&2
+  fi
   echo
   echo "LifeDrive upgrade complete."
   echo "Owner: $saved_owner_name"

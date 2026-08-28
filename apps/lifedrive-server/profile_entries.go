@@ -3,9 +3,7 @@ package lapp
 import (
 	"encoding/json"
 	"fmt"
-	"regexp"
 	"strings"
-	"unicode/utf8"
 )
 
 const (
@@ -17,8 +15,6 @@ const (
 	maxAvatarBytes       = 1500000
 	maxProfileBytes      = 65536
 )
-
-var ipfsCIDPattern = regexp.MustCompile(`^[A-Za-z0-9]+$`)
 
 type ownerProfile struct {
 	Version         int    `json:"version"`
@@ -112,13 +108,35 @@ func entryProfileGet(c *ctx) (any, error) {
 }
 
 func validAvatarCID(value string) bool {
-	return value == "" || (len(value) >= 32 && len(value) <= 256 && ipfsCIDPattern.MatchString(value))
+	if value == "" {
+		return true
+	}
+	if len(value) < 32 || len(value) > 256 {
+		return false
+	}
+	for index := 0; index < len(value); index++ {
+		character := value[index]
+		if !((character >= 'A' && character <= 'Z') ||
+			(character >= 'a' && character <= 'z') ||
+			(character >= '0' && character <= '9')) {
+			return false
+		}
+	}
+	return true
 }
 
 func validAvatarMediaType(value string) bool {
 	return value == "" || contains([]string{
 		"image/jpeg", "image/png", "image/webp", "image/gif", "image/avif",
 	}, value)
+}
+
+func profileRuneCount(value string) int {
+	count := 0
+	for range value {
+		count++
+	}
+	return count
 }
 
 func verifyAvatar(c *ctx, access *driveAccess, cid string) error {
@@ -144,8 +162,8 @@ func entryProfileSet(c *ctx) (any, error) {
 	if avatarAction == "" {
 		avatarAction = "keep"
 	}
-	if displayName == "" || utf8.RuneCountInString(displayName) > maxDisplayNameRunes ||
-		utf8.RuneCountInString(bio) > maxProfileBioRunes ||
+	if displayName == "" || profileRuneCount(displayName) > maxDisplayNameRunes ||
+		profileRuneCount(bio) > maxProfileBioRunes ||
 		!contains([]string{"keep", "replace", "remove"}, avatarAction) {
 		return fail(c, "lifedrive.request.invalid_profile", "error.request.invalid_profile", false), nil
 	}

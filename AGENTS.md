@@ -99,6 +99,20 @@ git diff --check
 
 The Go build may print a macOS `IOMasterPort` deprecation warning from `gopsutil`; this is not a LifeDrive compile failure when the command exits successfully.
 
+LifeDrive runs in Leither's `ixgo` interpreter, whose standard-library import
+set is smaller than ordinary Go. Do not add `regexp` or `unicode/utf8`; use
+simple byte validation and native `for range` character counting instead. A
+normal Go build cannot detect an unavailable interpreter package. When backend
+imports change, publish the candidate to the controlled `gen8` node, restart
+its Leither service, and confirm the domain renders without an import error
+before tagging the release.
+
+Leither caches the interpreted MApp behind the literal `last` alias. An
+upgrade must restart the exact Leither service after publication or the new
+static files can coexist with an older cached backend. The installer performs
+a best-effort restart of the systemd unit owning the selected Leither process
+and prints a specific manual restart command when it cannot do so.
+
 The release workflow installs locked web dependencies with `npm ci` and builds `build:vue`. Do not use the hosted-demo build as a substitute for the LifeDrive web bundle.
 
 ### 4. Commit and push the source

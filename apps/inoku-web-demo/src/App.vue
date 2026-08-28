@@ -133,7 +133,8 @@ function fileKind(f:File):Kind{
 function notify(message:string,duration=3400){toast.value=message;if(toastTimer)clearTimeout(toastTimer);toastTimer=window.setTimeout(()=>toast.value="",duration)}
 async function loadOfficialVersion(){
   try{
-    const response=await fetch("/lifedrive-release.json",{cache:"no-store"});
+    const manifestUrl=LIFEDRIVE_APP_ID&&LEITHER_NODE_URL?`${LEITHER_NODE_URL}/mm/${encodeURIComponent(LIFEDRIVE_APP_ID)}:last/lifedrive-release.json`:"/lifedrive-release.json";
+    const response=await fetch(manifestUrl,{cache:"no-store"});
     if(!response.ok)return;
     const release=await response.json() as Partial<UpdateManifest>;
     if(typeof release.product==="string"&&typeof release.version==="string"&&typeof release.releasedAt==="string"&&typeof release.command==="string")updateManifest.value=release as UpdateManifest;

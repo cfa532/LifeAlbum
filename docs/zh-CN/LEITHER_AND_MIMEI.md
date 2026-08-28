@@ -198,6 +198,42 @@ Leither 只能自动跟随直接引用，不能无限递归整个对象图。因
 修改 cur -> backup 到 last -> publish -> 指定节点 provide -> 检查副本健康
 ```
 
+#### 未文档化的可变参数，以及 `delref=false` 的实际作用
+
+安装版 `MMBackup` 的参数比公开文档多。`api/MiMei.md` 写的是
+`MMBackup(sid, mid, memo string) (ver string, err error)`，而 V0.24.02 运行节点上的真实
+签名是：
+
+```text
+MMBackup   func(sid, mid, memo string, opts ...string) (string, error)
+MMAddRef   func(sid, mid string, fileids ...string) (int, error)
+MMDelRef   func(sid, mid string, fileids ...string) (int, error)
+```
+
+TweetBackendApp 的 JavaScript entry 在**全部 39 处** `MMBackup` 调用中都传入
+`"delref=false"`，包括纯新增的场景。Go 版本在每个写入路径上也这样做。
+
+在运行节点上探测的结果是：该选项**没有任何可观察到的效果**。每一组结束后用 `MMGetRef`
+读回引用列表，以下四种情况无法区分：
+
+| 传入的选项 | backup 之后的引用表 |
+|---|---|
+| 不传 | 不变 |
+| `delref=false` | 不变 |
+| `delref=true` | 不变 |
+| `zzz=nonsense` | 不变 |
+
+测试覆盖两种场景：内容变更后的普通再次 backup，以及完整的
+`MMAddRef` → backup → `MMDelRef` → backup 循环。在所有分组中，新增的引用都能在普通
+backup 后保留，而 `MMDelRef` 都会将其移除，与是否传选项无关。
+
+其中"无意义选项"这一组是关键对照：**无法识别的选项会被接受且不报错。** 因此"选项被接受"
+完全不能说明它已被实现；传入选项的代码也不能因为"没有失败"就推断其行为。不要把
+`delref=false` 当作对 backup 行为的描述。
+
+以上结论是通过 `MMGetRef` 在类型 `2`（数据库）弥媒上观察得到的。如果存在在该处看不到的
+影响——例如被引用对象数据的垃圾回收，或文件型弥媒上的不同处理——本次测试不会发现。
+
 应用必须分别记录本地提交、网络发布、支撑声明和副本策略是否满足。Backup 成功不等于异地副本已经完成。
 
 **不要同步本节点自己已经拥有的弥媒。** 在 V0.24.02 上，当弥媒存在但没有**其它**节点

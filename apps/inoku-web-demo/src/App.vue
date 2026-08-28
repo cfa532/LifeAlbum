@@ -12,12 +12,14 @@ import { copyOnLeither, createFolderOnLeither, getLeitherHealth, LEITHER_NODE_UR
 
 type View = "files" | "search" | "transfers" | "trash" | "settings";
 type Kind = "folder" | "image" | "audio" | "video" | "pdf" | "file";
-type Modal = "folder" | "upload" | "rename" | "move" | "batchMove" | "share" | "help" | "profile" | "info" | "preview" | null;
+type Modal = "folder" | "upload" | "rename" | "move" | "batchMove" | "share" | "shareAccess" | "update" | "help" | "profile" | "info" | "preview" | null;
 type Item = { id:string; name:string; kind:Kind; parentId:string|null; sizeBytes:number; size:string; modified:string; modifiedAt:number; detail:string; accent:string; protected:boolean; trashedAt?:number|null; originalParentId?:string|null; blobId?:string; mimeType?:string; remoteId?:string; trashPath?:string; demo?:boolean };
 type Transfer = { id:string; name:string; detail:string; progress:number; status:"active"|"paused"|"failed"|"complete"; kind:Kind };
-type State = { version:number; items:Item[]; transfers:Transfer[] };
+type ShareRecord = { token:string; itemId:string; createdAt:number; expiresAt:number; maxDownloads:number; downloads:number; password?:string };
+type State = { version:number; items:Item[]; transfers:Transfer[]; shares?:ShareRecord[] };
 type UploadCandidate = { file:File; parentPath:string; parentId:string|null };
 type DroppedFile = { file:File; relativePath:string };
+type UpdateManifest = { product:string; version:string; releasedAt:string; command:string };
 
 const stamp = Date.now();
 const seedItems:Item[] = [
@@ -34,7 +36,7 @@ const saved = loadDriveState<State>();
 const legacyDemoItems=new Set(["recipe","notes"]),legacyDemoTransfers=new Set(["t1","t2","t3","t4"]);
 const initialItems=(saved?.items??seedItems).filter(item=>!legacyDemoItems.has(item.id));
 const initialTransfers=(saved?.transfers??seedTransfers).filter(transfer=>!legacyDemoTransfers.has(transfer.id)).map(transfer=>transfer.status==="active"||transfer.status==="paused"?{...transfer,status:"failed" as const,detail:"Interrupted before completion"}:transfer);
-const items=ref(initialItems), transfers=ref(initialTransfers);
+const items=ref(initialItems), transfers=ref(initialTransfers), shares=ref(saved?.shares??[]);
 const connectionState=ref<"connecting"|"connected"|"offline">("connecting"), remoteObjects=ref<Record<string,RemoteObject>>({});
 
 const activeView=ref<View>("files"), folderId=ref<string|null>(null), viewMode=ref<"grid"|"list">("grid"), sortBy=ref("Recently modified");
@@ -42,6 +44,9 @@ const query=ref(""), kindFilter=ref<"all"|Kind>("all"), protectionFilter=ref("al
 const menuId=ref<string|null>(null), transferMenuId=ref<string|null>(null), addMenu=ref(false), modal=ref<Modal>(null), modalItemId=ref<string|null>(null);
 const selectionMode=ref(false), selectedIds=ref<Set<string>>(new Set());
 const folderName=ref(""), editName=ref(""), destination=ref("root"), pendingFiles=ref<File[]>([]), uploadRunning=ref(false), shareLink=ref(""), toast=ref(""), mobileMenu=ref(false);
+const shareExpiresAt=ref(""), shareMaxDownloads=ref(10), sharePasswordEnabled=ref(false), sharePassword=ref(""), shareCreatedToken=ref("");
+const shareAccessPassword=ref(""), shareAccessError=ref(""), shareAccessBlocked=ref(false), activeShareToken=ref("");
+const installedServerVersion=ref(""), updateManifest=ref<UpdateManifest|null>(null);
 const driveDropActive=ref(false);let driveDragDepth=0;
 const fileInput=ref<HTMLInputElement|null>(null), searchInput=ref<HTMLInputElement|null>(null), thumbnailUrls=ref<Record<string,string>>({}), previewUrl=ref(""), previewText=ref<string|null>(null), previewLoading=ref(false); let toastTimer:number|undefined, itemClickTimer:number|undefined, thumbnailRun=0;
 
@@ -63,10 +68,14 @@ const usedBytes=computed(()=>items.value.filter(i=>!i.trashedAt&&i.kind!=="folde
 const activeTransfers=computed(()=>transfers.value.filter(t=>t.status==="active"||t.status==="paused")), failedTransfers=computed(()=>transfers.value.filter(t=>t.status==="failed")), completeTransfers=computed(()=>transfers.value.filter(t=>t.status==="complete"));
 const connectionLabel=computed(()=>connectionState.value==="connected"?"Gen8 connected":connectionState.value==="connecting"?"Connecting…":"Local cache");
 const storageStatusLabel=computed(()=>connectionState.value==="connected"?"Stored on gen8":"Saved locally");
+const updateAvailable=computed(()=>Boolean(installedServerVersion.value&&updateManifest.value?.version&&installedServerVersion.value!==updateManifest.value.version));
+const createdShare=computed(()=>shares.value.find(share=>share.token===shareCreatedToken.value)??null);
+const shareSettingsValid=computed(()=>Number.isInteger(shareMaxDownloads.value)&&shareMaxDownloads.value>0&&shareMaxDownloads.value<=10000&&Date.parse(shareExpiresAt.value)>Date.now()&&(!sharePasswordEnabled.value||sharePassword.value.length===6));
 
-saveDriveState({version:2,items:items.value,transfers:transfers.value});
-watch([items,transfers],()=>saveDriveState({version:2,items:items.value,transfers:transfers.value}),{deep:true});
+saveDriveState({version:3,items:items.value,transfers:transfers.value,shares:shares.value});
+watch([items,transfers,shares],()=>saveDriveState({version:3,items:items.value,transfers:transfers.value,shares:shares.value}),{deep:true});
 watch(()=>items.value.map(item=>`${item.id}:${item.blobId??""}:${item.trashedAt??""}`).join("|"),refreshThumbnails,{immediate:true});
+watch(shareAccessPassword,()=>{if(!shareAccessBlocked.value)shareAccessError.value=""});
 watch(modal,(next,previous)=>{if(previous==="preview"&&next!=="preview")releasePreviewUrl()});
 watch(folderId,()=>clearSelection());
 function closeFloatingMenus(){menuId.value=null;transferMenuId.value=null;addMenu.value=false}
@@ -104,6 +113,19 @@ function fileKind(f:File):Kind{
   return"file";
 }
 function notify(message:string,duration=3400){toast.value=message;if(toastTimer)clearTimeout(toastTimer);toastTimer=window.setTimeout(()=>toast.value="",duration)}
+async function loadOfficialVersion(){
+  try{
+    const response=await fetch("/lifedrive-release.json",{cache:"no-store"});
+    if(!response.ok)return;
+    const release=await response.json() as Partial<UpdateManifest>;
+    if(typeof release.product==="string"&&typeof release.version==="string"&&typeof release.releasedAt==="string"&&typeof release.command==="string")updateManifest.value=release as UpdateManifest;
+  }catch{/* The update notice stays hidden if the official version cannot be checked. */}
+}
+async function copyUpdateCommand(){
+  const command=updateManifest.value?.command;
+  if(!command)return;
+  try{await navigator.clipboard.writeText(command);notify("Upgrade command copied to clipboard.")}catch{notify("Select and copy the command manually.")}
+}
 function openFolder(item:Item){clearSelection();folderId.value=item.id;go("files")}
 function showDetails(item:Item){selected.value=item;menuId.value=null}
 function toggleSelection(item:Item){const next=new Set(selectedIds.value);next.has(item.id)?next.delete(item.id):next.add(item.id);selectedIds.value=next}
@@ -211,13 +233,14 @@ function remoteItem(remote:RemoteObject,trashed=false):Item{
 }
 async function ensureItemBlob(item:Item):Promise<Blob|null>{
   if(item.blobId){const cached=await getFileBlob(item.blobId);if(cached)return cached}
+  if(isShareRequest())return null;
   const remote=item.remoteId?remoteObjects.value[item.remoteId]:undefined;if(!remote)return null;
   try{const blob=await readFromLeither(remote),blobId=`remote_${remote.object_id}`;await putFileBlob(blobId,blob);item.blobId=blobId;return blob}catch{return null}
 }
 async function syncFromLeither(){
   connectionState.value="connecting";
   try{
-    await getLeitherHealth();const [remote,remoteTrash]=await Promise.all([listLeitherObjects(),listLeitherTrash().catch(()=>[] as RemoteObject[])]);remote.sort((a,b)=>a.path.split("/").length-b.path.split("/").length);remoteObjects.value=Object.fromEntries(remote.map(item=>[item.object_id,item]));
+    const health=await getLeitherHealth();installedServerVersion.value=health.server_version??"";const [remote,remoteTrash]=await Promise.all([listLeitherObjects(),listLeitherTrash().catch(()=>[] as RemoteObject[])]);remote.sort((a,b)=>a.path.split("/").length-b.path.split("/").length);remoteObjects.value=Object.fromEntries(remote.map(item=>[item.object_id,item]));
     for(const object of remote){const local=items.value.find(item=>item.id===object.object_id||item.remoteId===object.object_id||(!item.trashedAt&&itemPath(item)===object.path));if(local){const mapped=remoteItem(object);Object.assign(local,mapped,{id:local.id,blobId:local.blobId,trashedAt:null,originalParentId:undefined,trashPath:undefined,remoteId:object.object_id})}else items.value.push(remoteItem(object))}
     for(const object of remoteTrash){const originalPath=object.original_path||object.path,local=items.value.find(item=>item.remoteId===originalPath||item.id===originalPath);if(local){local.trashedAt=local.trashedAt||Date.now();local.trashPath=object.trash_path;local.modified="Deleted on gen8";local.protected=true}else items.value.push(remoteItem(object,true))}
     connectionState.value="connected";await refreshThumbnails();
@@ -290,7 +313,16 @@ async function createFolder(){
   try{const remote=await createFolderOnLeither(name,folderPath(currentFolder.value));remoteObjects.value[remote.object_id]=remote;Object.assign(local,{detail:"Stored on gen8 · Direct Leither File path",protected:true,remoteId:remote.object_id});connectionState.value="connected";notify(`${name} created on gen8.`)}
   catch{local.detail="Saved locally · gen8 folder creation failed";connectionState.value="offline";notify(`${name} was saved locally.`)}
 }
-async function download(item:Item){if(item.kind==="folder")return openFolder(item);let blob=await ensureItemBlob(item);if(!blob&&item.demo)blob=new Blob([`Inoku demo item\nName: ${item.name}\n${item.detail}\n`],{type:"text/plain"});if(!blob)return notify("The file could not be read from gen8.");const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=item.name;a.style.display="none";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);notify(`${item.name} downloaded.`)}
+async function download(item:Item){
+  if(item.kind==="folder")return openFolder(item);
+  const share=activeShareToken.value&&location.hash===`#share=${activeShareToken.value}`?shares.value.find(candidate=>candidate.token===activeShareToken.value&&candidate.itemId===item.id):undefined;
+  if(share&&share.expiresAt<=Date.now())return notify("This share link has expired.");
+  if(share&&share.downloads>=share.maxDownloads)return notify("This share link has reached its download limit.");
+  let blob=await ensureItemBlob(item);if(!blob&&item.demo)blob=new Blob([`Inoku demo item\nName: ${item.name}\n${item.detail}\n`],{type:"text/plain"});if(!blob)return notify("The file could not be read from gen8.");
+  const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=item.name;a.style.display="none";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  if(share)share.downloads+=1;
+  notify(share?`${item.name} downloaded · ${share.maxDownloads-share.downloads} remaining.`:`${item.name} downloaded.`)
+}
 function openRename(item:Item){modalItemId.value=item.id;editName.value=item.name;menuId.value=null;modal.value="rename"}
 async function rename(){
   const item=modalItem.value,name=editName.value.trim();if(!item||!name)return;const wasRemote=Boolean(item.remoteId);
@@ -338,21 +370,66 @@ async function restore(item:Item){
 async function purge(ids:Set<string>){const gone=items.value.filter(i=>ids.has(i.id)),remaining=items.value.filter(i=>!ids.has(i.id));items.value=remaining;const used=new Set(remaining.map(i=>i.blobId).filter(Boolean));for(const id of new Set(gone.map(i=>i.blobId).filter(Boolean) as string[]))if(!used.has(id))await deleteFileBlob(id)}
 async function deleteForever(item:Item){if(!confirm(`Permanently delete “${item.name}”? This cannot be undone.`))return;try{if(item.trashPath)await purgeOnLeither(item.trashPath);await purge(descendants(item.id));notify(`${item.name} permanently removed from gen8.`)}catch{notify("Permanent deletion failed; the item remains in Trash.")}}
 async function emptyTrash(){if(!trashItems.value.length||!confirm("Permanently remove every item in Trash?"))return;const roots=[...trashItems.value],total=roots.length;let completed=0;for(const item of roots){try{if(item.trashPath)await purgeOnLeither(item.trashPath);await purge(descendants(item.id));completed++}catch{}}notify(completed===total?"Trash emptied.":`${completed} of ${total} Trash items permanently removed.`)}
-function openShare(item:Item){modalItemId.value=item.id;shareLink.value=`${location.origin}${location.pathname}#item=${encodeURIComponent(item.id)}`;modal.value="share"}
-async function copyLink(){try{await navigator.clipboard.writeText(shareLink.value);notify("Share link copied.")}catch{notify("Copy the selected link manually.")}}
+function localDateTime(time:number){const date=new Date(time),offset=date.getTimezoneOffset()*60000;return new Date(time-offset).toISOString().slice(0,16)}
+function randomIndex(length:number){const limit=Math.floor(256/length)*length,bytes=new Uint8Array(1);do{crypto.getRandomValues(bytes)}while(bytes[0]>=limit);return bytes[0]%length}
+function generateSharePassword(){
+  const upper="ABCDEFGHJKLMNPQRSTUVWXYZ",lower="abcdefghijkmnopqrstuvwxyz",digits="23456789",all=upper+lower+digits,characters=[upper[randomIndex(upper.length)],lower[randomIndex(lower.length)],digits[randomIndex(digits.length)]];
+  while(characters.length<6)characters.push(all[randomIndex(all.length)]);
+  for(let index=characters.length-1;index>0;index--){const swap=randomIndex(index+1);[characters[index],characters[swap]]=[characters[swap],characters[index]]}
+  sharePassword.value=characters.join("");
+}
+function openShare(item:Item){
+  modalItemId.value=item.id;shareExpiresAt.value=localDateTime(Date.now()+7*24*60*60*1000);shareMaxDownloads.value=10;sharePasswordEnabled.value=false;sharePassword.value="";shareCreatedToken.value="";shareLink.value="";menuId.value=null;modal.value="share";
+}
+function toggleSharePassword(){sharePasswordEnabled.value=!sharePasswordEnabled.value;if(sharePasswordEnabled.value&&!sharePassword.value)generateSharePassword()}
+function createShareLink(){
+  const item=modalItem.value,expiresAt=Date.parse(shareExpiresAt.value);if(!item||!shareSettingsValid.value||!Number.isFinite(expiresAt))return;
+  const token=crypto.randomUUID(),record:ShareRecord={token,itemId:item.id,createdAt:Date.now(),expiresAt,maxDownloads:shareMaxDownloads.value,downloads:0};
+  if(sharePasswordEnabled.value)record.password=sharePassword.value;
+  shares.value.push(record);shareCreatedToken.value=token;shareLink.value=`${location.origin}${location.pathname}#share=${token}`;
+}
+async function copyLink(){try{await navigator.clipboard.writeText(shareLink.value);modal.value=null;notify("Link copied to clipboard.")}catch{notify("Copy the selected link manually.")}}
+async function copySharePassword(){const password=createdShare.value?.password??"";try{await navigator.clipboard.writeText(password);notify("Share password copied.")}catch{notify("Copy the password manually.")}}
 function retry(){go("files");openUpload();notify("Choose the file again to restart its upload.")}
 function removeTransfer(t:Transfer){transfers.value=transfers.value.filter(item=>item.id!==t.id);transferMenuId.value=null}
 function clearCompleted(){if(!completeTransfers.value.length||!confirm("Clear completed transfers from this activity list?"))return;transfers.value=transfers.value.filter(t=>t.status!=="complete");notify("Completed transfers cleared.")}
 function setKindFilter(kind:"all"|Kind){kindFilter.value=kind;if(kind==="all")protectionFilter.value="all"}
 function resetFilters(){kindFilter.value="all";protectionFilter.value="all";sortBy.value="Recently modified"}
 function itemLocation(item:Item){return items.value.find(parent=>parent.id===item.parentId)?.name??"Home"}
-function openSharedItem(){const match=location.hash.match(/^#item=(.+)$/);if(!match)return;const item=items.value.find(candidate=>candidate.id===decodeURIComponent(match[1])&&!candidate.trashedAt);if(!item)return;folderId.value=item.parentId;go("files");item.kind==="folder"?openFolder(item):openPreview(item)}
+function isShareRequest(){return /^#share=([\w-]+)$/.test(location.hash)}
+function openSharedItem(){
+  const shareMatch=location.hash.match(/^#share=([\w-]+)$/);
+  if(shareMatch){
+    const share=shares.value.find(candidate=>candidate.token===shareMatch[1]),item=share?items.value.find(candidate=>candidate.id===share.itemId&&!candidate.trashedAt):undefined;
+    modalItemId.value=item?.id??null;shareAccessPassword.value="";shareAccessBlocked.value=false;activeShareToken.value="";
+    if(!share||!item){shareAccessError.value="This share link is not available in this browser.";shareAccessBlocked.value=true}
+    else if(share.expiresAt<=Date.now()){shareAccessError.value="This share link has expired.";shareAccessBlocked.value=true}
+    else if(share.downloads>=share.maxDownloads){shareAccessError.value="This share link has reached its download limit.";shareAccessBlocked.value=true}
+    else if(share.password){shareAccessError.value="";modal.value="shareAccess";return}
+    else{openSharedRecord(share,item);return}
+    modal.value="shareAccess";return;
+  }
+  const itemMatch=location.hash.match(/^#item=(.+)$/);if(!itemMatch)return;const item=items.value.find(candidate=>candidate.id===decodeURIComponent(itemMatch[1])&&!candidate.trashedAt);if(!item)return;folderId.value=item.parentId;go("files");item.kind==="folder"?openFolder(item):openPreview(item)
+}
+function openSharedRecord(share:ShareRecord,item:Item){modal.value=null;activeShareToken.value=share.token;folderId.value=item.parentId;go("files");item.kind==="folder"?openFolder(item):openPreview(item);activeShareToken.value=share.token}
+function unlockSharedItem(){
+  const token=location.hash.match(/^#share=([\w-]+)$/)?.[1],share=shares.value.find(candidate=>candidate.token===token),item=share?items.value.find(candidate=>candidate.id===share.itemId&&!candidate.trashedAt):undefined;
+  if(!share||!item){shareAccessBlocked.value=true;return shareAccessError.value="This share link is no longer available."}
+  if(share.expiresAt<=Date.now()){shareAccessBlocked.value=true;return shareAccessError.value="This share link has expired."}
+  if(share.downloads>=share.maxDownloads){shareAccessBlocked.value=true;return shareAccessError.value="This share link has reached its download limit."}
+  if(shareAccessPassword.value!==share.password)return shareAccessError.value="That password is incorrect. Passwords are case-sensitive.";
+  shareAccessError.value="";openSharedRecord(share,item)
+}
 function keydown(e:KeyboardEvent){
   if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==="k"){e.preventDefault();go("search");nextTick(()=>searchInput.value?.focus())}
   if(modal.value==="preview"&&(e.key==="ArrowLeft"||e.key==="ArrowRight")){e.preventDefault();navigatePreview(e.key==="ArrowLeft"?-1:1)}
   if(e.key==="Escape"){modal.value=null;selected.value=null;menuId.value=null;addMenu.value=false;clearSelection()}
 }
-onMounted(()=>{addEventListener("keydown",keydown);addEventListener("hashchange",openSharedItem);addEventListener("beforeunload",warnBeforeUnload);openSharedItem();void syncFromLeither()});onBeforeUnmount(()=>{removeEventListener("keydown",keydown);removeEventListener("hashchange",openSharedItem);removeEventListener("beforeunload",warnBeforeUnload);if(toastTimer)clearTimeout(toastTimer);if(itemClickTimer)clearTimeout(itemClickTimer);releasePreviewUrl();for(const url of Object.values(thumbnailUrls.value))URL.revokeObjectURL(url)});
+onMounted(()=>{
+  addEventListener("keydown",keydown);addEventListener("hashchange",openSharedItem);addEventListener("beforeunload",warnBeforeUnload);
+  const shareRequest=isShareRequest();openSharedItem();
+  if(shareRequest)connectionState.value="offline";else{void loadOfficialVersion();void syncFromLeither()}
+});onBeforeUnmount(()=>{removeEventListener("keydown",keydown);removeEventListener("hashchange",openSharedItem);removeEventListener("beforeunload",warnBeforeUnload);if(toastTimer)clearTimeout(toastTimer);if(itemClickTimer)clearTimeout(itemClickTimer);releasePreviewUrl();for(const url of Object.values(thumbnailUrls.value))URL.revokeObjectURL(url)});
 </script>
 
 <template>
@@ -364,15 +441,15 @@ onMounted(()=>{addEventListener("keydown",keydown);addEventListener("hashchange"
       <button class="profile-card" @click="modal='profile'"><span class="avatar">LO</span><span class="profile-copy"><strong>Local owner</strong><small>This browser</small></span><MoreHorizontal :size="18"/></button>
     </aside><div v-if="mobileMenu" class="sidebar-scrim" @click="mobileMenu=false"></div>
     <main class="main-shell">
-      <header class="topbar"><button class="icon-button mobile-menu" aria-label="Open menu" @click="mobileMenu=true"><Menu :size="21"/></button><label class="global-search"><Search :size="18"/><input ref="searchInput" v-model="query" type="search" placeholder="Search your drive" aria-label="Search your drive" @focus="activeView='search'"/><kbd>⌘ K</kbd></label><div class="topbar-actions"><span class="connection-pill" :class="connectionState"><span></span>{{connectionLabel}}</span><button class="icon-button" aria-label="Help" @click="modal='help'"><CircleHelp :size="19"/></button><button class="avatar avatar-button" aria-label="Open profile" @click="modal='profile'">LO</button></div></header>
+      <header class="topbar"><button class="icon-button mobile-menu" aria-label="Open menu" @click="mobileMenu=true"><Menu :size="21"/></button><label class="global-search"><Search :size="18"/><input ref="searchInput" v-model="query" type="search" placeholder="Search your drive" aria-label="Search your drive" @focus="activeView='search'"/><kbd>⌘ K</kbd></label><div class="topbar-actions"><button v-if="updateAvailable" class="update-available-button" aria-label="Update available" @click="modal='update'"><ArrowUpFromLine :size="16"/><span>Update available</span></button><span class="connection-pill" :class="connectionState"><span></span>{{connectionLabel}}</span><button class="icon-button" aria-label="Help" @click="modal='help'"><CircleHelp :size="19"/></button><button class="avatar avatar-button" aria-label="Open profile" @click="modal='profile'">LO</button></div></header>
       <div class="content-scroll">
         <section v-if="activeView==='files'" class="page page-files" @dragenter.prevent="onDriveDragEnter" @dragover.prevent="onDriveDragOver" @dragleave="onDriveDragLeave" @drop.prevent="onDriveDrop">
           <div v-if="driveDropActive" class="drive-drop-overlay"><span><Upload :size="38"/></span><strong>Drop to upload to {{currentFolder?.name??'Files'}}</strong><p>Files upload immediately. Folder structure is preserved.</p></div>
           <div class="files-topbar"><div class="files-title"><div><p class="eyebrow">MY DRIVE</p><h1>{{currentFolder?.name??'Files'}}</h1></div><button class="local-save-status" @click="modal='info'"><ShieldCheck :size="16"/><span>{{storageStatusLabel}}</span><ChevronRight :size="14"/></button></div><div class="welcome-actions"><div class="add-action-wrap" @click.stop><button class="primary-button" @click="addMenu=!addMenu"><Plus :size="18"/>Add <ChevronDown :size="15"/></button><div v-if="addMenu" class="add-menu"><button @click="openUpload"><Upload :size="17"/>Upload files</button><button @click="modal='folder';addMenu=false"><Folder :size="17"/>New folder</button></div></div></div></div>
           <div class="browser-heading compact-browser-heading"><div class="breadcrumbs"><button @click="folderId=null">Home</button><template v-for="c in crumbs" :key="c.id"><ChevronRight :size="14"/><button @click="folderId=c.id">{{c.name}}</button></template><span class="folder-count">{{folderItems.length}} item{{folderItems.length===1?'':'s'}}</span></div><div class="browser-tools"><button class="select-mode-button" :class="{active:selectionMode}" @click="selectionMode?clearSelection():beginSelection()">{{selectionMode?'Cancel':'Select'}}</button><label class="sort-control"><SlidersHorizontal :size="16"/><select v-model="sortBy" aria-label="Sort files"><option>Recently modified</option><option>Name</option><option>Size</option><option>Type</option></select></label><div class="view-toggle"><button aria-label="Grid view" :class="{active:viewMode==='grid'}" @click="viewMode='grid'"><Grid2X2 :size="17"/></button><button aria-label="List view" :class="{active:viewMode==='list'}" @click="viewMode='list'"><LayoutList :size="18"/></button></div></div></div>
           <div v-if="selectionMode" class="selection-toolbar"><strong>{{selectedItems.length}} selected</strong><button class="text-button" @click="selectAll">{{selectedIds.size===folderItems.length?'Clear all':'Select all'}}</button><span></span><button :disabled="!selectedItems.length" @click="openBatchMove"><Move :size="16"/>Move</button><button :disabled="!selectedItems.length" @click="copySelected"><Copy :size="16"/>Copy</button><button class="selection-delete" :disabled="!selectedItems.length" @click="trashSelected"><Trash2 :size="16"/>Move to Trash</button></div>
-          <div v-if="folderItems.length&&viewMode==='grid'" class="file-grid"><article v-for="item in folderItems" :key="item.id" class="file-card" tabindex="0" :aria-selected="selectionMode?selectedIds.has(item.id):undefined" :class="{selected:selectionMode?selectedIds.has(item.id):selected?.id===item.id,selecting:selectionMode}" @click="handleItemClick(item)" @dblclick.stop="handleItemDoubleClick(item)" @keydown.enter="handleItemActivate(item)"><div class="thumbnail" :class="[item.accent,fileVisualClass(item.name,item.kind,item.mimeType)]" :data-file-badge="fileBadge(item.name,item.kind,item.mimeType)"><button v-if="selectionMode" class="selection-check" :class="{checked:selectedIds.has(item.id)}" :aria-label="`${selectedIds.has(item.id)?'Deselect':'Select'} ${item.name}`" @click.stop="toggleSelection(item)"><Check v-if="selectedIds.has(item.id)" :size="15"/></button><img v-if="thumbnailUrls[item.id]" class="content-thumbnail" :src="thumbnailUrls[item.id]" :alt="item.name"/><component :is="fileIcon(item.name,item.kind,item.mimeType)" v-else-if="['folder','pdf','file'].includes(item.kind)" :size="48"/><span v-else-if="item.kind==='image'" class="landscape-shape"></span><span v-else-if="item.kind==='audio'" class="audio-wave"><i v-for="n in 9" :key="n"></i></span><span v-if="['video','audio'].includes(item.kind)" class="media-cover-play"><Play :size="21" fill="currentColor"/></span><button v-if="!selectionMode" class="card-menu visible" :aria-label="`More actions for ${item.name}`" @click.stop="menuId=menuId===item.id?null:item.id"><Ellipsis :size="18"/></button></div><div v-if="!selectionMode&&menuId===item.id" class="item-action-menu card-action-menu" role="menu" @click.stop="menuId=null"><button v-if="item.kind==='folder'" @click="openFolder(item)">Open</button><button @click="showDetails(item)">Details</button><button v-if="item.kind!=='folder'" @click="download(item)">Download</button><button @click="openRename(item)">Rename</button><button @click="openMove(item)"><Move :size="16"/>Move</button><button @click="copyItem(item)"><Copy :size="16"/>Copy</button><button class="danger-menu-item" @click="trashItem(item)"><Trash2 :size="16"/>Move to Trash</button></div><div class="file-card-copy"><strong>{{item.name}}</strong><span>{{item.size}} · {{item.modified}}</span></div><span class="status-dot" :class="item.protected?'protected':'pending'"></span></article></div>
-          <div v-else-if="folderItems.length" class="file-list"><div class="file-list-head"><span>Name</span><span>Modified</span><span>Size</span><span>Status</span></div><div v-for="item in folderItems" :key="item.id" class="file-row file-row-functional" :class="{selected:selectionMode&&selectedIds.has(item.id)}"><button class="row-main-button" :aria-pressed="selectionMode?selectedIds.has(item.id):undefined" @click="handleItemClick(item)" @dblclick.stop="handleItemDoubleClick(item)" @keydown.enter="handleItemActivate(item)"><span class="row-name"><span v-if="selectionMode" class="selection-check inline" :class="{checked:selectedIds.has(item.id)}"><Check v-if="selectedIds.has(item.id)" :size="13"/></span><span class="row-icon" :class="[item.accent,fileVisualClass(item.name,item.kind,item.mimeType)]" :data-file-badge="fileBadge(item.name,item.kind,item.mimeType)"><img v-if="thumbnailUrls[item.id]" class="row-thumbnail" :src="thumbnailUrls[item.id]" :alt="item.name"/><component v-else :is="fileIcon(item.name,item.kind,item.mimeType)" :size="28"/><span v-if="['video','audio'].includes(item.kind)" class="media-cover-play compact"><Play :size="10" fill="currentColor"/></span></span><strong>{{item.name}}</strong></span><span>{{item.modified}}</span><span>{{item.size}}</span><span class="row-status">{{item.protected?'Protected':'Pending'}}</span></button><button v-if="!selectionMode" class="icon-button row-more" :aria-label="`More actions for ${item.name}`" @click.stop="menuId=menuId===item.id?null:item.id"><MoreHorizontal :size="18"/></button><div v-if="!selectionMode&&menuId===item.id" class="item-action-menu list-menu" @click.stop="menuId=null"><button v-if="item.kind==='folder'" @click="openFolder(item)">Open</button><button @click="showDetails(item)">Details</button><button v-if="item.kind!=='folder'" @click="download(item)">Download</button><button @click="openRename(item)">Rename</button><button @click="openMove(item)">Move</button><button @click="copyItem(item)">Copy</button><button class="danger-menu-item" @click="trashItem(item)">Move to Trash</button></div></div></div>
+          <div v-if="folderItems.length&&viewMode==='grid'" class="file-grid"><article v-for="item in folderItems" :key="item.id" class="file-card" tabindex="0" :aria-selected="selectionMode?selectedIds.has(item.id):undefined" :class="{selected:selectionMode?selectedIds.has(item.id):selected?.id===item.id,selecting:selectionMode}" @click="handleItemClick(item)" @dblclick.stop="handleItemDoubleClick(item)" @keydown.enter="handleItemActivate(item)"><div class="thumbnail" :class="[item.accent,fileVisualClass(item.name,item.kind,item.mimeType)]" :data-file-badge="fileBadge(item.name,item.kind,item.mimeType)"><button v-if="selectionMode" class="selection-check" :class="{checked:selectedIds.has(item.id)}" :aria-label="`${selectedIds.has(item.id)?'Deselect':'Select'} ${item.name}`" @click.stop="toggleSelection(item)"><Check v-if="selectedIds.has(item.id)" :size="15"/></button><img v-if="thumbnailUrls[item.id]" class="content-thumbnail" :src="thumbnailUrls[item.id]" :alt="item.name"/><component :is="fileIcon(item.name,item.kind,item.mimeType)" v-else-if="['folder','pdf','file'].includes(item.kind)" :size="48"/><span v-else-if="item.kind==='image'" class="landscape-shape"></span><span v-else-if="item.kind==='audio'" class="audio-wave"><i v-for="n in 9" :key="n"></i></span><span v-if="['video','audio'].includes(item.kind)" class="media-cover-play"><Play :size="21" fill="currentColor"/></span><button v-if="!selectionMode" class="card-menu visible" :aria-label="`More actions for ${item.name}`" @click.stop="menuId=menuId===item.id?null:item.id"><Ellipsis :size="18"/></button></div><div v-if="!selectionMode&&menuId===item.id" class="item-action-menu card-action-menu" role="menu" @click.stop="menuId=null"><button v-if="item.kind==='folder'" @click="openFolder(item)">Open</button><button @click="openShare(item)"><Link2 :size="16"/>Share</button><button v-if="item.kind!=='folder'" @click="download(item)">Download</button><button @click="openRename(item)">Rename</button><button @click="openMove(item)"><Move :size="16"/>Move</button><button @click="copyItem(item)"><Copy :size="16"/>Copy</button><button class="danger-menu-item" @click="trashItem(item)"><Trash2 :size="16"/>Move to Trash</button></div><div class="file-card-copy"><strong>{{item.name}}</strong><span>{{item.size}} · {{item.modified}}</span></div><span class="status-dot" :class="item.protected?'protected':'pending'"></span></article></div>
+          <div v-else-if="folderItems.length" class="file-list"><div class="file-list-head"><span>Name</span><span>Modified</span><span>Size</span><span>Status</span></div><div v-for="item in folderItems" :key="item.id" class="file-row file-row-functional" :class="{selected:selectionMode&&selectedIds.has(item.id)}"><button class="row-main-button" :aria-pressed="selectionMode?selectedIds.has(item.id):undefined" @click="handleItemClick(item)" @dblclick.stop="handleItemDoubleClick(item)" @keydown.enter="handleItemActivate(item)"><span class="row-name"><span v-if="selectionMode" class="selection-check inline" :class="{checked:selectedIds.has(item.id)}"><Check v-if="selectedIds.has(item.id)" :size="13"/></span><span class="row-icon" :class="[item.accent,fileVisualClass(item.name,item.kind,item.mimeType)]" :data-file-badge="fileBadge(item.name,item.kind,item.mimeType)"><img v-if="thumbnailUrls[item.id]" class="row-thumbnail" :src="thumbnailUrls[item.id]" :alt="item.name"/><component v-else :is="fileIcon(item.name,item.kind,item.mimeType)" :size="28"/><span v-if="['video','audio'].includes(item.kind)" class="media-cover-play compact"><Play :size="10" fill="currentColor"/></span></span><strong>{{item.name}}</strong></span><span>{{item.modified}}</span><span>{{item.size}}</span><span class="row-status">{{item.protected?'Protected':'Pending'}}</span></button><button v-if="!selectionMode" class="icon-button row-more" :aria-label="`More actions for ${item.name}`" @click.stop="menuId=menuId===item.id?null:item.id"><MoreHorizontal :size="18"/></button><div v-if="!selectionMode&&menuId===item.id" class="item-action-menu list-menu" @click.stop="menuId=null"><button v-if="item.kind==='folder'" @click="openFolder(item)">Open</button><button @click="openShare(item)"><Link2 :size="16"/>Share</button><button v-if="item.kind!=='folder'" @click="download(item)">Download</button><button @click="openRename(item)">Rename</button><button @click="openMove(item)">Move</button><button @click="copyItem(item)">Copy</button><button class="danger-menu-item" @click="trashItem(item)">Move to Trash</button></div></div></div>
           <div v-else class="empty-state roomy-empty"><span><Folder :size="25"/></span><h3>This folder is empty</h3><p>Upload a file or create a folder.</p><button class="primary-button" @click="openUpload"><Upload :size="17"/>Upload files</button></div>
         </section>
         <section v-else-if="activeView==='search'" class="page inner-page"><div class="page-title-row"><div><p class="eyebrow">FIND A FILE</p><h1>Search</h1></div><button class="secondary-button" @click="filtersOpen=!filtersOpen"><SlidersHorizontal :size="17"/>Filters</button></div><label class="search-hero"><Search :size="24"/><input v-model="query" placeholder="Try a name or file type"/><button v-if="query" aria-label="Clear search" @click="query=''"><X :size="18"/></button></label><div class="filter-chips"><button :class="{active:kindFilter==='all'}" @click="setKindFilter('all')">Everything</button><button :class="{active:kindFilter==='image'}" @click="setKindFilter('image')">Photos</button><button :class="{active:kindFilter==='video'}" @click="setKindFilter('video')">Videos</button><button :class="{active:kindFilter==='pdf'}" @click="setKindFilter('pdf')">Documents</button><button :class="{active:kindFilter==='audio'}" @click="setKindFilter('audio')">Audio</button></div><div v-if="filtersOpen" class="search-filter-panel"><label>Protection<select v-model="protectionFilter"><option value="all">Any status</option><option value="protected">Protected</option><option value="pending">Pending</option></select></label><label>Sort<select v-model="sortBy"><option>Recently modified</option><option>Name</option><option>Size</option><option>Type</option></select></label><button class="text-button clear-filters" @click="resetFilters">Clear filters</button></div><div class="results-heading"><h2>{{query?`${searchItems.length} results`:'Suggested from your drive'}}</h2></div><div class="search-results"><button v-for="item in searchItems" :key="item.id" class="search-result" @click="item.kind==='folder'?openFolder(item):openPreview(item)"><span class="result-thumb" :class="[item.accent,fileVisualClass(item.name,item.kind,item.mimeType)]" :data-file-badge="fileBadge(item.name,item.kind,item.mimeType)"><img v-if="thumbnailUrls[item.id]" :src="thumbnailUrls[item.id]" :alt="item.name"/><component v-else :is="fileIcon(item.name,item.kind,item.mimeType)" :size="28"/><span v-if="['video','audio'].includes(item.kind)" class="media-cover-play compact"><Play :size="10" fill="currentColor"/></span></span><span class="result-copy"><strong>{{item.name}}</strong><small>{{item.detail}}</small></span><ChevronRight :size="17"/></button><div v-if="!searchItems.length" class="empty-state"><h3>No files found</h3><p>Try another name or filter.</p></div></div></section>
@@ -403,12 +480,55 @@ onMounted(()=>{addEventListener("keydown",keydown);addEventListener("hashchange"
       <section v-else-if="modal==='rename'" class="modal-card small-modal" role="dialog"><div class="modal-header"><h2>Rename item</h2><button class="icon-button" aria-label="Close" @click="modal=null"><X :size="19"/></button></div><label class="field-label">Name<input v-model="editName" autofocus @keydown.enter="rename"/></label><div class="modal-footer"><button class="secondary-button" @click="modal=null">Cancel</button><button class="primary-button" @click="rename">Rename</button></div></section>
       <section v-else-if="modal==='move'" class="modal-card small-modal" role="dialog"><div class="modal-header"><h2>Move {{modalItem?.name}}</h2><button class="icon-button" aria-label="Close" @click="modal=null"><X :size="19"/></button></div><label class="field-label">Destination<select v-model="destination"><option value="root">Home</option><option v-for="f in moveFolders" :key="f.id" :value="f.id">{{f.name}}</option></select></label><div class="modal-footer"><button class="secondary-button" @click="modal=null">Cancel</button><button class="primary-button" @click="move">Move</button></div></section>
       <section v-else-if="modal==='batchMove'" class="modal-card small-modal" role="dialog"><div class="modal-header"><h2>Move {{selectedItems.length}} items</h2><button class="icon-button" aria-label="Close" @click="modal=null"><X :size="19"/></button></div><label class="field-label">Destination<select v-model="destination"><option value="root">Home</option><option v-for="f in batchMoveFolders" :key="f.id" :value="f.id">{{f.name}}</option></select></label><p class="field-help">All selected items will move to the same folder.</p><div class="modal-footer"><button class="secondary-button" @click="modal=null">Cancel</button><button class="primary-button" :disabled="batchDestinationUnchanged" @click="moveSelected">Move items</button></div></section>
-      <section v-else-if="modal==='share'" class="modal-card small-modal" role="dialog"><div class="modal-header"><h2>Share {{modalItem?.name}}</h2><button class="icon-button" aria-label="Close" @click="modal=null"><X :size="19"/></button></div><p class="field-help">This preview link is local to this browser. Leither sharing rights are not enabled yet.</p><label class="field-label">Item link<input :value="shareLink" readonly/></label><div class="modal-footer"><button class="secondary-button" @click="modal=null">Done</button><button class="primary-button" @click="copyLink">Copy link</button></div></section>
+      <section v-else-if="modal==='share'" class="modal-card share-modal" role="dialog" aria-modal="true">
+        <div class="modal-header"><div><p class="eyebrow">SECURE LINK</p><h2>Share {{modalItem?.name}}</h2></div><button class="icon-button" aria-label="Close" @click="modal=null"><X :size="19"/></button></div>
+        <template v-if="!createdShare">
+          <p class="share-intro">Choose when the link stops working and how many times the item can be downloaded.</p>
+          <div class="share-settings">
+            <label class="field-label">Expiry date<input v-model="shareExpiresAt" type="datetime-local" :min="localDateTime(Date.now()+60000)"/></label>
+            <label class="field-label">Download limit<input v-model.number="shareMaxDownloads" type="number" min="1" max="10000" inputmode="numeric"/></label>
+          </div>
+          <button class="share-password-toggle" type="button" :aria-pressed="sharePasswordEnabled" @click="toggleSharePassword"><span class="switch-control" :class="{active:sharePasswordEnabled}"><span></span></span><span><strong>Require a password</strong><small>Optional · six case-sensitive letters and digits</small></span></button>
+          <div v-if="sharePasswordEnabled" class="share-password-panel">
+            <label class="field-label">Autogenerated password<div class="share-password-control"><input :value="sharePassword" readonly aria-label="Autogenerated share password"/><button type="button" class="secondary-button" @click="generateSharePassword"><RefreshCw :size="15"/>Regenerate</button></div></label>
+          </div>
+          <p class="field-help">This local preview link works only in this browser until Leither sharing rights are enabled.</p>
+          <div class="modal-footer"><button class="secondary-button" @click="modal=null">Cancel</button><button class="primary-button" :disabled="!shareSettingsValid" @click="createShareLink">Create share link</button></div>
+        </template>
+        <template v-else>
+          <div class="share-created"><span><Check :size="22"/></span><div><strong>Share link created</strong><p>Expires {{new Date(createdShare.expiresAt).toLocaleString()}} · {{createdShare.maxDownloads}} downloads</p></div></div>
+          <label v-if="createdShare.password" class="field-label share-created-password">Password<div class="share-copy-control"><input :value="createdShare.password" readonly/><button type="button" class="secondary-button" @click="copySharePassword"><Copy :size="16"/>Copy</button></div></label>
+          <p class="field-help">Anyone with the link{{createdShare.password?' and password':''}} can open this item until either limit is reached.</p>
+          <label class="field-label share-link-bottom">Share link<div class="share-copy-control"><input :value="shareLink" readonly/><button type="button" class="primary-button" @click="copyLink"><Copy :size="16"/>Copy</button></div></label>
+        </template>
+      </section>
+      <section v-else-if="modal==='shareAccess'" class="modal-card small-modal" role="dialog" aria-modal="true">
+        <div class="modal-header"><div><p class="eyebrow">SHARED ITEM</p><h2>{{shareAccessBlocked?shareAccessError:`Open ${modalItem?.name??'item'}`}}</h2></div><button class="icon-button" aria-label="Close" @click="modal=null"><X :size="19"/></button></div>
+        <template v-if="!shareAccessBlocked">
+          <p class="share-intro">Enter the six-character password supplied with this link.</p>
+          <label class="field-label">Password<input v-model="shareAccessPassword" type="password" maxlength="6" autocomplete="one-time-code" autofocus @keydown.enter="unlockSharedItem"/></label>
+          <p class="field-help" :class="{'field-error':shareAccessError}">{{shareAccessError||'Passwords are case-sensitive.'}}</p>
+          <div class="modal-footer"><button class="secondary-button" @click="modal=null">Cancel</button><button class="primary-button" :disabled="shareAccessPassword.length!==6" @click="unlockSharedItem">Open item</button></div>
+        </template>
+        <template v-else><p class="share-unavailable">Ask the owner to create a new share link.</p><div class="modal-footer"><button class="primary-button" @click="modal=null">Done</button></div></template>
+      </section>
+      <section v-else-if="modal==='update'" class="modal-card update-modal" role="dialog" aria-modal="true" aria-labelledby="update-title">
+        <div class="modal-header"><div><p class="eyebrow">LIFEDRIVE UPDATE</p><h2 id="update-title">Update your app</h2></div><button class="icon-button" aria-label="Close" @click="modal=null"><X :size="19"/></button></div>
+        <div class="update-version-row"><span><small>Installed</small><strong>v{{installedServerVersion}}</strong></span><ArrowRight :size="20"/><span class="latest-version"><small>Latest</small><strong>v{{updateManifest?.version}}</strong></span></div>
+        <div class="update-intro"><ShieldCheck :size="21"/><div><strong>Your files stay in LifeDrive</strong><p>This updates the app code on your private node. Back up important data before maintaining the node.</p></div></div>
+        <ol class="update-steps">
+          <li><span>1</span><div><strong>Open Terminal</strong><p>Use Terminal on the device running LifeDrive, or connect to that device with SSH.</p></div></li>
+          <li><span>2</span><div><strong>Run the LifeDrive update script</strong><p>This uploads and activates the newest official app package.</p><div class="update-command"><code>{{updateManifest?.command}}</code><button type="button" aria-label="Copy upgrade command" @click="copyUpdateCommand"><Copy :size="16"/>Copy</button></div></div></li>
+          <li><span>3</span><div><strong>Return and reload</strong><p>Refresh this page after the script finishes. The update button disappears when the node reports v{{updateManifest?.version}}.</p></div></li>
+        </ol>
+        <p class="update-help">The browser cannot safely install private-node software by itself, so this version requires one terminal command.</p>
+        <div class="modal-footer"><button class="primary-button" @click="modal=null">Done</button></div>
+      </section>
       <section v-else-if="modal==='help'" class="modal-card guide-modal" role="dialog"><div class="modal-header"><div><p class="eyebrow">BEGINNER'S GUIDE</p><h2>Using Inoku</h2></div><button class="icon-button" aria-label="Close" @click="modal=null"><X :size="19"/></button></div><div class="guide-status"><ShieldCheck :size="22"/><div><strong>{{connectionState==='connected'?'Your uploads are stored on gen8':'Your files remain available locally'}}</strong><p>Completed uploads are committed to the LifeDrive File MiMei, and this browser keeps a local cache for fast previews.</p></div></div><div class="help-content guide-steps"><p><strong>Open content</strong><span>Click a folder to enter it. Click a file to preview it.</span></p><p><strong>See details</strong><span>Double-click an item or choose Details from its three-dot menu.</span></p><p><strong>Add and organize</strong><span>Choose Add to upload files or create a folder. Use Select for batch actions.</span></p><p><strong>Find anything</strong><span>Use Search or press ⌘K / Ctrl+K.</span></p></div><div class="modal-footer"><button class="secondary-button" @click="modal='info'">Protection details</button><button class="primary-button" @click="modal=null">Start using Inoku</button></div></section>
       <section v-else-if="modal==='profile'" class="modal-card small-modal" role="dialog"><div class="modal-header"><h2>Local owner</h2><button class="icon-button" aria-label="Close" @click="modal=null"><X :size="19"/></button></div><div class="profile-modal-content"><span class="avatar profile-modal-avatar">LO</span><div><strong>This browser</strong><p>No account identity is connected yet.</p></div></div><div class="modal-footer"><button class="secondary-button" @click="go('settings');modal=null">Open settings</button><button class="primary-button" @click="modal=null">Done</button></div></section>
       <section v-else class="modal-card" role="dialog"><div class="modal-header"><div><p class="eyebrow">LIFEDRIVE STATUS</p><h2>Technical details</h2></div><button class="icon-button" aria-label="Close" @click="modal=null"><X :size="19"/></button></div><div class="technical-grid"><div><small>Leither app ID</small><strong>{{LIFEDRIVE_APP_ID}}</strong></div><div><small>Node</small><strong>{{LEITHER_NODE_URL}}</strong></div><div><small>Server storage</small><strong>File MiMei</strong></div><div><small>Local cache</small><strong>IndexedDB</strong></div><div><small>Read state</small><strong>last</strong></div><div><small>Write commit</small><strong>/appDrive → MFSetCid</strong></div><div><small>Data model</small><strong>Direct files and directories</strong></div><div><small>Security</small><strong>Private-development compatibility mode</strong></div></div><div class="modal-footer"><button class="primary-button" @click="modal=null">Done</button></div></section>
     </div>
-    <Transition name="toast"><div v-if="toast" class="toast-message"><Check :size="16"/>{{toast}}</div></Transition>
+    <Transition name="toast"><div v-if="toast" class="toast-message"><Check :size="20"/>{{toast}}</div></Transition>
     <nav class="mobile-bottom-nav"><button v-for="n in nav" :key="n.id" :class="{active:activeView===n.id}" @click="n.id==='files'?goHome():go(n.id)"><component :is="n.icon" :size="19"/><span>{{n.label}}</span></button></nav>
   </div>
 </template>

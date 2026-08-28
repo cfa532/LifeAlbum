@@ -1,0 +1,6 @@
+{
+  "product": "LifeDriveServerApp",
+  "version": "0.5.0",
+  "releasedAt": "2026-08-28",
+  "command": "cd /home/pi/demo && ./lifeDrive.sh"
+}

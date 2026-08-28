@@ -66,7 +66,7 @@ async function run<T>(entry: string, values: Record<string, unknown> = {}, args:
 }
 
 export async function getLeitherHealth() {
-  return run<{ service: string; status: string; storage_authority: string }>("health");
+  return run<{ service: string; status: string; storage_authority: string; server_version?: string }>("health");
 }
 
 export async function listLeitherObjects() {

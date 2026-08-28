@@ -225,6 +225,45 @@ These operations have different meanings:
 | Unprovide | Withdraw this node's provider announcement |
 | Unpublish | Withdraw publication of the MiMei information |
 
+#### Undocumented Variadic Options, and What `delref=false` Does
+
+The installed `MMBackup` takes more parameters than the published spec shows.
+`api/MiMei.md` documents `MMBackup(sid, mid, memo string) (ver string, err error)`,
+but the live V0.24.02 signature is:
+
+```text
+MMBackup   func(sid, mid, memo string, opts ...string) (string, error)
+MMAddRef   func(sid, mid string, fileids ...string) (int, error)
+MMDelRef   func(sid, mid string, fileids ...string) (int, error)
+```
+
+TweetBackendApp's JavaScript entries pass `"delref=false"` into that tail on **all 39**
+of their `MMBackup` calls, including pure additions. The Go port does the same on every
+write path.
+
+Probed on a live node, the option has **no observable effect**. Reading the reference
+list back with `MMGetRef` after each arm, these four are indistinguishable:
+
+| Option passed | Reference map after backup |
+|---|---|
+| none | unchanged |
+| `delref=false` | unchanged |
+| `delref=true` | unchanged |
+| `zzz=nonsense` | unchanged |
+
+Tested across a plain re-backup after a content change, and a full
+`MMAddRef` → backup → `MMDelRef` → backup cycle. In every arm the added reference
+survived a normal backup, and `MMDelRef` removed it regardless of the option.
+
+The nonsense arm is the load-bearing control: **an unrecognised option is accepted
+without error.** So an option being tolerated proves nothing about whether it is
+implemented, and code that passes one cannot infer behaviour from the absence of a
+failure. Do not read `delref=false` as a description of what backup does.
+
+This was observed through `MMGetRef` on type-`2` (database) MiMei. An effect invisible
+there — garbage collection of referenced object data, or different handling on
+File-type MiMei — would not have shown up.
+
 A distributed application should not treat a write as fully replicated merely because backup succeeded. It can track separately:
 
 1. Local commit success.

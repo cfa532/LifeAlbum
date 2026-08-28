@@ -2,7 +2,7 @@
     "use strict"
 
     const API_VERSION = "v1"
-    const SERVER_VERSION = "0.4.0"
+    const SERVER_VERSION = "0.5.0"
 
     function requestIdOf(value) {
         if (value && typeof value.request_id === "string" && value.request_id.length > 0 && value.request_id.length <= 128) {

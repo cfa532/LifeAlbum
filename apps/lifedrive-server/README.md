@@ -102,6 +102,12 @@ The public npm launcher is the shortest installation path and may be run from an
 npx --yes @inoku/lifedrive
 ```
 
+An existing installation can be upgraded with the same package. This path preserves the saved owner, password, application MID, registered address, and File MiMei data:
+
+```bash
+npx --yes @inoku/lifedrive@latest --upgrade
+```
+
 It first requires a running Leither service and discovers that process's executable directory automatically. If multiple Leither services intentionally run on one server, select the target explicitly:
 
 ```bash

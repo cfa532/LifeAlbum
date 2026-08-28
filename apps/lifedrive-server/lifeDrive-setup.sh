@@ -7,12 +7,14 @@ LEITHER_BIN="${LIFEDRIVE_LEITHER_PATH:-$LEITHER_WORKDIR/Leither}"
 REGISTRY_URL="${LIFEDRIVE_REGISTRY_URL:-https://registry.inoku.uk/v1/usernames/register}"
 RESET_PASSWORD=0
 SKIP_DOMAIN=0
+UPGRADE_ONLY=0
 
 usage() {
   cat <<'EOF'
 Usage: lifeDrive-setup.sh [options]
 
 Options:
+  --upgrade                 Publish upgraded app files without changing the owner or address.
   --recover                 Reset the saved owner's password and restore its drive grant.
   --skip-domain             Finish local setup without registering an inoku.uk address.
   --registry-url URL        AV1 public-address registration endpoint.
@@ -23,6 +25,7 @@ EOF
 
 while (( $# )); do
   case "$1" in
+    --upgrade) UPGRADE_ONLY=1 ;;
     --recover) RESET_PASSWORD=1 ;;
     --skip-domain) SKIP_DOMAIN=1 ;;
     --registry-url)
@@ -110,6 +113,53 @@ leither_lan_ip() {
   done
   printf '%s' "$fallback"
 }
+
+if (( UPGRADE_ONLY )); then
+  app_state="$LEITHER_WORKDIR/lifeDrive.appid"
+  if [[ ! -s "$owner_state" || ! -s "$app_state" ]]; then
+    echo "LifeDrive upgrade stopped: the existing owner or application identity is missing." >&2
+    echo "Run the ordinary installer to finish setup before using --upgrade." >&2
+    exit 1
+  fi
+
+  saved_app_mid=$(tr -d '[:space:]' < "$app_state")
+  if ! is_identifier "$saved_app_mid"; then
+    echo "LifeDrive upgrade stopped: the saved application identity is invalid." >&2
+    exit 1
+  fi
+
+  echo "Publishing the LifeDrive upgrade..."
+  if ! "$SCRIPT_DIR/lifeDrive.sh" >> "$detail_log" 2>&1; then
+    echo "LifeDrive upgrade publication failed; the previous published version remains active." >&2
+    echo "Details: $detail_log" >&2
+    exit 1
+  fi
+  upgraded_app_mid=$(tr -d '[:space:]' < "$app_state")
+  if [[ "$upgraded_app_mid" != "$saved_app_mid" ]]; then
+    echo "LifeDrive upgrade stopped: the application identity changed unexpectedly." >&2
+    echo "Details: $detail_log" >&2
+    exit 1
+  fi
+
+  "$SCRIPT_DIR/lifeDrive-remove-stream-service.sh"
+  echo
+  echo "LifeDrive upgrade complete."
+  echo "Owner: $saved_owner_name"
+  echo "App MID: $upgraded_app_mid"
+  if [[ -s "$domain_state" ]]; then
+    domain=$(tr -d '\r\n' < "$domain_state")
+    echo "Open LifeDrive: https://$domain/"
+  else
+    lan_ip=$(leither_lan_ip)
+    service_port=$(leither_service_port)
+    if [[ -n "$lan_ip" ]]; then
+      echo "Open on this LAN: http://$lan_ip:$service_port/entry?aid=$upgraded_app_mid&ver=last"
+    else
+      echo "Open from another device with this server's LAN IP: http://<LAN-IP>:$service_port/entry?aid=$upgraded_app_mid&ver=last"
+    fi
+  fi
+  exit 0
+fi
 
 owner_name="${LIFEDRIVE_OWNER_NAME:-}"
 if [[ -z "$owner_name" ]]; then

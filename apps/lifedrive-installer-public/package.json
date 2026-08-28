@@ -1,7 +1,7 @@
 {
   "name": "@inoku/lifedrive",
   "version": "0.0.0-development",
-  "description": "Install LifeDrive on a locally owned Leither server",
+  "description": "Install or upgrade LifeDrive on a locally owned Leither server",
   "bin": {
     "lifedrive": "bin/lifedrive.js"
   },

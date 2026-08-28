@@ -5,7 +5,7 @@
 **Web:** Vue with TypeScript
 **iOS:** Swift with UIKit; SwiftUI is not used
 **Android:** Kotlin with native Android APIs
-**Server:** Plain JavaScript LifeDriveServerApp running in Leither; no third-party libraries
+**Server:** Flat Go LifeDriveServerApp interpreted by Leither; no third-party libraries
 **Storage:** One direct File-type MiMei directory tree marked `lifeDrive`
 
 Detailed implementation contracts:
@@ -14,19 +14,21 @@ Detailed implementation contracts:
 - `LIFEDRIVE_UI_SPEC.md` — shared information architecture and native platform interaction.
 - `LIFEDRIVE_DATA_MODEL.md` — canonical direct File-type MiMei tree and path rules.
 - `LIFEDRIVE_SERVER_APP.md` — server entries, responsibilities, API boundary, and development plan.
-- `LIFEDRIVE_INTERIM_SECURITY.md` — temporary per-user key, session, rights, and migration boundary.
+- `LIFEDRIVE_INTERIM_SECURITY.md` — current native owner boundary plus deferred delegation and compatibility history.
 
 ## 1. Phase I Goal
 
-Phase I delivers a dependable personal cloud drive on three client platforms. It proves that a user can create a drive on Leither, manage files from multiple devices, complete large transfers safely, recover from interruptions, and understand whether data is committed and replicated.
+Phase I delivers a dependable personal cloud drive on three client platforms. It proves that a user can create a drive on Leither, manage files from multiple devices, complete large transfers safely, recover from interruptions, and understand whether data is committed to the private local node.
 
 This phase builds Inoku as a standalone storage product. The same server behavior and object contract apply to all three clients, while each client uses its platform's native UI, background execution, security, and file-selection facilities. Internal event, timeline, topic, and theme metadata may be maintained privately, but it does not shape the Phase I interface or navigation.
+
+The implemented web vertical slice uses one Vue client, one flat interpreted Go MApp, one deterministic File MiMei, native username/password login, Leither-only adaptive chunk uploads, private-local drive commits, owner-managed node capacity, and AV1-backed public subdomains. The iOS and Android sections remain the cross-platform target rather than a claim that those clients already implement every web capability.
 
 ## 2. Platform Decision
 
 Phase I uses three native presentation implementations rather than one cross-platform UI runtime:
 
-These are the only end-user application targets in Phase I. LifeDriveServerApp is a required server component, not an end-user platform. It follows TweetBackendApp's Leither-hosted JavaScript entry model but replaces its database storage pattern with File-type MiMei exclusively.
+These are the only end-user application targets in Phase I. LifeDriveServerApp is a required server component, not an end-user platform. It follows TweetBackendApp's flat Go MApp dispatcher model but replaces its database storage pattern with File-type MiMei exclusively.
 
 | Platform | Language and UI | Reason |
 |---|---|---|
@@ -49,12 +51,12 @@ The clients do not share UI code. They share:
 
 ### 3.1 Included
 
-- One default household drive marked `lifeDrive`, with no registration requirement.
-- A LifeDriveServerApp deployed inside Leither using plain JavaScript entry files and built-in `lapi` only.
+- One default household drive marked `lifeDrive`, protected by one native local owner.
+- A LifeDriveServerApp deployed inside Leither as one flat Go MApp using built-in `lapi` only.
 - A versioned client/server API through which all privileged drive operations pass.
 - Connection to an existing Leither node.
-- Server-author key handling and security-capability detection.
-- Interim `SecurityCompat` authorization using the server's configured Leither author key; its filename is deployment-specific.
+- Retained publisher or host identity for application publication and owner recovery.
+- Native Leither username/password login, expiring browser SID, and MiMei-right authorization.
 - File and folder browsing.
 - Upload, download, preview, rename, move, copy, trash, restore, and purge.
 - Multiple-file transfer queues with progress, retry, cancel, and resume.
@@ -63,7 +65,7 @@ The clients do not share UI code. They share:
 - Basic filename search.
 - Optional private metadata only when a standalone LifeDrive feature cannot be represented by normal filesystem paths.
 - MiMei commit history and guarded whole-drive recovery.
-- Node, storage, publication, and replica-health status.
+- Node, storage-capacity, local-commit, and private-distribution status.
 - English and Chinese interface foundations.
 
 ### 3.2 Excluded
@@ -83,9 +85,11 @@ The clients do not share UI code. They share:
 
 ## 4. User Roles and Authority
 
-Phase I has one local household role: the drive user. It deliberately has no account, username, or device-registration flow. LifeDriveServerApp uses its deployment-specific Leither author key through a fixed server-side handle; the key filename can vary and its private bytes are never sent to a web or mobile client.
+Phase I has one local household role: the drive owner. A self-hosting user runs `npx --yes @inoku/lifedrive` in a terminal on the physically controlled Leither node. The npm package already contains the versioned installer, checksum, and application bundle. Setup asks once for the canonical username and local password, has AV1 check that username before local account creation, publishes LifeDrive, registers the local identity, grants its UID rights on the deterministic drive, and immediately asks AV1 to recheck, reserve, and bind `<username>.inoku.uk` to the household app MID under AV1's retained program identity. It then disables any retired upload companion and directs the owner to that domain. The password never leaves the node. A rerun defaults to retaining it and offers deliberate replacement. Afterward, the browser keeps only the expiring SID returned by native `Login`; it never receives a key filename or private key.
 
-Because native Leither authentication and delegated authorization are still under development, Phase I routes privileged operations through the `SecurityCompat` wrapper in LifeDriveServerApp. The wrapper identifies the current mode honestly as **Compatibility Security** and invokes only allowlisted Leither operations. Device identity, sign-in, delegated View/Modify/Publish/Delete grants, and multi-owner isolation remain future security-backend capabilities; they are not simulated with a mandatory JSON catalog inside the drive.
+Installation state is durable and resumable, but credentials are not stored by LifeDrive. If AV1 is unavailable, the local owner and drive remain ready and only public-address registration is pending. A retry resolves the same deterministic app and drive rather than creating another identity. Recovery is an explicit terminal operation authenticated by the retained node or publisher key.
+
+LifeDriveServerApp routes privileged operations through `access_check`, which verifies the caller SID and native MiMei rights. The deployment-specific publisher or node host key remains the local recovery authority. Delegated users, device-specific identities, and anonymous upload capabilities remain future layers.
 
 One Leither node is the authoritative write node for the drive. Other approved nodes may serve read replicas. Clients never select a replica as the write authority merely because it responds faster.
 
@@ -106,9 +110,10 @@ The user can:
 - See whether the node is reachable and compatible.
 - Open or create the deterministic File MiMei with mark `lifeDrive`.
 - Reconnect automatically to the configured household drive.
-- See that the current build is registration-free and uses Compatibility Security.
+- Sign in with the native local owner created during node setup.
+- See the native security backend, owner MID, active node, and private-local drive policy.
 
-The client displays the target node identity in diagnostics so the user can recognize the configured household server. It does not present registration, login, device, or delegated-right controls before those capabilities are real.
+The client displays the target node identity in diagnostics so the user can recognize the configured household server. It presents owner login and sign-out, but does not present device or delegated-right controls before those capabilities are implemented.
 
 ### 5.2 File and Folder Browser
 
@@ -149,7 +154,7 @@ The owner can upload one or many files from platform-native sources:
 
 Required upload behavior:
 
-- Stream the request body directly to node-local temporary storage; never load the whole file into JavaScript memory.
+- Send bounded binary chunks to Leither temporary storage; never load the whole file into browser or MApp memory.
 - Encrypt before distributed storage.
 - Show per-file and aggregate progress.
 - Retry transient errors with bounded backoff.
@@ -215,7 +220,7 @@ Every client has a transfer center showing:
 - Waiting, paused, retrying, verifying, committing, and completed work.
 - Failure reason and retry action.
 - Per-item progress, total progress, speed, and remaining size when available.
-- Whether a completed upload is only locally committed or also replicated.
+- Whether an upload is still transferring or has been committed to the local Leither node.
 
 Users can pause, resume, cancel, retry, or clear completed transfer records.
 
@@ -225,10 +230,11 @@ The settings/status experience shows:
 
 - Connected Leither node identity and version.
 - Authoritative drive `mid` and current committed version.
-- Reachability and Compatibility Security status.
+- Reachability and native owner-security status.
+- Current Leither `StorageMax`, an owner-only whole-GB adjustment, and a restart-required notice after saving.
+- Explicit private-local distribution status for the household File MiMei.
 - Used and available storage.
-- Local commit, publication, and replica-policy status.
-- Known approved provider count.
+- Local commit status without publication or provider-advertisement language.
 - Last successful refresh and last error.
 
 Technical identifiers can be placed behind a detail view rather than dominating the normal interface.
@@ -264,7 +270,7 @@ Navigation follows platform conventions rather than forcing pixel-identical beha
 
 The clients use one logical service contract exposed by LifeDriveServerApp. Exact Leither transport paths may evolve, but these capabilities and semantics are stable. Foreground clients never send a raw Leither command, `lapi` function name, key path, passport path, or database operation.
 
-The server source is dependency-free plain JavaScript. Public entry names use lower snake case and map to the logical operations below. Each entry accepts structured request fields plus optional binary `args` and returns the standard success/error envelope defined in `LIFEDRIVE_SERVER_APP.md`.
+The server source is one dependency-free flat Go package interpreted by Leither. Public entry names use lower snake case and map to the logical operations below. Each entry accepts structured request fields plus optional binary `args` and returns the standard success/error envelope defined in `LIFEDRIVE_SERVER_APP.md`.
 
 ### 7.1 Connection
 
@@ -325,10 +331,10 @@ Every mutation carries:
 A successful response distinguishes:
 
 ```text
-accepted -> committed -> published -> replicated
+accepted -> committed locally -> complete
 ```
 
-It returns the new committed version, affected canonical paths, operation ID where supported, and replication state. A request can be committed successfully while publication or replication remains pending.
+It returns the new committed version, affected canonical paths, and operation ID where supported. Completion means the mutation is committed on the owner's Leither node; it does not mean that drive data was published.
 
 ## 8. Transfer State Machine
 
@@ -338,7 +344,6 @@ queued
   -> transferring
   -> verifying
   -> committing
-  -> publishing
   -> complete
 ```
 
@@ -348,7 +353,7 @@ Side states:
 - `waiting_for_network`
 - `waiting_for_auth`
 - `retrying`
-- `degraded` — committed, but publication or replica policy is incomplete
+- `degraded` — the local node cannot confirm a completed commit or required storage state
 - `failed`
 - `canceled`
 
@@ -377,7 +382,7 @@ Authoritative content never lives only in a client cache.
 - Vue and TypeScript application.
 - IndexedDB for rebuildable metadata, search, and resumable-transfer state.
 - Web Crypto for supported cryptographic operations.
-- Browser file and stream APIs for continuous HTTP transfer with progress reporting.
+- Browser file and binary-chunk APIs for Leither RPC transfer with progress reporting.
 - Clear warning that browser background execution is limited.
 - Decrypted temporary state is short-lived and removable from settings.
 
@@ -435,7 +440,7 @@ The shared contract defines at least these error classes:
 - Upload session expired.
 - Integrity verification failure.
 - Commit failure.
-- Publication or replica degradation.
+- Local commit or storage-capacity failure.
 - Unsupported file or preview type.
 
 Every error contains a stable machine code, localized user message key, retryability, and optional technical detail. Clients must not infer retry behavior from human-readable text.
@@ -444,14 +449,14 @@ Every error contains a stable machine code, localized user message key, retryabi
 
 ### Milestone 1 — Foundations
 
-- Prove a minimal plain-JavaScript entry inside the installed Leither runtime.
+- Prove a minimal flat Go dispatcher inside the installed Leither runtime.
 - Establish the `lifeDrive` deployment directory and operator script; upload the application, run `lapp backup`, record the `appId` created by backup, and publish that returned ID.
-- Confirm built-in JavaScript APIs for File-type MiMei, temporary files, backup, publication, and binary `args`.
+- Confirm built-in Go `lapi` methods for File-type MiMei, temporary files, local commit, storage status, and binary `args`.
 - Freeze the server entry catalog, response envelope, direct-path API behavior, and error codes.
 - Implement LifeDriveServerApp health, capabilities, Leither adapter, and centralized authorization entries without third-party libraries.
 - Establish Vue, UIKit, and Kotlin application shells.
-- Implement `SecurityCompat`, the fixed deployment key handle, and registration-free drive open/create.
-- Enforce safe key-file permissions, allowlisted privileged calls, and Compatibility Security disclosure.
+- Implement native owner setup, login SID handling, deterministic drive rights, and first-version drive initialization.
+- Enforce retained-key isolation, allowlisted privileged calls, and native-security disclosure.
 - Establish shared fixtures and error-code catalog.
 
 ### Milestone 2 — Web and Server Vertical Slice
@@ -482,7 +487,7 @@ Every error contains a stable machine code, localized user message key, retryabi
 ### Milestone 6 — Multi-Device Reliability
 
 - Add change synchronization and cache invalidation.
-- Add publication/replica status and degraded-state recovery.
+- Add private-local health, capacity management, and degraded-state recovery.
 
 ### Milestone 7 — Delegated Security Pilot
 
@@ -506,14 +511,14 @@ Phase I is complete when:
 - The same default household drive can be opened from web, iOS, and Android without registration.
 - All clients render the same committed directory tree and canonical paths.
 - Every foreground client reaches privileged storage operations through LifeDriveServerApp.
-- The deployed server uses plain JavaScript and built-in Leither APIs with no third-party runtime dependencies.
+- The deployed server uses interpreted Go and built-in Leither APIs with no third-party runtime dependencies.
 - A large file transfers without being fully loaded into memory.
 - An interrupted transfer resumes without creating a visible partial file.
 - Rename and move preserve content while updating the canonical path.
 - Trash, restore, and purge behave consistently across clients.
 - Concurrent stale mutations never silently overwrite newer data.
 - Client caches can be deleted and rebuilt from the File-type MiMei.
-- Commit status is visibly distinct from publication and replica status.
+- Completed transfers are visibly committed to the private local node without implying publication or replication.
 - Common previews and native import/export work on all applicable platforms.
 - A retained MiMei version can be inspected and restored safely.
 - No authoritative object depends on database-type MiMei.
@@ -521,4 +526,4 @@ Phase I is complete when:
 
 ## 15. Phase I Product Statement
 
-> Phase I delivers one reliable standalone personal drive through Vue on the web, Swift with UIKit on iOS, and Kotlin on Android. All three foreground clients use one dependency-free JavaScript LifeDriveServerApp running inside Leither. They remain native and independent at the UI layer while sharing one server contract, object model, transfer state machine, security model, and definition of correctness. File-type MiMei remains the sole authoritative storage system.
+> Phase I delivers one reliable standalone personal drive through Vue on the web, Swift with UIKit on iOS, and Kotlin on Android. All three foreground clients use one dependency-free flat Go LifeDriveServerApp interpreted by Leither. They remain native and independent at the UI layer while sharing one server contract, object model, transfer state machine, security model, and definition of correctness. File-type MiMei remains the sole authoritative storage system.

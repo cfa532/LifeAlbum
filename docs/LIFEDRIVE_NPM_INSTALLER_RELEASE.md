@@ -1,0 +1,287 @@
+# LifeDrive npm Installer Build and Release Runbook
+
+**Audience:** LifeDrive maintainers and release operators
+
+**Package:** `@inoku/lifedrive`
+
+**Private source repository:** `cfa532/LifeAlbum`
+
+**Public installer repository:** `cfa532/lifedrive-installer`
+
+## 1. Purpose
+
+This runbook describes how LifeDrive's installation scripts and application bundle become the public npm package used by a Leither-node owner:
+
+```bash
+npx --yes @inoku/lifedrive
+```
+
+The npm package is self-contained. It carries the launcher, shell installer, application archive, and archive checksum. After npm downloads the package, setup does not need to download a second application archive from GitHub.
+
+The two repositories have different responsibilities:
+
+- `LifeAlbum` is the authoritative private source. It contains the Go MApp, web source, shell scripts, npm-package template, and release workflow.
+- `lifedrive-installer` is the public distribution repository. It contains only the public launcher, documentation, built installer assets, and npm publishing workflow.
+
+Do not place a private key, password, SID, host configuration, node-specific App MID, or AV1 registry record in either release bundle.
+
+## 2. Published Package Layout
+
+The release process builds this npm payload:
+
+```text
+@inoku/lifedrive
+├── bin/
+│   └── lifedrive.js
+├── dist/
+│   ├── lifedrive-install.sh
+│   ├── lifedrive-bundle.tar.gz
+│   └── lifedrive-bundle.tar.gz.sha256
+└── package.json
+```
+
+`bin/lifedrive.js` requires Node.js 18 or later, Linux or macOS, `/bin/bash`, and a running `Leither` process. It passes all arguments to `lifedrive-install.sh` and makes the packaged `dist` directory the release source.
+
+The archive expands to one `lifeDrive` directory containing:
+
+- The flat Go MApp source from `apps/lifedrive-server/*.go`.
+- The owner, setup, publication, and installer shell scripts from `apps/lifedrive-server/*.sh`.
+- The server README.
+- The built web entry objects: `index.html`, `index.css`, and `lifedrive.js`.
+
+The application archive does not contain user drive data. Installing it replaces application source below the Leither root after saving the previous directory in `deploy-backups`.
+
+## 3. One-Time Release Configuration
+
+### 3.1 Source-repository token
+
+Create a `LifeAlbum` Actions secret named `LIFEDRIVE_RELEASE_TOKEN`. It must authorize the release workflow to perform these operations against `cfa532/lifedrive-installer`:
+
+- Clone and push the public repository, including `.github/workflows/publish-npm.yml`.
+- Create a GitHub release.
+- Upload or replace the installer release assets.
+
+Use a dedicated, least-privilege GitHub token. For a fine-grained token, grant the public installer repository read/write access to contents and workflows. An empty or expired secret causes the source workflow to stop at “Synchronize the public installer repository”; the source repository's default workflow token cannot write to another repository.
+
+### 3.2 npm trusted publishing
+
+The npm owner of `@inoku/lifedrive` must configure a trusted publisher for:
+
+- Organization or user: `cfa532`
+- Repository: `lifedrive-installer`
+- Workflow: `publish-npm.yml`
+
+The public workflow requests `id-token: write` and runs `npm publish --access public`. No long-lived npm token belongs in the repository. The npm scope and first package publication must be established by an authorized npm owner before the trusted workflow can publish later versions.
+
+### 3.3 Local release tools
+
+A release operator needs Git, GitHub CLI, Node.js 18 or later, npm, `tar`, and a SHA-256 tool. Authenticate Git and GitHub CLI with accounts authorized for both repositories. Local npm authentication is unnecessary for the normal trusted-publishing path.
+
+## 4. Version Rules
+
+LifeDrive uses semantic versions such as `0.7.5` and source tags such as `lifedrive-v0.7.5`.
+
+Before tagging:
+
+1. Set `serverVersion` in `apps/lifedrive-server/common.go` to the release version.
+2. Confirm that version does not already exist on npm.
+3. Commit and push all intended source changes to `main`.
+4. Confirm the working tree is clean.
+
+The template `apps/lifedrive-installer-public/package.json` intentionally contains `0.0.0-development`. The release workflow writes the tag version into the public repository's `package.json`; do not permanently replace the template version for each release.
+
+npm versions are immutable. If a published package is wrong, fix the source and publish a new patch version. Do not reuse a version number or rely on replacing an existing npm tarball.
+
+## 5. Normal Automated Release
+
+From the `LifeAlbum` repository, create and push an annotated tag after the release commit is on `main`:
+
+```bash
+git tag -a lifedrive-v0.7.5 -m "LifeDrive 0.7.5"
+git push origin lifedrive-v0.7.5
+```
+
+Replace `0.7.5` with the new version. Pushing the tag starts `.github/workflows/lifedrive-release.yml`, which performs this sequence:
+
+1. Checks out the tagged private source revision.
+2. Installs the web dependencies with `npm ci`.
+3. Builds the Vue application with `npm run build:vue`.
+4. Copies the Go entries, shell scripts, server README, and built web objects into `release/lifeDrive`.
+5. Creates `lifedrive-bundle.tar.gz` without platform extended attributes and writes its SHA-256 file.
+6. Clones `cfa532/lifedrive-installer` using `LIFEDRIVE_RELEASE_TOKEN`.
+7. Copies the public README, launcher, installer, archive, checksum, and npm workflow into that repository.
+8. Sets the public package version from the `lifedrive-v*` tag, commits changed distribution assets, and pushes them.
+9. Creates the matching release in `cfa532/lifedrive-installer` and uploads the standalone installer, archive, and checksum.
+10. The public repository's `publish-npm.yml` workflow publishes `@inoku/lifedrive` through npm trusted publishing. It exits successfully without republishing when the version already exists.
+
+A release is not complete merely because the source tag exists. Both repository workflows and the npm registry verification must succeed.
+
+## 6. Release Verification
+
+Inspect the private build-and-synchronize workflow:
+
+```bash
+gh run list --repo cfa532/LifeAlbum --workflow lifedrive-release.yml --limit 5
+gh run watch <run-id> --repo cfa532/LifeAlbum --exit-status
+```
+
+Inspect the public npm workflow:
+
+```bash
+gh run list --repo cfa532/lifedrive-installer --workflow publish-npm.yml --limit 5
+gh run watch <run-id> --repo cfa532/lifedrive-installer --exit-status
+```
+
+Verify the immutable npm version and integrity metadata:
+
+```bash
+npm view @inoku/lifedrive@0.7.5 version dist.integrity
+```
+
+Verify the public GitHub release contains all three standalone assets:
+
+```bash
+gh release view lifedrive-v0.7.5 --repo cfa532/lifedrive-installer
+```
+
+Finally, run the exact version on a non-production Leither node:
+
+```bash
+npx --yes @inoku/lifedrive@0.7.5
+```
+
+For an existing installation, keep the saved username and choose whether to preserve or replace its password. Confirm that setup:
+
+- Detects the running Leither root.
+- Verifies and installs the packaged archive.
+- Reuses the existing application identity.
+- Advances the application's active `last` version.
+- Restores the native owner and drive grant.
+- Treats the existing AV1 username/App MID pair idempotently.
+- Prints a working `https://<username>.inoku.uk/` entrance.
+
+Use `--recover` only when deliberately replacing a forgotten owner password. It is not required for an ordinary installer rerun.
+
+## 7. Manual Recovery When Source Automation Cannot Synchronize
+
+Prefer fixing `LIFEDRIVE_RELEASE_TOKEN` and rerunning the private workflow. Use the following recovery path only when a release must proceed and the tagged source is already correct.
+
+### 7.1 Build the release assets
+
+Check out the intended source tag, install locked web dependencies, and build the web application:
+
+```bash
+git checkout lifedrive-v0.7.5
+npm --prefix apps/inoku-web-demo ci
+npm --prefix apps/inoku-web-demo run build:vue
+```
+
+From the `LifeAlbum` root, assemble the same payload as the workflow in a new temporary directory:
+
+```bash
+LIFEDRIVE_SOURCE_ROOT="$(pwd)"
+LIFEDRIVE_RELEASE_WORK="$(mktemp -d)"
+
+mkdir -p "$LIFEDRIVE_RELEASE_WORK/release/lifeDrive"
+cp apps/lifedrive-server/README.md "$LIFEDRIVE_RELEASE_WORK/release/lifeDrive/"
+cp apps/lifedrive-server/*.go "$LIFEDRIVE_RELEASE_WORK/release/lifeDrive/"
+cp apps/lifedrive-server/*.sh "$LIFEDRIVE_RELEASE_WORK/release/lifeDrive/"
+cp -R apps/inoku-web-demo/dist/lifedrive-web/. "$LIFEDRIVE_RELEASE_WORK/release/lifeDrive/"
+chmod 700 "$LIFEDRIVE_RELEASE_WORK"/release/lifeDrive/*.sh
+
+cd "$LIFEDRIVE_RELEASE_WORK/release"
+COPYFILE_DISABLE=1 tar --no-xattrs -czf ../lifedrive-bundle.tar.gz lifeDrive
+cd "$LIFEDRIVE_RELEASE_WORK"
+shasum -a 256 lifedrive-bundle.tar.gz > lifedrive-bundle.tar.gz.sha256
+```
+
+`LIFEDRIVE_SOURCE_ROOT` records the private checkout location for the public-repository copy step below. On Linux, use `sha256sum lifedrive-bundle.tar.gz > lifedrive-bundle.tar.gz.sha256` when `shasum` is unavailable.
+
+Before distribution, verify both the checksum and archive contents:
+
+```bash
+shasum -a 256 -c lifedrive-bundle.tar.gz.sha256
+tar -tzf lifedrive-bundle.tar.gz
+```
+
+Linux may use `sha256sum -c` instead of `shasum -a 256 -c`. The archive must contain `lifeDrive/lifeDrive-setup.sh`, the Go entries, and the built web objects. A macOS build must set `COPYFILE_DISABLE=1` and use `tar --no-xattrs` so Apple metadata does not produce warnings on Linux nodes.
+
+### 7.2 Update the public installer repository
+
+Clone `cfa532/lifedrive-installer` beside the assembled assets:
+
+```bash
+gh repo clone cfa532/lifedrive-installer "$LIFEDRIVE_RELEASE_WORK/public-installer"
+cd "$LIFEDRIVE_RELEASE_WORK/public-installer"
+```
+
+Copy only the allowlisted public files and assembled assets:
+
+```bash
+mkdir -p bin dist .github/workflows
+cp "$LIFEDRIVE_SOURCE_ROOT/apps/lifedrive-server/PUBLIC_RELEASE_README.md" README.md
+cp "$LIFEDRIVE_SOURCE_ROOT/apps/lifedrive-installer-public/package.json" package.json
+cp "$LIFEDRIVE_SOURCE_ROOT/apps/lifedrive-installer-public/bin/lifedrive.js" bin/lifedrive.js
+cp "$LIFEDRIVE_SOURCE_ROOT/apps/lifedrive-server/lifedrive-install.sh" dist/lifedrive-install.sh
+cp "$LIFEDRIVE_RELEASE_WORK/lifedrive-bundle.tar.gz" dist/
+cp "$LIFEDRIVE_RELEASE_WORK/lifedrive-bundle.tar.gz.sha256" dist/
+cp "$LIFEDRIVE_SOURCE_ROOT/apps/lifedrive-installer-public/.github/workflows/publish-npm.yml" .github/workflows/publish-npm.yml
+```
+
+Do not copy a private source file merely because it exists in the checkout—only these allowlisted files belong in the public repository.
+
+Set the public package version, review the diff, commit, and push:
+
+```bash
+npm version 0.7.5 --no-git-tag-version --allow-same-version
+git diff --check
+git add README.md package.json bin/lifedrive.js dist .github/workflows/publish-npm.yml
+git commit -m "Prepare lifedrive-v0.7.5 installer"
+git push origin main
+```
+
+Run the public npm workflow manually:
+
+```bash
+gh workflow run publish-npm.yml \
+  --repo cfa532/lifedrive-installer \
+  -f version=0.7.5
+```
+
+Create or update the public GitHub release and upload the same standalone assets if the private workflow did not do so. Then perform every verification in Section 6. Manual npm publication from a developer laptop is not the normal fallback; keep package publication under the public repository's trusted OIDC workflow.
+
+## 8. Failure Diagnosis
+
+### Empty `GH_TOKEN` in the private workflow
+
+Symptom: synchronization fails immediately and the log shows that `GH_TOKEN` is empty.
+
+Action: create or repair the `LifeAlbum` secret `LIFEDRIVE_RELEASE_TOKEN`, confirm its access to `cfa532/lifedrive-installer`, and rerun the failed job or dispatch the workflow with the existing tag.
+
+### Public repository updated but npm version is missing
+
+Inspect `publish-npm.yml`. Confirm npm trusted-publisher settings match the public repository and workflow filename exactly, and confirm the job received OIDC permission. Rerun the workflow with the intended version after fixing configuration.
+
+### npm reports that the version already exists
+
+Compare `npm view` output with the intended release. If the existing package is correct, treat publication as complete. If it is wrong, increment the patch version, create a new source commit and tag, and publish that version.
+
+### Installer checksum fails
+
+Do not publish or run the archive. Rebuild the archive and checksum together from the same source revision. Confirm the checksum file records only the archive basename, not an operator's absolute temporary path.
+
+### Setup uploads application `cur` but does not advance `last`
+
+The application is not deployed. Inspect the Leither node, then rerun publication with the same retained identity. Do not claim success until application backup advances `last`, the expected App MID is returned, and publication succeeds. The previous `last` remains the active web and MApp version.
+
+## 9. Release Record
+
+For each release, retain these facts in the source commit, tag, workflow logs, or release notes:
+
+- Source commit and `lifedrive-v*` tag.
+- LifeDrive server version.
+- Public installer repository commit.
+- npm package version and integrity value.
+- Public GitHub release URL.
+- Non-production Leither node used for the installer rerun.
+- Resulting App MID and active application `last` version, excluding all credentials.

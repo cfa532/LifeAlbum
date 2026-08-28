@@ -8,7 +8,8 @@ import {
   Presentation, ShieldCheck, SlidersHorizontal, Trash2, Upload, Wifi, X,
 } from "lucide-vue-next";
 import { deleteFileBlob, getFileBlob, LIFEDRIVE_APP_ID, loadDriveState, putFileBlob, saveDriveState } from "./driveStorage";
-import { copyOnLeither, createFolderOnLeither, getLeitherHealth, LEITHER_NODE_URL, listLeitherObjects, listLeitherTrash, moveOnLeither, purgeOnLeither, readFromLeither, restoreOnLeither, trashOnLeither, type RemoteObject, uploadToLeither } from "./leitherClient";
+import { copyOnLeither, createFolderOnLeither, getLeitherHealth, getOwnerSession, getStorageSettings, LEITHER_NODE_URL, listLeitherObjects, listLeitherTrash, loginOwner, logoutOwner, moveOnLeither, purgeOnLeither, readFromLeither, restoreOnLeither, setStorageMax, trashOnLeither, type RemoteObject, type StorageSettings, uploadToLeither, validateOwnerSession } from "./leitherClient";
+import type { OwnerSession } from "./ownerAuth";
 
 type View = "files" | "search" | "transfers" | "trash" | "settings";
 type Kind = "folder" | "image" | "audio" | "video" | "pdf" | "file";
@@ -38,6 +39,10 @@ const initialItems=(saved?.items??seedItems).filter(item=>!legacyDemoItems.has(i
 const initialTransfers=(saved?.transfers??seedTransfers).filter(transfer=>!legacyDemoTransfers.has(transfer.id)).map(transfer=>transfer.status==="active"||transfer.status==="paused"?{...transfer,status:"failed" as const,detail:"Interrupted before completion"}:transfer);
 const items=ref(initialItems), transfers=ref(initialTransfers), shares=ref(saved?.shares??[]);
 const connectionState=ref<"connecting"|"connected"|"offline">("connecting"), remoteObjects=ref<Record<string,RemoteObject>>({});
+const ownerSession=ref<OwnerSession|null>(getOwnerSession()),authState=ref<"checking"|"required"|"authenticated">(ownerSession.value?"checking":"required");
+const ownerName=ref(ownerSession.value?.username??""),ownerPassword=ref(""),authBusy=ref(false),authError=ref("");
+const ownerMid=ref("");
+const storageSettings=ref<StorageSettings|null>(null),storageLimitGb=ref(""),storageBusy=ref(false),storageSaving=ref(false),storageError=ref(""),storageRestartRequired=ref(false);
 
 const activeView=ref<View>("files"), folderId=ref<string|null>(null), viewMode=ref<"grid"|"list">("grid"), sortBy=ref("Recently modified");
 const query=ref(""), kindFilter=ref<"all"|Kind>("all"), protectionFilter=ref("all"), filtersOpen=ref(false), selected=ref<Item|null>(null);
@@ -65,12 +70,15 @@ const trashItems=computed(()=>sorted(items.value.filter(i=>i.trashedAt&&!items.v
 const modalItem=computed(()=>items.value.find(i=>i.id===modalItemId.value)??null);
 const previewItems=computed(()=>items.value.filter(item=>!item.trashedAt&&item.kind!=="folder"&&item.parentId===(modalItem.value?.parentId??null)));
 const usedBytes=computed(()=>items.value.filter(i=>!i.trashedAt&&i.kind!=="folder").reduce((n,i)=>n+i.sizeBytes,0));
+const serverUsedBytes=computed(()=>storageSettings.value?.usage_available?Number(storageSettings.value.used_bytes)||0:usedBytes.value);
+const storageUsagePercent=computed(()=>storageSettings.value?.storage_max_bytes?Math.min(100,(serverUsedBytes.value/storageSettings.value.storage_max_bytes)*100):0);
 const activeTransfers=computed(()=>transfers.value.filter(t=>t.status==="active"||t.status==="paused")), failedTransfers=computed(()=>transfers.value.filter(t=>t.status==="failed")), completeTransfers=computed(()=>transfers.value.filter(t=>t.status==="complete"));
-const connectionLabel=computed(()=>connectionState.value==="connected"?"Gen8 connected":connectionState.value==="connecting"?"Connecting…":"Local cache");
-const storageStatusLabel=computed(()=>connectionState.value==="connected"?"Stored on gen8":"Saved locally");
+const connectionLabel=computed(()=>connectionState.value==="connected"?"LifeDrive connected":connectionState.value==="connecting"?"Connecting…":"Local cache");
+const storageStatusLabel=computed(()=>connectionState.value==="connected"?"Stored on LifeDrive":"Saved locally");
 const updateAvailable=computed(()=>Boolean(installedServerVersion.value&&updateManifest.value?.version&&installedServerVersion.value!==updateManifest.value.version));
 const createdShare=computed(()=>shares.value.find(share=>share.token===shareCreatedToken.value)??null);
 const shareSettingsValid=computed(()=>Number.isInteger(shareMaxDownloads.value)&&shareMaxDownloads.value>0&&shareMaxDownloads.value<=10000&&Date.parse(shareExpiresAt.value)>Date.now()&&(!sharePasswordEnabled.value||sharePassword.value.length===6));
+const ownerInitials=computed(()=>ownerSession.value?.username.trim().split(/\s+/).map(part=>part[0]).join("").slice(0,2).toUpperCase()||"LO");
 
 saveDriveState({version:3,items:items.value,transfers:transfers.value,shares:shares.value});
 watch([items,transfers,shares],()=>saveDriveState({version:3,items:items.value,transfers:transfers.value,shares:shares.value}),{deep:true});
@@ -80,7 +88,7 @@ watch(modal,(next,previous)=>{if(previous==="preview"&&next!=="preview")releaseP
 watch(folderId,()=>clearSelection());
 function closeFloatingMenus(){menuId.value=null;transferMenuId.value=null;addMenu.value=false}
 function clearSelection(){selectionMode.value=false;selectedIds.value=new Set()}
-function go(view:View){activeView.value=view;selected.value=null;if(view!=="files")clearSelection();closeFloatingMenus();mobileMenu.value=false}
+function go(view:View){activeView.value=view;selected.value=null;if(view!=="files")clearSelection();closeFloatingMenus();mobileMenu.value=false;if(view==="settings")void loadStorageSettings()}
 function goHome(){clearSelection();folderId.value=null;go("files")}
 type FileVisual="folder"|"image"|"audio"|"video"|"pdf"|"word"|"sheet"|"presentation"|"archive"|"text"|"code"|"file";
 function extensionOf(name:string){const dot=name.lastIndexOf(".");return dot>=0?name.slice(dot+1).toLowerCase():""}
@@ -103,7 +111,7 @@ function fileIcon(name:string,kind:Kind,mimeType=""){
 function fileBadge(name:string,kind:Kind,mimeType=""){const visual=fileVisual(name,kind,mimeType);return visual==="pdf"?"PDF":visual==="word"?"DOC":visual==="sheet"?"XLS":visual==="presentation"?"PPT":visual==="archive"?"ZIP":visual==="text"?"TXT":visual==="code"?"</>":""}
 function fileVisualClass(name:string,kind:Kind,mimeType=""){return`file-visual-${fileVisual(name,kind,mimeType)}`}
 function accent(kind:Kind){return kind==="folder"?"folder-new":kind==="image"?"memory-garden":kind==="audio"?"memory-audio":"memory-document"}
-function formatSize(n:number){if(!n)return"0 B";const u=["B","KB","MB","GB"],x=Math.min(Math.floor(Math.log(n)/Math.log(1024)),3),v=n/1024**x;return`${v>=10||!x?v.toFixed(0):v.toFixed(1)} ${u[x]}`}
+function formatSize(n:number){if(!n)return"0 B";const u=["B","KB","MB","GB","TB","PB"],x=Math.min(Math.floor(Math.log(n)/Math.log(1024)),u.length-1),v=n/1024**x;return`${v>=10||!x?v.toFixed(0):v.toFixed(1)} ${u[x]}`}
 function fileKind(f:File):Kind{
   const extension=f.name.toLowerCase().split(".").pop()??"";
   if(f.type.startsWith("image/")||["jpg","jpeg","png","gif","webp","svg","bmp","avif","heic","heif"].includes(extension))return"image";
@@ -229,7 +237,7 @@ function replaceRemotePrefix(sourcePath:string,destinationPath:string){
 function remoteItem(remote:RemoteObject,trashed=false):Item{
   const kind=remoteKind(remote.kind),parent=remote.parent_id==="root"?null:items.value.find(item=>item.id===remote.parent_id||item.remoteId===remote.parent_id)??null;
   const modifiedAt=remoteDate(remote.modified_at);
-  return {id:remote.object_id,name:remote.display_name,kind,parentId:parent?.id??null,sizeBytes:Number(remote.plaintext_size)||0,size:kind==="folder"?"Folder":formatSize(Number(remote.plaintext_size)||0),modified:trashed?"Deleted on gen8":new Date(modifiedAt).toLocaleDateString(undefined,{month:"short",day:"numeric"}),modifiedAt,detail:"Stored on gen8 · Direct Leither File path",accent:accent(kind),protected:true,mimeType:remote.media_type,remoteId:remote.original_path||remote.object_id,trashPath:remote.trash_path,trashedAt:trashed?modifiedAt:null};
+  return {id:remote.object_id,name:remote.display_name,kind,parentId:parent?.id??null,sizeBytes:Number(remote.plaintext_size)||0,size:kind==="folder"?"Folder":formatSize(Number(remote.plaintext_size)||0),modified:trashed?"Deleted from LifeDrive":new Date(modifiedAt).toLocaleDateString(undefined,{month:"short",day:"numeric"}),modifiedAt,detail:"Stored on LifeDrive · Direct Leither File path",accent:accent(kind),protected:true,mimeType:remote.media_type,remoteId:remote.original_path||remote.object_id,trashPath:remote.trash_path,trashedAt:trashed?modifiedAt:null};
 }
 async function ensureItemBlob(item:Item):Promise<Blob|null>{
   if(item.blobId){const cached=await getFileBlob(item.blobId);if(cached)return cached}
@@ -242,10 +250,39 @@ async function syncFromLeither(){
   try{
     const health=await getLeitherHealth();installedServerVersion.value=health.server_version??"";const [remote,remoteTrash]=await Promise.all([listLeitherObjects(),listLeitherTrash().catch(()=>[] as RemoteObject[])]);remote.sort((a,b)=>a.path.split("/").length-b.path.split("/").length);remoteObjects.value=Object.fromEntries(remote.map(item=>[item.object_id,item]));
     for(const object of remote){const local=items.value.find(item=>item.id===object.object_id||item.remoteId===object.object_id||(!item.trashedAt&&itemPath(item)===object.path));if(local){const mapped=remoteItem(object);Object.assign(local,mapped,{id:local.id,blobId:local.blobId,trashedAt:null,originalParentId:undefined,trashPath:undefined,remoteId:object.object_id})}else items.value.push(remoteItem(object))}
-    for(const object of remoteTrash){const originalPath=object.original_path||object.path,local=items.value.find(item=>item.remoteId===originalPath||item.id===originalPath);if(local){local.trashedAt=local.trashedAt||Date.now();local.trashPath=object.trash_path;local.modified="Deleted on gen8";local.protected=true}else items.value.push(remoteItem(object,true))}
+    for(const object of remoteTrash){const originalPath=object.original_path||object.path,local=items.value.find(item=>item.remoteId===originalPath||item.id===originalPath);if(local){local.trashedAt=local.trashedAt||Date.now();local.trashPath=object.trash_path;local.modified="Deleted from LifeDrive";local.protected=true}else items.value.push(remoteItem(object,true))}
     connectionState.value="connected";await refreshThumbnails();
-  }catch{connectionState.value="offline"}
+  }catch{connectionState.value="offline";if(!getOwnerSession()){ownerSession.value=null;authState.value="required"}}
 }
+async function bootstrapOwner(){
+  const restored=getOwnerSession();
+  if(!restored){authState.value="required";return}
+  try{const access=await validateOwnerSession();ownerMid.value=access.drive_mid??"";ownerSession.value=restored;authState.value="authenticated";await syncFromLeither()}
+  catch{ownerMid.value="";ownerSession.value=null;authState.value="required";authError.value="Your session ended. Sign in again."}
+}
+async function submitOwnerLogin(){
+  if(authBusy.value||!ownerName.value.trim())return;
+  authBusy.value=true;authError.value="";
+  try{const session=await loginOwner(ownerName.value,ownerPassword.value);const access=await validateOwnerSession();ownerMid.value=access.drive_mid??"";ownerSession.value=session;ownerPassword.value="";authState.value="authenticated";await syncFromLeither()}
+  catch(error){await logoutOwner();ownerMid.value="";ownerSession.value=null;const code=error instanceof Error?error.message:"";authError.value=code.includes("not_owner")||code.includes("permission")?"This Leither account is not a LifeDrive owner.":"The owner name or password was not accepted."}
+  finally{ownerPassword.value="";authBusy.value=false}
+}
+async function loadStorageSettings(){
+  if(authState.value!=="authenticated"||storageBusy.value)return;
+  storageBusy.value=true;storageError.value="";
+  try{const settings=await getStorageSettings();storageSettings.value=settings;storageLimitGb.value=String(settings.storage_max_gb||Math.max(1,Math.round(settings.storage_max_bytes/1e9)));storageRestartRequired.value=settings.usage_available?settings.restart_required:storageRestartRequired.value||settings.restart_required}
+  catch{storageError.value="The storage limit is unavailable. Check that Leither can read its datastore configuration."}
+  finally{storageBusy.value=false}
+}
+async function saveStorageLimit(){
+  const value=storageLimitGb.value.trim(),numeric=Number(value);
+  if(storageBusy.value||!/^\d+$/.test(value)||!Number.isSafeInteger(numeric)||numeric<=0){storageError.value="Enter a whole number of gigabytes greater than zero.";return}
+  storageBusy.value=true;storageSaving.value=true;storageError.value="";
+  try{const settings=await setStorageMax(value);storageSettings.value=settings;storageLimitGb.value=String(settings.storage_max_gb);storageRestartRequired.value=true;notify("Storage limit saved. Restart the Leither service or the server to apply it.",6500)}
+  catch(error){const code=error instanceof Error?error.message:"";storageError.value=code.includes("limit_below_usage")?"Choose a limit larger than the data already stored on this Leither node.":"The storage limit could not be saved on the Leither node."}
+  finally{storageSaving.value=false;storageBusy.value=false}
+}
+async function signOutOwner(){await logoutOwner();ownerMid.value="";ownerSession.value=null;storageSettings.value=null;storageLimitGb.value="";storageRestartRequired.value=false;authState.value="required";modal.value=null;selected.value=null;clearSelection();authError.value=""}
 async function runUploads(candidates:UploadCandidate[]){
   if(uploadRunning.value||!candidates.length)return false;
   uploadRunning.value=true;
@@ -261,15 +298,15 @@ async function runUploads(candidates:UploadCandidate[]){
       try{
         await putFileBlob(blobId,file);
         const ts=Date.now();
-        local={id:objectId,name:file.name,kind,parentId,sizeBytes:file.size,size:formatSize(file.size),modified:"Just now",modifiedAt:ts,detail:"Saved locally · Sending to gen8",accent:accent(kind),protected:false,blobId,mimeType:file.type};items.value.unshift(local);
-        updateTransfer(transfer.id,{detail:`${formatSize(file.size)} · Sending to gen8`});
-        const remote=await uploadToLeither(file,{parentPath,kind},progress=>updateTransfer(transfer.id,{progress,detail:`${formatSize(file.size)} · ${progress>=95?"Finalizing on gen8":"Sending to gen8"}`}));
-        remoteObjects.value[remote.object_id]=remote;Object.assign(local,{detail:"Stored on gen8 · Direct Leither File path",protected:true,remoteId:remote.object_id});connectionState.value="connected";
-        updateTransfer(transfer.id,{status:"complete",progress:100,detail:`${formatSize(file.size)} · Stored on gen8`});completed++;
-      }catch(error){const code=error instanceof Error?error.message:"lifedrive.remote.unavailable";if(local)local.detail="Saved locally · gen8 upload failed";updateTransfer(transfer.id,{status:"failed",detail:`${local?"Saved locally · ":""}Upload failed · ${code}`});connectionState.value="offline";failed++}
+        local={id:objectId,name:file.name,kind,parentId,sizeBytes:file.size,size:formatSize(file.size),modified:"Just now",modifiedAt:ts,detail:"Saved locally · Sending to LifeDrive",accent:accent(kind),protected:false,blobId,mimeType:file.type};items.value.unshift(local);
+        updateTransfer(transfer.id,{detail:`${formatSize(file.size)} · Sending to LifeDrive`});
+        const remote=await uploadToLeither(file,{parentPath,kind},progress=>updateTransfer(transfer.id,{progress,detail:`${formatSize(file.size)} · ${progress>=95?"Finalizing on your server":"Sending to LifeDrive"}`}));
+        remoteObjects.value[remote.object_id]=remote;Object.assign(local,{detail:"Stored on LifeDrive · Direct Leither File path",protected:true,remoteId:remote.object_id});connectionState.value="connected";
+        updateTransfer(transfer.id,{status:"complete",progress:100,detail:`${formatSize(file.size)} · Stored on LifeDrive`});completed++;
+      }catch(error){const code=error instanceof Error?error.message:"lifedrive.remote.unavailable";if(local)local.detail="Saved locally · LifeDrive upload failed";updateTransfer(transfer.id,{status:"failed",detail:`${local?"Saved locally · ":""}Upload failed · ${code}`});connectionState.value="offline";failed++}
     }
   }finally{void refreshThumbnails();uploadRunning.value=false}
-  if(!failed)notify(`${completed} file${completed===1?"":"s"} uploaded to gen8.`);
+  if(!failed)notify(`${completed} file${completed===1?"":"s"} uploaded to LifeDrive.`);
   else if(completed)notify(`${completed} uploaded; ${failed} need${failed===1?"s":""} attention in Transfers.`,5200);
   else notify(`${failed} upload${failed===1?"":"s"} failed. Open Transfers for details.`,5200);
   return true;
@@ -291,11 +328,11 @@ async function onDriveDrop(event:DragEvent){
     if(!dropped.files.length&&!dropped.directories.length){notify("No readable files or folders were dropped.");return}
     const directories=[...new Set(dropped.directories)].sort((a,b)=>a.split("/").length-b.split("/").length||a.localeCompare(b));
     if(directories.length){
-      notify(`Preparing ${directories.length} folder${directories.length===1?"":"s"} on gen8…`,5200);
+      notify(`Preparing ${directories.length} folder${directories.length===1?"":"s"} on LifeDrive…`,5200);
       for(const relativePath of directories){const parts=relativePath.split("/").filter(Boolean),name=parts.pop();if(name)await createFolderOnLeither(name,joinRemotePath(basePath,parts.join("/")))}
       await syncFromLeither();
     }
-    if(!dropped.files.length){notify(`${directories.length} folder${directories.length===1?"":"s"} added to gen8.`);return}
+    if(!dropped.files.length){notify(`${directories.length} folder${directories.length===1?"":"s"} added to LifeDrive.`);return}
     const candidates=dropped.files.map(({file,relativePath})=>{
       const parentPath=joinRemotePath(basePath,relativeParent(relativePath));
       const parentId=parentPath===basePath?baseParentId:items.value.find(item=>item.kind==="folder"&&!item.trashedAt&&(item.remoteId===parentPath||itemPath(item)===parentPath))?.id??baseParentId;
@@ -308,17 +345,17 @@ async function onDriveDrop(event:DragEvent){
 function warnBeforeUnload(event:BeforeUnloadEvent){if(!uploadRunning.value)return;event.preventDefault();event.returnValue=""}
 async function createFolder(){
   const name=folderName.value.trim();if(!name)return;
-  const local:Item={id:`fld_${crypto.randomUUID()}`,name,kind:"folder",parentId:folderId.value,sizeBytes:0,size:"Empty folder",modified:"Just now",modifiedAt:Date.now(),detail:"Saved locally · Sending to gen8",accent:"folder-new",protected:false};
+  const local:Item={id:`fld_${crypto.randomUUID()}`,name,kind:"folder",parentId:folderId.value,sizeBytes:0,size:"Empty folder",modified:"Just now",modifiedAt:Date.now(),detail:"Saved locally · Sending to LifeDrive",accent:"folder-new",protected:false};
   items.value.unshift(local);folderName.value="";modal.value=null;
-  try{const remote=await createFolderOnLeither(name,folderPath(currentFolder.value));remoteObjects.value[remote.object_id]=remote;Object.assign(local,{detail:"Stored on gen8 · Direct Leither File path",protected:true,remoteId:remote.object_id});connectionState.value="connected";notify(`${name} created on gen8.`)}
-  catch{local.detail="Saved locally · gen8 folder creation failed";connectionState.value="offline";notify(`${name} was saved locally.`)}
+  try{const remote=await createFolderOnLeither(name,folderPath(currentFolder.value));remoteObjects.value[remote.object_id]=remote;Object.assign(local,{detail:"Stored on LifeDrive · Direct Leither File path",protected:true,remoteId:remote.object_id});connectionState.value="connected";notify(`${name} created on LifeDrive.`)}
+  catch{local.detail="Saved locally · LifeDrive folder creation failed";connectionState.value="offline";notify(`${name} was saved locally.`)}
 }
 async function download(item:Item){
   if(item.kind==="folder")return openFolder(item);
   const share=activeShareToken.value&&location.hash===`#share=${activeShareToken.value}`?shares.value.find(candidate=>candidate.token===activeShareToken.value&&candidate.itemId===item.id):undefined;
   if(share&&share.expiresAt<=Date.now())return notify("This share link has expired.");
   if(share&&share.downloads>=share.maxDownloads)return notify("This share link has reached its download limit.");
-  let blob=await ensureItemBlob(item);if(!blob&&item.demo)blob=new Blob([`Inoku demo item\nName: ${item.name}\n${item.detail}\n`],{type:"text/plain"});if(!blob)return notify("The file could not be read from gen8.");
+  let blob=await ensureItemBlob(item);if(!blob&&item.demo)blob=new Blob([`Inoku demo item\nName: ${item.name}\n${item.detail}\n`],{type:"text/plain"});if(!blob)return notify("The file could not be read from LifeDrive.");
   const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=item.name;a.style.display="none";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
   if(share)share.downloads+=1;
   notify(share?`${item.name} downloaded · ${share.maxDownloads-share.downloads} remaining.`:`${item.name} downloaded.`)
@@ -327,8 +364,8 @@ function openRename(item:Item){modalItemId.value=item.id;editName.value=item.nam
 async function rename(){
   const item=modalItem.value,name=editName.value.trim();if(!item||!name)return;const wasRemote=Boolean(item.remoteId);
   if(items.value.some(candidate=>candidate.id!==item.id&&candidate.parentId===item.parentId&&!candidate.trashedAt&&candidate.name===name))return notify("An item with that name already exists here.");
-  try{if(item.remoteId){const parent=item.parentId?items.value.find(candidate=>candidate.id===item.parentId)??null:null,result=await moveOnLeither(item.remoteId,folderPath(parent),name);replaceRemotePrefix(result.source_path,result.destination_path)}item.name=name;item.modified="Just now";item.modifiedAt=Date.now();modal.value=null;notify(wasRemote?"Item renamed on gen8.":"Item renamed locally.")}
-  catch{notify("Rename could not be completed on gen8.")}
+  try{if(item.remoteId){const parent=item.parentId?items.value.find(candidate=>candidate.id===item.parentId)??null:null,result=await moveOnLeither(item.remoteId,folderPath(parent),name);replaceRemotePrefix(result.source_path,result.destination_path)}item.name=name;item.modified="Just now";item.modifiedAt=Date.now();modal.value=null;notify(wasRemote?"Item renamed on LifeDrive.":"Item renamed locally.")}
+  catch{notify("Rename could not be completed on LifeDrive.")}
 }
 function descendants(id:string){const out=new Set([id]);let changed=true;while(changed){changed=false;for(const i of items.value)if(i.parentId&&out.has(i.parentId)&&!out.has(i.id)){out.add(i.id);changed=true}}return out}
 const moveFolders=computed(()=>{const excluded=modalItem.value?descendants(modalItem.value.id):new Set<string>();return items.value.filter(i=>i.kind==="folder"&&!i.trashedAt&&!excluded.has(i.id))});
@@ -338,8 +375,8 @@ function openMove(item:Item){modalItemId.value=item.id;destination.value=item.pa
 async function move(){
   const item=modalItem.value;if(!item)return;const wasRemote=Boolean(item.remoteId),parentId=destination.value==="root"?null:destination.value,parent=parentId?items.value.find(candidate=>candidate.id===parentId)??null:null;
   if(items.value.some(candidate=>candidate.id!==item.id&&candidate.parentId===parentId&&!candidate.trashedAt&&candidate.name===item.name))return notify("An item with that name already exists there.");
-  try{if(item.remoteId){const result=await moveOnLeither(item.remoteId,folderPath(parent),item.name);replaceRemotePrefix(result.source_path,result.destination_path)}item.parentId=parentId;item.modified="Just now";item.modifiedAt=Date.now();modal.value=null;selected.value=null;notify(wasRemote?"Item moved on gen8.":"Item moved locally.")}
-  catch{notify("Move could not be completed on gen8.")}
+  try{if(item.remoteId){const result=await moveOnLeither(item.remoteId,folderPath(parent),item.name);replaceRemotePrefix(result.source_path,result.destination_path)}item.parentId=parentId;item.modified="Just now";item.modifiedAt=Date.now();modal.value=null;selected.value=null;notify(wasRemote?"Item moved on LifeDrive.":"Item moved locally.")}
+  catch{notify("Move could not be completed on LifeDrive.")}
 }
 function copiedName(item:Item){if(item.kind==="folder")return`${item.name} copy`;const index=item.name.lastIndexOf(".");return index>0?`${item.name.slice(0,index)} copy${item.name.slice(index)}`:`${item.name} copy`}
 function cloneTree(sourceId:string,parentId:string|null,rootName:string,sourcePrefix?:string,destinationPrefix?:string,isRoot=true):Item[]{
@@ -350,7 +387,7 @@ async function copyOne(item:Item){
   const name=copiedName(item),parent=item.parentId?items.value.find(candidate=>candidate.id===item.parentId)??null:null;if(items.value.some(candidate=>candidate.parentId===item.parentId&&!candidate.trashedAt&&candidate.name===name))return false;
   if(item.remoteId){const result=await copyOnLeither(item.remoteId,folderPath(parent),name);cloneTree(item.id,item.parentId,name,result.source_path,result.destination_path)}else cloneTree(item.id,item.parentId,name);return true;
 }
-async function copyItem(item:Item){menuId.value=null;const wasRemote=Boolean(item.remoteId);try{const copied=await copyOne(item);notify(copied?`${item.name} copied${wasRemote?" on gen8":" locally"}.`:"A copy with that name already exists.")}catch{notify("Copy could not be completed on gen8.")}}
+async function copyItem(item:Item){menuId.value=null;const wasRemote=Boolean(item.remoteId);try{const copied=await copyOne(item);notify(copied?`${item.name} copied${wasRemote?" on LifeDrive":" locally"}.`:"A copy with that name already exists.")}catch{notify("Copy could not be completed on LifeDrive.")}}
 async function copySelected(){const chosen=[...selectedItems.value];let completed=0;for(const item of chosen){try{if(await copyOne(item))completed++}catch{}}clearSelection();notify(`${completed} of ${chosen.length} item${chosen.length===1?"":"s"} copied.`)}
 function openBatchMove(){if(!selectedItems.value.length)return;destination.value=folderId.value??"root";modal.value="batchMove"}
 async function moveSelected(){
@@ -360,15 +397,15 @@ async function moveSelected(){
 }
 function markTrashed(item:Item,trashPath?:string){const ids=descendants(item.id),ts=Date.now();for(const candidate of items.value)if(ids.has(candidate.id)){candidate.trashedAt=ts;candidate.originalParentId=candidate.parentId;candidate.modified="Deleted just now";candidate.modifiedAt=ts}item.trashPath=trashPath}
 async function trashOne(item:Item){let trashPath:string|undefined;if(item.remoteId){const result=await trashOnLeither(item.remoteId);trashPath=result.trash_path}markTrashed(item,trashPath)}
-async function trashItem(item:Item){const wasRemote=Boolean(item.remoteId);try{await trashOne(item);selected.value=null;menuId.value=null;notify(`${item.name} moved to Trash${wasRemote?" on gen8":" locally"}.`)}catch{notify("The item could not be moved to Trash on gen8.")}}
+async function trashItem(item:Item){const wasRemote=Boolean(item.remoteId);try{await trashOne(item);selected.value=null;menuId.value=null;notify(`${item.name} moved to Trash${wasRemote?" on LifeDrive":" locally"}.`)}catch{notify("The item could not be moved to Trash on LifeDrive.")}}
 async function trashSelected(){const chosen=[...selectedItems.value];if(!chosen.length)return;let completed=0;for(const item of chosen){try{await trashOne(item);completed++}catch{}}clearSelection();notify(`${completed} of ${chosen.length} item${chosen.length===1?"":"s"} moved to Trash.`)}
 async function restore(item:Item){
   const wasRemote=Boolean(item.remoteId&&item.trashPath),originalParentPath=item.remoteId?.slice(0,item.remoteId.lastIndexOf("/"))||"/",parent=items.value.find(i=>!i.trashedAt&&i.kind==="folder"&&(i.id===item.originalParentId||i.remoteId===originalParentPath))??null;
-  try{if(item.remoteId&&item.trashPath){const result=await restoreOnLeither(item.trashPath,folderPath(parent),item.name);replaceRemotePrefix(item.remoteId,result.destination_path)}for(const candidate of items.value)if(descendants(item.id).has(candidate.id))candidate.trashedAt=null;item.parentId=parent?.id??null;item.trashPath=undefined;item.modified="Restored just now";item.modifiedAt=Date.now();notify(`${item.name} restored${wasRemote?" on gen8":" locally"}.`)}
-  catch{notify("The item could not be restored on gen8.")}
+  try{if(item.remoteId&&item.trashPath){const result=await restoreOnLeither(item.trashPath,folderPath(parent),item.name);replaceRemotePrefix(item.remoteId,result.destination_path)}for(const candidate of items.value)if(descendants(item.id).has(candidate.id))candidate.trashedAt=null;item.parentId=parent?.id??null;item.trashPath=undefined;item.modified="Restored just now";item.modifiedAt=Date.now();notify(`${item.name} restored${wasRemote?" on LifeDrive":" locally"}.`)}
+  catch{notify("The item could not be restored on LifeDrive.")}
 }
 async function purge(ids:Set<string>){const gone=items.value.filter(i=>ids.has(i.id)),remaining=items.value.filter(i=>!ids.has(i.id));items.value=remaining;const used=new Set(remaining.map(i=>i.blobId).filter(Boolean));for(const id of new Set(gone.map(i=>i.blobId).filter(Boolean) as string[]))if(!used.has(id))await deleteFileBlob(id)}
-async function deleteForever(item:Item){if(!confirm(`Permanently delete “${item.name}”? This cannot be undone.`))return;try{if(item.trashPath)await purgeOnLeither(item.trashPath);await purge(descendants(item.id));notify(`${item.name} permanently removed from gen8.`)}catch{notify("Permanent deletion failed; the item remains in Trash.")}}
+async function deleteForever(item:Item){if(!confirm(`Permanently delete “${item.name}”? This cannot be undone.`))return;try{if(item.trashPath)await purgeOnLeither(item.trashPath);await purge(descendants(item.id));notify(`${item.name} permanently removed from LifeDrive.`)}catch{notify("Permanent deletion failed; the item remains in Trash.")}}
 async function emptyTrash(){if(!trashItems.value.length||!confirm("Permanently remove every item in Trash?"))return;const roots=[...trashItems.value],total=roots.length;let completed=0;for(const item of roots){try{if(item.trashPath)await purgeOnLeither(item.trashPath);await purge(descendants(item.id));completed++}catch{}}notify(completed===total?"Trash emptied.":`${completed} of ${total} Trash items permanently removed.`)}
 function localDateTime(time:number){const date=new Date(time),offset=date.getTimezoneOffset()*60000;return new Date(time-offset).toISOString().slice(0,16)}
 function randomIndex(length:number){const limit=Math.floor(256/length)*length,bytes=new Uint8Array(1);do{crypto.getRandomValues(bytes)}while(bytes[0]>=limit);return bytes[0]%length}
@@ -428,20 +465,40 @@ function keydown(e:KeyboardEvent){
 onMounted(()=>{
   addEventListener("keydown",keydown);addEventListener("hashchange",openSharedItem);addEventListener("beforeunload",warnBeforeUnload);
   const shareRequest=isShareRequest();openSharedItem();
-  if(shareRequest)connectionState.value="offline";else{void loadOfficialVersion();void syncFromLeither()}
+  if(shareRequest)connectionState.value="offline";else{void loadOfficialVersion();void bootstrapOwner()}
 });onBeforeUnmount(()=>{removeEventListener("keydown",keydown);removeEventListener("hashchange",openSharedItem);removeEventListener("beforeunload",warnBeforeUnload);if(toastTimer)clearTimeout(toastTimer);if(itemClickTimer)clearTimeout(itemClickTimer);releasePreviewUrl();for(const url of Object.values(thumbnailUrls.value))URL.revokeObjectURL(url)});
 </script>
 
 <template>
-  <div class="app-shell" @click="closeFloatingMenus">
+  <div v-if="authState!=='authenticated'&&!isShareRequest()" class="owner-auth-shell">
+    <section class="owner-auth-card" aria-labelledby="owner-auth-title">
+      <div class="owner-auth-brand"><span class="brand-mark"><span class="brand-seed"></span></span><strong>Inoku</strong></div>
+      <template v-if="authState==='checking'">
+        <RefreshCw class="preview-spinner owner-auth-spinner" :size="30"/>
+        <h1 id="owner-auth-title">Checking your owner session…</h1>
+        <p>LifeDrive is confirming access with your Leither server.</p>
+      </template>
+      <form v-else @submit.prevent="submitOwnerLogin">
+        <span class="owner-auth-shield"><ShieldCheck :size="29"/></span>
+        <p class="eyebrow">YOUR LIFEDRIVE</p><h1 id="owner-auth-title">Sign in as the owner</h1>
+        <p>Your password stays on your Leither server. This browser keeps only an expiring session.</p>
+        <label class="field-label">Owner name<input v-model="ownerName" autocomplete="username" autofocus placeholder="Your LifeDrive username"/></label>
+        <label class="field-label">Password<input v-model="ownerPassword" type="password" autocomplete="current-password" placeholder="Your Leither password"/></label>
+        <p v-if="authError" class="owner-auth-error" role="alert">{{authError}}</p>
+        <button class="primary-button owner-auth-submit" type="submit" :disabled="authBusy||!ownerName.trim()"><RefreshCw v-if="authBusy" class="preview-spinner" :size="17"/><LockKeyhole v-else :size="17"/>{{authBusy?'Signing in…':'Open LifeDrive'}}</button>
+        <small>First time here? Run <a href="https://www.npmjs.com/package/@inoku/lifedrive" target="_blank" rel="noreferrer">npx --yes @inoku/lifedrive</a> once on your Leither server. The node’s retained identity remains the recovery authority.</small>
+      </form>
+    </section>
+  </div>
+  <div v-else class="app-shell" @click="closeFloatingMenus">
     <aside class="sidebar" :class="{'sidebar-open':mobileMenu}">
       <div class="brand-row"><button class="brand-mark" aria-label="Inoku home" @click="goHome"><span class="brand-seed"></span></button><button class="brand-name" @click="goHome">Inoku</button><button class="icon-button sidebar-close" aria-label="Close menu" @click="mobileMenu=false"><X :size="20"/></button></div>
       <nav class="primary-nav" aria-label="Primary navigation"><button v-for="n in nav" :key="n.id" class="nav-item" :class="{active:activeView===n.id}" @click="n.id==='files'?goHome():go(n.id)"><component :is="n.icon" :size="19"/><span>{{n.label}}</span><span v-if="n.badge" class="nav-badge">{{n.badge}}</span></button></nav>
       <div class="sidebar-spacer"></div><section class="storage-card"><div class="storage-title"><span>Local storage</span><span>{{formatSize(usedBytes)}} in this browser</span></div><div class="storage-track"><span :style="{width:`${Math.min(100,usedBytes/1e7)}%`}"></span></div><button @click="go('settings')">View storage <ChevronRight :size="14"/></button></section>
-      <button class="profile-card" @click="modal='profile'"><span class="avatar">LO</span><span class="profile-copy"><strong>Local owner</strong><small>This browser</small></span><MoreHorizontal :size="18"/></button>
+      <button class="profile-card" @click="modal='profile'"><span class="avatar">{{ownerInitials}}</span><span class="profile-copy"><strong>{{ownerSession?.username}}</strong><small>LifeDrive owner</small></span><MoreHorizontal :size="18"/></button>
     </aside><div v-if="mobileMenu" class="sidebar-scrim" @click="mobileMenu=false"></div>
     <main class="main-shell">
-      <header class="topbar"><button class="icon-button mobile-menu" aria-label="Open menu" @click="mobileMenu=true"><Menu :size="21"/></button><label class="global-search"><Search :size="18"/><input ref="searchInput" v-model="query" type="search" placeholder="Search your drive" aria-label="Search your drive" @focus="activeView='search'"/><kbd>⌘ K</kbd></label><div class="topbar-actions"><button v-if="updateAvailable" class="update-available-button" aria-label="Update available" @click="modal='update'"><ArrowUpFromLine :size="16"/><span>Update available</span></button><span class="connection-pill" :class="connectionState"><span></span>{{connectionLabel}}</span><button class="icon-button" aria-label="Help" @click="modal='help'"><CircleHelp :size="19"/></button><button class="avatar avatar-button" aria-label="Open profile" @click="modal='profile'">LO</button></div></header>
+      <header class="topbar"><button class="icon-button mobile-menu" aria-label="Open menu" @click="mobileMenu=true"><Menu :size="21"/></button><label class="global-search"><Search :size="18"/><input ref="searchInput" v-model="query" type="search" placeholder="Search your drive" aria-label="Search your drive" @focus="activeView='search'"/><kbd>⌘ K</kbd></label><div class="topbar-actions"><button v-if="updateAvailable" class="update-available-button" aria-label="Update available" @click="modal='update'"><ArrowUpFromLine :size="16"/><span>Update available</span></button><span class="connection-pill" :class="connectionState"><span></span>{{connectionLabel}}</span><button class="icon-button" aria-label="Help" @click="modal='help'"><CircleHelp :size="19"/></button><button class="avatar avatar-button" aria-label="Open profile" @click="modal='profile'">{{ownerInitials}}</button></div></header>
       <div class="content-scroll">
         <section v-if="activeView==='files'" class="page page-files" @dragenter.prevent="onDriveDragEnter" @dragover.prevent="onDriveDragOver" @dragleave="onDriveDragLeave" @drop.prevent="onDriveDrop">
           <div v-if="driveDropActive" class="drive-drop-overlay"><span><Upload :size="38"/></span><strong>Drop to upload to {{currentFolder?.name??'Files'}}</strong><p>Files upload immediately. Folder structure is preserved.</p></div>
@@ -455,7 +512,37 @@ onMounted(()=>{
         <section v-else-if="activeView==='search'" class="page inner-page"><div class="page-title-row"><div><p class="eyebrow">FIND A FILE</p><h1>Search</h1></div><button class="secondary-button" @click="filtersOpen=!filtersOpen"><SlidersHorizontal :size="17"/>Filters</button></div><label class="search-hero"><Search :size="24"/><input v-model="query" placeholder="Try a name or file type"/><button v-if="query" aria-label="Clear search" @click="query=''"><X :size="18"/></button></label><div class="filter-chips"><button :class="{active:kindFilter==='all'}" @click="setKindFilter('all')">Everything</button><button :class="{active:kindFilter==='image'}" @click="setKindFilter('image')">Photos</button><button :class="{active:kindFilter==='video'}" @click="setKindFilter('video')">Videos</button><button :class="{active:kindFilter==='pdf'}" @click="setKindFilter('pdf')">Documents</button><button :class="{active:kindFilter==='audio'}" @click="setKindFilter('audio')">Audio</button></div><div v-if="filtersOpen" class="search-filter-panel"><label>Protection<select v-model="protectionFilter"><option value="all">Any status</option><option value="protected">Protected</option><option value="pending">Pending</option></select></label><label>Sort<select v-model="sortBy"><option>Recently modified</option><option>Name</option><option>Size</option><option>Type</option></select></label><button class="text-button clear-filters" @click="resetFilters">Clear filters</button></div><div class="results-heading"><h2>{{query?`${searchItems.length} results`:'Suggested from your drive'}}</h2></div><div class="search-results"><button v-for="item in searchItems" :key="item.id" class="search-result" @click="item.kind==='folder'?openFolder(item):openPreview(item)"><span class="result-thumb" :class="[item.accent,fileVisualClass(item.name,item.kind,item.mimeType)]" :data-file-badge="fileBadge(item.name,item.kind,item.mimeType)"><img v-if="thumbnailUrls[item.id]" :src="thumbnailUrls[item.id]" :alt="item.name"/><component v-else :is="fileIcon(item.name,item.kind,item.mimeType)" :size="28"/><span v-if="['video','audio'].includes(item.kind)" class="media-cover-play compact"><Play :size="10" fill="currentColor"/></span></span><span class="result-copy"><strong>{{item.name}}</strong><small>{{item.detail}}</small></span><ChevronRight :size="17"/></button><div v-if="!searchItems.length" class="empty-state"><h3>No files found</h3><p>Try another name or filter.</p></div></div></section>
         <section v-else-if="activeView==='transfers'" class="page inner-page"><div class="page-title-row"><div><p class="eyebrow">ACTIVITY</p><h1>Transfers</h1><p>Only uploads performed in this browser appear here.</p></div><button class="secondary-button" :disabled="!failedTransfers.length" @click="retry"><Upload :size="17"/>Upload failed file again</button></div><div class="panel transfer-panel"><div class="panel-heading"><h2>In progress</h2><span>{{activeTransfers.length?`${activeTransfers.length} active`:'Idle'}}</span></div><article v-for="t in activeTransfers" :key="t.id" class="transfer-row compact"><span class="transfer-type" :class="[accent(t.kind),fileVisualClass(t.name,t.kind)]" :data-file-badge="fileBadge(t.name,t.kind)"><component :is="fileIcon(t.name,t.kind)" :size="25"/></span><div class="transfer-main"><div><strong>{{t.name}}</strong><span>{{t.detail}}</span></div><div class="progress-track"><span :style="{width:`${t.progress}%`}"></span></div><small>{{t.progress}}%</small></div><RefreshCw class="preview-spinner" :size="17"/></article><div v-if="!activeTransfers.length" class="empty-state"><h3>Nothing is being transferred</h3><p>New uploads will appear here while they are being saved.</p></div></div><div v-if="failedTransfers.length" class="panel transfer-panel completed-panel"><div class="panel-heading"><h2>Needs attention</h2></div><article v-for="t in failedTransfers" :key="t.id" class="transfer-row compact"><span class="transfer-type" :class="[accent(t.kind),fileVisualClass(t.name,t.kind)]" :data-file-badge="fileBadge(t.name,t.kind)"><component :is="fileIcon(t.name,t.kind)" :size="25"/></span><div class="transfer-main"><strong>{{t.name}}</strong><span>{{t.detail}}</span></div><button class="text-button" @click="retry">Choose again</button><button class="icon-button" aria-label="Remove transfer record" @click="removeTransfer(t)"><X :size="17"/></button></article></div><div class="panel transfer-panel completed-panel"><div class="panel-heading"><h2>Completed</h2><button :disabled="!completeTransfers.length" @click="clearCompleted">Clear history</button></div><article v-for="t in completeTransfers" :key="t.id" class="transfer-row compact"><span class="transfer-type" :class="[accent(t.kind),fileVisualClass(t.name,t.kind)]" :data-file-badge="fileBadge(t.name,t.kind)"><component :is="fileIcon(t.name,t.kind)" :size="25"/></span><div class="transfer-main"><strong>{{t.name}}</strong><span>{{t.detail}}</span></div><Check :size="17"/></article><div v-if="!completeTransfers.length" class="empty-state compact-empty"><p>No completed uploads in this browser.</p></div></div></section>
         <section v-else-if="activeView==='trash'" class="page inner-page"><div class="page-title-row"><div><p class="eyebrow">RECOVERY</p><h1>Trash</h1><p>Restore an item or remove it permanently.</p></div><button class="danger-quiet" :disabled="!trashItems.length" @click="emptyTrash"><Trash2 :size="17"/>Empty trash</button></div><div class="notice-card"><Info :size="18"/>Permanent deletion cannot be undone.</div><div class="panel trash-panel"><div class="file-list-head"><span>Name</span><span>Deleted</span><span>Size</span><span></span></div><div v-for="item in trashItems" :key="item.id" class="trash-row"><span class="row-name"><span class="row-icon" :class="[item.accent,fileVisualClass(item.name,item.kind,item.mimeType)]" :data-file-badge="fileBadge(item.name,item.kind,item.mimeType)"><component :is="fileIcon(item.name,item.kind,item.mimeType)" :size="23"/></span><span><strong>{{item.name}}</strong><small>{{item.detail}}</small></span></span><span>{{item.modified}}</span><span>{{item.size}}</span><span class="trash-actions"><button @click="restore(item)"><ArchiveRestore :size="16"/>Restore</button><button class="danger-text-button" @click="deleteForever(item)">Delete forever</button></span></div><div v-if="!trashItems.length" class="empty-state"><h3>Trash is empty</h3></div></div></section>
-        <section v-else class="page inner-page settings-page"><div class="page-title-row"><div><p class="eyebrow">YOUR INOKU</p><h1>Settings & protection</h1><p>Files and directories are stored directly in the LifeDrive File MiMei on gen8.</p></div></div><div class="settings-grid"><section class="panel protection-panel"><div class="panel-heading"><div><p class="eyebrow">STATUS</p><h2>{{connectionState==='connected'?'Gen8 + local cache':'Local cache'}}</h2></div><ShieldCheck :size="30"/></div><p>IndexedDB keeps a local cache; completed changes are committed to Leither.</p><button class="text-button" @click="modal='info'">View technical details <ChevronRight :size="15"/></button></section><section class="panel storage-panel"><div class="panel-heading"><div><p class="eyebrow">STORAGE</p><h2>{{formatSize(usedBytes)}} used</h2></div><span>File MiMei</span></div><div class="storage-donut"><div><strong>{{items.filter(i=>!i.trashedAt).length}}</strong><small>items</small></div></div></section></div><section class="panel node-panel"><div class="panel-heading"><div><p class="eyebrow">SERVER TARGET</p><h2>LifeDrive on Leither</h2></div><span class="connection-pill" :class="connectionState"><span></span>{{connectionLabel}}</span></div><div class="node-details"><span><i><HardDrive :size="18"/></i><small>App ID</small><strong class="app-id-value">{{LIFEDRIVE_APP_ID}}</strong></span><span><i><Cloud :size="18"/></i><small>Node</small><strong>{{LEITHER_NODE_URL}}</strong></span><span><i><LockKeyhole :size="18"/></i><small>Security</small><strong>Private development</strong></span></div><div class="compatibility-note"><Info :size="17"/><p><strong>Compatibility Security</strong><br/>This temporary private-network mode allows file management in the single household drive. It is not production authentication.</p><button @click="modal='info'">Learn more</button></div></section><section class="panel devices-panel"><div class="panel-heading"><div><p class="eyebrow">ACCESS MODEL</p><h2>Household drive</h2></div><LockKeyhole :size="22"/></div><div class="device-row"><span><HardDrive :size="20"/></span><div><strong>No registration in Phase I</strong><small>The configured gen8 server opens the deterministic lifeDrive File MiMei.</small></div><span class="device-trust"><Info :size="16"/>Compatibility</span><span></span></div></section></section>
+        <section v-else class="page inner-page settings-page">
+          <div class="page-title-row"><div><p class="eyebrow">YOUR INOKU</p><h1>Settings & protection</h1><p>Your files stay private on this Leither node and are not published or advertised to other providers.</p></div></div>
+          <div class="settings-grid">
+            <section class="panel protection-panel">
+              <div class="panel-heading"><div><p class="eyebrow">STATUS</p><h2>{{connectionState==='connected'?'LifeDrive + local cache':'Local cache'}}</h2></div><ShieldCheck :size="30"/></div>
+              <p>Completed changes are committed to your local File MiMei. IndexedDB keeps a browser cache for faster previews.</p>
+              <button class="text-button" @click="modal='info'">View technical details <ChevronRight :size="15"/></button>
+            </section>
+            <section class="panel storage-panel">
+              <div class="panel-heading"><div><p class="eyebrow">DRIVE CONTENT</p><h2>{{formatSize(usedBytes)}} in files</h2></div><span>Private</span></div>
+              <div class="storage-donut"><div><strong>{{items.filter(i=>!i.trashedAt).length}}</strong><small>items</small></div></div>
+            </section>
+          </div>
+          <section class="panel capacity-panel">
+            <div class="panel-heading"><div><p class="eyebrow">SERVER CAPACITY</p><h2>Leither storage limit</h2></div><span v-if="storageSettings">{{storageSettings.storage_max}}</span></div>
+            <div v-if="storageSettings" class="capacity-summary">
+              <div><strong>{{formatSize(serverUsedBytes)}} used</strong><span>of {{storageSettings.storage_max}}</span></div>
+              <div class="capacity-track"><span :style="{width:`${storageUsagePercent}%`}"></span></div>
+              <small>{{storageSettings.usage_available?'Usage reported by Leither':'Usage shown from files visible in this browser'}}</small>
+            </div>
+            <div class="capacity-form">
+              <label><span>Maximum storage</span><div><input v-model="storageLimitGb" inputmode="numeric" pattern="[0-9]*" aria-label="Maximum storage in gigabytes"/><strong>GB</strong></div></label>
+              <button class="primary-button" :disabled="storageBusy||!storageLimitGb" @click="saveStorageLimit"><RefreshCw v-if="storageBusy" class="preview-spinner" :size="16"/>{{storageSaving?'Saving…':storageBusy?'Loading…':'Save limit'}}</button>
+            </div>
+            <p class="capacity-note"><Info :size="17"/><span>This is the limit for all data stored by this Leither node, including LifeDrive. LifeDrive will not restart anything automatically.</span></p>
+            <p v-if="storageRestartRequired" class="capacity-restart"><Check :size="17"/>Saved. Restart the Leither service—or restart the server—to use the new limit.</p>
+            <p v-if="storageError" class="capacity-error">{{storageError}}</p>
+          </section>
+          <section class="panel node-panel"><div class="panel-heading"><div><p class="eyebrow">SERVER TARGET</p><h2>LifeDrive on Leither</h2></div><span class="connection-pill" :class="connectionState"><span></span>{{connectionLabel}}</span></div><div class="node-details"><span><i><HardDrive :size="18"/></i><small>App ID</small><strong class="app-id-value">{{LIFEDRIVE_APP_ID}}</strong></span><span><i><Cloud :size="18"/></i><small>Node</small><strong>{{LEITHER_NODE_URL}}</strong></span></div><div class="compatibility-note"><ShieldCheck :size="17"/><p><strong>Native owner authentication</strong><br/>Leither verifies the expiring browser session and the owner’s MiMei rights before every operation.</p><button @click="modal='info'">Learn more</button></div></section>
+          <section class="panel devices-panel"><div class="panel-heading"><div><p class="eyebrow">ACCESS MODEL</p><h2>Household drive</h2></div><LockKeyhole :size="22"/></div><div class="device-row"><span><HardDrive :size="20"/></span><div><strong>{{ownerSession?.username}}</strong><small>The password remains on this physically owned Leither node. The node host key can recover access.</small></div><span class="device-trust"><ShieldCheck :size="16"/>Owner</span><span></span></div></section>
+        </section>
       </div>
     </main>
     <aside v-if="selected" class="details-drawer" aria-label="File details"><div class="drawer-header"><span>Details</span><button class="icon-button" aria-label="Close details" @click="selected=null"><X :size="19"/></button></div><div class="detail-preview" :class="[selected.accent,fileVisualClass(selected.name,selected.kind,selected.mimeType)]" :data-file-badge="fileBadge(selected.name,selected.kind,selected.mimeType)"><img v-if="thumbnailUrls[selected.id]" :src="thumbnailUrls[selected.id]" :alt="selected.name"/><component v-else :is="fileIcon(selected.name,selected.kind,selected.mimeType)" :size="68"/><span v-if="['video','audio'].includes(selected.kind)" class="media-cover-play large"><Play :size="25" fill="currentColor"/></span></div><div class="drawer-body"><div class="detail-title"><component :is="fileIcon(selected.name,selected.kind,selected.mimeType)" :size="22"/><h2>{{selected.name}}</h2></div><p>{{selected.detail}}</p><div class="drawer-actions"><button v-if="selected.kind==='folder'" @click="openFolder(selected)"><Folder :size="17"/>Open</button><button v-else @click="openPreview(selected)"><Play :size="17"/>Preview</button><button v-if="selected.kind!=='folder'" @click="download(selected)"><Download :size="17"/>Download</button><button @click="openShare(selected)"><Link2 :size="17"/>Share</button><button aria-label="More file actions" @click.stop="menuId=menuId===selected.id?null:selected.id"><MoreHorizontal :size="17"/></button></div><div v-if="menuId===selected.id" class="drawer-action-list" @click.stop="menuId=null"><button @click="openRename(selected)">Rename</button><button @click="openMove(selected)">Move</button><button @click="copyItem(selected)">Copy</button><button class="danger-menu-item" @click="trashItem(selected)">Move to Trash</button></div><dl><div><dt>Kind</dt><dd>{{selected.kind}}</dd></div><div><dt>Size</dt><dd>{{selected.size}}</dd></div><div><dt>Modified</dt><dd>{{selected.modified}}</dd></div><div><dt>Location</dt><dd>{{itemLocation(selected)}}</dd></div></dl><button class="advanced-button" @click="modal='info'">Advanced details <ChevronDown :size="15"/></button></div></aside>
@@ -524,9 +611,9 @@ onMounted(()=>{
         <p class="update-help">The browser cannot safely install private-node software by itself, so this version requires one terminal command.</p>
         <div class="modal-footer"><button class="primary-button" @click="modal=null">Done</button></div>
       </section>
-      <section v-else-if="modal==='help'" class="modal-card guide-modal" role="dialog"><div class="modal-header"><div><p class="eyebrow">BEGINNER'S GUIDE</p><h2>Using Inoku</h2></div><button class="icon-button" aria-label="Close" @click="modal=null"><X :size="19"/></button></div><div class="guide-status"><ShieldCheck :size="22"/><div><strong>{{connectionState==='connected'?'Your uploads are stored on gen8':'Your files remain available locally'}}</strong><p>Completed uploads are committed to the LifeDrive File MiMei, and this browser keeps a local cache for fast previews.</p></div></div><div class="help-content guide-steps"><p><strong>Open content</strong><span>Click a folder to enter it. Click a file to preview it.</span></p><p><strong>See details</strong><span>Double-click an item or choose Details from its three-dot menu.</span></p><p><strong>Add and organize</strong><span>Choose Add to upload files or create a folder. Use Select for batch actions.</span></p><p><strong>Find anything</strong><span>Use Search or press ⌘K / Ctrl+K.</span></p></div><div class="modal-footer"><button class="secondary-button" @click="modal='info'">Protection details</button><button class="primary-button" @click="modal=null">Start using Inoku</button></div></section>
-      <section v-else-if="modal==='profile'" class="modal-card small-modal" role="dialog"><div class="modal-header"><h2>Local owner</h2><button class="icon-button" aria-label="Close" @click="modal=null"><X :size="19"/></button></div><div class="profile-modal-content"><span class="avatar profile-modal-avatar">LO</span><div><strong>This browser</strong><p>No account identity is connected yet.</p></div></div><div class="modal-footer"><button class="secondary-button" @click="go('settings');modal=null">Open settings</button><button class="primary-button" @click="modal=null">Done</button></div></section>
-      <section v-else class="modal-card" role="dialog"><div class="modal-header"><div><p class="eyebrow">LIFEDRIVE STATUS</p><h2>Technical details</h2></div><button class="icon-button" aria-label="Close" @click="modal=null"><X :size="19"/></button></div><div class="technical-grid"><div><small>Leither app ID</small><strong>{{LIFEDRIVE_APP_ID}}</strong></div><div><small>Node</small><strong>{{LEITHER_NODE_URL}}</strong></div><div><small>Server storage</small><strong>File MiMei</strong></div><div><small>Local cache</small><strong>IndexedDB</strong></div><div><small>Read state</small><strong>last</strong></div><div><small>Write commit</small><strong>/appDrive → MFSetCid</strong></div><div><small>Data model</small><strong>Direct files and directories</strong></div><div><small>Security</small><strong>Private-development compatibility mode</strong></div></div><div class="modal-footer"><button class="primary-button" @click="modal=null">Done</button></div></section>
+      <section v-else-if="modal==='help'" class="modal-card guide-modal" role="dialog"><div class="modal-header"><div><p class="eyebrow">BEGINNER'S GUIDE</p><h2>Using Inoku</h2></div><button class="icon-button" aria-label="Close" @click="modal=null"><X :size="19"/></button></div><div class="guide-status"><ShieldCheck :size="22"/><div><strong>{{connectionState==='connected'?'Your uploads are stored on LifeDrive':'Your files remain available locally'}}</strong><p>Completed uploads are committed to the LifeDrive File MiMei, and this browser keeps a local cache for fast previews.</p></div></div><div class="help-content guide-steps"><p><strong>Open content</strong><span>Click a folder to enter it. Click a file to preview it.</span></p><p><strong>See details</strong><span>Double-click an item or choose Details from its three-dot menu.</span></p><p><strong>Add and organize</strong><span>Choose Add to upload files or create a folder. Use Select for batch actions.</span></p><p><strong>Find anything</strong><span>Use Search or press ⌘K / Ctrl+K.</span></p></div><div class="modal-footer"><button class="secondary-button" @click="modal='info'">Protection details</button><button class="primary-button" @click="modal=null">Start using Inoku</button></div></section>
+      <section v-else-if="modal==='profile'" class="modal-card small-modal" role="dialog"><div class="modal-header"><h2>LifeDrive owner</h2><button class="icon-button" aria-label="Close" @click="modal=null"><X :size="19"/></button></div><div class="profile-modal-content"><span class="avatar profile-modal-avatar">{{ownerInitials}}</span><div><strong>{{ownerSession?.username}}</strong><p>Authenticated by your Leither node for this browser session.</p><dl class="owner-details"><div><dt>Owner MID</dt><dd>{{ownerMid||'—'}}</dd></div></dl></div></div><div class="modal-footer"><button class="secondary-button" @click="go('settings');modal=null">Open settings</button><button class="danger-quiet" @click="signOutOwner">Sign out</button></div></section>
+      <section v-else class="modal-card" role="dialog"><div class="modal-header"><div><p class="eyebrow">LIFEDRIVE STATUS</p><h2>Technical details</h2></div><button class="icon-button" aria-label="Close" @click="modal=null"><X :size="19"/></button></div><div class="technical-grid"><div><small>Leither app ID</small><strong>{{LIFEDRIVE_APP_ID}}</strong></div><div><small>Node</small><strong>{{LEITHER_NODE_URL}}</strong></div><div><small>Server storage</small><strong>Private local File MiMei</strong></div><div><small>Distribution</small><strong>Not published or advertised</strong></div><div><small>Local cache</small><strong>IndexedDB</strong></div><div><small>Read state</small><strong>last</strong></div><div><small>Write commit</small><strong>/appDrive → MFSetCid</strong></div><div><small>Data model</small><strong>Direct files and directories</strong></div><div><small>Authorization</small><strong>Leither SID + native MiMei rights</strong></div></div><div class="modal-footer"><button class="primary-button" @click="modal=null">Done</button></div></section>
     </div>
     <Transition name="toast"><div v-if="toast" class="toast-message"><Check :size="20"/>{{toast}}</div></Transition>
     <nav class="mobile-bottom-nav"><button v-for="n in nav" :key="n.id" :class="{active:activeView===n.id}" @click="n.id==='files'?goHome():go(n.id)"><component :is="n.icon" :size="19"/><span>{{n.label}}</span></button></nav>

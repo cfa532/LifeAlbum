@@ -414,7 +414,12 @@ The TweetBackendApp Go port supplies a tested model for Go applications hosted b
 - `go.mod` is useful for local syntax and type checking but is not read when Leither builds the uploaded application.
 - Runtime imports must use the exact paths registered by Leither, including `Leither/lapi`.
 - In local CLI mode the entry may arrive in the positional `Entry` argument. In deployed/container mode, verified versions may place it in `Request["entry"]` while leaving `Entry` empty. A portable dispatcher checks both.
-- JavaScript files must not be mixed into the uploaded Go application tree on the verified runtime. Recursive `.js` discovery can cause the router to build a JavaScript entry list and reject the Go dispatcher before `RunMApp` executes.
+- Do not leave legacy JavaScript MApp files whose entry names overlap the Go
+  dispatcher's entries. On V0.24.05, `darwin/arm64`, a Go LifeDrive package compiled
+  and dispatched correctly after those previous JavaScript server entries were
+  removed. Browser objects such as `lifedrive.js` have a distinct name and are
+  loaded through the web bootstrap rather than invoked as server entries. Re-probe
+  mixed Go/browser packages after a Leither upgrade.
 - Clients should address a backed-up version such as `last`. A verified runtime served a stale compiled `cur` after source upload until application backup created a new version.
 - `--local` is suitable for read-only and dispatch probes, but a verified runtime did not provide author identity there, causing `BELoginAsAuthor` writes to fail. Container-mode testing is required for authorized mutations.
 
@@ -533,12 +538,101 @@ still answers a plain HTTP probe in milliseconds while every application call ta
 minutes, so port-level monitoring reports the node healthy while clients time out. One
 node was measured answering `HEAD /` in 8 ms and a trivial `health` entry in 2 m 3.8 s.
 
-There is no application-side mitigation — the allocation happens before application
-code runs. Plan for scheduled restarts, monitor RSS of the process that owns the
-listening socket rather than the first process matching the binary name, and treat
-sustained Go MApp request volume as the capacity limit.
+V0.24.05 is materially better but does not yet prove the retention is gone. A
+LifeDrive probe on `darwin/arm64` uploaded 128 MiB in eight 16 MiB `upload_write`
+calls, then trashed and purged the test object. The complete 12-call sequence took
+about 2.44 seconds and process RSS rose from 257,984 KiB to 300,800 KiB. That
+42 MiB upper bound includes upload/IPFS buffers and was not separated with a heap
+profile, so it cannot be labelled entirely as interpreter retention; it also did not
+return immediately after the probe.
 
-### 9.3 Browser RPC and Binary Arguments
+Use large bounded chunks to reduce invocation count, monitor the RSS of the process
+that owns the listening socket, and remeasure after every Leither upgrade. Scheduled
+restarts remain a prudent guard until a long-run V0.24.05 heap profile demonstrates
+that compilation state is released.
+
+### 9.3 Browser Web-Application Bootstrap
+
+Leither has two observed web-entry paths. The direct local form is:
+
+```text
+http://<node-ip>:<leither-port>/entry?aid=<application-id>&ver=last
+```
+
+A domain registered with `mimei setdomain` returns a provider-selecting bootstrap.
+By contrast, Tahoe V0.24.05 returned the application's `index.html` directly for the
+LAN URL, without defining `window.getParam()` and without rebasing external assets.
+Neither form requires a node-root path route or an application-named URL directory,
+but a web package that supports both forms must account for this difference.
+
+The domain bootstrap performs this sequence:
+
+```text
+resolve the application MiMei and its providers
+  -> expose aid, mid, version, provider address groups, and selected node
+     through window.getParam()
+  -> race the candidate provider addresses
+  -> fetch the published application index from the first reachable provider
+  -> inject that index into the bootstrap document
+  -> rebase application link and script objects below
+     http://<provider>/mm/<application-mid>:<version>/
+  -> preload and execute the application scripts in document order
+```
+
+The observed bootstrap parameter block includes `aid`, `mid`, `ver`, `addrs`,
+`ips`, `CurNode`, and `remote`. `addrs` preserves addresses grouped by provider;
+`ips` is the flattened candidate list used by the bootstrap race; and `CurNode`
+identifies the address that supplied the application page. Fields should be treated
+as versioned bootstrap data: clients must validate their types and retain a safe
+fallback for development outside Leither.
+
+TweetWeb is the working packaging precedent. Its application MiMei contains
+top-level objects such as:
+
+```text
+index.html
+lifedrive.js (or another non-conflicting browser-script name)
+inline CSS (or an external stylesheet with a distinct normalized short name)
+hprose.js and other explicitly referenced browser dependencies
+```
+
+For a domain bootstrap, the built `index.html` can refer to these objects by bare
+names rather than a node-root path or application-named subdirectory. Leither's
+injector resolves the bare name against the `/mm/` base.
+Vite 8 emits leading `./` paths for a relative base, so TweetWeb removes that prefix
+in a post-build HTML transform. Other Leither web applications should do the same
+unless the exact installed Leither version has been verified to accept `./` object
+names.
+
+A direct Tahoe `/entry` response does not perform that rewrite. A bare
+`lifedrive.js` reference resolves to node-root `/lifedrive.js`, which returns 404;
+the published object is available at
+`/mm/<application-id>:<version>/lifedrive.js`. LifeDrive supports both entry paths
+with a small inline loader in `index.html`: it prefers `window.getParam()` when a
+domain bootstrap supplied it, otherwise reads `aid` and `ver` from the direct URL,
+then constructs the `/mm/` module URL. This loader contains no deployment-specific
+application ID or node address.
+
+Asset naming is also version-sensitive. TweetWeb publishes `index_entry.js`, but
+Tahoe V0.24.05 rejected packages containing `index.html` together with either
+`index_entry.js` or `index.css` with `entry shortName[index] ... exist`: that runtime
+derives the same short name from all three objects. LifeDrive therefore uses the
+distinct top-level name `lifedrive.js` and embeds its CSS in `index.html`. Preserve
+the bootstrap layout, but select browser object names that do not collide under the
+target runtime's application-entry normalization.
+
+After domain injection, application initialization reads `window.getParam()` rather
+than hardcoding an application ID or node address. The application ID comes from
+`aid` (with `mid` as a compatibility fallback), while the current RPC origin comes
+from `ips[CurNode]`. In direct mode the same values come from the `/entry` URL and its
+origin. Applications that support provider failover should retain and order the
+remaining provider-grouped addresses instead of discarding them.
+
+This browser bootstrap is separate from a MApp entry invocation. Supplying
+`entry=<entry-name>` addresses server code; omitting `entry` loads the application's
+web entry page.
+
+### 9.4 Browser RPC and Binary Arguments
 
 Leither exposes Hprose RPC over HTTP and WebSocket endpoints:
 
@@ -572,7 +666,7 @@ open or reuse upload handle
 
 A File-tree application may keep bytes in a temporary file, attach the completed file to its final path under a writable node Files directory, flush that directory, and assign the resulting root CID to the File MiMei. In the installed workflow, `MFSetCid` returns the assigned File-MiMei version exposed through `last`; no catalog is required for this boundary. This is the node-Files assembly route described in Section 5.2, not evidence that the node Files root and the File-MiMei filesystem are the same namespace.
 
-### 9.4 Proven MApp Conventions from TweetBackendApp
+### 9.5 Proven MApp Conventions from TweetBackendApp
 
 TweetBackendApp is a useful behavioral reference for:
 
@@ -588,7 +682,7 @@ TweetBackendApp is a useful behavioral reference for:
 
 Its Database calls—`Get`, `Set`, hashes, lists, and sorted sets—belong to its type-`2` MiMei model. They are not required by the MApp runtime and must not be copied into an application whose authoritative model is File type. A basic cloud drive can use ordinary directories and files directly; JSON is needed only for optional information the filesystem cannot represent.
 
-### 9.5 Public Web Gateway Boundary
+### 9.6 Public Web Gateway Boundary
 
 A public HTTPS application should not expose a private Leither node's entire `/webapi/` or `/ws/` surface merely to make one MApp reachable. It should use a restricted same-origin gateway that:
 
@@ -602,7 +696,7 @@ A public HTTPS application should not expose a private Leither node's entire `/w
 
 This pattern also avoids browser mixed-content and Private Network Access restrictions that arise when a public page attempts to call LAN, RFC6598, localhost, or private tailnet addresses directly. Private or Leither-hosted applications may still connect directly to a node when their browser origin and network policy permit it.
 
-### 9.6 Leither Application Deployment Lifecycle
+### 9.7 Leither Application Deployment Lifecycle
 
 A Leither application has a source name and a backed-up application identity. Its basic deployment lifecycle is:
 
@@ -610,13 +704,13 @@ A Leither application has a source name and a backed-up application identity. It
 application source directory
   -> lapp uploadapp <application-name>
   -> lapp backup -a <application-name>
-  -> appId returned by backup
-  -> mimei publish --mid <appId>
+  -> query appId with lapp showapp --json under the same identity
+  -> mimei publish --mid <appId> under the same identity
 ```
 
-The application directory name identifies the source supplied to `uploadapp`. The `appId` is created when Leither backs up the application; it is not created by copying the directory or by `uploadapp` alone. Because the backed-up application is published through the MiMei publication command, the resulting `appId` is supplied as the `--mid` value.
+The application directory name identifies the source supplied to `uploadapp`. The `appId` is determined by the publisher identity and application name and becomes publishable after backup; a different publisher using the same name addresses a different application. Because the backed-up application is published through the MiMei publication command, the authoritative `appId` queried after backup is supplied as the `--mid` value.
 
-An operator script should preserve this ordering, stop on a failed upload or backup, capture or clearly display the returned `appId`, and publish only the ID produced for the intended application. A hard-coded publication ID must be reviewed whenever a new application backup is created. Deployment credentials remain outside the application source and source-control repository.
+An operator script should preserve this ordering, stop on a failed upload or backup, query the application with the same publisher identity, validate its name, and publish only the returned `appId`. It must not embed a deployment-specific publication ID. Deployment credentials remain outside the application source and source-control repository.
 
 Application backup and application publication are distinct from an application's own data lifecycle. For a file-oriented application, `lapp backup` packages the application, while `mimei backup --mid <data-mid>` commits a File-type data tree.
 
@@ -676,6 +770,9 @@ This reference was reconciled against:
   earlier revision disagree, the probe result is the later evidence: the Go package
   allowlist in particular has **shrunk** between versions, so treat any package list —
   including this one — as version-pinned.
+- TweetWeb's generated Leither bootstrap page and published top-level web objects for
+  the `/entry` provider race, `window.getParam()` contract, `/mm/<mid>:<ver>/` asset
+  rebasing, and ordered script injection.
 - TweetWeb's browser client for the deployed `/webapi/` and `/ws/` Hprose transports, explicit API method lists, timeout handling, chunked binary calls, and public-gateway boundary.
 
 When sources differ, use this evidence order:

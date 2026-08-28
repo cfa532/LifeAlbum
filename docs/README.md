@@ -9,11 +9,12 @@ This directory contains the current partner-level product and business documents
 - [LifeDrive Design](LIFEDRIVE_DESIGN.md) — Independent cloud drive using only File-type MiMei, JSON objects, and directory-based relationships.
 - [LifeDrive Phase I](LIFEDRIVE_PHASE1.md) — Fundamental functions and the Vue, Swift/UIKit, and Kotlin client contract.
 - [LifeDrive Functional Requirements](LIFEDRIVE_FUNCTIONAL_REQUIREMENTS.md) — Numbered Phase I behavior, priority, acceptance rules, and release scenarios.
-- [LifeDrive Server Application](LIFEDRIVE_SERVER_APP.md) — Dependency-free JavaScript server running in Leither, File-type MiMei API boundary, transfer workflow, internal metadata, and server milestones.
+- [LifeDrive Server Application](LIFEDRIVE_SERVER_APP.md) — Dependency-free flat Go MApp interpreted by Leither, File-type MiMei API boundary, transfer workflow, internal metadata, and server milestones.
+- [LifeDrive npm Installer Release Runbook](LIFEDRIVE_NPM_INSTALLER_RELEASE.md) — Building, publishing, verifying, and recovering the public `@inoku/lifedrive` installer release.
 - [LifeDrive UI Specification](LIFEDRIVE_UI_SPEC.md) — Information architecture, screen behavior, native platform patterns, states, and wording.
 - [Inoku / LifeDrive Visual Design](LIFEDRIVE_VISUAL_DESIGN.md) — Brand architecture, color, typography, layout, components, status semantics, and accessibility.
 - [LifeDrive Data Model](LIFEDRIVE_DATA_MODEL.md) — Canonical File-type MiMei tree, JSON objects, encryption envelopes, commits, trash, and synchronization.
-- [LifeDrive Interim Security](LIFEDRIVE_INTERIM_SECURITY.md) — Per-user Leither key-file custody, Compatibility Security, scoped rights, grants, revocation, auditing, and native-Leither migration.
+- [LifeDrive Owner Security](LIFEDRIVE_INTERIM_SECURITY.md) — Native local-owner login, SID and MiMei-right enforcement, retained-node recovery, and deferred device/delegation design.
 - [General Design](GENERAL_DESIGN.md) — Product vision, layered architecture, personal AI strategy, implementation stages, and development priorities.
 - [Simple Business Plan](BUSINESS_PLAN.md) — Customers, product tiers, revenue model, go-to-market plan, costs, risks, milestones, and metrics.
 - [Detailed Layered Design](LAYERED_DESIGN.md) — Extended architecture, implementation detail, safeguards, and open decisions.
@@ -36,10 +37,11 @@ This directory contains the current partner-level product and business documents
 3. LifeDrive Design / LifeDrive 云盘设计
 4. LifeDrive Phase I / LifeDrive 第一阶段
 5. LifeDrive Server Application
-6. Functional Requirements, UI Specification, Visual Design, and Data Model / 功能需求、UI 规范、视觉设计和数据模型
-7. LifeDrive Interim Security
-8. Simple Business Plan / 简要商业计划
-9. Detailed Layered Design when deeper LifeAlbum discussion is needed / 需要深入讨论 LifeAlbum 时再阅读详细分层设计
+6. LifeDrive npm Installer Release Runbook when preparing a public installer release
+7. Functional Requirements, UI Specification, Visual Design, and Data Model / 功能需求、UI 规范、视觉设计和数据模型
+8. LifeDrive Interim Security
+9. Simple Business Plan / 简要商业计划
+10. Detailed Layered Design when deeper LifeAlbum discussion is needed / 需要深入讨论 LifeAlbum 时再阅读详细分层设计
 
 ## Document status / 文档状态
 

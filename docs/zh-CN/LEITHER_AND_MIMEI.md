@@ -295,7 +295,7 @@ TweetBackendApp 的 Go 版本验证了以下运行模型：
 - `go.mod` 只用于本地语法和类型检查；Leither 构建上传应用时不读取它。
 - 运行时 import 必须使用 Leither 注册的准确路径，包括 `Leither/lapi`。
 - 本地 CLI 模式可能通过位置参数 `Entry` 传入入口名；容器模式的已验证版本可能把入口名放在 `Request["entry"]`，同时令 `Entry` 为空。分派器应兼容两种来源。
-- 已验证版本不能在 Go 应用目录中混放 `.js` 文件；递归发现 JavaScript 文件可能导致路由器建立 JS entry 列表，使请求在进入 `RunMApp` 前就被拒绝。
+- 不要保留与 Go 分派器入口同名的旧 JavaScript MApp 文件。V0.24.05 `darwin/arm64` 已验证在移除这些旧服务端入口后，Go LifeDrive 可以正确编译和分派。`lifedrive.js` 等浏览器对象使用独立名称，并由网页引导页加载，而不是作为服务端入口调用。Leither 升级后必须重新探测 Go 与浏览器对象混合发布的行为。
 - 客户端应访问备份后的 `last` 或数字版本。已验证版本在 upload 后仍可能让 `cur` 运行旧编译结果，直到执行应用 backup。
 - `--local` 可用于只读和分派探测，但已验证版本在该模式没有作者身份，`BELoginAsAuthor` 写入会失败；授权修改必须在容器模式验证。
 
@@ -395,9 +395,14 @@ if s, ok := api.(mimeiSyncer); ok {
 调用都要几分钟——端口级监控会报告节点健康，客户端却在超时。实测某节点 `HEAD /` 用时 8 ms，
 而最简单的 `health` entry 用时 2 分 3.8 秒。
 
-应用侧没有任何缓解手段——内存分配发生在应用代码运行之前。应对方式是计划性重启、监控**持有
-监听套接字的那个进程**的 RSS（而不是按二进制名匹配到的第一个进程），并把持续的 Go MApp
-请求量视为容量上限。
+V0.24.05 的表现明显改善，但还不能证明滞留已经消失。在 `darwin/arm64` 上，LifeDrive 使用
+8 次 16 MiB `upload_write` 上传 128 MiB，随后移入垃圾箱并清除；完整 12 次 MApp 调用约用
+2.44 秒，进程 RSS 从 257,984 KiB 上升到 300,800 KiB。这 42 MiB 上限包含上传和 IPFS
+缓冲，未用堆剖析分离，不能全部归类为解释器滞留，但探测结束后也没有立即回落。
+
+因此应使用较大的有界分块减少调用次数，监控**持有监听套接字的那个进程**的 RSS，并在每次
+Leither 升级后重新测量。完成 V0.24.05 长时间堆剖析并证明编译状态释放之前，计划性重启仍是
+合理保护措施。
 
 #### JavaScript MApp 没有模块加载
 
@@ -426,6 +431,57 @@ entry 不返回任何内容，调用方看到的是 HTTP 200 加空响应体：
 以上探测结果的环境为安装的 **V0.24.02, linux/amd64** 节点（2026-08-25）。本文档与早期修订
 冲突时，以探测结果为准；Go package 允许列表尤其**已经缩小**，任何 package 清单——包括这一
 份——都应视为与版本绑定。
+
+### 9.2 浏览器 Web 应用引导流程
+
+Leither 已观察到两种网页入口。局域网直接访问格式为：
+
+```text
+http://<节点IP>:<Leither端口>/entry?aid=<应用ID>&ver=last
+```
+
+通过 `mimei setdomain` 绑定的域名会返回负责选择提供者的引导页；Tahoe V0.24.05 的局域网
+直连 URL 则直接返回应用 `index.html`，既不定义 `window.getParam()`，也不重写外部资源地址。
+两种方式都不需要节点根路径路由或应用名 URL 目录，但同时支持两种入口的网页包必须处理这一差异。
+
+域名引导页依次完成：解析应用弥媒和提供者；通过 `window.getParam()` 暴露 `aid`、
+`mid`、`ver`、`addrs`、`ips`、`CurNode` 和 `remote`；竞速访问候选提供者；从第一个可达节点
+读取应用 `index.html`；把该页面注入引导文档；将链接和脚本对象重写到
+`http://<提供者>/mm/<应用mid>:<版本>/`；最后按文档顺序加载并执行脚本。
+
+TweetWeb 是已经运行验证的打包先例。应用弥媒中的网页对象位于应用根层，例如：
+
+```text
+index.html
+lifedrive.js（或其他不冲突的浏览器脚本名）
+内联 CSS（或使用归一化短名不同的外部样式表）
+hprose.js 等显式引用的浏览器依赖
+```
+
+在域名引导模式中，`index.html` 可以使用 `lifedrive.js` 这样的裸对象名，不使用节点根路径，
+也不使用应用名子目录。Leither 注入器会以 `/mm/<mid>:<ver>/` 为基准解析它们。Vite 8 在相对 base 下会生成 `./` 前缀，
+TweetWeb 在构建后的 HTML 转换中移除该前缀；其他 Leither Web 应用也应采用这一做法，除非已经
+对目标 Leither 版本验证过 `./` 对象名。
+
+Tahoe 的局域网直连 `/entry` 不执行上述重写。裸 `lifedrive.js` 会解析成节点根路径
+`/lifedrive.js` 并返回 404；真正发布的对象位于
+`/mm/<应用ID>:<版本>/lifedrive.js`。LifeDrive 在 `index.html` 中加入一个很小的内联加载器：
+域名模式优先读取 `window.getParam()`，直连模式则读取 URL 中的 `aid` 和 `ver`，随后构造
+`/mm/` 模块地址。加载器不包含部署专用的应用 ID 或节点地址。
+
+对象命名也与 Leither 版本有关。TweetWeb 使用 `index_entry.js`，但 Tahoe V0.24.05 会从
+`index.html`、`index_entry.js` 和 `index.css` 派生出相同短名 `index`，并以
+`entry shortName[index] ... exist` 拒绝整个应用包。因此 LifeDrive 使用独立的顶层名称
+`lifedrive.js`，并把 CSS 内联到 `index.html`。应保留相同的引导布局，但必须避免目标运行时
+的入口名归一化冲突。
+
+域名注入后，应用脚本从 `window.getParam()` 读取运行时信息，而不是硬编码应用 ID 或节点地址。
+应用 ID 主要取自 `aid`，并可用 `mid` 作兼容回退；当前 RPC 节点取自 `ips[CurNode]`。直连模式
+从 `/entry` URL 及其 origin 取得同类信息。需要故障转移的客户端应保留按提供者分组的其他地址，
+而不是只保存胜出的一个。
+
+该网页引导与 MApp 入口调用是两个不同用途：带 `entry=<入口名>` 时调用服务端代码；省略
+`entry` 时加载应用网页。
 
 ## 10. 文件化应用的运行模型
 

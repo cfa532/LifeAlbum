@@ -122,7 +122,7 @@ Dialogs name the affected file or folder and put the safest normal action first.
 
 ## 8. Phase I Screen Set
 
-1. Node connection and registration-free drive opening
+1. Owner login and native drive opening
 2. Files home and nested folder browser
 3. Upload preparation and collision handling
 4. Transfer center

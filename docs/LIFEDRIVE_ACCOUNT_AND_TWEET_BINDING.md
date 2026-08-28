@@ -1,6 +1,6 @@
 # LifeDrive Account and Tweet Binding Design
 
-**Status:** Discussion draft  
+**Status:** Deferred discussion draft; not the current Phase I onboarding model
 **Scope:** Local-first onboarding, optional LifeDrive registration, anonymous-drive migration, and optional Tweet account linking  
 **Applies to:** LifeDriveServerApp and the LifeDrive web, iOS, and Android clients
 
@@ -11,6 +11,8 @@ LifeDrive must be useful immediately after installation. Registration must not s
 The existing Tweet system has web, iOS, and Android clients backed by TweetBackendApp. LifeDrive should allow a Tweet identity to be connected without copying Tweet credentials or making TweetBackendApp a permanent dependency for ordinary local file access.
 
 This document records the current design direction. It intentionally leaves several policy choices open for further consideration.
+
+> Current implementation note: the deployed Phase I web app requires one native local Leither owner created during terminal setup. That username is also the default `inoku.uk` label, while `--skip-domain` omits only public-address registration. There is no anonymous-drive-to-account migration and no Tweet binding in the current application. The remainder of this document is retained as a possible future model and does not override the implemented contracts in `LIFEDRIVE_DESIGN.md`, `LIFEDRIVE_FUNCTIONAL_REQUIREMENTS.md`, or `LIFEDRIVE_SERVER_APP.md`.
 
 ## 2. Design Principles
 

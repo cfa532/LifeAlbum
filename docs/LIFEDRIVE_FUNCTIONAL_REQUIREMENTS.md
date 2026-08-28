@@ -25,7 +25,7 @@ Unless a requirement names one platform, it applies to web, iOS, and Android wit
 | INV-003 | P0 | The committed `last` tree is the normal read authority. | A client never presents an uncommitted `cur` change as committed content. |
 | INV-004 | P0 | Directory nesting is the authoritative parent-child relationship. | Rebuilding metadata from the tree yields one parent for every non-root object. |
 | INV-005 | P0 | Incomplete uploads remain outside the committed MiMei tree. | Process termination during upload creates no visible partial object. |
-| INV-006 | P0 | Local commit, publication, and replica completion are distinct states. | UI and API never describe a locally committed but unreplicated upload as fully protected. |
+| INV-006 | P0 | Household drive data remains local and private by default. | File and folder mutations commit with `FilesFlush` plus `MFSetCid` and never invoke `MiMeiPublish`, `MiMeiProvide`, or provider advertisement. |
 | INV-007 | P0 | Client caches are disposable. | Clearing a client cache and reconnecting reconstructs the same committed drive view. |
 | INV-008 | P0 | Stale writes do not silently overwrite new state. | A mutation with an obsolete base version returns conflict or produces an explicit conflict copy. |
 | INV-009 | P0 | Privileged client operations pass through LifeDriveServerApp. | No foreground client invokes a raw Leither command, `lapi` function, or owner key path. |
@@ -37,20 +37,26 @@ Unless a requirement names one platform, it applies to web, iOS, and Android wit
 |---|---|---|---|
 | AUTH-001 | P0 | The client shall connect to a manually entered or previously saved Leither node. | A valid node can be reached and its identity and version displayed. |
 | AUTH-002 | P0 | The client shall reject an incompatible node or API contract. | The user sees an actionable compatibility error before opening the drive. |
-| AUTH-003 | P0 | Phase I shall open the configured household drive without account, username, or device registration. | A fresh client can resolve the same `lifeDrive` MiMei without a registration screen. |
-| AUTH-004 | P0 | The client shall show the node identity and active security backend in diagnostics. | The connected node and **Compatibility Security** state are visible without blocking ordinary drive use. |
-| AUTH-005 | P1 | A future security backend may add device identity without changing file and folder APIs. | The direct-path drive contract contains no required user or device ID. |
-| AUTH-006 | P1 | A future authenticated session shall pause and resume transfers without losing acknowledged ranges. | Adding authentication does not require restarting a completed upload range. |
-| AUTH-007 | P1 | When sign-in is introduced, sign-out shall remove decrypted cache data, session secrets, and temporary files. | A signed-out user cannot browse protected cached content. |
+| AUTH-003 | P0 | A self-hosting owner shall install and configure LifeDrive with `npx --yes @inoku/lifedrive` from a terminal on the Leither node. | The npm package verifies its included installer bundle, checks the chosen username with AV1, publishes the app, creates or recovers the owner, immediately binds the same username to the app MID, disables any retired upload companion, and directs the owner to `<username>.inoku.uk`. |
+| AUTH-004 | P0 | The client shall show the node identity and active native security backend in diagnostics. | The connected node and Leither-native security state are visible after owner sign-in. |
+| AUTH-005 | P0 | Owner credentials shall remain on the physically owned node. | Setup state, browser storage, AV1 requests, and logs contain no owner password or node/publisher private key. |
+| AUTH-006 | P1 | An authenticated session shall pause and resume transfers without losing acknowledged ranges. | Session renewal does not require restarting a completed upload range. |
+| AUTH-007 | P0 | Sign-out shall remove the browser SID and protected temporary view state. | A signed-out user cannot browse protected drive content without native Leither login. |
 | AUTH-008 | P2 | Device listing and revocation are deferred until the authentication backend is production-ready. | Phase I exposes no misleading device-security controls. |
 | AUTH-009 | P2 | Multiple household or node profiles are deferred. | Phase I cache data belongs only to the configured node and `lifeDrive` drive. |
-| AUTH-010 | P2 | New-device approval is deferred with device registration. | The Phase I API does not pretend to enforce an unavailable registration flow. |
+| AUTH-010 | P0 | Public username registration shall execute only on AV1 under its retained program identity. | The rate-limited household request contains only the normalized username and published app MID; AV1 never releases its host key or requires the owner to access its management console. |
+| AUTH-011 | P0 | The local owner name and public LifeDrive subdomain label shall be the same canonical username. | Setup prompts once, AV1 checks availability before local account creation, final registration rechecks and binds `<username>.inoku.uk` to the newly published app MID, and the owner password never leaves the node. |
+| AUTH-012 | P0 | AV1 shall maintain a one-to-one public username and LifeDrive app MID binding. | Repeating the same username/app MID pair is idempotent; a different app for that username or a different username for that app MID is rejected. |
+| AUTH-013 | P0 | AV1 shall keep username/AppID reservation records private. | Forward and reverse records are committed locally on AV1 without `MiMeiPublish` or provider advertisement; public responses expose only availability and the resulting domain. |
+| AUTH-014 | P0 | A setup rerun with an existing local owner shall preserve or deliberately replace the owner password and recover an idempotent AV1 binding. | Interactive setup offers to keep the current password by default or enter and confirm a replacement; `--recover` goes directly to replacement. When local domain state is missing, setup skips the availability-only check, submits the saved username with the published app MID, accepts the same existing pair, and rejects a conflicting pair. |
+| AUTH-015 | P0 | A newly granted owner shall be able to sign in before the drive has a committed version. | Authorization falls back from missing `last` to rights on the same drive's `cur`, then `drive_open` commits the initial root before normal reads begin. |
+| AUTH-016 | P0 | Login guidance shall describe the required node command without prescribing a remote-shell tool. | The login page links `npx --yes @inoku/lifedrive`, says to run it on the Leither server, and does not tell an experienced owner to use SSH or rerun recovery for an authorization error. |
 
-### 3.1 Interim Access Rights
+### 3.1 Native Owner and Future Delegated Rights
 
 | ID | Priority | Requirement | Acceptance |
 |---|---|---|---|
-| ACC-001 | P0 | All protected operations shall pass through `SecurityCompat`. | No client route or background worker invokes a privileged Leither operation directly. |
+| ACC-001 | P0 | All protected operations shall pass through the shared native authorization boundary. | No client route or background worker invokes a privileged Leither operation without an expiring SID and MiMei-right check. |
 | ACC-002 | P0 | The service shall use stable rights named View, Modify, Publish, Delete, and Manage Access. | No client behavior depends on temporary numeric Leither right values. |
 | ACC-003 | P1 | Future delegated rights shall be scoped by drive and normalized canonical path. | Path traversal cannot broaden scope; rename or move explicitly changes the scoped path. |
 | ACC-004 | P0 | Modify shall not imply Publish, Delete, or Manage Access. | Each independent denied action remains denied for a Modify-only principal. |
@@ -59,23 +65,23 @@ Unless a requirement names one platform, it applies to web, iOS, and Android wit
 | ACC-007 | P1 | When delegated access is enabled, long-running mutations shall recheck authorization immediately before commit. | Revoking Modify during upload prevents the upload from entering a backup. |
 | ACC-008 | P1 | Compatibility policy state shall remain outside the fundamental drive hierarchy and catalog model. | Listing and reading `lifeDrive` never depends on a grant JSON tree. |
 | ACC-009 | P1 | Every privileged operation shall cite the backend, action, canonical path, and decision in a secret-free audit record when auditing is enabled. | A decision can be explained without exposing key or session material. |
-| ACC-010 | P0 | The trusted executor shall map application actions to an allowlist of Leither operations and a fixed owner key handle. | Requests cannot supply raw commands, arguments, or key paths. |
+| ACC-010 | P0 | The MApp shall map application actions to an allowlist of Leither operations and derive its author session internally. | Requests cannot supply raw commands, `lapi` symbols, publisher sessions, or key paths. |
 | ACC-011 | P1 | Delegated rights shall remain feature-flagged until key-proof and recipient-key delivery gates pass. | A deployment lacking either capability exposes owner-only mode. |
-| ACC-012 | P1 | The security backend shall be replaceable by versioned native Leither enforcement. | Clients and business operations do not change when the backend switches. |
+| ACC-012 | P1 | Future device and delegated enforcement shall extend the versioned native owner boundary. | Clients and business operations retain the same action vocabulary when device proof or delegated grants are added. |
 
 ### 3.2 LifeDriveServerApp
 
 | ID | Priority | Requirement | Acceptance |
 |---|---|---|---|
-| SRV-001 | P0 | Storage operations shall run as plain JavaScript Leither entries; the LAN byte receiver may use Node.js built-in modules only. | A clean deployment requires no npm package or third-party runtime library. |
+| SRV-001 | P0 | Storage operations shall run as one flat interpreted Go MApp using only Leither's registered packages. | A clean deployment requires no companion service, downloaded Go module, or third-party runtime library. |
 | SRV-002 | P0 | Each public entry shall accept structured `request` data and optional binary `args`, following the established MApp handler convention. | Metadata and binary chunks reach the handler without base64-encoding the entire file into JSON. |
 | SRV-003 | P0 | Every entry shall return the versioned LifeDrive success/error envelope. | Web, iOS, and Android make the same retry and localization decision for the same server result. |
 | SRV-004 | P0 | The server shall translate client intent into an allowlisted Leither operation. | A client-supplied command name, `lapi` symbol, key path, passport path, or numeric right is rejected. |
 | SRV-005 | P0 | Authoritative server persistence shall use one direct File-type MiMei directory tree. | Source inspection and a clean-drive scenario contain no database-type MiMei, database-style persistence, or mandatory JSON catalog. |
 | SRV-006 | P0 | Normal reads shall use `last`; a logical mutation shall complete its `/appDrive` changes, flush once, and assign that root with `MFSetCid`. | Readers observe either the previous state or the complete new operation, never an intermediate file tree. |
 | SRV-007 | P0 | The server shall serialize commits per drive and enforce expected version plus idempotency. | Concurrent stale writes conflict safely, and retrying a lost response produces one logical commit. |
-| SRV-008 | P0 | Upload bodies shall stream to temporary-file storage outside the drive tree and enter Leither through a node-local import. | A file larger than server memory crosses the LAN once without whole-file buffering, repeated MApp byte calls, or a visible partial object. |
-| SRV-009 | P0 | The registration-free household server shall deterministically resolve one File MiMei using mark `lifeDrive`. | Repeated calls return the same drive MiMei without a username or user ID. |
+| SRV-008 | P0 | Upload bodies shall enter through Leither's configured RPC endpoint and assemble in temporary-file storage outside the drive tree. | Negotiated bounded chunks use authoritative offsets; neither browser nor MApp buffers the complete file, and no partial object is visible. |
+| SRV-009 | P0 | The single-owner household server shall deterministically resolve one File MiMei using mark `lifeDrive`. | Repeated calls under the same published application identity return the same drive MiMei; the username and AV1 domain do not change its storage identity. |
 | SRV-010 | P1 | Optional metadata shall be introduced only for information the filesystem cannot represent and shall remain outside the fundamental path model. | Disabling or deleting rebuildable metadata does not prevent listing or reading the drive tree. |
 | SRV-011 | P0 | Internal enrichment shall not block ordinary file storage or become hierarchy authority. | Disabling enrichment still permits correct browse, upload, download, rename, move, trash, restore, and export. |
 | SRV-012 | P0 | Server errors and logs shall exclude secrets and private content. | Responses and logs contain request IDs and safe codes but no keys, tokens, private paths, plaintext filenames where protected, binary content, or raw exception objects. |
@@ -124,7 +130,7 @@ Unless a requirement names one platform, it applies to web, iOS, and Android wit
 |---|---|---|---|
 | UPL-001 | P0 | Clients shall import one or multiple files from platform-native pickers. | Each selected readable file enters the transfer queue. |
 | UPL-002 | P0 | The Files page shall accept dropped files and folder trees into the current folder without opening the upload dialog. | Dropped files begin uploading immediately; dropped directories are created in depth order and preserve their relative hierarchy. |
-| UPL-003 | P0 | Upload shall use continuous HTTP streaming with bounded memory. | A file larger than available memory is written incrementally, and the browser does not wait for a separate response after every small block. |
+| UPL-003 | P0 | Upload shall use bounded binary chunks through Leither with negotiated chunk size and authoritative offsets. | A file larger than available memory is written incrementally without a second listener or whole-file buffering. |
 | UPL-004 | P0 | Private payload shall be encrypted before entering distributed storage. | Stored payload bytes do not contain the original plaintext. |
 | UPL-005 | P1 | A later resumable-transfer extension shall expose authoritative received ranges. | When enabled, a restarted client continues from acknowledged data rather than restarting unnecessarily. |
 | UPL-006 | P0 | The client shall show item and aggregate progress. | Progress does not report 100% until data transfer and verification complete. |
@@ -132,7 +138,7 @@ Unless a requirement names one platform, it applies to web, iOS, and Android wit
 | UPL-008 | P0 | Transient failures shall retry with bounded backoff. | Retryable errors recover without unbounded rapid requests. |
 | UPL-009 | P0 | Completion shall verify length and integrity before commit. | Corrupt or incomplete data fails without entering the committed tree. |
 | UPL-010 | P0 | Commit shall attach the completed temporary file at its canonical `/appDrive` path, flush the tree once, and assign the root with `MFSetCid`. | Readers see either the prior tree or the complete uploaded file in `last`. |
-| UPL-011 | P0 | Upload result shall expose committed, published, and replicated state independently. | A degraded result remains visible in transfer and health UI. |
+| UPL-011 | P0 | Upload result shall expose local commit completion without implying publication. | A completed transfer is described as stored on the owner's Leither node; no publication or replica state is scheduled. |
 | UPL-012 | P1 | Mobile transfers shall continue in the background where the OS permits. | Background suspension does not corrupt state; work resumes when permitted. |
 | UPL-013 | P1 | The queue shall use configurable bounded concurrency. | Starting many files does not open an unbounded number of network streams. |
 | UPL-014 | P0 | Web shall dismiss the upload-preparation dialog after submission and continue the transfer through the background queue. | A toast directs the user to Transfers and warns against closing the page for a large active upload; reloading or closing an active upload invokes the browser's standard warning. |
@@ -185,16 +191,16 @@ Unless a requirement names one platform, it applies to web, iOS, and Android wit
 | SYN-007 | P0 | File-content conflicts shall preserve both versions when automatic rebase is unsafe. | Neither payload is discarded and the conflict is visibly named. |
 | SYN-008 | P1 | Non-conflicting operations may be rebased automatically. | The operation result records the actual base and resulting version. |
 
-## 12. Publication, Providers, and Health
+## 12. Private Storage and Health
 
 | ID | Priority | Requirement | Acceptance |
 |---|---|---|---|
 | HLT-001 | P0 | The service shall expose node reachability, version, identity, and storage capacity. | Settings displays current values or a timestamped unavailable state. |
-| HLT-002 | P0 | Every committed mutation shall schedule publication. | A publication failure produces degraded state and retry work. |
-| HLT-003 | P0 | The service shall expose approved provider count and replica-policy satisfaction. | The client can distinguish protected from under-replicated content. |
-| HLT-004 | P1 | Replica repair shall retry or request another approved provider. | Loss of one replica moves health to degraded and repair can return it to protected. |
-| HLT-005 | P0 | Health errors shall not roll back a valid local commit automatically. | The committed version remains readable while distribution retries. |
-| HLT-006 | P1 | The user shall manually retry failed publication or replication. | Retry updates the existing operation rather than creating a duplicate file mutation. |
+| HLT-002 | P0 | The service shall explicitly report the drive distribution policy as private-local. | Health and capabilities report that the drive is neither published nor provider-advertised. |
+| HLT-003 | P0 | The owner shall view the configured node-wide Leither `StorageMax` limit. | Settings explains that the value covers all data on the active Leither node, reads `ds/config`, and exposes neither its path nor other configuration values. |
+| HLT-004 | P0 | The owner shall change `StorageMax` in whole decimal gigabytes. | The server validates the value, changes only `Datastore.StorageMax` using an atomic local file replacement, and returns a restart-required state. |
+| HLT-005 | P0 | Storage-limit management shall require native owner authorization. | An expired, missing, or non-owner SID cannot read or modify the node capacity setting. |
+| HLT-006 | P0 | LifeDrive shall not restart Leither or the server from a browser request. | After saving, the UI tells the physical node owner to restart the Leither service through its existing service manager, or restart the server, to apply the new limit. |
 
 ## 13. MiMei Version Recovery
 
@@ -221,7 +227,7 @@ Unless a requirement names one platform, it applies to web, iOS, and Android wit
 | SEC-009 | P0 | Owner key files shall remain outside MiMei, repositories, logs, diagnostics, and client requests. | Secret inspection finds no owner key or key bytes in those locations. |
 | SEC-010 | P0 | POSIX key files shall require mode `0600` and a non-shared location outside explicit development override. | Unsafe permissions prevent privileged production startup. |
 | SEC-011 | P0 | The owner signing key shall not be used directly for payload encryption. | File objects use independently generated data keys and wrapped-key envelopes. |
-| SEC-012 | P0 | The product shall disclose Compatibility Security and its bypass limitations. | UI and diagnostics do not claim native decentralized enforcement. |
+| SEC-012 | P0 | The product shall disclose the native single-owner boundary and physical-node limitations. | UI and diagnostics identify native Leither owner authentication without claiming device proof, delegated access, or protection from the node administrator. |
 
 ## 15. Accessibility, Localization, and Usability
 
@@ -241,7 +247,7 @@ Unless a requirement names one platform, it applies to web, iOS, and Android wit
 | OPS-001 | P0 | Every request shall carry a traceable operation/request ID without exposing secrets. | Client and service logs can correlate a failed operation. |
 | OPS-002 | P0 | API errors shall include stable code, localization key, retryability, and optional safe detail. | All clients make the same retry decision for the same code. |
 | OPS-003 | P0 | Temporary uploads shall expire and be cleaned without deleting committed payloads. | Cleanup removes abandoned sessions only. |
-| OPS-004 | P1 | The service shall expose metrics for transfer failures, commit failures, publication delay, and replica degradation. | Operators can distinguish storage, network, and client failure classes. |
+| OPS-004 | P1 | The service shall expose metrics for transfer failures, local commit failures, and datastore-capacity pressure. | Operators can distinguish storage, network, and client failure classes without publishing drive state. |
 | OPS-005 | P1 | Unknown fields in API envelopes or optional sidecars shall be safely ignored according to their version rules. | An older compatible reader does not damage the direct filesystem tree. |
 
 ## 17. Cross-Platform Release Scenarios
@@ -254,7 +260,7 @@ These scenarios must behave consistently on all applicable clients:
 4. Interrupt an Android upload, restart, resume, and commit one object.
 5. Move a folder on one client while another holds a stale version; preserve both user intent and current data.
 6. Trash on one client and restore on another.
-7. Lose a provider after local commit; show degraded state without hiding the file.
+7. Approach the configured local storage limit; show capacity pressure without hiding committed files.
 8. Clear each client cache and rebuild from the same `last` version.
 9. Interrupt connectivity during a transfer and continue safely from acknowledged ranges.
 10. Inspect and restore a retained MiMei version without erasing later history.

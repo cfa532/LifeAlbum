@@ -11,7 +11,7 @@
 
 LifeDrive is a standalone personal and household cloud drive. It stores files and folders on Leither-backed devices and exposes them through web, iOS, and Android clients.
 
-The initial household experience has no registration. The server resolves one default drive marked `lifeDrive`. Account-specific drives and delegated sharing are later upgrades.
+The current household experience creates one native Leither owner during terminal setup. The owner name is also the default public `inoku.uk` subdomain label; public-address registration may be skipped for LAN-only use, but local owner authentication is still required. The server resolves one deterministic drive marked `lifeDrive` for the published application. Delegated sharing, anonymous upload links, and multi-server owner identity remain later upgrades.
 
 ## 2. Core Decisions
 
@@ -84,14 +84,14 @@ Partitioning by account, collection, or sharing boundary is deferred until it so
 
 ## 5. Server API Shape
 
-Metadata, reads, and ordinary mutations use Hprose `RunMApp(entry, request, args)` against Leither's `/webapi/` endpoint. Large file bytes use one continuous HTTP request to the dependency-free LifeDrive stream companion on the same node. The companion writes to a local temporary file and invokes Leither locally, avoiding repeated MApp serialization and dispatch for the payload.
+Metadata, reads, mutations, and uploads use Hprose `RunMApp(entry, request, args)` against Leither's configured `/webapi/` endpoint. LifeDrive is one flat interpreted Go MApp. Upload chunks travel as binary `args` and use authoritative offsets. The browser starts at 1 MiB, grows fast successful transfers up to 4 MiB, and reduces the next chunk after a slow request; the MApp enforces the 4 MiB ceiling.
 
 Current direct-tree entries:
 
 - `drive_open`: resolve the deterministic File MiMei.
 - `drive_list`: walk committed directories and return path-derived objects.
 - `folder_create`: create a directory path and back up.
-- `upload_begin`, `upload_write`, `upload_complete`, `upload_abort`: legacy MApp upload fallback.
+- `upload_begin`, `upload_write`, `upload_complete`, `upload_abort`: primary Leither-only upload path.
 - `file_get_info`: inspect a committed path.
 - `file_read`: read a committed byte range.
 
@@ -105,7 +105,7 @@ Implemented server entries map rename, move, copy, trash, restore, and purge dir
 2. Call deterministic `MMCreate` with mark `lifeDrive` and type `1`.
 3. Return the MiMei ID and root path.
 
-No registration, username, or user ID is required.
+The browser must first obtain a native Leither SID for the registered node-local owner. The publisher/host identity resolves the drive; the owner SID must have native MiMei rights to open it.
 
 ### 6.2 Create Folder
 
@@ -169,14 +169,17 @@ Clients may keep local item IDs for UI stability, but the Phase I remote identit
 
 ## 8. Security
 
-Leither's complete authorization system is not yet production-ready. All privileged operations pass through the replaceable compatibility-security entry.
+All privileged operations pass through the shared Go authorization boundary. It requires an expiring SID returned by Leither's username/password `Login`, derives the drive with the publisher identity, and verifies the caller's native MiMei rights by opening `last` for views or `cur` for mutations. A newly granted empty drive has no `last` yet, so its first owner check falls back to the same MiMei's `cur` rights and immediately initializes the first committed root through `drive_open`. Every upload chunk is authenticated before it is written.
 
-The current private-development grant:
+The username/password key remains on the physically owned node. The browser stores only the SID in session storage. The publisher or node host key is the recovery root and can rerun owner setup to restore a grant; it is never sent to the browser or stored in the application directory.
 
-- Is restricted to the `lifeDrive` resource.
-- Allows only the operations explicitly needed by the private demo.
-- Does not publish or delegate rights.
-- Is not a credential and must not be exposed as production authentication.
+The local owner name and public subdomain label are one canonical username. Before local account creation, setup asks AV1 to check that name under one fixed registry identity. After the account and drive grant exist, AV1 performs a final locked recheck, reserves the deterministic username MID, and immediately binds `<username>.inoku.uk` to the household app MID. The public username is not derived under each household's publisher identity, because different LifeDrive publishers would otherwise produce separate MIDs for the same name.
+
+A self-hosting owner opens a terminal on the physically controlled Leither node and runs `npx --yes @inoku/lifedrive`. The npm package contains the installer, checksum, and matching LifeDrive bundle, so the post-npm setup does not depend on a second GitHub download. The installer verifies the bundle, discovers the running Leither root, publishes the Go MApp and web app with the retained node identity, creates the native local owner, disables any retired 8011 companion, and asks AV1 for the selected public address. The owner password exists only in setup process memory while `auth.SetUserInfo` runs. A rerun offers to keep the password or replace it; `--recover` goes directly to replacement. After setup, ordinary use moves entirely to the LifeDrive webpage.
+
+Application deployment is versioned separately from drive data. `lapp uploadapp` fills application `cur`; `lapp backup` must succeed before the new application becomes `last`; only then is the unchanged App MID published. A timeout or failure before backup leaves the prior web and MApp version active even if the new files are visible in application `cur`. The File MiMei holding uploaded drive content is never published or provider-advertised by this lifecycle.
+
+AV1 exposes a narrow TLS availability endpoint and self-service registration endpoint backed by its program user. Availability checking is read-only and receives only the username. Final registration contains only the same username and household application MID. AV1 rate-limits requests and serializes deterministic forward and reverse reservations: one username maps to one app MID and one app MID maps to one username. These reservation records remain local, committed AV1 MiMei state and are never published or provided; only domain resolution is public. Repeating the same pair is idempotent and any different pairing is rejected. AV1 keeps `hostkey.cfg` and performs `mimei setdomain` without `-k`, exposing no general node authority. The app MID is not treated as a credential; this simple phase does not prove publisher-key possession, while the separate LifeDrive owner login continues to protect data access. The LifeDrive owner never needs an AV1 account, enrollment code, or console access.
 
 Key files remain outside the source tree and Git repository regardless of filename.
 
@@ -184,11 +187,15 @@ Key files remain outside the source tree and Git repository regardless of filena
 
 Phase I assumes one authoritative writer. Upload bytes remain temporary until completion. A failed mutation does not update the File MiMei CID; ordinary readers continue using the previous `last` tree.
 
+SSH installation is a resumable local-first sequence: release installed, application published, local owner ready, retired stream service disabled, public address registered. Loss of internet or AV1 stops only the public-address step. The local owner and drive remain ready, and the address can be retried without changing the deterministic app or drive identity.
+
 Later hardening adds per-drive commit serialization, expected-version checks, persistent idempotency keys, restart-safe upload sessions, quotas, and integrity verification.
 
-## 10. Replication and Recovery
+## 10. Private Storage and Recovery
 
-`MFSetCid` is the local File-MiMei commit boundary after `/appDrive` has been flushed. MiMei publication, provider registration, synchronization, and replica health are subsequent states. A successful local upload must not be reported as publicly distributed until those separate operations succeed.
+`MFSetCid` is the final household File-MiMei commit boundary after `/appDrive` has been flushed. LifeDrive does not publish that drive MiMei, register it as a provider, or advertise uploaded files. Publishing the application package so browsers can open LifeDrive is a separate deployment operation and does not publish the owner's drive data.
+
+The owner-only Settings screen reads the running node's `ds/config` `Datastore.StorageMax` value and can replace it with a whole decimal-gigabyte limit. `StorageMax` applies to the complete Leither datastore, including LifeDrive and any other local Leither data; it is not a per-drive quota. The MApp derives the configuration location from the running Leither process, never accepts a path from the browser, changes only that JSON value with an atomic local replacement, and never returns the path or configuration contents. After a change, LifeDrive tells the physical node owner to restart the Leither service through its existing service manager, or restart the server. A browser request never attempts either action.
 
 Version recovery uses Leither's MiMei version and restore functions. The direct filesystem model makes an exported or restored version understandable without a catalog rebuild.
 
@@ -216,8 +223,8 @@ Version recovery uses Leither's MiMei version and restore functions. The direct 
 
 ### Stage 4 — Reliability
 
-- Commit serialization, idempotency, restart recovery, quotas, and integrity checks.
-- Publication, replication, provider health, synchronization, and guarded restore.
+- Commit serialization, idempotency, restart recovery, capacity management, quotas, and integrity checks.
+- Private-local health, client refresh, and guarded restore; drive publication remains disabled.
 
 ### Stage 5 — Accounts and Sharing
 
@@ -240,9 +247,9 @@ Version recovery uses Leither's MiMei version and restore functions. The direct 
 
 ## 13. Acceptance Criteria
 
-- The server application remains dependency-free plain JavaScript.
+- The server application remains a dependency-free flat Go MApp interpreted by Leither.
 - The default drive is resolved with mark `lifeDrive` and File type `1`.
-- No registration or user ID is required.
+- A registered node-local owner can log in, while an absent, expired, or unauthorized SID is denied.
 - A folder maps to a real directory path.
 - A file maps to a real file path.
 - Upload, File-MiMei commit, listing, and download work without JSON catalogs.

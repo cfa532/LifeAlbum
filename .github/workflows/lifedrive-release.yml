@@ -1,0 +1,94 @@
+name: Publish public LifeDrive installer assets
+
+on:
+  push:
+    tags:
+      - "lifedrive-v*"
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Public installer release tag, for example lifedrive-v0.5.0
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/inoku-web-demo/package-lock.json
+
+      - name: Install web dependencies
+        working-directory: apps/inoku-web-demo
+        run: npm ci
+
+      - name: Build LifeDrive web app
+        working-directory: apps/inoku-web-demo
+        run: npm run build:vue
+
+      - name: Assemble release bundle
+        run: |
+          mkdir -p release/lifeDrive
+          cp apps/lifedrive-server/README.md release/lifeDrive/
+          cp apps/lifedrive-server/*.go release/lifeDrive/
+          cp apps/lifedrive-server/*.sh release/lifeDrive/
+          cp -R apps/inoku-web-demo/dist/lifedrive-web/. release/lifeDrive/
+          chmod 700 release/lifeDrive/*.sh
+          COPYFILE_DISABLE=1 tar --no-xattrs -C release -czf lifedrive-bundle.tar.gz lifeDrive
+          sha256sum lifedrive-bundle.tar.gz > lifedrive-bundle.tar.gz.sha256
+          cp apps/lifedrive-server/lifedrive-install.sh .
+
+      - name: Synchronize the public installer repository
+        env:
+          GH_TOKEN: ${{ secrets.LIFEDRIVE_RELEASE_TOKEN }}
+          RELEASE_REPOSITORY: cfa532/lifedrive-installer
+          DISPATCH_TAG: ${{ inputs.release_tag }}
+          REF_TAG: ${{ github.ref_name }}
+        run: |
+          RELEASE_TAG="${DISPATCH_TAG:-$REF_TAG}"
+          VERSION="${RELEASE_TAG#lifedrive-v}"
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.-]+)?$ ]]; then
+            echo "Invalid LifeDrive release tag: $RELEASE_TAG" >&2
+            exit 1
+          fi
+          gh repo clone "$RELEASE_REPOSITORY" public-installer
+          mkdir -p public-installer/bin public-installer/dist public-installer/.github/workflows
+          cp apps/lifedrive-server/PUBLIC_RELEASE_README.md public-installer/README.md
+          cp apps/lifedrive-installer-public/package.json public-installer/package.json
+          cp apps/lifedrive-installer-public/bin/lifedrive.js public-installer/bin/lifedrive.js
+          cp lifedrive-install.sh lifedrive-bundle.tar.gz lifedrive-bundle.tar.gz.sha256 public-installer/dist/
+          cp apps/lifedrive-installer-public/.github/workflows/publish-npm.yml public-installer/.github/workflows/publish-npm.yml
+          npm --prefix public-installer version "$VERSION" --no-git-tag-version --allow-same-version
+          git -C public-installer config user.name "LifeDrive Release"
+          git -C public-installer config user.email "lifedrive-release@users.noreply.github.com"
+          git -C public-installer add README.md package.json bin/lifedrive.js dist .github/workflows/publish-npm.yml
+          if ! git -C public-installer diff --cached --quiet; then
+            git -C public-installer commit -m "Prepare $RELEASE_TAG installer"
+            git -C public-installer push
+          fi
+
+      - name: Upload installer assets
+        env:
+          GH_TOKEN: ${{ secrets.LIFEDRIVE_RELEASE_TOKEN }}
+          RELEASE_REPOSITORY: cfa532/lifedrive-installer
+          DISPATCH_TAG: ${{ inputs.release_tag }}
+          REF_TAG: ${{ github.ref_name }}
+        run: |
+          RELEASE_TAG="${DISPATCH_TAG:-$REF_TAG}"
+          gh release view "$RELEASE_TAG" --repo "$RELEASE_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create "$RELEASE_TAG" --repo "$RELEASE_REPOSITORY" --title "$RELEASE_TAG" \
+              --notes "LifeDrive installer assets built from private source revision $GITHUB_SHA."
+          gh release upload "$RELEASE_TAG" --repo "$RELEASE_REPOSITORY" \
+            lifedrive-install.sh \
+            lifedrive-bundle.tar.gz \
+            lifedrive-bundle.tar.gz.sha256 \
+            --clobber

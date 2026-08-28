@@ -5,18 +5,21 @@
 **Storage authority:** One File-type MiMei directory tree
 
 **Default drive mark:** `lifeDrive`
-**Registration:** Not required
+**Local owner:** Required by the current web implementation
+**Public address:** Registered by default; `--skip-domain` keeps setup LAN-only
 
 ## 1. Purpose
 
 LifeDrive uses Leither's File MiMei as a cloud-drive filesystem. Phase I does not place a database or JSON object graph above that filesystem. Directories, names, and file paths are the authoritative model.
+
+The username and AV1 subdomain are control-plane identity, not part of the drive tree. The deterministic drive remains keyed by the published application ID, extension, fixed mark, type, and publisher identity. Changing or retrying public-address registration never migrates file content or publishes the drive MiMei.
 
 ## 2. Default Drive Identity
 
 The household drive is resolved deterministically:
 
 ```text
-appId:  FKI2uZtAp6ZjUeecxQ4PvBq4bvK
+appId:  request.aid supplied by the active Leither application runtime
 ext:    lifedrive.app-drive/v1
 mark:   lifeDrive
 type:   1 (File)
@@ -26,7 +29,7 @@ right:  0x07276704
 Conceptually:
 
 ```js
-driveMid = MMCreate(authorSid, APP_ID, DRIVE_EXT, "lifeDrive", 1, DRIVE_RIGHT)
+driveMid = MMCreate(authorSid, request.aid, DRIVE_EXT, "lifeDrive", 1, DRIVE_RIGHT)
 ```
 
 For a non-auto mark, repeated calls with the same creation inputs return the same MiMei ID. `MMCreate` returns the MiMei ID; `MMOpen` returns an operational session for `cur` or `last`.
@@ -138,7 +141,7 @@ If a mutation fails before `MFSetCid`, the prior File-MiMei `last` version remai
 
 ## 11. Security Boundary
 
-The server obtains its author session from Leither and never accepts key filenames from clients. The temporary compatibility grant can manage files only inside the deterministic `lifeDrive` scope and cannot publish, delegate rights, or access arbitrary MiMeis.
+The server obtains its author session from Leither and never accepts key filenames from clients. Each caller supplies an expiring native Leither SID; `access_check` requires that identity to open the deterministic `lifeDrive` MiMei with the rights appropriate to the operation.
 
 The drive key and deployment keys remain outside the repository regardless of filename.
 

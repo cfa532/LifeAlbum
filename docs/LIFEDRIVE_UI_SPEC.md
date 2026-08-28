@@ -111,19 +111,19 @@ After connection, show:
 
 - Verified node name/ID.
 - Leither version.
-- Security indicator: **Compatibility Security** or a versioned native Leither security mode.
+- Security indicator: the versioned native Leither owner-security mode.
 - Open the household drive.
 
 The user must confirm a previously unseen node identity. A changed identity for a saved address is a blocking warning, not a normal reconnect.
 
-### 4.2 Registration-Free Phase I
+### 4.2 Native Owner Phase I
 
-- Show the configured node and deterministic `lifeDrive` drive.
-- State clearly that Phase I has no account or device registration.
-- Explain Compatibility Security without blocking ordinary household-drive use.
-- Never ask the user for a key filename, private key, username, or user ID.
+- Show the configured node and deterministic `lifeDrive` drive after owner sign-in.
+- Ask only for the local LifeDrive owner name and password; keep only the expiring native SID in browser session storage.
+- Explain that the physically owned node's retained identity is recovery authority without asking for a key filename or private key.
+- Do not show device registration or delegated-access controls before those features exist.
 
-Successful connection opens or creates the deterministic File MiMei and transitions to Files. Device sign-in and delegated access remain future security-backend features and are not represented by simulated controls.
+Successful owner login verifies native MiMei rights, initializes the first committed drive root when necessary, and transitions to Files. Device proof and delegated access remain future features and are not represented by simulated controls.
 
 ## 5. Files Screen
 
@@ -393,7 +393,7 @@ Sections:
 - Node name/ID and address.
 - Connection state.
 - Deterministic drive mark and `mid`.
-- Compatibility Security disclosure.
+- Native owner-security mode and retained-node recovery disclosure.
 
 ### Storage Protection
 

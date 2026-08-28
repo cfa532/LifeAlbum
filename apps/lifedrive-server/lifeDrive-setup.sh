@@ -139,9 +139,9 @@ if (( saved_owner_ready && ! RESET_PASSWORD )); then
   elif [[ -t 0 ]]; then
     while true; do
       read -r -p "Change the existing owner password? [y/N]: " change_owner_password
-      case "${change_owner_password,,}" in
-        ""|n|no) break ;;
-        y|yes) RESET_PASSWORD=1; break ;;
+      case "$change_owner_password" in
+        ""|[Nn]|[Nn][Oo]) break ;;
+        [Yy]|[Yy][Ee][Ss]) RESET_PASSWORD=1; break ;;
         *) echo "Enter y to change it, or n to keep it." ;;
       esac
     done

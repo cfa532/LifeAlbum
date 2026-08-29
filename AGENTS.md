@@ -107,11 +107,11 @@ imports change, publish the candidate to the controlled `gen8` node, restart
 its Leither service, and confirm the domain renders without an import error
 before tagging the release.
 
-Leither caches the interpreted MApp behind the literal `last` alias. An
-upgrade must restart the exact Leither service after publication or the new
-static files can coexist with an older cached backend. The installer performs
-a best-effort restart of the systemd unit owning the selected Leither process
-and prints a specific manual restart command when it cannot do so.
+Do not restart Leither from the LifeDrive installer. Leither can host other
+applications, and the displayed LifeDrive version is local published metadata,
+not a reason to restart the node. Read the installed version from the app's
+`lifedrive-release.json`; use npm's public `latest` metadata only for the
+available-update comparison.
 
 The release workflow installs locked web dependencies with `npm ci` and builds `build:vue`. Do not use the hosted-demo build as a substitute for the LifeDrive web bundle.
 

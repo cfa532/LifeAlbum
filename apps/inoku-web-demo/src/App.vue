@@ -55,7 +55,7 @@ const selectionMode=ref(false), selectedIds=ref<Set<string>>(new Set());
 const folderName=ref(""), editName=ref(""), destination=ref("root"), pendingFiles=ref<File[]>([]), uploadRunning=ref(false), shareLink=ref(""), toast=ref(""), mobileMenu=ref(false);
 const shareExpiresAt=ref(""), shareMaxDownloads=ref(10), sharePasswordEnabled=ref(false), sharePassword=ref(""), shareCreatedToken=ref("");
 const shareAccessPassword=ref(""), shareAccessError=ref(""), shareAccessBlocked=ref(false), activeShareToken=ref("");
-const installedServerVersion=ref(""), updateManifest=ref<UpdateManifest|null>(null);
+const installedServerVersion=ref(""), installedManifest=ref<UpdateManifest|null>(null), updateManifest=ref<UpdateManifest|null>(null);
 const profileDisplayName=ref(""), profileBio=ref(""), profileAvatarDataUrl=ref(""), profileAvatarFile=ref<File|null>(null), profileAvatarError=ref("");
 const driveDropActive=ref(false);let driveDragDepth=0;
 const fileInput=ref<HTMLInputElement|null>(null), profileFileInput=ref<HTMLInputElement|null>(null), searchInput=ref<HTMLInputElement|null>(null), thumbnailUrls=ref<Record<string,string>>({}), previewUrl=ref(""), previewText=ref<string|null>(null), previewLoading=ref(false); let toastTimer:number|undefined, itemClickTimer:number|undefined, thumbnailRun=0;
@@ -80,8 +80,8 @@ const storageUsagePercent=computed(()=>storageSettings.value?.storage_max_bytes?
 const activeTransfers=computed(()=>transfers.value.filter(t=>t.status==="active"||t.status==="paused")), failedTransfers=computed(()=>transfers.value.filter(t=>t.status==="failed")), completeTransfers=computed(()=>transfers.value.filter(t=>t.status==="complete"));
 const connectionLabel=computed(()=>connectionState.value==="connected"?"LifeDrive connected":connectionState.value==="connecting"?"Connecting…":"Local cache");
 const storageStatusLabel=computed(()=>connectionState.value==="connected"?"Stored on LifeDrive":"Saved locally");
-const updateAvailable=computed(()=>Boolean(installedServerVersion.value&&updateManifest.value?.version&&installedServerVersion.value!==updateManifest.value.version));
-const currentVersionLabel=computed(()=>installedServerVersion.value||updateManifest.value?.version||"");
+const currentVersionLabel=computed(()=>installedManifest.value?.version||installedServerVersion.value||"");
+const updateAvailable=computed(()=>Boolean(currentVersionLabel.value&&updateManifest.value?.version&&currentVersionLabel.value!==updateManifest.value.version));
 const createdShare=computed(()=>shares.value.find(share=>share.token===shareCreatedToken.value)??null);
 const shareSettingsValid=computed(()=>Number.isInteger(shareMaxDownloads.value)&&shareMaxDownloads.value>0&&shareMaxDownloads.value<=10000&&Date.parse(shareExpiresAt.value)>Date.now()&&(!sharePasswordEnabled.value||sharePassword.value.length===6));
 const activeProfile=computed(()=>profile.value??undefined);
@@ -131,14 +131,22 @@ function fileKind(f:File):Kind{
   return"file";
 }
 function notify(message:string,duration=3400){toast.value=message;if(toastTimer)clearTimeout(toastTimer);toastTimer=window.setTimeout(()=>toast.value="",duration)}
-async function loadOfficialVersion(){
+async function loadInstalledVersion(){
   try{
     const manifestUrl=LIFEDRIVE_APP_ID&&LEITHER_NODE_URL?`${LEITHER_NODE_URL}/mm/${encodeURIComponent(LIFEDRIVE_APP_ID)}:last/lifedrive-release.json`:"/lifedrive-release.json";
     const response=await fetch(manifestUrl,{cache:"no-store"});
     if(!response.ok)return;
     const release=await response.json() as Partial<UpdateManifest>;
-    if(typeof release.product==="string"&&typeof release.version==="string"&&typeof release.releasedAt==="string"&&typeof release.command==="string")updateManifest.value=release as UpdateManifest;
-  }catch{/* The update notice stays hidden if the official version cannot be checked. */}
+    if(typeof release.product==="string"&&typeof release.version==="string"&&typeof release.releasedAt==="string"&&typeof release.command==="string")installedManifest.value=release as UpdateManifest;
+  }catch{/* The local version stays unavailable if the published manifest cannot be read. */}
+}
+async function loadOfficialVersion(){
+  try{
+    const response=await fetch("https://registry.npmjs.org/@inoku%2Flifedrive/latest",{cache:"no-store"});
+    if(!response.ok)return;
+    const release=await response.json() as {version?:unknown};
+    if(typeof release.version==="string"&&release.version)updateManifest.value={product:"LifeDriveServerApp",version:release.version,releasedAt:"",command:"npx --yes @inoku/lifedrive@latest --upgrade"};
+  }catch{/* The update notice stays hidden if npm cannot be checked. */}
 }
 async function copyUpdateCommand(){
   const command=updateManifest.value?.command;
@@ -522,7 +530,7 @@ function keydown(e:KeyboardEvent){
 onMounted(()=>{
   addEventListener("keydown",keydown);addEventListener("hashchange",openSharedItem);addEventListener("beforeunload",warnBeforeUnload);
   const shareRequest=isShareRequest();openSharedItem();
-  if(shareRequest)connectionState.value="offline";else{void loadOfficialVersion();void bootstrapOwner()}
+  if(shareRequest)connectionState.value="offline";else{void loadInstalledVersion();void loadOfficialVersion();void bootstrapOwner()}
 });onBeforeUnmount(()=>{removeEventListener("keydown",keydown);removeEventListener("hashchange",openSharedItem);removeEventListener("beforeunload",warnBeforeUnload);if(toastTimer)clearTimeout(toastTimer);if(itemClickTimer)clearTimeout(itemClickTimer);releasePreviewUrl();for(const url of Object.values(thumbnailUrls.value))URL.revokeObjectURL(url)});
 </script>
 
@@ -658,12 +666,12 @@ onMounted(()=>{
       </section>
       <section v-else-if="modal==='update'" class="modal-card update-modal" role="dialog" aria-modal="true" aria-labelledby="update-title">
         <div class="modal-header"><div><p class="eyebrow">LIFEDRIVE UPDATE</p><h2 id="update-title">Update your app</h2></div><button class="icon-button" aria-label="Close" @click="modal=null"><X :size="19"/></button></div>
-        <div class="update-version-row"><span><small>Installed</small><strong>v{{installedServerVersion}}</strong></span><ArrowRight :size="20"/><span class="latest-version"><small>Latest</small><strong>v{{updateManifest?.version}}</strong></span></div>
+        <div class="update-version-row"><span><small>Installed</small><strong>v{{currentVersionLabel}}</strong></span><ArrowRight :size="20"/><span class="latest-version"><small>Latest</small><strong>v{{updateManifest?.version}}</strong></span></div>
         <div class="update-intro"><ShieldCheck :size="21"/><div><strong>Your files stay in LifeDrive</strong><p>This updates the app code on your private node. Back up important data before maintaining the node.</p></div></div>
         <ol class="update-steps">
           <li><span>1</span><div><strong>Open Terminal</strong><p>Use Terminal on the device running LifeDrive, or connect to that device with SSH.</p></div></li>
           <li><span>2</span><div><strong>Run the LifeDrive update script</strong><p>This uploads and activates the newest official app package.</p><div class="update-command"><code>{{updateManifest?.command}}</code><button type="button" aria-label="Copy upgrade command" @click="copyUpdateCommand"><Copy :size="16"/>Copy</button></div></div></li>
-          <li><span>3</span><div><strong>Return and reload</strong><p>Refresh this page after the script finishes. The update button disappears when the node reports v{{updateManifest?.version}}.</p></div></li>
+          <li><span>3</span><div><strong>Return and reload</strong><p>Refresh this page after the script finishes. The update button disappears when the locally published app reports v{{updateManifest?.version}}.</p></div></li>
         </ol>
         <p class="update-help">The browser cannot safely install private-node software by itself, so this version requires one terminal command.</p>
         <div class="modal-footer"><button class="primary-button" @click="modal=null">Done</button></div>

@@ -23,7 +23,7 @@ appId:  request.aid supplied by the active Leither application runtime
 ext:    lifedrive.app-drive/v1
 mark:   lifeDrive
 type:   1 (File)
-right:  0x07276704
+right:  0x07276704 (packed Linux-style MiMei permission groups)
 ```
 
 Conceptually:
@@ -33,6 +33,8 @@ driveMid = MMCreate(authorSid, request.aid, DRIVE_EXT, "lifeDrive", 1, DRIVE_RIG
 ```
 
 For a non-auto mark, repeated calls with the same creation inputs return the same MiMei ID. `MMCreate` returns the MiMei ID; `MMOpen` returns an operational session for `cur` or `last`.
+
+The right is a `uint64` composed of Linux-style permission groups. Within each group, read is `4`, write is `2`, and execute/use is `1`, and the bits are combined in the same manner as a Unix file mode. The full `0x07276704` value contains multiple groups; it is not equivalent to a single three-bit `rwx` mode. LifeDrive grants this packed value to the owner's stable UID with `MMSetRight` and Leither checks it when an authenticated SID for that UID calls `MMOpen`.
 
 There is no user ID in the initial household configuration. A future account system may derive separate drive MiMeis from stable account IDs without changing the structure of the default drive.
 

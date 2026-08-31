@@ -21,7 +21,7 @@ Leither identities are based on asymmetric keys. The installed CLI exposes the f
 - Global `--key-file` / `-k` selects the key used for a request.
 - Global `--ppt` / `-p` accepts a passport where supported.
 - `mimei publish` accepts the global key-file option.
-- `mimei setright` exists and accepts a MiMei ID, user ID, and numeric right.
+- `mimei setright` exists and accepts a MiMei ID, user ID, and numeric right. The right is a packed Linux-style permission bitmask, not an opaque application role number.
 - LPki commands expose key, public-key, certificate, passport, session, and service concepts.
 
 The current owner path additionally verifies `auth.SetUserInfo`, native `Login`, SID-to-UID lookup, `MMSetRight`, and SID-authorized `MMOpen`. These mechanisms are sufficient for the physically owned single-owner node baseline, but LifeDrive does not claim that delegation, remote device proof, revocation, or passport interoperability is production-ready.
@@ -62,7 +62,19 @@ Consequences:
 
 ## 4. Rights Model
 
-Phase I defines rights by meaning rather than by temporary Leither numeric values.
+Leither represents a MiMei right as a `uint64` containing packed Linux-style permission groups. Within each permission group, the familiar file-mode bits apply:
+
+| Bit | Value | Meaning |
+|---|---:|---|
+| `r` | `4` | Read |
+| `w` | `2` | Write |
+| `x` | `1` | Execute or use the operation represented by that group |
+
+Bits are combined with bitwise OR, so `6` means read and write and `7` means read, write, and execute. `MMSetRight(authorSID, mid, recipientUID, right)` assigns the packed right to the recipient's stable Leither UID for that MiMei. The author SID must itself be authorized to change the MiMei's rights. A later browser login may produce a different, expiring SID; Leither resolves that SID to the same UID when `MMOpen` checks the stored right. `MMGetRight(sid, mid, uid)` reads the current packed value and should be used before a caller changes selected groups while preserving the remaining bits.
+
+The current owner installation grants `0x07276704` to the owner's UID. That value contains multiple packed permission groups; it must not be reduced to a single Unix `rwx` triplet or described merely as an opaque "full access" role. Code that offers narrower rights must map each LifeDrive operation to the appropriate Leither group and bit defined by the active Leither contract.
+
+LifeDrive also defines product-facing rights by meaning so the UI and policy layer do not expose raw numeric masks:
 
 | Right | Allows | Does not allow by itself |
 |---|---|---|

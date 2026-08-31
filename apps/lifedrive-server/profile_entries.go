@@ -26,6 +26,15 @@ type ownerProfile struct {
 	UpdatedAt       string `json:"updated_at"`
 }
 
+func profileResponse(profile ownerProfile) map[string]any {
+	return map[string]any{
+		"version": profile.Version, "mid": profile.MID,
+		"display_name": profile.DisplayName, "bio": profile.Bio,
+		"avatar_cid": profile.AvatarCID, "avatar_media_type": profile.AvatarMediaType,
+		"updated_at": profile.UpdatedAt,
+	}
+}
+
 func profileMID(c *ctx, access *driveAccess) (string, error) {
 	mid, err := c.api.MMCreate(
 		access.authorSID,
@@ -50,6 +59,11 @@ func profileData(c *ctx, access *driveAccess, mid string) (ownerProfile, bool, e
 	if err != nil {
 		return profile, false, nil
 	}
+	return profileDataFromHandle(c, access, mid, handle)
+}
+
+func profileDataFromHandle(c *ctx, access *driveAccess, mid, handle string) (ownerProfile, bool, error) {
+	profile := ownerProfile{Version: profileSchemaVersion, MID: mid}
 	defer closeHandle(c, handle)
 	size, err := c.api.MFGetSize(handle)
 	if err != nil {
@@ -103,7 +117,7 @@ func entryProfileGet(c *ctx) (any, error) {
 		return fail(c, "lifedrive.profile.read_failed", "error.profile.read_failed", true), nil
 	}
 	return ok(c, map[string]any{
-		"drive_mid": access.driveMID, "profile_mid": mid, "exists": exists, "profile": profile,
+		"drive_mid": access.driveMID, "profile_mid": mid, "exists": exists, "profile": profileResponse(profile),
 	}), nil
 }
 
@@ -139,57 +153,28 @@ func profileRuneCount(value string) int {
 	return count
 }
 
-func verifyAvatar(c *ctx, access *driveAccess, cid string) error {
-	handle, err := c.api.MFOpenMacFile(access.authorSID, "", cid)
-	if err != nil {
-		return fmt.Errorf("open avatar IPFS object: %w", err)
-	}
-	defer closeHandle(c, handle)
-	size, err := c.api.MFGetSize(handle)
-	if err != nil {
-		return fmt.Errorf("read avatar IPFS size: %w", err)
-	}
-	if size <= 0 || size > maxAvatarBytes {
-		return fmt.Errorf("invalid avatar IPFS size")
-	}
-	return nil
+func profilesMatch(left, right ownerProfile) bool {
+	return left.Version == right.Version && left.MID == right.MID &&
+		left.DisplayName == right.DisplayName && left.Bio == right.Bio &&
+		left.AvatarCID == right.AvatarCID && left.AvatarMediaType == right.AvatarMediaType &&
+		left.UpdatedAt == right.UpdatedAt
 }
 
-func entryProfileSet(c *ctx) (any, error) {
-	displayName := strings.TrimSpace(c.str("display_name"))
-	bio := strings.TrimSpace(c.str("bio"))
-	avatarAction := c.str("avatar_action")
-	if avatarAction == "" {
-		avatarAction = "keep"
-	}
-	if displayName == "" || profileRuneCount(displayName) > maxDisplayNameRunes ||
-		profileRuneCount(bio) > maxProfileBioRunes ||
-		!contains([]string{"keep", "replace", "remove"}, avatarAction) {
-		return fail(c, "lifedrive.request.invalid_profile", "error.request.invalid_profile", false), nil
-	}
-	access, err := requireAccess(c, "modify", "drive")
-	if err != nil {
-		return fail(c, "lifedrive.security.permission_denied", "error.security.permission_denied", false), nil
-	}
+func saveOwnerProfile(c *ctx, access *driveAccess, displayName, bio, avatarAction, replacementCID, replacementMediaType string) (ownerProfile, string, error) {
 	mid, err := profileMID(c, access)
 	if err != nil {
-		logError(c, "profile MiMei resolution failed: %v", err)
-		return fail(c, "lifedrive.profile.save_failed", "error.profile.save_failed", true), nil
+		return ownerProfile{}, "", fmt.Errorf("resolve profile MiMei: %w", err)
 	}
 	current, _, err := profileData(c, access, mid)
 	if err != nil {
-		return fail(c, "lifedrive.profile.save_failed", "error.profile.save_failed", true), nil
+		return ownerProfile{}, "", fmt.Errorf("read current profile: %w", err)
 	}
 	avatarCID := current.AvatarCID
 	avatarMediaType := current.AvatarMediaType
 	switch avatarAction {
 	case "replace":
-		avatarCID = c.str("avatar_cid")
-		avatarMediaType = c.str("avatar_media_type")
-		if !validAvatarCID(avatarCID) || avatarCID == "" || !validAvatarMediaType(avatarMediaType) || avatarMediaType == "" ||
-			verifyAvatar(c, access, avatarCID) != nil {
-			return fail(c, "lifedrive.request.invalid_avatar", "error.request.invalid_avatar", false), nil
-		}
+		avatarCID = replacementCID
+		avatarMediaType = replacementMediaType
 	case "remove":
 		avatarCID = ""
 		avatarMediaType = ""
@@ -200,40 +185,75 @@ func entryProfileSet(c *ctx) (any, error) {
 	}
 	payload, err := json.Marshal(profile)
 	if err != nil || len(payload) > maxProfileBytes {
-		return fail(c, "lifedrive.request.invalid_profile", "error.request.invalid_profile", false), nil
+		return ownerProfile{}, "", fmt.Errorf("encode profile")
 	}
-	handle, err := c.api.MMOpen(access.authorSID, mid, "cur")
+	currentHandle, err := c.api.MMOpen(access.authorSID, mid, "cur")
 	if err != nil {
-		return fail(c, "lifedrive.profile.save_failed", "error.profile.save_failed", true), nil
+		return ownerProfile{}, "", fmt.Errorf("open current profile: %w", err)
 	}
-	defer closeHandle(c, handle)
-	written, err := c.api.MFSetData(handle, payload, 0)
-	if err != nil || written != len(payload) || c.api.MFTruncate(handle, int64(len(payload))) != nil {
-		return fail(c, "lifedrive.profile.save_failed", "error.profile.save_failed", true), nil
+	defer closeHandle(c, currentHandle)
+	written, err := c.api.MFSetData(currentHandle, payload, 0)
+	if err != nil || written != len(payload) || c.api.MFTruncate(currentHandle, int64(len(payload))) != nil {
+		return ownerProfile{}, "", fmt.Errorf("write profile record")
 	}
 	if current.AvatarCID != "" && current.AvatarCID != avatarCID {
-		if _, err := c.api.MMDelRef(handle, mid, current.AvatarCID); err != nil {
-			return fail(c, "lifedrive.profile.save_failed", "error.profile.save_failed", true), nil
+		if _, err := c.api.MMDelRef(access.authorSID, mid, current.AvatarCID); err != nil {
+			return ownerProfile{}, "", fmt.Errorf("remove previous avatar reference: %w", err)
 		}
 	}
 	if avatarCID != "" && avatarCID != current.AvatarCID {
-		if _, err := c.api.MMAddRef(handle, mid, avatarCID); err != nil {
-			return fail(c, "lifedrive.profile.save_failed", "error.profile.save_failed", true), nil
+		if _, err := c.api.MMAddRef(access.authorSID, mid, avatarCID); err != nil {
+			return ownerProfile{}, "", fmt.Errorf("attach avatar reference: %w", err)
 		}
 	}
-	version, err := c.api.MMBackup(handle, mid, "profile update", "delref=false")
+	version, err := c.api.MMBackup(access.authorSID, mid, "profile update", "delref=false")
 	if err != nil {
-		logError(c, "profile commit failed: %v", err)
+		return ownerProfile{}, "", fmt.Errorf("back up profile: %w", err)
+	}
+	committed, exists, err := profileData(c, access, mid)
+	if err != nil {
+		return ownerProfile{}, "", fmt.Errorf("read committed profile: %w", err)
+	}
+	if !exists {
+		return ownerProfile{}, "", fmt.Errorf("committed profile is missing")
+	}
+	if !profilesMatch(profile, committed) {
+		return ownerProfile{}, "", fmt.Errorf("committed profile does not match current write")
+	}
+	return committed, version, nil
+}
+
+func entryProfileSet(c *ctx) (any, error) {
+	displayName := strings.TrimSpace(c.str("display_name"))
+	bio := strings.TrimSpace(c.str("bio"))
+	avatarAction := c.str("avatar_action")
+	if avatarAction == "" {
+		avatarAction = "keep"
+	}
+	// Avatar replacement is committed by profile_avatar_upload after the server
+	// validates the temporary file. This endpoint never trusts a client-supplied CID.
+	if displayName == "" || profileRuneCount(displayName) > maxDisplayNameRunes ||
+		profileRuneCount(bio) > maxProfileBioRunes ||
+		!contains([]string{"keep", "remove"}, avatarAction) {
+		return fail(c, "lifedrive.request.invalid_profile", "error.request.invalid_profile", false), nil
+	}
+	access, err := requireAccess(c, "modify", "drive")
+	if err != nil {
+		return fail(c, "lifedrive.security.permission_denied", "error.security.permission_denied", false), nil
+	}
+	profile, version, err := saveOwnerProfile(c, access, displayName, bio, avatarAction, "", "")
+	if err != nil {
+		logError(c, "profile save failed: %v", err)
 		return fail(c, "lifedrive.profile.save_failed", "error.profile.save_failed", true), nil
 	}
 	return ok(c, map[string]any{
-		"drive_mid": access.driveMID, "profile_mid": mid, "version": version, "profile": profile,
+		"drive_mid": access.driveMID, "profile_mid": profile.MID, "version": version, "profile": profileResponse(profile),
 	}), nil
 }
 
 // entryProfileAvatarUpload follows TweetWeb's proven upload_ipfs sequence:
-// write bounded chunks into a Leither temporary file, then convert it to IPFS.
-// profile_set attaches the returned CID to the user's profile MiMei with MMAddRef.
+// write bounded chunks into a Leither temporary file, then convert it to IPFS
+// and commit the already-validated image with the user's profile in one request.
 func entryProfileAvatarUpload(c *ctx) (any, error) {
 	access, err := requireAccess(c, "modify", "drive")
 	if err != nil {
@@ -241,7 +261,11 @@ func entryProfileAvatarUpload(c *ctx) (any, error) {
 	}
 	handle := c.str("upload_id")
 	if c.str("finished") == "true" {
-		if handle == "" || !validAvatarMediaType(c.str("mime_type")) || c.str("mime_type") == "" {
+		displayName := strings.TrimSpace(c.str("display_name"))
+		bio := strings.TrimSpace(c.str("bio"))
+		mediaType := c.str("mime_type")
+		if handle == "" || displayName == "" || profileRuneCount(displayName) > maxDisplayNameRunes ||
+			profileRuneCount(bio) > maxProfileBioRunes || !validAvatarMediaType(mediaType) || mediaType == "" {
 			return fail(c, "lifedrive.request.invalid_avatar", "error.request.invalid_avatar", false), nil
 		}
 		defer closeHandle(c, handle)
@@ -254,7 +278,15 @@ func entryProfileAvatarUpload(c *ctx) (any, error) {
 			logError(c, "avatar IPFS conversion failed: %v", convertErr)
 			return fail(c, "lifedrive.profile.avatar_upload_failed", "error.profile.avatar_upload_failed", true), nil
 		}
-		return ok(c, map[string]any{"cid": cid, "size": size, "media_type": c.str("mime_type")}), nil
+		profile, version, saveErr := saveOwnerProfile(c, access, displayName, bio, "replace", cid, mediaType)
+		if saveErr != nil {
+			logError(c, "profile save after avatar upload failed: %v", saveErr)
+			return fail(c, "lifedrive.profile.save_failed", "error.profile.save_failed", true), nil
+		}
+		return ok(c, map[string]any{
+			"cid": cid, "size": size, "media_type": mediaType,
+			"drive_mid": access.driveMID, "profile_mid": profile.MID, "version": version, "profile": profileResponse(profile),
+		}), nil
 	}
 	offset := parseInt64(c.str("offset"), -1)
 	chunk, chunkErr := chunkArg(c.args)

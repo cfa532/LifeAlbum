@@ -2,8 +2,8 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import {
   ArchiveRestore, ArrowLeft, ArrowRight, ArrowUpFromLine, Camera, Check, ChevronDown, ChevronRight, CircleHelp,
-  Clock3, Cloud, Copy, Download, Ellipsis, File as FileIcon, FileArchive, FileAudio, FileCode2, FileImage,
-  FileSpreadsheet, FileText, FileType2, FileVideo, Files, Folder, FolderOpen, Grid2X2, HardDrive, Info, LayoutList, Link2, LockKeyhole,
+  Clock3, Copy, Download, Ellipsis, File as FileIcon, FileArchive, FileAudio, FileCode2, FileImage,
+  FileSpreadsheet, FileText, FileType2, FileVideo, Files, Folder, FolderOpen, Grid2X2, Info, LayoutList, Link2, LockKeyhole,
   Menu, MoreHorizontal, Move, Pause, Play, Plus, RefreshCw, Search, Settings,
   Presentation, ShieldCheck, SlidersHorizontal, Trash2, Upload, Wifi, X,
 } from "lucide-vue-next";
@@ -46,7 +46,7 @@ const ownerSession=ref<OwnerSession|null>(restoredOwnerSession),authState=ref<"c
 const ownerName=ref(ownerSession.value?.username??""),ownerPassword=ref(""),authBusy=ref(false),authError=ref("");
 const ownerMid=ref("");
 const storageSettings=ref<StorageSettings|null>(null),storageLimitGb=ref(""),storageBusy=ref(false),storageSaving=ref(false),storageError=ref(""),storageRestartRequired=ref(false);
-const profile=ref<UserProfile|null>(demoMode&&ownerSession.value?profiles.value[ownerSession.value.uid]??null:null),profileSaving=ref(false),profileSaveError=ref("");
+const profile=ref<UserProfile|null>(demoMode&&ownerSession.value?profiles.value[ownerSession.value.uid]??null:null),profileSaving=ref(false),profileSavePending=ref(false),profileSaveError=ref("");
 
 const activeView=ref<View>("files"), folderId=ref<string|null>(null), viewMode=ref<"grid"|"list">("grid"), sortBy=ref("Recently modified");
 const query=ref(""), kindFilter=ref<"all"|Kind>("all"), protectionFilter=ref("all"), filtersOpen=ref(false), selected=ref<Item|null>(null);
@@ -329,23 +329,21 @@ async function onProfileAvatar(event:Event){
   if(file.size>1_500_000){profileAvatarError.value="Choose an image smaller than 1.5 MB.";return}
   try{profileAvatarDataUrl.value=await readAvatarFile(file);profileAvatarFile.value=file}catch{profileAvatarError.value="That image could not be opened."}
 }
-function removeProfileAvatar(){profileAvatarDataUrl.value="";profileAvatarFile.value=null;profileAvatarError.value=""}
 async function saveProfile(){
-  const session=ownerSession.value,displayName=profileDisplayName.value.trim();if(!session||!displayName)return;
+  const session=ownerSession.value,displayName=profileDisplayName.value.trim();if(profileSaving.value||profileSavePending.value||!session||!displayName)return;
   profileSaving.value=true;profileSaveError.value="";
+  const previousProfile=profile.value,avatarFile=profileAvatarFile.value;
   const next={mid:profile.value?.mid??"",displayName,bio:profileBio.value.trim(),avatarDataUrl:profileAvatarDataUrl.value,updatedAt:Date.now()};
+  if(demoMode){profiles.value={...profiles.value,[session.uid]:next};profile.value=next;profileSaving.value=false;modal.value=null;notify("Demo profile saved in this browser.");return}
+  profile.value=next;profileSaving.value=false;profileSavePending.value=true;modal.value=null;notify("Saving your profile in the background…",60000);
   try{
-    if(demoMode){profiles.value={...profiles.value,[session.uid]:next};profile.value=next;notify("Demo profile saved in this browser.")}
-    else{
-      const uploaded=profileAvatarFile.value?await uploadProfileAvatar(profileAvatarFile.value):null;
-      const avatarAction=uploaded?"replace":profileAvatarDataUrl.value?"keep":"remove";
-      const savedProfile=await setOwnerProfile({displayName:next.displayName,bio:next.bio,avatarAction,avatarCid:uploaded?.cid,avatarMediaType:uploaded?.mediaType});
+      const savedProfile=await (avatarFile
+        ?uploadProfileAvatar(avatarFile,{displayName:next.displayName,bio:next.bio})
+        :setOwnerProfile({displayName:next.displayName,bio:next.bio,avatarAction:profileAvatarDataUrl.value?"keep":"remove"}));
       profile.value={...next,displayName:savedProfile.display_name,bio:savedProfile.bio,avatarDataUrl:avatarUrl(savedProfile.avatar_cid),updatedAt:Date.parse(savedProfile.updated_at)||Date.now()};
-      profileAvatarFile.value=null;notify("Profile saved privately on your LifeDrive node.")
-    }
-    modal.value=null;
-  }catch{profileSaveError.value="Your profile could not be saved on the LifeDrive node."}
-  finally{profileSaving.value=false}
+      profileAvatarFile.value=null;notify("Profile saved privately on your LifeDrive node.");
+  }catch{profile.value=previousProfile;profileSaveError.value="Your profile could not be saved on the LifeDrive node.";notify("Your profile could not be saved. Open your profile and try again.",6500)}
+  finally{profileSaving.value=false;profileSavePending.value=false}
 }
 async function signOutOwner(){if(!demoMode)await logoutOwner();ownerMid.value="";ownerSession.value=null;profile.value=null;storageSettings.value=null;storageLimitGb.value="";storageRestartRequired.value=false;authState.value="required";modal.value=null;selected.value=null;clearSelection();authError.value=""}
 async function runUploads(candidates:UploadCandidate[]){
@@ -560,7 +558,6 @@ onMounted(()=>{
       <div class="brand-row"><button class="brand-mark" aria-label="Inoku home" @click="goHome"><span class="brand-seed"></span></button><button class="brand-name" @click="goHome">Inoku</button><button class="icon-button sidebar-close" aria-label="Close menu" @click="mobileMenu=false"><X :size="20"/></button></div>
       <nav class="primary-nav" aria-label="Primary navigation"><button v-for="n in nav" :key="n.id" class="nav-item" :class="{active:activeView===n.id}" @click="n.id==='files'?goHome():go(n.id)"><component :is="n.icon" :size="19"/><span>{{n.label}}</span><span v-if="n.badge" class="nav-badge">{{n.badge}}</span></button></nav>
       <div class="sidebar-spacer"></div><section class="storage-card"><div class="storage-title"><span>Local storage</span><span>{{formatSize(usedBytes)}} in this browser</span></div><div class="storage-track"><span :style="{width:`${Math.min(100,usedBytes/1e7)}%`}"></span></div><button @click="go('settings')">View storage <ChevronRight :size="14"/></button></section>
-      <button class="profile-card" @click="openProfile"><span class="avatar" :class="{'avatar-has-image':ownerAvatarDataUrl}"><img v-if="ownerAvatarDataUrl" :src="ownerAvatarDataUrl" alt=""/><template v-else>{{ownerInitials}}</template></span><span class="profile-copy"><strong>{{ownerDisplayName}}</strong><small>@{{ownerSession?.username}}</small></span><MoreHorizontal :size="18"/></button>
     </aside><div v-if="mobileMenu" class="sidebar-scrim" @click="mobileMenu=false"></div>
     <main class="main-shell">
       <header class="topbar"><button class="icon-button mobile-menu" aria-label="Open menu" @click="mobileMenu=true"><Menu :size="21"/></button><label class="global-search"><Search :size="18"/><input ref="searchInput" v-model="query" type="search" placeholder="Search your drive" aria-label="Search your drive" @focus="activeView='search'"/><kbd>⌘ K</kbd></label><div class="topbar-actions"><button v-if="updateAvailable" class="update-available-button" aria-label="Update available" @click="modal='update'"><ArrowUpFromLine :size="16"/><span>Update available</span></button><span class="connection-pill" :class="connectionState"><span></span>{{connectionLabel}}</span><button class="icon-button" aria-label="Help" @click="modal='help'"><CircleHelp :size="19"/></button><button class="avatar avatar-button" :class="{'avatar-has-image':ownerAvatarDataUrl}" aria-label="Open profile" @click="openProfile"><img v-if="ownerAvatarDataUrl" :src="ownerAvatarDataUrl" alt=""/><template v-else>{{ownerInitials}}</template></button></div></header>
@@ -578,35 +575,37 @@ onMounted(()=>{
         <section v-else-if="activeView==='transfers'" class="page inner-page"><div class="page-title-row"><div><p class="eyebrow">ACTIVITY</p><h1>Transfers</h1><p>Only uploads performed in this browser appear here.</p></div><button class="secondary-button" :disabled="!failedTransfers.length" @click="retry"><Upload :size="17"/>Upload failed file again</button></div><div class="panel transfer-panel"><div class="panel-heading"><h2>In progress</h2><span>{{activeTransfers.length?`${activeTransfers.length} active`:'Idle'}}</span></div><article v-for="t in activeTransfers" :key="t.id" class="transfer-row compact"><span class="transfer-type" :class="[accent(t.kind),fileVisualClass(t.name,t.kind)]" :data-file-badge="fileBadge(t.name,t.kind)"><component :is="fileIcon(t.name,t.kind)" :size="25"/></span><div class="transfer-main"><div><strong>{{t.name}}</strong><span>{{t.detail}}</span></div><div class="progress-track"><span :style="{width:`${t.progress}%`}"></span></div><small>{{t.progress}}%</small></div><RefreshCw class="preview-spinner" :size="17"/></article><div v-if="!activeTransfers.length" class="empty-state"><h3>Nothing is being transferred</h3><p>New uploads will appear here while they are being saved.</p></div></div><div v-if="failedTransfers.length" class="panel transfer-panel completed-panel"><div class="panel-heading"><h2>Needs attention</h2></div><article v-for="t in failedTransfers" :key="t.id" class="transfer-row compact"><span class="transfer-type" :class="[accent(t.kind),fileVisualClass(t.name,t.kind)]" :data-file-badge="fileBadge(t.name,t.kind)"><component :is="fileIcon(t.name,t.kind)" :size="25"/></span><div class="transfer-main"><strong>{{t.name}}</strong><span>{{t.detail}}</span></div><button class="text-button" @click="retry">Choose again</button><button class="icon-button" aria-label="Remove transfer record" @click="removeTransfer(t)"><X :size="17"/></button></article></div><div class="panel transfer-panel completed-panel"><div class="panel-heading"><h2>Completed</h2><button :disabled="!completeTransfers.length" @click="clearCompleted">Clear history</button></div><article v-for="t in completeTransfers" :key="t.id" class="transfer-row compact"><span class="transfer-type" :class="[accent(t.kind),fileVisualClass(t.name,t.kind)]" :data-file-badge="fileBadge(t.name,t.kind)"><component :is="fileIcon(t.name,t.kind)" :size="25"/></span><div class="transfer-main"><strong>{{t.name}}</strong><span>{{t.detail}}</span></div><Check :size="17"/></article><div v-if="!completeTransfers.length" class="empty-state compact-empty"><p>No completed uploads in this browser.</p></div></div></section>
         <section v-else-if="activeView==='trash'" class="page inner-page"><div class="page-title-row"><div><p class="eyebrow">RECOVERY</p><h1>Trash</h1><p>Restore an item or remove it permanently.</p></div><button class="danger-quiet" :disabled="!trashItems.length" @click="emptyTrash"><Trash2 :size="17"/>Empty trash</button></div><div class="notice-card"><Info :size="18"/>Permanent deletion cannot be undone.</div><div class="panel trash-panel"><div class="file-list-head"><span>Name</span><span>Deleted</span><span>Size</span><span></span></div><div v-for="item in trashItems" :key="item.id" class="trash-row"><span class="row-name"><span class="row-icon" :class="[item.accent,fileVisualClass(item.name,item.kind,item.mimeType)]" :data-file-badge="fileBadge(item.name,item.kind,item.mimeType)"><component :is="fileIcon(item.name,item.kind,item.mimeType)" :size="23"/></span><span><strong>{{item.name}}</strong><small>{{item.detail}}</small></span></span><span>{{item.modified}}</span><span>{{item.size}}</span><span class="trash-actions"><button @click="restore(item)"><ArchiveRestore :size="16"/>Restore</button><button class="danger-text-button" @click="deleteForever(item)">Delete forever</button></span></div><div v-if="!trashItems.length" class="empty-state"><h3>Trash is empty</h3></div></div></section>
         <section v-else class="page inner-page settings-page">
-          <div class="page-title-row"><div><p class="eyebrow">YOUR INOKU</p><h1>Settings & protection</h1><p>Your files stay private on this Leither node and are not published or advertised to other providers.</p></div></div>
-          <div class="settings-grid">
-            <section class="panel protection-panel">
-              <div class="panel-heading"><div><p class="eyebrow">STATUS</p><h2>{{connectionState==='connected'?'LifeDrive + local cache':'Local cache'}}</h2></div><ShieldCheck :size="30"/></div>
-              <p>Completed changes are committed to your local File MiMei. IndexedDB keeps a browser cache for faster previews.</p>
-              <button class="text-button" @click="modal='info'">View technical details <ChevronRight :size="15"/></button>
-            </section>
-            <section class="panel storage-panel">
-              <div class="panel-heading"><div><p class="eyebrow">DRIVE CONTENT</p><h2>{{formatSize(usedBytes)}} in files</h2></div><span>Private</span></div>
-              <div class="storage-donut"><div><strong>{{items.filter(i=>!i.trashedAt).length}}</strong><small>items</small></div></div>
-            </section>
-          </div>
-          <section class="panel capacity-panel">
-            <div class="panel-heading"><div><p class="eyebrow">SERVER CAPACITY</p><h2>Leither storage limit</h2></div><span v-if="storageSettings">{{storageSettings.storage_max}}</span></div>
+          <div class="page-title-row"><div><p class="eyebrow">YOUR LIFEDRIVE</p><h1>Settings</h1><p>See how much space you are using and choose a storage limit.</p></div></div>
+          <section class="panel storage-settings-panel">
+            <div class="storage-overview">
+              <div class="storage-overview-copy">
+                <p class="eyebrow">STORAGE</p>
+                <h2>{{storageSettings?`${formatSize(serverUsedBytes)} used`:`${formatSize(usedBytes)} in files`}}</h2>
+                <p>
+                  <template v-if="storageSettings">{{storageSettings.storage_max}} total · </template>
+                  {{formatSize(usedBytes)}} in LifeDrive files · {{items.filter(i=>!i.trashedAt).length}} item{{items.filter(i=>!i.trashedAt).length===1?'':'s'}}
+                </p>
+              </div>
+              <div class="storage-usage-ring" :style="{background:`conic-gradient(var(--terracotta) 0 ${Math.max(storageUsagePercent,1)}%, #e8e5dd ${Math.max(storageUsagePercent,1)}% 100%)`}">
+                <div><strong>{{storageSettings?`${Math.round(storageUsagePercent)}%`:items.filter(i=>!i.trashedAt).length}}</strong><small>{{storageSettings?'used':'items'}}</small></div>
+              </div>
+            </div>
             <div v-if="storageSettings" class="capacity-summary">
-              <div><strong>{{formatSize(serverUsedBytes)}} used</strong><span>of {{storageSettings.storage_max}}</span></div>
+              <div><strong>{{formatSize(serverUsedBytes)}} used</strong><span>{{storageSettings.storage_max}} limit</span></div>
               <div class="capacity-track"><span :style="{width:`${storageUsagePercent}%`}"></span></div>
-              <small>{{storageSettings.usage_available?'Usage reported by Leither':'Usage shown from files visible in this browser'}}</small>
             </div>
-            <div class="capacity-form">
-              <label><span>Maximum storage</span><div><input v-model="storageLimitGb" inputmode="numeric" pattern="[0-9]*" aria-label="Maximum storage in gigabytes"/><strong>GB</strong></div></label>
-              <button class="primary-button" :disabled="storageBusy||!storageLimitGb" @click="saveStorageLimit"><RefreshCw v-if="storageBusy" class="preview-spinner" :size="16"/>{{storageSaving?'Saving…':storageBusy?'Loading…':'Save limit'}}</button>
+            <div class="storage-limit-section">
+              <div class="storage-limit-heading"><div><p class="eyebrow">STORAGE LIMIT</p><h3>Maximum storage</h3></div><span v-if="storageSettings">{{storageSettings.storage_max}}</span></div>
+              <div class="capacity-form">
+                <label><span>Limit</span><div><input v-model="storageLimitGb" inputmode="numeric" pattern="[0-9]*" aria-label="Maximum storage in gigabytes"/><strong>GB</strong></div></label>
+                <button class="primary-button" :disabled="storageBusy||!storageLimitGb" @click="saveStorageLimit"><RefreshCw v-if="storageBusy" class="preview-spinner" :size="16"/>{{storageSaving?'Saving…':storageBusy?'Loading…':'Save limit'}}</button>
+              </div>
+              <p class="capacity-note"><Info :size="17"/><span>This limit includes LifeDrive and any other data saved on this server.</span></p>
+              <p v-if="storageRestartRequired" class="capacity-restart"><Check :size="17"/>Saved. Restart the server to use the new limit.</p>
+              <p v-if="storageError" class="capacity-error">{{storageError}}</p>
             </div>
-            <p class="capacity-note"><Info :size="17"/><span>This is the limit for all data stored by this Leither node, including LifeDrive. LifeDrive will not restart anything automatically.</span></p>
-            <p v-if="storageRestartRequired" class="capacity-restart"><Check :size="17"/>Saved. Restart the Leither service—or restart the server—to use the new limit.</p>
-            <p v-if="storageError" class="capacity-error">{{storageError}}</p>
+            <div class="settings-technical-link"><button class="text-button" @click="modal='info'"><Info :size="16"/>View technical details <ChevronRight :size="15"/></button></div>
           </section>
-          <section class="panel node-panel"><div class="panel-heading"><div><p class="eyebrow">SERVER TARGET</p><h2>LifeDrive on Leither</h2></div><span class="connection-pill" :class="connectionState"><span></span>{{connectionLabel}}</span></div><div class="node-details"><span><i><HardDrive :size="18"/></i><small>App ID</small><strong class="app-id-value">{{LIFEDRIVE_APP_ID}}</strong></span><span><i><Cloud :size="18"/></i><small>Node</small><strong>{{LEITHER_NODE_URL}}</strong></span><span class="version-detail"><i><Info :size="18"/></i><small>Current app version</small><strong>{{currentVersionLabel?`v${currentVersionLabel}`:'Unavailable'}}</strong></span></div><div class="compatibility-note"><ShieldCheck :size="17"/><p><strong>Native owner authentication</strong><br/>Leither verifies the expiring browser session and the owner’s MiMei rights before every operation.</p><button @click="modal='info'">Learn more</button></div></section>
-          <section class="panel devices-panel"><div class="panel-heading"><div><p class="eyebrow">ACCESS MODEL</p><h2>Household drive</h2></div><LockKeyhole :size="22"/></div><div class="device-row"><span><HardDrive :size="20"/></span><div><strong>{{ownerDisplayName}}</strong><small>@{{ownerSession?.username}} · The password remains on this physically owned Leither node.</small></div><span class="device-trust"><ShieldCheck :size="16"/>Owner</span><span></span></div></section>
         </section>
       </div>
     </main>
@@ -678,31 +677,33 @@ onMounted(()=>{
       </section>
       <section v-else-if="modal==='help'" class="modal-card guide-modal" role="dialog"><div class="modal-header"><div><p class="eyebrow">BEGINNER'S GUIDE</p><h2>Using Inoku</h2></div><button class="icon-button" aria-label="Close" @click="modal=null"><X :size="19"/></button></div><div class="guide-status"><ShieldCheck :size="22"/><div><strong>{{connectionState==='connected'?'Your uploads are stored on LifeDrive':'Your files remain available locally'}}</strong><p>Completed uploads are committed to the LifeDrive File MiMei, and this browser keeps a local cache for fast previews.</p></div></div><div class="help-content guide-steps"><p><strong>Open content</strong><span>Click a folder to enter it. Click a file to preview it.</span></p><p><strong>See details</strong><span>Double-click an item or choose Details from its three-dot menu.</span></p><p><strong>Add and organize</strong><span>Choose Add to upload files or create a folder. Use Select for batch actions.</span></p><p><strong>Find anything</strong><span>Use Search or press ⌘K / Ctrl+K.</span></p></div><div class="modal-footer"><button class="secondary-button" @click="modal='info'">Protection details</button><button class="primary-button" @click="modal=null">Start using Inoku</button></div></section>
       <section v-else-if="modal==='profile'" class="modal-card profile-editor-modal" role="dialog" aria-modal="true" aria-labelledby="profile-title">
-        <div class="modal-header"><div><p class="eyebrow">YOUR PROFILE</p><h2 id="profile-title">Profile and account</h2></div><button class="icon-button" aria-label="Close" @click="modal=null"><X :size="19"/></button></div>
-        <div class="profile-avatar-editor">
-          <button class="profile-avatar-picker" type="button" aria-label="Choose profile picture" @click="chooseProfileAvatar">
-            <img v-if="profileAvatarDataUrl" :src="profileAvatarDataUrl" alt="Profile picture preview"/>
-            <span v-else>{{profileDraftInitials}}</span>
-            <i><Camera :size="17"/></i>
-          </button>
-          <input ref="profileFileInput" class="visually-hidden" type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" @change="onProfileAvatar"/>
-          <div><strong>Profile picture</strong><p>JPG, PNG, WebP, GIF, or AVIF · up to 1.5 MB</p><div class="profile-avatar-actions"><button type="button" @click="chooseProfileAvatar">{{profileAvatarDataUrl?'Change':'Add picture'}}</button><button v-if="profileAvatarDataUrl" type="button" class="danger-text-button" @click="removeProfileAvatar">Remove</button></div></div>
-        </div>
-        <p v-if="profileAvatarError" class="profile-avatar-error" role="alert">{{profileAvatarError}}</p>
-        <div class="profile-fields">
-          <label class="field-label">Display name<input v-model="profileDisplayName" maxlength="80" placeholder="Name shown in LifeDrive"/></label>
-          <label class="field-label">Profile content<textarea v-model="profileBio" maxlength="500" rows="4" placeholder="A short introduction, family note, or anything you want to remember."></textarea><small>{{profileBio.length}} / 500</small></label>
-        </div>
-        <div class="profile-storage-note"><ShieldCheck :size="20"/><div><strong>Where this information is saved</strong><p v-if="demoMode">This is the hosted demo, so its sample profile stays only in this browser. An installed LifeDrive saves the profile in a private user-profile MiMei.</p><p v-else>Your username, UID, password, and access rights are managed by Leither. Display name and profile content are saved as JSON in your private profile MiMei. The picture is stored in IPFS and retained by a reference from that MiMei.</p></div></div>
-        <p v-if="profileSaveError" class="profile-save-error" role="alert">{{profileSaveError}}</p>
-        <dl class="profile-account-details">
-          <div><dt>Leither username</dt><dd>@{{ownerSession?.username}}</dd></div>
-          <div><dt>User profile MiMei</dt><dd>{{activeProfile?.mid||'—'}}</dd></div>
-          <div><dt>Drive MiMei</dt><dd>{{ownerMid||'—'}}</dd></div>
-        </dl>
-        <div class="modal-footer profile-modal-footer"><button v-if="!demoMode" class="danger-quiet" @click="signOutOwner">Sign out</button><span></span><button class="secondary-button" @click="modal=null">Cancel</button><button class="primary-button" :disabled="profileSaving||!profileDisplayName.trim()" @click="saveProfile"><RefreshCw v-if="profileSaving" class="preview-spinner" :size="16"/>{{profileSaving?'Saving…':'Save profile'}}</button></div>
+        <div class="modal-header profile-modal-header"><div><p class="eyebrow">YOUR PROFILE</p><h2 id="profile-title">Profile and account</h2></div><button class="icon-button" aria-label="Close" @click="modal=null"><X :size="19"/></button></div>
+        <form class="profile-editor-form" @submit.prevent="saveProfile">
+          <div class="profile-modal-scroll">
+            <div class="profile-avatar-editor">
+              <button class="profile-avatar-picker" type="button" aria-label="Choose profile picture" @click="chooseProfileAvatar">
+                <img v-if="profileAvatarDataUrl" :src="profileAvatarDataUrl" alt="Profile picture preview"/>
+                <span v-else>{{profileDraftInitials}}</span>
+                <i><Camera :size="17"/></i>
+              </button>
+              <input ref="profileFileInput" class="visually-hidden" type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" @change="onProfileAvatar"/>
+              <label class="field-label profile-display-name">Display name<input v-model="profileDisplayName" name="profile-display-name" autocomplete="nickname" autocapitalize="words" maxlength="80" placeholder="Name shown in LifeDrive"/></label>
+            </div>
+            <p v-if="profileAvatarError" class="profile-avatar-error" role="alert">{{profileAvatarError}}</p>
+            <div class="profile-fields">
+              <label class="field-label">Profile content<textarea v-model="profileBio" maxlength="500" rows="4" placeholder="A short introduction, family note, or anything you want to remember."></textarea><small>{{profileBio.length}} / 500</small></label>
+            </div>
+            <p v-if="profileSaveError" class="profile-save-error" role="alert">{{profileSaveError}}</p>
+            <dl class="profile-account-details">
+              <div><dt>Leither username</dt><dd>@{{ownerSession?.username}}</dd></div>
+              <div><dt>User profile MiMei</dt><dd>{{activeProfile?.mid||'—'}}</dd></div>
+              <div><dt>Drive MiMei</dt><dd>{{ownerMid||'—'}}</dd></div>
+            </dl>
+          </div>
+          <div class="modal-footer profile-modal-footer"><button v-if="!demoMode" type="button" class="danger-quiet" @click="signOutOwner">Sign out</button><span></span><button type="button" class="secondary-button" @click="modal=null">Cancel</button><button type="submit" class="primary-button" :disabled="profileSaving||profileSavePending||!profileDisplayName.trim()"><RefreshCw v-if="profileSaving" class="preview-spinner" :size="16"/>{{profileSavePending?'Saving in background':profileSaving?'Saving…':'Save profile'}}</button></div>
+        </form>
       </section>
-      <section v-else class="modal-card" role="dialog"><div class="modal-header"><div><p class="eyebrow">LIFEDRIVE STATUS</p><h2>Technical details</h2></div><button class="icon-button" aria-label="Close" @click="modal=null"><X :size="19"/></button></div><div class="technical-grid"><div><small>Leither app ID</small><strong>{{LIFEDRIVE_APP_ID}}</strong></div><div><small>Node</small><strong>{{LEITHER_NODE_URL}}</strong></div><div><small>Server storage</small><strong>Private local File MiMei</strong></div><div><small>Distribution</small><strong>Not published or advertised</strong></div><div><small>Local cache</small><strong>IndexedDB</strong></div><div><small>Read state</small><strong>last</strong></div><div><small>Write commit</small><strong>/appDrive → MFSetCid</strong></div><div><small>Data model</small><strong>Direct files and directories</strong></div><div><small>Authorization</small><strong>Leither SID + native MiMei rights</strong></div></div><div class="modal-footer"><button class="primary-button" @click="modal=null">Done</button></div></section>
+      <section v-else class="modal-card" role="dialog"><div class="modal-header"><div><p class="eyebrow">LIFEDRIVE STATUS</p><h2>Technical details</h2></div><button class="icon-button" aria-label="Close" @click="modal=null"><X :size="19"/></button></div><div class="technical-grid"><div><small>App version</small><strong>{{currentVersionLabel?`v${currentVersionLabel}`:'Unavailable'}}</strong></div><div><small>Leither app ID</small><strong>{{LIFEDRIVE_APP_ID}}</strong></div><div><small>Node</small><strong>{{LEITHER_NODE_URL}}</strong></div><div><small>Server storage</small><strong>Private local File MiMei</strong></div><div><small>Distribution</small><strong>Not published or advertised</strong></div><div><small>Local cache</small><strong>IndexedDB</strong></div><div><small>Read state</small><strong>last</strong></div><div><small>Write commit</small><strong>/appDrive → MFSetCid</strong></div><div><small>Data model</small><strong>Direct files and directories</strong></div><div><small>Authorization</small><strong>Leither SID + native MiMei rights</strong></div></div><div class="modal-footer"><button class="primary-button" @click="modal=null">Done</button></div></section>
     </div>
     <Transition name="toast"><div v-if="toast" class="toast-message"><Check :size="20"/>{{toast}}</div></Transition>
     <nav class="mobile-bottom-nav"><button v-for="n in nav" :key="n.id" :class="{active:activeView===n.id}" @click="n.id==='files'?goHome():go(n.id)"><component :is="n.icon" :size="19"/><span>{{n.label}}</span></button></nav>

@@ -236,24 +236,6 @@ select:focus-visible,
   cursor: pointer;
 }
 
-.profile-card {
-  display: grid;
-  grid-template-columns: 38px 1fr auto;
-  align-items: center;
-  gap: 9px;
-  width: 100%;
-  padding: 10px 8px;
-  border: 0;
-  border-radius: 14px;
-  background: transparent;
-  text-align: left;
-  cursor: pointer;
-}
-
-.profile-card:hover {
-  background: rgba(32, 48, 43, 0.045);
-}
-
 .avatar {
   display: grid;
   width: 36px;
@@ -275,25 +257,6 @@ select:focus-visible,
 
 .avatar-has-image {
   background: #e7e3d9;
-}
-
-.profile-copy {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-}
-
-.profile-copy strong {
-  overflow: hidden;
-  font-size: 15px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.profile-copy small {
-  margin-top: 2px;
-  color: var(--muted);
-  font-size: 13px;
 }
 
 .main-shell {
@@ -1955,6 +1918,119 @@ h1 {
 .capacity-restart { color: var(--moss); font-weight: 650; }
 .capacity-error { margin: 10px 0 0; color: #a04632; font-size: 13px; }
 
+.storage-settings-panel {
+  max-width: 860px;
+  margin-bottom: 18px;
+  overflow: hidden;
+  padding: 0;
+}
+
+.storage-overview {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 30px;
+  padding: 30px;
+}
+
+.storage-overview-copy h2 {
+  margin: 7px 0 8px;
+  font-size: 30px;
+  letter-spacing: -0.035em;
+}
+
+.storage-overview-copy > p:last-child {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.storage-usage-ring {
+  position: relative;
+  display: grid;
+  width: 112px;
+  height: 112px;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 50%;
+}
+
+.storage-usage-ring::before {
+  position: absolute;
+  width: 82px;
+  height: 82px;
+  border-radius: 50%;
+  background: var(--surface);
+  content: "";
+}
+
+.storage-usage-ring > div {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  text-align: center;
+}
+
+.storage-usage-ring strong {
+  font-size: 21px;
+}
+
+.storage-usage-ring small {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.storage-settings-panel > .capacity-summary {
+  margin: 0 30px 30px;
+}
+
+.storage-limit-section {
+  padding: 26px 30px 28px;
+  border-top: 1px solid var(--line);
+  background: color-mix(in srgb, var(--paper) 58%, var(--surface));
+}
+
+.storage-limit-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  margin-bottom: 20px;
+}
+
+.storage-limit-heading h3 {
+  margin: 6px 0 0;
+  font-size: 20px;
+  letter-spacing: -0.02em;
+}
+
+.storage-limit-heading > span {
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: var(--moss-soft);
+  color: var(--moss);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.settings-technical-link {
+  display: flex;
+  justify-content: flex-end;
+  padding: 17px 30px;
+  border-top: 1px solid var(--line);
+}
+
+.settings-technical-link .text-button {
+  gap: 6px;
+  color: var(--muted);
+}
+
+.settings-technical-link .text-button:hover {
+  color: var(--moss);
+}
+
 .node-details {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -3527,15 +3603,43 @@ button:disabled {
 }
 
 .profile-editor-modal {
+  display: flex;
   width: min(570px, 100%);
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+}
+
+.profile-modal-header {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 23px 23px 0;
+}
+
+.profile-editor-form {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+}
+
+.profile-modal-scroll {
+  min-height: 0;
+  flex: 1;
+  overflow-y: auto;
+  padding: 20px 23px 10px;
 }
 
 .profile-avatar-editor {
   display: grid;
-  grid-template-columns: 96px minmax(0, 1fr);
+  grid-template-columns: 92px minmax(0, 1fr);
   align-items: center;
   gap: 18px;
-  padding: 4px 0 20px;
+  padding: 4px 0 22px;
+}
+
+.profile-display-name {
+  min-width: 0;
 }
 
 .profile-avatar-picker {
@@ -3578,37 +3682,8 @@ button:disabled {
   font-style: normal;
 }
 
-.profile-avatar-editor > div > strong {
-  font-size: 16px;
-}
-
-.profile-avatar-editor > div > p {
-  margin: 5px 0 11px;
-  color: var(--muted);
-  font-size: 12.5px;
-}
-
-.profile-avatar-actions {
-  display: flex;
-  gap: 13px;
-}
-
-.profile-avatar-actions button {
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--moss);
-  font-size: 13px;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.profile-avatar-actions .danger-text-button {
-  color: var(--danger);
-}
-
 .profile-avatar-error {
-  margin: -10px 0 17px;
+  margin: 0 0 17px;
   color: var(--danger);
   font-size: 13px;
 }
@@ -3644,34 +3719,6 @@ button:disabled {
   color: var(--muted);
   font-size: 11px;
   font-weight: 500;
-}
-
-.profile-storage-note {
-  display: flex;
-  align-items: flex-start;
-  gap: 11px;
-  margin-top: 19px;
-  padding: 14px;
-  border: 1px solid #cbd9cc;
-  border-radius: 13px;
-  background: #edf3ec;
-  color: #426049;
-}
-
-.profile-storage-note > svg {
-  flex: 0 0 auto;
-  margin-top: 1px;
-}
-
-.profile-storage-note strong {
-  font-size: 13px;
-}
-
-.profile-storage-note p {
-  margin: 3px 0 0;
-  color: #617368;
-  font-size: 12px;
-  line-height: 1.5;
 }
 
 .profile-save-error {
@@ -3718,6 +3765,11 @@ button:disabled {
 
 .profile-modal-footer {
   align-items: center;
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 16px 23px 18px;
+  background: var(--surface);
+  box-shadow: 0 -10px 24px rgba(35, 42, 38, 0.04);
 }
 
 .profile-modal-footer > span {
@@ -3726,7 +3778,8 @@ button:disabled {
 
 @media (max-width: 520px) {
   .profile-avatar-editor {
-    grid-template-columns: 76px minmax(0, 1fr);
+    grid-template-columns: 72px minmax(0, 1fr);
+    gap: 14px;
   }
 
   .profile-avatar-picker {
@@ -3751,10 +3804,6 @@ button:disabled {
     display: none;
   }
 
-  .profile-modal-footer .danger-quiet {
-    width: 100%;
-    justify-content: center;
-  }
 }
 
 .owner-details {
@@ -4019,6 +4068,39 @@ button:disabled {
 .preview-next { right: 22px; }
 
 @media (max-width: 760px) {
+  .storage-overview {
+    align-items: flex-start;
+    gap: 18px;
+    padding: 22px;
+  }
+
+  .storage-overview-copy h2 {
+    font-size: 25px;
+  }
+
+  .storage-usage-ring {
+    width: 92px;
+    height: 92px;
+  }
+
+  .storage-usage-ring::before {
+    width: 68px;
+    height: 68px;
+  }
+
+  .storage-settings-panel > .capacity-summary {
+    margin: 0 22px 24px;
+  }
+
+  .storage-limit-section {
+    padding: 22px;
+  }
+
+  .settings-technical-link {
+    justify-content: flex-start;
+    padding: 16px 22px;
+  }
+
   .capacity-form {
     align-items: stretch;
     flex-direction: column;

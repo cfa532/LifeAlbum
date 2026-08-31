@@ -166,21 +166,17 @@ export async function getOwnerProfile() {
 export async function setOwnerProfile(profile: {
   displayName: string;
   bio: string;
-  avatarAction: "keep" | "replace" | "remove";
-  avatarCid?: string;
-  avatarMediaType?: string;
+  avatarAction: "keep" | "remove";
 }) {
   const result = await run<{ drive_mid: string; profile_mid: string; version: string; profile: OwnerProfile }>("profile_set", {
     display_name: profile.displayName,
     bio: profile.bio,
     avatar_action: profile.avatarAction,
-    avatar_cid: profile.avatarCid || "",
-    avatar_media_type: profile.avatarMediaType || "",
   });
   return result.profile;
 }
 
-export async function uploadProfileAvatar(file: File): Promise<{ cid: string; mediaType: string }> {
+export async function uploadProfileAvatar(file: File, profile: { displayName: string; bio: string }): Promise<OwnerProfile> {
   requireLeitherRuntime();
   const chunkSize = 256 * 1024;
   let uploadId = "";
@@ -200,14 +196,16 @@ export async function uploadProfileAvatar(file: File): Promise<{ cid: string; me
       offset = nextOffset;
     }
     if (!uploadId) throw new Error("lifedrive.profile.avatar_upload_failed");
-    const completed = await runUpload<{ cid: string; media_type: string }>("profile_avatar_upload", {
+    const completed = await runUpload<{ cid: string; media_type: string; profile: OwnerProfile }>("profile_avatar_upload", {
       upload_id: uploadId,
       finished: "true",
       size: String(file.size),
       mime_type: file.type,
+      display_name: profile.displayName,
+      bio: profile.bio,
     });
-    if (!completed.cid) throw new Error("lifedrive.profile.avatar_upload_failed");
-    return { cid: completed.cid, mediaType: completed.media_type || file.type };
+    if (!completed.cid || !completed.profile) throw new Error("lifedrive.profile.avatar_upload_failed");
+    return completed.profile;
   } catch (error) {
     if (uploadId) {
       try { await runUpload("profile_avatar_abort", { upload_id: uploadId }); } catch { /* best-effort cleanup */ }

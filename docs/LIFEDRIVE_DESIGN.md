@@ -169,6 +169,8 @@ Clients may keep local item IDs for UI stability, but the Phase I remote identit
 
 ## 8. Security
 
+The detailed device-key decision record, lifecycle, operational commands, and residual risks are maintained in [`docs/zh-CN/LIFEDRIVE_LEITHER_AUTH_REVIEW.md`](zh-CN/LIFEDRIVE_LEITHER_AUTH_REVIEW.md).
+
 All privileged operations pass through the shared Go authorization boundary. Each approved browser holds a distinct Ed25519 `sodiumv2` key and locally signs a 15-minute `CertFor=Self` PPT. Leither's `LoginWithPPT` returns a one-hour SID; the client verifies that `GetVar(sid, "userid")` equals both the login reply and expected device-key UID. The server derives the drive with the publisher identity and verifies the caller's native MiMei rights by opening `last` for views or `cur` for mutations. A newly granted empty drive has no `last` yet, so its first owner check falls back to the same MiMei's `cur` rights and initializes the first committed root through `drive_open`.
 
 The installer produces a mode-0600 identity bundle outside the application directory and binds it to that LifeDrive App MID. After one import, the browser verifies the public/private key pair, stores the private key as a non-exportable WebCrypto key scoped by App MID, and keeps only the correspondingly scoped expiring SID in session storage; PPTs exist only in memory during login. The offline bundle is the device recovery copy. The publisher or node host identity can authorize a replacement device but is never sent to the browser or stored in the application directory.

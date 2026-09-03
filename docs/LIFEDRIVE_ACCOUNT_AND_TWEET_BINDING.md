@@ -12,7 +12,7 @@ The existing Tweet system has web, iOS, and Android clients backed by TweetBacke
 
 This document records the current design direction. It intentionally leaves several policy choices open for further consideration.
 
-> Current implementation note: the deployed Phase I web app requires one native local Leither owner created during terminal setup. That username is also the default `inoku.uk` label, while `--skip-domain` omits only public-address registration. There is no anonymous-drive-to-account migration and no Tweet binding in the current application. The remainder of this document is retained as a possible future model and does not override the implemented contracts in `LIFEDRIVE_DESIGN.md`, `LIFEDRIVE_FUNCTIONAL_REQUIREMENTS.md`, or `LIFEDRIVE_SERVER_APP.md`.
+> Current implementation note: the Phase I web app uses one owner with one or more native Leither device-key identities created during terminal setup. The chosen public name is only the default `inoku.uk` label, while `--skip-domain` omits only public-address registration. There is no anonymous-drive-to-account migration and no Tweet binding in the current application. The remainder of this document is retained as a possible future model and does not override the implemented contracts in `LIFEDRIVE_DESIGN.md`, `LIFEDRIVE_FUNCTIONAL_REQUIREMENTS.md`, or `LIFEDRIVE_SERVER_APP.md`.
 
 ## 2. Design Principles
 

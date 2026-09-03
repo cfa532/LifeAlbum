@@ -119,7 +119,7 @@ The user must confirm a previously unseen node identity. A changed identity for 
 ### 4.2 Native Owner Phase I
 
 - Show the configured node and deterministic `lifeDrive` drive after owner sign-in.
-- Ask only for the local LifeDrive owner name and password; keep only the expiring native SID in browser session storage.
+- Ask the owner to import the installer-created device identity once; keep its private key non-exportable in browser storage and keep only the expiring native SID in App-MID-scoped session storage.
 - Explain that the physically owned node's retained identity is recovery authority without asking for a key filename or private key.
 - Do not show device registration or delegated-access controls before those features exist.
 

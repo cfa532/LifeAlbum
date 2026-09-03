@@ -69,7 +69,7 @@ fi
 
 echo "LifeDrive published"
 echo "App MID: $app_id"
-echo "The SSH setup command can now create or recover the owner and request an Inoku address:"
+echo "The local setup command can now create the first device identity and request an Inoku address:"
 echo "$LEITHER_WORKDIR/$APP_NAME/lifeDrive-setup.sh"
 echo "AV1 administrators can register an address manually with:"
 echo "register-username.sh <username> $app_id"

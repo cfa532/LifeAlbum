@@ -7,9 +7,9 @@ import (
 )
 
 const (
-	profileSchemaVersion = 3
+	profileSchemaVersion = 4
 	profileExt           = "lifedrive.user-profile/v1"
-	profileMarkPrefix    = "user-profile:"
+	ownerProfileMark     = "owner-profile"
 	maxDisplayNameRunes  = 80
 	maxProfileBioRunes   = 500
 	maxAvatarBytes       = 1500000
@@ -40,7 +40,7 @@ func profileMID(c *ctx, access *driveAccess) (string, error) {
 		access.authorSID,
 		c.str("aid"),
 		profileExt,
-		profileMarkPrefix+access.userID,
+		ownerProfileMark,
 		fileType,
 		driveRight,
 	)
@@ -81,17 +81,6 @@ func profileDataFromHandle(c *ctx, access *driveAccess, mid, handle string) (own
 	}
 	if err := json.Unmarshal(data, &profile); err != nil {
 		return ownerProfile{Version: profileSchemaVersion, MID: mid}, false, fmt.Errorf("invalid profile record")
-	}
-	// Schema 2 used the native Leither UID as the profile identifier. Accept it
-	// for one read so the next save can rewrite the object with its own MiMei MID.
-	if profile.Version == 2 && profile.MID == "" {
-		var legacy struct {
-			UID string `json:"uid"`
-		}
-		if json.Unmarshal(data, &legacy) == nil && legacy.UID == access.userID {
-			profile.Version = profileSchemaVersion
-			profile.MID = mid
-		}
 	}
 	if profile.Version != profileSchemaVersion || profile.MID != mid ||
 		!validAvatarCID(profile.AvatarCID) || !validAvatarMediaType(profile.AvatarMediaType) ||

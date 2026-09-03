@@ -1,9 +1,11 @@
 import hprose from "hprose-html5";
+import { createDeviceLoginPPT } from "./deviceIdentity";
 import { LIFEDRIVE_APP_ID, LEITHER_NODE_URL, requireLeitherRuntime } from "./leitherRuntime";
 import { isAuthenticationError, normalizeLoginReply, readOwnerSession, removeOwnerSession, type OwnerSession, writeOwnerSession } from "./ownerAuth";
 
 const API_VERSION = "v1";
 const MAX_READ_CHUNK = 524288;
+const SESSION_RENEW_AFTER_MS = 45 * 60 * 1000;
 
 export type RemoteObject = {
   object_id: string;
@@ -54,15 +56,31 @@ export { LEITHER_NODE_URL };
 
 let rpcClient: ReturnType<typeof hprose.Client.create> | null = null;
 let uploadRpcClient: ReturnType<typeof hprose.Client.create> | null = null;
+let authRpcClient: ReturnType<typeof hprose.Client.create> | null = null;
 let ownerSession: OwnerSession | null = null;
+let ownerLoginPromise: Promise<OwnerSession> | null = null;
 
 function client() {
   requireLeitherRuntime();
   if (!rpcClient) {
-    rpcClient = hprose.Client.create(`${LEITHER_NODE_URL}/webapi/`, ["RunMApp", "Login", "Logout"]);
+    rpcClient = hprose.Client.create(`${LEITHER_NODE_URL}/webapi/`, ["RunMApp"]);
     rpcClient.timeout = 45000;
   }
   return rpcClient;
+}
+
+function authClient() {
+  requireLeitherRuntime();
+  if (!authRpcClient) {
+    const endpoint = new URL(LEITHER_NODE_URL);
+    endpoint.protocol = endpoint.protocol === "https:" ? "wss:" : "ws:";
+    endpoint.pathname = "/ws/";
+    endpoint.search = "";
+    endpoint.hash = "";
+    authRpcClient = hprose.Client.create(endpoint.toString(), ["LoginWithPPT", "GetVar", "Logout"]);
+    authRpcClient.timeout = 45000;
+  }
+  return authRpcClient;
 }
 
 function uploadClient() {
@@ -79,8 +97,9 @@ function requestId() {
 }
 
 async function runWith<T>(rpc: ReturnType<typeof hprose.Client.create>, entry: string, values: Record<string, unknown> = {}, args: unknown[] = []): Promise<T> {
-  const session = getOwnerSession();
+  let session = getOwnerSession();
   if (!session) throw new Error("lifedrive.auth.required");
+  if (Date.now() - session.createdAt >= SESSION_RENEW_AFTER_MS) session = await loginOwner();
   const request = {
     aid: LIFEDRIVE_APP_ID,
     ver: "last",
@@ -108,29 +127,49 @@ async function runUpload<T>(entry: string, values: Record<string, unknown> = {},
 }
 
 export function getOwnerSession() {
-  if (!ownerSession) ownerSession = readOwnerSession();
+  if (!ownerSession) ownerSession = readOwnerSession(LIFEDRIVE_APP_ID);
   return ownerSession;
 }
 
 export function clearOwnerSession() {
   ownerSession = null;
-  removeOwnerSession();
+  removeOwnerSession(LIFEDRIVE_APP_ID);
 }
 
-export async function loginOwner(username: string, password: string) {
+async function loginOwnerOnce() {
   requireLeitherRuntime();
-  const reply = await client().Login(username.trim(), password);
-  const session = normalizeLoginReply(reply, username);
+  const previousSession = getOwnerSession();
+  const { ppt, identity } = await createDeviceLoginPPT(LIFEDRIVE_APP_ID);
+  const reply = await authClient().LoginWithPPT(ppt);
+  const session = normalizeLoginReply(reply, identity);
+  const verifiedUID = await authClient().GetVar(session.sid, "userid");
+  if (verifiedUID !== session.uid) {
+    try { await authClient().Logout(session.sid, "LifeDrive rejected inconsistent key identity"); } catch { /* the session is unusable */ }
+    throw new Error("lifedrive.auth.identity_mismatch");
+  }
   ownerSession = session;
   writeOwnerSession(session);
+  if (previousSession && previousSession.sid !== session.sid) {
+    try { await authClient().Logout(previousSession.sid, "LifeDrive renewed device session"); } catch { /* the replacement session is already active */ }
+  }
   return session;
 }
 
+export function loginOwner(): Promise<OwnerSession> {
+  if (!ownerLoginPromise) {
+    ownerLoginPromise = loginOwnerOnce().finally(() => { ownerLoginPromise = null; });
+  }
+  return ownerLoginPromise;
+}
+
 export async function logoutOwner() {
+  if (ownerLoginPromise) {
+    try { await ownerLoginPromise; } catch { /* continue clearing any previous session */ }
+  }
   const session = getOwnerSession();
   clearOwnerSession();
   if (!session) return;
-  try { await client().Logout(session.sid, "LifeDrive owner logout"); } catch { /* local session is already cleared */ }
+  try { await authClient().Logout(session.sid, "LifeDrive owner logout"); } catch { /* local session is already cleared */ }
 }
 
 export async function validateOwnerSession() {

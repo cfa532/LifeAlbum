@@ -8,6 +8,7 @@ import {
   Presentation, ShieldCheck, SlidersHorizontal, Trash2, Upload, Wifi, X,
 } from "lucide-vue-next";
 import { deleteFileBlob, getFileBlob, LIFEDRIVE_APP_ID, loadDriveState, putFileBlob, saveDriveState } from "./driveStorage";
+import { installDeviceIdentity, loadDeviceIdentity, removeDeviceIdentity, type DeviceIdentityMetadata } from "./deviceIdentity";
 import { copyOnLeither, createFolderOnLeither, getLeitherHealth, getOwnerProfile, getOwnerSession, getStorageSettings, LEITHER_NODE_URL, listLeitherObjects, listLeitherTrash, loginOwner, logoutOwner, moveOnLeither, purgeOnLeither, readFromLeither, restoreOnLeither, setOwnerProfile, setStorageMax, trashOnLeither, type RemoteObject, type StorageSettings, uploadProfileAvatar, uploadToLeither, validateOwnerSession } from "./leitherClient";
 import type { OwnerSession } from "./ownerAuth";
 
@@ -41,9 +42,9 @@ const initialItems=(saved?.items??seedItems).filter(item=>!legacyDemoItems.has(i
 const initialTransfers=(saved?.transfers??seedTransfers).filter(transfer=>!legacyDemoTransfers.has(transfer.id)).map(transfer=>transfer.status==="active"||transfer.status==="paused"?{...transfer,status:"failed" as const,detail:"Interrupted before completion"}:transfer);
 const items=ref(initialItems), transfers=ref(initialTransfers), shares=ref(saved?.shares??[]), profiles=ref(saved?.profiles??{});
 const connectionState=ref<"connecting"|"connected"|"offline">("connecting"), remoteObjects=ref<Record<string,RemoteObject>>({});
-const restoredOwnerSession=getOwnerSession()??(demoMode?{sid:"demo-session",uid:"demo-owner",username:"local-owner"}:null);
+const restoredOwnerSession=getOwnerSession()??(demoMode?{appId:"demo-app",createdAt:Date.now(),sid:"demo-session",uid:"demo-owner",deviceLabel:"Demo browser",publicUsername:"local-owner",authMode:"leither-key" as const}:null);
 const ownerSession=ref<OwnerSession|null>(restoredOwnerSession),authState=ref<"checking"|"required"|"authenticated">(demoMode?"authenticated":ownerSession.value?"checking":"required");
-const ownerName=ref(ownerSession.value?.username??""),ownerPassword=ref(""),authBusy=ref(false),authError=ref("");
+const ownerDevice=ref<DeviceIdentityMetadata|null>(null),authBusy=ref(false),authError=ref("");
 const ownerMid=ref("");
 const storageSettings=ref<StorageSettings|null>(null),storageLimitGb=ref(""),storageBusy=ref(false),storageSaving=ref(false),storageError=ref(""),storageRestartRequired=ref(false);
 const profile=ref<UserProfile|null>(demoMode&&ownerSession.value?profiles.value[ownerSession.value.uid]??null:null),profileSaving=ref(false),profileSavePending=ref(false),profileSaveError=ref("");
@@ -58,7 +59,7 @@ const shareAccessPassword=ref(""), shareAccessError=ref(""), shareAccessBlocked=
 const installedServerVersion=ref(""), installedManifest=ref<UpdateManifest|null>(null), updateManifest=ref<UpdateManifest|null>(null);
 const profileDisplayName=ref(""), profileBio=ref(""), profileAvatarDataUrl=ref(""), profileAvatarFile=ref<File|null>(null), profileAvatarError=ref("");
 const driveDropActive=ref(false);let driveDragDepth=0;
-const fileInput=ref<HTMLInputElement|null>(null), profileFileInput=ref<HTMLInputElement|null>(null), searchInput=ref<HTMLInputElement|null>(null), thumbnailUrls=ref<Record<string,string>>({}), previewUrl=ref(""), previewText=ref<string|null>(null), previewLoading=ref(false); let toastTimer:number|undefined, itemClickTimer:number|undefined, thumbnailRun=0;
+const fileInput=ref<HTMLInputElement|null>(null), identityFileInput=ref<HTMLInputElement|null>(null), profileFileInput=ref<HTMLInputElement|null>(null), searchInput=ref<HTMLInputElement|null>(null), thumbnailUrls=ref<Record<string,string>>({}), previewUrl=ref(""), previewText=ref<string|null>(null), previewLoading=ref(false); let toastTimer:number|undefined, itemClickTimer:number|undefined, thumbnailRun=0;
 
 const nav=computed(()=>[
   {id:"files" as View,label:"Files",icon:Files},{id:"search" as View,label:"Search",icon:Search},
@@ -85,7 +86,7 @@ const updateAvailable=computed(()=>Boolean(currentVersionLabel.value&&updateMani
 const createdShare=computed(()=>shares.value.find(share=>share.token===shareCreatedToken.value)??null);
 const shareSettingsValid=computed(()=>Number.isInteger(shareMaxDownloads.value)&&shareMaxDownloads.value>0&&shareMaxDownloads.value<=10000&&Date.parse(shareExpiresAt.value)>Date.now()&&(!sharePasswordEnabled.value||sharePassword.value.length===6));
 const activeProfile=computed(()=>profile.value??undefined);
-const ownerDisplayName=computed(()=>activeProfile.value?.displayName.trim()||ownerSession.value?.username||"LifeDrive owner");
+const ownerDisplayName=computed(()=>activeProfile.value?.displayName.trim()||ownerSession.value?.publicUsername||ownerSession.value?.deviceLabel||"LifeDrive owner");
 const ownerAvatarDataUrl=computed(()=>activeProfile.value?.avatarDataUrl||"");
 const ownerInitials=computed(()=>ownerDisplayName.value.trim().split(/\s+/).map(part=>part[0]).join("").slice(0,2).toUpperCase()||"LO");
 const profileDraftInitials=computed(()=>profileDisplayName.value.trim().split(/\s+/).map(part=>part[0]).join("").slice(0,2).toUpperCase()||ownerInitials.value);
@@ -275,17 +276,30 @@ async function syncFromLeither(){
 }
 async function bootstrapOwner(){
   if(demoMode){ownerMid.value="demo-lifeDrive-file-mimei";authState.value="authenticated";connectionState.value="offline";await loadOwnerProfile();return}
+  try{ownerDevice.value=await loadDeviceIdentity(LIFEDRIVE_APP_ID)}catch{ownerDevice.value=null;authError.value="This browser could not open its protected device identity."}
   const restored=getOwnerSession();
-  if(!restored){authState.value="required";return}
+  if(!restored){if(ownerDevice.value){await submitOwnerLogin()}else authState.value="required";return}
   try{const access=await validateOwnerSession();ownerMid.value=access.drive_mid??"";ownerSession.value=restored;authState.value="authenticated";await Promise.all([loadOwnerProfile(),syncFromLeither()])}
-  catch{ownerMid.value="";ownerSession.value=null;authState.value="required";authError.value="Your session ended. Sign in again."}
+  catch{ownerMid.value="";ownerSession.value=null;if(ownerDevice.value){await submitOwnerLogin()}else{authState.value="required";authError.value="Your session ended. Pair this browser again."}}
 }
 async function submitOwnerLogin(){
-  if(authBusy.value||!ownerName.value.trim())return;
-  authBusy.value=true;authError.value="";
-  try{const session=await loginOwner(ownerName.value,ownerPassword.value);const access=await validateOwnerSession();ownerMid.value=access.drive_mid??"";ownerSession.value=session;ownerPassword.value="";authState.value="authenticated";await Promise.all([loadOwnerProfile(),syncFromLeither()])}
-  catch(error){await logoutOwner();ownerMid.value="";ownerSession.value=null;const code=error instanceof Error?error.message:"";authError.value=code.includes("not_owner")||code.includes("permission")?"This Leither account is not a LifeDrive owner.":"The owner name or password was not accepted."}
-  finally{ownerPassword.value="";authBusy.value=false}
+  if(authBusy.value||!ownerDevice.value)return;
+  authBusy.value=true;authState.value="checking";authError.value="";
+  try{const session=await loginOwner();const access=await validateOwnerSession();ownerMid.value=access.drive_mid??"";ownerSession.value=session;authState.value="authenticated";await Promise.all([loadOwnerProfile(),syncFromLeither()])}
+  catch(error){await logoutOwner();ownerMid.value="";ownerSession.value=null;authState.value="required";const code=error instanceof Error?error.message:"";authError.value=code.includes("ed25519_unavailable")?"This browser cannot use the Ed25519 device key required by Leither.":code.includes("permission")||code.includes("not_owner")?"This device key is not authorized for this LifeDrive.":"LifeDrive could not verify this device with Leither."}
+  finally{authBusy.value=false}
+}
+function chooseIdentityFile(){identityFileInput.value?.click()}
+async function onIdentityFile(event:Event){
+  const input=event.target as HTMLInputElement,file=input.files?.[0];input.value="";if(!file||authBusy.value)return;
+  authBusy.value=true;authState.value="checking";authError.value="";
+  try{ownerDevice.value=await installDeviceIdentity(file,LIFEDRIVE_APP_ID)}
+  catch(error){authState.value="required";const code=error instanceof Error?error.message:"";authError.value=code.includes("ed25519_unavailable")?"This browser cannot protect a Leither Ed25519 device key.":code.includes("wrong_lifedrive_identity")?"That identity belongs to a different LifeDrive.":"That file is not a valid LifeDrive device identity.";authBusy.value=false;return}
+  authBusy.value=false;await submitOwnerLogin()
+}
+async function forgetThisDevice(){
+  if(!demoMode){await logoutOwner();await removeDeviceIdentity(LIFEDRIVE_APP_ID)}
+  ownerDevice.value=null;ownerMid.value="";ownerSession.value=null;profile.value=null;authState.value="required";modal.value=null;authError.value="This browser is no longer paired. Your recovery identity file can pair it again.";
 }
 async function loadStorageSettings(){
   if(authState.value!=="authenticated"||storageBusy.value)return;
@@ -304,7 +318,7 @@ async function saveStorageLimit(){
 }
 function openProfile(){
   const current=activeProfile.value;
-  profileDisplayName.value=current?.displayName||ownerSession.value?.username||"";
+  profileDisplayName.value=current?.displayName||ownerSession.value?.publicUsername||"";
   profileBio.value=current?.bio||"";
   profileAvatarDataUrl.value=current?.avatarDataUrl||"";
   profileAvatarFile.value=null;
@@ -317,8 +331,8 @@ async function loadOwnerProfile(){
   if(demoMode){profile.value=profiles.value[session.uid]??{mid:"demo-user-profile-mimei",displayName:"Local Owner",bio:"Keeping family memories close.",avatarDataUrl:"",updatedAt:Date.now()};return}
   try{
     const result=await getOwnerProfile(),savedProfile=result.profile;
-    profile.value={mid:result.profile_mid,displayName:result.exists?savedProfile.display_name:session.username,bio:result.exists?savedProfile.bio:"",avatarDataUrl:result.exists?avatarUrl(savedProfile.avatar_cid):"",updatedAt:result.exists?Date.parse(savedProfile.updated_at)||Date.now():0};
-  }catch{profile.value={mid:"",displayName:session.username,bio:"",avatarDataUrl:"",updatedAt:0}}
+    profile.value={mid:result.profile_mid,displayName:result.exists?savedProfile.display_name:session.publicUsername,bio:result.exists?savedProfile.bio:"",avatarDataUrl:result.exists?avatarUrl(savedProfile.avatar_cid):"",updatedAt:result.exists?Date.parse(savedProfile.updated_at)||Date.now():0};
+  }catch{profile.value={mid:"",displayName:session.publicUsername,bio:"",avatarDataUrl:"",updatedAt:0}}
 }
 function chooseProfileAvatar(){profileFileInput.value?.click()}
 function readAvatarFile(file:File){return new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>typeof reader.result==="string"?resolve(reader.result):reject(new Error("invalid image"));reader.onerror=()=>reject(reader.error??new Error("image read failed"));reader.readAsDataURL(file)})}
@@ -541,16 +555,18 @@ onMounted(()=>{
         <h1 id="owner-auth-title">Checking your owner session…</h1>
         <p>LifeDrive is confirming access with your Leither server.</p>
       </template>
-      <form v-else @submit.prevent="submitOwnerLogin">
+      <div v-else class="owner-auth-device">
         <span class="owner-auth-shield"><ShieldCheck :size="29"/></span>
-        <p class="eyebrow">YOUR LIFEDRIVE</p><h1 id="owner-auth-title">Sign in as the owner</h1>
-        <p>Your password stays on your Leither server. This browser keeps only an expiring session.</p>
-        <label class="field-label">Owner name<input v-model="ownerName" autocomplete="username" autofocus placeholder="Your LifeDrive username"/></label>
-        <label class="field-label">Password<input v-model="ownerPassword" type="password" autocomplete="current-password" placeholder="Your Leither password"/></label>
+        <p class="eyebrow">YOUR LIFEDRIVE</p><h1 id="owner-auth-title">{{ownerDevice?'Open with this device':'Pair this browser'}}</h1>
+        <p v-if="ownerDevice"><strong>{{ownerDevice.label}}</strong> holds an approved Leither key. LifeDrive creates a short-lived signed pass locally; the private key never leaves this browser during sign-in.</p>
+        <p v-else>Choose the device identity created during LifeDrive setup. It is imported once and protected by this browser for automatic sign-in.</p>
         <p v-if="authError" class="owner-auth-error" role="alert">{{authError}}</p>
-        <button class="primary-button owner-auth-submit" type="submit" :disabled="authBusy||!ownerName.trim()"><RefreshCw v-if="authBusy" class="preview-spinner" :size="17"/><LockKeyhole v-else :size="17"/>{{authBusy?'Signing in…':'Open LifeDrive'}}</button>
-        <small>First time here? Run <a href="https://www.npmjs.com/package/@inoku/lifedrive" target="_blank" rel="noreferrer">npx --yes @inoku/lifedrive</a> once on your Leither server. The node’s retained identity remains the recovery authority.</small>
-      </form>
+        <button v-if="ownerDevice" class="primary-button owner-auth-submit" type="button" :disabled="authBusy" @click="submitOwnerLogin"><RefreshCw v-if="authBusy" class="preview-spinner" :size="17"/><LockKeyhole v-else :size="17"/>{{authBusy?'Verifying device…':'Open LifeDrive'}}</button>
+        <button v-else class="primary-button owner-auth-submit" type="button" :disabled="authBusy" @click="chooseIdentityFile"><RefreshCw v-if="authBusy" class="preview-spinner" :size="17"/><LockKeyhole v-else :size="17"/>{{authBusy?'Importing…':'Choose identity file'}}</button>
+        <button v-if="ownerDevice" class="owner-auth-secondary" type="button" @click="chooseIdentityFile">Use a different identity file</button>
+        <input ref="identityFileInput" class="visually-hidden" type="file" accept="application/json,.json" @change="onIdentityFile"/>
+        <small>Keep the original identity file as an offline recovery copy. To authorize another device, create a separate identity on the Leither server instead of copying this browser’s key.</small>
+      </div>
     </section>
   </div>
   <div v-else class="app-shell" @click="closeFloatingMenus">
@@ -695,12 +711,13 @@ onMounted(()=>{
             </div>
             <p v-if="profileSaveError" class="profile-save-error" role="alert">{{profileSaveError}}</p>
             <dl class="profile-account-details">
-              <div><dt>Leither username</dt><dd>@{{ownerSession?.username}}</dd></div>
+              <div><dt>Public address</dt><dd>@{{ownerSession?.publicUsername}}</dd></div>
+              <div><dt>Device key</dt><dd>{{ownerSession?.deviceLabel}} · {{ownerSession?.uid}}</dd></div>
               <div><dt>User profile MiMei</dt><dd>{{activeProfile?.mid||'—'}}</dd></div>
               <div><dt>Drive MiMei</dt><dd>{{ownerMid||'—'}}</dd></div>
             </dl>
           </div>
-          <div class="modal-footer profile-modal-footer"><button v-if="!demoMode" type="button" class="danger-quiet" @click="signOutOwner">Sign out</button><span></span><button type="button" class="secondary-button" @click="modal=null">Cancel</button><button type="submit" class="primary-button" :disabled="profileSaving||profileSavePending||!profileDisplayName.trim()"><RefreshCw v-if="profileSaving" class="preview-spinner" :size="16"/>{{profileSavePending?'Saving in background':profileSaving?'Saving…':'Save profile'}}</button></div>
+          <div class="modal-footer profile-modal-footer"><button v-if="!demoMode" type="button" class="danger-quiet" @click="signOutOwner">Sign out</button><button v-if="!demoMode" type="button" class="danger-quiet" @click="forgetThisDevice">Forget this device</button><span></span><button type="button" class="secondary-button" @click="modal=null">Cancel</button><button type="submit" class="primary-button" :disabled="profileSaving||profileSavePending||!profileDisplayName.trim()"><RefreshCw v-if="profileSaving" class="preview-spinner" :size="16"/>{{profileSavePending?'Saving in background':profileSaving?'Saving…':'Save profile'}}</button></div>
         </form>
       </section>
       <section v-else class="modal-card" role="dialog"><div class="modal-header"><div><p class="eyebrow">LIFEDRIVE STATUS</p><h2>Technical details</h2></div><button class="icon-button" aria-label="Close" @click="modal=null"><X :size="19"/></button></div><div class="technical-grid"><div><small>App version</small><strong>{{currentVersionLabel?`v${currentVersionLabel}`:'Unavailable'}}</strong></div><div><small>Leither app ID</small><strong>{{LIFEDRIVE_APP_ID}}</strong></div><div><small>Node</small><strong>{{LEITHER_NODE_URL}}</strong></div><div><small>Server storage</small><strong>Private local File MiMei</strong></div><div><small>Distribution</small><strong>Not published or advertised</strong></div><div><small>Local cache</small><strong>IndexedDB</strong></div><div><small>Read state</small><strong>last</strong></div><div><small>Write commit</small><strong>/appDrive → MFSetCid</strong></div><div><small>Data model</small><strong>Direct files and directories</strong></div><div><small>Authorization</small><strong>Leither SID + native MiMei rights</strong></div></div><div class="modal-footer"><button class="primary-button" @click="modal=null">Done</button></div></section>

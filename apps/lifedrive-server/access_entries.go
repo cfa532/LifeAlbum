@@ -104,8 +104,9 @@ func entryAccessGetSecurityMode(c *ctx) (any, error) {
 		return failure, nil
 	}
 	return ok(c, map[string]any{
-		"mode": "native", "backend_version": "leither-native/v1", "status": "owner_authentication_active",
-		"owner_device_proof": true, "short_lived_sessions": true, "delegated_access": false,
+		"mode": "key", "backend_version": "leither-key/v1", "status": "device_key_authentication_active",
+		"owner_device_proof": true, "short_lived_passports": true, "short_lived_sessions": true, "delegated_access": false,
+		"key_type": "sodiumv2", "credential_scope": "per-device", "password_login": false,
 		"native_leither_enforcement": true, "protected_operations": "MiMei rights enforced for every file operation",
 		"private_network_only": true, "disclosure_key": "security.leither.native_owner",
 	}), nil
@@ -120,7 +121,7 @@ func entryHealth(c *ctx) (any, error) {
 		"development_stage": "file-storage-api", "storage_authority": "file-type-mimei",
 		"runtime": "leither-go-mapp", "module_loading": false,
 		"mutation_commit": "FilesFlush+MFSetCid", "database_mimei_allowed": false,
-		"security_mode": "leither-native/v1", "protected_operations": "expiring SID plus MiMei rights",
+		"security_mode": "leither-key/v1", "protected_operations": "signed device PPT, expiring SID, and MiMei rights",
 		"upload_transport": "leither-hprose-chunks", "upload_chunk_size": uploadInitialChunkSize,
 		"upload_max_chunk_size": uploadMaxChunkSize, "upload_chunk_strategy": "adaptive",
 		"data_distribution": "private-local", "drive_published": false, "provider_advertised": false,

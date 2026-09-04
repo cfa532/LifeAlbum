@@ -9,7 +9,7 @@ import {
 } from "lucide-vue-next";
 import { deleteFileBlob, getFileBlob, LIFEDRIVE_APP_ID, loadDriveState, putFileBlob, saveDriveState } from "./driveStorage";
 import { installDeviceIdentity, loadDeviceIdentity, removeDeviceIdentity, type DeviceIdentityMetadata } from "./deviceIdentity";
-import { copyOnLeither, createShareOnLeither, openShare, shareContentUrl, createFolderOnLeither, getLeitherHealth, getOwnerProfile, getOwnerSession, getStorageSettings, LEITHER_NODE_URL, listLeitherObjects, listLeitherTrash, loginOwner, logoutOwner, moveOnLeither, purgeOnLeither, readFromLeither, restoreOnLeither, setOwnerProfile, setStorageMax, trashOnLeither, type RemoteObject, type StorageSettings, uploadProfileAvatar, uploadToLeither, validateOwnerSession } from "./leitherClient";
+import { copyOnLeither, createShareOnLeither, openShare as resolveShareToken, shareContentUrl, createFolderOnLeither, getLeitherHealth, getOwnerProfile, getOwnerSession, getStorageSettings, LEITHER_NODE_URL, listLeitherObjects, listLeitherTrash, loginOwner, logoutOwner, moveOnLeither, purgeOnLeither, readFromLeither, restoreOnLeither, setOwnerProfile, setStorageMax, trashOnLeither, type RemoteObject, type StorageSettings, uploadProfileAvatar, uploadToLeither, validateOwnerSession } from "./leitherClient";
 import type { OwnerSession } from "./ownerAuth";
 
 type View = "files" | "search" | "transfers" | "trash" | "settings";
@@ -534,7 +534,7 @@ async function openSharedItem(){
     modalItemId.value=null;shareAccessPassword.value="";shareAccessBlocked.value=false;activeShareToken.value="";
     sharedVisitor.value=null;shareAccessError.value="";modal.value="shareAccess";
     try{
-      const resolved=await openShare(shareMatch[1]);
+      const resolved=await resolveShareToken(shareMatch[1]);
       sharedVisitor.value={
         name:resolved.name,kind:resolved.share.kind,
         url:shareContentUrl(resolved.drive_mid,resolved.content_path),

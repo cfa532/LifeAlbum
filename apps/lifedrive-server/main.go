@@ -69,6 +69,10 @@ func entryTable() map[string]entryFunc {
 		"upload_write":             entryUploadWrite,
 		"upload_complete":          entryUploadComplete,
 		"upload_abort":             entryUploadAbort,
+		"share_create":             entryShareCreate,
+		"share_list":               entryShareList,
+		"share_revoke":             entryShareRevoke,
+		"share_open":               entryShareOpen,
 	}
 }
 

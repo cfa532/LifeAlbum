@@ -9,7 +9,7 @@ import {
 } from "lucide-vue-next";
 import { deleteFileBlob, getFileBlob, LIFEDRIVE_APP_ID, loadDriveState, putFileBlob, saveDriveState } from "./driveStorage";
 import { installDeviceIdentity, loadDeviceIdentity, removeDeviceIdentity, type DeviceIdentityMetadata } from "./deviceIdentity";
-import { copyOnLeither, createFolderOnLeither, getLeitherHealth, getOwnerProfile, getOwnerSession, getStorageSettings, LEITHER_NODE_URL, listLeitherObjects, listLeitherTrash, loginOwner, logoutOwner, moveOnLeither, purgeOnLeither, readFromLeither, restoreOnLeither, setOwnerProfile, setStorageMax, trashOnLeither, type RemoteObject, type StorageSettings, uploadProfileAvatar, uploadToLeither, validateOwnerSession } from "./leitherClient";
+import { copyOnLeither, createShareOnLeither, openShare, shareContentUrl, createFolderOnLeither, getLeitherHealth, getOwnerProfile, getOwnerSession, getStorageSettings, LEITHER_NODE_URL, listLeitherObjects, listLeitherTrash, loginOwner, logoutOwner, moveOnLeither, purgeOnLeither, readFromLeither, restoreOnLeither, setOwnerProfile, setStorageMax, trashOnLeither, type RemoteObject, type StorageSettings, uploadProfileAvatar, uploadToLeither, validateOwnerSession } from "./leitherClient";
 import type { OwnerSession } from "./ownerAuth";
 
 type View = "files" | "search" | "transfers" | "trash" | "settings";
@@ -56,6 +56,7 @@ const selectionMode=ref(false), selectedIds=ref<Set<string>>(new Set());
 const folderName=ref(""), editName=ref(""), destination=ref("root"), pendingFiles=ref<File[]>([]), uploadRunning=ref(false), shareLink=ref(""), toast=ref(""), mobileMenu=ref(false);
 const shareExpiresAt=ref(""), shareMaxDownloads=ref(10), sharePasswordEnabled=ref(false), sharePassword=ref(""), shareCreatedToken=ref("");
 const shareAccessPassword=ref(""), shareAccessError=ref(""), shareAccessBlocked=ref(false), activeShareToken=ref("");
+const sharedVisitor=ref<{name:string;kind:string;url:string;expiresAt:string;viewersUsed:number;maxViewers:number}|null>(null);
 const installedServerVersion=ref(""), installedManifest=ref<UpdateManifest|null>(null), updateManifest=ref<UpdateManifest|null>(null);
 const profileDisplayName=ref(""), profileBio=ref(""), profileAvatarDataUrl=ref(""), profileAvatarFile=ref<File|null>(null), profileAvatarError=ref("");
 const driveDropActive=ref(false);let driveDragDepth=0;
@@ -327,18 +328,15 @@ function openProfile(){
 }
 function avatarUrl(cid?:string){return cid?`${LEITHER_NODE_URL}/ipfs/${cid}`:""}
 
-// A shared link is the node's own committed-read URL for the item. Leither
-// serves mm://<mid>:last/<path> over HTTP without a session -- reading the
-// committed version needs no SID -- so the link opens in any browser without
-// pairing a device. The expiry, download cap and password recorded alongside it
-// are local bookkeeping only: they are not enforced by the node, and anyone
-// holding the link can read the item.
-function shareUrlFor(item:Item){
-  if(!LEITHER_NODE_URL||!ownerMid.value)return "";
-  const path=itemPath(item);
-  const encoded=path.split("/").filter(Boolean).map(encodeURIComponent).join("/");
-  return `${LEITHER_NODE_URL}/mm/${encodeURIComponent(ownerMid.value)}:last/${encoded}`;
+// A shared link carries only an opaque token: the drive MID and the item path
+// stay out of the URL. share_open resolves it after checking expiry and the
+// distinct-browser count, then returns the locator the page reads over /mm/.
+function formatShareExpiry(value:string){const parsed=Date.parse(value);return Number.isFinite(parsed)?new Date(parsed).toLocaleString():value}
+function shareLinkFor(token:string){
+  const base=`${location.origin}${location.pathname}${location.search}`;
+  return `${base}#share=${encodeURIComponent(token)}`;
 }
+
 async function loadOwnerProfile(){
   const session=ownerSession.value;if(!session)return;
   if(demoMode){profile.value=profiles.value[session.uid]??{mid:"demo-user-profile-mimei",displayName:"Local Owner",bio:"Keeping family memories close.",avatarDataUrl:"",updatedAt:Date.now()};return}
@@ -509,11 +507,14 @@ function openShare(item:Item){
   modalItemId.value=item.id;shareExpiresAt.value=localDateTime(Date.now()+7*24*60*60*1000);shareMaxDownloads.value=10;sharePasswordEnabled.value=false;sharePassword.value="";shareCreatedToken.value="";shareLink.value="";menuId.value=null;modal.value="share";
 }
 function toggleSharePassword(){sharePasswordEnabled.value=!sharePasswordEnabled.value;if(sharePasswordEnabled.value&&!sharePassword.value)generateSharePassword()}
-function createShareLink(){
+async function createShareLink(){
   const item=modalItem.value,expiresAt=Date.parse(shareExpiresAt.value);if(!item||!shareSettingsValid.value||!Number.isFinite(expiresAt))return;
-  const token=crypto.randomUUID(),record:ShareRecord={token,itemId:item.id,createdAt:Date.now(),expiresAt,maxDownloads:shareMaxDownloads.value,downloads:0};
-  if(sharePasswordEnabled.value)record.password=sharePassword.value;
-  shares.value.push(record);shareCreatedToken.value=token;shareLink.value=shareUrlFor(item);
+  try{
+    const created=await createShareOnLeither(itemPath(item),item.kind==="folder"?"folder":"file",new Date(expiresAt).toISOString(),shareMaxDownloads.value);
+    const token=created.share.token;
+    const record:ShareRecord={token,itemId:item.id,createdAt:Date.now(),expiresAt,maxDownloads:shareMaxDownloads.value,downloads:0};
+    shares.value.push(record);shareCreatedToken.value=token;shareLink.value=shareLinkFor(token);
+  }catch{toastMessage("LifeDrive could not create that share link.")}
 }
 async function copyLink(){try{await navigator.clipboard.writeText(shareLink.value);modal.value=null;notify("Link copied to clipboard.")}catch{notify("Copy the selected link manually.")}}
 async function copySharePassword(){const password=createdShare.value?.password??"";try{await navigator.clipboard.writeText(password);notify("Share password copied.")}catch{notify("Copy the password manually.")}}
@@ -524,17 +525,32 @@ function setKindFilter(kind:"all"|Kind){kindFilter.value=kind;if(kind==="all")pr
 function resetFilters(){kindFilter.value="all";protectionFilter.value="all";sortBy.value="Recently modified"}
 function itemLocation(item:Item){return items.value.find(parent=>parent.id===item.parentId)?.name??"Home"}
 function isShareRequest(){return /^#share=([\w-]+)$/.test(location.hash)}
-function openSharedItem(){
+async function openSharedItem(){
   const shareMatch=location.hash.match(/^#share=([\w-]+)$/);
   if(shareMatch){
-    const share=shares.value.find(candidate=>candidate.token===shareMatch[1]),item=share?items.value.find(candidate=>candidate.id===share.itemId&&!candidate.trashedAt):undefined;
-    modalItemId.value=item?.id??null;shareAccessPassword.value="";shareAccessBlocked.value=false;activeShareToken.value="";
-    if(!share||!item){shareAccessError.value="This share link is not available in this browser.";shareAccessBlocked.value=true}
-    else if(share.expiresAt<=Date.now()){shareAccessError.value="This share link has expired.";shareAccessBlocked.value=true}
-    else if(share.downloads>=share.maxDownloads){shareAccessError.value="This share link has reached its download limit.";shareAccessBlocked.value=true}
-    else if(share.password){shareAccessError.value="";modal.value="shareAccess";return}
-    else{openSharedRecord(share,item);return}
-    modal.value="shareAccess";return;
+    // Resolve through the node: a visitor has no device identity and no local
+    // record of the share. share_open enforces expiry and the distinct-browser
+    // limit, then returns the locator to read over /mm/.
+    modalItemId.value=null;shareAccessPassword.value="";shareAccessBlocked.value=false;activeShareToken.value="";
+    sharedVisitor.value=null;shareAccessError.value="";modal.value="shareAccess";
+    try{
+      const resolved=await openShare(shareMatch[1]);
+      sharedVisitor.value={
+        name:resolved.name,kind:resolved.share.kind,
+        url:shareContentUrl(resolved.drive_mid,resolved.content_path),
+        expiresAt:resolved.share.expires_at,
+        viewersUsed:resolved.share.viewers_used,maxViewers:resolved.share.max_viewers,
+      };
+      activeShareToken.value=shareMatch[1];
+    }catch(error){
+      const code=error instanceof Error?error.message:"";
+      shareAccessBlocked.value=true;
+      shareAccessError.value=code.includes("expired")?"This share link has expired.":
+        code.includes("exhausted")?"This share link has reached its viewer limit.":
+        code.includes("not_found")?"This share link is no longer available.":
+        "LifeDrive could not open this share link.";
+    }
+    return;
   }
   const itemMatch=location.hash.match(/^#item=(.+)$/);if(!itemMatch)return;const item=items.value.find(candidate=>candidate.id===decodeURIComponent(itemMatch[1])&&!candidate.trashedAt);if(!item)return;folderId.value=item.parentId;go("files");item.kind==="folder"?openFolder(item):openPreview(item)
 }
@@ -554,7 +570,7 @@ function keydown(e:KeyboardEvent){
 }
 onMounted(()=>{
   addEventListener("keydown",keydown);addEventListener("hashchange",openSharedItem);addEventListener("beforeunload",warnBeforeUnload);
-  const shareRequest=isShareRequest();openSharedItem();
+  const shareRequest=isShareRequest();void openSharedItem();
   if(shareRequest)connectionState.value="offline";else{void loadInstalledVersion();void loadOfficialVersion();void bootstrapOwner()}
 });onBeforeUnmount(()=>{removeEventListener("keydown",keydown);removeEventListener("hashchange",openSharedItem);removeEventListener("beforeunload",warnBeforeUnload);if(toastTimer)clearTimeout(toastTimer);if(itemClickTimer)clearTimeout(itemClickTimer);releasePreviewUrl();for(const url of Object.values(thumbnailUrls.value))URL.revokeObjectURL(url)});
 </script>
@@ -683,14 +699,22 @@ onMounted(()=>{
         </template>
       </section>
       <section v-else-if="modal==='shareAccess'" class="modal-card small-modal" role="dialog" aria-modal="true">
-        <div class="modal-header"><div><p class="eyebrow">SHARED ITEM</p><h2>{{shareAccessBlocked?shareAccessError:`Open ${modalItem?.name??'item'}`}}</h2></div><button class="icon-button" aria-label="Close" @click="modal=null"><X :size="19"/></button></div>
-        <template v-if="!shareAccessBlocked">
-          <p class="share-intro">Enter the six-character password supplied with this link.</p>
-          <label class="field-label">Password<input v-model="shareAccessPassword" type="password" maxlength="6" autocomplete="one-time-code" autofocus @keydown.enter="unlockSharedItem"/></label>
-          <p class="field-help" :class="{'field-error':shareAccessError}">{{shareAccessError||'Passwords are case-sensitive.'}}</p>
-          <div class="modal-footer"><button class="secondary-button" @click="modal=null">Cancel</button><button class="primary-button" :disabled="shareAccessPassword.length!==6" @click="unlockSharedItem">Open item</button></div>
+        <div class="modal-header"><div><p class="eyebrow">SHARED ITEM</p><h2>{{shareAccessBlocked?shareAccessError:(sharedVisitor?sharedVisitor.name:'Opening shared item')}}</h2></div><button class="icon-button" aria-label="Close" @click="modal=null"><X :size="19"/></button></div>
+        <template v-if="shareAccessBlocked">
+          <p class="share-intro">{{shareAccessError}}</p>
+          <div class="modal-footer"><button class="primary-button" @click="modal=null">Close</button></div>
         </template>
-        <template v-else><p class="share-unavailable">Ask the owner to create a new share link.</p><div class="modal-footer"><button class="primary-button" @click="modal=null">Done</button></div></template>
+        <template v-else-if="sharedVisitor">
+          <p class="share-intro">Shared from LifeDrive. This link works in any browser and does not require an account.</p>
+          <p class="field-help">Opened by {{sharedVisitor.viewersUsed}} of {{sharedVisitor.maxViewers}} browsers · expires {{formatShareExpiry(sharedVisitor.expiresAt)}}</p>
+          <div class="modal-footer">
+            <button class="secondary-button" @click="modal=null">Close</button>
+            <a class="primary-button" :href="sharedVisitor.url" target="_blank" rel="noopener">{{sharedVisitor.kind==='folder'?'Browse folder':'Open file'}}</a>
+          </div>
+        </template>
+        <template v-else>
+          <p class="share-intro">Opening this shared item…</p>
+        </template>
       </section>
       <section v-else-if="modal==='update'" class="modal-card update-modal" role="dialog" aria-modal="true" aria-labelledby="update-title">
         <div class="modal-header"><div><p class="eyebrow">LIFEDRIVE UPDATE</p><h2 id="update-title">Update your app</h2></div><button class="icon-button" aria-label="Close" @click="modal=null"><X :size="19"/></button></div>

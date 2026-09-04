@@ -126,6 +126,76 @@ async function runUpload<T>(entry: string, values: Record<string, unknown> = {},
   return runWith<T>(uploadClient(), entry, values, args);
 }
 
+// Public entries carry no session. A share visitor has no device identity at
+// all, so runPublic must not touch the owner session or trigger a renewal.
+async function runPublic<T>(entry: string, values: Record<string, unknown> = {}): Promise<T> {
+  requireLeitherRuntime();
+  const request = {
+    aid: LIFEDRIVE_APP_ID,
+    ver: LIFEDRIVE_APP_VERSION,
+    api_version: API_VERSION,
+    request_id: requestId(),
+    ...values,
+  };
+  const envelope = (await client().RunMApp(entry, request, [])) as Envelope<T>;
+  if (!envelope || envelope.success !== true || envelope.data === undefined) {
+    throw new Error(envelope?.error?.code || "lifedrive.remote.unavailable");
+  }
+  return envelope.data;
+}
+
+export type ShareRecordRemote = {
+  token: string; path: string; kind: string; created_at: string; expires_at: string;
+  max_viewers: number; viewers_used: number; expired?: boolean; exhausted?: boolean;
+};
+
+function freshToken() {
+  const bytes = crypto.getRandomValues(new Uint8Array(24));
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+// The viewer token identifies this browser to the share counter. It is stored
+// per origin, so the limit counts distinct browsers rather than distinct people:
+// a private window or cleared site data starts a new one.
+export function viewerToken() {
+  const key = "lifedrive.share-viewer.v1";
+  try {
+    const existing = localStorage.getItem(key);
+    if (existing) return existing;
+    const created = freshToken();
+    localStorage.setItem(key, created);
+    return created;
+  } catch {
+    return freshToken();
+  }
+}
+
+export async function createShareOnLeither(path: string, kind: string, expiresAt: string, maxViewers: number) {
+  return run<{ share: ShareRecordRemote; drive_mid: string }>("share_create", {
+    token: freshToken(), path, kind, expires_at: expiresAt, max_viewers: String(maxViewers),
+  });
+}
+
+export async function listSharesOnLeither() {
+  return run<{ shares: ShareRecordRemote[]; drive_mid: string }>("share_list");
+}
+
+export async function revokeShareOnLeither(token: string) {
+  return run<{ token: string; revoked: boolean }>("share_revoke", { token });
+}
+
+export async function openShare(token: string) {
+  return runPublic<{ share: ShareRecordRemote; drive_mid: string; name: string; content_path: string }>(
+    "share_open", { token, viewer: viewerToken() });
+}
+
+export function shareContentUrl(driveMid: string, contentPath: string) {
+  const encoded = contentPath.split("/").filter(Boolean).map(encodeURIComponent).join("/");
+  return `${LEITHER_NODE_URL}/mm/${encodeURIComponent(driveMid)}:last/${encoded}`;
+}
+
 export function getOwnerSession() {
   if (!ownerSession) ownerSession = readOwnerSession(LIFEDRIVE_APP_ID);
   return ownerSession;

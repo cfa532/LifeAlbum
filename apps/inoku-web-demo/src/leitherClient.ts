@@ -146,7 +146,7 @@ async function runPublic<T>(entry: string, values: Record<string, unknown> = {})
 
 export type ShareRecordRemote = {
   token: string; path: string; kind: string; created_at: string; expires_at: string;
-  max_viewers: number; viewers_used: number; expired?: boolean; exhausted?: boolean;
+  max_viewers: number; viewers_used: number; exhausted?: boolean;
 };
 
 function freshToken() {
@@ -173,13 +173,13 @@ export function viewerToken() {
 }
 
 export async function createShareOnLeither(path: string, kind: string, expiresAt: string, maxViewers: number) {
-  return run<{ share: ShareRecordRemote; drive_mid: string }>("share_create", {
+  return run<{ share: ShareRecordRemote }>("share_create", {
     token: freshToken(), path, kind, expires_at: expiresAt, max_viewers: String(maxViewers),
   });
 }
 
 export async function listSharesOnLeither() {
-  return run<{ shares: ShareRecordRemote[]; drive_mid: string }>("share_list");
+  return run<{ shares: ShareRecordRemote[] }>("share_list");
 }
 
 export async function revokeShareOnLeither(token: string) {
@@ -187,13 +187,14 @@ export async function revokeShareOnLeither(token: string) {
 }
 
 export async function openShare(token: string) {
-  return runPublic<{ share: ShareRecordRemote; drive_mid: string; name: string; content_path: string }>(
+  return runPublic<{ share: ShareRecordRemote; share_mid: string; name: string }>(
     "share_open", { token, viewer: viewerToken() });
 }
 
-export function shareContentUrl(driveMid: string, contentPath: string) {
-  const encoded = contentPath.split("/").filter(Boolean).map(encodeURIComponent).join("/");
-  return `${LEITHER_NODE_URL}/mm/${encodeURIComponent(driveMid)}:last/${encoded}`;
+// Each share has its own MiMei holding just the published item, so the drive MID
+// never appears in a link and truncating the URL reveals only that share.
+export function shareContentUrl(shareMid: string, name: string) {
+  return `${LEITHER_NODE_URL}/mm/${encodeURIComponent(shareMid)}:last/${encodeURIComponent(name)}`;
 }
 
 export function getOwnerSession() {

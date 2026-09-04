@@ -537,7 +537,7 @@ async function openSharedItem(){
       const resolved=await resolveShareToken(shareMatch[1]);
       sharedVisitor.value={
         name:resolved.name,kind:resolved.share.kind,
-        url:shareContentUrl(resolved.drive_mid,resolved.content_path),
+        url:shareContentUrl(resolved.share_mid,resolved.name),
         expiresAt:resolved.share.expires_at,
         viewersUsed:resolved.share.viewers_used,maxViewers:resolved.share.max_viewers,
       };

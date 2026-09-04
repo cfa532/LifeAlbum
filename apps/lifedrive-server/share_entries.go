@@ -3,13 +3,18 @@ package lapp
 import (
 	"encoding/json"
 	"fmt"
-	"strings"
 	"time"
 )
 
 const (
-	shareExt           = "lifedrive.share-registry/v1"
-	shareMark          = "share-registry"
+	shareExt  = "lifedrive.share-registry/v1"
+	shareMark = "share-registry"
+	// Every published link gets its own File MiMei, marked with the share token.
+	// The URL a visitor receives then names that MiMei instead of the drive, so
+	// truncating it walks up into the one shared item and no further.
+	shareContentExt    = "lifedrive.share-content/v1"
+	shareWorkRoot      = "/appShare"
+	shareDefaultDays   = 7
 	shareSchemaVersion = 1
 	maxShareBytes      = 262144
 	maxShares          = 500
@@ -20,7 +25,12 @@ const (
 // that have opened it; the link stops resolving once that count reaches
 // MaxViewers or ExpiresAt passes.
 type shareRecord struct {
-	Token      string   `json:"token"`
+	Token string `json:"token"`
+	// MID and Version identify the per-share MiMei holding the published copy.
+	// Version is the single version MFSetCid created; dropping it revokes the
+	// link, because /mm/<mid>:last/ then no longer resolves.
+	MID        string   `json:"mid"`
+	Version    string   `json:"version"`
 	Path       string   `json:"path"`
 	Kind       string   `json:"kind"`
 	CreatedAt  string   `json:"created_at"`
@@ -120,6 +130,80 @@ func writeShares(c *ctx, authorSID, mid string, registry shareRegistry) error {
 	return err
 }
 
+func shareStagePath(token string) string { return shareWorkRoot + "/" + token }
+
+// publishShare copies the shared item into its own File MiMei. The copy is a
+// content-addressed link, not a byte duplication: FilesCopy adds the drive
+// object's CID under a private staging directory, FilesFlush turns that
+// directory into a CID, and MFSetCid commits it as the share MiMei's only
+// version. MFSetCid backs up internally -- do not add MMBackup, which would
+// overwrite the tree just committed (see commitDrive).
+func publishShare(c *ctx, authorSID, appID, token, path string) (string, string, error) {
+	mid, err := c.api.MMCreate(authorSID, appID, shareContentExt, token, fileType, driveRight)
+	if err != nil {
+		return "", "", fmt.Errorf("create share mimei: %w", err)
+	}
+	stage := shareStagePath(token)
+	if _, err := c.api.FilesStat(authorSID, stage); err == nil {
+		_ = c.api.FilesRm(authorSID, stage, true, false)
+	}
+	if _, err := ensureDirectory(c, authorSID, stage); err != nil {
+		return "", "", fmt.Errorf("stage share directory: %w", err)
+	}
+	name := baseName(path)
+	if err := c.api.FilesCopy(authorSID, workPath(path), stage+"/"+name, false); err != nil {
+		_ = c.api.FilesRm(authorSID, stage, true, false)
+		return "", "", fmt.Errorf("copy shared object: %w", err)
+	}
+	cid, err := c.api.FilesFlush(authorSID, stage)
+	if err != nil {
+		_ = c.api.FilesRm(authorSID, stage, true, false)
+		return "", "", fmt.Errorf("flush share directory: %w", err)
+	}
+	version, err := c.api.MFSetCid(authorSID, mid, cid)
+	if err != nil {
+		_ = c.api.FilesRm(authorSID, stage, true, false)
+		return "", "", fmt.Errorf("commit share mimei: %w", err)
+	}
+	if _, err := c.api.FilesStat(authorSID, mimeiURL(mid, "last", "/"+name)); err != nil {
+		return "", "", fmt.Errorf("verify share mimei: %w", err)
+	}
+	return mid, version, nil
+}
+
+// releaseShare is the revocation itself. Deleting the share MiMei's only
+// version leaves nothing for "last" to resolve, so /mm/<mid>:last/ stops
+// serving the item; the staging copy is dropped with it.
+func releaseShare(c *ctx, authorSID string, record shareRecord) {
+	if record.MID != "" && record.Version != "" {
+		if _, err := c.api.MMDelVers(authorSID, record.MID, record.Version); err != nil {
+			logError(c, "share version delete failed token=%s: %v", record.Token, err)
+		}
+	}
+	stage := shareStagePath(record.Token)
+	if _, err := c.api.FilesStat(authorSID, stage); err == nil {
+		_ = c.api.FilesRm(authorSID, stage, true, true)
+	}
+}
+
+// sweepExpired revokes every share whose expiry has passed. Expiry is only real
+// once the published MiMei is gone, so the owner-side entries sweep before they
+// answer. It reports whether the registry changed and must be written back.
+func sweepExpired(c *ctx, authorSID string, registry shareRegistry, now time.Time) (shareRegistry, bool) {
+	remaining := []shareRecord{}
+	swept := false
+	for _, record := range registry.Shares {
+		if shareExpired(record, now) {
+			releaseShare(c, authorSID, record)
+			swept = true
+			continue
+		}
+		remaining = append(remaining, record)
+	}
+	registry.Shares = remaining
+	return registry, swept
+}
+
 func shareExpired(record shareRecord, now time.Time) bool {
 	expires, err := time.Parse(time.RFC3339, record.ExpiresAt)
 	if err != nil {
@@ -159,9 +243,14 @@ func entryShareCreate(c *ctx) (any, error) {
 	if err != nil {
 		return fail(c, "lifedrive.share.invalid_path", "error.share.invalid_path", false), nil
 	}
-	expires, err := time.Parse(time.RFC3339, c.str("expires_at"))
-	if err != nil || !expires.After(time.Now().UTC()) {
-		return fail(c, "lifedrive.share.invalid_expiry", "error.share.invalid_expiry", false), nil
+	// A share always expires: an omitted expiry falls back to the default rather
+	// than publishing a link that never stops resolving.
+	expires := time.Now().UTC().AddDate(0, 0, shareDefaultDays)
+	if requested := c.str("expires_at"); requested != "" {
+		expires, err = time.Parse(time.RFC3339, requested)
+		if err != nil || !expires.After(time.Now().UTC()) {
+			return fail(c, "lifedrive.share.invalid_expiry", "error.share.invalid_expiry", false), nil
+		}
 	}
 	maxViewers := int(parseInt64(c.str("max_viewers"), 0))
 	if maxViewers < 1 || maxViewers > maxShareViewers {
@@ -171,7 +260,8 @@ func entryShareCreate(c *ctx) (any, error) {
 	if err != nil {
 		return fail(c, "lifedrive.security.permission_denied", "error.security.permission_denied", false), nil
 	}
-	if _, err := c.api.FilesStat(access.authorSID, mimeiURL(access.driveMID, "last", path)); err != nil {
+	// Staged tree, not the committed one: publishShare copies from there.
+	if _, err := c.api.FilesStat(access.authorSID, workPath(path)); err != nil {
 		return fail(c, "lifedrive.share.invalid_path", "error.share.invalid_path", false), nil
 	}
 	mid, err := shareRegistryMID(c, access.authorSID)
@@ -182,6 +272,7 @@ func entryShareCreate(c *ctx) (any, error) {
 	if err != nil {
 		return fail(c, "lifedrive.share.create_failed", "error.share.create_failed", true), nil
 	}
+	registry, _ = sweepExpired(c, access.authorSID, registry, time.Now().UTC())
 	for _, existing := range registry.Shares {
 		if existing.Token == token {
 			return fail(c, "lifedrive.share.invalid_token", "error.share.invalid_token", false), nil
@@ -190,16 +281,22 @@ func entryShareCreate(c *ctx) (any, error) {
 	if len(registry.Shares) >= maxShares {
 		return fail(c, "lifedrive.share.too_many", "error.share.too_many", false), nil
 	}
+	shareMID, shareVersion, err := publishShare(c, access.authorSID, c.str("aid"), token, path)
+	if err != nil {
+		logError(c, "share publish failed: %v", err)
+		return fail(c, "lifedrive.share.create_failed", "error.share.create_failed", true), nil
+	}
 	record := shareRecord{
-		Token: token, Path: path, Kind: kind, CreatedAt: serverTime(),
+		Token: token, MID: shareMID, Version: shareVersion, Path: path, Kind: kind, CreatedAt: serverTime(),
 		ExpiresAt: expires.UTC().Format(time.RFC3339), MaxViewers: maxViewers, Viewers: []string{},
 	}
 	registry.Shares = append(registry.Shares, record)
 	if err := writeShares(c, access.authorSID, mid, registry); err != nil {
+		releaseShare(c, access.authorSID, record)
 		logError(c, "share create failed: %v", err)
 		return fail(c, "lifedrive.share.create_failed", "error.share.create_failed", true), nil
 	}
-	return ok(c, map[string]any{"share": shareView(record), "drive_mid": access.driveMID}), nil
+	return ok(c, map[string]any{"share": shareView(record)}), nil
 }
 
 func entryShareList(c *ctx) (any, error) {
@@ -215,15 +312,19 @@ func entryShareList(c *ctx) (any, error) {
 	if err != nil {
 		return fail(c, "lifedrive.share.list_failed", "error.share.list_failed", true), nil
 	}
-	now := time.Now().UTC()
+	registry, swept := sweepExpired(c, access.authorSID, registry, time.Now().UTC())
+	if swept {
+		if err := writeShares(c, access.authorSID, mid, registry); err != nil {
+			logError(c, "share sweep write failed: %v", err)
+		}
+	}
 	shares := []map[string]any{}
 	for _, record := range registry.Shares {
 		view := shareView(record)
-		view["expired"] = shareExpired(record, now)
 		view["exhausted"] = shareExhausted(record)
 		shares = append(shares, view)
 	}
-	return ok(c, map[string]any{"shares": shares, "drive_mid": access.driveMID}), nil
+	return ok(c, map[string]any{"shares": shares}), nil
 }
 
 func entryShareRevoke(c *ctx) (any, error) {
@@ -247,6 +348,7 @@ func entryShareRevoke(c *ctx) (any, error) {
 	removed := false
 	for _, record := range registry.Shares {
 		if record.Token == token {
+			releaseShare(c, access.authorSID, record)
 			removed = true
 			continue
 		}
@@ -263,14 +365,16 @@ func entryShareRevoke(c *ctx) (any, error) {
 }
 
 // entryShareOpen is public: a visitor has no device identity and no session.
-// It resolves the token to a drive path after checking expiry and the distinct
-// viewer count, then returns the locator the browser reads over /mm/.
+// It resolves the token to the share's own MiMei after checking expiry and the
+// distinct viewer count, then returns the locator the browser reads over /mm/.
+// The drive MID never leaves this entry, so a visitor who truncates the URL
+// reaches the share and nothing else.
 //
 // The viewer token is supplied by the browser and stored per origin, so the
 // count is "distinct browsers", not distinct people: a private window or a
 // cleared site data starts a new one. Treat the limit as link management, not
-// as an access control boundary -- the committed object stays readable to
-// anyone who knows the drive MID and path, with or without a token.
+// as an access control boundary -- the published copy stays readable to anyone
+// who knows the share MID, with or without a token, until the link is revoked.
 func entryShareOpen(c *ctx) (any, error) {
 	if failure := versionFailure(c); failure != nil {
 		return failure, nil
@@ -281,10 +385,6 @@ func entryShareOpen(c *ctx) (any, error) {
 		return fail(c, "lifedrive.share.invalid_token", "error.share.invalid_token", false), nil
 	}
 	author, err := authSID(c)
-	if err != nil {
-		return fail(c, "lifedrive.share.open_failed", "error.share.open_failed", true), nil
-	}
-	driveMID, err := c.api.MMCreate(author, c.str("aid"), driveExt, driveID, fileType, driveRight)
 	if err != nil {
 		return fail(c, "lifedrive.share.open_failed", "error.share.open_failed", true), nil
 	}
@@ -323,9 +423,7 @@ func entryShareOpen(c *ctx) (any, error) {
 			}
 		}
 		return ok(c, map[string]any{
-			"share": shareView(record), "drive_mid": driveMID,
-			"name":         baseName(record.Path),
-			"content_path": strings.TrimPrefix(record.Path, "/"),
+			"share": shareView(record), "share_mid": record.MID, "name": baseName(record.Path),
 		}), nil
 	}
 	return fail(c, "lifedrive.share.not_found", "error.share.not_found", false), nil

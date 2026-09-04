@@ -193,17 +193,28 @@ func replaceStorageMax(data []byte, value string) ([]byte, error) {
 }
 
 func leitherConfigPath() (string, error) {
+	path, err := leitherRootFile("ds/config")
+	if err != nil {
+		return "", fmt.Errorf("Leither datastore configuration was not found beside the running service")
+	}
+	return path, nil
+}
+
+// leitherRootFile resolves a path relative to the running Leither service's own
+// directory. Both the datastore config and the installer-maintained device
+// registry live there.
+func leitherRootFile(relative string) (string, error) {
 	candidates := []string{}
 	if root := strings.TrimSpace(os.Getenv("LIFEDRIVE_LEITHER_ROOT")); root != "" {
-		candidates = append(candidates, joinUnixPath(root, "ds/config"))
+		candidates = append(candidates, joinUnixPath(root, relative))
 	}
 	if executable, err := os.Executable(); err == nil {
-		candidates = append(candidates, joinUnixPath(directoryName(executable), "ds/config"))
+		candidates = append(candidates, joinUnixPath(directoryName(executable), relative))
 	}
 	if workingDirectory, err := os.Getwd(); err == nil {
 		candidates = append(candidates,
-			joinUnixPath(workingDirectory, "ds/config"),
-			joinUnixPath(directoryName(workingDirectory), "ds/config"))
+			joinUnixPath(workingDirectory, relative),
+			joinUnixPath(directoryName(workingDirectory), relative))
 	}
 	seen := map[string]bool{}
 	for _, candidate := range candidates {
@@ -215,7 +226,7 @@ func leitherConfigPath() (string, error) {
 			return candidate, nil
 		}
 	}
-	return "", fmt.Errorf("Leither datastore configuration was not found beside the running service")
+	return "", fmt.Errorf("%s was not found beside the running service", relative)
 }
 
 func directoryName(path string) string {

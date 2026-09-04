@@ -124,12 +124,16 @@ LIFEDRIVE_PUBLIC_USERNAME="$owner_name" \
 LIFEDRIVE_APP_ID="$app_id" \
 "$NODE_BIN" -e '
   const fs=require("fs");
+  // Leither writes the key file as two concatenated JSON documents: a key-type
+  // line, then {"Sk","Pk"} in standard base64. That is not one parsable JSON
+  // value, and the base64url identity bundle cannot carry "+" or "/", so read
+  // the key-pair line on its own and convert both fields.
   const keyText=fs.readFileSync(process.env.LIFEDRIVE_KEY_PATH,"utf8");
-  const strings=[keyText];
-  const named={};
-  try{const walk=value=>{if(Array.isArray(value))return value.forEach(walk);if(!value||typeof value!=="object")return;for(const [key,item] of Object.entries(value)){const normalized=key.toLowerCase().replace(/[^a-z]/g,"");if(typeof item==="string"){strings.push(item);if(["pk","publickey","pubkey"].includes(normalized))named.pk=item;if(["sk","privatekey","secretkey"].includes(normalized))named.sk=item}walk(item)}};walk(JSON.parse(keyText))}catch{}
-  const findField=(name,min)=>{const direct=named[name]?.replace(/\s+/g,"");if(direct&&new RegExp(`^[A-Za-z0-9_-]{${min},}={0,2}$`).test(direct))return direct;for(const source of strings){const compact=source.replace(/\s+/g,"");const match=compact.match(new RegExp(`${name}=([A-Za-z0-9_-]{${min},}={0,2})`));if(match)return match[1]}return ""};
-  const publicKey=findField("pk",40),privateKey=findField("sk",80);
+  const toBase64Url=value=>value.replace(/\s+/g,"").replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+  let keyPair=null;
+  for(const line of keyText.split("\n")){const trimmed=line.trim();if(!trimmed.startsWith("{"))continue;try{const parsed=JSON.parse(trimmed);if(typeof parsed?.Sk==="string"&&typeof parsed?.Pk==="string"){keyPair=parsed;break}}catch{}}
+  if(!keyPair){console.error("LifeDrive device setup stopped: Leither produced an unreadable key file.");process.exit(1)}
+  const publicKey=toBase64Url(keyPair.Pk),privateKey=toBase64Url(keyPair.Sk);
   let ppt;try{ppt=JSON.parse(fs.readFileSync(process.env.LIFEDRIVE_PPT_PATH,"utf8").trim())}catch{console.error("LifeDrive device setup stopped: Leither produced an invalid PPT.");process.exit(1)}
   const decode=value=>Buffer.from(value.replace(/-/g,"+").replace(/_/g,"/"),"base64");
   if(!publicKey||decode(publicKey).length!==32||!privateKey||decode(privateKey).length!==64||ppt.KeyType!=="sodiumv2"||typeof ppt.SignerID!=="string"||!/^[A-Za-z0-9_-]{27}$/.test(ppt.SignerID)||typeof ppt.SignerInfo!=="string"||!ppt.SignerInfo){console.error("LifeDrive device setup stopped: Leither produced an unsupported sodiumv2 identity.");process.exit(1)}

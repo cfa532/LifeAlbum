@@ -7,6 +7,11 @@ func commitDrive(c *ctx, access *driveAccess) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// MFSetCid commits the flushed staging root and backs it up internally: it
+	// returns the new version and "last" resolves to the tree immediately.
+	// Verified on Leither V0.24.12. Do NOT also call MMBackup -- it snapshots the
+	// MiMei's own cur content and overwrites the CID just set, which silently
+	// commits an empty tree and makes every listing come back empty.
 	return c.api.MFSetCid(access.authorSID, access.driveMID, cid)
 }
 

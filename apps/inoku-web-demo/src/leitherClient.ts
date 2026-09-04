@@ -1,6 +1,6 @@
 import hprose from "hprose-html5";
 import { createDeviceLoginPPT } from "./deviceIdentity";
-import { LIFEDRIVE_APP_ID, LEITHER_NODE_URL, requireLeitherRuntime } from "./leitherRuntime";
+import { LIFEDRIVE_APP_ID, LIFEDRIVE_APP_VERSION, LEITHER_NODE_URL, requireLeitherRuntime } from "./leitherRuntime";
 import { isAuthenticationError, normalizeLoginReply, readOwnerSession, removeOwnerSession, type OwnerSession, writeOwnerSession } from "./ownerAuth";
 
 const API_VERSION = "v1";
@@ -102,7 +102,7 @@ async function runWith<T>(rpc: ReturnType<typeof hprose.Client.create>, entry: s
   if (Date.now() - session.createdAt >= SESSION_RENEW_AFTER_MS) session = await loginOwner();
   const request = {
     aid: LIFEDRIVE_APP_ID,
-    ver: "last",
+    ver: LIFEDRIVE_APP_VERSION,
     api_version: API_VERSION,
     request_id: requestId(),
     sid: session.sid,

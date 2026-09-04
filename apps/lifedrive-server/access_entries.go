@@ -53,6 +53,19 @@ func authorize(c *ctx, action, resourceKind string) (*driveAccess, bool, error) 
 		return nil, false, err
 	}
 	uid, _ := uidValue.(string)
+	// Reads stay open: the drive's default right already lets any authenticated
+	// UID read. Writes are gated against the installer's device registry, because
+	// no Leither call available to the MApp distinguishes an authorized device.
+	// See device_registry.go.
+	if action != "view" {
+		mayModify, registryErr := deviceMayModify(uid)
+		if registryErr != nil {
+			return nil, false, registryErr
+		}
+		if !mayModify {
+			return nil, false, nil
+		}
+	}
 	return &driveAccess{authorSID: author, driveMID: mid, userID: uid, version: version}, true, nil
 }
 

@@ -71,4 +71,5 @@ awk -F '\t' -v uid="$target_uid" '$1 != uid' "$DEVICE_STATE" > "$registry_work"
 chmod 600 "$registry_work"
 mv "$registry_work" "$DEVICE_STATE"
 trap - EXIT
-echo "LifeDrive device $target_uid was revoked. Native MiMei access is removed immediately."
+echo "LifeDrive device $target_uid was revoked. It can no longer change drive data."
+echo "Drive contents stay readable: Leither leaves every authenticated UID a read right."

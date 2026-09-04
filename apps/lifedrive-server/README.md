@@ -33,10 +33,10 @@ The ordinary Go compiler may be used for syntax and type checking. Leither remai
 | `profile_avatar_abort` | Owner protected | Close an abandoned avatar upload handle |
 | `drive_open` | Development protected | Resolve the deterministic File MiMei marked `lifeDrive` |
 | `drive_list` | Development protected | Walk the committed directory tree in `last` |
-| `folder_create` | Development protected | Create a directory path in `/appDrive`, flush the tree, and commit its CID |
+| `folder_create` | Development protected | Create a directory path in the drive's `cur` tree, flush it, and back it up |
 | `upload_begin` | Protected | Validate a destination path, authorize the owner, and open a temporary upload file |
 | `upload_write` | Protected | Write a negotiated binary chunk at an authoritative offset with `MFSetData` |
-| `upload_complete` | Protected | Attach the verified file under `/appDrive`, flush the tree, and commit its CID to the File MiMei |
+| `upload_complete` | Protected | Attach the verified file in the drive's `cur` tree, flush it, and back it up |
 | `upload_abort` | Protected | Close an abandoned temporary upload |
 | `file_get_info` | Development protected | Inspect a committed file by path |
 | `file_read` | Development protected | Read a bounded file range from `last` with `MFGetData` |
@@ -55,15 +55,23 @@ The deterministic root is created or resolved with `MMCreate(authorSid, request.
 
 The MiMei directory tree is the data model. A visible path such as `/Family photos/picnic.jpg` is the stored file path, and directory nesting is the parent-child relationship. There is no global catalog, per-object JSON, relationship JSON, or separate payload MiMei in the fundamental drive layer.
 
-LifeDrive uses the node Files tree at `/appDrive` as its single mutable assembly surface. Folder creation, upload completion, move, copy, trash, restore, and purge mutate paths below that root, call `FilesFlush` once for the completed mutation, and pass the resulting root CID to `MFSetCid`. These operations do not also call `MMBackup`: direct File-MiMei `cur` mutation plus `MMBackup` is a separate valid Leither workflow, but mixing both commit paths in one drive can commit a stale tree.
+LifeDrive uses the node Files tree at `/appDrive` as its single mutable assembly surface. Folder creation, upload completion, move, copy, trash, restore, and purge mutate paths below that root, call `FilesFlush` once for the completed mutation, and pass the resulting root CID to `MFSetCid`.
+
+`MFSetCid` is the whole commit: it backs the version up internally, returns the new version number, and `last` resolves to the flushed tree immediately. Verified on Leither V0.24.12 - the CID returned by `FilesFlush("/appDrive")` appears verbatim as the drive MiMei's newest version.
+
+Addressing `mm://<drive-mid>:cur/<path>` directly was tried and reverted. Mutations do reach the drive's own tree that way, but `FilesFlush` on a mimei `cur` path fails ("OpenMM ver is empty") because `cur` is not a materialized version, so the commit can never complete. Do not mix the two: committing a `cur` mutation and a staged `MFSetCid` into one drive leaves a stale committed tree.
+
+**Never add `MMBackup` to this path.** `MMBackup` snapshots the MiMei's own `cur` content, which overwrites the CID `MFSetCid` just committed and silently replaces the tree with an empty one. Every listing then returns zero objects while the staging tree still holds the data - a failure that looks like a read bug and is not.
+
+`MMBackup` on the drive is also author-only. Verified on V0.24.12: a device holding the `0x07276704` grant receives `1101:Permission denied`, as does an ungranted device; only the author session commits. Drive mutations therefore run on the author session, and per-device grants cannot gate them - see `device_registry.go` for where that decision is made instead.
 
 The household drive is private-local. LifeDrive never calls `MiMeiPublish`, `MiMeiProvide`, or provider advertisement for the drive MiMei or uploaded files. The separately published application AppID makes the web application reachable; it does not publish the owner's File MiMei.
 
 The owner-only storage entries locate `ds/config` beside the running Leither executable, read only `Datastore.StorageMax`, and never expose the path or any other configuration value. This is a node-wide datastore limit for all Leither data, including LifeDrive, rather than a per-drive quota. A new whole-GB value is written by replacing only the JSON string in an atomic same-directory rename. The setting takes effect after the physical node owner restarts the Leither service through its existing service manager, or restarts the server. The MApp never attempts either action.
 
-Upgrade note: a node that ran an earlier LifeDrive build may already have differences between its committed `last` tree and `/appDrive`, because older folder, move, and copy entries used the separate `cur`/`MMBackup` workflow. Before deploying this revision over real data, the operator must compare those trees and rebuild `/appDrive` from the intended committed version when they differ. The application does not guess which divergent tree should win.
+Upgrade note: a node that ran a `/appDrive` build keeps that directory in its node Files tree. The application no longer reads or writes it. Because the staged tree and the drive's `cur` tree were bound to the same directory object, `/appDrive` on such a node continues to reflect the drive's contents; it is a stale second name, not a second copy, and removing it is an operator decision rather than an application one. A node installed on this revision never creates it.
 
-The web client sends file bytes through Leither's configured `/webapi/` endpoint. `upload_begin` opens a Leither temporary file, `upload_write` carries binary chunks in `RunMApp` arguments, and `upload_complete` validates the assembled size before referencing it under `/appDrive`, flushing once, and assigning the resulting root CID to the File MiMei. Ordinary lists and reads therefore never expose an unfinished upload. The MApp negotiates an adaptive upload range: the browser starts at 1 MiB, may grow successful fast transfers to 4 MiB, and reduces the next chunk after a slow request. The server rejects chunks above 4 MiB.
+The web client sends file bytes through Leither's configured `/webapi/` endpoint. `upload_begin` opens a Leither temporary file, `upload_write` carries binary chunks in `RunMApp` arguments, and `upload_complete` validates the assembled size before referencing it in the drive's `cur` tree, flushing once, and backing the drive up. Ordinary lists and reads therefore never expose an unfinished upload. The MApp negotiates an adaptive upload range: the browser starts at 1 MiB, may grow successful fast transfers to 4 MiB, and reduces the next chunk after a slow request. The server rejects chunks above 4 MiB.
 
 Trash is implemented without JSON metadata. Each trashed root is moved to `/.lifedrive-trash/<encoded-original-path>`. The encoded name makes the original path reversible, keeps trashed folder subtrees intact, and prevents the hidden trash directory from appearing in normal drive listings.
 

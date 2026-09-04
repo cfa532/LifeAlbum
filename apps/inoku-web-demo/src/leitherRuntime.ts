@@ -65,6 +65,13 @@ const param = bootstrap();
 const runtimeAppId = text(param?.aid) || text(param?.mid) || appIdFromLocation();
 const runtimeNode = servingNode(param);
 
+// A Leither domain bootstrap and the node's own /entry response both carry the
+// application version. Honour it instead of always asking for "last" so a
+// specific published version can be addressed.
+const runtimeVersion = text((param as { ver?: unknown } | null)?.ver) ||
+  new URLSearchParams(window.location.search).get("ver") || "";
+
+export const LIFEDRIVE_APP_VERSION = runtimeVersion || "last";
 export const LIFEDRIVE_APP_ID = runtimeAppId || (import.meta.env.DEV ? DEVELOPMENT_APP_ID : "");
 export const LEITHER_NODE_URL = runtimeNode || (import.meta.env.DEV ? DEVELOPMENT_NODE : "");
 

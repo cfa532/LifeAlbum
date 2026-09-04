@@ -395,3 +395,31 @@ Before compatibility security is enabled outside development:
 9. Retrying an uncertain privileged operation cannot duplicate the logical mutation.
 10. Logs and diagnostics contain no key bytes, sessions, unwrapped keys, or plaintext content.
 11. The UI and documentation accurately identify compatibility mode and its limitations.
+
+## Shared links
+
+A share link is the node's own committed-read URL for an item:
+
+```text
+<node>/mm/<drive-mid>:last/<path>
+```
+
+Reading a committed version needs no session. Verified on Leither V0.24.12 that
+`mfls("", "mm://<drive-mid>:last/")` and `MMOpenUrl("", ...)` both succeed with an
+empty SID, and that the same URL fetched over plain HTTP returns file bytes and a
+browsable directory index. That is why a shared link opens in any browser without
+pairing a device.
+
+It also means a shared link is a locator, not a key. The underlying object is
+already readable by anyone who can reach the node and knows the drive MID and
+path, so:
+
+- Sharing grants no access that did not already exist.
+- A link cannot be revoked. Removing the share record changes nothing; only
+  deleting or moving the item does.
+- The expiry, download limit and password recorded when a link is created are
+  local bookkeeping in the creating browser. The node does not see or enforce
+  them, and they must not be described to users as access control.
+
+Anything stronger requires the drive to stop being publicly readable, which means
+changing the MiMei right and re-verifying that an empty-SID read is refused.

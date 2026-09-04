@@ -326,6 +326,19 @@ function openProfile(){
   modal.value="profile";
 }
 function avatarUrl(cid?:string){return cid?`${LEITHER_NODE_URL}/ipfs/${cid}`:""}
+
+// A shared link is the node's own committed-read URL for the item. Leither
+// serves mm://<mid>:last/<path> over HTTP without a session -- reading the
+// committed version needs no SID -- so the link opens in any browser without
+// pairing a device. The expiry, download cap and password recorded alongside it
+// are local bookkeeping only: they are not enforced by the node, and anyone
+// holding the link can read the item.
+function shareUrlFor(item:Item){
+  if(!LEITHER_NODE_URL||!ownerMid.value)return "";
+  const path=itemPath(item);
+  const encoded=path.split("/").filter(Boolean).map(encodeURIComponent).join("/");
+  return `${LEITHER_NODE_URL}/mm/${encodeURIComponent(ownerMid.value)}:last/${encoded}`;
+}
 async function loadOwnerProfile(){
   const session=ownerSession.value;if(!session)return;
   if(demoMode){profile.value=profiles.value[session.uid]??{mid:"demo-user-profile-mimei",displayName:"Local Owner",bio:"Keeping family memories close.",avatarDataUrl:"",updatedAt:Date.now()};return}
@@ -500,7 +513,7 @@ function createShareLink(){
   const item=modalItem.value,expiresAt=Date.parse(shareExpiresAt.value);if(!item||!shareSettingsValid.value||!Number.isFinite(expiresAt))return;
   const token=crypto.randomUUID(),record:ShareRecord={token,itemId:item.id,createdAt:Date.now(),expiresAt,maxDownloads:shareMaxDownloads.value,downloads:0};
   if(sharePasswordEnabled.value)record.password=sharePassword.value;
-  shares.value.push(record);shareCreatedToken.value=token;shareLink.value=`${location.origin}${location.pathname}#share=${token}`;
+  shares.value.push(record);shareCreatedToken.value=token;shareLink.value=shareUrlFor(item);
 }
 async function copyLink(){try{await navigator.clipboard.writeText(shareLink.value);modal.value=null;notify("Link copied to clipboard.")}catch{notify("Copy the selected link manually.")}}
 async function copySharePassword(){const password=createdShare.value?.password??"";try{await navigator.clipboard.writeText(password);notify("Share password copied.")}catch{notify("Copy the password manually.")}}

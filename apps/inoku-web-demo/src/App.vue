@@ -616,7 +616,10 @@ onMounted(()=>{
           <p class="share-intro">Shared from LifeDrive. This link works in any browser and does not require an account.</p>
           <p class="field-help">Opened by {{sharedVisitor.viewersUsed}} of {{sharedVisitor.maxViewers}} browsers · expires {{formatShareExpiry(sharedVisitor.expiresAt)}}</p>
           <div class="modal-footer">
-            <a class="primary-button" :href="sharedVisitor.url" target="_blank" rel="noopener">{{sharedVisitor.kind==='folder'?'Browse folder':'Open file'}}</a>
+            <!-- A folder browses in place: the node's directory index is a page to
+                 navigate, and the back button returns here. A file still opens in
+                 its own tab so the share card survives the download. -->
+            <a class="primary-button" :href="sharedVisitor.url" :target="sharedVisitor.kind==='folder'?'_self':'_blank'" rel="noopener">{{sharedVisitor.kind==='folder'?'Browse folder':'Open file'}}</a>
           </div>
         </template>
         <template v-else>

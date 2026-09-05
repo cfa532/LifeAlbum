@@ -93,9 +93,22 @@ function copyLifeDriveReleaseManifest() {
   };
 }
 
+// In development the browser has no Leither bootstrap, so leitherRuntime falls
+// back to the dev-server origin as the node address. Proxying the Leither RPC
+// and WebSocket paths makes that origin behave like a real node, and keeps the
+// page on a secure origin so WebCrypto Ed25519 stays available.
+const developmentNode = process.env.LIFEDRIVE_DEV_NODE || "http://127.0.0.1:4800";
+
 export default defineConfig({
   plugins: [vue(), leitherEntryBootstrap(), inlineLifeDriveStyle(), copyLifeDriveReleaseManifest()],
   base: "./",
+  server: {
+    proxy: {
+      "/webapi/": { target: developmentNode, changeOrigin: true },
+      "/ws/": { target: developmentNode, changeOrigin: true, ws: true },
+      "/mm/": { target: developmentNode, changeOrigin: true },
+    },
+  },
   // The hosted demo keeps generated assets in public/inoku. They are not part
   // of the native Leither app and collide with its MiMei entry names.
   publicDir: false,

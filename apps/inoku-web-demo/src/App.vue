@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, markRaw, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import {
   ArchiveRestore, ArrowLeft, ArrowRight, ArrowUpFromLine, Camera, Check, ChevronDown, ChevronRight, CircleHelp,
   Clock3, Copy, Download, Ellipsis, File as FileIcon, FileArchive, FileAudio, FileCode2, FileImage,
@@ -8,12 +8,13 @@ import {
   Presentation, ShieldCheck, SlidersHorizontal, Trash2, Upload, Wifi, X,
 } from "lucide-vue-next";
 import { deleteFileBlob, getFileBlob, LIFEDRIVE_APP_ID, loadDriveState, putFileBlob, saveDriveState } from "./driveStorage";
-import { copyOnLeither, createFolderOnLeither, getLeitherHealth, getOwnerProfile, getOwnerSession, getStorageSettings, LEITHER_NODE_URL, listLeitherObjects, listLeitherTrash, loginOwner, logoutOwner, moveOnLeither, purgeOnLeither, readFromLeither, restoreOnLeither, setOwnerProfile, setStorageMax, trashOnLeither, type RemoteObject, type StorageSettings, uploadProfileAvatar, uploadToLeither, validateOwnerSession } from "./leitherClient";
+import { installDeviceIdentity, loadDeviceIdentity, removeDeviceIdentity, type DeviceIdentityMetadata } from "./deviceIdentity";
+import { copyOnLeither, createShareOnLeither, uploadOverLink, openShare as resolveShareToken, shareContentUrl, createFolderOnLeither, getLeitherHealth, getOwnerProfile, getOwnerSession, getStorageSettings, LEITHER_NODE_URL, listLeitherObjects, listLeitherTrash, loginOwner, logoutOwner, moveOnLeither, purgeOnLeither, readFromLeither, restoreOnLeither, setOwnerProfile, setStorageMax, trashOnLeither, type RemoteObject, type StorageSettings, uploadProfileAvatar, uploadToLeither, validateOwnerSession } from "./leitherClient";
 import type { OwnerSession } from "./ownerAuth";
 
 type View = "files" | "search" | "transfers" | "trash" | "settings";
 type Kind = "folder" | "image" | "audio" | "video" | "pdf" | "file";
-type Modal = "folder" | "upload" | "rename" | "move" | "batchMove" | "share" | "shareAccess" | "update" | "help" | "profile" | "info" | "preview" | null;
+type Modal = "folder" | "upload" | "rename" | "move" | "batchMove" | "share" | "requestFiles" | "shareAccess" | "update" | "help" | "profile" | "info" | "preview" | null;
 type Item = { id:string; name:string; kind:Kind; parentId:string|null; sizeBytes:number; size:string; modified:string; modifiedAt:number; detail:string; accent:string; protected:boolean; trashedAt?:number|null; originalParentId?:string|null; blobId?:string; mimeType?:string; remoteId?:string; trashPath?:string; demo?:boolean };
 type Transfer = { id:string; name:string; detail:string; progress:number; status:"active"|"paused"|"failed"|"complete"; kind:Kind };
 type ShareRecord = { token:string; itemId:string; createdAt:number; expiresAt:number; maxDownloads:number; downloads:number; password?:string };
@@ -41,9 +42,9 @@ const initialItems=(saved?.items??seedItems).filter(item=>!legacyDemoItems.has(i
 const initialTransfers=(saved?.transfers??seedTransfers).filter(transfer=>!legacyDemoTransfers.has(transfer.id)).map(transfer=>transfer.status==="active"||transfer.status==="paused"?{...transfer,status:"failed" as const,detail:"Interrupted before completion"}:transfer);
 const items=ref(initialItems), transfers=ref(initialTransfers), shares=ref(saved?.shares??[]), profiles=ref(saved?.profiles??{});
 const connectionState=ref<"connecting"|"connected"|"offline">("connecting"), remoteObjects=ref<Record<string,RemoteObject>>({});
-const restoredOwnerSession=getOwnerSession()??(demoMode?{sid:"demo-session",uid:"demo-owner",username:"local-owner"}:null);
+const restoredOwnerSession=getOwnerSession()??(demoMode?{appId:"demo-app",createdAt:Date.now(),sid:"demo-session",uid:"demo-owner",deviceLabel:"Demo browser",publicUsername:"local-owner",authMode:"leither-key" as const}:null);
 const ownerSession=ref<OwnerSession|null>(restoredOwnerSession),authState=ref<"checking"|"required"|"authenticated">(demoMode?"authenticated":ownerSession.value?"checking":"required");
-const ownerName=ref(ownerSession.value?.username??""),ownerPassword=ref(""),authBusy=ref(false),authError=ref("");
+const ownerDevice=ref<DeviceIdentityMetadata|null>(null),authBusy=ref(false),authError=ref("");
 const ownerMid=ref("");
 const storageSettings=ref<StorageSettings|null>(null),storageLimitGb=ref(""),storageBusy=ref(false),storageSaving=ref(false),storageError=ref(""),storageRestartRequired=ref(false);
 const profile=ref<UserProfile|null>(demoMode&&ownerSession.value?profiles.value[ownerSession.value.uid]??null:null),profileSaving=ref(false),profileSavePending=ref(false),profileSaveError=ref("");
@@ -54,11 +55,29 @@ const menuId=ref<string|null>(null), transferMenuId=ref<string|null>(null), addM
 const selectionMode=ref(false), selectedIds=ref<Set<string>>(new Set());
 const folderName=ref(""), editName=ref(""), destination=ref("root"), pendingFiles=ref<File[]>([]), uploadRunning=ref(false), shareLink=ref(""), toast=ref(""), mobileMenu=ref(false);
 const shareExpiresAt=ref(""), shareMaxDownloads=ref(10), sharePasswordEnabled=ref(false), sharePassword=ref(""), shareCreatedToken=ref("");
-const shareAccessPassword=ref(""), shareAccessError=ref(""), shareAccessBlocked=ref(false), activeShareToken=ref("");
+const shareAccessError=ref(""), shareAccessBlocked=ref(false), activeShareToken=ref("");
+const sharePasswordPrompt=ref(false), sharePasswordEntry=ref(""), sharePasswordBusy=ref(false);
+const requestMaxMb=ref(100), requestMaxUploads=ref(5), requestPassword=ref(""), requestBusy=ref(false);
+// Visitor side of an upload link: the password unlocked it, so it is kept for
+// the transfer calls, which each re-present it.
+const linkUploadPassword=ref("");
+// One row per file the sender picked, so a batch reports itself: what is waiting,
+// what is in flight, what landed and under which name, and what failed and why.
+// A single progress bar and a single error string could only ever show the last.
+// markRaw keeps the File out of Vue's reactivity: a proxied File throws when
+// slice() is called on it during chunking. Carrying it on the row removes the
+// parallel array the list used to need, so removing a row cannot desynchronise
+// rows from files.
+type LinkUpload={file:File;name:string;size:number;status:"ready"|"sending"|"failed";progress:number;detail:string};
+const linkUploads=ref<LinkUpload[]>([]), linkUploadBusy=ref(false);
+// A share link is a visitor surface, not a way into the drive. This flag selects
+// the share-only view, so the owner's app shell is never rendered behind it.
+const shareVisit=ref(isShareRequest());
+const sharedVisitor=ref<{name:string;kind:string;url:string;expiresAt:string;viewersUsed:number;maxViewers:number;maxBytes:number}|null>(null);
 const installedServerVersion=ref(""), installedManifest=ref<UpdateManifest|null>(null), updateManifest=ref<UpdateManifest|null>(null);
 const profileDisplayName=ref(""), profileBio=ref(""), profileAvatarDataUrl=ref(""), profileAvatarFile=ref<File|null>(null), profileAvatarError=ref("");
 const driveDropActive=ref(false);let driveDragDepth=0;
-const fileInput=ref<HTMLInputElement|null>(null), profileFileInput=ref<HTMLInputElement|null>(null), searchInput=ref<HTMLInputElement|null>(null), thumbnailUrls=ref<Record<string,string>>({}), previewUrl=ref(""), previewText=ref<string|null>(null), previewLoading=ref(false); let toastTimer:number|undefined, itemClickTimer:number|undefined, thumbnailRun=0;
+const fileInput=ref<HTMLInputElement|null>(null), linkUploadInput=ref<HTMLInputElement|null>(null), identityFileInput=ref<HTMLInputElement|null>(null), profileFileInput=ref<HTMLInputElement|null>(null), searchInput=ref<HTMLInputElement|null>(null), thumbnailUrls=ref<Record<string,string>>({}), previewUrl=ref(""), previewText=ref<string|null>(null), previewLoading=ref(false); let toastTimer:number|undefined, itemClickTimer:number|undefined, thumbnailRun=0;
 
 const nav=computed(()=>[
   {id:"files" as View,label:"Files",icon:Files},{id:"search" as View,label:"Search",icon:Search},
@@ -83,9 +102,15 @@ const storageStatusLabel=computed(()=>connectionState.value==="connected"?"Store
 const currentVersionLabel=computed(()=>installedManifest.value?.version||installedServerVersion.value||"");
 const updateAvailable=computed(()=>Boolean(currentVersionLabel.value&&updateManifest.value?.version&&currentVersionLabel.value!==updateManifest.value.version));
 const createdShare=computed(()=>shares.value.find(share=>share.token===shareCreatedToken.value)??null);
-const shareSettingsValid=computed(()=>Number.isInteger(shareMaxDownloads.value)&&shareMaxDownloads.value>0&&shareMaxDownloads.value<=10000&&Date.parse(shareExpiresAt.value)>Date.now()&&(!sharePasswordEnabled.value||sharePassword.value.length===6));
+// Failed rows count as pending: otherwise a failure emptied the queue, the send
+// button disappeared, and the sender was dropped back to "Choose files" with no
+// way to retry the file they had already picked.
+const linkUploadPending=computed(()=>linkUploads.value.filter(entry=>entry.status==="ready"||entry.status==="failed").length);
+const linkUploadRetry=computed(()=>linkUploadPending.value>0&&!linkUploads.value.some(entry=>entry.status==="ready"));
+const requestSettingsValid=computed(()=>Number.isInteger(requestMaxUploads.value)&&requestMaxUploads.value>0&&requestMaxUploads.value<=1000&&Number(requestMaxMb.value)>0&&Number(requestMaxMb.value)<=2048&&Date.parse(shareExpiresAt.value)>Date.now()&&requestPassword.value.length>=4&&requestPassword.value.length<=64);
+const shareSettingsValid=computed(()=>Number.isInteger(shareMaxDownloads.value)&&shareMaxDownloads.value>0&&shareMaxDownloads.value<=10000&&Date.parse(shareExpiresAt.value)>Date.now()&&(!sharePasswordEnabled.value||(sharePassword.value.length>=4&&sharePassword.value.length<=64)));
 const activeProfile=computed(()=>profile.value??undefined);
-const ownerDisplayName=computed(()=>activeProfile.value?.displayName.trim()||ownerSession.value?.username||"LifeDrive owner");
+const ownerDisplayName=computed(()=>activeProfile.value?.displayName.trim()||ownerSession.value?.publicUsername||ownerSession.value?.deviceLabel||"LifeDrive owner");
 const ownerAvatarDataUrl=computed(()=>activeProfile.value?.avatarDataUrl||"");
 const ownerInitials=computed(()=>ownerDisplayName.value.trim().split(/\s+/).map(part=>part[0]).join("").slice(0,2).toUpperCase()||"LO");
 const profileDraftInitials=computed(()=>profileDisplayName.value.trim().split(/\s+/).map(part=>part[0]).join("").slice(0,2).toUpperCase()||ownerInitials.value);
@@ -93,7 +118,6 @@ const profileDraftInitials=computed(()=>profileDisplayName.value.trim().split(/\
 saveDriveState({version:4,items:items.value,transfers:transfers.value,shares:shares.value,profiles:demoMode?profiles.value:{}});
 watch([items,transfers,shares,profiles],()=>saveDriveState({version:4,items:items.value,transfers:transfers.value,shares:shares.value,profiles:demoMode?profiles.value:{}}),{deep:true});
 watch(()=>items.value.map(item=>`${item.id}:${item.blobId??""}:${item.trashedAt??""}`).join("|"),refreshThumbnails,{immediate:true});
-watch(shareAccessPassword,()=>{if(!shareAccessBlocked.value)shareAccessError.value=""});
 watch(modal,(next,previous)=>{if(previous==="preview"&&next!=="preview")releasePreviewUrl()});
 watch(folderId,()=>clearSelection());
 function closeFloatingMenus(){menuId.value=null;transferMenuId.value=null;addMenu.value=false}
@@ -275,17 +299,30 @@ async function syncFromLeither(){
 }
 async function bootstrapOwner(){
   if(demoMode){ownerMid.value="demo-lifeDrive-file-mimei";authState.value="authenticated";connectionState.value="offline";await loadOwnerProfile();return}
+  try{ownerDevice.value=await loadDeviceIdentity(LIFEDRIVE_APP_ID)}catch{ownerDevice.value=null;authError.value="This browser could not open its protected device identity."}
   const restored=getOwnerSession();
-  if(!restored){authState.value="required";return}
+  if(!restored){if(ownerDevice.value){await submitOwnerLogin()}else authState.value="required";return}
   try{const access=await validateOwnerSession();ownerMid.value=access.drive_mid??"";ownerSession.value=restored;authState.value="authenticated";await Promise.all([loadOwnerProfile(),syncFromLeither()])}
-  catch{ownerMid.value="";ownerSession.value=null;authState.value="required";authError.value="Your session ended. Sign in again."}
+  catch{ownerMid.value="";ownerSession.value=null;if(ownerDevice.value){await submitOwnerLogin()}else{authState.value="required";authError.value="Your session ended. Pair this browser again."}}
 }
 async function submitOwnerLogin(){
-  if(authBusy.value||!ownerName.value.trim())return;
-  authBusy.value=true;authError.value="";
-  try{const session=await loginOwner(ownerName.value,ownerPassword.value);const access=await validateOwnerSession();ownerMid.value=access.drive_mid??"";ownerSession.value=session;ownerPassword.value="";authState.value="authenticated";await Promise.all([loadOwnerProfile(),syncFromLeither()])}
-  catch(error){await logoutOwner();ownerMid.value="";ownerSession.value=null;const code=error instanceof Error?error.message:"";authError.value=code.includes("not_owner")||code.includes("permission")?"This Leither account is not a LifeDrive owner.":"The owner name or password was not accepted."}
-  finally{ownerPassword.value="";authBusy.value=false}
+  if(authBusy.value||!ownerDevice.value)return;
+  authBusy.value=true;authState.value="checking";authError.value="";
+  try{const session=await loginOwner();const access=await validateOwnerSession();ownerMid.value=access.drive_mid??"";ownerSession.value=session;authState.value="authenticated";await Promise.all([loadOwnerProfile(),syncFromLeither()])}
+  catch(error){await logoutOwner();ownerMid.value="";ownerSession.value=null;authState.value="required";const code=error instanceof Error?error.message:"";authError.value=code.includes("ed25519_unavailable")?"This browser cannot use the Ed25519 device key required by Leither.":code.includes("permission")||code.includes("not_owner")?"This device key is not authorized for this LifeDrive.":"LifeDrive could not verify this device with Leither."}
+  finally{authBusy.value=false}
+}
+function chooseIdentityFile(){identityFileInput.value?.click()}
+async function onIdentityFile(event:Event){
+  const input=event.target as HTMLInputElement,file=input.files?.[0];input.value="";if(!file||authBusy.value)return;
+  authBusy.value=true;authState.value="checking";authError.value="";
+  try{ownerDevice.value=await installDeviceIdentity(file,LIFEDRIVE_APP_ID)}
+  catch(error){authState.value="required";const code=error instanceof Error?error.message:"";authError.value=code.includes("ed25519_unavailable")?"This browser cannot protect a Leither Ed25519 device key.":code.includes("wrong_lifedrive_identity")?"That identity belongs to a different LifeDrive.":"That file is not a valid LifeDrive device identity.";authBusy.value=false;return}
+  authBusy.value=false;await submitOwnerLogin()
+}
+async function forgetThisDevice(){
+  if(!demoMode){await logoutOwner();await removeDeviceIdentity(LIFEDRIVE_APP_ID)}
+  ownerDevice.value=null;ownerMid.value="";ownerSession.value=null;profile.value=null;authState.value="required";modal.value=null;authError.value="This browser is no longer paired. Your recovery identity file can pair it again.";
 }
 async function loadStorageSettings(){
   if(authState.value!=="authenticated"||storageBusy.value)return;
@@ -304,7 +341,7 @@ async function saveStorageLimit(){
 }
 function openProfile(){
   const current=activeProfile.value;
-  profileDisplayName.value=current?.displayName||ownerSession.value?.username||"";
+  profileDisplayName.value=current?.displayName||ownerSession.value?.publicUsername||"";
   profileBio.value=current?.bio||"";
   profileAvatarDataUrl.value=current?.avatarDataUrl||"";
   profileAvatarFile.value=null;
@@ -312,13 +349,29 @@ function openProfile(){
   modal.value="profile";
 }
 function avatarUrl(cid?:string){return cid?`${LEITHER_NODE_URL}/ipfs/${cid}`:""}
+
+// A shared link carries only an opaque token: the drive MID and the item path
+// stay out of the URL. share_open resolves it after checking expiry and the
+// distinct-browser count, then returns the locator the page reads over /mm/.
+function formatShareExpiry(value:string){const parsed=Date.parse(value);return Number.isFinite(parsed)?new Date(parsed).toLocaleString():value}
+function shareLinkFor(token:string){
+  // Rewrite ver to "last": the owner's current browsing version must not be
+  // pinned into a link someone else opens later. It is rewritten rather than
+  // dropped because the node's /entry rejects a request with no ver at all
+  // ("no manifest for app <aid> ver "), so removing it breaks the link.
+  const params=new URLSearchParams(location.search);
+  if(params.has("ver"))params.set("ver","last");
+  const query=params.toString();
+  return `${location.origin}${location.pathname}${query?`?${query}`:""}#share=${encodeURIComponent(token)}`;
+}
+
 async function loadOwnerProfile(){
   const session=ownerSession.value;if(!session)return;
   if(demoMode){profile.value=profiles.value[session.uid]??{mid:"demo-user-profile-mimei",displayName:"Local Owner",bio:"Keeping family memories close.",avatarDataUrl:"",updatedAt:Date.now()};return}
   try{
     const result=await getOwnerProfile(),savedProfile=result.profile;
-    profile.value={mid:result.profile_mid,displayName:result.exists?savedProfile.display_name:session.username,bio:result.exists?savedProfile.bio:"",avatarDataUrl:result.exists?avatarUrl(savedProfile.avatar_cid):"",updatedAt:result.exists?Date.parse(savedProfile.updated_at)||Date.now():0};
-  }catch{profile.value={mid:"",displayName:session.username,bio:"",avatarDataUrl:"",updatedAt:0}}
+    profile.value={mid:result.profile_mid,displayName:result.exists?savedProfile.display_name:session.publicUsername,bio:result.exists?savedProfile.bio:"",avatarDataUrl:result.exists?avatarUrl(savedProfile.avatar_cid):"",updatedAt:result.exists?Date.parse(savedProfile.updated_at)||Date.now():0};
+  }catch{profile.value={mid:"",displayName:session.publicUsername,bio:"",avatarDataUrl:"",updatedAt:0}}
 }
 function chooseProfileAvatar(){profileFileInput.value?.click()}
 function readAvatarFile(file:File){return new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>typeof reader.result==="string"?resolve(reader.result):reject(new Error("invalid image"));reader.onerror=()=>reject(reader.error??new Error("image read failed"));reader.readAsDataURL(file)})}
@@ -482,13 +535,49 @@ function openShare(item:Item){
   modalItemId.value=item.id;shareExpiresAt.value=localDateTime(Date.now()+7*24*60*60*1000);shareMaxDownloads.value=10;sharePasswordEnabled.value=false;sharePassword.value="";shareCreatedToken.value="";shareLink.value="";menuId.value=null;modal.value="share";
 }
 function toggleSharePassword(){sharePasswordEnabled.value=!sharePasswordEnabled.value;if(sharePasswordEnabled.value&&!sharePassword.value)generateSharePassword()}
-function createShareLink(){
+function openRequestFiles(item:Item|null){
+  modalItemId.value=item?.id??null;shareExpiresAt.value=localDateTime(Date.now()+7*24*60*60*1000);
+  requestMaxMb.value=100;requestMaxUploads.value=5;requestPassword.value="";generateRequestPassword();
+  shareCreatedToken.value="";shareLink.value="";menuId.value=null;addMenu.value=false;modal.value="requestFiles";
+}
+function generateRequestPassword(){generateSharePassword();requestPassword.value=sharePassword.value}
+// An upload link is a write path, so the node refuses to publish one without a
+// password and enforces the size limit on every chunk.
+async function createRequestLink(){
+  const folder=modalItem.value,expiresAt=Date.parse(shareExpiresAt.value);
+  if(!requestSettingsValid.value||!Number.isFinite(expiresAt)||requestBusy.value)return;
+  requestBusy.value=true;
+  try{
+    const created=await createShareOnLeither(folder?itemPath(folder):"/","upload",new Date(expiresAt).toISOString(),
+      requestMaxUploads.value,requestPassword.value,Math.round(Number(requestMaxMb.value)*1024*1024));
+    shareCreatedToken.value=created.share.token;shareLink.value=shareLinkFor(created.share.token);
+  }catch(error){
+    // toastMessage never existed, so this failure used to throw inside its own
+    // handler and the owner saw nothing at all.
+    const code=error instanceof Error?error.message:"";
+    notify(code.includes("invalid_path")?"That folder is not on your LifeDrive yet, so it cannot receive files.":
+      code.includes("invalid_size_limit")?"Choose a size limit between 1 MB and 2048 MB.":
+      code.includes("password")?"An upload link needs a password of 4-64 characters.":
+      "LifeDrive could not create that upload link.");
+  }
+  finally{requestBusy.value=false}
+}
+async function createShareLink(){
   const item=modalItem.value,expiresAt=Date.parse(shareExpiresAt.value);if(!item||!shareSettingsValid.value||!Number.isFinite(expiresAt))return;
-  const token=crypto.randomUUID(),record:ShareRecord={token,itemId:item.id,createdAt:Date.now(),expiresAt,maxDownloads:shareMaxDownloads.value,downloads:0};
-  if(sharePasswordEnabled.value)record.password=sharePassword.value;
-  shares.value.push(record);shareCreatedToken.value=token;shareLink.value=`${location.origin}${location.pathname}#share=${token}`;
+  try{
+    const password=sharePasswordEnabled.value?sharePassword.value:"";
+    const created=await createShareOnLeither(itemPath(item),item.kind==="folder"?"folder":"file",new Date(expiresAt).toISOString(),shareMaxDownloads.value,password);
+    const token=created.share.token;
+    const record:ShareRecord={token,itemId:item.id,createdAt:Date.now(),expiresAt,maxDownloads:shareMaxDownloads.value,downloads:0,password:password||undefined};
+    shares.value.push(record);shareCreatedToken.value=token;shareLink.value=shareLinkFor(token);
+  }catch(error){
+    const code=error instanceof Error?error.message:"";
+    notify(code.includes("invalid_path")?"That item is not on your LifeDrive yet, so it cannot be shared.":
+      "LifeDrive could not create that share link.");
+  }
 }
 async function copyLink(){try{await navigator.clipboard.writeText(shareLink.value);modal.value=null;notify("Link copied to clipboard.")}catch{notify("Copy the selected link manually.")}}
+async function copyRequestPassword(){try{await navigator.clipboard.writeText(requestPassword.value);notify("Upload password copied.")}catch{notify("Copy the password manually.")}}
 async function copySharePassword(){const password=createdShare.value?.password??"";try{await navigator.clipboard.writeText(password);notify("Share password copied.")}catch{notify("Copy the password manually.")}}
 function retry(){go("files");openUpload();notify("Choose the file again to restart its upload.")}
 function removeTransfer(t:Transfer){transfers.value=transfers.value.filter(item=>item.id!==t.id);transferMenuId.value=null}
@@ -497,29 +586,100 @@ function setKindFilter(kind:"all"|Kind){kindFilter.value=kind;if(kind==="all")pr
 function resetFilters(){kindFilter.value="all";protectionFilter.value="all";sortBy.value="Recently modified"}
 function itemLocation(item:Item){return items.value.find(parent=>parent.id===item.parentId)?.name??"Home"}
 function isShareRequest(){return /^#share=([\w-]+)$/.test(location.hash)}
-function openSharedItem(){
+async function openSharedItem(){
   const shareMatch=location.hash.match(/^#share=([\w-]+)$/);
+  shareVisit.value=!!shareMatch;
   if(shareMatch){
-    const share=shares.value.find(candidate=>candidate.token===shareMatch[1]),item=share?items.value.find(candidate=>candidate.id===share.itemId&&!candidate.trashedAt):undefined;
-    modalItemId.value=item?.id??null;shareAccessPassword.value="";shareAccessBlocked.value=false;activeShareToken.value="";
-    if(!share||!item){shareAccessError.value="This share link is not available in this browser.";shareAccessBlocked.value=true}
-    else if(share.expiresAt<=Date.now()){shareAccessError.value="This share link has expired.";shareAccessBlocked.value=true}
-    else if(share.downloads>=share.maxDownloads){shareAccessError.value="This share link has reached its download limit.";shareAccessBlocked.value=true}
-    else if(share.password){shareAccessError.value="";modal.value="shareAccess";return}
-    else{openSharedRecord(share,item);return}
-    modal.value="shareAccess";return;
+    // Resolve through the node: a visitor has no device identity and no local
+    // record of the share. share_open enforces expiry and the distinct-browser
+    // limit, then returns the locator to read over /mm/.
+    modalItemId.value=null;shareAccessBlocked.value=false;
+    sharedVisitor.value=null;shareAccessError.value="";
+    sharePasswordPrompt.value=false;sharePasswordEntry.value="";
+    activeShareToken.value=shareMatch[1];
+    await resolveShare("");
+    return;
   }
   const itemMatch=location.hash.match(/^#item=(.+)$/);if(!itemMatch)return;const item=items.value.find(candidate=>candidate.id===decodeURIComponent(itemMatch[1])&&!candidate.trashedAt);if(!item)return;folderId.value=item.parentId;go("files");item.kind==="folder"?openFolder(item):openPreview(item)
 }
-function openSharedRecord(share:ShareRecord,item:Item){modal.value=null;activeShareToken.value=share.token;folderId.value=item.parentId;go("files");item.kind==="folder"?openFolder(item):openPreview(item);activeShareToken.value=share.token}
-function unlockSharedItem(){
-  const token=location.hash.match(/^#share=([\w-]+)$/)?.[1],share=shares.value.find(candidate=>candidate.token===token),item=share?items.value.find(candidate=>candidate.id===share.itemId&&!candidate.trashedAt):undefined;
-  if(!share||!item){shareAccessBlocked.value=true;return shareAccessError.value="This share link is no longer available."}
-  if(share.expiresAt<=Date.now()){shareAccessBlocked.value=true;return shareAccessError.value="This share link has expired."}
-  if(share.downloads>=share.maxDownloads){shareAccessBlocked.value=true;return shareAccessError.value="This share link has reached its download limit."}
-  if(shareAccessPassword.value!==share.password)return shareAccessError.value="That password is incorrect. Passwords are case-sensitive.";
-  shareAccessError.value="";openSharedRecord(share,item)
+// A password-protected link resolves in two steps: the node reports that a
+// password is needed, the visitor supplies it, and the same call runs again. A
+// wrong guess costs nothing -- the node checks it before counting the viewer.
+async function resolveShare(password:string){
+  sharePasswordBusy.value=true;
+  try{
+    const resolved=await resolveShareToken(activeShareToken.value,password);
+    sharedVisitor.value={
+      name:resolved.name,kind:resolved.share.kind,
+      url:shareContentUrl(resolved.share_mid,resolved.name),
+      expiresAt:resolved.share.expires_at,maxBytes:Number(resolved.share.max_bytes)||0,
+      viewersUsed:resolved.share.viewers_used,maxViewers:resolved.share.max_viewers,
+    };
+    sharePasswordPrompt.value=false;shareAccessError.value="";linkUploadPassword.value=password;
+  }catch(error){
+    const code=error instanceof Error?error.message:"";
+    if(code.includes("password_required")||code.includes("password_invalid")){
+      sharePasswordPrompt.value=true;
+      shareAccessError.value=code.includes("password_invalid")?"That password is incorrect. Passwords are case-sensitive.":"";
+      return;
+    }
+    shareAccessBlocked.value=true;
+    shareAccessError.value=code.includes("expired")?"This share link has expired.":
+      code.includes("exhausted")?"This share link has reached its viewer limit.":
+      code.includes("not_found")?"This share link is no longer available.":
+      "LifeDrive could not open this share link.";
+  }finally{sharePasswordBusy.value=false}
 }
+// Choosing and sending are two steps, as in the owner's upload modal: the files
+// are listed first so the sender can see what they picked before it leaves.
+function chooseLinkUploads(event:Event){
+  const input=event.target as HTMLInputElement;
+  if(linkUploadBusy.value)return;
+  for(const file of [...(input.files??[])]){
+    linkUploads.value.push({file:markRaw(file),name:file.name,size:file.size,status:"ready",progress:0,detail:"Ready to send"});
+  }
+  input.value="";
+}
+function removeLinkUpload(index:number){
+  if(!linkUploadBusy.value)linkUploads.value.splice(index,1);
+}
+async function sendLinkUploads(){
+  if(linkUploadBusy.value)return;
+  // Pressing the button again is a retry, so failed rows become sendable first.
+  for(const row of linkUploads.value)if(row.status==="failed"){row.status="ready";row.progress=0;row.detail="Ready to send"}
+  if(!linkUploads.value.some(row=>row.status==="ready"))return;
+  linkUploadBusy.value=true;
+  const sent:string[]=[];
+  // Each pass takes the next ready row. A row either leaves the list on success
+  // or becomes "failed", so this always terminates.
+  for(;;){
+    const row=linkUploads.value.find(entry=>entry.status==="ready");
+    if(!row)break;
+    row.status="sending";row.detail="Sending";row.progress=0;
+    try{
+      const stored=await uploadOverLink(row.file,activeShareToken.value,linkUploadPassword.value,progress=>{row.progress=progress});
+      sent.push(stored.display_name);
+      // A delivered file leaves the list: the toast reports it, and what remains
+      // on screen is only what still needs the sender's attention.
+      linkUploads.value.splice(linkUploads.value.indexOf(row),1);
+      if(sharedVisitor.value)sharedVisitor.value.viewersUsed=stored.uploads_used;
+    }catch(error){
+      const code=error instanceof Error?error.message:"";
+      row.status="failed";
+      row.detail=code.includes("already_sent")?"You have already sent a file with this name":
+        code.includes("too_large")?`Too large for this link (max ${formatSize(sharedVisitor.value?.maxBytes??0)})`:
+        code.includes("exhausted")?"This link has reached its file limit":
+        code.includes("expired")?"This link has expired":
+        code.includes("password")?"This link no longer accepts this password":
+        "LifeDrive could not accept this file";
+    }
+  }
+  linkUploadBusy.value=false;
+  if(sent.length){
+    notify(sent.length===1?`Sent as ${sent[0]}`:`${sent.length} files sent to this LifeDrive.`,5000);
+  }
+}
+function submitSharePassword(){if(sharePasswordEntry.value&&!sharePasswordBusy.value)void resolveShare(sharePasswordEntry.value)}
 function keydown(e:KeyboardEvent){
   if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==="k"){e.preventDefault();go("search");nextTick(()=>searchInput.value?.focus())}
   if(modal.value==="preview"&&(e.key==="ArrowLeft"||e.key==="ArrowRight")){e.preventDefault();navigatePreview(e.key==="ArrowLeft"?-1:1)}
@@ -527,13 +687,68 @@ function keydown(e:KeyboardEvent){
 }
 onMounted(()=>{
   addEventListener("keydown",keydown);addEventListener("hashchange",openSharedItem);addEventListener("beforeunload",warnBeforeUnload);
-  const shareRequest=isShareRequest();openSharedItem();
-  if(shareRequest)connectionState.value="offline";else{void loadInstalledVersion();void loadOfficialVersion();void bootstrapOwner()}
+  void openSharedItem();
+  if(shareVisit.value)connectionState.value="offline";else{void loadInstalledVersion();void loadOfficialVersion();void bootstrapOwner()}
 });onBeforeUnmount(()=>{removeEventListener("keydown",keydown);removeEventListener("hashchange",openSharedItem);removeEventListener("beforeunload",warnBeforeUnload);if(toastTimer)clearTimeout(toastTimer);if(itemClickTimer)clearTimeout(itemClickTimer);releasePreviewUrl();for(const url of Object.values(thumbnailUrls.value))URL.revokeObjectURL(url)});
 </script>
 
 <template>
-  <div v-if="authState!=='authenticated'&&!isShareRequest()" class="owner-auth-shell">
+  <!-- A share link renders the shared item and nothing else. It must never fall
+       through to the app shell: a visitor has no device identity, and the drive
+       is not theirs to browse. There is no dismiss control -- a visitor has
+       nowhere to go, and offering one only lands them on the pairing gate. -->
+  <div v-if="shareVisit" class="owner-auth-shell">
+    <div class="modal-backdrop">
+      <section class="modal-card small-modal">
+        <div class="modal-header"><div><p class="eyebrow">SHARED ITEM</p><h2>{{shareAccessBlocked?shareAccessError:(sharedVisitor?sharedVisitor.name:'Opening shared item')}}</h2></div></div>
+        <template v-if="shareAccessBlocked">
+          <p class="share-intro">{{shareAccessError}}</p>
+        </template>
+        <template v-else-if="sharePasswordPrompt">
+          <p class="share-intro">This shared item is password protected. Ask whoever sent the link for its password.</p>
+          <label class="field-label">Password<input v-model="sharePasswordEntry" type="password" autofocus autocomplete="off" @keydown.enter="submitSharePassword"/></label>
+          <p v-if="shareAccessError" class="owner-auth-error" role="alert">{{shareAccessError}}</p>
+          <div class="modal-footer">
+            <button class="primary-button" :disabled="!sharePasswordEntry||sharePasswordBusy" @click="submitSharePassword">{{sharePasswordBusy?'Checking…':'Unlock'}}</button>
+          </div>
+        </template>
+        <template v-else-if="sharedVisitor&&sharedVisitor.kind==='upload'">
+          <p class="share-intro">Send files to this LifeDrive. You can add files here; you cannot see what the drive already holds.</p>
+          <p class="field-help">Up to {{formatSize(sharedVisitor.maxBytes)}} per file · {{sharedVisitor.maxViewers-sharedVisitor.viewersUsed}} of {{sharedVisitor.maxViewers}} files left · expires {{formatShareExpiry(sharedVisitor.expiresAt)}}</p>
+          <div v-if="linkUploads.length" class="link-upload-list" aria-live="polite">
+            <div v-for="(entry,index) in linkUploads" :key="`${entry.name}-${index}`" class="link-upload-file" :class="entry.status">
+              <div>
+                <strong>{{entry.name}}</strong>
+                <small>{{formatSize(entry.size)}} · {{entry.status==='sending'?`${entry.detail} ${entry.progress}%`:entry.detail}}</small>
+                <span v-if="entry.status==='sending'" class="storage-track"><span :style="{width:`${entry.progress}%`}"></span></span>
+              </div>
+              <button v-if="!linkUploadBusy" class="icon-button" :aria-label="`Remove ${entry.name}`" @click="removeLinkUpload(index)"><X :size="16"/></button>
+            </div>
+          </div>
+          <input ref="linkUploadInput" class="visually-hidden" type="file" multiple @change="chooseLinkUploads"/>
+          <div class="modal-footer">
+            <button :class="linkUploadPending?'secondary-button':'primary-button'" :disabled="linkUploadBusy" @click="linkUploadInput?.click()">{{linkUploads.length?'Add files':'Choose files'}}</button>
+            <button v-if="linkUploadPending" class="primary-button" :disabled="linkUploadBusy" @click="sendLinkUploads"><Upload :size="17"/>{{linkUploadBusy?'Sending…':linkUploadRetry?`Try again (${linkUploadPending})`:`Upload ${linkUploadPending} file${linkUploadPending===1?'':'s'}`}}</button>
+          </div>
+        </template>
+        <template v-else-if="sharedVisitor">
+          <p class="share-intro">Shared from LifeDrive. This link works in any browser and does not require an account.</p>
+          <p class="field-help">Opened by {{sharedVisitor.viewersUsed}} of {{sharedVisitor.maxViewers}} browsers · expires {{formatShareExpiry(sharedVisitor.expiresAt)}}</p>
+          <div class="modal-footer">
+            <!-- A folder browses in place: the node's directory index is a page to
+                 navigate, and the back button returns here. A file still opens in
+                 its own tab so the share card survives the download. -->
+            <a class="primary-button" :href="sharedVisitor.url" :target="sharedVisitor.kind==='folder'?'_self':'_blank'" rel="noopener">{{sharedVisitor.kind==='folder'?'Browse folder':'Open file'}}</a>
+          </div>
+        </template>
+        <template v-else>
+          <p class="share-intro">Opening this shared item…</p>
+        </template>
+      </section>
+    </div>
+    <Transition name="toast"><div v-if="toast" class="toast-message"><Check :size="20"/>{{toast}}</div></Transition>
+  </div>
+  <div v-else-if="authState!=='authenticated'" class="owner-auth-shell">
     <section class="owner-auth-card" aria-labelledby="owner-auth-title">
       <div class="owner-auth-brand"><span class="brand-mark"><span class="brand-seed"></span></span><strong>Inoku</strong></div>
       <template v-if="authState==='checking'">
@@ -541,16 +756,18 @@ onMounted(()=>{
         <h1 id="owner-auth-title">Checking your owner session…</h1>
         <p>LifeDrive is confirming access with your Leither server.</p>
       </template>
-      <form v-else @submit.prevent="submitOwnerLogin">
+      <div v-else class="owner-auth-device">
         <span class="owner-auth-shield"><ShieldCheck :size="29"/></span>
-        <p class="eyebrow">YOUR LIFEDRIVE</p><h1 id="owner-auth-title">Sign in as the owner</h1>
-        <p>Your password stays on your Leither server. This browser keeps only an expiring session.</p>
-        <label class="field-label">Owner name<input v-model="ownerName" autocomplete="username" autofocus placeholder="Your LifeDrive username"/></label>
-        <label class="field-label">Password<input v-model="ownerPassword" type="password" autocomplete="current-password" placeholder="Your Leither password"/></label>
+        <p class="eyebrow">YOUR LIFEDRIVE</p><h1 id="owner-auth-title">{{ownerDevice?'Open with this device':'Pair this browser'}}</h1>
+        <p v-if="ownerDevice"><strong>{{ownerDevice.label}}</strong> holds an approved Leither key. LifeDrive creates a short-lived signed pass locally; the private key never leaves this browser during sign-in.</p>
+        <p v-else>Choose the device identity created during LifeDrive setup. It is imported once and protected by this browser for automatic sign-in.</p>
         <p v-if="authError" class="owner-auth-error" role="alert">{{authError}}</p>
-        <button class="primary-button owner-auth-submit" type="submit" :disabled="authBusy||!ownerName.trim()"><RefreshCw v-if="authBusy" class="preview-spinner" :size="17"/><LockKeyhole v-else :size="17"/>{{authBusy?'Signing in…':'Open LifeDrive'}}</button>
-        <small>First time here? Run <a href="https://www.npmjs.com/package/@inoku/lifedrive" target="_blank" rel="noreferrer">npx --yes @inoku/lifedrive</a> once on your Leither server. The node’s retained identity remains the recovery authority.</small>
-      </form>
+        <button v-if="ownerDevice" class="primary-button owner-auth-submit" type="button" :disabled="authBusy" @click="submitOwnerLogin"><RefreshCw v-if="authBusy" class="preview-spinner" :size="17"/><LockKeyhole v-else :size="17"/>{{authBusy?'Verifying device…':'Open LifeDrive'}}</button>
+        <button v-else class="primary-button owner-auth-submit" type="button" :disabled="authBusy" @click="chooseIdentityFile"><RefreshCw v-if="authBusy" class="preview-spinner" :size="17"/><LockKeyhole v-else :size="17"/>{{authBusy?'Importing…':'Choose identity file'}}</button>
+        <button v-if="ownerDevice" class="owner-auth-secondary" type="button" @click="chooseIdentityFile">Use a different identity file</button>
+        <input ref="identityFileInput" class="visually-hidden" type="file" accept="application/json,.json" @change="onIdentityFile"/>
+        <small>Keep the original identity file as an offline recovery copy. To authorize another device, create a separate identity on the Leither server instead of copying this browser’s key.</small>
+      </div>
     </section>
   </div>
   <div v-else class="app-shell" @click="closeFloatingMenus">
@@ -564,11 +781,11 @@ onMounted(()=>{
       <div class="content-scroll">
         <section v-if="activeView==='files'" class="page page-files" @dragenter.prevent="onDriveDragEnter" @dragover.prevent="onDriveDragOver" @dragleave="onDriveDragLeave" @drop.prevent="onDriveDrop">
           <div v-if="driveDropActive" class="drive-drop-overlay"><span><Upload :size="38"/></span><strong>Drop to upload to {{currentFolder?.name??'Files'}}</strong><p>Files upload immediately. Folder structure is preserved.</p></div>
-          <div class="files-topbar"><div class="files-title"><div><p class="eyebrow">MY DRIVE</p><h1>{{currentFolder?.name??'Files'}}</h1></div><button class="local-save-status" @click="modal='info'"><ShieldCheck :size="16"/><span>{{storageStatusLabel}}</span><ChevronRight :size="14"/></button></div><div class="welcome-actions"><div class="add-action-wrap" @click.stop><button class="primary-button" @click="addMenu=!addMenu"><Plus :size="18"/>Add <ChevronDown :size="15"/></button><div v-if="addMenu" class="add-menu"><button @click="openUpload"><Upload :size="17"/>Upload files</button><button @click="modal='folder';addMenu=false"><Folder :size="17"/>New folder</button></div></div></div></div>
+          <div class="files-topbar"><div class="files-title"><div><p class="eyebrow">MY DRIVE</p><h1>{{currentFolder?.name??'Files'}}</h1></div><button class="local-save-status" @click="modal='info'"><ShieldCheck :size="16"/><span>{{storageStatusLabel}}</span><ChevronRight :size="14"/></button></div><div class="welcome-actions"><div class="add-action-wrap" @click.stop><button class="primary-button" @click="addMenu=!addMenu"><Plus :size="18"/>Add <ChevronDown :size="15"/></button><div v-if="addMenu" class="add-menu"><button @click="openUpload"><Upload :size="17"/>Upload files</button><button @click="modal='folder';addMenu=false"><Folder :size="17"/>New folder</button><button @click="openRequestFiles(currentFolder)"><Link2 :size="17"/>Request files here</button></div></div></div></div>
           <div class="browser-heading compact-browser-heading"><div class="breadcrumbs"><button @click="folderId=null">Home</button><template v-for="c in crumbs" :key="c.id"><ChevronRight :size="14"/><button @click="folderId=c.id">{{c.name}}</button></template><span class="folder-count">{{folderItems.length}} item{{folderItems.length===1?'':'s'}}</span></div><div class="browser-tools"><button class="select-mode-button" :class="{active:selectionMode}" @click="selectionMode?clearSelection():beginSelection()">{{selectionMode?'Cancel':'Select'}}</button><label class="sort-control"><SlidersHorizontal :size="16"/><select v-model="sortBy" aria-label="Sort files"><option>Recently modified</option><option>Name</option><option>Size</option><option>Type</option></select></label><div class="view-toggle"><button aria-label="Grid view" :class="{active:viewMode==='grid'}" @click="viewMode='grid'"><Grid2X2 :size="17"/></button><button aria-label="List view" :class="{active:viewMode==='list'}" @click="viewMode='list'"><LayoutList :size="18"/></button></div></div></div>
           <div v-if="selectionMode" class="selection-toolbar"><strong>{{selectedItems.length}} selected</strong><button class="text-button" @click="selectAll">{{selectedIds.size===folderItems.length?'Clear all':'Select all'}}</button><span></span><button :disabled="!selectedItems.length" @click="openBatchMove"><Move :size="16"/>Move</button><button :disabled="!selectedItems.length" @click="copySelected"><Copy :size="16"/>Copy</button><button class="selection-delete" :disabled="!selectedItems.length" @click="trashSelected"><Trash2 :size="16"/>Move to Trash</button></div>
-          <div v-if="folderItems.length&&viewMode==='grid'" class="file-grid"><article v-for="item in folderItems" :key="item.id" class="file-card" tabindex="0" :aria-selected="selectionMode?selectedIds.has(item.id):undefined" :class="{selected:selectionMode?selectedIds.has(item.id):selected?.id===item.id,selecting:selectionMode}" @click="handleItemClick(item)" @dblclick.stop="handleItemDoubleClick(item)" @keydown.enter="handleItemActivate(item)"><div class="thumbnail" :class="[item.accent,fileVisualClass(item.name,item.kind,item.mimeType)]" :data-file-badge="fileBadge(item.name,item.kind,item.mimeType)"><button v-if="selectionMode" class="selection-check" :class="{checked:selectedIds.has(item.id)}" :aria-label="`${selectedIds.has(item.id)?'Deselect':'Select'} ${item.name}`" @click.stop="toggleSelection(item)"><Check v-if="selectedIds.has(item.id)" :size="15"/></button><img v-if="thumbnailUrls[item.id]" class="content-thumbnail" :src="thumbnailUrls[item.id]" :alt="item.name"/><component :is="fileIcon(item.name,item.kind,item.mimeType)" v-else-if="['folder','pdf','file'].includes(item.kind)" :size="48"/><span v-else-if="item.kind==='image'" class="landscape-shape"></span><span v-else-if="item.kind==='audio'" class="audio-wave"><i v-for="n in 9" :key="n"></i></span><span v-if="['video','audio'].includes(item.kind)" class="media-cover-play"><Play :size="21" fill="currentColor"/></span><button v-if="!selectionMode" class="card-menu visible" :aria-label="`More actions for ${item.name}`" @click.stop="menuId=menuId===item.id?null:item.id"><Ellipsis :size="18"/></button></div><div v-if="!selectionMode&&menuId===item.id" class="item-action-menu card-action-menu" role="menu" @click.stop="menuId=null"><button v-if="item.kind==='folder'" @click="openFolder(item)">Open</button><button @click="openShare(item)"><Link2 :size="16"/>Share</button><button v-if="item.kind!=='folder'" @click="download(item)">Download</button><button @click="openRename(item)">Rename</button><button @click="openMove(item)"><Move :size="16"/>Move</button><button @click="copyItem(item)"><Copy :size="16"/>Copy</button><button class="danger-menu-item" @click="trashItem(item)"><Trash2 :size="16"/>Move to Trash</button></div><div class="file-card-copy"><strong>{{item.name}}</strong><span>{{item.size}} · {{item.modified}}</span></div><span class="status-dot" :class="item.protected?'protected':'pending'"></span></article></div>
-          <div v-else-if="folderItems.length" class="file-list"><div class="file-list-head"><span>Name</span><span>Modified</span><span>Size</span><span>Status</span></div><div v-for="item in folderItems" :key="item.id" class="file-row file-row-functional" :class="{selected:selectionMode&&selectedIds.has(item.id)}"><button class="row-main-button" :aria-pressed="selectionMode?selectedIds.has(item.id):undefined" @click="handleItemClick(item)" @dblclick.stop="handleItemDoubleClick(item)" @keydown.enter="handleItemActivate(item)"><span class="row-name"><span v-if="selectionMode" class="selection-check inline" :class="{checked:selectedIds.has(item.id)}"><Check v-if="selectedIds.has(item.id)" :size="13"/></span><span class="row-icon" :class="[item.accent,fileVisualClass(item.name,item.kind,item.mimeType)]" :data-file-badge="fileBadge(item.name,item.kind,item.mimeType)"><img v-if="thumbnailUrls[item.id]" class="row-thumbnail" :src="thumbnailUrls[item.id]" :alt="item.name"/><component v-else :is="fileIcon(item.name,item.kind,item.mimeType)" :size="28"/><span v-if="['video','audio'].includes(item.kind)" class="media-cover-play compact"><Play :size="10" fill="currentColor"/></span></span><strong>{{item.name}}</strong></span><span>{{item.modified}}</span><span>{{item.size}}</span><span class="row-status">{{item.protected?'Protected':'Pending'}}</span></button><button v-if="!selectionMode" class="icon-button row-more" :aria-label="`More actions for ${item.name}`" @click.stop="menuId=menuId===item.id?null:item.id"><MoreHorizontal :size="18"/></button><div v-if="!selectionMode&&menuId===item.id" class="item-action-menu list-menu" @click.stop="menuId=null"><button v-if="item.kind==='folder'" @click="openFolder(item)">Open</button><button @click="openShare(item)"><Link2 :size="16"/>Share</button><button v-if="item.kind!=='folder'" @click="download(item)">Download</button><button @click="openRename(item)">Rename</button><button @click="openMove(item)">Move</button><button @click="copyItem(item)">Copy</button><button class="danger-menu-item" @click="trashItem(item)">Move to Trash</button></div></div></div>
+          <div v-if="folderItems.length&&viewMode==='grid'" class="file-grid"><article v-for="item in folderItems" :key="item.id" class="file-card" tabindex="0" :aria-selected="selectionMode?selectedIds.has(item.id):undefined" :class="{selected:selectionMode?selectedIds.has(item.id):selected?.id===item.id,selecting:selectionMode}" @click="handleItemClick(item)" @dblclick.stop="handleItemDoubleClick(item)" @keydown.enter="handleItemActivate(item)"><div class="thumbnail" :class="[item.accent,fileVisualClass(item.name,item.kind,item.mimeType)]" :data-file-badge="fileBadge(item.name,item.kind,item.mimeType)"><button v-if="selectionMode" class="selection-check" :class="{checked:selectedIds.has(item.id)}" :aria-label="`${selectedIds.has(item.id)?'Deselect':'Select'} ${item.name}`" @click.stop="toggleSelection(item)"><Check v-if="selectedIds.has(item.id)" :size="15"/></button><img v-if="thumbnailUrls[item.id]" class="content-thumbnail" :src="thumbnailUrls[item.id]" :alt="item.name"/><component :is="fileIcon(item.name,item.kind,item.mimeType)" v-else-if="['folder','pdf','file'].includes(item.kind)" :size="48"/><span v-else-if="item.kind==='image'" class="landscape-shape"></span><span v-else-if="item.kind==='audio'" class="audio-wave"><i v-for="n in 9" :key="n"></i></span><span v-if="['video','audio'].includes(item.kind)" class="media-cover-play"><Play :size="21" fill="currentColor"/></span><button v-if="!selectionMode" class="card-menu visible" :aria-label="`More actions for ${item.name}`" @click.stop="menuId=menuId===item.id?null:item.id"><Ellipsis :size="18"/></button></div><div v-if="!selectionMode&&menuId===item.id" class="item-action-menu card-action-menu" role="menu" @click.stop="menuId=null"><button v-if="item.kind==='folder'" @click="openFolder(item)">Open</button><button @click="openShare(item)"><Link2 :size="16"/>Share</button><button v-if="item.kind==='folder'" @click="openRequestFiles(item)"><Upload :size="16"/>Request files</button><button v-if="item.kind!=='folder'" @click="download(item)">Download</button><button @click="openRename(item)">Rename</button><button @click="openMove(item)"><Move :size="16"/>Move</button><button @click="copyItem(item)"><Copy :size="16"/>Copy</button><button class="danger-menu-item" @click="trashItem(item)"><Trash2 :size="16"/>Move to Trash</button></div><div class="file-card-copy"><strong>{{item.name}}</strong><span>{{item.size}} · {{item.modified}}</span></div><span class="status-dot" :class="item.protected?'protected':'pending'"></span></article></div>
+          <div v-else-if="folderItems.length" class="file-list"><div class="file-list-head"><span>Name</span><span>Modified</span><span>Size</span><span>Status</span></div><div v-for="item in folderItems" :key="item.id" class="file-row file-row-functional" :class="{selected:selectionMode&&selectedIds.has(item.id)}"><button class="row-main-button" :aria-pressed="selectionMode?selectedIds.has(item.id):undefined" @click="handleItemClick(item)" @dblclick.stop="handleItemDoubleClick(item)" @keydown.enter="handleItemActivate(item)"><span class="row-name"><span v-if="selectionMode" class="selection-check inline" :class="{checked:selectedIds.has(item.id)}"><Check v-if="selectedIds.has(item.id)" :size="13"/></span><span class="row-icon" :class="[item.accent,fileVisualClass(item.name,item.kind,item.mimeType)]" :data-file-badge="fileBadge(item.name,item.kind,item.mimeType)"><img v-if="thumbnailUrls[item.id]" class="row-thumbnail" :src="thumbnailUrls[item.id]" :alt="item.name"/><component v-else :is="fileIcon(item.name,item.kind,item.mimeType)" :size="28"/><span v-if="['video','audio'].includes(item.kind)" class="media-cover-play compact"><Play :size="10" fill="currentColor"/></span></span><strong>{{item.name}}</strong></span><span>{{item.modified}}</span><span>{{item.size}}</span><span class="row-status">{{item.protected?'Protected':'Pending'}}</span></button><button v-if="!selectionMode" class="icon-button row-more" :aria-label="`More actions for ${item.name}`" @click.stop="menuId=menuId===item.id?null:item.id"><MoreHorizontal :size="18"/></button><div v-if="!selectionMode&&menuId===item.id" class="item-action-menu list-menu" @click.stop="menuId=null"><button v-if="item.kind==='folder'" @click="openFolder(item)">Open</button><button @click="openShare(item)"><Link2 :size="16"/>Share</button><button v-if="item.kind==='folder'" @click="openRequestFiles(item)"><Upload :size="16"/>Request files</button><button v-if="item.kind!=='folder'" @click="download(item)">Download</button><button @click="openRename(item)">Rename</button><button @click="openMove(item)">Move</button><button @click="copyItem(item)">Copy</button><button class="danger-menu-item" @click="trashItem(item)">Move to Trash</button></div></div></div>
           <div v-else class="empty-state roomy-empty"><span><Folder :size="25"/></span><h3>This folder is empty</h3><p>Upload a file or create a folder.</p><button class="primary-button" @click="openUpload"><Upload :size="17"/>Upload files</button></div>
         </section>
         <section v-else-if="activeView==='search'" class="page inner-page"><div class="page-title-row"><div><p class="eyebrow">FIND A FILE</p><h1>Search</h1></div><button class="secondary-button" @click="filtersOpen=!filtersOpen"><SlidersHorizontal :size="17"/>Filters</button></div><label class="search-hero"><Search :size="24"/><input v-model="query" placeholder="Try a name or file type"/><button v-if="query" aria-label="Clear search" @click="query=''"><X :size="18"/></button></label><div class="filter-chips"><button :class="{active:kindFilter==='all'}" @click="setKindFilter('all')">Everything</button><button :class="{active:kindFilter==='image'}" @click="setKindFilter('image')">Photos</button><button :class="{active:kindFilter==='video'}" @click="setKindFilter('video')">Videos</button><button :class="{active:kindFilter==='pdf'}" @click="setKindFilter('pdf')">Documents</button><button :class="{active:kindFilter==='audio'}" @click="setKindFilter('audio')">Audio</button></div><div v-if="filtersOpen" class="search-filter-panel"><label>Protection<select v-model="protectionFilter"><option value="all">Any status</option><option value="protected">Protected</option><option value="pending">Pending</option></select></label><label>Sort<select v-model="sortBy"><option>Recently modified</option><option>Name</option><option>Size</option><option>Type</option></select></label><button class="text-button clear-filters" @click="resetFilters">Clear filters</button></div><div class="results-heading"><h2>{{query?`${searchItems.length} results`:'Suggested from your drive'}}</h2></div><div class="search-results"><button v-for="item in searchItems" :key="item.id" class="search-result" @click="item.kind==='folder'?openFolder(item):openPreview(item)"><span class="result-thumb" :class="[item.accent,fileVisualClass(item.name,item.kind,item.mimeType)]" :data-file-badge="fileBadge(item.name,item.kind,item.mimeType)"><img v-if="thumbnailUrls[item.id]" :src="thumbnailUrls[item.id]" :alt="item.name"/><component v-else :is="fileIcon(item.name,item.kind,item.mimeType)" :size="28"/><span v-if="['video','audio'].includes(item.kind)" class="media-cover-play compact"><Play :size="10" fill="currentColor"/></span></span><span class="result-copy"><strong>{{item.name}}</strong><small>{{item.detail}}</small></span><ChevronRight :size="17"/></button><div v-if="!searchItems.length" class="empty-state"><h3>No files found</h3><p>Try another name or filter.</p></div></div></section>
@@ -639,9 +856,9 @@ onMounted(()=>{
             <label class="field-label">Expiry date<input v-model="shareExpiresAt" type="datetime-local" :min="localDateTime(Date.now()+60000)"/></label>
             <label class="field-label">Download limit<input v-model.number="shareMaxDownloads" type="number" min="1" max="10000" inputmode="numeric"/></label>
           </div>
-          <button class="share-password-toggle" type="button" :aria-pressed="sharePasswordEnabled" @click="toggleSharePassword"><span class="switch-control" :class="{active:sharePasswordEnabled}"><span></span></span><span><strong>Require a password</strong><small>Optional · six case-sensitive letters and digits</small></span></button>
+          <button class="share-password-toggle" type="button" :aria-pressed="sharePasswordEnabled" @click="toggleSharePassword"><span class="switch-control" :class="{active:sharePasswordEnabled}"><span></span></span><span><strong>Require a password</strong><small>Optional · case-sensitive, 4-64 characters</small></span></button>
           <div v-if="sharePasswordEnabled" class="share-password-panel">
-            <label class="field-label">Autogenerated password<div class="share-password-control"><input :value="sharePassword" readonly aria-label="Autogenerated share password"/><button type="button" class="secondary-button" @click="generateSharePassword"><RefreshCw :size="15"/>Regenerate</button></div></label>
+            <label class="field-label">Password<div class="share-password-control"><input v-model="sharePassword" aria-label="Share password" autocomplete="off" spellcheck="false" placeholder="4-64 characters"/><button type="button" class="secondary-button" @click="generateSharePassword"><RefreshCw :size="15"/>Generate</button></div></label>
           </div>
           <p class="field-help">This local preview link works only in this browser until Leither sharing rights are enabled.</p>
           <div class="modal-footer"><button class="secondary-button" @click="modal=null">Cancel</button><button class="primary-button" :disabled="!shareSettingsValid" @click="createShareLink">Create share link</button></div>
@@ -653,15 +870,27 @@ onMounted(()=>{
           <label class="field-label share-link-bottom">Share link<div class="share-copy-control"><input :value="shareLink" readonly/><button type="button" class="primary-button" @click="copyLink"><Copy :size="16"/>Copy</button></div></label>
         </template>
       </section>
-      <section v-else-if="modal==='shareAccess'" class="modal-card small-modal" role="dialog" aria-modal="true">
-        <div class="modal-header"><div><p class="eyebrow">SHARED ITEM</p><h2>{{shareAccessBlocked?shareAccessError:`Open ${modalItem?.name??'item'}`}}</h2></div><button class="icon-button" aria-label="Close" @click="modal=null"><X :size="19"/></button></div>
-        <template v-if="!shareAccessBlocked">
-          <p class="share-intro">Enter the six-character password supplied with this link.</p>
-          <label class="field-label">Password<input v-model="shareAccessPassword" type="password" maxlength="6" autocomplete="one-time-code" autofocus @keydown.enter="unlockSharedItem"/></label>
-          <p class="field-help" :class="{'field-error':shareAccessError}">{{shareAccessError||'Passwords are case-sensitive.'}}</p>
-          <div class="modal-footer"><button class="secondary-button" @click="modal=null">Cancel</button><button class="primary-button" :disabled="shareAccessPassword.length!==6" @click="unlockSharedItem">Open item</button></div>
+      <section v-else-if="modal==='requestFiles'" class="modal-card share-modal" role="dialog" aria-modal="true">
+        <div class="modal-header"><div><p class="eyebrow">UPLOAD LINK</p><h2>Request files into {{modalItem?.name??'Home'}}</h2></div><button class="icon-button" aria-label="Close" @click="modal=null"><X :size="19"/></button></div>
+        <template v-if="!shareLink">
+          <p class="share-intro">Anyone with this link and its password can send files into this folder. They cannot browse, open or delete anything.</p>
+          <div class="share-settings">
+            <label class="field-label">Expiry date<input v-model="shareExpiresAt" type="datetime-local" :min="localDateTime(Date.now()+60000)"/></label>
+            <label class="field-label">Size limit per file (MB)<input v-model.number="requestMaxMb" type="number" min="1" max="2048" inputmode="numeric"/></label>
+          </div>
+          <label class="field-label">File limit<input v-model.number="requestMaxUploads" type="number" min="1" max="1000" inputmode="numeric"/></label>
+          <p class="field-help">The link stops accepting files once this many have arrived, however many people send them. The size limit applies to each file, up to 2048 MB (2 GB).</p>
+          <div class="share-password-panel">
+            <label class="field-label">Password (required)<div class="share-password-control"><input v-model="requestPassword" aria-label="Upload link password" autocomplete="off" spellcheck="false" placeholder="4-64 characters"/><button type="button" class="secondary-button" @click="generateRequestPassword"><RefreshCw :size="15"/>Generate</button></div></label>
+          </div>
+          <div class="modal-footer"><button class="secondary-button" @click="modal=null">Cancel</button><button class="primary-button" :disabled="!requestSettingsValid||requestBusy" @click="createRequestLink">{{requestBusy?'Creating…':'Create upload link'}}</button></div>
         </template>
-        <template v-else><p class="share-unavailable">Ask the owner to create a new share link.</p><div class="modal-footer"><button class="primary-button" @click="modal=null">Done</button></div></template>
+        <template v-else>
+          <div class="share-created"><span><Check :size="22"/></span><div><strong>Upload link created</strong><p>Up to {{requestMaxMb}} MB per file · {{requestMaxUploads}} files</p></div></div>
+          <label class="field-label share-created-password">Password<div class="share-copy-control"><input :value="requestPassword" readonly/><button type="button" class="secondary-button" @click="copyRequestPassword"><Copy :size="16"/>Copy</button></div></label>
+          <p class="field-help">Send the password separately from the link.</p>
+          <label class="field-label share-link-bottom">Upload link<div class="share-copy-control"><input :value="shareLink" readonly/><button type="button" class="primary-button" @click="copyLink"><Copy :size="16"/>Copy</button></div></label>
+        </template>
       </section>
       <section v-else-if="modal==='update'" class="modal-card update-modal" role="dialog" aria-modal="true" aria-labelledby="update-title">
         <div class="modal-header"><div><p class="eyebrow">LIFEDRIVE UPDATE</p><h2 id="update-title">Update your app</h2></div><button class="icon-button" aria-label="Close" @click="modal=null"><X :size="19"/></button></div>
@@ -695,12 +924,13 @@ onMounted(()=>{
             </div>
             <p v-if="profileSaveError" class="profile-save-error" role="alert">{{profileSaveError}}</p>
             <dl class="profile-account-details">
-              <div><dt>Leither username</dt><dd>@{{ownerSession?.username}}</dd></div>
+              <div><dt>Public address</dt><dd>@{{ownerSession?.publicUsername}}</dd></div>
+              <div><dt>Device key</dt><dd>{{ownerSession?.deviceLabel}} · {{ownerSession?.uid}}</dd></div>
               <div><dt>User profile MiMei</dt><dd>{{activeProfile?.mid||'—'}}</dd></div>
               <div><dt>Drive MiMei</dt><dd>{{ownerMid||'—'}}</dd></div>
             </dl>
           </div>
-          <div class="modal-footer profile-modal-footer"><button v-if="!demoMode" type="button" class="danger-quiet" @click="signOutOwner">Sign out</button><span></span><button type="button" class="secondary-button" @click="modal=null">Cancel</button><button type="submit" class="primary-button" :disabled="profileSaving||profileSavePending||!profileDisplayName.trim()"><RefreshCw v-if="profileSaving" class="preview-spinner" :size="16"/>{{profileSavePending?'Saving in background':profileSaving?'Saving…':'Save profile'}}</button></div>
+          <div class="modal-footer profile-modal-footer"><button v-if="!demoMode" type="button" class="danger-quiet" @click="signOutOwner">Sign out</button><button v-if="!demoMode" type="button" class="danger-quiet" @click="forgetThisDevice">Forget this device</button><span></span><button type="button" class="secondary-button" @click="modal=null">Cancel</button><button type="submit" class="primary-button" :disabled="profileSaving||profileSavePending||!profileDisplayName.trim()"><RefreshCw v-if="profileSaving" class="preview-spinner" :size="16"/>{{profileSavePending?'Saving in background':profileSaving?'Saving…':'Save profile'}}</button></div>
         </form>
       </section>
       <section v-else class="modal-card" role="dialog"><div class="modal-header"><div><p class="eyebrow">LIFEDRIVE STATUS</p><h2>Technical details</h2></div><button class="icon-button" aria-label="Close" @click="modal=null"><X :size="19"/></button></div><div class="technical-grid"><div><small>App version</small><strong>{{currentVersionLabel?`v${currentVersionLabel}`:'Unavailable'}}</strong></div><div><small>Leither app ID</small><strong>{{LIFEDRIVE_APP_ID}}</strong></div><div><small>Node</small><strong>{{LEITHER_NODE_URL}}</strong></div><div><small>Server storage</small><strong>Private local File MiMei</strong></div><div><small>Distribution</small><strong>Not published or advertised</strong></div><div><small>Local cache</small><strong>IndexedDB</strong></div><div><small>Read state</small><strong>last</strong></div><div><small>Write commit</small><strong>/appDrive → MFSetCid</strong></div><div><small>Data model</small><strong>Direct files and directories</strong></div><div><small>Authorization</small><strong>Leither SID + native MiMei rights</strong></div></div><div class="modal-footer"><button class="primary-button" @click="modal=null">Done</button></div></section>

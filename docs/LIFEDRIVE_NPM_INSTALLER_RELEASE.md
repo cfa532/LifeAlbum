@@ -150,17 +150,17 @@ Finally, run the exact version on a non-production Leither node:
 npx --yes @inoku/lifedrive@0.7.5
 ```
 
-For an existing installation, keep the saved username and choose whether to preserve or replace its password. Confirm that setup:
+For an existing key-auth installation, confirm that setup:
 
 - Detects the running Leither root.
 - Verifies and installs the packaged archive.
 - Reuses the existing application identity.
 - Advances the application's active `last` version.
-- Restores the native owner and drive grant.
+- Preserves the key-auth owner state and native device grants.
 - Treats the existing AV1 username/App MID pair idempotently.
 - Prints a working `https://<username>.inoku.uk/` entrance.
 
-Use `--recover` only when deliberately replacing a forgotten owner password. It is not required for an ordinary installer rerun.
+Use `--add-device LABEL` to issue a replacement or additional device identity. Keep the generated identity bundle offline; `--revoke-device UID` must not revoke the last active device.
 
 ## 7. Manual Recovery When Source Automation Cannot Synchronize
 

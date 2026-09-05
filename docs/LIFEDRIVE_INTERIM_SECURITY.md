@@ -1,18 +1,18 @@
 # LifeDrive Native Owner Security and Future Authorization Layers
 
-**Status:** Current native owner baseline with deferred delegation design
+**Status:** Current native per-device key baseline with deferred household delegation design
 **Applies to:** LifeDrive service, Leither adapter, Vue web, Swift/UIKit iOS, and Kotlin Android  
 **Current recovery authority:** The node's retained publisher or host identity
-**Current browser credential:** Expiring SID returned by native Leither username/password `Login`
-**Future target:** Device proof, delegation, revocation, passport interoperability, and multi-server owner identity
+**Current browser credential:** Non-exportable Ed25519 device key, 15-minute PPT, and expiring Leither SID
+**Future target:** Household delegation, passkey-gated key use, and multi-server owner identity
 
 ## 1. Decision
 
-The current Phase I household build has one native local owner. Terminal setup calls `auth.SetUserInfo` under the retained node or publisher identity, records only the resulting username and UID, creates the deterministic drive MiMei, and grants that UID its MiMei right. The password is not written to LifeDrive state or sent to AV1.
+The current Phase I household build has one stable owner principal and one or more device credentials. Terminal setup uses Leither's `sodiumv2` key, certificate, PPT-signing, and verification commands, creates the deterministic drive MiMei, and grants each approved key UID its native MiMei right. The public Inoku name is an address rather than a credential.
 
-The browser calls native Leither `Login`, stores only the returned expiring SID in session storage, and sends that SID with every protected `RunMApp` request. LifeDriveServerApp derives the fixed drive MID and verifies that the SID can open it. Views normally verify `last`; mutations verify `cur`. If a newly granted empty drive has no `last`, the first check verifies the same MID's `cur` and immediately invokes `drive_open` to establish the initial committed root.
+The browser imports its identity file once, converts the private seed into a non-exportable WebCrypto key, and locally signs 15-minute `CertFor=Self` PPTs. It calls `LoginWithPPT`, requires the returned UID to match both the device identity and `GetVar(sid, "userid")`, stores only the expiring SID and public metadata in session storage, and sends that SID with every protected `RunMApp` request. LifeDriveServerApp derives the fixed drive MID and verifies that the SID can open it.
 
-The retained publisher or host identity is recovery authority, not a browser credential. Setup reruns may preserve the current password, deliberately replace it, or use `--recover` to go directly to replacement. Delegated users, device-specific identities, anonymous upload capabilities, and multi-server owner identity are not implemented. The later compatibility and delegation material below is retained as future design and must not be read as a description of the active owner-login path.
+The retained publisher or host identity is recovery authority, not a browser credential. It can issue a replacement device identity from the physically controlled node. Device-specific identities, listing, and native revocation are implemented; delegated household users, anonymous upload capabilities, passkey gating, and multi-server owner identity remain later layers.
 
 ## 2. Verified Identity Mechanisms
 
@@ -24,7 +24,7 @@ Leither identities are based on asymmetric keys. The installed CLI exposes the f
 - `mimei setright` exists and accepts a MiMei ID, user ID, and numeric right. The right is a packed Linux-style permission bitmask, not an opaque application role number.
 - LPki commands expose key, public-key, certificate, passport, session, and service concepts.
 
-The current owner path additionally verifies `auth.SetUserInfo`, native `Login`, SID-to-UID lookup, `MMSetRight`, and SID-authorized `MMOpen`. These mechanisms are sufficient for the physically owned single-owner node baseline, but LifeDrive does not claim that delegation, remote device proof, revocation, or passport interoperability is production-ready.
+The current owner path uses `LoginWithPPT`, SID-to-UID lookup, `MMSetRight`, and SID-authorized `MMOpen`. Device issuance uses locally generated Leither material rather than remote self-registration; household delegation remains outside the current contract.
 
 ## 3. Security Boundary
 
@@ -47,7 +47,7 @@ This subsection describes a deferred compatibility backend, not the active Phase
 
 Clients never provide an arbitrary key path. A request identifies an already registered key handle; deployment configuration resolves that handle to the local key file. This prevents path substitution and accidental use of another user's credential.
 
-Device registration is not implemented in the current single-owner household phase. A future device flow should use a separate application device key registered during trusted owner enrollment. The device private key stays in the platform's protected storage and signs session challenges. An executor must never “authenticate” a remote caller by signing the caller's challenge with the server-held owner key; that would prove only that the server has the key, not who made the request.
+Device registration is implemented for the current single-owner household phase. Each approved browser receives a separate Leither key generated during trusted node-side enrollment; after one identity-file import, the private key stays non-exportable in browser storage and signs short-lived PPTs. An executor must never “authenticate” a remote caller by signing the caller's challenge with the server-held owner key; that would prove only that the server has the key, not who made the request.
 
 ### 3.3 Deferred delegation limitations
 
@@ -199,14 +199,13 @@ Revocation is append-only and takes precedence over the referenced grant. Deleti
 The implemented Phase I mode is one owner on a physically controlled node:
 
 1. Terminal setup publishes the application under the retained node or selected publisher identity.
-2. `auth.SetUserInfo` establishes the chosen native username and password for that identity.
-3. Setup obtains the resulting UID, deterministically resolves the `lifeDrive` File MiMei, and grants that UID its native MiMei right.
-4. The browser calls native `Login` and stores only the returned expiring SID in session storage.
-5. Every protected request rechecks that SID against the fixed drive MID. A newly granted empty drive verifies `cur` once and commits its first root before normal `last` reads.
-6. Sign-out clears the browser session and calls native `Logout`.
-7. The retained publisher or host identity can rerun setup to replace a forgotten password and restore the drive grant.
-
-No application device key or compatibility session is created in the current implementation.
+2. Leither creates a distinct `sodiumv2` key and self-signed certificate for the primary browser, then signs and verifies the first 15-minute `CertFor=Self` PPT.
+3. Setup obtains the PPT's `SignerID`, deterministically resolves the `lifeDrive` File MiMei, and grants that device UID its native MiMei right.
+4. The browser imports the App-MID-bound identity once, verifies the private/public key pair, and stores a non-exportable signing key.
+5. The browser signs a fresh PPT locally, calls native `LoginWithPPT`, and stores only the returned expiring SID in App-MID-scoped session storage.
+6. Every protected request rechecks that SID against the fixed drive MID. A newly granted empty drive verifies `cur` once and commits its first root before normal `last` reads.
+7. Sign-out clears the browser session and calls native `Logout`; forgetting the device also deletes the browser key.
+8. The retained publisher or host identity can issue a replacement device key, and can revoke an old UID after another device is active.
 
 ### 6.2 Delegated mode
 
@@ -357,7 +356,7 @@ Migration is complete only when owner, delegate, expiry, revocation, device loss
 
 - One native local owner per household node.
 - Terminal bootstrap using the retained publisher or host identity.
-- Native username/password `Login`, expiring SID storage, and native `Logout`.
+- Native `sodiumv2` device identities, `LoginWithPPT`, expiring SID storage, and native `Logout`.
 - Deterministic drive grant and fail-closed MiMei-right checks on every protected request.
 - Allowlisted privileged execution with no client-supplied command, session, or key path.
 - Secret-free setup and application logs.
@@ -365,8 +364,8 @@ Migration is complete only when owner, delegate, expiry, revocation, device loss
 
 ### Feature-flagged until proven
 
-- Delegated key-proof authentication.
-- Registered application device proof and revocation.
+- Delegated household-user key proof.
+- Passkey or platform-user-presence gating for locally stored device keys.
 - Delegated View, Modify, Publish, and Delete grants.
 - Recipient content-key wrapping.
 - Access-management UI.
@@ -396,3 +395,31 @@ Before compatibility security is enabled outside development:
 9. Retrying an uncertain privileged operation cannot duplicate the logical mutation.
 10. Logs and diagnostics contain no key bytes, sessions, unwrapped keys, or plaintext content.
 11. The UI and documentation accurately identify compatibility mode and its limitations.
+
+## Shared links
+
+A share link is the node's own committed-read URL for an item:
+
+```text
+<node>/mm/<drive-mid>:last/<path>
+```
+
+Reading a committed version needs no session. Verified on Leither V0.24.12 that
+`mfls("", "mm://<drive-mid>:last/")` and `MMOpenUrl("", ...)` both succeed with an
+empty SID, and that the same URL fetched over plain HTTP returns file bytes and a
+browsable directory index. That is why a shared link opens in any browser without
+pairing a device.
+
+It also means a shared link is a locator, not a key. The underlying object is
+already readable by anyone who can reach the node and knows the drive MID and
+path, so:
+
+- Sharing grants no access that did not already exist.
+- A link cannot be revoked. Removing the share record changes nothing; only
+  deleting or moving the item does.
+- The expiry, download limit and password recorded when a link is created are
+  local bookkeeping in the creating browser. The node does not see or enforce
+  them, and they must not be described to users as access control.
+
+Anything stronger requires the drive to stop being publicly readable, which means
+changing the MiMei right and re-verifying that an empty-SID read is refused.

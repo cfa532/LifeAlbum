@@ -22,7 +22,7 @@ Phase I delivers a dependable personal cloud drive on three client platforms. It
 
 This phase builds Inoku as a standalone storage product. The same server behavior and object contract apply to all three clients, while each client uses its platform's native UI, background execution, security, and file-selection facilities. Internal event, timeline, topic, and theme metadata may be maintained privately, but it does not shape the Phase I interface or navigation.
 
-The implemented web vertical slice uses one Vue client, one flat interpreted Go MApp, one deterministic File MiMei, native username/password login, Leither-only adaptive chunk uploads, private-local drive commits, owner-managed node capacity, and AV1-backed public subdomains. The iOS and Android sections remain the cross-platform target rather than a claim that those clients already implement every web capability.
+The implemented web vertical slice uses one Vue client, one flat interpreted Go MApp, one deterministic File MiMei, native per-device Leither key login, Leither-only adaptive chunk uploads, private-local drive commits, owner-managed node capacity, and AV1-backed public subdomains. The iOS and Android sections remain the cross-platform target rather than a claim that those clients already implement every web capability.
 
 ## 2. Platform Decision
 
@@ -56,7 +56,7 @@ The clients do not share UI code. They share:
 - A versioned client/server API through which all privileged drive operations pass.
 - Connection to an existing Leither node.
 - Retained publisher or host identity for application publication and owner recovery.
-- Native Leither username/password login, expiring browser SID, and MiMei-right authorization.
+- Native Leither `sodiumv2` device keys, short-lived PPT login, expiring browser SID, and MiMei-right authorization.
 - File and folder browsing.
 - Upload, download, preview, rename, move, copy, trash, restore, and purge.
 - Multiple-file transfer queues with progress, retry, cancel, and resume.
@@ -85,11 +85,11 @@ The clients do not share UI code. They share:
 
 ## 4. User Roles and Authority
 
-Phase I has one local household role: the drive owner. A self-hosting user runs `npx --yes @inoku/lifedrive` in a terminal on the physically controlled Leither node. The npm package already contains the versioned installer, checksum, and application bundle. Setup asks once for the canonical username and local password, has AV1 check that username before local account creation, publishes LifeDrive, registers the local identity, grants its UID rights on the deterministic drive, and immediately asks AV1 to recheck, reserve, and bind `<username>.inoku.uk` to the household app MID under AV1's retained program identity. It then disables any retired upload companion and directs the owner to that domain. The password never leaves the node. A rerun defaults to retaining it and offers deliberate replacement. Afterward, the browser keeps only the expiring SID returned by native `Login`; it never receives a key filename or private key.
+Phase I has one local household role: the drive owner. A self-hosting user runs `npx --yes @inoku/lifedrive` on the physically controlled Leither node. Setup asks for the canonical public name, has AV1 check it, publishes LifeDrive, creates a distinct Ed25519 identity for the primary browser, grants its key UID rights on the deterministic drive, and binds `<username>.inoku.uk` to the app MID. The generated identity bundle is imported once; the browser converts its secret into a non-exportable key and afterward keeps only expiring SIDs. Additional devices receive distinct identities so one device can be revoked without rotating the others.
 
 Installation state is durable and resumable, but credentials are not stored by LifeDrive. If AV1 is unavailable, the local owner and drive remain ready and only public-address registration is pending. A retry resolves the same deterministic app and drive rather than creating another identity. Recovery is an explicit terminal operation authenticated by the retained node or publisher key.
 
-LifeDriveServerApp routes privileged operations through `access_check`, which verifies the caller SID and native MiMei rights. The deployment-specific publisher or node host key remains the local recovery authority. Delegated users, device-specific identities, and anonymous upload capabilities remain future layers.
+LifeDriveServerApp routes privileged operations through `access_check`, which verifies the caller SID and native MiMei rights. The deployment-specific publisher or node host key remains the local recovery authority. Device-specific identities are active; delegated household users and anonymous upload capabilities remain future layers.
 
 One Leither node is the authoritative write node for the drive. Other approved nodes may serve read replicas. Clients never select a replica as the write authority merely because it responds faster.
 
@@ -113,7 +113,7 @@ The user can:
 - Sign in with the native local owner created during node setup.
 - See the native security backend, owner MID, active node, and private-local drive policy.
 
-The client displays the target node identity in diagnostics so the user can recognize the configured household server. It presents owner login and sign-out, but does not present device or delegated-right controls before those capabilities are implemented.
+The client displays the target node identity in diagnostics so the user can recognize the configured household server. It presents one-time device pairing, automatic key login, sign-out, and local browser-key removal. Device issuance, listing, and native revocation are terminal operations; delegated-right controls remain deferred.
 
 ### 5.2 File and Folder Browser
 

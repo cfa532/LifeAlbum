@@ -1,9 +1,11 @@
 import hprose from "hprose-html5";
-import { LIFEDRIVE_APP_ID, LEITHER_NODE_URL, requireLeitherRuntime } from "./leitherRuntime";
+import { createDeviceLoginPPT } from "./deviceIdentity";
+import { LIFEDRIVE_APP_ID, LIFEDRIVE_APP_VERSION, LEITHER_NODE_URL, requireLeitherRuntime } from "./leitherRuntime";
 import { isAuthenticationError, normalizeLoginReply, readOwnerSession, removeOwnerSession, type OwnerSession, writeOwnerSession } from "./ownerAuth";
 
 const API_VERSION = "v1";
 const MAX_READ_CHUNK = 524288;
+const SESSION_RENEW_AFTER_MS = 45 * 60 * 1000;
 
 export type RemoteObject = {
   object_id: string;
@@ -54,15 +56,31 @@ export { LEITHER_NODE_URL };
 
 let rpcClient: ReturnType<typeof hprose.Client.create> | null = null;
 let uploadRpcClient: ReturnType<typeof hprose.Client.create> | null = null;
+let authRpcClient: ReturnType<typeof hprose.Client.create> | null = null;
 let ownerSession: OwnerSession | null = null;
+let ownerLoginPromise: Promise<OwnerSession> | null = null;
 
 function client() {
   requireLeitherRuntime();
   if (!rpcClient) {
-    rpcClient = hprose.Client.create(`${LEITHER_NODE_URL}/webapi/`, ["RunMApp", "Login", "Logout"]);
+    rpcClient = hprose.Client.create(`${LEITHER_NODE_URL}/webapi/`, ["RunMApp"]);
     rpcClient.timeout = 45000;
   }
   return rpcClient;
+}
+
+function authClient() {
+  requireLeitherRuntime();
+  if (!authRpcClient) {
+    const endpoint = new URL(LEITHER_NODE_URL);
+    endpoint.protocol = endpoint.protocol === "https:" ? "wss:" : "ws:";
+    endpoint.pathname = "/ws/";
+    endpoint.search = "";
+    endpoint.hash = "";
+    authRpcClient = hprose.Client.create(endpoint.toString(), ["LoginWithPPT", "GetVar", "Logout"]);
+    authRpcClient.timeout = 45000;
+  }
+  return authRpcClient;
 }
 
 function uploadClient() {
@@ -79,11 +97,12 @@ function requestId() {
 }
 
 async function runWith<T>(rpc: ReturnType<typeof hprose.Client.create>, entry: string, values: Record<string, unknown> = {}, args: unknown[] = []): Promise<T> {
-  const session = getOwnerSession();
+  let session = getOwnerSession();
   if (!session) throw new Error("lifedrive.auth.required");
+  if (Date.now() - session.createdAt >= SESSION_RENEW_AFTER_MS) session = await loginOwner();
   const request = {
     aid: LIFEDRIVE_APP_ID,
-    ver: "last",
+    ver: LIFEDRIVE_APP_VERSION,
     api_version: API_VERSION,
     request_id: requestId(),
     sid: session.sid,
@@ -107,30 +126,137 @@ async function runUpload<T>(entry: string, values: Record<string, unknown> = {},
   return runWith<T>(uploadClient(), entry, values, args);
 }
 
+// Public entries carry no session. A share visitor has no device identity at
+// all, so runPublic must not touch the owner session or trigger a renewal.
+async function runPublic<T>(entry: string, values: Record<string, unknown> = {}): Promise<T> {
+  requireLeitherRuntime();
+  const request = {
+    aid: LIFEDRIVE_APP_ID,
+    ver: LIFEDRIVE_APP_VERSION,
+    api_version: API_VERSION,
+    request_id: requestId(),
+    ...values,
+  };
+  const envelope = (await client().RunMApp(entry, request, [])) as Envelope<T>;
+  if (!envelope || envelope.success !== true || envelope.data === undefined) {
+    throw new Error(envelope?.error?.code || "lifedrive.remote.unavailable");
+  }
+  return envelope.data;
+}
+
+export type ShareRecordRemote = {
+  token: string; path: string; kind: string; created_at: string; expires_at: string;
+  max_viewers: number; viewers_used: number; exhausted?: boolean; password_protected?: boolean;
+  max_bytes?: number;
+};
+
+// The MApp interpreter has no crypto/sha256, so the share password is digested
+// here and the node only ever compares digests. Salting with the share's own
+// token keeps one password from producing the same hash on two links.
+export async function sharePasswordDigest(token: string, password: string) {
+  const bytes = new TextEncoder().encode(`${token}:${password}`);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function freshToken() {
+  const bytes = crypto.getRandomValues(new Uint8Array(24));
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+// The viewer token identifies this browser to the share counter. It is stored
+// per origin, so the limit counts distinct browsers rather than distinct people:
+// a private window or cleared site data starts a new one.
+export function viewerToken() {
+  const key = "lifedrive.share-viewer.v1";
+  try {
+    const existing = localStorage.getItem(key);
+    if (existing) return existing;
+    const created = freshToken();
+    localStorage.setItem(key, created);
+    return created;
+  } catch {
+    return freshToken();
+  }
+}
+
+export async function createShareOnLeither(path: string, kind: string, expiresAt: string, maxViewers: number, password = "", maxBytes = 0) {
+  const token = freshToken();
+  return run<{ share: ShareRecordRemote }>("share_create", {
+    token, path, kind, expires_at: expiresAt, max_viewers: String(maxViewers),
+    password_hash: password ? await sharePasswordDigest(token, password) : "",
+    max_bytes: String(maxBytes),
+  });
+}
+
+export async function listSharesOnLeither() {
+  return run<{ shares: ShareRecordRemote[] }>("share_list");
+}
+
+export async function revokeShareOnLeither(token: string) {
+  return run<{ token: string; revoked: boolean }>("share_revoke", { token });
+}
+
+export async function openShare(token: string, password = "") {
+  return runPublic<{ share: ShareRecordRemote; share_mid: string; name: string }>(
+    "share_open", {
+      token, viewer: viewerToken(),
+      password_hash: password ? await sharePasswordDigest(token, password) : "",
+    });
+}
+
+// Each share has its own MiMei holding just the published item, so the drive MID
+// never appears in a link and truncating the URL reveals only that share.
+export function shareContentUrl(shareMid: string, name: string) {
+  return `${LEITHER_NODE_URL}/mm/${encodeURIComponent(shareMid)}:last/${encodeURIComponent(name)}`;
+}
+
 export function getOwnerSession() {
-  if (!ownerSession) ownerSession = readOwnerSession();
+  if (!ownerSession) ownerSession = readOwnerSession(LIFEDRIVE_APP_ID);
   return ownerSession;
 }
 
 export function clearOwnerSession() {
   ownerSession = null;
-  removeOwnerSession();
+  removeOwnerSession(LIFEDRIVE_APP_ID);
 }
 
-export async function loginOwner(username: string, password: string) {
+async function loginOwnerOnce() {
   requireLeitherRuntime();
-  const reply = await client().Login(username.trim(), password);
-  const session = normalizeLoginReply(reply, username);
+  const previousSession = getOwnerSession();
+  const { ppt, identity } = await createDeviceLoginPPT(LIFEDRIVE_APP_ID);
+  const reply = await authClient().LoginWithPPT(ppt);
+  const session = normalizeLoginReply(reply, identity);
+  const verifiedUID = await authClient().GetVar(session.sid, "userid");
+  if (verifiedUID !== session.uid) {
+    try { await authClient().Logout(session.sid, "LifeDrive rejected inconsistent key identity"); } catch { /* the session is unusable */ }
+    throw new Error("lifedrive.auth.identity_mismatch");
+  }
   ownerSession = session;
   writeOwnerSession(session);
+  if (previousSession && previousSession.sid !== session.sid) {
+    try { await authClient().Logout(previousSession.sid, "LifeDrive renewed device session"); } catch { /* the replacement session is already active */ }
+  }
   return session;
 }
 
+export function loginOwner(): Promise<OwnerSession> {
+  if (!ownerLoginPromise) {
+    ownerLoginPromise = loginOwnerOnce().finally(() => { ownerLoginPromise = null; });
+  }
+  return ownerLoginPromise;
+}
+
 export async function logoutOwner() {
+  if (ownerLoginPromise) {
+    try { await ownerLoginPromise; } catch { /* continue clearing any previous session */ }
+  }
   const session = getOwnerSession();
   clearOwnerSession();
   if (!session) return;
-  try { await client().Logout(session.sid, "LifeDrive owner logout"); } catch { /* local session is already cleared */ }
+  try { await authClient().Logout(session.sid, "LifeDrive owner logout"); } catch { /* local session is already cleared */ }
 }
 
 export async function validateOwnerSession() {
@@ -288,6 +414,69 @@ export async function uploadToLeither(
     return completed.object;
   } catch (error) {
     try { await runUpload("upload_abort", { upload_id: uploadId }); } catch { /* best-effort cleanup */ }
+    throw error;
+  }
+}
+
+// Uploading over a link is the mirror of uploadToLeither for a visitor: no
+// session exists, so every call re-presents the token, the password digest and
+// this browser's viewer token. The destination folder lives on the record --
+// the uploader supplies only a filename.
+export async function uploadOverLink(
+  file: File,
+  token: string,
+  password: string,
+  onProgress?: (progress: number) => void,
+): Promise<{ display_name: string; plaintext_size: number; uploads_used: number; max_uploads: number }> {
+  requireLeitherRuntime();
+  const credentials = {
+    token, viewer: viewerToken(),
+    password_hash: await sharePasswordDigest(token, password),
+  };
+  const call = async <T>(entry: string, values: Record<string, unknown>, args: unknown[] = []) => {
+    const request = {
+      aid: LIFEDRIVE_APP_ID, ver: LIFEDRIVE_APP_VERSION, api_version: API_VERSION,
+      request_id: requestId(), ...credentials, ...values,
+    };
+    const envelope = (await uploadClient().RunMApp(entry, request, args)) as Envelope<T>;
+    if (!envelope || envelope.success !== true || envelope.data === undefined) {
+      throw new Error(envelope?.error?.code || "lifedrive.remote.unavailable");
+    }
+    return envelope.data;
+  };
+  const begun = await call<{ upload_id: string; chunk_size: number; min_chunk_size?: number; max_chunk_size?: number }>(
+    "link_upload_begin", { name: file.name, size: String(file.size) });
+  const uploadId = begun.upload_id;
+  const minChunkSize = Math.max(64 * 1024, Math.min(1024 * 1024, Math.floor(Number(begun.min_chunk_size) || 256 * 1024)));
+  const maxChunkSize = Math.max(minChunkSize, Math.min(4 * 1024 * 1024, Math.floor(Number(begun.max_chunk_size) || 4 * 1024 * 1024)));
+  let chunkSize = Math.max(minChunkSize, Math.min(maxChunkSize, Math.floor(Number(begun.chunk_size) || 1024 * 1024)));
+  let offset = 0;
+  onProgress?.(1);
+  // An interrupted transfer must release the node's temp file, exactly as
+  // uploadToLeither does: nothing else closes a transfer that never completes.
+  try {
+    while (offset < file.size) {
+      const bytes = new Uint8Array(await file.slice(offset, Math.min(file.size, offset + chunkSize)).arrayBuffer());
+      const startedAt = performance.now();
+      const written = await call<{ next_offset: number }>("link_upload_write", {
+        upload_id: uploadId, offset: String(offset),
+      }, [bytes]);
+      const nextOffset = Number(written.next_offset);
+      if (!Number.isSafeInteger(nextOffset) || nextOffset <= offset || nextOffset > file.size) {
+        throw new Error("lifedrive.upload.invalid_offset");
+      }
+      offset = nextOffset;
+      const duration = performance.now() - startedAt;
+      if (bytes.byteLength === chunkSize && duration < 500) chunkSize = Math.min(maxChunkSize, chunkSize * 2);
+      else if (duration > 3000) chunkSize = Math.max(minChunkSize, Math.floor(chunkSize / 2));
+      onProgress?.(Math.max(2, Math.min(95, Math.round((offset / Math.max(1, file.size)) * 95))));
+    }
+    const stored = await call<{ display_name: string; plaintext_size: number; uploads_used: number; max_uploads: number }>(
+      "link_upload_complete", { upload_id: uploadId, name: file.name, size: String(file.size) });
+    onProgress?.(100);
+    return stored;
+  } catch (error) {
+    try { await call("link_upload_abort", { upload_id: uploadId }); } catch { /* best-effort cleanup */ }
     throw error;
   }
 }

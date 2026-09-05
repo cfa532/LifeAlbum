@@ -5,17 +5,25 @@ SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 LEITHER_WORKDIR="${LIFEDRIVE_WORKDIR:-$(cd "$SCRIPT_DIR/.." && pwd)}"
 LEITHER_BIN="${LIFEDRIVE_LEITHER_PATH:-$LEITHER_WORKDIR/Leither}"
 REGISTRY_URL="${LIFEDRIVE_REGISTRY_URL:-https://registry.inoku.uk/v1/usernames/register}"
-RESET_PASSWORD=0
+ADD_DEVICE=0
+DEVICE_LABEL="${LIFEDRIVE_DEVICE_LABEL:-Primary browser}"
+IDENTITY_OUT="${LIFEDRIVE_IDENTITY_OUT:-}"
+DEVICE_COMMAND=""
+REVOKE_DEVICE_UID=""
 SKIP_DOMAIN=0
 UPGRADE_ONLY=0
+OPERATION_COUNT=0
 
 usage() {
   cat <<'EOF'
 Usage: lifeDrive-setup.sh [options]
 
 Options:
-  --upgrade                 Publish upgraded app files without changing the owner or address.
-  --recover                 Reset the saved owner's password and restore its drive grant.
+  --upgrade                 Publish upgraded app files without changing device authorization.
+  --add-device LABEL        Create and authorize a separate Leither identity for another device.
+  --identity-out FILE       Write the new device identity to this new file.
+  --list-devices            List authorized device key IDs and labels.
+  --revoke-device UID       Remove one device's native LifeDrive grant.
   --skip-domain             Finish local setup without registering an inoku.uk address.
   --registry-url URL        AV1 public-address registration endpoint.
   --publisher-key FILE      Publish with a retained key instead of hostkey.cfg.
@@ -25,8 +33,27 @@ EOF
 
 while (( $# )); do
   case "$1" in
-    --upgrade) UPGRADE_ONLY=1 ;;
-    --recover) RESET_PASSWORD=1 ;;
+    --upgrade) UPGRADE_ONLY=1; OPERATION_COUNT=$((OPERATION_COUNT + 1)) ;;
+    --add-device)
+      shift
+      [[ $# -gt 0 ]] || { echo "--add-device requires a device label" >&2; exit 2; }
+      ADD_DEVICE=1
+      OPERATION_COUNT=$((OPERATION_COUNT + 1))
+      DEVICE_LABEL="$1"
+      ;;
+    --identity-out)
+      shift
+      [[ $# -gt 0 ]] || { echo "--identity-out requires a file" >&2; exit 2; }
+      IDENTITY_OUT="$1"
+      ;;
+    --list-devices) DEVICE_COMMAND="list"; OPERATION_COUNT=$((OPERATION_COUNT + 1)) ;;
+    --revoke-device)
+      shift
+      [[ $# -gt 0 ]] || { echo "--revoke-device requires a device UID" >&2; exit 2; }
+      DEVICE_COMMAND="revoke"
+      OPERATION_COUNT=$((OPERATION_COUNT + 1))
+      REVOKE_DEVICE_UID="$1"
+      ;;
     --skip-domain) SKIP_DOMAIN=1 ;;
     --registry-url)
       shift
@@ -44,6 +71,15 @@ while (( $# )); do
   shift
 done
 
+if (( OPERATION_COUNT > 1 )); then
+  echo "Choose only one of --upgrade, --add-device, --list-devices, or --revoke-device." >&2
+  exit 2
+fi
+if [[ -n "$IDENTITY_OUT" ]] && { (( UPGRADE_ONLY )) || [[ -n "$DEVICE_COMMAND" ]]; }; then
+  echo "--identity-out is only valid during initial setup or with --add-device." >&2
+  exit 2
+fi
+
 if [[ ! -x "$LEITHER_BIN" ]]; then
   echo "LifeDrive setup stopped: Leither was not found at $LEITHER_BIN." >&2
   echo "Run this installer from the Leither root or set LIFEDRIVE_WORKDIR." >&2
@@ -56,8 +92,8 @@ if [[ ! "$version" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
   echo "LifeDrive setup stopped: the Leither version could not be verified." >&2
   exit 1
 fi
-if (( BASH_REMATCH[1] == 0 && (BASH_REMATCH[2] < 24 || (BASH_REMATCH[2] == 24 && BASH_REMATCH[3] < 4)) )); then
-  echo "LifeDrive requires Leither V0.24.04 or newer; this node has V$version." >&2
+if (( BASH_REMATCH[1] == 0 && (BASH_REMATCH[2] < 24 || (BASH_REMATCH[2] == 24 && BASH_REMATCH[3] < 11)) )); then
+  echo "LifeDrive key authentication requires Leither V0.24.11 or newer; this node has V$version." >&2
   exit 1
 fi
 
@@ -73,9 +109,11 @@ owner_state="$LEITHER_WORKDIR/lifeDrive.owner"
 domain_state="$LEITHER_WORKDIR/lifeDrive.domain"
 saved_owner_name=""
 saved_owner_uid=""
-if [[ -s "$owner_state" ]]; then
-  saved_owner_name=$(sed -n '1p' "$owner_state")
-  saved_owner_uid=$(sed -n '2p' "$owner_state")
+saved_owner_device=""
+if [[ -s "$owner_state" && "$(sed -n '1p' "$owner_state")" == "lifedrive-key-auth-v1" ]]; then
+  saved_owner_name=$(sed -n '2p' "$owner_state")
+  saved_owner_uid=$(sed -n '3p' "$owner_state")
+  saved_owner_device=$(sed -n '4p' "$owner_state")
 fi
 
 is_identifier() {
@@ -114,11 +152,46 @@ leither_lan_ip() {
   printf '%s' "$fallback"
 }
 
+if [[ -n "$DEVICE_COMMAND" ]]; then
+  if [[ "$DEVICE_COMMAND" == "list" ]]; then
+    "$SCRIPT_DIR/lifeDrive-device.sh" list
+  else
+    "$SCRIPT_DIR/lifeDrive-device.sh" revoke "$REVOKE_DEVICE_UID"
+  fi
+  exit 0
+fi
+
+if (( ADD_DEVICE )); then
+  app_state="$LEITHER_WORKDIR/lifeDrive.appid"
+  if [[ -z "$saved_owner_name" || ! -s "$app_state" ]]; then
+    echo "LifeDrive device setup stopped: this installation has no key-authenticated owner." >&2
+    exit 1
+  fi
+  echo "Creating a separate Leither identity for '$DEVICE_LABEL'..."
+  if ! LIFEDRIVE_OWNER_NAME="$saved_owner_name" LIFEDRIVE_DEVICE_LABEL="$DEVICE_LABEL" \
+    LIFEDRIVE_IDENTITY_OUT="$IDENTITY_OUT" LIFEDRIVE_ADD_DEVICE=1 \
+    "$SCRIPT_DIR/lifeDrive-owner.sh" >> "$detail_log" 2>&1; then
+    echo "LifeDrive device setup failed." >&2
+    echo "Details: $detail_log" >&2
+    exit 1
+  fi
+  identity_path=$(tr -d '\r\n' < "$LEITHER_WORKDIR/lifeDrive.identity-path")
+  echo "Device authorized."
+  echo "Identity file: $identity_path"
+  echo "Import this file once from the LifeDrive sign-in screen, then store the original offline."
+  exit 0
+fi
+
 if (( UPGRADE_ONLY )); then
   app_state="$LEITHER_WORKDIR/lifeDrive.appid"
   if [[ ! -s "$owner_state" || ! -s "$app_state" ]]; then
     echo "LifeDrive upgrade stopped: the existing owner or application identity is missing." >&2
     echo "Run the ordinary installer to finish setup before using --upgrade." >&2
+    exit 1
+  fi
+  if [[ -z "$saved_owner_name" ]] || ! is_identifier "$saved_owner_uid"; then
+    echo "LifeDrive upgrade stopped: this installation does not use the required key-auth owner state." >&2
+    echo "Install this development branch as a new LifeDrive rather than migrating a password owner." >&2
     exit 1
   fi
 
@@ -153,22 +226,18 @@ if (( UPGRADE_ONLY )); then
     lan_ip=$(leither_lan_ip)
     service_port=$(leither_service_port)
     if [[ -n "$lan_ip" ]]; then
-      echo "Open on this LAN: http://$lan_ip:$service_port/entry?aid=$upgraded_app_mid&ver=last"
+      echo "Local endpoint: http://$lan_ip:$service_port/entry?aid=$upgraded_app_mid&ver=last"
     else
-      echo "Open from another device with this server's LAN IP: http://<LAN-IP>:$service_port/entry?aid=$upgraded_app_mid&ver=last"
+      echo "Local endpoint: http://<LAN-IP>:$service_port/entry?aid=$upgraded_app_mid&ver=last"
     fi
+    echo "Browser key login requires an HTTPS origin (or localhost); use a trusted TLS proxy when no public address is registered."
   fi
   exit 0
 fi
 
 owner_name="${LIFEDRIVE_OWNER_NAME:-}"
 if [[ -z "$owner_name" ]]; then
-  if [[ -n "$saved_owner_name" ]]; then
-    read -r -p "LifeDrive username [$saved_owner_name]: " owner_name
-    owner_name="${owner_name:-$saved_owner_name}"
-  else
-    read -r -p "LifeDrive username: " owner_name
-  fi
+  read -r -p "LifeDrive public name: " owner_name
 fi
 owner_name=$(printf '%s' "$owner_name" | tr '[:upper:]' '[:lower:]')
 if (( ${#owner_name} < 1 || ${#owner_name} > 63 )) || [[ ! "$owner_name" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]]; then
@@ -176,43 +245,10 @@ if (( ${#owner_name} < 1 || ${#owner_name} > 63 )) || [[ ! "$owner_name" =~ ^[a-
   exit 1
 fi
 
-owner_password="${LIFEDRIVE_OWNER_PASSWORD:-}"
-owner_password_provided="${LIFEDRIVE_OWNER_PASSWORD_PROVIDED:-0}"
-saved_owner_ready=0
-if [[ "$owner_name" == "$saved_owner_name" ]] && is_identifier "$saved_owner_uid"; then
-  saved_owner_ready=1
-fi
-
-if (( saved_owner_ready && ! RESET_PASSWORD )); then
-  if [[ "$owner_password_provided" == "1" ]]; then
-    RESET_PASSWORD=1
-  elif [[ -t 0 ]]; then
-    while true; do
-      read -r -p "Change the existing owner password? [y/N]: " change_owner_password
-      case "$change_owner_password" in
-        ""|[Nn]|[Nn][Oo]) break ;;
-        [Yy]|[Yy][Ee][Ss]) RESET_PASSWORD=1; break ;;
-        *) echo "Enter y to change it, or n to keep it." ;;
-      esac
-    done
-  fi
-fi
-
-if (( RESET_PASSWORD )) || [[ "$owner_name" != "$saved_owner_name" ]] || ! is_identifier "$saved_owner_uid"; then
-  if [[ "$owner_password_provided" != "1" ]]; then
-    if (( saved_owner_ready )); then
-      read -r -s -p "New owner password: " owner_password
-    else
-      read -r -s -p "Owner password: " owner_password
-    fi
-    echo
-    read -r -s -p "Confirm password: " owner_password_confirmation
-    echo
-    if [[ "$owner_password" != "$owner_password_confirmation" ]]; then
-      echo "The passwords did not match." >&2
-      exit 1
-    fi
-  fi
+if [[ -e "$owner_state" ]]; then
+  echo "LifeDrive setup stopped: owner state already exists." >&2
+  echo "Use --upgrade for application updates or --add-device LABEL for another browser." >&2
+  exit 1
 fi
 
 registration_enabled=0
@@ -224,11 +260,7 @@ elif (( SKIP_DOMAIN )); then
 else
   registration_enabled=1
   export LIFEDRIVE_REGISTRY_URL="$REGISTRY_URL"
-  if [[ -n "$saved_owner_name" && "$owner_name" == "$saved_owner_name" ]] && is_identifier "$saved_owner_uid"; then
-    echo "Local LifeDrive owner '$owner_name' already exists."
-  else
-    LIFEDRIVE_PUBLIC_USERNAME="$owner_name" "$SCRIPT_DIR/lifeDrive-register.sh" --check "$owner_name"
-  fi
+  LIFEDRIVE_PUBLIC_USERNAME="$owner_name" "$SCRIPT_DIR/lifeDrive-register.sh" --check "$owner_name"
 fi
 
 echo "Publishing the LifeDrive application..."
@@ -240,21 +272,17 @@ fi
 app_mid=$(tr -d '[:space:]' < "$LEITHER_WORKDIR/lifeDrive.appid")
 echo "LifeDrive application published."
 
-if (( RESET_PASSWORD )); then
-  export LIFEDRIVE_RESET_PASSWORD=1
-fi
-echo "Preparing the LifeDrive owner..."
+echo "Creating the primary LifeDrive device identity..."
 if ! LIFEDRIVE_OWNER_NAME="$owner_name" \
-  LIFEDRIVE_OWNER_PASSWORD="$owner_password" \
-  LIFEDRIVE_OWNER_PASSWORD_PROVIDED=1 \
+  LIFEDRIVE_DEVICE_LABEL="$DEVICE_LABEL" \
+  LIFEDRIVE_IDENTITY_OUT="$IDENTITY_OUT" \
   "$SCRIPT_DIR/lifeDrive-owner.sh" >> "$detail_log" 2>&1; then
   echo "LifeDrive owner setup failed." >&2
   echo "Details: $detail_log" >&2
   exit 1
 fi
-echo "LifeDrive owner '$owner_name' is ready."
-unset owner_password owner_password_confirmation LIFEDRIVE_OWNER_PASSWORD LIFEDRIVE_OWNER_PASSWORD_PROVIDED
-unset LIFEDRIVE_RESET_PASSWORD
+identity_path=$(tr -d '\r\n' < "$LEITHER_WORKDIR/lifeDrive.identity-path")
+echo "Primary device '$DEVICE_LABEL' is authorized."
 
 if (( registration_enabled )); then
   echo "Registering the public LifeDrive address..."
@@ -287,6 +315,8 @@ echo
 echo "LifeDrive setup complete."
 echo "Owner: $owner_name"
 echo "App MID: $app_mid"
+echo "Identity file: $identity_path"
+echo "Import this file once in the LifeDrive sign-in screen, then keep the original offline."
 if [[ -s "$domain_state" ]]; then
   domain=$(tr -d '\r\n' < "$domain_state")
   echo "Open LifeDrive: https://$domain/"
@@ -294,8 +324,9 @@ else
   lan_ip=$(leither_lan_ip)
   service_port=$(leither_service_port)
   if [[ -n "$lan_ip" ]]; then
-    echo "Open on this LAN: http://$lan_ip:$service_port/entry?aid=$app_mid&ver=last"
+    echo "Local endpoint: http://$lan_ip:$service_port/entry?aid=$app_mid&ver=last"
   else
-    echo "Open from another device with this server's LAN IP: http://<LAN-IP>:$service_port/entry?aid=$app_mid&ver=last"
+    echo "Local endpoint: http://<LAN-IP>:$service_port/entry?aid=$app_mid&ver=last"
   fi
+  echo "Browser key login requires an HTTPS origin (or localhost); use a trusted TLS proxy when no public address is registered."
 fi

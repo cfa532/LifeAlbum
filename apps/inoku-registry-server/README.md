@@ -23,7 +23,7 @@ Usage after the registry application has been published and its MID saved in `in
 ./register-username.sh --check <username>
 ```
 
-The household node never receives AV1's key. Its local Leither username/password account is created independently before this public-address step, so loss of internet or AV1 does not block the local drive.
+The household node never receives AV1's key. Its local Leither device-key grant is created independently before this public-address step, so loss of internet or AV1 does not block the local drive. The registered username is a public address label, not a login credential.
 
 ## SSH installer registration gateway
 

@@ -154,6 +154,23 @@ The app MID follows the publisher key, not the node, so `-n` may target any
 service node. Other nodes then serve the app as data nodes with
 `Leither mimei provide`, rather than each publishing a separate application.
 
+### Temp files are author-only
+
+`MFOpenTempFile` refuses both the caller's session and the anonymous session with
+`1101:Permission denied`; only the author is accepted. Uploads stage into a temp
+file, so the upload path is the one owner-side operation that still needs an
+author and therefore still blocks a universally published application. Every
+other owner-side operation now runs on the caller: creating the drive, staging
+directories, flushing and committing with `MFSetCid`, all verified against a
+drive authored by a device key.
+
+The way around it uses only calls a device key is already known to be granted.
+An owner can create a MiMei of their own, write the incoming chunks into it with
+`MFSetData`, commit it, copy the committed object into the drive's staging tree
+with `FilesCopy`, commit the drive, and drop the scratch MiMei with `MMDelVers`.
+That replaces node scratch space with a MiMei the caller owns, which is the same
+move that made the drive itself work.
+
 ### What this changes in the code
 
 - Every mutation currently threads `access.authorSID` (`access_entries.go`,

@@ -19,8 +19,9 @@ func entryUploadBegin(c *ctx) (any, error) {
 	if _, err := ensureDriveRoot(c, access.sid, access.driveMID); err != nil {
 		return fail(c, "lifedrive.upload.begin_failed", "error.upload.begin_failed", true), nil
 	}
-	handle, err := c.api.MFOpenTempFile(access.sid)
-	if err != nil || handle == "" {
+	handle, err := openTempFile(c, access.sid)
+	if err != nil {
+		logError(c, "temp file unavailable: %v", err)
 		return fail(c, "lifedrive.upload.begin_failed", "error.upload.begin_failed", true), nil
 	}
 	return ok(c, map[string]any{
@@ -29,6 +30,37 @@ func entryUploadBegin(c *ctx) (any, error) {
 		"chunk_size":  uploadInitialChunkSize, "min_chunk_size": uploadMinChunkSize,
 		"max_chunk_size": uploadMaxChunkSize, "expires_in_seconds": 1800,
 	}), nil
+}
+
+// openTempFile obtains the staging handle an upload writes into.
+//
+// A temp file is node scratch space rather than part of the drive, so it is not
+// obvious whose session Leither wants for it. The caller's own session is tried
+// first, because the point of the caller-session work is to need no author; the
+// author is tried only as a fallback, and the caller's refusal is logged so the
+// requirement is recorded rather than hidden.
+func openTempFile(c *ctx, callerSID string) (string, error) {
+	handle, err := c.api.MFOpenTempFile(callerSID)
+	if err == nil && handle != "" {
+		return handle, nil
+	}
+	// Reads need no session at all on this node, so the anonymous session is
+	// worth trying before falling back to the author -- it would leave the
+	// upload path with no author dependency.
+	if anonymous, anonErr := c.api.MFOpenTempFile(""); anonErr == nil && anonymous != "" {
+		logError(c, "temp file refused for the caller session (%v); the anonymous session was accepted", err)
+		return anonymous, nil
+	}
+	logError(c, "temp file refused for the caller session (%v); falling back to the author", err)
+	author, authorErr := authSID(c)
+	if authorErr != nil {
+		return "", fmt.Errorf("caller refused (%v) and no author session (%v)", err, authorErr)
+	}
+	handle, err = c.api.MFOpenTempFile(author)
+	if err != nil || handle == "" {
+		return "", fmt.Errorf("author refused as well: %v", err)
+	}
+	return handle, nil
 }
 
 func entryUploadWrite(c *ctx) (any, error) {

@@ -151,8 +151,35 @@ MYAPP=lifeDrive
 ```
 
 The app MID follows the publisher key, not the node, so `-n` may target any
-service node. Other nodes then serve the app as data nodes with
-`Leither mimei provide`, rather than each publishing a separate application.
+service node. `mimei publish` then announces that one MID, and it is the MID
+every household uses.
+
+### Installing on a household node
+
+TweetWeb already works this way, and its setup notice is the whole of the
+install:
+
+```text
+3. Enter the Leither installation directory and run the following command to
+   synchronize the dTweet server app to your server:
+       ./Leither mimei sync heWgeGkeBX2gaENbIBS_Iy1mdTS
+```
+
+One published MID, publicly known, and every node syncs it. Nothing is published
+per node and nothing is per-household except the data.
+
+For LifeDrive the installer reduces to the same shape: install Leither, sync the
+published application MID, register the public name, and create the owner's
+device identity and drive. It stops publishing an application, which removes the
+publisher key, the app MID state file, and the `mimei publish` step from every
+household -- and with them the version drift that made an upgrade an N-node
+operation.
+
+That this works at all is the point of the caller-session change. A node running
+an application it did not publish has no author session, so everything the
+application does on that node has to run as the caller or as nobody. TweetWeb
+meets that bar because it operates on MiMeis its users own. LifeDrive now does
+too, apart from the one write a visitor cannot authorize -- see below.
 
 ### What has been built
 

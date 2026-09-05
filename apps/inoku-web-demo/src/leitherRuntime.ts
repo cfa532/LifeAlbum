@@ -45,17 +45,26 @@ function appIdFromLocation(): string {
   return match?.[1] || "";
 }
 
+// The page's own origin is preferred on HTTPS, and node addresses are used only
+// when they can actually be reached from it. A Leither bootstrap advertises node
+// addresses as bare host:port, which resolve to http://, and a browser blocks
+// every one of those from an HTTPS page as mixed content -- so taking one would
+// guarantee failure while the same origin already proxies to the node.
 function servingNode(param: LeitherBootstrap | null): string {
+  const secure = window.location.protocol === "https:";
   if (param && Array.isArray(param.ips)) {
     const index = typeof param.CurNode === "number" ? param.CurNode : 0;
-    const selected = normalizeNode(param.ips[index]);
-    if (selected) return selected;
-    for (const address of param.ips) {
+    const candidates = [param.ips[index], ...param.ips];
+    for (const address of candidates) {
       const candidate = normalizeNode(address);
-      if (candidate) return candidate;
+      // On HTTPS an http:// node is unreachable, not merely second best.
+      if (candidate && !(secure && candidate.startsWith("http://"))) return candidate;
     }
   }
-  if (/^https?:$/.test(window.location.protocol) && window.location.port) {
+  // No port test: a page served on 443 or 80 has an empty location.port, and
+  // requiring one left the node address empty on exactly the public HTTPS
+  // addresses LifeDrive hands out.
+  if (/^https?:$/.test(window.location.protocol)) {
     return window.location.origin;
   }
   return "";

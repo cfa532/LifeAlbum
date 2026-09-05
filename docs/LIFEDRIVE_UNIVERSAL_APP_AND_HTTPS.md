@@ -154,6 +154,64 @@ The app MID follows the publisher key, not the node, so `-n` may target any
 service node. Other nodes then serve the app as data nodes with
 `Leither mimei provide`, rather than each publishing a separate application.
 
+### What has been built
+
+Implemented on `codex/caller-session-drive` and verified on a wiped node.
+
+**The drive is created by the owner's key.** `authorize` no longer calls
+`BELoginAsAuthor`. `openDrive` creates the drive under the caller's own session
+the first time an owner signs in, and records the MID in `lifeDrive.drivemid`
+beside the Leither service.
+
+It is recorded rather than derived. `MMCreate` is deterministic in its author,
+so deriving it under the caller would give every paired device a different MiMei
+and an owner's second device would open an empty drive. A recorded MID that will
+not open is an error rather than grounds to mint a replacement, which would
+strand the first drive's contents.
+
+**This is a migration, not a switch.** An existing drive is authored by the node,
+and only a MiMei's author may commit it with `MFSetCid`, so an installation that
+predates this cannot simply start using the caller's session -- its drive rejects
+the write. Existing content has to move into an owner-authored drive.
+
+**Uploads stage in a MiMei the owner creates.** `MMCreate` under the caller's
+session gives a staging object they author, chunks go in with `MFSetData`,
+`MMBackup` commits it so its bytes can be addressed, `FilesCopy` moves the
+committed object into the drive's staging tree, and the drive commits with
+`MFSetCid`. The staging MiMei is then released with `MMDelVers`: the drive's copy
+is content addressed, so dropping it reclaims the duplicate reference without
+touching the file. Abandoned uploads release it too. It is marked with a token
+the browser generates so two concurrent uploads cannot share one object. Avatar
+uploads take the same treatment.
+
+**The share registry is owned by the owner's key**, its MID recorded in
+`lifeDrive.shares`. `share_open` reads it with no session at all, which is the
+same property that lets a share link open in any browser, so resolving a link no
+longer depends on an author existing anywhere.
+
+**A published share no longer counts distinct viewers.** Counting is a write and
+the registry belongs to the owner's key, so the choice was between counting and
+being able to open the link at all. The count was already link management rather
+than an access control boundary; expiry and revocation remain real, since both
+delver the share's own MiMei and its content then stops resolving for everyone.
+Upload links still count, because delivering a file is a write regardless.
+
+**Two node-state files are new**: `lifeDrive.drivemid` is now written by the app
+on first sign-in rather than only by setup, and `lifeDrive.shares` is written on
+first publish. The installer does not create either.
+
+### The remaining author dependency
+
+Accepting an upload-link delivery is a write, and a sender has no session of
+their own. Somebody has to author it, and a node running an application it did
+not publish has no author session -- so this is the one thing still standing
+between the application and being published once. It is logged explicitly rather
+than left to fail obscurely.
+
+Everything an owner does now runs on their own key, and everything a visitor
+reads needs no key. Only visitor writes remain. Solving it requires the sender to
+carry some identity, which is a design question rather than a coding one.
+
 ### Temp files are author-only
 
 `MFOpenTempFile` refuses both the caller's session and the anonymous session with
@@ -198,9 +256,16 @@ move that made the drive itself work.
   to an `http://` origin, which the dtweet Worker never exercises because it
   carries no login. Cloudflare proxies WebSockets on proxied records, so this is
   expected to work, but sign-in fails completely if it does not.
-- **Commit semantics under a user-owned drive** beyond the probe above: the
-  full `FilesFlush` + `MFSetCid` path against a real drive, and whether any
-  operation still needs the author.
+- **Large uploads through the staging MiMei.** The path is verified to 12 KB,
+  which is a single chunk. A multi-chunk file exercising `MFSetData` at
+  successive offsets, and `FilesCopy` of a large committed object, has not been
+  tried. `MFSetCid` on an IPFS CID is the documented fallback if copying a
+  committed MiMei proves unreliable at size.
+- **A second paired device.** The drive MID is recorded so every device opens
+  the same MiMei, but `--add-device` has not been exercised against an
+  owner-authored drive, and a granted non-author may hit the same `MFSetCid`
+  restriction that made an existing drive unusable.
+- **Migration of an existing installation** onto an owner-authored drive.
 
 ## Traps already paid for
 

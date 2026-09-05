@@ -219,6 +219,29 @@ if (( UPGRADE_ONLY )); then
   echo "LifeDrive upgrade complete."
   echo "Owner: $saved_owner_name"
   echo "App MID: $upgraded_app_mid"
+  # An upgrade keeps the existing device authorization, so it creates no
+  # identity and used to print none. That is exactly when an owner goes looking
+  # for one -- to pair a browser they had not paired before, or to pair again
+  # after clearing site data -- and the file lives on a node they may only reach
+  # over SSH. Print the identity this installation already has.
+  identity_path_state="$LEITHER_WORKDIR/lifeDrive.identity-path"
+  if [[ -s "$identity_path_state" ]]; then
+    existing_identity=$(tr -d '\r\n' < "$identity_path_state")
+    if [[ -r "$existing_identity" ]]; then
+      echo
+      echo "Identity file: $existing_identity"
+      echo "To pair a browser, paste the block below into the LifeDrive pairing screen:"
+      echo
+      cat "$existing_identity"
+      echo
+      echo "This block contains a device private key. Clear the terminal afterwards,"
+      echo "and give another device its own identity with --add-device LABEL."
+    else
+      echo
+      echo "Identity file recorded at $existing_identity but not readable now."
+      echo "Pair another browser with --add-device LABEL."
+    fi
+  fi
   if [[ -s "$domain_state" ]]; then
     domain=$(tr -d '\r\n' < "$domain_state")
     echo "Open LifeDrive: https://$domain/"

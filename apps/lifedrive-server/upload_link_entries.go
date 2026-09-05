@@ -79,24 +79,36 @@ func authorizeUpload(c *ctx) (*uploadGrant, map[string]any) {
 	return nil, fail(c, "lifedrive.share.not_found", "error.share.not_found", false)
 }
 
-// availableName keeps an anonymous uploader from overwriting the owner's data:
-// a taken name gets a numbered suffix instead of replacing what is there.
-func availableName(c *ctx, auth, folder, name string) (string, error) {
-	candidate := joinPath(folder, name)
-	if _, err := c.api.FilesStat(auth, workPath(candidate)); err != nil {
-		return candidate, nil
-	}
-	base, ext := name, ""
+func splitFileName(name string) (string, string) {
 	if index := strings.LastIndex(name, "."); index > 0 {
-		base, ext = name[:index], name[index:]
+		return name[:index], name[index:]
 	}
-	for suffix := 2; suffix < 100; suffix++ {
-		candidate = joinPath(folder, fmt.Sprintf("%s (%d)%s", base, suffix, ext))
-		if _, err := c.api.FilesStat(auth, workPath(candidate)); err != nil {
-			return candidate, nil
-		}
+	return name, ""
+}
+
+// linkTargetName makes an anonymous upload unable to land on a name the owner
+// already uses. It does not ask whether the name is free, because nothing here
+// can answer that: FilesLs, FilesStat and MMOpenUrl were each observed reporting
+// a folder's existing files inaccurately from inside the MApp, and MFTemp2Files
+// then wrote where the owner's file was, whose content the next commit replaced.
+//
+// So every uploaded file carries a suffix from the sender's viewer token, which
+// the browser generated with crypto.getRandomValues and validToken has already
+// restricted to path-safe characters. Two files can only collide if one sender
+// sends the same name twice, and MFTemp2Files refuses that write rather than
+// overwriting -- the sender is told, and nothing of the owner's is at risk.
+//
+// The cost is that received files are never named exactly as sent. That is the
+// deliberate trade: a public write path must not be able to destroy data.
+func linkTargetName(folder, name, unique string) string {
+	base, ext := splitFileName(name)
+	if len(unique) > 8 {
+		unique = unique[:8]
 	}
-	return "", fmt.Errorf("no available name for %q", name)
+	if unique == "" {
+		unique = "sent"
+	}
+	return joinPath(folder, fmt.Sprintf("%s (%s)%s", base, unique, ext))
 }
 
 func entryLinkUploadBegin(c *ctx) (any, error) {
@@ -192,11 +204,15 @@ func entryLinkUploadComplete(c *ctx) (any, error) {
 	if _, err := ensureDirectory(c, auth, workPath(grant.record.Path)); err != nil {
 		return uploadCompleteFailure(c, "ensure_destination", err), nil
 	}
-	target, err := availableName(c, auth, grant.record.Path, name)
-	if err != nil {
-		return uploadCompleteFailure(c, "resolve_name", err), nil
-	}
+	target := linkTargetName(grant.record.Path, name, c.str("viewer"))
+	// MFTemp2Files refuses a destination that already exists, which is the only
+	// authoritative answer available -- reads of the folder are not. Report it
+	// rather than trying to write past it.
 	if _, err := c.api.MFTemp2Files(handle, workPath(target)); err != nil {
+		if strings.Contains(fmt.Sprintf("%v", err), "already exists") {
+			return failDetails(c, "lifedrive.upload.already_sent", "error.upload.already_sent", false,
+				map[string]any{"name": baseName(target)}), nil
+		}
 		return uploadCompleteFailure(c, "copy_to_drive", err), nil
 	}
 	if _, err := commitDrive(c, grant.access); err != nil {

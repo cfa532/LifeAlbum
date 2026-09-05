@@ -649,7 +649,7 @@ async function sendLinkUploads(){
   for(const row of linkUploads.value)if(row.status==="failed"){row.status="ready";row.progress=0;row.detail="Ready to send"}
   if(!linkUploads.value.some(row=>row.status==="ready"))return;
   linkUploadBusy.value=true;
-  const sent:string[]=[],renamed:string[]=[];
+  const sent:string[]=[];
   // Each pass takes the next ready row. A row either leaves the list on success
   // or becomes "failed", so this always terminates.
   for(;;){
@@ -659,9 +659,6 @@ async function sendLinkUploads(){
     try{
       const stored=await uploadOverLink(row.file,activeShareToken.value,linkUploadPassword.value,progress=>{row.progress=progress});
       sent.push(stored.display_name);
-      // The node renames rather than overwrite, so a rename is worth saying out
-      // loud -- otherwise the sender thinks they replaced a file they did not.
-      if(stored.display_name!==row.name)renamed.push(stored.display_name);
       // A delivered file leaves the list: the toast reports it, and what remains
       // on screen is only what still needs the sender's attention.
       linkUploads.value.splice(linkUploads.value.indexOf(row),1);
@@ -669,7 +666,8 @@ async function sendLinkUploads(){
     }catch(error){
       const code=error instanceof Error?error.message:"";
       row.status="failed";
-      row.detail=code.includes("too_large")?`Too large for this link (max ${formatSize(sharedVisitor.value?.maxBytes??0)})`:
+      row.detail=code.includes("already_sent")?"You have already sent a file with this name":
+        code.includes("too_large")?`Too large for this link (max ${formatSize(sharedVisitor.value?.maxBytes??0)})`:
         code.includes("exhausted")?"This link has reached its file limit":
         code.includes("expired")?"This link has expired":
         code.includes("password")?"This link no longer accepts this password":
@@ -678,8 +676,7 @@ async function sendLinkUploads(){
   }
   linkUploadBusy.value=false;
   if(sent.length){
-    notify(renamed.length?`${sent.length} file${sent.length===1?"":"s"} sent · saved as ${renamed.join(", ")}`:
-      sent.length===1?`${sent[0]} sent to this LifeDrive.`:`${sent.length} files sent to this LifeDrive.`,5000);
+    notify(sent.length===1?`Sent as ${sent[0]}`:`${sent.length} files sent to this LifeDrive.`,5000);
   }
 }
 function submitSharePassword(){if(sharePasswordEntry.value&&!sharePasswordBusy.value)void resolveShare(sharePasswordEntry.value)}

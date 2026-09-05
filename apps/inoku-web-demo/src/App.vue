@@ -557,9 +557,6 @@ async function openSharedItem(){
   }
   const itemMatch=location.hash.match(/^#item=(.+)$/);if(!itemMatch)return;const item=items.value.find(candidate=>candidate.id===decodeURIComponent(itemMatch[1])&&!candidate.trashedAt);if(!item)return;folderId.value=item.parentId;go("files");item.kind==="folder"?openFolder(item):openPreview(item)
 }
-// Leaving a shared item clears the token and falls through to the normal entry
-// point -- the pairing gate, never the drive.
-function leaveShareView(){location.hash="";shareVisit.value=false;sharedVisitor.value=null;shareAccessBlocked.value=false;shareAccessError.value=""}
 function keydown(e:KeyboardEvent){
   if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==="k"){e.preventDefault();go("search");nextTick(()=>searchInput.value?.focus())}
   if(modal.value==="preview"&&(e.key==="ArrowLeft"||e.key==="ArrowRight")){e.preventDefault();navigatePreview(e.key==="ArrowLeft"?-1:1)}
@@ -575,20 +572,19 @@ onMounted(()=>{
 <template>
   <!-- A share link renders the shared item and nothing else. It must never fall
        through to the app shell: a visitor has no device identity, and the drive
-       is not theirs to browse. -->
+       is not theirs to browse. There is no dismiss control -- a visitor has
+       nowhere to go, and offering one only lands them on the pairing gate. -->
   <div v-if="shareVisit" class="owner-auth-shell">
     <div class="modal-backdrop">
-      <section class="modal-card small-modal" role="dialog" aria-modal="true">
-        <div class="modal-header"><div><p class="eyebrow">SHARED ITEM</p><h2>{{shareAccessBlocked?shareAccessError:(sharedVisitor?sharedVisitor.name:'Opening shared item')}}</h2></div><button class="icon-button" aria-label="Close" @click="leaveShareView"><X :size="19"/></button></div>
+      <section class="modal-card small-modal">
+        <div class="modal-header"><div><p class="eyebrow">SHARED ITEM</p><h2>{{shareAccessBlocked?shareAccessError:(sharedVisitor?sharedVisitor.name:'Opening shared item')}}</h2></div></div>
         <template v-if="shareAccessBlocked">
           <p class="share-intro">{{shareAccessError}}</p>
-          <div class="modal-footer"><button class="primary-button" @click="leaveShareView">Close</button></div>
         </template>
         <template v-else-if="sharedVisitor">
           <p class="share-intro">Shared from LifeDrive. This link works in any browser and does not require an account.</p>
           <p class="field-help">Opened by {{sharedVisitor.viewersUsed}} of {{sharedVisitor.maxViewers}} browsers · expires {{formatShareExpiry(sharedVisitor.expiresAt)}}</p>
           <div class="modal-footer">
-            <button class="secondary-button" @click="leaveShareView">Close</button>
             <a class="primary-button" :href="sharedVisitor.url" target="_blank" rel="noopener">{{sharedVisitor.kind==='folder'?'Browse folder':'Open file'}}</a>
           </div>
         </template>

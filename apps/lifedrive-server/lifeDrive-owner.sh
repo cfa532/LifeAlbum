@@ -193,4 +193,18 @@ printf '%s\n' "$identity_output" > "$IDENTITY_PATH_STATE"
 
 echo "LifeDrive device '$device_label' is authorized as $device_uid."
 echo "Identity file: $identity_output"
-echo "Import that file once in the LifeDrive browser, then keep it as an offline recovery copy."
+echo
+# The node is usually a headless server the owner reaches over SSH from the very
+# machine they are pairing, where copying a file off it is the hardest step of
+# setup. Printing the identity lets them select it in the terminal they already
+# have open and paste it into the pairing screen, so nothing has to be
+# transferred. The file stays on disk as the offline recovery copy.
+echo "To pair a browser, either import the file above, or copy the block below"
+echo "and paste it into the LifeDrive pairing screen:"
+echo
+cat "$identity_output"
+echo
+echo "This block contains this device's private key. Anyone who reads it can act"
+echo "as this device, so clear the terminal afterwards and do not paste it into a"
+echo "chat, an issue, or a support message. Keep the file as an offline recovery"
+echo "copy, and give another device its own identity with --add-device LABEL."

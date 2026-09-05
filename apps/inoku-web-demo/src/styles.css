@@ -4292,3 +4292,23 @@ button:disabled {
 .link-upload-file.failed {
   color: #b4482f;
 }
+
+/* Pasting the identity is the alternative to transferring the file off a
+   headless node, so the box has to be usable for a long JSON block. */
+.identity-paste {
+  width: 100%;
+  margin-top: 4px;
+  text-align: left;
+}
+
+.identity-paste textarea {
+  width: 100%;
+  min-height: 96px;
+  padding: 10px 12px;
+  border: 1px solid rgba(89, 117, 104, 0.28);
+  border-radius: 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  line-height: 1.45;
+  resize: vertical;
+}

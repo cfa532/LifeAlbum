@@ -157,9 +157,20 @@ function utcTimestamp(value: Date): string {
 
 export async function installDeviceIdentity(file: File, expectedAppId: string): Promise<DeviceIdentityMetadata> {
   if (file.size <= 0 || file.size > 64 * 1024) throw new Error("lifedrive.auth.invalid_identity_file");
+  return installPastedDeviceIdentity(await file.text(), expectedAppId);
+}
+
+// The identity is created on the node, which is often a headless server the
+// owner reaches over SSH from the very machine they are pairing. Retyping a
+// file transfer is the hardest step of setup for someone who does not use scp,
+// so the same bundle may be pasted as text. It goes through this one path, so
+// pasted and chosen files are validated identically.
+export async function installPastedDeviceIdentity(text: string, expectedAppId: string): Promise<DeviceIdentityMetadata> {
+  const trimmed = text.trim();
+  if (!trimmed || trimmed.length > 64 * 1024) throw new Error("lifedrive.auth.invalid_identity_file");
   let parsed: unknown;
   try {
-    parsed = JSON.parse(await file.text());
+    parsed = JSON.parse(trimmed);
   } catch {
     throw new Error("lifedrive.auth.invalid_identity_file");
   }

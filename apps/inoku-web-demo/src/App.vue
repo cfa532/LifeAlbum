@@ -8,7 +8,7 @@ import {
   Presentation, ShieldCheck, SlidersHorizontal, Trash2, Upload, Wifi, X,
 } from "lucide-vue-next";
 import { deleteFileBlob, getFileBlob, LIFEDRIVE_APP_ID, loadDriveState, putFileBlob, saveDriveState } from "./driveStorage";
-import { installDeviceIdentity, loadDeviceIdentity, removeDeviceIdentity, type DeviceIdentityMetadata } from "./deviceIdentity";
+import { installDeviceIdentity, installPastedDeviceIdentity, loadDeviceIdentity, removeDeviceIdentity, type DeviceIdentityMetadata } from "./deviceIdentity";
 import { copyOnLeither, createShareOnLeither, uploadOverLink, openShare as resolveShareToken, shareContentUrl, createFolderOnLeither, getLeitherHealth, getOwnerProfile, getOwnerSession, getStorageSettings, LEITHER_NODE_URL, listLeitherObjects, listLeitherTrash, loginOwner, logoutOwner, moveOnLeither, purgeOnLeither, readFromLeither, restoreOnLeither, setOwnerProfile, setStorageMax, trashOnLeither, type RemoteObject, type StorageSettings, uploadProfileAvatar, uploadToLeither, validateOwnerSession } from "./leitherClient";
 import type { OwnerSession } from "./ownerAuth";
 
@@ -73,6 +73,7 @@ const linkUploads=ref<LinkUpload[]>([]), linkUploadBusy=ref(false);
 // A share link is a visitor surface, not a way into the drive. This flag selects
 // the share-only view, so the owner's app shell is never rendered behind it.
 const shareVisit=ref(isShareRequest());
+const identityPasteOpen=ref(false), identityPaste=ref("");
 const sharedVisitor=ref<{name:string;kind:string;url:string;expiresAt:string;viewersUsed:number;maxViewers:number;maxBytes:number}|null>(null);
 const installedServerVersion=ref(""), installedManifest=ref<UpdateManifest|null>(null), updateManifest=ref<UpdateManifest|null>(null);
 const profileDisplayName=ref(""), profileBio=ref(""), profileAvatarDataUrl=ref(""), profileAvatarFile=ref<File|null>(null), profileAvatarError=ref("");
@@ -313,11 +314,30 @@ async function submitOwnerLogin(){
   finally{authBusy.value=false}
 }
 function chooseIdentityFile(){identityFileInput.value?.click()}
+function toggleIdentityPaste(){identityPasteOpen.value=!identityPasteOpen.value;authError.value=""}
+function identityError(error:unknown,pasted:boolean){
+  const code=error instanceof Error?error.message:"";
+  return code.includes("ed25519_unavailable")?"This browser cannot protect a Leither Ed25519 device key.":
+    code.includes("wrong_lifedrive_identity")?"That identity belongs to a different LifeDrive.":
+    pasted?"That text is not a valid LifeDrive device identity. Copy the whole block, including both braces.":
+    "That file is not a valid LifeDrive device identity.";
+}
 async function onIdentityFile(event:Event){
   const input=event.target as HTMLInputElement,file=input.files?.[0];input.value="";if(!file||authBusy.value)return;
+  await pairWithIdentity(()=>installDeviceIdentity(file,LIFEDRIVE_APP_ID),false);
+}
+// Setup prints the identity next to the file path for exactly this: the owner is
+// usually reading it in a terminal on the machine they are pairing, so pasting
+// is the shortest path and needs no file transfer.
+async function submitPastedIdentity(){
+  if(!identityPaste.value.trim()||authBusy.value)return;
+  await pairWithIdentity(()=>installPastedDeviceIdentity(identityPaste.value,LIFEDRIVE_APP_ID),true);
+}
+async function pairWithIdentity(install:()=>Promise<DeviceIdentityMetadata>,pasted:boolean){
   authBusy.value=true;authState.value="checking";authError.value="";
-  try{ownerDevice.value=await installDeviceIdentity(file,LIFEDRIVE_APP_ID)}
-  catch(error){authState.value="required";const code=error instanceof Error?error.message:"";authError.value=code.includes("ed25519_unavailable")?"This browser cannot protect a Leither Ed25519 device key.":code.includes("wrong_lifedrive_identity")?"That identity belongs to a different LifeDrive.":"That file is not a valid LifeDrive device identity.";authBusy.value=false;return}
+  try{ownerDevice.value=await install()}
+  catch(error){authState.value="required";authError.value=identityError(error,pasted);authBusy.value=false;return}
+  identityPaste.value="";identityPasteOpen.value=false;
   authBusy.value=false;await submitOwnerLogin()
 }
 async function forgetThisDevice(){
@@ -765,6 +785,12 @@ onMounted(()=>{
         <button v-if="ownerDevice" class="primary-button owner-auth-submit" type="button" :disabled="authBusy" @click="submitOwnerLogin"><RefreshCw v-if="authBusy" class="preview-spinner" :size="17"/><LockKeyhole v-else :size="17"/>{{authBusy?'Verifying device…':'Open LifeDrive'}}</button>
         <button v-else class="primary-button owner-auth-submit" type="button" :disabled="authBusy" @click="chooseIdentityFile"><RefreshCw v-if="authBusy" class="preview-spinner" :size="17"/><LockKeyhole v-else :size="17"/>{{authBusy?'Importing…':'Choose identity file'}}</button>
         <button v-if="ownerDevice" class="owner-auth-secondary" type="button" @click="chooseIdentityFile">Use a different identity file</button>
+        <button class="owner-auth-secondary" type="button" @click="toggleIdentityPaste">{{identityPasteOpen?'Use an identity file instead':'Paste the identity text instead'}}</button>
+        <div v-if="identityPasteOpen" class="identity-paste">
+          <label class="field-label">Identity text<textarea v-model="identityPaste" rows="5" spellcheck="false" autocomplete="off" placeholder='Paste the block setup printed, starting with { and ending with }'></textarea></label>
+          <p class="field-help">Setup prints this on the server next to the file path. Copy the whole block and paste it here — no file transfer needed.</p>
+          <button class="primary-button owner-auth-submit" type="button" :disabled="authBusy||!identityPaste.trim()" @click="submitPastedIdentity"><RefreshCw v-if="authBusy" class="preview-spinner" :size="17"/><LockKeyhole v-else :size="17"/>{{authBusy?'Pairing…':'Pair this browser'}}</button>
+        </div>
         <input ref="identityFileInput" class="visually-hidden" type="file" accept="application/json,.json" @change="onIdentityFile"/>
         <small>Keep the original identity file as an offline recovery copy. To authorize another device, create a separate identity on the Leither server instead of copying this browser’s key.</small>
       </div>

@@ -51,16 +51,24 @@ func authorizeUpload(c *ctx) (*uploadGrant, map[string]any) {
 	if !validToken(token) || !validToken(uploader) {
 		return nil, fail(c, "lifedrive.share.invalid_token", "error.share.invalid_token", false)
 	}
+	mid, err := recordedShareRegistry()
+	if err != nil {
+		return nil, fail(c, "lifedrive.share.not_found", "error.share.not_found", false)
+	}
+	// Resolving the link needs no session, like any other read on this node.
+	registry, err := readShares(c, "", mid)
+	if err != nil {
+		return nil, fail(c, "lifedrive.upload.begin_failed", "error.upload.begin_failed", true)
+	}
+	// Delivering the file does need one, and a sender has none. This is the last
+	// author dependency in the application and the one thing still standing
+	// between it and being published once: a node running an application it did
+	// not publish has no author session, so an upload link cannot accept a write
+	// there. Reading a share link is unaffected -- that path is now session-less
+	// end to end.
 	author, err := authSID(c)
 	if err != nil {
-		return nil, fail(c, "lifedrive.upload.begin_failed", "error.upload.begin_failed", true)
-	}
-	mid, err := shareRegistryMID(c, author)
-	if err != nil {
-		return nil, fail(c, "lifedrive.upload.begin_failed", "error.upload.begin_failed", true)
-	}
-	registry, err := readShares(c, author, mid)
-	if err != nil {
+		logError(c, "upload link cannot accept a delivery without an author session: %v", err)
 		return nil, fail(c, "lifedrive.upload.begin_failed", "error.upload.begin_failed", true)
 	}
 	for index, record := range registry.Shares {

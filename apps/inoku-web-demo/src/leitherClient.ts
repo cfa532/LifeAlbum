@@ -452,26 +452,33 @@ export async function uploadOverLink(
   let chunkSize = Math.max(minChunkSize, Math.min(maxChunkSize, Math.floor(Number(begun.chunk_size) || 1024 * 1024)));
   let offset = 0;
   onProgress?.(1);
-  while (offset < file.size) {
-    const bytes = new Uint8Array(await file.slice(offset, Math.min(file.size, offset + chunkSize)).arrayBuffer());
-    const startedAt = performance.now();
-    const written = await call<{ next_offset: number }>("link_upload_write", {
-      upload_id: uploadId, offset: String(offset),
-    }, [bytes]);
-    const nextOffset = Number(written.next_offset);
-    if (!Number.isSafeInteger(nextOffset) || nextOffset <= offset || nextOffset > file.size) {
-      throw new Error("lifedrive.upload.invalid_offset");
+  // An interrupted transfer must release the node's temp file, exactly as
+  // uploadToLeither does: nothing else closes a transfer that never completes.
+  try {
+    while (offset < file.size) {
+      const bytes = new Uint8Array(await file.slice(offset, Math.min(file.size, offset + chunkSize)).arrayBuffer());
+      const startedAt = performance.now();
+      const written = await call<{ next_offset: number }>("link_upload_write", {
+        upload_id: uploadId, offset: String(offset),
+      }, [bytes]);
+      const nextOffset = Number(written.next_offset);
+      if (!Number.isSafeInteger(nextOffset) || nextOffset <= offset || nextOffset > file.size) {
+        throw new Error("lifedrive.upload.invalid_offset");
+      }
+      offset = nextOffset;
+      const duration = performance.now() - startedAt;
+      if (bytes.byteLength === chunkSize && duration < 500) chunkSize = Math.min(maxChunkSize, chunkSize * 2);
+      else if (duration > 3000) chunkSize = Math.max(minChunkSize, Math.floor(chunkSize / 2));
+      onProgress?.(Math.max(2, Math.min(95, Math.round((offset / Math.max(1, file.size)) * 95))));
     }
-    offset = nextOffset;
-    const duration = performance.now() - startedAt;
-    if (bytes.byteLength === chunkSize && duration < 500) chunkSize = Math.min(maxChunkSize, chunkSize * 2);
-    else if (duration > 3000) chunkSize = Math.max(minChunkSize, Math.floor(chunkSize / 2));
-    onProgress?.(Math.max(2, Math.min(95, Math.round((offset / Math.max(1, file.size)) * 95))));
+    const stored = await call<{ display_name: string; plaintext_size: number; uploads_used: number; max_uploads: number }>(
+      "link_upload_complete", { upload_id: uploadId, name: file.name, size: String(file.size) });
+    onProgress?.(100);
+    return stored;
+  } catch (error) {
+    try { await call("link_upload_abort", { upload_id: uploadId }); } catch { /* best-effort cleanup */ }
+    throw error;
   }
-  const stored = await call<{ display_name: string; plaintext_size: number; uploads_used: number; max_uploads: number }>(
-    "link_upload_complete", { upload_id: uploadId, name: file.name, size: String(file.size) });
-  onProgress?.(100);
-  return stored;
 }
 
 export async function createFolderOnLeither(name: string, parentPath: string): Promise<RemoteObject> {

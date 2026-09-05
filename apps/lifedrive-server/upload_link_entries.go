@@ -153,6 +153,18 @@ func entryLinkUploadWrite(c *ctx) (any, error) {
 		"next_offset": offset + int64(count)}), nil
 }
 
+// entryLinkUploadAbort releases the temp file behind an interrupted transfer.
+// Without it a failed write leaves the handle open until Leither expires it,
+// because no other call closes a transfer that never reached completion.
+func entryLinkUploadAbort(c *ctx) (any, error) {
+	handle := c.str("upload_id")
+	if _, failure := authorizeUpload(c); failure != nil {
+		return failure, nil
+	}
+	closeHandle(c, handle)
+	return ok(c, map[string]any{"upload_id": handle, "state": "aborted"}), nil
+}
+
 func entryLinkUploadComplete(c *ctx) (any, error) {
 	handle := c.str("upload_id")
 	declaredSize := parseInt64(c.str("size"), -1)

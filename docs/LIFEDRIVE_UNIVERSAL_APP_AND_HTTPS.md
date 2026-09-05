@@ -175,6 +175,19 @@ publisher key, the app MID state file, and the `mimei publish` step from every
 household -- and with them the version drift that made an upgrade an N-node
 operation.
 
+Syncing is a one-time step. Leither tracks the application's later versions on
+its own, so publishing a new version reaches synced nodes without anyone
+touching them -- which is what makes one published application an upgrade story
+rather than a fan-out.
+
+One observation from this work that looks like a counter-example, recorded so it
+is not mistaken for one: AV1 held version 8 of a node's application and did not
+show version 10 until `mimei sync` was run again, and then only after
+`mimei publish` had been run on the publishing node. AV1 had synced that
+application ad hoc without providing it, and the new version had never been
+announced. Neither condition applies to a published application on a node that
+installed it normally.
+
 That this works at all is the point of the caller-session change. A node running
 an application it did not publish has no author session, so everything the
 application does on that node has to run as the caller or as nobody. TweetWeb

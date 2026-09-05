@@ -1,0 +1,193 @@
+# LifeDrive: one published app, and HTTPS without a certificate on the node
+
+This note records a design and the measurements behind it, so neither has to be
+re-derived. Everything stated as a fact here was tested on the live nodes
+(`sequoia` on macOS, `minipc`/`ksbox`, `gen8`) and on AV1 (`47.245.61.67`); where
+something is inferred rather than measured it says so.
+
+Two problems drove it. LifeDrive could not be reached over its public
+`<name>.inoku.uk` address at all, and every node had to publish its own copy of
+the application, which made an upgrade an N-node operation.
+
+## Why LifeDrive cannot do what TweetWeb does
+
+TweetWeb runs over plain HTTP. Its nginx vhost deliberately downgrades:
+`add_header Strict-Transport-Security "max-age=0"` then
+`return 302 http://$host$request_uri`. Its client resolves a user's home host to
+an address and connects straight to it, building `http://<ip>` URLs. Mixed
+content never arises because no page is served over HTTPS.
+
+LifeDrive cannot follow that. Its device identities are WebCrypto Ed25519 keys,
+and browsers expose `crypto.subtle` Ed25519 only on a secure origin. On `http://`
+a browser cannot import the identity, cannot sign a PPT, and cannot sign in.
+HTTPS is therefore a requirement of the authentication design, not a preference.
+
+## Measured constraints
+
+**Leither has no TLS.** `SystemVars.json` exposes `ServicePort` only; there is no
+certificate or SSL setting in the CLI or the config. A node cannot serve HTTPS
+itself.
+
+**Leither's entry page cannot work over HTTPS.** The injector hardcodes the
+scheme -- `window.LeitherInject=function(h,L,d,w){var g="http://"+L+"/", ...}` --
+and the addresses it probes are bare `host:port`. From an HTTPS page a browser
+blocks every one:
+
+```text
+Mixed Content: The page at 'https://minipc.inoku.uk/' was loaded over HTTPS,
+but requested an insecure XMLHttpRequest endpoint
+'http://192.168.5.4:8080/entry?mid=...'. This request has been blocked.
+```
+
+This affects every household, not one. A public address appears to work only
+when the visitor can reach a node address on their own network and clicks the
+page's manual fallback link.
+
+**Households cannot open ports 80 or 443.** Measured from AV1, outside China,
+with a working listener bound on the node and its firewall open:
+
+| host | 80 | 443 | Leither port |
+|---|---|---|---|
+| gen8 (China Telecom) | filtered | filtered | 8002 open |
+| minipc (Chunghwa) | open | open | 8080 open |
+
+For gen8 the listener answered locally at the same moment
+(`raw GET to 127.0.0.1:80 -> HTTP/1.0 404`), so the packets are dropped in
+transit, not refused by the host. High ports pass; the two privileged web ports
+do not. This rules out ACME HTTP-01 and TLS-ALPN-01 for such a household, and it
+rules out serving on 443 there.
+
+## HTTPS design: Cloudflare terminates TLS
+
+The browser must have a secure origin; the node can only speak HTTP. Cloudflare
+resolves this, and the pattern already exists in this codebase as the
+`dtweet-deeplink` Worker:
+
+```js
+const ORIGIN = "http://dl.dtweet.com";
+return fetch(originUrl, new Request(originUrl, request));
+```
+
+The browser never issues the HTTP request -- the edge does. Mixed content is a
+browser policy and does not apply to a server-side subrequest.
+
+For LifeDrive no Worker is needed, because each household already has its own
+hostname. A **proxied** DNS record for `<name>.inoku.uk` pointing at that
+household's node is sufficient: Cloudflare terminates HTTPS and connects to the
+origin over HTTP.
+
+```text
+browser --https--> Cloudflare edge --http--> household node (Leither)
+```
+
+**Origin port.** Cloudflare connects only to a fixed set of ports. HTTP: 80,
+8080, 8880, 2052, 2082, 2086, 2095. HTTPS: 443, 2053, 2083, 2087, 2096, 8443.
+Prefer `8880` or `2052` over `8080`: 8080 is the well-known HTTP alternate and is
+filtered by the same ISP policies that filter 80, while obscure high ports pass
+(gen8's 8002 does). Cloudflare disables caching by default on 2052, 2053, 2082,
+2083, 2086, 2087, 2095, 2096, 8880 and 8443 -- which is correct here, since a
+household's private media should not sit in a shared CDN cache.
+
+The household change is one router forward, external `8880` to the node's
+existing Leither port. Nothing is installed on the node, no certificate exists,
+and there is no renewal lifecycle.
+
+AV1 reserves the name and creates the DNS record at setup. It is not in the
+request path and holds no per-user state beyond DNS itself.
+
+**Client requirement.** `servingNode()` must return the page's own origin and
+must not prefer a bootstrap `http://` address, which the browser would block. It
+must also not require `location.port`, which is empty on 443. Fixed in `9c7c7ed`.
+
+## One published app, owned by the user's key
+
+**A node cannot obtain an author session for an app it did not publish.** With
+minipc's app synced onto AV1 so AV1 could execute it, resolving a share token
+returned `open_failed`, which on that path comes only from `authSID()` or the
+`MMCreate` behind it -- `readShares` returns an empty registry rather than an
+error when the MiMei is absent. The node that published the app returns
+`not_found` for the same call. This is why each node publishes its own copy
+today: every mutation runs on `BELoginAsAuthor()`.
+
+**A device key can do the whole drive lifecycle itself.** Run under a paired
+device's session, with no author session involved:
+
+| step, as the user | result |
+|---|---|
+| `MMCreate` | ok |
+| `FilesMkdir` | ok |
+| `FilesFlush` | ok |
+| `MFSetCid` | ok, version 1 |
+| `MMBackup` | `ver[cur] is not exist` |
+| read back `mm://<mid>:last/` | ok |
+
+The resulting MiMei is authored by the device key
+(`KE-BUXZaAPjywHz9dxDz04J1sx3`), not by the app
+(`9k81K7ksnPEDwIx4Z_2rwtpsbTM`).
+
+The `MMBackup` failure is not a permission refusal and not a blocker: it is the
+call that must never appear on a `MFSetCid` path at all, because `MFSetCid`
+commits and backs up internally. `last` resolving to version 1 confirms the
+commit succeeded without it. See the commit rules in `mutation_entries.go`.
+
+**Therefore the application can be published once.** Drive operations run under
+the caller's own session, so the app no longer needs to be authored on the node
+that runs it, and each drive belongs to its owner's key rather than to the
+machine. This is closer to Leither's own model than per-node publishing is.
+
+### Publishing
+
+One publisher key, one app MID, following TweetWeb's `tweet1.sh`:
+
+```bash
+KEYFILE=gen8
+URL=<service node id>
+MYAPP=lifeDrive
+
+./Leither lpki reqservice -k $KEYFILE.key -m RequestService=mimei -n $URL
+./Leither lapp uploadapp  $MYAPP        -k $KEYFILE.key -n $URL
+./Leither lapp backup     -a $MYAPP     -k $KEYFILE.key -n $URL
+./Leither mimei publish   --mid <app mid> -k $KEYFILE.key
+```
+
+The app MID follows the publisher key, not the node, so `-n` may target any
+service node. Other nodes then serve the app as data nodes with
+`Leither mimei provide`, rather than each publishing a separate application.
+
+### What this changes in the code
+
+- Every mutation currently threads `access.authorSID` (`access_entries.go`,
+  `mutation_entries.go`, `upload_entries.go`, `share_entries.go`,
+  `upload_link_entries.go`). Each takes the caller's session instead.
+- The drive MID stops being derived from a per-node app MID and is keyed to the
+  owner.
+- `device_registry.go` can go away. That fail-closed gate exists only because
+  Leither exposed nothing to the MApp identifying an authorized caller; under
+  the caller's own session Leither enforces rights natively.
+- The installer stops publishing an application. It installs, registers the
+  name, and provides the app.
+- AV1's registry maps a name to a node, not to an app MID, and no longer needs
+  to sync per-household application content.
+
+## Not yet verified
+
+- **Inbound 8880 on gen8.** Only 8002 is forwarded today, so any other port
+  fails at the router regardless of the ISP. Needs a forward, then a probe.
+- **WebSockets through Cloudflare.** Sign-in runs `LoginWithPPT` over `/ws/`,
+  which dtweet never exercises. Cloudflare proxies WebSockets on proxied
+  records, but sign-in fails completely if this does not hold.
+- **Commit semantics under a user-owned drive** beyond the probe above: the
+  full `FilesFlush` + `MFSetCid` path against a real drive, and whether any
+  operation still needs the author.
+
+## Traps already paid for
+
+- **`ver=last` served stale code.** Leither caches a compiled MApp per version
+  string; republishing does not displace a pinned `last` until the service
+  restarts, while the HTTP file server serves fresh bytes under the same name.
+  Test with an explicit `&ver=<n>`, and restart Leither after publishing.
+- **`$MID:last` in zsh** is the `:l` lowercase modifier. It silently lowercases
+  the MID and eats `:l`, producing a mangled path and a 500 that looks like a
+  server fault. Quote as `${MID}:last`.
+- **A 200 from `/entry` is not the app.** Leither answers a bound domain with an
+  address-picker page. Check the content, not the status code.

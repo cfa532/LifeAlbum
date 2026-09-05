@@ -15,11 +15,14 @@ const (
 	driveID       = "lifeDrive"
 	driveExt      = "lifedrive.app-drive/v1"
 	driveWorkRoot = "/appDrive"
-	trashRoot     = "/.lifedrive-trash"
-	driveRight    = uint64(0x07276704)
-	fileType      = byte(1)
-	maxItems      = 10000
-	maxReadChunk  = 524288
+	// Uploads stage into a MiMei the owner creates, because node temp files are
+	// author-only. See entryUploadBegin.
+	uploadScratchExt = "lifedrive.upload-scratch/v1"
+	trashRoot        = "/.lifedrive-trash"
+	driveRight       = uint64(0x07276704)
+	fileType         = byte(1)
+	maxItems         = 10000
+	maxReadChunk     = 524288
 	// Upload requests start small to keep HTTP memory and retry costs bounded.
 	// The client may grow successful transfers up to the server-enforced limit.
 	uploadMinChunkSize     = 256 * 1024

@@ -307,11 +307,14 @@ export async function uploadProfileAvatar(file: File, profile: { displayName: st
   const chunkSize = 256 * 1024;
   let uploadId = "";
   let offset = 0;
+  // Marks the staging MiMei the avatar is written into, as for file uploads.
+  const uploadToken = freshToken();
   try {
     while (offset < file.size) {
       const bytes = new Uint8Array(await file.slice(offset, Math.min(file.size, offset + chunkSize)).arrayBuffer());
       const written = await runUpload<{ upload_id: string; next_offset: number }>("profile_avatar_upload", {
         upload_id: uploadId,
+        upload_token: uploadToken,
         offset: String(offset),
       }, [bytes]);
       uploadId = written.upload_id;
@@ -358,6 +361,7 @@ export async function uploadToLeither(
   requireLeitherRuntime();
   const begun = await runUpload<{
     upload_id: string;
+    scratch_mid: string;
     target_path: string;
     chunk_size: number;
     min_chunk_size?: number;
@@ -366,8 +370,12 @@ export async function uploadToLeither(
     parent_path: item.parentPath,
     name: file.name,
     size: String(file.size),
+    // Marks the staging MiMei this upload writes into, so two uploads running
+    // at once cannot share one.
+    upload_token: freshToken(),
   });
   const uploadId = begun.upload_id;
+  const scratchMid = begun.scratch_mid;
   const minChunkSize = Math.max(
     64 * 1024,
     Math.min(1 * 1024 * 1024, Math.floor(Number(begun.min_chunk_size) || 256 * 1024)),
@@ -405,6 +413,7 @@ export async function uploadToLeither(
     }
     const completed = await runUpload<{ object: RemoteObject }>("upload_complete", {
       upload_id: uploadId,
+      scratch_mid: scratchMid,
       target_path: begun.target_path,
       size: String(file.size),
       mime_type: file.type || "application/octet-stream",
@@ -413,7 +422,7 @@ export async function uploadToLeither(
     onProgress?.(100);
     return completed.object;
   } catch (error) {
-    try { await runUpload("upload_abort", { upload_id: uploadId }); } catch { /* best-effort cleanup */ }
+    try { await runUpload("upload_abort", { upload_id: uploadId, scratch_mid: scratchMid }); } catch { /* best-effort cleanup */ }
     throw error;
   }
 }

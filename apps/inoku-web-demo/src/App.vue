@@ -60,7 +60,12 @@ const sharePasswordPrompt=ref(false), sharePasswordEntry=ref(""), sharePasswordB
 const requestMaxMb=ref(100), requestMaxUploads=ref(10), requestPassword=ref(""), requestBusy=ref(false);
 // Visitor side of an upload link: the password unlocked it, so it is kept for
 // the transfer calls, which each re-present it.
-const linkUploadPassword=ref(""), linkUploadProgress=ref(-1), linkUploadDone=ref<string[]>([]), linkUploadError=ref("");
+const linkUploadPassword=ref("");
+// One row per file the sender picked, so a batch reports itself: what is waiting,
+// what is in flight, what landed and under which name, and what failed and why.
+// A single progress bar and a single error string could only ever show the last.
+type LinkUpload={name:string;size:number;status:"waiting"|"sending"|"delivered"|"failed";progress:number;detail:string};
+const linkUploads=ref<LinkUpload[]>([]), linkUploadBusy=ref(false);
 // A share link is a visitor surface, not a way into the drive. This flag selects
 // the share-only view, so the owner's app shell is never rendered behind it.
 const shareVisit=ref(isShareRequest());
@@ -607,22 +612,30 @@ async function resolveShare(password:string){
 async function uploadOverShareLink(event:Event){
   const input=event.target as HTMLInputElement,files=[...(input.files??[])];
   input.value="";
-  if(!files.length||linkUploadProgress.value>=0)return;
-  linkUploadError.value="";
-  for(const file of files){
-    linkUploadProgress.value=0;
+  if(!files.length||linkUploadBusy.value)return;
+  linkUploadBusy.value=true;
+  const queued=files.map(file=>({name:file.name,size:file.size,status:"waiting" as const,progress:0,detail:"Waiting"}));
+  linkUploads.value.push(...queued);
+  for(let index=0;index<files.length;index++){
+    const file=files[index],row=queued[index] as LinkUpload;
+    row.status="sending";row.detail="Sending";
     try{
-      const stored=await uploadOverLink(file,activeShareToken.value,linkUploadPassword.value,progress=>{linkUploadProgress.value=progress});
-      linkUploadDone.value.push(stored.display_name);
+      const stored=await uploadOverLink(file,activeShareToken.value,linkUploadPassword.value,progress=>{row.progress=progress});
+      row.status="delivered";row.progress=100;
+      // The node renames rather than overwrite, so say what it was actually saved as.
+      row.detail=stored.display_name===file.name?"Delivered":`Delivered as ${stored.display_name}`;
       if(sharedVisitor.value)sharedVisitor.value.viewersUsed=stored.uploads_used;
     }catch(error){
       const code=error instanceof Error?error.message:"";
-      linkUploadError.value=code.includes("too_large")?`${file.name} is larger than this link allows.`:
-        code.includes("exhausted")?"This upload link has reached its limit.":
-        code.includes("expired")?"This upload link has expired.":
-        `LifeDrive could not accept ${file.name}.`;
-    }finally{linkUploadProgress.value=-1}
+      row.status="failed";
+      row.detail=code.includes("too_large")?`Too large for this link (max ${formatSize(sharedVisitor.value?.maxBytes??0)})`:
+        code.includes("exhausted")?"This link has reached its sender limit":
+        code.includes("expired")?"This link has expired":
+        code.includes("password")?"This link no longer accepts this password":
+        "LifeDrive could not accept this file";
+    }
   }
+  linkUploadBusy.value=false;
 }
 function submitSharePassword(){if(sharePasswordEntry.value&&!sharePasswordBusy.value)void resolveShare(sharePasswordEntry.value)}
 function keydown(e:KeyboardEvent){
@@ -660,14 +673,20 @@ onMounted(()=>{
         <template v-else-if="sharedVisitor&&sharedVisitor.kind==='upload'">
           <p class="share-intro">Send files to this LifeDrive. You can add files here; you cannot see what the drive already holds.</p>
           <p class="field-help">Up to {{formatSize(sharedVisitor.maxBytes)}} per file · {{sharedVisitor.viewersUsed}} of {{sharedVisitor.maxViewers}} senders used · expires {{formatShareExpiry(sharedVisitor.expiresAt)}}</p>
-          <div v-if="linkUploadDone.length" class="prepared-files">
-            <div v-for="stored in linkUploadDone" :key="stored" class="prepared-file"><Check :size="18"/><div><strong>{{stored}}</strong><small>Delivered</small></div></div>
+          <div v-if="linkUploads.length" class="link-upload-list" aria-live="polite">
+            <div v-for="(entry,index) in linkUploads" :key="`${entry.name}-${index}`" class="link-upload-file" :class="entry.status">
+              <div>
+                <strong>{{entry.name}}</strong>
+                <small>{{formatSize(entry.size)}} · {{entry.status==='sending'?`${entry.detail} ${entry.progress}%`:entry.detail}}</small>
+                <span v-if="entry.status==='sending'" class="storage-track"><span :style="{width:`${entry.progress}%`}"></span></span>
+              </div>
+              <Check v-if="entry.status==='delivered'" :size="18"/>
+              <X v-else-if="entry.status==='failed'" :size="18"/>
+            </div>
           </div>
-          <div v-if="linkUploadProgress>=0" class="storage-track"><span :style="{width:`${linkUploadProgress}%`}"></span></div>
-          <p v-if="linkUploadError" class="owner-auth-error" role="alert">{{linkUploadError}}</p>
           <input ref="linkUploadInput" class="visually-hidden" type="file" multiple @change="uploadOverShareLink"/>
           <div class="modal-footer">
-            <button class="primary-button" :disabled="linkUploadProgress>=0" @click="linkUploadInput?.click()"><Upload :size="17"/>{{linkUploadProgress>=0?`Sending… ${linkUploadProgress}%`:'Choose files'}}</button>
+            <button class="primary-button" :disabled="linkUploadBusy" @click="linkUploadInput?.click()"><Upload :size="17"/>{{linkUploadBusy?`Sending ${linkUploads.filter(u=>u.status==='delivered'||u.status==='failed').length+1} of ${linkUploads.length}…`:'Choose files'}}</button>
           </div>
         </template>
         <template v-else-if="sharedVisitor">

@@ -4244,3 +4244,45 @@ button:disabled {
   .owner-auth-shell { padding: 16px; }
   .owner-auth-card { padding: 28px 24px; border-radius: 22px; }
 }
+
+/* The sender's queue lives in the narrow share card, so it drops the upload
+   modal's icon column and lets long filenames wrap instead of truncating. */
+.link-upload-list {
+  max-height: 230px;
+  margin-top: 12px;
+  overflow-y: auto;
+}
+
+.link-upload-file {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: start;
+  gap: 10px;
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--paper);
+  color: var(--moss);
+}
+
+.link-upload-file strong {
+  display: block;
+  overflow-wrap: anywhere;
+  line-height: 1.3;
+}
+
+.link-upload-file small {
+  display: block;
+  margin-top: 3px;
+  opacity: 0.75;
+}
+
+.link-upload-file .storage-track {
+  display: block;
+  width: 100%;
+  margin-top: 7px;
+}
+
+.link-upload-file.failed {
+  color: #b4482f;
+}

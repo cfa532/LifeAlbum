@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, markRaw, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import {
   ArchiveRestore, ArrowLeft, ArrowRight, ArrowUpFromLine, Camera, Check, ChevronDown, ChevronRight, CircleHelp,
   Clock3, Copy, Download, Ellipsis, File as FileIcon, FileArchive, FileAudio, FileCode2, FileImage,
@@ -64,13 +64,12 @@ const linkUploadPassword=ref("");
 // One row per file the sender picked, so a batch reports itself: what is waiting,
 // what is in flight, what landed and under which name, and what failed and why.
 // A single progress bar and a single error string could only ever show the last.
-type LinkUpload={name:string;size:number;status:"ready"|"sending"|"delivered"|"failed";progress:number;detail:string};
+// markRaw keeps the File out of Vue's reactivity: a proxied File throws when
+// slice() is called on it during chunking. Carrying it on the row removes the
+// parallel array the list used to need, so removing a row cannot desynchronise
+// rows from files.
+type LinkUpload={file:File;name:string;size:number;status:"ready"|"sending"|"failed";progress:number;detail:string};
 const linkUploads=ref<LinkUpload[]>([]), linkUploadBusy=ref(false);
-// The File objects are kept out of the reactive list on purpose: Vue would wrap
-// each one in a proxy, and File.slice() throws when called through a proxy
-// because it needs the real object's internal slots. Rows and files are pushed
-// together, so they stay index-aligned.
-const linkUploadFiles:File[]=[];
 // A share link is a visitor surface, not a way into the drive. This flag selects
 // the share-only view, so the owner's app shell is never rendered behind it.
 const shareVisit=ref(isShareRequest());
@@ -637,30 +636,35 @@ function chooseLinkUploads(event:Event){
   const input=event.target as HTMLInputElement;
   if(linkUploadBusy.value)return;
   for(const file of [...(input.files??[])]){
-    linkUploadFiles.push(file);
-    linkUploads.value.push({name:file.name,size:file.size,status:"ready",progress:0,detail:"Ready to send"});
+    linkUploads.value.push({file:markRaw(file),name:file.name,size:file.size,status:"ready",progress:0,detail:"Ready to send"});
   }
   input.value="";
 }
-// Rows and their files are spliced together to stay index-aligned.
 function removeLinkUpload(index:number){
-  if(linkUploadBusy.value)return;
-  linkUploads.value.splice(index,1);
-  linkUploadFiles.splice(index,1);
+  if(!linkUploadBusy.value)linkUploads.value.splice(index,1);
 }
 async function sendLinkUploads(){
-  if(linkUploadBusy.value||!linkUploadPending.value)return;
+  if(linkUploadBusy.value)return;
+  // Pressing the button again is a retry, so failed rows become sendable first.
+  for(const row of linkUploads.value)if(row.status==="failed"){row.status="ready";row.progress=0;row.detail="Ready to send"}
+  if(!linkUploads.value.some(row=>row.status==="ready"))return;
   linkUploadBusy.value=true;
-  for(let index=0;index<linkUploads.value.length;index++){
-    const row=linkUploads.value[index] as LinkUpload;
-    if(row.status!=="ready"&&row.status!=="failed")continue;
-    const file=linkUploadFiles[index];
+  const sent:string[]=[],renamed:string[]=[];
+  // Each pass takes the next ready row. A row either leaves the list on success
+  // or becomes "failed", so this always terminates.
+  for(;;){
+    const row=linkUploads.value.find(entry=>entry.status==="ready");
+    if(!row)break;
     row.status="sending";row.detail="Sending";row.progress=0;
     try{
-      const stored=await uploadOverLink(file,activeShareToken.value,linkUploadPassword.value,progress=>{row.progress=progress});
-      row.status="delivered";row.progress=100;
-      // The node renames rather than overwrite, so say what it was actually saved as.
-      row.detail=stored.display_name===file.name?"Delivered":`Delivered as ${stored.display_name}`;
+      const stored=await uploadOverLink(row.file,activeShareToken.value,linkUploadPassword.value,progress=>{row.progress=progress});
+      sent.push(stored.display_name);
+      // The node renames rather than overwrite, so a rename is worth saying out
+      // loud -- otherwise the sender thinks they replaced a file they did not.
+      if(stored.display_name!==row.name)renamed.push(stored.display_name);
+      // A delivered file leaves the list: the toast reports it, and what remains
+      // on screen is only what still needs the sender's attention.
+      linkUploads.value.splice(linkUploads.value.indexOf(row),1);
       if(sharedVisitor.value)sharedVisitor.value.viewersUsed=stored.uploads_used;
     }catch(error){
       const code=error instanceof Error?error.message:"";
@@ -673,6 +677,10 @@ async function sendLinkUploads(){
     }
   }
   linkUploadBusy.value=false;
+  if(sent.length){
+    notify(renamed.length?`${sent.length} file${sent.length===1?"":"s"} sent · saved as ${renamed.join(", ")}`:
+      sent.length===1?`${sent[0]} sent to this LifeDrive.`:`${sent.length} files sent to this LifeDrive.`,5000);
+  }
 }
 function submitSharePassword(){if(sharePasswordEntry.value&&!sharePasswordBusy.value)void resolveShare(sharePasswordEntry.value)}
 function keydown(e:KeyboardEvent){
@@ -741,6 +749,7 @@ onMounted(()=>{
         </template>
       </section>
     </div>
+    <Transition name="toast"><div v-if="toast" class="toast-message"><Check :size="20"/>{{toast}}</div></Transition>
   </div>
   <div v-else-if="authState!=='authenticated'" class="owner-auth-shell">
     <section class="owner-auth-card" aria-labelledby="owner-auth-title">

@@ -56,6 +56,7 @@ const selectionMode=ref(false), selectedIds=ref<Set<string>>(new Set());
 const folderName=ref(""), editName=ref(""), destination=ref("root"), pendingFiles=ref<File[]>([]), uploadRunning=ref(false), shareLink=ref(""), toast=ref(""), mobileMenu=ref(false);
 const shareExpiresAt=ref(""), shareMaxDownloads=ref(10), sharePasswordEnabled=ref(false), sharePassword=ref(""), shareCreatedToken=ref("");
 const shareAccessError=ref(""), shareAccessBlocked=ref(false), activeShareToken=ref("");
+const sharePasswordPrompt=ref(false), sharePasswordEntry=ref(""), sharePasswordBusy=ref(false);
 // A share link is a visitor surface, not a way into the drive. This flag selects
 // the share-only view, so the owner's app shell is never rendered behind it.
 const shareVisit=ref(isShareRequest());
@@ -88,7 +89,7 @@ const storageStatusLabel=computed(()=>connectionState.value==="connected"?"Store
 const currentVersionLabel=computed(()=>installedManifest.value?.version||installedServerVersion.value||"");
 const updateAvailable=computed(()=>Boolean(currentVersionLabel.value&&updateManifest.value?.version&&currentVersionLabel.value!==updateManifest.value.version));
 const createdShare=computed(()=>shares.value.find(share=>share.token===shareCreatedToken.value)??null);
-const shareSettingsValid=computed(()=>Number.isInteger(shareMaxDownloads.value)&&shareMaxDownloads.value>0&&shareMaxDownloads.value<=10000&&Date.parse(shareExpiresAt.value)>Date.now()&&(!sharePasswordEnabled.value||sharePassword.value.length===6));
+const shareSettingsValid=computed(()=>Number.isInteger(shareMaxDownloads.value)&&shareMaxDownloads.value>0&&shareMaxDownloads.value<=10000&&Date.parse(shareExpiresAt.value)>Date.now()&&(!sharePasswordEnabled.value||(sharePassword.value.length>=4&&sharePassword.value.length<=64)));
 const activeProfile=computed(()=>profile.value??undefined);
 const ownerDisplayName=computed(()=>activeProfile.value?.displayName.trim()||ownerSession.value?.publicUsername||ownerSession.value?.deviceLabel||"LifeDrive owner");
 const ownerAvatarDataUrl=computed(()=>activeProfile.value?.avatarDataUrl||"");
@@ -512,9 +513,10 @@ function toggleSharePassword(){sharePasswordEnabled.value=!sharePasswordEnabled.
 async function createShareLink(){
   const item=modalItem.value,expiresAt=Date.parse(shareExpiresAt.value);if(!item||!shareSettingsValid.value||!Number.isFinite(expiresAt))return;
   try{
-    const created=await createShareOnLeither(itemPath(item),item.kind==="folder"?"folder":"file",new Date(expiresAt).toISOString(),shareMaxDownloads.value);
+    const password=sharePasswordEnabled.value?sharePassword.value:"";
+    const created=await createShareOnLeither(itemPath(item),item.kind==="folder"?"folder":"file",new Date(expiresAt).toISOString(),shareMaxDownloads.value,password);
     const token=created.share.token;
-    const record:ShareRecord={token,itemId:item.id,createdAt:Date.now(),expiresAt,maxDownloads:shareMaxDownloads.value,downloads:0};
+    const record:ShareRecord={token,itemId:item.id,createdAt:Date.now(),expiresAt,maxDownloads:shareMaxDownloads.value,downloads:0,password:password||undefined};
     shares.value.push(record);shareCreatedToken.value=token;shareLink.value=shareLinkFor(token);
   }catch{toastMessage("LifeDrive could not create that share link.")}
 }
@@ -534,29 +536,44 @@ async function openSharedItem(){
     // Resolve through the node: a visitor has no device identity and no local
     // record of the share. share_open enforces expiry and the distinct-browser
     // limit, then returns the locator to read over /mm/.
-    modalItemId.value=null;shareAccessBlocked.value=false;activeShareToken.value="";
+    modalItemId.value=null;shareAccessBlocked.value=false;
     sharedVisitor.value=null;shareAccessError.value="";
-    try{
-      const resolved=await resolveShareToken(shareMatch[1]);
-      sharedVisitor.value={
-        name:resolved.name,kind:resolved.share.kind,
-        url:shareContentUrl(resolved.share_mid,resolved.name),
-        expiresAt:resolved.share.expires_at,
-        viewersUsed:resolved.share.viewers_used,maxViewers:resolved.share.max_viewers,
-      };
-      activeShareToken.value=shareMatch[1];
-    }catch(error){
-      const code=error instanceof Error?error.message:"";
-      shareAccessBlocked.value=true;
-      shareAccessError.value=code.includes("expired")?"This share link has expired.":
-        code.includes("exhausted")?"This share link has reached its viewer limit.":
-        code.includes("not_found")?"This share link is no longer available.":
-        "LifeDrive could not open this share link.";
-    }
+    sharePasswordPrompt.value=false;sharePasswordEntry.value="";
+    activeShareToken.value=shareMatch[1];
+    await resolveShare("");
     return;
   }
   const itemMatch=location.hash.match(/^#item=(.+)$/);if(!itemMatch)return;const item=items.value.find(candidate=>candidate.id===decodeURIComponent(itemMatch[1])&&!candidate.trashedAt);if(!item)return;folderId.value=item.parentId;go("files");item.kind==="folder"?openFolder(item):openPreview(item)
 }
+// A password-protected link resolves in two steps: the node reports that a
+// password is needed, the visitor supplies it, and the same call runs again. A
+// wrong guess costs nothing -- the node checks it before counting the viewer.
+async function resolveShare(password:string){
+  sharePasswordBusy.value=true;
+  try{
+    const resolved=await resolveShareToken(activeShareToken.value,password);
+    sharedVisitor.value={
+      name:resolved.name,kind:resolved.share.kind,
+      url:shareContentUrl(resolved.share_mid,resolved.name),
+      expiresAt:resolved.share.expires_at,
+      viewersUsed:resolved.share.viewers_used,maxViewers:resolved.share.max_viewers,
+    };
+    sharePasswordPrompt.value=false;shareAccessError.value="";
+  }catch(error){
+    const code=error instanceof Error?error.message:"";
+    if(code.includes("password_required")||code.includes("password_invalid")){
+      sharePasswordPrompt.value=true;
+      shareAccessError.value=code.includes("password_invalid")?"That password is incorrect. Passwords are case-sensitive.":"";
+      return;
+    }
+    shareAccessBlocked.value=true;
+    shareAccessError.value=code.includes("expired")?"This share link has expired.":
+      code.includes("exhausted")?"This share link has reached its viewer limit.":
+      code.includes("not_found")?"This share link is no longer available.":
+      "LifeDrive could not open this share link.";
+  }finally{sharePasswordBusy.value=false}
+}
+function submitSharePassword(){if(sharePasswordEntry.value&&!sharePasswordBusy.value)void resolveShare(sharePasswordEntry.value)}
 function keydown(e:KeyboardEvent){
   if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==="k"){e.preventDefault();go("search");nextTick(()=>searchInput.value?.focus())}
   if(modal.value==="preview"&&(e.key==="ArrowLeft"||e.key==="ArrowRight")){e.preventDefault();navigatePreview(e.key==="ArrowLeft"?-1:1)}
@@ -580,6 +597,14 @@ onMounted(()=>{
         <div class="modal-header"><div><p class="eyebrow">SHARED ITEM</p><h2>{{shareAccessBlocked?shareAccessError:(sharedVisitor?sharedVisitor.name:'Opening shared item')}}</h2></div></div>
         <template v-if="shareAccessBlocked">
           <p class="share-intro">{{shareAccessError}}</p>
+        </template>
+        <template v-else-if="sharePasswordPrompt">
+          <p class="share-intro">This shared item is password protected. Ask whoever sent the link for its password.</p>
+          <label class="field-label">Password<input v-model="sharePasswordEntry" type="password" autofocus autocomplete="off" @keydown.enter="submitSharePassword"/></label>
+          <p v-if="shareAccessError" class="owner-auth-error" role="alert">{{shareAccessError}}</p>
+          <div class="modal-footer">
+            <button class="primary-button" :disabled="!sharePasswordEntry||sharePasswordBusy" @click="submitSharePassword">{{sharePasswordBusy?'Checking…':'Unlock'}}</button>
+          </div>
         </template>
         <template v-else-if="sharedVisitor">
           <p class="share-intro">Shared from LifeDrive. This link works in any browser and does not require an account.</p>
@@ -702,9 +727,9 @@ onMounted(()=>{
             <label class="field-label">Expiry date<input v-model="shareExpiresAt" type="datetime-local" :min="localDateTime(Date.now()+60000)"/></label>
             <label class="field-label">Download limit<input v-model.number="shareMaxDownloads" type="number" min="1" max="10000" inputmode="numeric"/></label>
           </div>
-          <button class="share-password-toggle" type="button" :aria-pressed="sharePasswordEnabled" @click="toggleSharePassword"><span class="switch-control" :class="{active:sharePasswordEnabled}"><span></span></span><span><strong>Require a password</strong><small>Optional · six case-sensitive letters and digits</small></span></button>
+          <button class="share-password-toggle" type="button" :aria-pressed="sharePasswordEnabled" @click="toggleSharePassword"><span class="switch-control" :class="{active:sharePasswordEnabled}"><span></span></span><span><strong>Require a password</strong><small>Optional · case-sensitive, 4-64 characters</small></span></button>
           <div v-if="sharePasswordEnabled" class="share-password-panel">
-            <label class="field-label">Autogenerated password<div class="share-password-control"><input :value="sharePassword" readonly aria-label="Autogenerated share password"/><button type="button" class="secondary-button" @click="generateSharePassword"><RefreshCw :size="15"/>Regenerate</button></div></label>
+            <label class="field-label">Password<div class="share-password-control"><input v-model="sharePassword" aria-label="Share password" autocomplete="off" spellcheck="false" placeholder="4-64 characters"/><button type="button" class="secondary-button" @click="generateSharePassword"><RefreshCw :size="15"/>Generate</button></div></label>
           </div>
           <p class="field-help">This local preview link works only in this browser until Leither sharing rights are enabled.</p>
           <div class="modal-footer"><button class="secondary-button" @click="modal=null">Cancel</button><button class="primary-button" :disabled="!shareSettingsValid" @click="createShareLink">Create share link</button></div>

@@ -12,13 +12,14 @@ const (
 	// Every published link gets its own File MiMei, marked with the share token.
 	// The URL a visitor receives then names that MiMei instead of the drive, so
 	// truncating it walks up into the one shared item and no further.
-	shareContentExt    = "lifedrive.share-content/v1"
-	shareWorkRoot      = "/appShare"
-	shareDefaultDays   = 7
-	shareSchemaVersion = 1
-	maxShareBytes      = 262144
-	maxShares          = 500
-	maxShareViewers    = 1000
+	shareContentExt           = "lifedrive.share-content/v1"
+	shareWorkRoot             = "/appShare"
+	shareDefaultDays          = 7
+	shareSchemaVersion        = 1
+	maxShareBytes             = 262144
+	maxShares                 = 500
+	maxShareViewers           = 1000
+	sharePasswordDigestLength = 64
 )
 
 // shareRecord is one published link. Viewers holds the distinct viewer tokens
@@ -29,14 +30,18 @@ type shareRecord struct {
 	// MID and Version identify the per-share MiMei holding the published copy.
 	// Version is the single version MFSetCid created; dropping it revokes the
 	// link, because /mm/<mid>:last/ then no longer resolves.
-	MID        string   `json:"mid"`
-	Version    string   `json:"version"`
-	Path       string   `json:"path"`
-	Kind       string   `json:"kind"`
-	CreatedAt  string   `json:"created_at"`
-	ExpiresAt  string   `json:"expires_at"`
-	MaxViewers int      `json:"max_viewers"`
-	Viewers    []string `json:"viewers"`
+	MID     string `json:"mid"`
+	Version string `json:"version"`
+	// PasswordHash is empty for an open link. It gates resolving the token to a
+	// content URL -- it cannot protect the object itself, which stays readable
+	// to anyone holding that URL. See entryShareOpen.
+	PasswordHash string   `json:"password_hash"`
+	Path         string   `json:"path"`
+	Kind         string   `json:"kind"`
+	CreatedAt    string   `json:"created_at"`
+	ExpiresAt    string   `json:"expires_at"`
+	MaxViewers   int      `json:"max_viewers"`
+	Viewers      []string `json:"viewers"`
 }
 
 type shareRegistry struct {
@@ -204,6 +209,25 @@ func sweepExpired(c *ctx, authorSID string, registry shareRegistry, now time.Tim
 	return registry, swept
 }
 
+// The password digest is SHA-256 of "<token>:<password>", computed in the
+// browser: ixgo has no crypto/sha256, so the MApp cannot hash one itself. The
+// server only ever compares digests and never sees the password. Salting with
+// the share's own token means one password on two links stores two hashes.
+//
+// The digest is therefore what travels on the wire and what a reader of the
+// registry would obtain -- it keeps the owner's chosen password out of storage,
+// it does not make the link a secured object. See entryShareOpen.
+func validPasswordDigest(value string) bool {
+	count := 0
+	for _, character := range value {
+		if !((character >= '0' && character <= '9') || (character >= 'a' && character <= 'f')) {
+			return false
+		}
+		count++
+	}
+	return count == sharePasswordDigestLength
+}
+
 func shareExpired(record shareRecord, now time.Time) bool {
 	expires, err := time.Parse(time.RFC3339, record.ExpiresAt)
 	if err != nil {
@@ -221,6 +245,7 @@ func shareView(record shareRecord) map[string]any {
 		"token": record.Token, "path": record.Path, "kind": record.Kind,
 		"created_at": record.CreatedAt, "expires_at": record.ExpiresAt,
 		"max_viewers": record.MaxViewers, "viewers_used": len(record.Viewers),
+		"password_protected": record.PasswordHash != "",
 	}
 }
 
@@ -256,6 +281,10 @@ func entryShareCreate(c *ctx) (any, error) {
 	if maxViewers < 1 || maxViewers > maxShareViewers {
 		return fail(c, "lifedrive.share.invalid_limit", "error.share.invalid_limit", false), nil
 	}
+	passwordHash := c.str("password_hash")
+	if passwordHash != "" && !validPasswordDigest(passwordHash) {
+		return fail(c, "lifedrive.share.invalid_password", "error.share.invalid_password", false), nil
+	}
 	access, err := requireAccess(c, "modify", "share")
 	if err != nil {
 		return fail(c, "lifedrive.security.permission_denied", "error.security.permission_denied", false), nil
@@ -290,6 +319,7 @@ func entryShareCreate(c *ctx) (any, error) {
 		Token: token, MID: shareMID, Version: shareVersion, Path: path, Kind: kind, CreatedAt: serverTime(),
 		ExpiresAt: expires.UTC().Format(time.RFC3339), MaxViewers: maxViewers, Viewers: []string{},
 	}
+	record.PasswordHash = passwordHash
 	registry.Shares = append(registry.Shares, record)
 	if err := writeShares(c, access.authorSID, mid, registry); err != nil {
 		releaseShare(c, access.authorSID, record)
@@ -375,6 +405,10 @@ func entryShareRevoke(c *ctx) (any, error) {
 // cleared site data starts a new one. Treat the limit as link management, not
 // as an access control boundary -- the published copy stays readable to anyone
 // who knows the share MID, with or without a token, until the link is revoked.
+//
+// A share password is the same kind of control. It gates resolving the token to
+// that locator, which stops someone holding only the link; it cannot protect the
+// object, because the locator needs no session once it has been handed out.
 func entryShareOpen(c *ctx) (any, error) {
 	if failure := versionFailure(c); failure != nil {
 		return failure, nil
@@ -403,6 +437,17 @@ func entryShareOpen(c *ctx) (any, error) {
 		}
 		if shareExpired(record, now) {
 			return fail(c, "lifedrive.share.expired", "error.share.expired", false), nil
+		}
+		// Checked before the viewer is registered, so a wrong guess does not
+		// consume one of the link's openings.
+		if record.PasswordHash != "" {
+			supplied := c.str("password_hash")
+			if supplied == "" {
+				return fail(c, "lifedrive.share.password_required", "error.share.password_required", false), nil
+			}
+			if supplied != record.PasswordHash {
+				return fail(c, "lifedrive.share.password_invalid", "error.share.password_invalid", false), nil
+			}
 		}
 		known := false
 		for _, seen := range record.Viewers {

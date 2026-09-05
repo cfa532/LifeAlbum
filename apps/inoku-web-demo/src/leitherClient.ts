@@ -146,8 +146,17 @@ async function runPublic<T>(entry: string, values: Record<string, unknown> = {})
 
 export type ShareRecordRemote = {
   token: string; path: string; kind: string; created_at: string; expires_at: string;
-  max_viewers: number; viewers_used: number; exhausted?: boolean;
+  max_viewers: number; viewers_used: number; exhausted?: boolean; password_protected?: boolean;
 };
+
+// The MApp interpreter has no crypto/sha256, so the share password is digested
+// here and the node only ever compares digests. Salting with the share's own
+// token keeps one password from producing the same hash on two links.
+export async function sharePasswordDigest(token: string, password: string) {
+  const bytes = new TextEncoder().encode(`${token}:${password}`);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, "0")).join("");
+}
 
 function freshToken() {
   const bytes = crypto.getRandomValues(new Uint8Array(24));
@@ -172,9 +181,11 @@ export function viewerToken() {
   }
 }
 
-export async function createShareOnLeither(path: string, kind: string, expiresAt: string, maxViewers: number) {
+export async function createShareOnLeither(path: string, kind: string, expiresAt: string, maxViewers: number, password = "") {
+  const token = freshToken();
   return run<{ share: ShareRecordRemote }>("share_create", {
-    token: freshToken(), path, kind, expires_at: expiresAt, max_viewers: String(maxViewers),
+    token, path, kind, expires_at: expiresAt, max_viewers: String(maxViewers),
+    password_hash: password ? await sharePasswordDigest(token, password) : "",
   });
 }
 
@@ -186,9 +197,12 @@ export async function revokeShareOnLeither(token: string) {
   return run<{ token: string; revoked: boolean }>("share_revoke", { token });
 }
 
-export async function openShare(token: string) {
+export async function openShare(token: string, password = "") {
   return runPublic<{ share: ShareRecordRemote; share_mid: string; name: string }>(
-    "share_open", { token, viewer: viewerToken() });
+    "share_open", {
+      token, viewer: viewerToken(),
+      password_hash: password ? await sharePasswordDigest(token, password) : "",
+    });
 }
 
 // Each share has its own MiMei holding just the published item, so the drive MID

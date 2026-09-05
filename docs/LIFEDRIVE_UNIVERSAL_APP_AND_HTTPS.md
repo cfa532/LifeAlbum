@@ -200,6 +200,41 @@ Upload links still count, because delivering a file is a write regardless.
 on first sign-in rather than only by setup, and `lifeDrive.shares` is written on
 first publish. The installer does not create either.
 
+### --add-device must grant on the recorded drive, from the owner
+
+A second device pairs and reads, but cannot write: folder creation and the
+drive commit both fail. Its effective right on the owner's drive is `0x04`,
+read only.
+
+The cause is in the installer, not the design. `lifeDrive-owner.sh` grants
+through a lua script that derives the drive itself:
+
+```lua
+local mid = mimei.MMCreate(request.sid, appid, 'lifedrive.app-drive/v1', 'lifeDrive', 1, 0x07276704)
+mimei.MMSetRight(request.sid, mid, uid, 0x07276704)
+```
+
+`request.sid` is the node's session, so this addresses the MiMei the *node*
+would author and grants on that -- not on the drive the owner's key created and
+recorded in `lifeDrive.drivemid`. The right it asks for is already correct; it
+is applied to the wrong object.
+
+Granting on the recorded MID directly restores multi-device entirely:
+
+```text
+Leither mimei setright --mid <recorded drive> <uid> 119689476
+  -> Effective Right: 0x76 -- Write Read Backup Manager Super
+```
+
+With that in place the second device creates folders and uploads normally, so a
+granted non-author *can* commit. The earlier note that "MMBackup is author-only
+even for granted devices" reflected a grant that had never taken effect.
+
+Two things follow. The grant must target the recorded drive rather than a
+derived one. And it must be made by the drive's author, which is now the primary
+device rather than the node -- so issuing a device becomes an action the owner
+takes while signed in, not something the installer can do alone.
+
 ### The remaining author dependency
 
 Accepting an upload-link delivery is a write, and a sender has no session of
@@ -261,10 +296,6 @@ move that made the drive itself work.
   successive offsets, and `FilesCopy` of a large committed object, has not been
   tried. `MFSetCid` on an IPFS CID is the documented fallback if copying a
   committed MiMei proves unreliable at size.
-- **A second paired device.** The drive MID is recorded so every device opens
-  the same MiMei, but `--add-device` has not been exercised against an
-  owner-authored drive, and a granted non-author may hit the same `MFSetCid`
-  restriction that made an existing drive unusable.
 - **Migration of an existing installation** onto an owner-authored drive.
 
 ## Traps already paid for

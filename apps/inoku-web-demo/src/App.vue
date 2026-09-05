@@ -336,8 +336,14 @@ function avatarUrl(cid?:string){return cid?`${LEITHER_NODE_URL}/ipfs/${cid}`:""}
 // distinct-browser count, then returns the locator the page reads over /mm/.
 function formatShareExpiry(value:string){const parsed=Date.parse(value);return Number.isFinite(parsed)?new Date(parsed).toLocaleString():value}
 function shareLinkFor(token:string){
-  const base=`${location.origin}${location.pathname}${location.search}`;
-  return `${base}#share=${encodeURIComponent(token)}`;
+  // Rewrite ver to "last": the owner's current browsing version must not be
+  // pinned into a link someone else opens later. It is rewritten rather than
+  // dropped because the node's /entry rejects a request with no ver at all
+  // ("no manifest for app <aid> ver "), so removing it breaks the link.
+  const params=new URLSearchParams(location.search);
+  if(params.has("ver"))params.set("ver","last");
+  const query=params.toString();
+  return `${location.origin}${location.pathname}${query?`?${query}`:""}#share=${encodeURIComponent(token)}`;
 }
 
 async function loadOwnerProfile(){

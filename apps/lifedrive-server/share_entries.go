@@ -20,6 +20,7 @@ const (
 	maxShares                 = 500
 	maxShareViewers           = 1000
 	sharePasswordDigestLength = 64
+	maxUploadLinkBytes        = int64(5) << 30
 )
 
 // shareRecord is one published link. Viewers holds the distinct viewer tokens
@@ -34,14 +35,19 @@ type shareRecord struct {
 	Version string `json:"version"`
 	// PasswordHash is empty for an open link. It gates resolving the token to a
 	// content URL -- it cannot protect the object itself, which stays readable
-	// to anyone holding that URL. See entryShareOpen.
-	PasswordHash string   `json:"password_hash"`
-	Path         string   `json:"path"`
-	Kind         string   `json:"kind"`
-	CreatedAt    string   `json:"created_at"`
-	ExpiresAt    string   `json:"expires_at"`
-	MaxViewers   int      `json:"max_viewers"`
-	Viewers      []string `json:"viewers"`
+	// to anyone holding that URL. See validPasswordDigest and entryShareOpen.
+	PasswordHash string `json:"password_hash"`
+	// An upload link reuses this record with Kind "upload": Path is a destination
+	// folder rather than a published object, MaxBytes caps a single file, and
+	// MaxViewers caps distinct uploaders. Nothing is published, so MID and
+	// Version stay empty. See upload_link_entries.go.
+	MaxBytes   int64    `json:"max_bytes"`
+	Path       string   `json:"path"`
+	Kind       string   `json:"kind"`
+	CreatedAt  string   `json:"created_at"`
+	ExpiresAt  string   `json:"expires_at"`
+	MaxViewers int      `json:"max_viewers"`
+	Viewers    []string `json:"viewers"`
 }
 
 type shareRegistry struct {
@@ -245,7 +251,7 @@ func shareView(record shareRecord) map[string]any {
 		"token": record.Token, "path": record.Path, "kind": record.Kind,
 		"created_at": record.CreatedAt, "expires_at": record.ExpiresAt,
 		"max_viewers": record.MaxViewers, "viewers_used": len(record.Viewers),
-		"password_protected": record.PasswordHash != "",
+		"password_protected": record.PasswordHash != "", "max_bytes": record.MaxBytes,
 	}
 }
 
@@ -255,12 +261,14 @@ func entryShareCreate(c *ctx) (any, error) {
 		return fail(c, "lifedrive.share.invalid_token", "error.share.invalid_token", false), nil
 	}
 	kind := c.str("kind")
-	if kind != "folder" {
+	if kind != "folder" && kind != "upload" {
 		kind = "file"
 	}
 	var path string
 	var err error
-	if kind == "folder" {
+	// An upload link names the folder that receives files, so it is a directory
+	// path like a folder share -- but nothing about it is published.
+	if kind == "folder" || kind == "upload" {
 		path, err = normalizeDirectory(c.str("path"))
 	} else {
 		path, err = normalizeObjectPath(c.str("path"))
@@ -285,11 +293,21 @@ func entryShareCreate(c *ctx) (any, error) {
 	if passwordHash != "" && !validPasswordDigest(passwordHash) {
 		return fail(c, "lifedrive.share.invalid_password", "error.share.invalid_password", false), nil
 	}
+	// An upload link is a write path open to anyone holding it, so unlike a
+	// share it may not be published without a password.
+	if kind == "upload" && passwordHash == "" {
+		return fail(c, "lifedrive.share.password_required", "error.share.password_required", false), nil
+	}
+	maxBytes := parseInt64(c.str("max_bytes"), 0)
+	if kind == "upload" && (maxBytes < 1 || maxBytes > maxUploadLinkBytes) {
+		return fail(c, "lifedrive.share.invalid_size_limit", "error.share.invalid_size_limit", false), nil
+	}
 	access, err := requireAccess(c, "modify", "share")
 	if err != nil {
 		return fail(c, "lifedrive.security.permission_denied", "error.security.permission_denied", false), nil
 	}
-	// Staged tree, not the committed one: publishShare copies from there.
+	// Staged tree, not the committed one: publishShare copies from there, and an
+	// upload link delivers into it.
 	if _, err := c.api.FilesStat(access.authorSID, workPath(path)); err != nil {
 		return fail(c, "lifedrive.share.invalid_path", "error.share.invalid_path", false), nil
 	}
@@ -310,14 +328,18 @@ func entryShareCreate(c *ctx) (any, error) {
 	if len(registry.Shares) >= maxShares {
 		return fail(c, "lifedrive.share.too_many", "error.share.too_many", false), nil
 	}
-	shareMID, shareVersion, err := publishShare(c, access.authorSID, c.str("aid"), token, path)
-	if err != nil {
-		logError(c, "share publish failed: %v", err)
-		return fail(c, "lifedrive.share.create_failed", "error.share.create_failed", true), nil
+	shareMID, shareVersion := "", ""
+	if kind != "upload" {
+		shareMID, shareVersion, err = publishShare(c, access.authorSID, c.str("aid"), token, path)
+		if err != nil {
+			logError(c, "share publish failed: %v", err)
+			return fail(c, "lifedrive.share.create_failed", "error.share.create_failed", true), nil
+		}
 	}
 	record := shareRecord{
 		Token: token, MID: shareMID, Version: shareVersion, Path: path, Kind: kind, CreatedAt: serverTime(),
 		ExpiresAt: expires.UTC().Format(time.RFC3339), MaxViewers: maxViewers, Viewers: []string{},
+		MaxBytes: maxBytes,
 	}
 	record.PasswordHash = passwordHash
 	registry.Shares = append(registry.Shares, record)
@@ -449,17 +471,14 @@ func entryShareOpen(c *ctx) (any, error) {
 				return fail(c, "lifedrive.share.password_invalid", "error.share.password_invalid", false), nil
 			}
 		}
-		known := false
-		for _, seen := range record.Viewers {
-			if seen == viewer {
-				known = true
-				break
-			}
+		known := contains(record.Viewers, viewer)
+		if !known && shareExhausted(record) {
+			return fail(c, "lifedrive.share.exhausted", "error.share.exhausted", false), nil
 		}
-		if !known {
-			if shareExhausted(record) {
-				return fail(c, "lifedrive.share.exhausted", "error.share.exhausted", false), nil
-			}
+		// An upload link counts senders who actually delivered a file, so only
+		// link_upload_complete registers one. Opening the link must not spend a
+		// slot -- the visitor has not sent anything yet.
+		if !known && record.Kind != "upload" {
 			record.Viewers = append(record.Viewers, viewer)
 			registry.Shares[index] = record
 			if err := writeShares(c, author, mid, registry); err != nil {

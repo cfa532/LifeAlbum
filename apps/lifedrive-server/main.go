@@ -73,6 +73,9 @@ func entryTable() map[string]entryFunc {
 		"share_list":               entryShareList,
 		"share_revoke":             entryShareRevoke,
 		"share_open":               entryShareOpen,
+		"link_upload_begin":        entryLinkUploadBegin,
+		"link_upload_write":        entryLinkUploadWrite,
+		"link_upload_complete":     entryLinkUploadComplete,
 	}
 }
 

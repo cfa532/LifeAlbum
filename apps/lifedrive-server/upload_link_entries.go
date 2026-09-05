@@ -1,0 +1,208 @@
+package lapp
+
+import (
+	"fmt"
+	"strings"
+)
+
+// An upload link is the one write path LifeDrive exposes without a device
+// identity. Every entry here is public, so each call re-validates the token and
+// the password against the registry rather than trusting a prior step, and the
+// uploader never names a path: they supply a filename, the record supplies the
+// destination folder. See entryShareCreate for how the record is published.
+
+// uploadGrant is what a validated upload call is allowed to do. It is rebuilt
+// per call and never handed to the caller.
+type uploadGrant struct {
+	access *driveAccess
+	record shareRecord
+	index  int
+	shares shareRegistry
+	mid    string
+}
+
+func publicDriveAccess(c *ctx, author string) (*driveAccess, error) {
+	mid, err := c.api.MMCreate(author, c.str("aid"), driveExt, driveID, fileType, driveRight)
+	if err != nil {
+		return nil, err
+	}
+	return &driveAccess{authorSID: author, driveMID: mid, version: "cur"}, nil
+}
+
+// authorizeUpload resolves the token to a live upload link. It returns a failure
+// response rather than an error so every entry reports the same way.
+func authorizeUpload(c *ctx) (*uploadGrant, map[string]any) {
+	if failure := versionFailure(c); failure != nil {
+		return nil, failure
+	}
+	token := c.str("token")
+	uploader := c.str("viewer")
+	if !validToken(token) || !validToken(uploader) {
+		return nil, fail(c, "lifedrive.share.invalid_token", "error.share.invalid_token", false)
+	}
+	author, err := authSID(c)
+	if err != nil {
+		return nil, fail(c, "lifedrive.upload.begin_failed", "error.upload.begin_failed", true)
+	}
+	mid, err := shareRegistryMID(c, author)
+	if err != nil {
+		return nil, fail(c, "lifedrive.upload.begin_failed", "error.upload.begin_failed", true)
+	}
+	registry, err := readShares(c, author, mid)
+	if err != nil {
+		return nil, fail(c, "lifedrive.upload.begin_failed", "error.upload.begin_failed", true)
+	}
+	for index, record := range registry.Shares {
+		if record.Token != token || record.Kind != "upload" {
+			continue
+		}
+		if shareExpired(record, serverNow()) {
+			return nil, fail(c, "lifedrive.share.expired", "error.share.expired", false)
+		}
+		// The password is mandatory on an upload link, so an empty hash on the
+		// record would mean an unprotected write path: refuse it outright.
+		if record.PasswordHash == "" || c.str("password_hash") != record.PasswordHash {
+			if c.str("password_hash") == "" {
+				return nil, fail(c, "lifedrive.share.password_required", "error.share.password_required", false)
+			}
+			return nil, fail(c, "lifedrive.share.password_invalid", "error.share.password_invalid", false)
+		}
+		if !contains(record.Viewers, uploader) && shareExhausted(record) {
+			return nil, fail(c, "lifedrive.share.exhausted", "error.share.exhausted", false)
+		}
+		access, accessErr := publicDriveAccess(c, author)
+		if accessErr != nil {
+			return nil, fail(c, "lifedrive.upload.begin_failed", "error.upload.begin_failed", true)
+		}
+		return &uploadGrant{access: access, record: record, index: index, shares: registry, mid: mid}, nil
+	}
+	return nil, fail(c, "lifedrive.share.not_found", "error.share.not_found", false)
+}
+
+// availableName keeps an anonymous uploader from overwriting the owner's data:
+// a taken name gets a numbered suffix instead of replacing what is there.
+func availableName(c *ctx, auth, folder, name string) (string, error) {
+	candidate := joinPath(folder, name)
+	if _, err := c.api.FilesStat(auth, workPath(candidate)); err != nil {
+		return candidate, nil
+	}
+	base, ext := name, ""
+	if index := strings.LastIndex(name, "."); index > 0 {
+		base, ext = name[:index], name[index:]
+	}
+	for suffix := 2; suffix < 100; suffix++ {
+		candidate = joinPath(folder, fmt.Sprintf("%s (%d)%s", base, suffix, ext))
+		if _, err := c.api.FilesStat(auth, workPath(candidate)); err != nil {
+			return candidate, nil
+		}
+	}
+	return "", fmt.Errorf("no available name for %q", name)
+}
+
+func entryLinkUploadBegin(c *ctx) (any, error) {
+	name := cleanName(c.str("name"))
+	size := parseInt64(c.str("size"), -1)
+	if name == "" || size < 0 {
+		return fail(c, "lifedrive.request.invalid_upload", "error.request.invalid_upload", false), nil
+	}
+	grant, failure := authorizeUpload(c)
+	if failure != nil {
+		return failure, nil
+	}
+	if size > grant.record.MaxBytes {
+		return failDetails(c, "lifedrive.upload.too_large", "error.upload.too_large", false,
+			map[string]any{"max_bytes": grant.record.MaxBytes, "size": size}), nil
+	}
+	if _, err := ensureDriveRoot(c, grant.access.authorSID, grant.access.driveMID); err != nil {
+		return fail(c, "lifedrive.upload.begin_failed", "error.upload.begin_failed", true), nil
+	}
+	handle, err := c.api.MFOpenTempFile(grant.access.authorSID)
+	if err != nil || handle == "" {
+		return fail(c, "lifedrive.upload.begin_failed", "error.upload.begin_failed", true), nil
+	}
+	return ok(c, map[string]any{
+		"upload_id": handle, "name": name, "chunk_size": uploadInitialChunkSize,
+		"min_chunk_size": uploadMinChunkSize, "max_chunk_size": uploadMaxChunkSize,
+		"max_bytes": grant.record.MaxBytes, "expires_in_seconds": 1800,
+	}), nil
+}
+
+func entryLinkUploadWrite(c *ctx) (any, error) {
+	handle := c.str("upload_id")
+	offset := parseInt64(c.str("offset"), -1)
+	chunk, err := chunkArg(c.args)
+	if handle == "" || offset < 0 || err != nil || len(chunk) == 0 || len(chunk) > uploadMaxChunkSize {
+		return fail(c, "lifedrive.request.invalid_chunk", "error.request.invalid_chunk", false), nil
+	}
+	grant, failure := authorizeUpload(c)
+	if failure != nil {
+		return failure, nil
+	}
+	// Enforced per chunk as well as on completion, so a link cannot be used to
+	// fill the drive by streaming past the declared size.
+	if offset+int64(len(chunk)) > grant.record.MaxBytes {
+		return failDetails(c, "lifedrive.upload.too_large", "error.upload.too_large", false,
+			map[string]any{"max_bytes": grant.record.MaxBytes}), nil
+	}
+	count, err := c.api.MFSetData(handle, chunk, offset)
+	if err != nil {
+		logError(c, "link upload write failed offset=%d bytes=%d: %v", offset, len(chunk), err)
+		return fail(c, "lifedrive.upload.write_failed", "error.upload.write_failed", true), nil
+	}
+	return ok(c, map[string]any{"upload_id": handle, "offset": offset, "received": count,
+		"next_offset": offset + int64(count)}), nil
+}
+
+func entryLinkUploadComplete(c *ctx) (any, error) {
+	handle := c.str("upload_id")
+	declaredSize := parseInt64(c.str("size"), -1)
+	name := cleanName(c.str("name"))
+	if handle == "" || declaredSize < 0 || name == "" {
+		return fail(c, "lifedrive.request.invalid_completion", "error.request.invalid_completion", false), nil
+	}
+	defer closeHandle(c, handle)
+	grant, failure := authorizeUpload(c)
+	if failure != nil {
+		return failure, nil
+	}
+	actualSize, err := c.api.MFGetSize(handle)
+	if err != nil {
+		return uploadCompleteFailure(c, "verify_size", err), nil
+	}
+	if actualSize != declaredSize || actualSize > grant.record.MaxBytes {
+		return failDetails(c, "lifedrive.upload.too_large", "error.upload.too_large", false,
+			map[string]any{"max_bytes": grant.record.MaxBytes, "size": actualSize}), nil
+	}
+	auth := grant.access.authorSID
+	if _, err := ensureDriveRoot(c, auth, grant.access.driveMID); err != nil {
+		return uploadCompleteFailure(c, "open_drive", err), nil
+	}
+	if _, err := ensureDirectory(c, auth, workPath(grant.record.Path)); err != nil {
+		return uploadCompleteFailure(c, "ensure_destination", err), nil
+	}
+	target, err := availableName(c, auth, grant.record.Path, name)
+	if err != nil {
+		return uploadCompleteFailure(c, "resolve_name", err), nil
+	}
+	if _, err := c.api.MFTemp2Files(handle, workPath(target)); err != nil {
+		return uploadCompleteFailure(c, "copy_to_drive", err), nil
+	}
+	if _, err := commitDrive(c, grant.access); err != nil {
+		rollbackUploadedPath(c, auth, workPath(target))
+		return uploadCompleteFailure(c, "commit_drive", err), nil
+	}
+	// Counted only once the file has landed, so a failed transfer does not spend
+	// one of the link's uploaders.
+	uploader := c.str("viewer")
+	if !contains(grant.record.Viewers, uploader) {
+		grant.record.Viewers = append(grant.record.Viewers, uploader)
+		grant.shares.Shares[grant.index] = grant.record
+		if err := writeShares(c, auth, grant.mid, grant.shares); err != nil {
+			logError(c, "upload link accounting failed: %v", err)
+		}
+	}
+	return ok(c, map[string]any{
+		"stored": true, "display_name": baseName(target), "plaintext_size": actualSize,
+		"uploads_used": len(grant.record.Viewers), "max_uploads": grant.record.MaxViewers,
+	}), nil
+}

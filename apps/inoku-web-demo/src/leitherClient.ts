@@ -147,6 +147,7 @@ async function runPublic<T>(entry: string, values: Record<string, unknown> = {})
 export type ShareRecordRemote = {
   token: string; path: string; kind: string; created_at: string; expires_at: string;
   max_viewers: number; viewers_used: number; exhausted?: boolean; password_protected?: boolean;
+  max_bytes?: number;
 };
 
 // The MApp interpreter has no crypto/sha256, so the share password is digested
@@ -181,11 +182,12 @@ export function viewerToken() {
   }
 }
 
-export async function createShareOnLeither(path: string, kind: string, expiresAt: string, maxViewers: number, password = "") {
+export async function createShareOnLeither(path: string, kind: string, expiresAt: string, maxViewers: number, password = "", maxBytes = 0) {
   const token = freshToken();
   return run<{ share: ShareRecordRemote }>("share_create", {
     token, path, kind, expires_at: expiresAt, max_viewers: String(maxViewers),
     password_hash: password ? await sharePasswordDigest(token, password) : "",
+    max_bytes: String(maxBytes),
   });
 }
 
@@ -414,6 +416,62 @@ export async function uploadToLeither(
     try { await runUpload("upload_abort", { upload_id: uploadId }); } catch { /* best-effort cleanup */ }
     throw error;
   }
+}
+
+// Uploading over a link is the mirror of uploadToLeither for a visitor: no
+// session exists, so every call re-presents the token, the password digest and
+// this browser's viewer token. The destination folder lives on the record --
+// the uploader supplies only a filename.
+export async function uploadOverLink(
+  file: File,
+  token: string,
+  password: string,
+  onProgress?: (progress: number) => void,
+): Promise<{ display_name: string; plaintext_size: number; uploads_used: number; max_uploads: number }> {
+  requireLeitherRuntime();
+  const credentials = {
+    token, viewer: viewerToken(),
+    password_hash: await sharePasswordDigest(token, password),
+  };
+  const call = async <T>(entry: string, values: Record<string, unknown>, args: unknown[] = []) => {
+    const request = {
+      aid: LIFEDRIVE_APP_ID, ver: LIFEDRIVE_APP_VERSION, api_version: API_VERSION,
+      request_id: requestId(), ...credentials, ...values,
+    };
+    const envelope = (await uploadClient().RunMApp(entry, request, args)) as Envelope<T>;
+    if (!envelope || envelope.success !== true || envelope.data === undefined) {
+      throw new Error(envelope?.error?.code || "lifedrive.remote.unavailable");
+    }
+    return envelope.data;
+  };
+  const begun = await call<{ upload_id: string; chunk_size: number; min_chunk_size?: number; max_chunk_size?: number }>(
+    "link_upload_begin", { name: file.name, size: String(file.size) });
+  const uploadId = begun.upload_id;
+  const minChunkSize = Math.max(64 * 1024, Math.min(1024 * 1024, Math.floor(Number(begun.min_chunk_size) || 256 * 1024)));
+  const maxChunkSize = Math.max(minChunkSize, Math.min(4 * 1024 * 1024, Math.floor(Number(begun.max_chunk_size) || 4 * 1024 * 1024)));
+  let chunkSize = Math.max(minChunkSize, Math.min(maxChunkSize, Math.floor(Number(begun.chunk_size) || 1024 * 1024)));
+  let offset = 0;
+  onProgress?.(1);
+  while (offset < file.size) {
+    const bytes = new Uint8Array(await file.slice(offset, Math.min(file.size, offset + chunkSize)).arrayBuffer());
+    const startedAt = performance.now();
+    const written = await call<{ next_offset: number }>("link_upload_write", {
+      upload_id: uploadId, offset: String(offset),
+    }, [bytes]);
+    const nextOffset = Number(written.next_offset);
+    if (!Number.isSafeInteger(nextOffset) || nextOffset <= offset || nextOffset > file.size) {
+      throw new Error("lifedrive.upload.invalid_offset");
+    }
+    offset = nextOffset;
+    const duration = performance.now() - startedAt;
+    if (bytes.byteLength === chunkSize && duration < 500) chunkSize = Math.min(maxChunkSize, chunkSize * 2);
+    else if (duration > 3000) chunkSize = Math.max(minChunkSize, Math.floor(chunkSize / 2));
+    onProgress?.(Math.max(2, Math.min(95, Math.round((offset / Math.max(1, file.size)) * 95))));
+  }
+  const stored = await call<{ display_name: string; plaintext_size: number; uploads_used: number; max_uploads: number }>(
+    "link_upload_complete", { upload_id: uploadId, name: file.name, size: String(file.size) });
+  onProgress?.(100);
+  return stored;
 }
 
 export async function createFolderOnLeither(name: string, parentPath: string): Promise<RemoteObject> {

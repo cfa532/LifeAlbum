@@ -38,6 +38,8 @@ func requestID(c *ctx) string {
 
 func serverTime() string { return time.Now().UTC().Format(time.RFC3339Nano) }
 
+func serverNow() time.Time { return time.Now().UTC() }
+
 func response(success bool, id string, data any, appError map[string]any) map[string]any {
 	result := map[string]any{
 		"success":     success,

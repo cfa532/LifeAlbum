@@ -103,7 +103,11 @@ const storageStatusLabel=computed(()=>connectionState.value==="connected"?"Store
 const currentVersionLabel=computed(()=>installedManifest.value?.version||installedServerVersion.value||"");
 const updateAvailable=computed(()=>Boolean(currentVersionLabel.value&&updateManifest.value?.version&&currentVersionLabel.value!==updateManifest.value.version));
 const createdShare=computed(()=>shares.value.find(share=>share.token===shareCreatedToken.value)??null);
-const linkUploadReady=computed(()=>linkUploads.value.filter(entry=>entry.status==="ready").length);
+// Failed rows count as pending: otherwise a failure emptied the queue, the send
+// button disappeared, and the sender was dropped back to "Choose files" with no
+// way to retry the file they had already picked.
+const linkUploadPending=computed(()=>linkUploads.value.filter(entry=>entry.status==="ready"||entry.status==="failed").length);
+const linkUploadRetry=computed(()=>linkUploadPending.value>0&&!linkUploads.value.some(entry=>entry.status==="ready"));
 const requestSettingsValid=computed(()=>Number.isInteger(requestMaxUploads.value)&&requestMaxUploads.value>0&&requestMaxUploads.value<=1000&&Number(requestMaxMb.value)>0&&Number(requestMaxMb.value)<=2048&&Date.parse(shareExpiresAt.value)>Date.now()&&requestPassword.value.length>=4&&requestPassword.value.length<=64);
 const shareSettingsValid=computed(()=>Number.isInteger(shareMaxDownloads.value)&&shareMaxDownloads.value>0&&shareMaxDownloads.value<=10000&&Date.parse(shareExpiresAt.value)>Date.now()&&(!sharePasswordEnabled.value||(sharePassword.value.length>=4&&sharePassword.value.length<=64)));
 const activeProfile=computed(()=>profile.value??undefined);
@@ -630,26 +634,28 @@ async function resolveShare(password:string){
 // Choosing and sending are two steps, as in the owner's upload modal: the files
 // are listed first so the sender can see what they picked before it leaves.
 function chooseLinkUploads(event:Event){
-  const input=event.target as HTMLInputElement,file=input.files?.[0];
-  input.value="";
-  if(!file||linkUploadBusy.value)return;
-  // One file at a time: choosing again replaces what is pending rather than
-  // queueing, so what Upload will send is never ambiguous. Rows already sent
-  // stay as the record of this session.
-  for(let index=linkUploads.value.length-1;index>=0;index--){
-    if(linkUploads.value[index].status==="ready"){linkUploads.value.splice(index,1);linkUploadFiles.splice(index,1)}
+  const input=event.target as HTMLInputElement;
+  if(linkUploadBusy.value)return;
+  for(const file of [...(input.files??[])]){
+    linkUploadFiles.push(file);
+    linkUploads.value.push({name:file.name,size:file.size,status:"ready",progress:0,detail:"Ready to send"});
   }
-  linkUploadFiles.push(file);
-  linkUploads.value.push({name:file.name,size:file.size,status:"ready",progress:0,detail:"Ready to send"});
+  input.value="";
+}
+// Rows and their files are spliced together to stay index-aligned.
+function removeLinkUpload(index:number){
+  if(linkUploadBusy.value)return;
+  linkUploads.value.splice(index,1);
+  linkUploadFiles.splice(index,1);
 }
 async function sendLinkUploads(){
-  if(linkUploadBusy.value||!linkUploadReady.value)return;
+  if(linkUploadBusy.value||!linkUploadPending.value)return;
   linkUploadBusy.value=true;
   for(let index=0;index<linkUploads.value.length;index++){
     const row=linkUploads.value[index] as LinkUpload;
-    if(row.status!=="ready")continue;
+    if(row.status!=="ready"&&row.status!=="failed")continue;
     const file=linkUploadFiles[index];
-    row.status="sending";row.detail="Sending";
+    row.status="sending";row.detail="Sending";row.progress=0;
     try{
       const stored=await uploadOverLink(file,activeShareToken.value,linkUploadPassword.value,progress=>{row.progress=progress});
       row.status="delivered";row.progress=100;
@@ -702,7 +708,7 @@ onMounted(()=>{
           </div>
         </template>
         <template v-else-if="sharedVisitor&&sharedVisitor.kind==='upload'">
-          <p class="share-intro">Send a file to this LifeDrive, one at a time. You can add files here; you cannot see what the drive already holds.</p>
+          <p class="share-intro">Send files to this LifeDrive. You can add files here; you cannot see what the drive already holds.</p>
           <p class="field-help">Up to {{formatSize(sharedVisitor.maxBytes)}} per file · {{sharedVisitor.viewersUsed}} of {{sharedVisitor.maxViewers}} senders used · expires {{formatShareExpiry(sharedVisitor.expiresAt)}}</p>
           <div v-if="linkUploads.length" class="link-upload-list" aria-live="polite">
             <div v-for="(entry,index) in linkUploads" :key="`${entry.name}-${index}`" class="link-upload-file" :class="entry.status">
@@ -711,14 +717,13 @@ onMounted(()=>{
                 <small>{{formatSize(entry.size)}} · {{entry.status==='sending'?`${entry.detail} ${entry.progress}%`:entry.detail}}</small>
                 <span v-if="entry.status==='sending'" class="storage-track"><span :style="{width:`${entry.progress}%`}"></span></span>
               </div>
-              <Check v-if="entry.status==='delivered'" :size="18"/>
-              <X v-else-if="entry.status==='failed'" :size="18"/>
+              <button v-if="!linkUploadBusy" class="icon-button" :aria-label="`Remove ${entry.name}`" @click="removeLinkUpload(index)"><X :size="16"/></button>
             </div>
           </div>
-          <input ref="linkUploadInput" class="visually-hidden" type="file" @change="chooseLinkUploads"/>
+          <input ref="linkUploadInput" class="visually-hidden" type="file" multiple @change="chooseLinkUploads"/>
           <div class="modal-footer">
-            <button :class="linkUploadReady?'secondary-button':'primary-button'" :disabled="linkUploadBusy" @click="linkUploadInput?.click()">{{linkUploadReady?'Change file':'Choose file'}}</button>
-            <button v-if="linkUploadReady" class="primary-button" :disabled="linkUploadBusy" @click="sendLinkUploads"><Upload :size="17"/>{{linkUploadBusy?'Sending…':'Upload file'}}</button>
+            <button :class="linkUploadPending?'secondary-button':'primary-button'" :disabled="linkUploadBusy" @click="linkUploadInput?.click()">{{linkUploads.length?'Add files':'Choose files'}}</button>
+            <button v-if="linkUploadPending" class="primary-button" :disabled="linkUploadBusy" @click="sendLinkUploads"><Upload :size="17"/>{{linkUploadBusy?'Sending…':linkUploadRetry?`Try again (${linkUploadPending})`:`Upload ${linkUploadPending} file${linkUploadPending===1?'':'s'}`}}</button>
           </div>
         </template>
         <template v-else-if="sharedVisitor">
@@ -862,13 +867,13 @@ onMounted(()=>{
       <section v-else-if="modal==='requestFiles'" class="modal-card share-modal" role="dialog" aria-modal="true">
         <div class="modal-header"><div><p class="eyebrow">UPLOAD LINK</p><h2>Request files into {{modalItem?.name??'Home'}}</h2></div><button class="icon-button" aria-label="Close" @click="modal=null"><X :size="19"/></button></div>
         <template v-if="!shareLink">
-          <p class="share-intro">Anyone with this link and its password can send files into this folder, one at a time. They cannot browse, open or delete anything.</p>
+          <p class="share-intro">Anyone with this link and its password can send files into this folder. They cannot browse, open or delete anything.</p>
           <div class="share-settings">
             <label class="field-label">Expiry date<input v-model="shareExpiresAt" type="datetime-local" :min="localDateTime(Date.now()+60000)"/></label>
             <label class="field-label">Size limit per file (MB)<input v-model.number="requestMaxMb" type="number" min="1" max="2048" inputmode="numeric"/></label>
           </div>
           <label class="field-label">Sender limit<input v-model.number="requestMaxUploads" type="number" min="1" max="1000" inputmode="numeric"/></label>
-          <p class="field-help">Senders upload one file at a time. The size limit applies per file, up to 2048 MB (2 GB); the node refuses anything larger.</p>
+          <p class="field-help">Senders can pick several files at once. The size limit applies to each file, up to 2048 MB (2 GB); the node refuses anything larger.</p>
           <div class="share-password-panel">
             <label class="field-label">Password (required)<div class="share-password-control"><input v-model="requestPassword" aria-label="Upload link password" autocomplete="off" spellcheck="false" placeholder="4-64 characters"/><button type="button" class="secondary-button" @click="generateRequestPassword"><RefreshCw :size="15"/>Generate</button></div></label>
           </div>

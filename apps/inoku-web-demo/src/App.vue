@@ -9,6 +9,7 @@ import {
 } from "lucide-vue-next";
 import { deleteFileBlob, getFileBlob, LIFEDRIVE_APP_ID, loadDriveState, putFileBlob, saveDriveState } from "./driveStorage";
 import { installDeviceIdentity, installPastedDeviceIdentity, loadDeviceIdentity, removeDeviceIdentity, type DeviceIdentityMetadata } from "./deviceIdentity";
+import { useHomeNode } from "./leitherRuntime";
 import { copyOnLeither, createShareOnLeither, uploadOverLink, openShare as resolveShareToken, shareContentUrl, createFolderOnLeither, getLeitherHealth, getOwnerProfile, getOwnerSession, getStorageSettings, LEITHER_NODE_URL, listLeitherObjects, listLeitherTrash, loginOwner, logoutOwner, moveOnLeither, purgeOnLeither, readFromLeither, restoreOnLeither, setOwnerProfile, setStorageMax, trashOnLeither, type RemoteObject, type StorageSettings, uploadProfileAvatar, uploadToLeither, validateOwnerSession } from "./leitherClient";
 import type { OwnerSession } from "./ownerAuth";
 
@@ -300,7 +301,9 @@ async function syncFromLeither(){
 }
 async function bootstrapOwner(){
   if(demoMode){ownerMid.value="demo-lifeDrive-file-mimei";authState.value="authenticated";connectionState.value="offline";await loadOwnerProfile();return}
-  try{ownerDevice.value=await loadDeviceIdentity(LIFEDRIVE_APP_ID)}catch{ownerDevice.value=null;authError.value="This browser could not open its protected device identity."}
+  // Point at this owner's node before anything calls it. The identity names the
+  // household, and its node is that name's registered address.
+  try{ownerDevice.value=await loadDeviceIdentity(LIFEDRIVE_APP_ID);if(ownerDevice.value)useHomeNode(ownerDevice.value.publicUsername)}catch{ownerDevice.value=null;authError.value="This browser could not open its protected device identity."}
   const restored=getOwnerSession();
   if(!restored){if(ownerDevice.value){await submitOwnerLogin()}else authState.value="required";return}
   try{const access=await validateOwnerSession();ownerMid.value=access.drive_mid??"";ownerSession.value=restored;authState.value="authenticated";await Promise.all([loadOwnerProfile(),syncFromLeither()])}
@@ -335,7 +338,7 @@ async function submitPastedIdentity(){
 }
 async function pairWithIdentity(install:()=>Promise<DeviceIdentityMetadata>,pasted:boolean){
   authBusy.value=true;authState.value="checking";authError.value="";
-  try{ownerDevice.value=await install()}
+  try{ownerDevice.value=await install();useHomeNode(ownerDevice.value.publicUsername)}
   catch(error){authState.value="required";authError.value=identityError(error,pasted);authBusy.value=false;return}
   identityPaste.value="";identityPasteOpen.value=false;
   authBusy.value=false;await submitOwnerLogin()

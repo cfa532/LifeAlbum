@@ -82,10 +82,57 @@ const runtimeVersion = text((param as { ver?: unknown } | null)?.ver) ||
 
 export const LIFEDRIVE_APP_VERSION = runtimeVersion || "last";
 export const LIFEDRIVE_APP_ID = runtimeAppId || (import.meta.env.DEV ? DEVELOPMENT_APP_ID : "");
-export const LEITHER_NODE_URL = runtimeNode || (import.meta.env.DEV ? DEVELOPMENT_NODE : "");
+const BOOTSTRAP_NODE_URL = runtimeNode || (import.meta.env.DEV ? DEVELOPMENT_NODE : "");
+
+// Where this browser's own node is.
+//
+// When the client is served by the household's node the answer is the page
+// origin, and the bootstrap supplies it. When one published client serves every
+// household -- the point of publishing the application once -- the page origin
+// is the shared client, not anybody's data, so the node has to be resolved per
+// owner instead.
+//
+// The identity file already carries the answer. Its public_username is the name
+// registered for that household, and the registry owns the DNS record for
+// <username>.inoku.uk. Nothing has to be looked up at sign-in, and moving a
+// household to another node is repointing that record rather than reissuing
+// every identity.
+const HOME_NODE_SUFFIX = "inoku.uk";
+let resolvedNodeUrl = BOOTSTRAP_NODE_URL;
+
+export function homeNodeUrl(publicUsername: string): string {
+  const label = publicUsername.trim().toLowerCase();
+  if (!/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(label)) return "";
+  return `https://${label}.${HOME_NODE_SUFFIX}`;
+}
+
+// Called once a device identity is known.
+//
+// The page origin is kept when it is already this household's node -- either the
+// registered name itself, or a direct address such as localhost or a LAN IP,
+// which is how an owner reaches their own node without leaving the house.
+// Redirecting those to the public name would break local access and route
+// household traffic out to the internet and back.
+//
+// Any other origin means the client is shared rather than the owner's node, and
+// the node has to be addressed by its registered name.
+export function useHomeNode(publicUsername: string): void {
+  const home = homeNodeUrl(publicUsername);
+  if (!home) return;
+  const here = window.location.hostname;
+  const isDirectAddress = here === "localhost" || /^\d{1,3}(\.\d{1,3}){3}$/.test(here) || here.endsWith(".local") || here === "[::1]";
+  if (isDirectAddress || here === new URL(home).hostname) return;
+  resolvedNodeUrl = home;
+}
+
+export function nodeUrl(): string {
+  return resolvedNodeUrl;
+}
+
+export const LEITHER_NODE_URL = BOOTSTRAP_NODE_URL;
 
 export function requireLeitherRuntime(): void {
-  if (!LIFEDRIVE_APP_ID || !LEITHER_NODE_URL) {
+  if (!LIFEDRIVE_APP_ID || !resolvedNodeUrl) {
     throw new Error("lifedrive.bootstrap.unavailable");
   }
 }

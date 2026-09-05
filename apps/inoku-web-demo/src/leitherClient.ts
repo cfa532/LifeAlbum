@@ -1,6 +1,6 @@
 import hprose from "hprose-html5";
 import { createDeviceLoginPPT } from "./deviceIdentity";
-import { LIFEDRIVE_APP_ID, LIFEDRIVE_APP_VERSION, LEITHER_NODE_URL, requireLeitherRuntime } from "./leitherRuntime";
+import { LIFEDRIVE_APP_ID, LIFEDRIVE_APP_VERSION, LEITHER_NODE_URL, nodeUrl, useHomeNode, requireLeitherRuntime } from "./leitherRuntime";
 import { isAuthenticationError, normalizeLoginReply, readOwnerSession, removeOwnerSession, type OwnerSession, writeOwnerSession } from "./ownerAuth";
 
 const API_VERSION = "v1";
@@ -52,7 +52,7 @@ type Envelope<T> = {
   error?: { code?: string; retryable?: boolean; details?: unknown };
 };
 
-export { LEITHER_NODE_URL };
+export { LEITHER_NODE_URL, nodeUrl, useHomeNode };
 
 let rpcClient: ReturnType<typeof hprose.Client.create> | null = null;
 let uploadRpcClient: ReturnType<typeof hprose.Client.create> | null = null;
@@ -63,7 +63,7 @@ let ownerLoginPromise: Promise<OwnerSession> | null = null;
 function client() {
   requireLeitherRuntime();
   if (!rpcClient) {
-    rpcClient = hprose.Client.create(`${LEITHER_NODE_URL}/webapi/`, ["RunMApp"]);
+    rpcClient = hprose.Client.create(`${nodeUrl()}/webapi/`, ["RunMApp"]);
     rpcClient.timeout = 45000;
   }
   return rpcClient;
@@ -72,7 +72,7 @@ function client() {
 function authClient() {
   requireLeitherRuntime();
   if (!authRpcClient) {
-    const endpoint = new URL(LEITHER_NODE_URL);
+    const endpoint = new URL(nodeUrl());
     endpoint.protocol = endpoint.protocol === "https:" ? "wss:" : "ws:";
     endpoint.pathname = "/ws/";
     endpoint.search = "";
@@ -86,7 +86,7 @@ function authClient() {
 function uploadClient() {
   requireLeitherRuntime();
   if (!uploadRpcClient) {
-    uploadRpcClient = hprose.Client.create(`${LEITHER_NODE_URL}/webapi/`, ["RunMApp"]);
+    uploadRpcClient = hprose.Client.create(`${nodeUrl()}/webapi/`, ["RunMApp"]);
     uploadRpcClient.timeout = 10 * 60 * 1000;
   }
   return uploadRpcClient;
@@ -210,7 +210,7 @@ export async function openShare(token: string, password = "") {
 // Each share has its own MiMei holding just the published item, so the drive MID
 // never appears in a link and truncating the URL reveals only that share.
 export function shareContentUrl(shareMid: string, name: string) {
-  return `${LEITHER_NODE_URL}/mm/${encodeURIComponent(shareMid)}:last/${encodeURIComponent(name)}`;
+  return `${nodeUrl()}/mm/${encodeURIComponent(shareMid)}:last/${encodeURIComponent(name)}`;
 }
 
 export function getOwnerSession() {

@@ -173,9 +173,14 @@ service node. Other nodes then serve the app as data nodes with
 
 - **Inbound 8880 on gen8.** Only 8002 is forwarded today, so any other port
   fails at the router regardless of the ISP. Needs a forward, then a probe.
-- **WebSockets through Cloudflare.** Sign-in runs `LoginWithPPT` over `/ws/`,
-  which dtweet never exercises. Cloudflare proxies WebSockets on proxied
-  records, but sign-in fails completely if this does not hold.
+- **WebSockets through Cloudflare's edge.** Only the edge hop is open. A
+  Leither node serves both transports and TweetWeb already uses them together --
+  `hprose.Client.create(node + "/webapi/", ["RunMApp"])` for calls and a
+  `ws://.../ws/` client for `LoginWithPPT`, `GetVar` and `Logout` -- so the node
+  side is proven in production. What is untested is `wss://` through Cloudflare
+  to an `http://` origin, which the dtweet Worker never exercises because it
+  carries no login. Cloudflare proxies WebSockets on proxied records, so this is
+  expected to work, but sign-in fails completely if it does not.
 - **Commit semantics under a user-owned drive** beyond the probe above: the
   full `FilesFlush` + `MFSetCid` path against a real drive, and whether any
   operation still needs the author.

@@ -1,4 +1,8 @@
-const DEVELOPMENT_APP_ID = "FKI2uZtAp6ZjUeecxQ4PvBq4bvK";
+// The one published LifeDrive application, authored by the publisher key and
+// synced by every node that runs it. A Leither bootstrap or an explicit ?aid=
+// still wins, so a test build can be addressed directly, but the shared client
+// needs no query string to know which application it is.
+const PUBLISHED_APP_ID = "FKI2uZtAp6ZjUeecxQ4PvBq4bvK";
 const DEVELOPMENT_NODE = "http://192.168.99.1:8002";
 
 type LeitherBootstrap = {
@@ -71,6 +75,10 @@ function servingNode(param: LeitherBootstrap | null): string {
 }
 
 const param = bootstrap();
+// A Leither node injects window.getParam into the page it serves. Its absence
+// means this client is the shared one, hosted as static files by something that
+// is not anybody's drive -- so its origin must never be used as a node.
+const servedByLeitherNode = param !== null;
 const runtimeAppId = text(param?.aid) || text(param?.mid) || appIdFromLocation();
 const runtimeNode = servingNode(param);
 
@@ -81,7 +89,7 @@ const runtimeVersion = text((param as { ver?: unknown } | null)?.ver) ||
   new URLSearchParams(window.location.search).get("ver") || "";
 
 export const LIFEDRIVE_APP_VERSION = runtimeVersion || "last";
-export const LIFEDRIVE_APP_ID = runtimeAppId || (import.meta.env.DEV ? DEVELOPMENT_APP_ID : "");
+export const LIFEDRIVE_APP_ID = runtimeAppId || PUBLISHED_APP_ID;
 const BOOTSTRAP_NODE_URL = runtimeNode || (import.meta.env.DEV ? DEVELOPMENT_NODE : "");
 
 // Where this browser's own node is.
@@ -118,10 +126,19 @@ export function homeNodeUrl(publicUsername: string): string {
 // the node has to be addressed by its registered name.
 export function useHomeNode(publicUsername: string): void {
   const home = homeNodeUrl(publicUsername);
-  if (!home) return;
   const here = window.location.hostname;
   const isDirectAddress = here === "localhost" || /^\d{1,3}(\.\d{1,3}){3}$/.test(here) || here.endsWith(".local") || here === "[::1]";
-  if (isDirectAddress || here === new URL(home).hostname) return;
+  if (home && (isDirectAddress || here === new URL(home).hostname)) return;
+  // The shared client has no node of its own. If the identity does not name one
+  // the request has nowhere legitimate to go, and the page origin is the wrong
+  // answer: it would send this household's drive calls to the machine that
+  // happens to host the client. Leave the node unresolved so
+  // requireLeitherRuntime reports it instead.
+  if (!home && !servedByLeitherNode) {
+    resolvedNodeUrl = "";
+    return;
+  }
+  if (!home) return;
   resolvedNodeUrl = home;
 }
 

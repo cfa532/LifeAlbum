@@ -313,7 +313,7 @@ async function submitOwnerLogin(){
   if(authBusy.value||!ownerDevice.value)return;
   authBusy.value=true;authState.value="checking";authError.value="";
   try{const session=await loginOwner();const access=await validateOwnerSession();ownerMid.value=access.drive_mid??"";ownerSession.value=session;authState.value="authenticated";await Promise.all([loadOwnerProfile(),syncFromLeither()])}
-  catch(error){await logoutOwner();ownerMid.value="";ownerSession.value=null;authState.value="required";const code=error instanceof Error?error.message:"";authError.value=code.includes("ed25519_unavailable")?"This browser cannot use the Ed25519 device key required by Leither.":code.includes("permission")||code.includes("not_owner")?"This device key is not authorized for this LifeDrive.":"LifeDrive could not verify this device with Leither."}
+  catch(error){await logoutOwner();ownerMid.value="";ownerSession.value=null;authState.value="required";const code=error instanceof Error?error.message:"";authError.value=code.includes("bootstrap.unavailable")?"This identity does not name a LifeDrive node, so there is nowhere to sign in.":code.includes("ed25519_unavailable")?"This browser cannot use the Ed25519 device key required by Leither.":code.includes("permission")||code.includes("not_owner")?"This device key is not authorized for this LifeDrive.":"LifeDrive could not verify this device with Leither."}
   finally{authBusy.value=false}
 }
 function chooseIdentityFile(){identityFileInput.value?.click()}
@@ -487,7 +487,7 @@ async function createFolder(){
   const local:Item={id:`fld_${crypto.randomUUID()}`,name,kind:"folder",parentId:folderId.value,sizeBytes:0,size:"Empty folder",modified:"Just now",modifiedAt:Date.now(),detail:"Saved locally · Sending to LifeDrive",accent:"folder-new",protected:false};
   items.value.unshift(local);folderName.value="";modal.value=null;
   try{const remote=await createFolderOnLeither(name,folderPath(currentFolder.value));remoteObjects.value[remote.object_id]=remote;Object.assign(local,{detail:"Stored on LifeDrive · Direct Leither File path",protected:true,remoteId:remote.object_id});connectionState.value="connected";notify(`${name} created on LifeDrive.`)}
-  catch{local.detail="Saved locally · LifeDrive folder creation failed";connectionState.value="offline";notify(`${name} was saved locally.`)}
+  catch(error){const code=error instanceof Error?error.message:"lifedrive.remote.unavailable";local.detail="Saved locally · LifeDrive folder creation failed";connectionState.value="offline";notify(`${name} was saved locally. LifeDrive refused it: ${code}`)}
 }
 async function download(item:Item){
   if(item.kind==="folder")return openFolder(item);

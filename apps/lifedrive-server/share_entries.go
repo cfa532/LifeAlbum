@@ -84,11 +84,11 @@ func validToken(value string) bool {
 // alongside the drive pointer and for the same reason: the MiMei is created by
 // the owner's key, and a session-less visitor cannot derive its MID.
 func shareRegistryStatePath() (string, error) {
-	anchor, err := leitherRootFile(driveID + ".owner")
+	root, err := leitherRootDirectory()
 	if err != nil {
 		return "", err
 	}
-	return joinUnixPath(directoryName(anchor), driveID+".shares"), nil
+	return joinUnixPath(root, driveID+".shares"), nil
 }
 
 // openShareRegistry resolves the owner's share registry, creating it under the

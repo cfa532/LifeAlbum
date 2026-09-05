@@ -60,8 +60,25 @@ let authRpcClient: ReturnType<typeof hprose.Client.create> | null = null;
 let ownerSession: OwnerSession | null = null;
 let ownerLoginPromise: Promise<OwnerSession> | null = null;
 
+// The node is not known until an identity is paired, and these clients are
+// memoized -- so anything that talked to the node before pairing would pin the
+// page's own origin, which for a shared client is a static host with no Leither
+// behind it. Each client records the node it was built for and is rebuilt when
+// that changes.
+let clientNodeUrl = "";
+
+function refreshClientsForNode() {
+  const current = nodeUrl();
+  if (current === clientNodeUrl) return;
+  clientNodeUrl = current;
+  rpcClient = null;
+  uploadRpcClient = null;
+  authRpcClient = null;
+}
+
 function client() {
   requireLeitherRuntime();
+  refreshClientsForNode();
   if (!rpcClient) {
     rpcClient = hprose.Client.create(`${nodeUrl()}/webapi/`, ["RunMApp"]);
     rpcClient.timeout = 45000;
@@ -71,6 +88,7 @@ function client() {
 
 function authClient() {
   requireLeitherRuntime();
+  refreshClientsForNode();
   if (!authRpcClient) {
     const endpoint = new URL(nodeUrl());
     endpoint.protocol = endpoint.protocol === "https:" ? "wss:" : "ws:";
@@ -85,6 +103,7 @@ function authClient() {
 
 function uploadClient() {
   requireLeitherRuntime();
+  refreshClientsForNode();
   if (!uploadRpcClient) {
     uploadRpcClient = hprose.Client.create(`${nodeUrl()}/webapi/`, ["RunMApp"]);
     uploadRpcClient.timeout = 10 * 60 * 1000;

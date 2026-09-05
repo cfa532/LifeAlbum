@@ -192,6 +192,20 @@ func replaceStorageMax(data []byte, value string) ([]byte, error) {
 	return []byte(next), nil
 }
 
+// leitherRootDirectory locates the running Leither service's own directory.
+//
+// It anchors on ds/config, which every Leither node has, rather than on a file
+// some installer left behind. LifeDrive is published once and run by nodes that
+// never installed it, so an installer artifact is not available to anchor on.
+func leitherRootDirectory() (string, error) {
+	config, err := leitherRootFile("ds/config")
+	if err != nil {
+		return "", err
+	}
+	// <root>/ds/config -> <root>/ds -> <root>
+	return directoryName(directoryName(config)), nil
+}
+
 func leitherConfigPath() (string, error) {
 	path, err := leitherRootFile("ds/config")
 	if err != nil {

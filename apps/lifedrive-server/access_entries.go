@@ -19,23 +19,20 @@ type driveAccess struct {
 	version  string
 }
 
-// driveMIDForNode reads the drive this installation owns, recorded by setup
-// beside the Leither service.
+// driveMIDForNode reads the drive this node owns, recorded beside the Leither
+// service the first time an owner signs in.
 //
 // It is read rather than derived. MMCreate is deterministic in its author, so
 // deriving it under the caller's session would hand every paired device a
 // different MiMei, and an owner's second device would open an empty drive. The
 // household has one drive and every authorized device opens that same MID.
-// driveMIDStatePath names the drive pointer beside the running service. The
-// Leither root is located through a file setup always writes, because
-// leitherRootFile only resolves paths that already exist and this one does not
-// until the owner first signs in.
+// driveMIDStatePath names the drive pointer beside the running service.
 func driveMIDStatePath() (string, error) {
-	anchor, err := leitherRootFile(driveID + ".owner")
+	root, err := leitherRootDirectory()
 	if err != nil {
 		return "", err
 	}
-	return joinUnixPath(directoryName(anchor), driveID+".drivemid"), nil
+	return joinUnixPath(root, driveID+".drivemid"), nil
 }
 
 func driveMIDForNode() (string, string, error) {
@@ -128,18 +125,14 @@ func authorize(c *ctx, action, resourceKind string) (*driveAccess, bool, error) 
 	}
 	uid, _ := uidValue.(string)
 	// Reads stay open: the drive's default right already lets any authenticated
-	// UID read. Writes are gated against the installer's device registry, because
-	// no Leither call available to the MApp distinguishes an authorized device.
-	// See device_registry.go.
-	if action != "view" {
-		mayModify, registryErr := deviceMayModify(uid)
-		if registryErr != nil {
-			return nil, false, registryErr
-		}
-		if !mayModify {
-			return nil, false, nil
-		}
-	}
+	// UID read. Writes need no check here either. Every mutation commits with
+	// MFSetCid on this caller's own session, and Leither admits only the drive's
+	// author, so an unauthorized device is refused by the node rather than here.
+	//
+	// This replaced an installer-maintained device file. That file emulated the
+	// check back when every mutation ran on the author session and Leither only
+	// ever saw the author writing. It also could not exist on a node that never
+	// installed LifeDrive, where it failed closed and locked the owner out.
 	return &driveAccess{sid: callerSID, driveMID: mid, userID: uid, version: version}, true, nil
 }
 

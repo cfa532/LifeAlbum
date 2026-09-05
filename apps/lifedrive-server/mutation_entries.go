@@ -30,10 +30,12 @@ func entryFolderCreate(c *ctx) (any, error) {
 		return fail(c, "lifedrive.security.permission_denied", "error.security.permission_denied", false), nil
 	}
 	if _, err := ensureDriveRoot(c, access.sid, access.driveMID); err != nil {
+		logError(c, "folder create: open drive root mid=%s: %v", access.driveMID, err)
 		return fail(c, "lifedrive.folder.create_failed", "error.folder.create_failed", true), nil
 	}
 	created, err := ensureDirectory(c, access.sid, workPath(path))
 	if err != nil {
+		logError(c, "folder create: make directory %s: %v", path, err)
 		if len(created) > 0 {
 			_ = c.api.FilesRm(access.sid, created[0], true, false)
 			_, _ = c.api.FilesFlush(access.sid, driveWorkRoot)
@@ -44,6 +46,7 @@ func entryFolderCreate(c *ctx) (any, error) {
 	if len(created) > 0 {
 		version, err = commitDrive(c, access)
 		if err != nil {
+			logError(c, "folder create: commit drive mid=%s: %v", access.driveMID, err)
 			_ = c.api.FilesRm(access.sid, created[0], true, false)
 			_, _ = c.api.FilesFlush(access.sid, driveWorkRoot)
 			return fail(c, "lifedrive.folder.create_failed", "error.folder.create_failed", true), nil

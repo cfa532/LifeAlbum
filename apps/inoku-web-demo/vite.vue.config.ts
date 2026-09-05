@@ -14,7 +14,9 @@ const leitherModuleLoader = String.raw`(() => {
     if (typeof window.getParam === "function") bootstrap = window.getParam() || {};
   } catch {}
   const query = new URLSearchParams(window.location.search);
-  const appId = value(bootstrap.aid) || value(bootstrap.mid) || value(query.get("aid")) || value(query.get("mid"));
+  // The one published application. A Leither bootstrap or an explicit ?aid=
+  // still wins; without either, the shared client is this application.
+  const appId = value(bootstrap.aid) || value(bootstrap.mid) || value(query.get("aid")) || value(query.get("mid")) || "FKI2uZtAp6ZjUeecxQ4PvBq4bvK";
   const version = value(bootstrap.ver) || value(query.get("ver")) || "last";
   let nodeOrigin = window.location.origin;
   if (Array.isArray(bootstrap.ips) && bootstrap.ips.length > 0) {

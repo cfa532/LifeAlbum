@@ -30,9 +30,12 @@ type uploadGrant struct {
 // the remaining step -- see docs/LIFEDRIVE_UNIVERSAL_APP_AND_HTTPS.md. The
 // owner-side entries no longer depend on the author at all.
 func publicDriveAccess(c *ctx, author string) (*driveAccess, error) {
-	mid, err := driveMIDForNode()
+	mid, _, err := driveMIDForNode()
 	if err != nil {
 		return nil, err
+	}
+	if mid == "" {
+		return nil, fmt.Errorf("no drive recorded for this node")
 	}
 	return &driveAccess{sid: author, driveMID: mid, version: "cur"}, nil
 }

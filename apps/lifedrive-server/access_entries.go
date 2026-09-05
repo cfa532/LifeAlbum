@@ -26,20 +26,75 @@ type driveAccess struct {
 // deriving it under the caller's session would hand every paired device a
 // different MiMei, and an owner's second device would open an empty drive. The
 // household has one drive and every authorized device opens that same MID.
-func driveMIDForNode() (string, error) {
-	path, err := leitherRootFile(driveID + ".drivemid")
+// driveMIDStatePath names the drive pointer beside the running service. The
+// Leither root is located through a file setup always writes, because
+// leitherRootFile only resolves paths that already exist and this one does not
+// until the owner first signs in.
+func driveMIDStatePath() (string, error) {
+	anchor, err := leitherRootFile(driveID + ".owner")
 	if err != nil {
 		return "", err
 	}
+	return joinUnixPath(directoryName(anchor), driveID+".drivemid"), nil
+}
+
+func driveMIDForNode() (string, string, error) {
+	path, err := driveMIDStatePath()
+	if err != nil {
+		return "", "", err
+	}
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return "", fmt.Errorf("read drive id: %w", err)
+		return "", path, nil
 	}
 	mid := strings.TrimSpace(string(data))
-	if !validMID(mid) {
-		return "", fmt.Errorf("invalid drive id recorded for this node")
+	if mid == "" {
+		return "", path, nil
 	}
-	return mid, nil
+	if !validMID(mid) {
+		return "", path, fmt.Errorf("invalid drive id recorded for this node")
+	}
+	return mid, path, nil
+}
+
+// openDrive resolves the household drive for this caller, creating it the first
+// time an owner signs in.
+//
+// The drive is created under the caller's own session so the owner's key is its
+// author: only the author may commit a MiMei with MFSetCid, so a drive authored
+// by anyone else could be read by its owner but never written to. The MID is
+// then recorded beside the Leither service, because MMCreate is deterministic in
+// its author and a second paired device would otherwise derive a different
+// MiMei and open an empty drive.
+//
+// A recorded MID that will not open is an error rather than a reason to create a
+// replacement: silently minting a second drive would strand the first one's
+// contents.
+func openDrive(c *ctx, callerSID, appID, version string) (string, string, error) {
+	mid, statePath, err := driveMIDForNode()
+	if err != nil {
+		return "", "", err
+	}
+	if mid != "" {
+		handle, openErr := c.api.MMOpen(callerSID, mid, version)
+		if openErr != nil && version == "last" {
+			version = "cur"
+			handle, openErr = c.api.MMOpen(callerSID, mid, version)
+		}
+		if openErr != nil {
+			return "", "", nil
+		}
+		closeHandle(c, handle)
+		return mid, version, nil
+	}
+	created, err := c.api.MMCreate(callerSID, appID, driveExt, driveID, fileType, driveRight)
+	if err != nil {
+		return "", "", fmt.Errorf("create drive: %w", err)
+	}
+	if err := os.WriteFile(statePath, []byte(created+"\n"), 0o600); err != nil {
+		return "", "", fmt.Errorf("record drive id: %w", err)
+	}
+	return created, "cur", nil
 }
 
 func authorize(c *ctx, action, resourceKind string) (*driveAccess, bool, error) {
@@ -54,26 +109,19 @@ func authorize(c *ctx, action, resourceKind string) (*driveAccess, bool, error) 
 	if callerSID == "" || len(callerSID) > 1024 {
 		return nil, false, nil
 	}
-	mid, err := driveMIDForNode()
-	if err != nil {
-		return nil, false, err
-	}
 	version := "cur"
 	if action == "view" {
 		version = "last"
 	}
-	handle, err := c.api.MMOpen(callerSID, mid, version)
-	// A newly granted drive has writable state before its first committed
-	// version exists. Verify the same MiMei right against cur so the owner can
-	// initialize that first version after signing in.
-	if err != nil && version == "last" {
-		version = "cur"
-		handle, err = c.api.MMOpen(callerSID, mid, version)
-	}
+	// A newly created drive has writable state before its first committed
+	// version exists, so openDrive falls back to cur when last will not open.
+	mid, version, err := openDrive(c, callerSID, appID, version)
 	if err != nil {
+		return nil, false, err
+	}
+	if mid == "" {
 		return nil, false, nil
 	}
-	closeHandle(c, handle)
 	uidValue, err := c.api.GetVar(callerSID, "userid")
 	if err != nil {
 		return nil, false, err

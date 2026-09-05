@@ -20,7 +20,7 @@ const (
 	maxShares                 = 500
 	maxShareViewers           = 1000
 	sharePasswordDigestLength = 64
-	maxUploadLinkBytes        = int64(5) << 30
+	maxUploadLinkBytes        = int64(2) << 30
 )
 
 // shareRecord is one published link. Viewers holds the distinct viewer tokens

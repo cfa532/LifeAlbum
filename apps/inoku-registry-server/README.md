@@ -25,6 +25,45 @@ Usage after the registry application has been published and its MID saved in `in
 
 The household node never receives AV1's key. Its local Leither device-key grant is created independently before this public-address step, so loss of internet or AV1 does not block the local drive. The registered username is a public address label, not a login credential.
 
+## Binding a domain by hand
+
+`register-username.sh` reserves the name and binds the domain in one step, and is
+the normal path. The binding itself is a single Leither command, which is what to
+run when a name is already reserved but its domain resolution is missing or wrong:
+
+```text
+# On AV1, as the registry program user, from the Leither work directory that
+# holds the protected hostkey.cfg
+cd /srv/inoku-registry
+./Leither mimei setdomain <app-mid> <name>.inoku.uk
+```
+
+Run it without `-k`, so the binding is made under AV1's retained node identity like
+the scripted path. Binding the same pair again is idempotent.
+
+Used on its own this only sets domain resolution. It does not create the
+deterministic username and reverse-binding records, so a name bound this way is
+absent from the registry's one-to-one namespace and can later be reserved for a
+different app MID. Reserve through `register-username.sh` first, and keep the bare
+command for repairing a binding whose reservation already exists.
+
+Verify against AV1's Leither directly, which answers without involving DNS, the
+CDN or the reverse proxy:
+
+```text
+curl -sS -o /dev/null -w '%{http_code}\n' -H 'Host: <name>.inoku.uk' http://127.0.0.1:4801/
+```
+
+`200` means the app MID is bound and serving. `404` means Leither has no binding for
+that name, whatever the public URL appears to do. A household owner reporting that
+their address shows someone else's page is usually one of these two faults, and the
+check above separates them: an unbound name is a missing `setdomain`, while a bound
+name that still fails publicly is a reverse-proxy fault. AV1's proxy must pass
+`inoku.uk` and `*.inoku.uk` to Leither with the original `Host` header, exactly as it
+does for the other live Leither domain families. It must never redirect them --
+`inoku.uk` once sat in the retired-domain redirect list and sent every LifeDrive
+owner to the demo site instead of their own drive.
+
 ## SSH installer registration gateway
 
 `server.js` is a narrow HTTP gateway for the household node's SSH setup command. `POST /v1/usernames/check` performs a rate-limited, read-only availability check for a DNS-safe username. `POST /v1/usernames/register` accepts that username and a published LifeDrive app MID; it rechecks while reserving, then binds the domain. Both operations run as AV1's dedicated program user. The protected `hostkey.cfg` remains in that user's Leither work directory and is never returned or copied to a household node.

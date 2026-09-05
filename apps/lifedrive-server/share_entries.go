@@ -39,9 +39,12 @@ type shareRecord struct {
 	PasswordHash string `json:"password_hash"`
 	// An upload link reuses this record with Kind "upload": Path is a destination
 	// folder rather than a published object, MaxBytes caps a single file, and
-	// MaxViewers caps distinct uploaders. Nothing is published, so MID and
-	// Version stay empty. See upload_link_entries.go.
+	// MaxViewers caps files rather than browsers -- Uploads counts them, because
+	// a sender delivering three files spends three of the link, not one.
+	// Nothing is published, so MID and Version stay empty.
+	// See upload_link_entries.go.
 	MaxBytes   int64    `json:"max_bytes"`
+	Uploads    int      `json:"uploads"`
 	Path       string   `json:"path"`
 	Kind       string   `json:"kind"`
 	CreatedAt  string   `json:"created_at"`
@@ -242,15 +245,24 @@ func shareExpired(record shareRecord, now time.Time) bool {
 	return !now.Before(expires)
 }
 
+// shareUsed is what the limit counts: files for an upload link, distinct viewer
+// browsers for a published share.
+func shareUsed(record shareRecord) int {
+	if record.Kind == "upload" {
+		return record.Uploads
+	}
+	return len(record.Viewers)
+}
+
 func shareExhausted(record shareRecord) bool {
-	return record.MaxViewers > 0 && len(record.Viewers) >= record.MaxViewers
+	return record.MaxViewers > 0 && shareUsed(record) >= record.MaxViewers
 }
 
 func shareView(record shareRecord) map[string]any {
 	return map[string]any{
 		"token": record.Token, "path": record.Path, "kind": record.Kind,
 		"created_at": record.CreatedAt, "expires_at": record.ExpiresAt,
-		"max_viewers": record.MaxViewers, "viewers_used": len(record.Viewers),
+		"max_viewers": record.MaxViewers, "viewers_used": shareUsed(record),
 		"password_protected": record.PasswordHash != "", "max_bytes": record.MaxBytes,
 	}
 }

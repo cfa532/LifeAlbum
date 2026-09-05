@@ -57,7 +57,7 @@ const folderName=ref(""), editName=ref(""), destination=ref("root"), pendingFile
 const shareExpiresAt=ref(""), shareMaxDownloads=ref(10), sharePasswordEnabled=ref(false), sharePassword=ref(""), shareCreatedToken=ref("");
 const shareAccessError=ref(""), shareAccessBlocked=ref(false), activeShareToken=ref("");
 const sharePasswordPrompt=ref(false), sharePasswordEntry=ref(""), sharePasswordBusy=ref(false);
-const requestMaxMb=ref(100), requestMaxUploads=ref(10), requestPassword=ref(""), requestBusy=ref(false);
+const requestMaxMb=ref(100), requestMaxUploads=ref(5), requestPassword=ref(""), requestBusy=ref(false);
 // Visitor side of an upload link: the password unlocked it, so it is kept for
 // the transfer calls, which each re-present it.
 const linkUploadPassword=ref("");
@@ -537,7 +537,7 @@ function openShare(item:Item){
 function toggleSharePassword(){sharePasswordEnabled.value=!sharePasswordEnabled.value;if(sharePasswordEnabled.value&&!sharePassword.value)generateSharePassword()}
 function openRequestFiles(item:Item|null){
   modalItemId.value=item?.id??null;shareExpiresAt.value=localDateTime(Date.now()+7*24*60*60*1000);
-  requestMaxMb.value=100;requestMaxUploads.value=10;requestPassword.value="";generateRequestPassword();
+  requestMaxMb.value=100;requestMaxUploads.value=5;requestPassword.value="";generateRequestPassword();
   shareCreatedToken.value="";shareLink.value="";menuId.value=null;addMenu.value=false;modal.value="requestFiles";
 }
 function generateRequestPassword(){generateSharePassword();requestPassword.value=sharePassword.value}
@@ -670,7 +670,7 @@ async function sendLinkUploads(){
       const code=error instanceof Error?error.message:"";
       row.status="failed";
       row.detail=code.includes("too_large")?`Too large for this link (max ${formatSize(sharedVisitor.value?.maxBytes??0)})`:
-        code.includes("exhausted")?"This link has reached its sender limit":
+        code.includes("exhausted")?"This link has reached its file limit":
         code.includes("expired")?"This link has expired":
         code.includes("password")?"This link no longer accepts this password":
         "LifeDrive could not accept this file";
@@ -717,7 +717,7 @@ onMounted(()=>{
         </template>
         <template v-else-if="sharedVisitor&&sharedVisitor.kind==='upload'">
           <p class="share-intro">Send files to this LifeDrive. You can add files here; you cannot see what the drive already holds.</p>
-          <p class="field-help">Up to {{formatSize(sharedVisitor.maxBytes)}} per file · {{sharedVisitor.viewersUsed}} of {{sharedVisitor.maxViewers}} senders used · expires {{formatShareExpiry(sharedVisitor.expiresAt)}}</p>
+          <p class="field-help">Up to {{formatSize(sharedVisitor.maxBytes)}} per file · {{sharedVisitor.maxViewers-sharedVisitor.viewersUsed}} of {{sharedVisitor.maxViewers}} files left · expires {{formatShareExpiry(sharedVisitor.expiresAt)}}</p>
           <div v-if="linkUploads.length" class="link-upload-list" aria-live="polite">
             <div v-for="(entry,index) in linkUploads" :key="`${entry.name}-${index}`" class="link-upload-file" :class="entry.status">
               <div>
@@ -881,15 +881,15 @@ onMounted(()=>{
             <label class="field-label">Expiry date<input v-model="shareExpiresAt" type="datetime-local" :min="localDateTime(Date.now()+60000)"/></label>
             <label class="field-label">Size limit per file (MB)<input v-model.number="requestMaxMb" type="number" min="1" max="2048" inputmode="numeric"/></label>
           </div>
-          <label class="field-label">Sender limit<input v-model.number="requestMaxUploads" type="number" min="1" max="1000" inputmode="numeric"/></label>
-          <p class="field-help">Senders can pick several files at once. The size limit applies to each file, up to 2048 MB (2 GB); the node refuses anything larger.</p>
+          <label class="field-label">File limit<input v-model.number="requestMaxUploads" type="number" min="1" max="1000" inputmode="numeric"/></label>
+          <p class="field-help">The link stops accepting files once this many have arrived, however many people send them. The size limit applies to each file, up to 2048 MB (2 GB).</p>
           <div class="share-password-panel">
             <label class="field-label">Password (required)<div class="share-password-control"><input v-model="requestPassword" aria-label="Upload link password" autocomplete="off" spellcheck="false" placeholder="4-64 characters"/><button type="button" class="secondary-button" @click="generateRequestPassword"><RefreshCw :size="15"/>Generate</button></div></label>
           </div>
           <div class="modal-footer"><button class="secondary-button" @click="modal=null">Cancel</button><button class="primary-button" :disabled="!requestSettingsValid||requestBusy" @click="createRequestLink">{{requestBusy?'Creating…':'Create upload link'}}</button></div>
         </template>
         <template v-else>
-          <div class="share-created"><span><Check :size="22"/></span><div><strong>Upload link created</strong><p>Up to {{requestMaxMb}} MB per file · {{requestMaxUploads}} senders</p></div></div>
+          <div class="share-created"><span><Check :size="22"/></span><div><strong>Upload link created</strong><p>Up to {{requestMaxMb}} MB per file · {{requestMaxUploads}} files</p></div></div>
           <label class="field-label share-created-password">Password<div class="share-copy-control"><input :value="requestPassword" readonly/><button type="button" class="secondary-button" @click="copyRequestPassword"><Copy :size="16"/>Copy</button></div></label>
           <p class="field-help">Send the password separately from the link.</p>
           <label class="field-label share-link-bottom">Upload link<div class="share-copy-control"><input :value="shareLink" readonly/><button type="button" class="primary-button" @click="copyLink"><Copy :size="16"/>Copy</button></div></label>

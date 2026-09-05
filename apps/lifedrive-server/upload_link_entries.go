@@ -67,7 +67,7 @@ func authorizeUpload(c *ctx) (*uploadGrant, map[string]any) {
 			}
 			return nil, fail(c, "lifedrive.share.password_invalid", "error.share.password_invalid", false)
 		}
-		if !contains(record.Viewers, uploader) && shareExhausted(record) {
+		if shareExhausted(record) {
 			return nil, fail(c, "lifedrive.share.exhausted", "error.share.exhausted", false)
 		}
 		access, accessErr := publicDriveAccess(c, author)
@@ -203,18 +203,15 @@ func entryLinkUploadComplete(c *ctx) (any, error) {
 		rollbackUploadedPath(c, auth, workPath(target))
 		return uploadCompleteFailure(c, "commit_drive", err), nil
 	}
-	// Counted only once the file has landed, so a failed transfer does not spend
-	// one of the link's uploaders.
-	uploader := c.str("viewer")
-	if !contains(grant.record.Viewers, uploader) {
-		grant.record.Viewers = append(grant.record.Viewers, uploader)
-		grant.shares.Shares[grant.index] = grant.record
-		if err := writeShares(c, auth, grant.mid, grant.shares); err != nil {
-			logError(c, "upload link accounting failed: %v", err)
-		}
+	// Counted per file once it has landed, so a failed transfer spends nothing
+	// and a sender delivering several files spends one of the link for each.
+	grant.record.Uploads++
+	grant.shares.Shares[grant.index] = grant.record
+	if err := writeShares(c, auth, grant.mid, grant.shares); err != nil {
+		logError(c, "upload link accounting failed: %v", err)
 	}
 	return ok(c, map[string]any{
 		"stored": true, "display_name": baseName(target), "plaintext_size": actualSize,
-		"uploads_used": len(grant.record.Viewers), "max_uploads": grant.record.MaxViewers,
+		"uploads_used": grant.record.Uploads, "max_uploads": grant.record.MaxViewers,
 	}), nil
 }

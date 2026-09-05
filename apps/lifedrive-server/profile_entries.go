@@ -37,7 +37,7 @@ func profileResponse(profile ownerProfile) map[string]any {
 
 func profileMID(c *ctx, access *driveAccess) (string, error) {
 	mid, err := c.api.MMCreate(
-		access.authorSID,
+		access.sid,
 		c.str("aid"),
 		profileExt,
 		ownerProfileMark,
@@ -47,7 +47,7 @@ func profileMID(c *ctx, access *driveAccess) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("create profile MiMei: %w", err)
 	}
-	if err := c.api.MMSetRight(access.authorSID, mid, access.userID, driveRight); err != nil {
+	if err := c.api.MMSetRight(access.sid, mid, access.userID, driveRight); err != nil {
 		return "", fmt.Errorf("grant profile MiMei: %w", err)
 	}
 	return mid, nil
@@ -55,7 +55,7 @@ func profileMID(c *ctx, access *driveAccess) (string, error) {
 
 func profileData(c *ctx, access *driveAccess, mid string) (ownerProfile, bool, error) {
 	profile := ownerProfile{Version: profileSchemaVersion, MID: mid}
-	handle, err := c.api.MMOpen(access.authorSID, mid, "last")
+	handle, err := c.api.MMOpen(access.sid, mid, "last")
 	if err != nil {
 		return profile, false, nil
 	}
@@ -176,7 +176,7 @@ func saveOwnerProfile(c *ctx, access *driveAccess, displayName, bio, avatarActio
 	if err != nil || len(payload) > maxProfileBytes {
 		return ownerProfile{}, "", fmt.Errorf("encode profile")
 	}
-	currentHandle, err := c.api.MMOpen(access.authorSID, mid, "cur")
+	currentHandle, err := c.api.MMOpen(access.sid, mid, "cur")
 	if err != nil {
 		return ownerProfile{}, "", fmt.Errorf("open current profile: %w", err)
 	}
@@ -186,16 +186,16 @@ func saveOwnerProfile(c *ctx, access *driveAccess, displayName, bio, avatarActio
 		return ownerProfile{}, "", fmt.Errorf("write profile record")
 	}
 	if current.AvatarCID != "" && current.AvatarCID != avatarCID {
-		if _, err := c.api.MMDelRef(access.authorSID, mid, current.AvatarCID); err != nil {
+		if _, err := c.api.MMDelRef(access.sid, mid, current.AvatarCID); err != nil {
 			return ownerProfile{}, "", fmt.Errorf("remove previous avatar reference: %w", err)
 		}
 	}
 	if avatarCID != "" && avatarCID != current.AvatarCID {
-		if _, err := c.api.MMAddRef(access.authorSID, mid, avatarCID); err != nil {
+		if _, err := c.api.MMAddRef(access.sid, mid, avatarCID); err != nil {
 			return ownerProfile{}, "", fmt.Errorf("attach avatar reference: %w", err)
 		}
 	}
-	version, err := c.api.MMBackup(access.authorSID, mid, "profile update", "delref=false")
+	version, err := c.api.MMBackup(access.sid, mid, "profile update", "delref=false")
 	if err != nil {
 		return ownerProfile{}, "", fmt.Errorf("back up profile: %w", err)
 	}
@@ -283,7 +283,7 @@ func entryProfileAvatarUpload(c *ctx) (any, error) {
 		return fail(c, "lifedrive.request.invalid_chunk", "error.request.invalid_chunk", false), nil
 	}
 	if handle == "" {
-		handle, err = c.api.MFOpenTempFile(access.authorSID)
+		handle, err = c.api.MFOpenTempFile(access.sid)
 		if err != nil || handle == "" {
 			return fail(c, "lifedrive.profile.avatar_upload_failed", "error.profile.avatar_upload_failed", true), nil
 		}

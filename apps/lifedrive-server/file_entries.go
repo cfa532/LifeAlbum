@@ -13,7 +13,7 @@ func entryDriveOpen(c *ctx) (any, error) {
 	if err != nil {
 		return fail(c, "lifedrive.security.permission_denied", "error.security.permission_denied", false), nil
 	}
-	initialized, err := ensureDriveRoot(c, access.authorSID, access.driveMID)
+	initialized, err := ensureDriveRoot(c, access.sid, access.driveMID)
 	if err != nil {
 		logError(c, "drive open failed: %v", err)
 		return fail(c, "lifedrive.drive.open_failed", "error.drive.open_failed", true), nil
@@ -39,7 +39,7 @@ func entryDriveList(c *ctx) (any, error) {
 	for len(pending) > 0 && len(objects) < maxItems {
 		directory := pending[0]
 		pending = pending[1:]
-		entries, listErr := c.api.FilesLs(access.authorSID, mimeiURL(access.driveMID, "last", directory))
+		entries, listErr := c.api.FilesLs(access.sid, mimeiURL(access.driveMID, "last", directory))
 		if listErr != nil {
 			if directory == root && root != "/" {
 				return fail(c, "lifedrive.drive.list_failed", "error.drive.list_failed", true), nil
@@ -165,7 +165,7 @@ func entryTrashList(c *ctx) (any, error) {
 	if err != nil {
 		return fail(c, "lifedrive.security.permission_denied", "error.security.permission_denied", false), nil
 	}
-	entries, err := c.api.FilesLs(access.authorSID, mimeiURL(access.driveMID, "last", trashRoot))
+	entries, err := c.api.FilesLs(access.sid, mimeiURL(access.driveMID, "last", trashRoot))
 	if err != nil {
 		entries = nil
 	}

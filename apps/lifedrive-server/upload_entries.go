@@ -16,10 +16,10 @@ func entryUploadBegin(c *ctx) (any, error) {
 	if err != nil {
 		return fail(c, "lifedrive.security.permission_denied", "error.security.permission_denied", false), nil
 	}
-	if _, err := ensureDriveRoot(c, access.authorSID, access.driveMID); err != nil {
+	if _, err := ensureDriveRoot(c, access.sid, access.driveMID); err != nil {
 		return fail(c, "lifedrive.upload.begin_failed", "error.upload.begin_failed", true), nil
 	}
-	handle, err := c.api.MFOpenTempFile(access.authorSID)
+	handle, err := c.api.MFOpenTempFile(access.sid)
 	if err != nil || handle == "" {
 		return fail(c, "lifedrive.upload.begin_failed", "error.upload.begin_failed", true), nil
 	}
@@ -74,31 +74,31 @@ func entryUploadComplete(c *ctx) (any, error) {
 	if err != nil {
 		return fail(c, "lifedrive.security.permission_denied", "error.security.permission_denied", false), nil
 	}
-	if _, err := ensureDriveRoot(c, access.authorSID, access.driveMID); err != nil {
+	if _, err := ensureDriveRoot(c, access.sid, access.driveMID); err != nil {
 		return uploadCompleteFailure(c, "open_drive", err), nil
 	}
-	if _, err := ensureDirectory(c, access.authorSID, workPath(parentPath(target))); err != nil {
+	if _, err := ensureDirectory(c, access.sid, workPath(parentPath(target))); err != nil {
 		return uploadCompleteFailure(c, "ensure_parent", err), nil
 	}
 	targetWork := workPath(target)
-	if _, err := c.api.FilesStat(access.authorSID, targetWork); err == nil {
+	if _, err := c.api.FilesStat(access.sid, targetWork); err == nil {
 		return failDetails(c, "lifedrive.file.already_exists", "error.file.already_exists", false, map[string]any{"path": target}), nil
 	}
 	cid, err := c.api.MFTemp2Files(handle, targetWork)
 	if err != nil {
 		return uploadCompleteFailure(c, "copy_to_drive", err), nil
 	}
-	rootCID, err := c.api.FilesFlush(access.authorSID, driveWorkRoot)
+	rootCID, err := c.api.FilesFlush(access.sid, driveWorkRoot)
 	if err != nil {
-		rollbackUploadedPath(c, access.authorSID, targetWork)
+		rollbackUploadedPath(c, access.sid, targetWork)
 		return uploadCompleteFailure(c, "flush_drive", err), nil
 	}
-	version, err := c.api.MFSetCid(access.authorSID, access.driveMID, rootCID)
+	version, err := c.api.MFSetCid(access.sid, access.driveMID, rootCID)
 	if err != nil {
-		rollbackUploadedPath(c, access.authorSID, targetWork)
+		rollbackUploadedPath(c, access.sid, targetWork)
 		return uploadCompleteFailure(c, "commit_drive", err), nil
 	}
-	if _, err := c.api.FilesStat(access.authorSID, mimeiURL(access.driveMID, "last", target)); err != nil {
+	if _, err := c.api.FilesStat(access.sid, mimeiURL(access.driveMID, "last", target)); err != nil {
 		return uploadCompleteFailure(c, "verify_commit", err), nil
 	}
 	mediaType := c.str("mime_type")

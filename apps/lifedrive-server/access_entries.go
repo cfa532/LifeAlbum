@@ -2,14 +2,44 @@ package lapp
 
 import (
 	"fmt"
+	"os"
 	"strings"
 )
 
+// driveAccess carries the session every operation runs on. That is the caller's
+// own session rather than the application author's: a drive belongs to the
+// owner's device key, so Leither enforces rights against the caller natively and
+// one published application can serve every household. Verified on V0.24.12 that
+// a device key can MMCreate, FilesFlush, MFSetCid and read back its own MiMei
+// with no author session involved.
 type driveAccess struct {
-	authorSID string
-	driveMID  string
-	userID    string
-	version   string
+	sid      string
+	driveMID string
+	userID   string
+	version  string
+}
+
+// driveMIDForNode reads the drive this installation owns, recorded by setup
+// beside the Leither service.
+//
+// It is read rather than derived. MMCreate is deterministic in its author, so
+// deriving it under the caller's session would hand every paired device a
+// different MiMei, and an owner's second device would open an empty drive. The
+// household has one drive and every authorized device opens that same MID.
+func driveMIDForNode() (string, error) {
+	path, err := leitherRootFile(driveID + ".drivemid")
+	if err != nil {
+		return "", err
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", fmt.Errorf("read drive id: %w", err)
+	}
+	mid := strings.TrimSpace(string(data))
+	if !validMID(mid) {
+		return "", fmt.Errorf("invalid drive id recorded for this node")
+	}
+	return mid, nil
 }
 
 func authorize(c *ctx, action, resourceKind string) (*driveAccess, bool, error) {
@@ -24,11 +54,7 @@ func authorize(c *ctx, action, resourceKind string) (*driveAccess, bool, error) 
 	if callerSID == "" || len(callerSID) > 1024 {
 		return nil, false, nil
 	}
-	author, err := authSID(c)
-	if err != nil {
-		return nil, false, err
-	}
-	mid, err := c.api.MMCreate(author, appID, driveExt, driveID, fileType, driveRight)
+	mid, err := driveMIDForNode()
 	if err != nil {
 		return nil, false, err
 	}
@@ -66,7 +92,7 @@ func authorize(c *ctx, action, resourceKind string) (*driveAccess, bool, error) 
 			return nil, false, nil
 		}
 	}
-	return &driveAccess{authorSID: author, driveMID: mid, userID: uid, version: version}, true, nil
+	return &driveAccess{sid: callerSID, driveMID: mid, userID: uid, version: version}, true, nil
 }
 
 func requireAccess(c *ctx, action, resourceKind string) (*driveAccess, error) {

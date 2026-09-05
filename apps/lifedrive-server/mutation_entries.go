@@ -3,7 +3,7 @@ package lapp
 import "strings"
 
 func commitDrive(c *ctx, access *driveAccess) (string, error) {
-	cid, err := c.api.FilesFlush(access.authorSID, driveWorkRoot)
+	cid, err := c.api.FilesFlush(access.sid, driveWorkRoot)
 	if err != nil {
 		return "", err
 	}
@@ -12,7 +12,7 @@ func commitDrive(c *ctx, access *driveAccess) (string, error) {
 	// Verified on Leither V0.24.12. Do NOT also call MMBackup -- it snapshots the
 	// MiMei's own cur content and overwrites the CID just set, which silently
 	// commits an empty tree and makes every listing come back empty.
-	return c.api.MFSetCid(access.authorSID, access.driveMID, cid)
+	return c.api.MFSetCid(access.sid, access.driveMID, cid)
 }
 
 func entryFolderCreate(c *ctx) (any, error) {
@@ -29,14 +29,14 @@ func entryFolderCreate(c *ctx) (any, error) {
 	if err != nil {
 		return fail(c, "lifedrive.security.permission_denied", "error.security.permission_denied", false), nil
 	}
-	if _, err := ensureDriveRoot(c, access.authorSID, access.driveMID); err != nil {
+	if _, err := ensureDriveRoot(c, access.sid, access.driveMID); err != nil {
 		return fail(c, "lifedrive.folder.create_failed", "error.folder.create_failed", true), nil
 	}
-	created, err := ensureDirectory(c, access.authorSID, workPath(path))
+	created, err := ensureDirectory(c, access.sid, workPath(path))
 	if err != nil {
 		if len(created) > 0 {
-			_ = c.api.FilesRm(access.authorSID, created[0], true, false)
-			_, _ = c.api.FilesFlush(access.authorSID, driveWorkRoot)
+			_ = c.api.FilesRm(access.sid, created[0], true, false)
+			_, _ = c.api.FilesFlush(access.sid, driveWorkRoot)
 		}
 		return fail(c, "lifedrive.folder.create_failed", "error.folder.create_failed", true), nil
 	}
@@ -44,8 +44,8 @@ func entryFolderCreate(c *ctx) (any, error) {
 	if len(created) > 0 {
 		version, err = commitDrive(c, access)
 		if err != nil {
-			_ = c.api.FilesRm(access.authorSID, created[0], true, false)
-			_, _ = c.api.FilesFlush(access.authorSID, driveWorkRoot)
+			_ = c.api.FilesRm(access.sid, created[0], true, false)
+			_, _ = c.api.FilesFlush(access.sid, driveWorkRoot)
 			return fail(c, "lifedrive.folder.create_failed", "error.folder.create_failed", true), nil
 		}
 	}
@@ -90,19 +90,19 @@ func moveOrCopy(c *ctx, copyObject bool) (any, error) {
 	}
 	sourceWork := workPath(source)
 	destinationWork := workPath(destination)
-	if _, err := c.api.FilesStat(access.authorSID, sourceWork); err != nil {
+	if _, err := c.api.FilesStat(access.sid, sourceWork); err != nil {
 		return fail(c, operationCode(copyObject), operationMessage(copyObject), true), nil
 	}
-	if _, err := c.api.FilesStat(access.authorSID, workPath(destinationParent)); err != nil {
+	if _, err := c.api.FilesStat(access.sid, workPath(destinationParent)); err != nil {
 		return fail(c, operationCode(copyObject), operationMessage(copyObject), true), nil
 	}
-	if _, err := c.api.FilesStat(access.authorSID, destinationWork); err == nil {
+	if _, err := c.api.FilesStat(access.sid, destinationWork); err == nil {
 		return failDetails(c, "lifedrive.file.already_exists", "error.file.already_exists", false, map[string]any{"path": destination}), nil
 	}
 	if copyObject {
-		err = c.api.FilesCopy(access.authorSID, sourceWork, destinationWork, false)
+		err = c.api.FilesCopy(access.sid, sourceWork, destinationWork, false)
 	} else {
-		err = c.api.FilesMv(access.authorSID, sourceWork, destinationWork, false)
+		err = c.api.FilesMv(access.sid, sourceWork, destinationWork, false)
 	}
 	if err != nil {
 		return fail(c, operationCode(copyObject), operationMessage(copyObject), true), nil
@@ -110,11 +110,11 @@ func moveOrCopy(c *ctx, copyObject bool) (any, error) {
 	version, err := commitDrive(c, access)
 	if err != nil {
 		if copyObject {
-			_ = c.api.FilesRm(access.authorSID, destinationWork, true, false)
+			_ = c.api.FilesRm(access.sid, destinationWork, true, false)
 		} else {
-			_ = c.api.FilesMv(access.authorSID, destinationWork, sourceWork, false)
+			_ = c.api.FilesMv(access.sid, destinationWork, sourceWork, false)
 		}
-		_, _ = c.api.FilesFlush(access.authorSID, driveWorkRoot)
+		_, _ = c.api.FilesFlush(access.sid, driveWorkRoot)
 		return fail(c, operationCode(copyObject), operationMessage(copyObject), true), nil
 	}
 	data := map[string]any{
@@ -157,27 +157,27 @@ func entryObjectTrash(c *ctx) (any, error) {
 	if err != nil {
 		return fail(c, "lifedrive.security.permission_denied", "error.security.permission_denied", false), nil
 	}
-	if _, err := c.api.FilesStat(access.authorSID, workPath(trashRoot)); err != nil {
-		if err := c.api.FilesMkdir(access.authorSID, workPath(trashRoot), false); err != nil {
+	if _, err := c.api.FilesStat(access.sid, workPath(trashRoot)); err != nil {
+		if err := c.api.FilesMkdir(access.sid, workPath(trashRoot), false); err != nil {
 			return fail(c, "lifedrive.object.trash_failed", "error.object.trash_failed", true), nil
 		}
 	}
-	if _, err := c.api.FilesStat(access.authorSID, workPath(source)); err != nil {
+	if _, err := c.api.FilesStat(access.sid, workPath(source)); err != nil {
 		return fail(c, "lifedrive.object.trash_failed", "error.object.trash_failed", true), nil
 	}
-	if _, err := c.api.FilesStat(access.authorSID, workPath(trashPath)); err == nil {
+	if _, err := c.api.FilesStat(access.sid, workPath(trashPath)); err == nil {
 		return failDetails(c, "lifedrive.trash.already_contains_path", "error.trash.already_contains_path", false, map[string]any{"path": source}), nil
 	}
-	if err := c.api.FilesMv(access.authorSID, workPath(source), workPath(trashPath), false); err != nil {
+	if err := c.api.FilesMv(access.sid, workPath(source), workPath(trashPath), false); err != nil {
 		return fail(c, "lifedrive.object.trash_failed", "error.object.trash_failed", true), nil
 	}
 	version, err := commitDrive(c, access)
 	if err != nil {
-		_ = c.api.FilesMv(access.authorSID, workPath(trashPath), workPath(source), false)
-		_, _ = c.api.FilesFlush(access.authorSID, driveWorkRoot)
+		_ = c.api.FilesMv(access.sid, workPath(trashPath), workPath(source), false)
+		_, _ = c.api.FilesFlush(access.sid, driveWorkRoot)
 		return fail(c, "lifedrive.object.trash_failed", "error.object.trash_failed", true), nil
 	}
-	if _, err := c.api.FilesStat(access.authorSID, mimeiURL(access.driveMID, "last", trashPath)); err != nil {
+	if _, err := c.api.FilesStat(access.sid, mimeiURL(access.driveMID, "last", trashPath)); err != nil {
 		return fail(c, "lifedrive.object.trash_failed", "error.object.trash_failed", true), nil
 	}
 	return ok(c, map[string]any{
@@ -211,22 +211,22 @@ func entryTrashRestore(c *ctx) (any, error) {
 	if err != nil {
 		return fail(c, "lifedrive.security.permission_denied", "error.security.permission_denied", false), nil
 	}
-	if _, err := c.api.FilesStat(access.authorSID, workPath(trashPath)); err != nil {
+	if _, err := c.api.FilesStat(access.sid, workPath(trashPath)); err != nil {
 		return fail(c, "lifedrive.trash.restore_failed", "error.trash.restore_failed", true), nil
 	}
-	if _, err := c.api.FilesStat(access.authorSID, workPath(destinationParent)); err != nil {
+	if _, err := c.api.FilesStat(access.sid, workPath(destinationParent)); err != nil {
 		return fail(c, "lifedrive.trash.restore_failed", "error.trash.restore_failed", true), nil
 	}
-	if _, err := c.api.FilesStat(access.authorSID, workPath(destination)); err == nil {
+	if _, err := c.api.FilesStat(access.sid, workPath(destination)); err == nil {
 		return failDetails(c, "lifedrive.file.already_exists", "error.file.already_exists", false, map[string]any{"path": destination}), nil
 	}
-	if err := c.api.FilesMv(access.authorSID, workPath(trashPath), workPath(destination), false); err != nil {
+	if err := c.api.FilesMv(access.sid, workPath(trashPath), workPath(destination), false); err != nil {
 		return fail(c, "lifedrive.trash.restore_failed", "error.trash.restore_failed", true), nil
 	}
 	version, err := commitDrive(c, access)
 	if err != nil {
-		_ = c.api.FilesMv(access.authorSID, workPath(destination), workPath(trashPath), false)
-		_, _ = c.api.FilesFlush(access.authorSID, driveWorkRoot)
+		_ = c.api.FilesMv(access.sid, workPath(destination), workPath(trashPath), false)
+		_, _ = c.api.FilesFlush(access.sid, driveWorkRoot)
 		return fail(c, "lifedrive.trash.restore_failed", "error.trash.restore_failed", true), nil
 	}
 	return ok(c, map[string]any{
@@ -243,10 +243,10 @@ func entryObjectPurge(c *ctx) (any, error) {
 	if err != nil {
 		return fail(c, "lifedrive.security.permission_denied", "error.security.permission_denied", false), nil
 	}
-	if _, err := c.api.FilesStat(access.authorSID, workPath(trashPath)); err != nil {
+	if _, err := c.api.FilesStat(access.sid, workPath(trashPath)); err != nil {
 		return fail(c, "lifedrive.object.purge_failed", "error.object.purge_failed", true), nil
 	}
-	if err := c.api.FilesRm(access.authorSID, workPath(trashPath), true, false); err != nil {
+	if err := c.api.FilesRm(access.sid, workPath(trashPath), true, false); err != nil {
 		return fail(c, "lifedrive.object.purge_failed", "error.object.purge_failed", true), nil
 	}
 	version, err := commitDrive(c, access)

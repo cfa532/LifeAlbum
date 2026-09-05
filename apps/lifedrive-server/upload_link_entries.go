@@ -21,12 +21,20 @@ type uploadGrant struct {
 	mid    string
 }
 
+// publicDriveAccess still runs on the author session, and is the reason the
+// application cannot yet be published once and shared by every node: a node
+// cannot obtain an author session for an application it did not publish.
+//
+// An upload link is a write by someone who has no device key and therefore no
+// session of their own, so the write has to run as somebody. Resolving that is
+// the remaining step -- see docs/LIFEDRIVE_UNIVERSAL_APP_AND_HTTPS.md. The
+// owner-side entries no longer depend on the author at all.
 func publicDriveAccess(c *ctx, author string) (*driveAccess, error) {
-	mid, err := c.api.MMCreate(author, c.str("aid"), driveExt, driveID, fileType, driveRight)
+	mid, err := driveMIDForNode()
 	if err != nil {
 		return nil, err
 	}
-	return &driveAccess{authorSID: author, driveMID: mid, version: "cur"}, nil
+	return &driveAccess{sid: author, driveMID: mid, version: "cur"}, nil
 }
 
 // authorizeUpload resolves the token to a live upload link. It returns a failure
@@ -125,10 +133,10 @@ func entryLinkUploadBegin(c *ctx) (any, error) {
 		return failDetails(c, "lifedrive.upload.too_large", "error.upload.too_large", false,
 			map[string]any{"max_bytes": grant.record.MaxBytes, "size": size}), nil
 	}
-	if _, err := ensureDriveRoot(c, grant.access.authorSID, grant.access.driveMID); err != nil {
+	if _, err := ensureDriveRoot(c, grant.access.sid, grant.access.driveMID); err != nil {
 		return fail(c, "lifedrive.upload.begin_failed", "error.upload.begin_failed", true), nil
 	}
-	handle, err := c.api.MFOpenTempFile(grant.access.authorSID)
+	handle, err := c.api.MFOpenTempFile(grant.access.sid)
 	if err != nil || handle == "" {
 		return fail(c, "lifedrive.upload.begin_failed", "error.upload.begin_failed", true), nil
 	}
@@ -197,7 +205,7 @@ func entryLinkUploadComplete(c *ctx) (any, error) {
 		return failDetails(c, "lifedrive.upload.too_large", "error.upload.too_large", false,
 			map[string]any{"max_bytes": grant.record.MaxBytes, "size": actualSize}), nil
 	}
-	auth := grant.access.authorSID
+	auth := grant.access.sid
 	if _, err := ensureDriveRoot(c, auth, grant.access.driveMID); err != nil {
 		return uploadCompleteFailure(c, "open_drive", err), nil
 	}

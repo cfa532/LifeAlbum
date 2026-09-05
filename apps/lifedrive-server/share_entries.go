@@ -78,6 +78,18 @@ func validToken(value string) bool {
 	return true
 }
 
+// registrySession returns the session the share registry is addressed under.
+//
+// The registry MiMei is deterministic in its author, so every entry that touches
+// it must agree on one session or share_create and share_open would address two
+// different registries and no published link would resolve. share_open is public
+// and has no caller, leaving only the author session -- so the registry stays on
+// the author while the drive itself has moved to the caller. Both converge when
+// the visitor path is solved; see docs/LIFEDRIVE_UNIVERSAL_APP_AND_HTTPS.md.
+func registrySession(c *ctx) (string, error) {
+	return authSID(c)
+}
+
 func shareRegistryMID(c *ctx, authorSID string) (string, error) {
 	mid, err := c.api.MMCreate(authorSID, c.str("aid"), shareExt, shareMark, fileType, driveRight)
 	if err != nil {
@@ -320,18 +332,22 @@ func entryShareCreate(c *ctx) (any, error) {
 	}
 	// Staged tree, not the committed one: publishShare copies from there, and an
 	// upload link delivers into it.
-	if _, err := c.api.FilesStat(access.authorSID, workPath(path)); err != nil {
+	if _, err := c.api.FilesStat(access.sid, workPath(path)); err != nil {
 		return fail(c, "lifedrive.share.invalid_path", "error.share.invalid_path", false), nil
 	}
-	mid, err := shareRegistryMID(c, access.authorSID)
+	registrySID, err := registrySession(c)
 	if err != nil {
 		return fail(c, "lifedrive.share.create_failed", "error.share.create_failed", true), nil
 	}
-	registry, err := readShares(c, access.authorSID, mid)
+	mid, err := shareRegistryMID(c, registrySID)
 	if err != nil {
 		return fail(c, "lifedrive.share.create_failed", "error.share.create_failed", true), nil
 	}
-	registry, _ = sweepExpired(c, access.authorSID, registry, time.Now().UTC())
+	registry, err := readShares(c, registrySID, mid)
+	if err != nil {
+		return fail(c, "lifedrive.share.create_failed", "error.share.create_failed", true), nil
+	}
+	registry, _ = sweepExpired(c, access.sid, registry, time.Now().UTC())
 	for _, existing := range registry.Shares {
 		if existing.Token == token {
 			return fail(c, "lifedrive.share.invalid_token", "error.share.invalid_token", false), nil
@@ -342,7 +358,7 @@ func entryShareCreate(c *ctx) (any, error) {
 	}
 	shareMID, shareVersion := "", ""
 	if kind != "upload" {
-		shareMID, shareVersion, err = publishShare(c, access.authorSID, c.str("aid"), token, path)
+		shareMID, shareVersion, err = publishShare(c, access.sid, c.str("aid"), token, path)
 		if err != nil {
 			logError(c, "share publish failed: %v", err)
 			return fail(c, "lifedrive.share.create_failed", "error.share.create_failed", true), nil
@@ -355,8 +371,8 @@ func entryShareCreate(c *ctx) (any, error) {
 	}
 	record.PasswordHash = passwordHash
 	registry.Shares = append(registry.Shares, record)
-	if err := writeShares(c, access.authorSID, mid, registry); err != nil {
-		releaseShare(c, access.authorSID, record)
+	if err := writeShares(c, registrySID, mid, registry); err != nil {
+		releaseShare(c, access.sid, record)
 		logError(c, "share create failed: %v", err)
 		return fail(c, "lifedrive.share.create_failed", "error.share.create_failed", true), nil
 	}
@@ -368,17 +384,21 @@ func entryShareList(c *ctx) (any, error) {
 	if err != nil {
 		return fail(c, "lifedrive.security.permission_denied", "error.security.permission_denied", false), nil
 	}
-	mid, err := shareRegistryMID(c, access.authorSID)
+	registrySID, err := registrySession(c)
+	if err != nil {
+		return fail(c, "lifedrive.share.create_failed", "error.share.create_failed", true), nil
+	}
+	mid, err := shareRegistryMID(c, registrySID)
 	if err != nil {
 		return fail(c, "lifedrive.share.list_failed", "error.share.list_failed", true), nil
 	}
-	registry, err := readShares(c, access.authorSID, mid)
+	registry, err := readShares(c, registrySID, mid)
 	if err != nil {
 		return fail(c, "lifedrive.share.list_failed", "error.share.list_failed", true), nil
 	}
-	registry, swept := sweepExpired(c, access.authorSID, registry, time.Now().UTC())
+	registry, swept := sweepExpired(c, access.sid, registry, time.Now().UTC())
 	if swept {
-		if err := writeShares(c, access.authorSID, mid, registry); err != nil {
+		if err := writeShares(c, registrySID, mid, registry); err != nil {
 			logError(c, "share sweep write failed: %v", err)
 		}
 	}
@@ -400,11 +420,15 @@ func entryShareRevoke(c *ctx) (any, error) {
 	if err != nil {
 		return fail(c, "lifedrive.security.permission_denied", "error.security.permission_denied", false), nil
 	}
-	mid, err := shareRegistryMID(c, access.authorSID)
+	registrySID, err := registrySession(c)
+	if err != nil {
+		return fail(c, "lifedrive.share.create_failed", "error.share.create_failed", true), nil
+	}
+	mid, err := shareRegistryMID(c, registrySID)
 	if err != nil {
 		return fail(c, "lifedrive.share.revoke_failed", "error.share.revoke_failed", true), nil
 	}
-	registry, err := readShares(c, access.authorSID, mid)
+	registry, err := readShares(c, registrySID, mid)
 	if err != nil {
 		return fail(c, "lifedrive.share.revoke_failed", "error.share.revoke_failed", true), nil
 	}
@@ -412,7 +436,7 @@ func entryShareRevoke(c *ctx) (any, error) {
 	removed := false
 	for _, record := range registry.Shares {
 		if record.Token == token {
-			releaseShare(c, access.authorSID, record)
+			releaseShare(c, access.sid, record)
 			removed = true
 			continue
 		}
@@ -422,7 +446,7 @@ func entryShareRevoke(c *ctx) (any, error) {
 		return fail(c, "lifedrive.share.not_found", "error.share.not_found", false), nil
 	}
 	registry.Shares = remaining
-	if err := writeShares(c, access.authorSID, mid, registry); err != nil {
+	if err := writeShares(c, registrySID, mid, registry); err != nil {
 		return fail(c, "lifedrive.share.revoke_failed", "error.share.revoke_failed", true), nil
 	}
 	return ok(c, map[string]any{"token": token, "revoked": true}), nil

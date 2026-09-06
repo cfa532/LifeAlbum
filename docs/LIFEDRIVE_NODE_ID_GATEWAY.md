@@ -10,12 +10,13 @@ introduced, and it assumes the reader already knows
 The published client is one static page served from `drive.inoku.uk`. It belongs
 to no household, so after pairing it has to find the household's own node.
 
-Today it does that by name. The identity file carries `public_username`, and
+It used to do that by name, and no longer does; this section describes what was
+removed and why. The identity file carries `public_username`, and
 `useHomeNode` builds `https://<public_username>.inoku.uk`. That name has to
 resolve, and it has to terminate somewhere that can reach the node, so each
 household costs a DNS record and an nginx `server` block on AV1 forwarding to
-that household's address. `minipc.inoku.uk` is exactly that: a vhost whose only
-job is to carry TLS for one machine.
+that household's address. `minipc.inoku.uk` was exactly that: a vhost whose only
+job was to carry TLS for one machine. It has been deleted.
 
 Three things are wrong with it.
 

@@ -307,7 +307,15 @@ async function bootstrapOwner(){
   if(demoMode){ownerMid.value="demo-lifeDrive-file-mimei";authState.value="authenticated";connectionState.value="offline";await loadOwnerProfile();return}
   // Point at this owner's node before anything calls it. The identity names the
   // household, and its node is that name's registered address.
-  try{ownerDevice.value=await loadDeviceIdentity(LIFEDRIVE_APP_ID);if(ownerDevice.value)useNode(ownerDevice.value.nodeId??"")}catch{ownerDevice.value=null;authError.value="This browser could not open its protected device identity."}
+  // An identity stored before node-id routing carries no node, and nothing in
+  // the browser can supply one: the node id is written by the household's own
+  // node when it issues the identity. Ask for the file again rather than failing
+  // later with a message about a node the owner never removed.
+  try{
+    ownerDevice.value=await loadDeviceIdentity(LIFEDRIVE_APP_ID);
+    if(ownerDevice.value&&!ownerDevice.value.nodeId){ownerDevice.value=null;authState.value="required";authError.value="This browser was paired before LifeDrive addressed nodes by id. Pair it again with the identity file from your node.";return}
+    if(ownerDevice.value)useNode(ownerDevice.value.nodeId??"")
+  }catch{ownerDevice.value=null;authError.value="This browser could not open its protected device identity."}
   const restored=getOwnerSession();
   if(!restored){if(ownerDevice.value){await submitOwnerLogin()}else authState.value="required";return}
   try{const access=await validateOwnerSession();ownerMid.value=access.drive_mid??"";ownerSession.value=restored;authState.value="authenticated";await Promise.all([loadOwnerProfile(),syncFromLeither()])}
@@ -317,7 +325,7 @@ async function submitOwnerLogin(){
   if(authBusy.value||!ownerDevice.value)return;
   authBusy.value=true;authState.value="checking";authError.value="";
   try{const session=await loginOwner();const access=await validateOwnerSession();ownerMid.value=access.drive_mid??"";ownerSession.value=session;authState.value="authenticated";await Promise.all([loadOwnerProfile(),syncFromLeither()])}
-  catch(error){await logoutOwner();ownerMid.value="";ownerSession.value=null;authState.value="required";const code=error instanceof Error?error.message:"";authError.value=code.includes("bootstrap.unavailable")?"This identity does not name a LifeDrive node, so there is nowhere to sign in.":code.includes("ed25519_unavailable")?"This browser cannot use the Ed25519 device key required by Leither.":code.includes("permission")||code.includes("not_owner")?"This device key is not authorized for this LifeDrive.":"LifeDrive could not verify this device with Leither."}
+  catch(error){await logoutOwner();ownerMid.value="";ownerSession.value=null;authState.value="required";const code=error instanceof Error?error.message:"";authError.value=code.includes("bootstrap.unavailable")?"This identity file does not name a node. Create a new one on your LifeDrive node and pair with that.":code.includes("ed25519_unavailable")?"This browser cannot use the Ed25519 device key required by Leither.":code.includes("permission")||code.includes("not_owner")?"This device key is not authorized for this LifeDrive.":"LifeDrive could not verify this device with Leither."}
   finally{authBusy.value=false}
 }
 function chooseIdentityFile(){identityFileInput.value?.click()}

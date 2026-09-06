@@ -196,8 +196,16 @@ func entryHealth(c *ctx) (any, error) {
 	if failure := versionFailure(c); failure != nil {
 		return failure, nil
 	}
+	// The identifier this node answers as -- the first line of "Leither swarm
+	// id". It names the node itself rather than whatever address the browser
+	// happened to reach it through, so it stays true however the client is
+	// routed. Empty when the runtime does not supply it; the client shows the
+	// row only when it has a value.
+	nodeID, _ := c.api.GetVar("", "hostid")
+	hostID, _ := nodeID.(string)
 	return ok(c, map[string]any{
 		"service": "LifeDriveServerApp", "server_version": serverVersion, "status": "ok",
+		"node_id": hostID,
 		"development_stage": "file-storage-api", "storage_authority": "file-type-mimei",
 		"runtime": "leither-go-mapp", "module_loading": false,
 		"mutation_commit": "FilesFlush+MFSetCid", "database_mimei_allowed": false,

@@ -1,0 +1,155 @@
+# Reaching a household node by its node id
+
+Status: design. Nothing here is built yet. It replaces the per-household
+subdomain that `useHomeNode` introduced, and it assumes the reader already knows
+`LIFEDRIVE_UNIVERSAL_APP_AND_HTTPS.md`.
+
+## What is wrong with what runs today
+
+The published client is one static page served from `drive.inoku.uk`. It belongs
+to no household, so after pairing it has to find the household's own node.
+
+Today it does that by name. The identity file carries `public_username`, and
+`useHomeNode` builds `https://<public_username>.inoku.uk`. That name has to
+resolve, and it has to terminate somewhere that can reach the node, so each
+household costs a DNS record and an nginx `server` block on AV1 forwarding to
+that household's address. `minipc.inoku.uk` is exactly that: a vhost whose only
+job is to carry TLS for one machine.
+
+Three things are wrong with it.
+
+- **It does not scale.** Every household is a DNS record plus a vhost plus a
+  certificate name, all created by hand, all on one machine.
+- **It puts a node's address in DNS.** A household on a dynamic address has to
+  update a record it does not own. Moving a household to another node is an
+  operator task, not the household's.
+- **It is not how Leither addresses anything else.** Leither already resolves a
+  node from its id. Introducing a second, DNS-shaped naming system beside it
+  means two sources of truth about where a node is.
+
+The subdomain was the shortest path to a working `drive.inoku.uk` and it did its
+job. It is not the design.
+
+## The constraint that forces a gateway
+
+The obvious fix is for the client to resolve the node itself and talk to it
+directly. It cannot, and the reason is not Leither's.
+
+`drive.inoku.uk` is HTTPS, because LifeDrive signs in with a WebCrypto Ed25519
+device key and WebCrypto requires a secure origin. Leither advertises node
+addresses as bare `host:port` — `get_node_ips.js` splits a comma-separated list
+of exactly that shape — which resolve to `http://`. A browser blocks every
+`http://` subresource from an HTTPS page as mixed content. So the client can
+learn the correct address and still not be allowed to use it.
+
+TweetWeb does not hit this because it is served over HTTP. That is not a
+precedent to follow: its authentication is the old scheme and is being migrated
+to the same device-key method LifeDrive uses, which will put TweetWeb behind the
+same secure-origin requirement.
+
+So something with a certificate has to sit between the browser and the node.
+The question is only what it keys on. Keying on a hostname is what we have.
+Keying on the node id is this design.
+
+## The design
+
+One gateway, one certificate, no per-household configuration.
+
+The browser addresses a node by putting the node id in the request path:
+
+```
+https://gw.inoku.uk/n/<nodeid>/webapi/
+wss://gw.inoku.uk/n/<nodeid>/ws/
+https://gw.inoku.uk/n/<nodeid>/mm/<mid>:<ver>/<name>
+```
+
+The gateway strips `/n/<nodeid>`, resolves the id to a current address, and
+proxies the rest of the request there over HTTP. It terminates TLS and nothing
+else: it holds no household state, issues no credentials, and reads nothing it
+forwards. Adding a household requires no change to it.
+
+The client's side of this is small. `useHomeNode(publicUsername)` becomes
+`useNode(nodeId)`, and `nodeUrl()` returns `https://gw.inoku.uk/n/<nodeid>`
+instead of `https://<username>.inoku.uk`. Every call site already goes through
+`nodeUrl()`, including `shareContentUrl`, so the shape of the change is a
+one-line substitution plus deleting `homeNodeUrl` and `HOME_NODE_SUFFIX`.
+
+`public_username` stops being routing and goes back to being a display name.
+
+### Where the node id comes from
+
+The identity file. It is written by `lifeDrive-owner.sh` at pairing time, on the
+node itself, so the node can record its own id in the bundle — `lapi.GetVar("",
+"hostid")` returns it, and it is the short first line of `Leither swarm id`. The
+`health` entry already returns it today, which is how the Technical details row
+is populated.
+
+Adding `node_id` to the identity bundle is a new field beside `app_id` and
+`uid`. Old identity files will not have it, and pairing must say so plainly
+rather than guessing a node.
+
+### How the gateway resolves an id
+
+`lapi.GetVar("", "ips", "<nodeid>")` returns a comma-separated list of
+`host:port`, which is what TweetWeb's `get_node_ip` and `get_node_ips` entries
+already serve to browsers. The gateway does the same lookup, so the browser
+never needs it and never sees an address.
+
+The gateway needs a Leither node of its own to ask. AV1 already runs one and is
+already the machine terminating TLS for `drive.inoku.uk`, so the gateway is a
+small service beside it rather than new infrastructure.
+
+Resolution should be cached briefly — a household's address changes rarely, and
+a lookup per request would make every RPC pay for a DHT round trip. A short TTL
+with a re-resolve on connection failure is enough; the failure path matters more
+than the TTL, because a household on a dynamic address will change underneath a
+cached entry.
+
+## What this fixes and what it does not
+
+It removes per-household DNS, per-household vhosts, and the hairpin through a
+named front. It makes moving a household to another node a matter of pairing a
+new identity, not an operator editing records. It leaves exactly one place that
+knows how to reach a node, and it is the place Leither already knows.
+
+It does not remove the gateway itself. A browser on an HTTPS origin cannot talk
+to an `http://` node, and no amount of node-id routing changes that. What
+changes is that one gateway serves every household instead of one vhost serving
+one. If nodes ever serve HTTPS themselves the client can address them directly
+and the gateway becomes optional; nothing here prevents that.
+
+It also does not hide a node's address from the network. `GetVar("", "ips", …)`
+is public and TweetWeb already exposes it to browsers. The gateway keeps the
+address out of the *browser's* requests, which is a smaller claim.
+
+## Not yet verified
+
+- **`GetVar` with three arguments from the Go MApp.** The Go side calls
+  `c.api.GetVar(sid, "userid")` with two. `GetVar("", "ips", nodeid)` needs a
+  third, and whether `lapi.LApi` accepts it from interpreted Go — as opposed to
+  the JavaScript runtime TweetWeb uses — is unconfirmed. If it does not, the
+  gateway resolves the id by asking a node over `/webapi/` instead, which is a
+  different implementation of the same step, not a different design.
+- **WebSocket proxying through a path prefix.** Sign-in runs over `/ws/`, and
+  the gateway must carry the upgrade after rewriting the path. nginx does this
+  routinely; it has not been tried here.
+- **Whether Leither's own responses ever contain absolute node URLs.** If any
+  response embeds `http://host:port`, the browser will follow it out of the
+  gateway and hit mixed content. The entry loader already does this — it builds
+  `http://` from the bootstrap `ips` — which is why the shared client bypasses
+  it. Other responses have not been audited.
+
+## Traps already paid for
+
+- **A vhost that answers is not the node.** `minipc.inoku.uk` returned 200 for
+  weeks while terminating on AV1's own Leither, because a wildcard `*.inoku.uk`
+  block matched it. A marked request appeared twice in AV1's log and never in
+  minipc's. Verify a route by looking at the destination's log, not the status
+  code.
+- **CORS preflight is not implied by CORS.** Leither answers `OPTIONS` with an
+  allow-origin but names no allowed headers or methods, so a cross-origin POST
+  with `Content-Type: application/json` is blocked before it leaves the browser.
+  The client falls back to its local cache and still reports itself connected.
+  The gateway must answer preflight itself.
+- **`ver=last` serves a compiled MApp until the service restarts.** Republishing
+  does not displace it. Test with an explicit `&ver=<n>`.

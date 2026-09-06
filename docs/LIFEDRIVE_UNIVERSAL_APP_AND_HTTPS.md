@@ -319,6 +319,13 @@ move that made the drive itself work.
 - AV1's registry maps a name to a node, not to an app MID, and no longer needs
   to sync per-household application content.
 
+## Superseded: reaching a household node
+
+The per-household `<username>.inoku.uk` name described here was the shortest
+path to a working shared client and is what runs today. It does not scale and it
+is not how Leither addresses a node. `LIFEDRIVE_NODE_ID_GATEWAY.md` replaces it
+with one gateway that routes by node id.
+
 ## Not yet verified
 
 - **Inbound 8880 on gen8.** Only 8002 is forwarded today, so any other port

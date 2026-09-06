@@ -293,7 +293,7 @@ export async function validateOwnerSession() {
 }
 
 export async function getLeitherHealth() {
-  return run<{ service: string; status: string; storage_authority: string; server_version?: string }>("health");
+  return run<{ service: string; status: string; storage_authority: string; server_version?: string; node_id?: string }>("health");
 }
 
 export async function getStorageSettings() {

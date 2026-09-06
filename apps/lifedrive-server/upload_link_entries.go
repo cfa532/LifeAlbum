@@ -21,15 +21,18 @@ type uploadGrant struct {
 	mid    string
 }
 
-// publicDriveAccess still runs on the author session, and is the reason the
-// application cannot yet be published once and shared by every node: a node
-// cannot obtain an author session for an application it did not publish.
+// publicDriveAccess resolves the drive for a delivery that has no owner behind
+// it. The session is the application's, granted deliverRight on this drive when
+// the owner published the link.
 //
-// An upload link is a write by someone who has no device key and therefore no
-// session of their own, so the write has to run as somebody. Resolving that is
-// the remaining step -- see docs/LIFEDRIVE_UNIVERSAL_APP_AND_HTTPS.md. The
-// owner-side entries no longer depend on the author at all.
-func publicDriveAccess(c *ctx, author string) (*driveAccess, error) {
+// This used to run on the author session and carried a note saying that was why
+// the application could not be published once, because a node supposedly cannot
+// obtain an author session for an application it did not publish. That was
+// wrong: measured on gen8, which only ever synced the application, both
+// BELoginAsAuthor and BELoginAsApp return a session. The real obstacle was
+// never the session but the rights -- a drive is authored by its owner's device,
+// so whoever delivers has to be granted.
+func publicDriveAccess(c *ctx, deliverer string) (*driveAccess, error) {
 	mid, _, err := driveMIDForNode()
 	if err != nil {
 		return nil, err
@@ -37,7 +40,7 @@ func publicDriveAccess(c *ctx, author string) (*driveAccess, error) {
 	if mid == "" {
 		return nil, fmt.Errorf("no drive recorded for this node")
 	}
-	return &driveAccess{sid: author, driveMID: mid, version: "cur"}, nil
+	return &driveAccess{sid: deliverer, driveMID: mid, version: "cur"}, nil
 }
 
 // authorizeUpload resolves the token to a live upload link. It returns a failure
@@ -60,15 +63,11 @@ func authorizeUpload(c *ctx) (*uploadGrant, map[string]any) {
 	if err != nil {
 		return nil, fail(c, "lifedrive.upload.begin_failed", "error.upload.begin_failed", true)
 	}
-	// Delivering the file does need one, and a sender has none. This is the last
-	// author dependency in the application and the one thing still standing
-	// between it and being published once: a node running an application it did
-	// not publish has no author session, so an upload link cannot accept a write
-	// there. Reading a share link is unaffected -- that path is now session-less
-	// end to end.
-	author, err := authSID(c)
+	// Delivering the file does need a session, and a sender has none, so the
+	// application supplies one. Reading a share link stays session-less.
+	deliverer, err := authSID(c)
 	if err != nil {
-		logError(c, "upload link cannot accept a delivery without an author session: %v", err)
+		logError(c, "upload link cannot accept a delivery without a delivery session: %v", err)
 		return nil, fail(c, "lifedrive.upload.begin_failed", "error.upload.begin_failed", true)
 	}
 	for index, record := range registry.Shares {
@@ -89,7 +88,7 @@ func authorizeUpload(c *ctx) (*uploadGrant, map[string]any) {
 		if shareExhausted(record) {
 			return nil, fail(c, "lifedrive.share.exhausted", "error.share.exhausted", false)
 		}
-		access, accessErr := publicDriveAccess(c, author)
+		access, accessErr := publicDriveAccess(c, deliverer)
 		if accessErr != nil {
 			return nil, fail(c, "lifedrive.upload.begin_failed", "error.upload.begin_failed", true)
 		}
@@ -145,10 +144,12 @@ func entryLinkUploadBegin(c *ctx) (any, error) {
 			map[string]any{"max_bytes": grant.record.MaxBytes, "size": size}), nil
 	}
 	if _, err := ensureDriveRoot(c, grant.access.sid, grant.access.driveMID); err != nil {
+		logError(c, "link upload begin: open drive root mid=%s: %v", grant.access.driveMID, err)
 		return fail(c, "lifedrive.upload.begin_failed", "error.upload.begin_failed", true), nil
 	}
 	handle, err := c.api.MFOpenTempFile(grant.access.sid)
 	if err != nil || handle == "" {
+		logError(c, "link upload begin: open temp file: %v", err)
 		return fail(c, "lifedrive.upload.begin_failed", "error.upload.begin_failed", true), nil
 	}
 	return ok(c, map[string]any{

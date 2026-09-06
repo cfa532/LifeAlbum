@@ -101,13 +101,20 @@ must also not require `location.port`, which is empty on 443. Fixed in `9c7c7ed`
 
 ## One published app, owned by the user's key
 
-**A node cannot obtain an author session for an app it did not publish.** With
-minipc's app synced onto AV1 so AV1 could execute it, resolving a share token
-returned `open_failed`, which on that path comes only from `authSID()` or the
-`MMCreate` behind it -- `readShares` returns an empty registry rather than an
-error when the MiMei is absent. The node that published the app returns
-`not_found` for the same call. This is why each node publishes its own copy
-today: every mutation runs on `BELoginAsAuthor()`.
+**Corrected, 2026-09-06: a node can obtain an author session for an app it did
+not publish.** This section used to assert the opposite, inferring it from a
+share token that returned `open_failed` on AV1 after the app was synced there.
+That inference was wrong -- something else on that path failed. Measured
+directly since, by an entry that calls both and reports what comes back:
+
+| node | relationship to the app | `BELoginAsAuthor` | `BELoginAsApp` |
+|---|---|---|---|
+| minipc | the upload's service node | session, uid `5lrADJp...` | session, uid = the app MID |
+| gen8 | only ever synced it | session, uid `5lrADJp...` | session, uid = the app MID |
+
+So neither session is a reason to publish per node. The reason to run mutations
+on the caller's session is ownership: a drive should belong to the owner's key,
+not to whoever published the application.
 
 **A device key can do the whole drive lifecycle itself.** Run under a paired
 device's session, with no author session involved:
@@ -188,11 +195,26 @@ application ad hoc without providing it, and the new version had never been
 announced. Neither condition applies to a published application on a node that
 installed it normally.
 
-That this works at all is the point of the caller-session change. A node running
-an application it did not publish has no author session, so everything the
-application does on that node has to run as the caller or as nobody. TweetWeb
-meets that bar because it operates on MiMeis its users own. LifeDrive now does
-too, apart from the one write a visitor cannot authorize -- see below.
+That this works at all is the point of the caller-session change -- though not
+for the reason first given here. A node does have an author session; what it
+does not have is any right to write a drive the owner's device authored. So
+every mutation runs as the caller, and the one write with no caller behind it --
+an upload link delivery -- runs as the author session, which the owner grants
+`DataRight_Operate` on their drive and share registry when they publish the
+link. The application identity would have been the tidier choice, but
+`MFOpenTempFile` answers 1101 for it exactly as it does for the caller and for
+anonymous; the author is the only identity that can open a node temp file.
+
+Both identities can be assumed by any node running this application, so the
+boundary here is the application's own code rather than a key -- the same
+boundary as every other entry. The grant is per drive and made only when an
+owner publishes an upload link.
+
+Verified end to end on minipc: an owner published a link, a visitor with no
+identity delivered a file through it, the file was committed to the drive as
+`link-delivery-test (Z6rUbs8y).txt`, and the link's remaining count went from 5
+to 4 -- which also exercises the registry grant. TweetWeb meets the same bar by
+operating on MiMeis its users own.
 
 ### What has been built
 

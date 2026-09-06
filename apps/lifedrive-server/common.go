@@ -20,9 +20,16 @@ const (
 	uploadScratchExt = "lifedrive.upload-scratch/v1"
 	trashRoot        = "/.lifedrive-trash"
 	driveRight       = uint64(0x07276704)
-	fileType         = byte(1)
-	maxItems         = 10000
-	maxReadChunk     = 524288
+	// deliverRight is DataRight_Operate: Execute, Write and Read. It is what a
+	// uid needs to commit to a MiMei it did not author -- verified against a live
+	// drive, where a granted device committed with MFSetCid while the author
+	// stayed unchanged. It is not driveRight: that is the MiMei creation right,
+	// and granting it to a uid yields 0x88, which getright reports as "Publish"
+	// and which cannot write.
+	deliverRight = uint64(0x07)
+	fileType     = byte(1)
+	maxItems     = 10000
+	maxReadChunk = 524288
 	// Upload requests start small to keep HTTP memory and retry costs bounded.
 	// The client may grow successful transfers up to the server-enforced limit.
 	uploadMinChunkSize     = 256 * 1024
@@ -88,6 +95,23 @@ func logError(c *ctx, format string, values ...any) {
 	c.api.Error("LifeDrive Go "+c.entry+": "+format, values...)
 }
 
+// authSID logs in as the application's author.
+//
+// An upload link is a write by someone with no device key and therefore no
+// session, so the write has to run as somebody, and this is the one identity
+// that can open a node temp file -- MFOpenTempFile answers 1101 for the caller,
+// for anonymous, and for the application identity alike.
+//
+// It is available on every node running the application, not only the one that
+// published it: measured on gen8, which had only ever synced it. What the
+// session does not carry is any right over a household's drive, since the
+// owner's device authors that. The owner grants this uid deliverRight when they
+// publish an upload link, so it can write only where an owner has said so.
+//
+// That grant is worth understanding: this identity, and the application
+// identity, can both be assumed by any node running this application. The
+// boundary is therefore the application's own code, not the key -- the same
+// boundary as every other entry here.
 func authSID(c *ctx) (string, error) {
 	sid, err := c.api.BELoginAsAuthor()
 	if err != nil {

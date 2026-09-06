@@ -395,6 +395,31 @@ func entryShareCreate(c *ctx) (any, error) {
 	if len(registry.Shares) >= maxShares {
 		return fail(c, "lifedrive.share.too_many", "error.share.too_many", false), nil
 	}
+	// An upload link is delivered by the identity authSID returns, which authors
+	// neither the drive nor this registry. Grant it here, while the owner's
+	// session is in hand: only a MiMei's author may grant on it, and the owner
+	// authors both. Without this the delivery reaches Leither and is refused with
+	// 1101, which is what "the last author dependency" actually was -- the
+	// session was always obtainable, the rights were not.
+	if kind == "upload" {
+		delivererSession, sessionErr := authSID(c)
+		if sessionErr != nil {
+			logError(c, "upload link: no delivery session: %v", sessionErr)
+			return fail(c, "lifedrive.share.create_failed", "error.share.create_failed", true), nil
+		}
+		delivererUID, _ := c.api.GetVar(delivererSession, "userid")
+		deliverer, _ := delivererUID.(string)
+		if !validMID(deliverer) {
+			logError(c, "upload link: application session has no uid")
+			return fail(c, "lifedrive.share.create_failed", "error.share.create_failed", true), nil
+		}
+		for _, target := range []string{access.driveMID, mid} {
+			if err := c.api.MMSetRight(access.sid, target, deliverer, deliverRight); err != nil {
+				logError(c, "upload link: grant %s on %s: %v", deliverer, target, err)
+				return fail(c, "lifedrive.share.create_failed", "error.share.create_failed", true), nil
+			}
+		}
+	}
 	shareMID, shareVersion := "", ""
 	if kind != "upload" {
 		shareMID, shareVersion, err = publishShare(c, access.sid, c.str("aid"), token, path)

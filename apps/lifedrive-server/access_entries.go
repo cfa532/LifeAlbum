@@ -205,7 +205,7 @@ func entryHealth(c *ctx) (any, error) {
 	hostID, _ := nodeID.(string)
 	return ok(c, map[string]any{
 		"service": "LifeDriveServerApp", "server_version": serverVersion, "status": "ok",
-		"node_id": hostID,
+		"node_id":           hostID,
 		"development_stage": "file-storage-api", "storage_authority": "file-type-mimei",
 		"runtime": "leither-go-mapp", "module_loading": false,
 		"mutation_commit": "FilesFlush+MFSetCid", "database_mimei_allowed": false,

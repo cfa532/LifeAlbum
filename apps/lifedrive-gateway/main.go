@@ -90,7 +90,7 @@ func (g *gateway) resolve(nodeID string, ignoreCache bool) (string, error) {
 	if !payload.Success {
 		return "", errNotResolved
 	}
-	address := firstPublic(payload.Data.Addresses)
+	address := reachable(payload.Data.Addresses)
 	if address == "" {
 		return "", errNotResolved
 	}
@@ -107,28 +107,60 @@ func (e gatewayError) Error() string { return string(e) }
 
 const errNotResolved = gatewayError("no reachable address for that node")
 
-// firstPublic prefers IPv4. A gateway with no IPv6 route would otherwise pin a
-// household to an address it cannot reach, and the failure would look like the
-// node being down.
-func firstPublic(addresses []string) string {
-	var v6 string
-	for _, address := range addresses {
-		host, _, err := net.SplitHostPort(address)
-		if err != nil {
-			continue
-		}
-		ip := net.ParseIP(strings.Trim(host, "[]"))
-		if ip == nil || ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() {
-			continue
-		}
-		if ip.To4() != nil {
-			return address
-		}
-		if v6 == "" {
-			v6 = address
-		}
+// sharedAddressSpace is RFC 6598 carrier-grade NAT, 100.64.0.0/10. Tailscale
+// hands out addresses from it, and a node publishes its Tailscale address
+// alongside its real one. net.IP.IsPrivate covers only RFC 1918, so without this
+// the range looks routable and the gateway picks an address it cannot reach.
+var sharedAddressSpace = net.IPNet{IP: net.IPv4(100, 64, 0, 0), Mask: net.CIDRMask(10, 32)}
+
+func plausiblyPublic(address string) bool {
+	host, _, err := net.SplitHostPort(address)
+	if err != nil {
+		return false
 	}
-	return v6
+	ip := net.ParseIP(strings.Trim(host, "[]"))
+	if ip == nil || ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() ||
+		ip.IsUnspecified() || sharedAddressSpace.Contains(ip) {
+		return false
+	}
+	return true
+}
+
+// reachable picks an address by connecting to it.
+//
+// Filtering by range cannot answer this. A node publishes every address it has
+// -- LAN, VPN, carrier NAT, public -- in an order that varies between lookups,
+// and which of them this gateway can reach depends on where the gateway sits,
+// not on what the address looks like. Guessing produced a household that worked
+// on one request and returned 502 on the next, purely because the order changed.
+//
+// So dial. IPv4 first: a gateway with no IPv6 route would otherwise pin a
+// household to an address it cannot use, and the failure would look like the
+// node being down.
+func reachable(addresses []string) string {
+	candidates := make([]string, 0, len(addresses))
+	var v6 []string
+	for _, address := range addresses {
+		if !plausiblyPublic(address) {
+			continue
+		}
+		if host, _, err := net.SplitHostPort(address); err == nil &&
+			net.ParseIP(strings.Trim(host, "[]")).To4() == nil {
+			v6 = append(v6, address)
+			continue
+		}
+		candidates = append(candidates, address)
+	}
+	for _, address := range append(candidates, v6...) {
+		connection, err := net.DialTimeout("tcp", address, 4*time.Second)
+		if err != nil {
+			log.Printf("candidate %s unreachable: %v", address, err)
+			continue
+		}
+		connection.Close()
+		return address
+	}
+	return ""
 }
 
 // splitNodePath pulls the node id out of /n/<nodeid>/<rest>.

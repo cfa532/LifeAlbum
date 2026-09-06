@@ -165,11 +165,44 @@ Measured through `https://gw.inoku.uk/n/5TVMyFk.../`:
   `http://` from the bootstrap `ips` — which is why the shared client bypasses
   it. Other responses have not been audited.
 
+## Rights are enforced natively, and grants work
+
+Measured on gen8, whose drive `9yRvL7oHQ4qaxPFDwDljKeb5pZ0` is authored by the
+node itself (`ReyCU...`) because it predates caller-session drives.
+
+The paired device `q9Xd5zys...` began with `Effective Right: 0x04
+(DataRight_Read)` and could not commit. After
+`mimei setright --mid <drive> <uid> 7` gave it `0x07 (DataRight_Operate)`, the
+same device created a folder through the client and `MFSetCid` accepted it. The
+drive's author did not change.
+
+The masks are small and `getright` decodes them: `1` Execute, `2` Write, `4`
+Read, `7` Operate. The MiMei creation right (`0x07276704`) is a different thing
+and is not a per-user mask -- passing it grants something unrelated.
+
+This settles a question that was open since the device registry was removed:
+**a device that is not a drive's author can commit to it if granted.** So
+per-device identities, multi-device households and real revocation are all
+available through Leither's own rights, with no application-level registry. It
+also supersedes an earlier note claiming `MMGetRight` reports the same read-only
+default for granted and ungranted uids; `getright` reported the grant correctly
+here.
+
+The consequence for `lifeDrive-owner.sh --add-device` is that it should grant on
+the *recorded* drive MID rather than on a drive it creates itself.
+
 ## Traps already paid for
 
 - **A node address is no longer an origin.** `new URL(nodeUrl())` followed by
   `pathname = "/ws/"` threw away the `/n/<nodeid>` prefix and attempted sign-in
   against the gateway root. Append to the node URL; never set its path.
+- **A node's published addresses include ones only it can reach.** Leither
+  returns LAN, VPN and carrier-NAT addresses beside the public one, in an order
+  that varies between lookups. Go's `net.IP.IsPrivate` does not cover RFC 6598
+  (100.64.0.0/10), which is what Tailscale hands out, so a filter by range
+  picked gen8's Tailscale address and the household returned 502 on some
+  requests and 101 on others. Reachability is not a property of an address:
+  dial the candidates and keep the one that answers.
 - **A wildcard preflight fails a credentialed request.** hprose sets
   `withCredentials` unconditionally, so every LifeDrive call is credentialed, and
   a browser rejects `Access-Control-Allow-Origin: *` on the preflight for one.

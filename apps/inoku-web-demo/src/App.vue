@@ -9,7 +9,7 @@ import {
 } from "lucide-vue-next";
 import { deleteFileBlob, getFileBlob, LIFEDRIVE_APP_ID, loadDriveState, putFileBlob, saveDriveState } from "./driveStorage";
 import { installDeviceIdentity, installPastedDeviceIdentity, loadDeviceIdentity, removeDeviceIdentity, type DeviceIdentityMetadata } from "./deviceIdentity";
-import { useHomeNode } from "./leitherRuntime";
+import { useNode } from "./leitherRuntime";
 import { copyOnLeither, createShareOnLeither, uploadOverLink, openShare as resolveShareToken, shareContentUrl, createFolderOnLeither, getLeitherHealth, getOwnerProfile, getOwnerSession, getStorageSettings, LEITHER_NODE_URL, listLeitherObjects, listLeitherTrash, loginOwner, logoutOwner, moveOnLeither, purgeOnLeither, readFromLeither, restoreOnLeither, setOwnerProfile, setStorageMax, trashOnLeither, type RemoteObject, type StorageSettings, uploadProfileAvatar, uploadToLeither, validateOwnerSession } from "./leitherClient";
 import type { OwnerSession } from "./ownerAuth";
 
@@ -101,7 +101,7 @@ const storageUsagePercent=computed(()=>storageSettings.value?.storage_max_bytes?
 const activeTransfers=computed(()=>transfers.value.filter(t=>t.status==="active"||t.status==="paused")), failedTransfers=computed(()=>transfers.value.filter(t=>t.status==="failed")), completeTransfers=computed(()=>transfers.value.filter(t=>t.status==="complete"));
 // The node this browser is bound to. Not LEITHER_NODE_URL: that is the origin
 // the page was served from, which for the shared client is the machine hosting
-// it rather than anybody's drive. useHomeNode resolves the real one at pairing.
+// it rather than anybody's drive. useNode resolves the real one at pairing.
 const nodeId=ref("");
 const connectionLabel=computed(()=>connectionState.value==="connected"?"LifeDrive connected":connectionState.value==="connecting"?"Connecting…":"Local cache");
 const storageStatusLabel=computed(()=>connectionState.value==="connected"?"Stored on LifeDrive":"Saved locally");
@@ -307,7 +307,7 @@ async function bootstrapOwner(){
   if(demoMode){ownerMid.value="demo-lifeDrive-file-mimei";authState.value="authenticated";connectionState.value="offline";await loadOwnerProfile();return}
   // Point at this owner's node before anything calls it. The identity names the
   // household, and its node is that name's registered address.
-  try{ownerDevice.value=await loadDeviceIdentity(LIFEDRIVE_APP_ID);if(ownerDevice.value)useHomeNode(ownerDevice.value.publicUsername)}catch{ownerDevice.value=null;authError.value="This browser could not open its protected device identity."}
+  try{ownerDevice.value=await loadDeviceIdentity(LIFEDRIVE_APP_ID);if(ownerDevice.value)useNode(ownerDevice.value.nodeId??"")}catch{ownerDevice.value=null;authError.value="This browser could not open its protected device identity."}
   const restored=getOwnerSession();
   if(!restored){if(ownerDevice.value){await submitOwnerLogin()}else authState.value="required";return}
   try{const access=await validateOwnerSession();ownerMid.value=access.drive_mid??"";ownerSession.value=restored;authState.value="authenticated";await Promise.all([loadOwnerProfile(),syncFromLeither()])}
@@ -342,7 +342,7 @@ async function submitPastedIdentity(){
 }
 async function pairWithIdentity(install:()=>Promise<DeviceIdentityMetadata>,pasted:boolean){
   authBusy.value=true;authState.value="checking";authError.value="";
-  try{ownerDevice.value=await install();useHomeNode(ownerDevice.value.publicUsername)}
+  try{ownerDevice.value=await install();useNode(ownerDevice.value.nodeId??"")}
   catch(error){authState.value="required";authError.value=identityError(error,pasted);authBusy.value=false;return}
   identityPaste.value="";identityPasteOpen.value=false;
   authBusy.value=false;await submitOwnerLogin()

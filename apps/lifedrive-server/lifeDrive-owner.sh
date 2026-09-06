@@ -46,6 +46,17 @@ if [[ ! -s "$STATE_FILE" ]]; then
 fi
 
 app_id=$(tr -d '[:space:]' < "$STATE_FILE")
+
+# This node's own id, stamped into the identity so a shared client can find its
+# way back here. It is the first line of "Leither swarm id", the same value the
+# health entry reports. Without it a paired browser knows the household but not
+# where the household lives. See docs/LIFEDRIVE_NODE_ID_GATEWAY.md.
+node_id=$("$LEITHER_BIN" swarm id -w "$LEITHER_WORKDIR" 2>/dev/null | sed -n '1p' | tr -d '[:space:]')
+if [[ ! "$node_id" =~ ^[A-Za-z0-9_-]{27}$ ]]; then
+  echo "LifeDrive device setup stopped: this node did not report its own id." >&2
+  echo "Check that '$LEITHER_BIN swarm id' works in $LEITHER_WORKDIR." >&2
+  exit 1
+fi
 is_identifier() {
   local value="$1"
   (( ${#value} >= 8 && ${#value} <= 256 )) && [[ "$value" =~ ^[A-Za-z0-9_-]+$ ]]
@@ -118,6 +129,7 @@ umask 077
 
 LIFEDRIVE_KEY_PATH="$identity_work/device.key" \
 LIFEDRIVE_PPT_PATH="$identity_work/login.ppt" \
+LIFEDRIVE_NODE_ID="$node_id" \
 LIFEDRIVE_IDENTITY_OUT="$identity_work/device.identity.json" \
 LIFEDRIVE_DEVICE_LABEL="$device_label" \
 LIFEDRIVE_PUBLIC_USERNAME="$owner_name" \
@@ -137,7 +149,7 @@ LIFEDRIVE_APP_ID="$app_id" \
   let ppt;try{ppt=JSON.parse(fs.readFileSync(process.env.LIFEDRIVE_PPT_PATH,"utf8").trim())}catch{console.error("LifeDrive device setup stopped: Leither produced an invalid PPT.");process.exit(1)}
   const decode=value=>Buffer.from(value.replace(/-/g,"+").replace(/_/g,"/"),"base64");
   if(!publicKey||decode(publicKey).length!==32||!privateKey||decode(privateKey).length!==64||ppt.KeyType!=="sodiumv2"||typeof ppt.SignerID!=="string"||!/^[A-Za-z0-9_-]{27}$/.test(ppt.SignerID)||typeof ppt.SignerInfo!=="string"||!ppt.SignerInfo){console.error("LifeDrive device setup stopped: Leither produced an unsupported sodiumv2 identity.");process.exit(1)}
-  const bundle={type:"lifedrive-device-identity",version:1,app_id:process.env.LIFEDRIVE_APP_ID,uid:ppt.SignerID,label:process.env.LIFEDRIVE_DEVICE_LABEL,public_username:process.env.LIFEDRIVE_PUBLIC_USERNAME,key_type:"sodiumv2",public_key:publicKey.replace(/=+$/,""),private_key:privateKey.replace(/=+$/,""),signer_info:ppt.SignerInfo,created_at:new Date().toISOString()};
+  const bundle={type:"lifedrive-device-identity",version:1,app_id:process.env.LIFEDRIVE_APP_ID,uid:ppt.SignerID,label:process.env.LIFEDRIVE_DEVICE_LABEL,public_username:process.env.LIFEDRIVE_PUBLIC_USERNAME,key_type:"sodiumv2",public_key:publicKey.replace(/=+$/,""),private_key:privateKey.replace(/=+$/,""),signer_info:ppt.SignerInfo,node_id:process.env.LIFEDRIVE_NODE_ID,created_at:new Date().toISOString()};
   const fd=fs.openSync(process.env.LIFEDRIVE_IDENTITY_OUT,"wx",0o600);try{fs.writeFileSync(fd,JSON.stringify(bundle,null,2)+"\n")}finally{fs.closeSync(fd)}'
 
 device_uid=$(LIFEDRIVE_PPT_PATH="$identity_work/login.ppt" "$NODE_BIN" -e 'const ppt=JSON.parse(require("fs").readFileSync(process.env.LIFEDRIVE_PPT_PATH,"utf8"));process.stdout.write(ppt.SignerID||"")')

@@ -1,6 +1,6 @@
 import hprose from "hprose-html5";
 import { createDeviceLoginPPT } from "./deviceIdentity";
-import { LIFEDRIVE_APP_ID, LIFEDRIVE_APP_VERSION, LEITHER_NODE_URL, nodeUrl, useHomeNode, requireLeitherRuntime } from "./leitherRuntime";
+import { LIFEDRIVE_APP_ID, LIFEDRIVE_APP_VERSION, LEITHER_NODE_URL, nodeUrl, useNode, requireLeitherRuntime } from "./leitherRuntime";
 import { isAuthenticationError, normalizeLoginReply, readOwnerSession, removeOwnerSession, type OwnerSession, writeOwnerSession } from "./ownerAuth";
 
 const API_VERSION = "v1";
@@ -52,7 +52,7 @@ type Envelope<T> = {
   error?: { code?: string; retryable?: boolean; details?: unknown };
 };
 
-export { LEITHER_NODE_URL, nodeUrl, useHomeNode };
+export { LEITHER_NODE_URL, nodeUrl, useNode };
 
 let rpcClient: ReturnType<typeof hprose.Client.create> | null = null;
 let uploadRpcClient: ReturnType<typeof hprose.Client.create> | null = null;

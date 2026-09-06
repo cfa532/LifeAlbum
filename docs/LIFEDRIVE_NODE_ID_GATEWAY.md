@@ -1,7 +1,8 @@
 # Reaching a household node by its node id
 
-Status: design. Nothing here is built yet. It replaces the per-household
-subdomain that `useHomeNode` introduced, and it assumes the reader already knows
+Status: built and serving. `apps/lifedrive-gateway` runs on AV1 behind
+`gw.inoku.uk`. It replaces the per-household subdomain that `useHomeNode`
+introduced, and it assumes the reader already knows
 `LIFEDRIVE_UNIVERSAL_APP_AND_HTTPS.md`.
 
 ## What is wrong with what runs today
@@ -95,6 +96,24 @@ rather than guessing a node.
 already serve to browsers. The gateway does the same lookup, so the browser
 never needs it and never sees an address.
 
+The `node_ips` entry exposes it, and two things about it are now measured
+rather than assumed.
+
+`GetVar` is variadic — `GetVar(sid, name string, args ...string)` — and the
+three-argument form works from interpreted Go, not only from the JavaScript
+runtime TweetWeb uses. Verified against app version 112.
+
+More usefully, a MApp entry answers a plain HTTP GET and returns JSON:
+
+```
+GET /entry?aid=<appid>&ver=<ver>&entry=node_ips&node_id=<nodeid>
+{"success":true,"data":{"node_id":"5TVMyFk…","addresses":["125.229.161.122:8080", …]}}
+```
+
+So the gateway needs no hprose client. It makes one HTTP request to the Leither
+node it sits beside and reads a JSON list. That removes the only part of this
+design that looked like it needed a protocol implementation.
+
 The gateway needs a Leither node of its own to ask. AV1 already runs one and is
 already the machine terminating TLS for `drive.inoku.uk`, so the gateway is a
 small service beside it rather than new infrastructure.
@@ -122,17 +141,23 @@ It also does not hide a node's address from the network. `GetVar("", "ips", …)
 is public and TweetWeb already exposes it to browsers. The gateway keeps the
 address out of the *browser's* requests, which is a smaller claim.
 
+## What runs
+
+`apps/lifedrive-gateway`, a Go service on AV1 listening on `127.0.0.1:4810`,
+fronted by nginx as `gw.inoku.uk`. `*.inoku.uk` already resolves through
+Cloudflare to AV1, so the name needed no DNS change. `systemd` unit
+`lifedrive-gateway`.
+
+Measured through `https://gw.inoku.uk/n/5TVMyFk.../`:
+
+- a proxied `entry` call returns minipc's own `node_id`, confirming the request
+  reached minipc rather than the gateway's own node;
+- `OPTIONS` returns 204 with allow-origin, credentials, methods and headers;
+- a `/ws/` upgrade returns `101 Switching Protocols`, which settles the question
+  of carrying a WebSocket through a rewritten path prefix.
+
 ## Not yet verified
 
-- **`GetVar` with three arguments from the Go MApp.** The Go side calls
-  `c.api.GetVar(sid, "userid")` with two. `GetVar("", "ips", nodeid)` needs a
-  third, and whether `lapi.LApi` accepts it from interpreted Go — as opposed to
-  the JavaScript runtime TweetWeb uses — is unconfirmed. If it does not, the
-  gateway resolves the id by asking a node over `/webapi/` instead, which is a
-  different implementation of the same step, not a different design.
-- **WebSocket proxying through a path prefix.** Sign-in runs over `/ws/`, and
-  the gateway must carry the upgrade after rewriting the path. nginx does this
-  routinely; it has not been tried here.
 - **Whether Leither's own responses ever contain absolute node URLs.** If any
   response embeds `http://host:port`, the browser will follow it out of the
   gateway and hit mixed content. The entry loader already does this — it builds

@@ -294,3 +294,36 @@ func entryDriveGetState(c *ctx) (any, error) {
 	}
 	return ok(c, map[string]any{"drive_mid": mid, "storage_type": "file", "mimei_info": info, "versions": versions}), nil
 }
+
+// entryNodeIPs resolves a node id to the addresses it currently answers on.
+//
+// This is the lookup the node-id gateway needs: a browser on an HTTPS origin
+// cannot use these addresses itself, because Leither advertises them as bare
+// host:port and a browser blocks http:// subresources from a secure page. The
+// gateway calls this, connects on the browser's behalf, and the address never
+// reaches the page. See docs/LIFEDRIVE_NODE_ID_GATEWAY.md.
+//
+// Public by design and public already: TweetWeb serves the same value from its
+// own get_node_ips entry. It reveals nothing the DHT does not.
+func entryNodeIPs(c *ctx) (any, error) {
+	if failure := versionFailure(c); failure != nil {
+		return failure, nil
+	}
+	nodeID := c.str("node_id")
+	if !validMID(nodeID) {
+		return fail(c, "lifedrive.request.invalid_node_id", "error.request.invalid_node_id", false), nil
+	}
+	raw, err := c.api.GetVar("", "ips", nodeID)
+	if err != nil {
+		logError(c, "resolve node %s: %v", nodeID, err)
+		return fail(c, "lifedrive.node.unresolved", "error.node.unresolved", true), nil
+	}
+	list, _ := raw.(string)
+	addresses := []string{}
+	for _, address := range strings.Split(list, ",") {
+		if address = strings.TrimSpace(address); address != "" {
+			addresses = append(addresses, address)
+		}
+	}
+	return ok(c, map[string]any{"node_id": nodeID, "addresses": addresses}), nil
+}

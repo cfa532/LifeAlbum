@@ -7,6 +7,7 @@ export type DeviceIdentityMetadata = {
   uid: string;
   label: string;
   publicUsername: string;
+  nodeId?: string;
   keyType: "sodiumv2";
 };
 
@@ -29,6 +30,7 @@ type IdentityBundle = {
   public_key?: unknown;
   private_key?: unknown;
   signer_info?: unknown;
+  node_id?: unknown;
 };
 
 type ParsedIdentityBundle = {
@@ -42,6 +44,10 @@ type ParsedIdentityBundle = {
   public_key: string;
   private_key: string;
   signer_info: string;
+  // The node this household's drive lives on. Written by lifeDrive-owner.sh,
+  // which runs on that node and reads its own id. Optional because identities
+  // issued before node-id routing do not carry it.
+  node_id?: string;
 };
 
 function authDatabase(): Promise<IDBDatabase> {
@@ -106,7 +112,8 @@ function parseIdentityBundle(value: unknown): ParsedIdentityBundle {
       typeof bundle.public_username !== "string" || !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(bundle.public_username) ||
       typeof bundle.public_key !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(bundle.public_key) ||
       typeof bundle.private_key !== "string" || !/^(?:[A-Za-z0-9_-]{43}|[A-Za-z0-9_-]{86})$/.test(bundle.private_key) ||
-      typeof bundle.signer_info !== "string" || !bundle.signer_info) {
+      typeof bundle.signer_info !== "string" || !bundle.signer_info ||
+      (bundle.node_id !== undefined && (typeof bundle.node_id !== "string" || !/^[A-Za-z0-9_-]{27}$/.test(bundle.node_id)))) {
     throw new Error("lifedrive.auth.invalid_identity_file");
   }
   return bundle as ParsedIdentityBundle;
@@ -184,19 +191,20 @@ export async function installPastedDeviceIdentity(text: string, expectedAppId: s
     uid: bundle.uid,
     label: bundle.label.trim(),
     publicUsername: bundle.public_username.trim(),
+    nodeId: typeof bundle.node_id === "string" ? bundle.node_id : "",
     keyType: "sodiumv2",
     signerInfo: bundle.signer_info,
     privateKey,
     installedAt: new Date().toISOString(),
   };
   await transact("readwrite", store => store.put(record));
-  return { appId: record.appId, uid: record.uid, label: record.label, publicUsername: record.publicUsername, keyType: record.keyType };
+  return { appId: record.appId, uid: record.uid, label: record.label, publicUsername: record.publicUsername, nodeId: record.nodeId ?? "", keyType: record.keyType };
 }
 
 export async function loadDeviceIdentity(expectedAppId: string): Promise<DeviceIdentityMetadata | null> {
   const record = await transact<DeviceIdentityRecord | undefined>("readonly", store => store.get(expectedAppId));
   if (!record || record.version !== 1 || record.appId !== expectedAppId || record.keyType !== "sodiumv2" || !isSigningKey(record.privateKey)) return null;
-  return { appId: record.appId, uid: record.uid, label: record.label, publicUsername: record.publicUsername, keyType: record.keyType };
+  return { appId: record.appId, uid: record.uid, label: record.label, publicUsername: record.publicUsername, nodeId: record.nodeId ?? "", keyType: record.keyType };
 }
 
 export async function removeDeviceIdentity(appId: string): Promise<void> {
@@ -227,6 +235,6 @@ export async function createDeviceLoginPPT(expectedAppId: string, periodMinutes 
       Version: 1,
       Data: data,
     }),
-    identity: { appId: record.appId, uid: record.uid, label: record.label, publicUsername: record.publicUsername, keyType: record.keyType },
+    identity: { appId: record.appId, uid: record.uid, label: record.label, publicUsername: record.publicUsername, nodeId: record.nodeId ?? "", keyType: record.keyType },
   };
 }

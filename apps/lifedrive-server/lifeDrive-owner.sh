@@ -164,10 +164,32 @@ run_leither() {
   if [[ -n "$SERVICE_NODE" ]]; then command_args+=(-n "$SERVICE_NODE"); fi
   "$LEITHER_BIN" "${command_args[@]}"
 }
-request_data=$(LIFEDRIVE_SETUP_UID="$device_uid" LIFEDRIVE_SETUP_APP_ID="$app_id" "$NODE_BIN" -e '
+# The drive this household already has, if any. A second device must be granted
+# on that drive -- the one the application records and opens -- not on a fresh
+# one. Creating a drive here and granting on it left the new device with rights
+# over a MiMei nothing ever opened, which is why --add-device produced a device
+# that could read the household drive and never write to it.
+existing_drive=""
+if [[ -s "$DRIVE_STATE_FILE" ]]; then
+  existing_drive=$(tr -d '[:space:]' < "$DRIVE_STATE_FILE")
+  if ! is_identifier "$existing_drive"; then
+    echo "LifeDrive device setup stopped: $DRIVE_STATE_FILE does not hold a drive id." >&2
+    exit 1
+  fi
+fi
+
+request_data=$(LIFEDRIVE_SETUP_UID="$device_uid" LIFEDRIVE_SETUP_APP_ID="$app_id" LIFEDRIVE_SETUP_DRIVE="$existing_drive" "$NODE_BIN" -e '
   const hex=value=>Buffer.from(value||"","utf8").toString("hex");
-  process.stdout.write(`uid_hex=${hex(process.env.LIFEDRIVE_SETUP_UID)};appid_hex=${hex(process.env.LIFEDRIVE_SETUP_APP_ID)}`);')
-setup_script="local mimei=require('mimei'); local function fromhex(value) if not value then return '' end; return (value:gsub('..',function(byte) return string.char(tonumber(byte,16)) end)); end; local uid=fromhex(request.uid_hex); local appid=fromhex(request.appid_hex); local mid,createErr=mimei.MMCreate(request.sid,appid,'lifedrive.app-drive/v1','lifeDrive',1,0x07276704); if createErr~=nil then return {error=tostring(createErr)}; end; local _,rightErr=mimei.MMSetRight(request.sid,mid,uid,0x07276704); if rightErr~=nil then return {error=tostring(rightErr)}; end; return {uid=uid,mid=mid}"
+  process.stdout.write(`uid_hex=${hex(process.env.LIFEDRIVE_SETUP_UID)};appid_hex=${hex(process.env.LIFEDRIVE_SETUP_APP_ID)};drive_hex=${hex(process.env.LIFEDRIVE_SETUP_DRIVE)}`);')
+
+# 0x07 is DataRight_Operate: Execute, Write and Read. Verified against a live
+# drive -- a device holding it commits with MFSetCid even though the drive is
+# authored by someone else, which is what makes a second device possible at all.
+#
+# Do not pass the MiMei creation right (0x07276704) here. It is not a per-user
+# mask: granting it yields 0x88, which getright reports as "Publish", and the
+# device still cannot write.
+setup_script="local mimei=require('mimei'); local function fromhex(value) if not value then return '' end; return (value:gsub('..',function(byte) return string.char(tonumber(byte,16)) end)); end; local uid=fromhex(request.uid_hex); local appid=fromhex(request.appid_hex); local mid=fromhex(request.drive_hex); if mid=='' then local created,createErr=mimei.MMCreate(request.sid,appid,'lifedrive.app-drive/v1','lifeDrive',1,0x07276704); if createErr~=nil then return {error=tostring(createErr)}; end; mid=created; end; local _,rightErr=mimei.MMSetRight(request.sid,mid,uid,0x07); if rightErr~=nil then return {error=tostring(rightErr)}; end; return {uid=uid,mid=mid}"
 
 cd "$LEITHER_WORKDIR"
 set +e
@@ -178,9 +200,19 @@ if (( setup_status != 0 )); then
   echo "LifeDrive device setup stopped: Leither command exited with status $setup_status." >&2
   exit "$setup_status"
 fi
-setup_values=$(LIFEDRIVE_SETUP_OUTPUT="$setup_output" LIFEDRIVE_EXPECTED_UID="$device_uid" "$NODE_BIN" -e '
+# Only a MiMei's author may change its rights, and this script runs as the node.
+# A drive created by a paired device -- which is how every drive is created now,
+# so that the owner's key owns the data -- cannot be granted from here. Say so,
+# rather than reporting a bare Leither error the operator cannot act on.
+setup_values=$(LIFEDRIVE_SETUP_OUTPUT="$setup_output" LIFEDRIVE_EXPECTED_UID="$device_uid" LIFEDRIVE_SETUP_DRIVE="$existing_drive" "$NODE_BIN" -e '
   const reply=JSON.parse(process.env.LIFEDRIVE_SETUP_OUTPUT);const result=reply?.data?.result??reply?.data;const nativeError=result?.error||reply?.error?.message;
-  if(reply?.exit_code!==0||nativeError){console.error(`LifeDrive device setup stopped: ${nativeError||"Leither returned an unsuccessful result."}`);process.exit(1)}
+  if(reply?.exit_code!==0||nativeError){
+    console.error(`LifeDrive device setup stopped: ${nativeError||"Leither returned an unsuccessful result."}`);
+    if(process.env.LIFEDRIVE_SETUP_DRIVE&&/permission|1101/i.test(String(nativeError||""))){
+      console.error(`This node is not the author of drive ${process.env.LIFEDRIVE_SETUP_DRIVE}, so it cannot grant rights on it.`);
+      console.error("The drive belongs to the device that created it. Authorize the new device from that device, or run this on the node that authored the drive.");
+    }
+    process.exit(1)}
   if(result?.uid!==process.env.LIFEDRIVE_EXPECTED_UID||typeof result?.mid!=="string"||!result.mid){console.error("LifeDrive device setup stopped: Leither returned an incomplete device grant.");process.exit(1)}
   process.stdout.write(`${result.uid}\n${result.mid}`);')
 registered_uid=$(sed -n '1p' <<<"$setup_values")

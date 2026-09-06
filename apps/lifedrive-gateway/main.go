@@ -55,6 +55,11 @@ type gateway struct {
 	// client is separate from the proxy transport so a slow resolve cannot hold
 	// a proxied upload open.
 	client *http.Client
+	// transport is shared by every proxied request. It must be: a Transport owns
+	// a connection pool, and building one per request leaks every connection it
+	// opens. That exhausted the host's file descriptors -- the machine stayed up
+	// and stopped accepting connections, sshd included.
+	transport *http.Transport
 }
 
 // resolve turns a node id into an address to dial.
@@ -241,10 +246,7 @@ func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "that node could not be reached", http.StatusBadGateway)
 		},
 		// No response timeout: uploads and long polls run through here.
-		Transport: &http.Transport{
-			DialContext:         (&net.Dialer{Timeout: 10 * time.Second}).DialContext,
-			TLSHandshakeTimeout: 10 * time.Second,
-		},
+		Transport: g.transport,
 	}
 	proxy.ServeHTTP(w, r)
 }
@@ -262,6 +264,13 @@ func main() {
 		appID:   env("LIFEDRIVE_GATEWAY_APP_ID", "FKI2uZtAp6ZjUeecxQ4PvBq4bvK"),
 		cache:   map[string]resolved{},
 		client:  &http.Client{Timeout: 15 * time.Second},
+		transport: &http.Transport{
+			DialContext:         (&net.Dialer{Timeout: 10 * time.Second}).DialContext,
+			TLSHandshakeTimeout: 10 * time.Second,
+			MaxIdleConns:        100,
+			MaxIdleConnsPerHost: 8,
+			IdleConnTimeout:     90 * time.Second,
+		},
 	}
 	listen := env("LIFEDRIVE_GATEWAY_LISTEN", "127.0.0.1:4810")
 	log.Printf("lifedrive-gateway on %s, resolving through %s", listen, g.leither)

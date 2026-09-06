@@ -37,7 +37,10 @@ import (
 // resolveTTL is short because a household on a dynamic address moves without
 // telling anyone. It is not zero because a lookup per request would make every
 // RPC pay for a DHT round trip.
-const resolveTTL = 60 * time.Second
+const (
+	resolveTTL  = 60 * time.Second
+	dialTimeout = 5 * time.Second
+)
 
 type resolved struct {
 	address string
@@ -115,8 +118,13 @@ const errNotResolved = gatewayError("no reachable address for that node")
 // sharedAddressSpace is RFC 6598 carrier-grade NAT, 100.64.0.0/10. Tailscale
 // hands out addresses from it, and a node publishes its Tailscale address
 // alongside its real one. net.IP.IsPrivate covers only RFC 1918, so without this
-// the range looks routable and the gateway picks an address it cannot reach.
+// the range looks routable and the gateway may dial an address it cannot reach.
 var sharedAddressSpace = net.IPNet{IP: net.IPv4(100, 64, 0, 0), Mask: net.CIDRMask(10, 32)}
+
+// vpnAddressSpace is 26.26.26.0/24. TweetWeb's netaddr.go filters it for the
+// same reason: it belongs to a VPN range that turns up in announcements and is
+// not routable from outside it.
+var vpnAddressSpace = net.IPNet{IP: net.IPv4(26, 26, 26, 0), Mask: net.CIDRMask(24, 32)}
 
 func plausiblyPublic(address string) bool {
 	host, _, err := net.SplitHostPort(address)
@@ -125,46 +133,64 @@ func plausiblyPublic(address string) bool {
 	}
 	ip := net.ParseIP(strings.Trim(host, "[]"))
 	if ip == nil || ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() ||
-		ip.IsUnspecified() || sharedAddressSpace.Contains(ip) {
+		ip.IsUnspecified() || sharedAddressSpace.Contains(ip) || vpnAddressSpace.Contains(ip) {
 		return false
 	}
 	return true
 }
 
-// reachable picks an address by connecting to it.
+// reachable picks an address by connecting to all of them at once and keeping
+// whichever answers first.
 //
 // Filtering by range cannot answer this. A node publishes every address it has
 // -- LAN, VPN, carrier NAT, public -- in an order that varies between lookups,
 // and which of them this gateway can reach depends on where the gateway sits,
-// not on what the address looks like. Guessing produced a household that worked
-// on one request and returned 502 on the next, purely because the order changed.
+// not on what the address looks like.
 //
-// So dial. IPv4 first: a gateway with no IPv6 route would otherwise pin a
-// household to an address it cannot use, and the failure would look like the
-// node being down.
+// Dialling them in turn was the first fix and was too slow: a node announcing
+// seven addresses could spend half a minute on dead ones before trying the live
+// one. Dialling concurrently and taking the first success is what TweetWeb does
+// client-side, and its comment names the reason to prefer "first fulfilled" over
+// "first settled" -- a fast rejection from a dead address must not cancel a
+// slower healthy one.
+//
+// Racing also retires the IPv4-before-IPv6 preference that ordering needed. A
+// gateway with no IPv6 route simply loses those dials, so the winner is chosen
+// by what actually connects rather than by a guess about address family.
 func reachable(addresses []string) string {
 	candidates := make([]string, 0, len(addresses))
-	var v6 []string
 	for _, address := range addresses {
-		if !plausiblyPublic(address) {
-			continue
+		if plausiblyPublic(address) {
+			candidates = append(candidates, address)
 		}
-		if host, _, err := net.SplitHostPort(address); err == nil &&
-			net.ParseIP(strings.Trim(host, "[]")).To4() == nil {
-			v6 = append(v6, address)
-			continue
-		}
-		candidates = append(candidates, address)
 	}
-	for _, address := range append(candidates, v6...) {
-		connection, err := net.DialTimeout("tcp", address, 4*time.Second)
-		if err != nil {
-			log.Printf("candidate %s unreachable: %v", address, err)
-			continue
-		}
-		connection.Close()
+	if len(candidates) == 0 {
+		return ""
+	}
+	winners := make(chan string, len(candidates))
+	var pending sync.WaitGroup
+	for _, address := range candidates {
+		pending.Add(1)
+		go func(address string) {
+			defer pending.Done()
+			connection, err := net.DialTimeout("tcp", address, dialTimeout)
+			if err != nil {
+				return
+			}
+			connection.Close()
+			winners <- address
+		}(address)
+	}
+	go func() {
+		pending.Wait()
+		close(winners)
+	}()
+	// Ranging drains the channel: an empty one means every dial failed, and the
+	// close above is what ends the range rather than a timeout of its own.
+	for address := range winners {
 		return address
 	}
+	log.Printf("no reachable address among %v", candidates)
 	return ""
 }
 

@@ -90,9 +90,12 @@ function authClient() {
   requireLeitherRuntime();
   refreshClientsForNode();
   if (!authRpcClient) {
-    const endpoint = new URL(nodeUrl());
+    // Append to the node URL rather than replacing its path. The node address
+    // is no longer a bare origin: routing by node id makes it
+    // https://<gateway>/n/<nodeid>, and setting pathname threw that prefix away,
+    // so sign-in was attempted against the gateway root and failed.
+    const endpoint = new URL(`${nodeUrl()}/ws/`);
     endpoint.protocol = endpoint.protocol === "https:" ? "wss:" : "ws:";
-    endpoint.pathname = "/ws/";
     endpoint.search = "";
     endpoint.hash = "";
     authRpcClient = hprose.Client.create(endpoint.toString(), ["LoginWithPPT", "GetVar", "Logout"]);

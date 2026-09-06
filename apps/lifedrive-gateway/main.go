@@ -144,33 +144,6 @@ func splitNodePath(path string) (string, string, bool) {
 	return remainder[:slash], remainder[slash:], true
 }
 
-// writeCORS answers the browser's preflight itself.
-//
-// Leither replies to OPTIONS with an allow-origin but names no allowed headers
-// or methods, which a browser treats as a denial: the real request never leaves,
-// and LifeDrive falls back to its local cache while still reporting itself
-// connected. Answering here means every household gets a correct preflight
-// without touching any node.
-func writeCORS(w http.ResponseWriter, r *http.Request) {
-	origin := r.Header.Get("Origin")
-	if origin == "" {
-		return
-	}
-	header := w.Header()
-	header.Set("Access-Control-Allow-Origin", origin)
-	header.Set("Access-Control-Allow-Credentials", "true")
-	header.Set("Vary", "Origin")
-	if r.Method == http.MethodOptions {
-		header.Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
-		requested := r.Header.Get("Access-Control-Request-Headers")
-		if requested == "" {
-			requested = "content-type"
-		}
-		header.Set("Access-Control-Allow-Headers", requested)
-		header.Set("Access-Control-Max-Age", "86400")
-	}
-}
-
 func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/healthz" {
 		w.Write([]byte("ok"))
@@ -181,12 +154,32 @@ func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "address a node as /n/<nodeid>/...", http.StatusNotFound)
 		return
 	}
-	writeCORS(w, r)
+	// Preflight is answered here and never forwarded. Leither answers OPTIONS
+	// with Access-Control-Allow-Origin: * , and a browser rejects a wildcard
+	// origin for a credentialed request -- which every LifeDrive call is, because
+	// hprose sets withCredentials unconditionally. A credentialed preflight has
+	// to echo the origin and allow credentials explicitly.
+	//
+	// Only preflight. Every other response carries the node's own CORS headers
+	// and the gateway adds none: two Access-Control-Allow-Origin values are
+	// rejected exactly like none, which is what happened when it set them here.
 	if r.Method == http.MethodOptions {
+		if origin := r.Header.Get("Origin"); origin != "" {
+			header := w.Header()
+			header.Set("Access-Control-Allow-Origin", origin)
+			header.Set("Access-Control-Allow-Credentials", "true")
+			header.Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+			requested := r.Header.Get("Access-Control-Request-Headers")
+			if requested == "" {
+				requested = "content-type"
+			}
+			header.Set("Access-Control-Allow-Headers", requested)
+			header.Set("Access-Control-Max-Age", "86400")
+			header.Set("Vary", "Origin")
+		}
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-
 	address, err := g.resolve(nodeID, false)
 	if err != nil {
 		log.Printf("resolve %s: %v", nodeID, err)

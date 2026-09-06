@@ -166,6 +166,17 @@ Measured through `https://gw.inoku.uk/n/5TVMyFk.../`:
 
 ## Traps already paid for
 
+- **A node address is no longer an origin.** `new URL(nodeUrl())` followed by
+  `pathname = "/ws/"` threw away the `/n/<nodeid>` prefix and attempted sign-in
+  against the gateway root. Append to the node URL; never set its path.
+- **A wildcard preflight fails a credentialed request.** hprose sets
+  `withCredentials` unconditionally, so every LifeDrive call is credentialed, and
+  a browser rejects `Access-Control-Allow-Origin: *` on the preflight for one.
+  Leither answers OPTIONS with the wildcard, so the gateway answers preflight
+  itself, echoing the origin. It touches no other response: the node sets its own
+  CORS headers there, and two `Access-Control-Allow-Origin` values are rejected
+  exactly like none.
+
 - **A vhost that answers is not the node.** `minipc.inoku.uk` returned 200 for
   weeks while terminating on AV1's own Leither, because a wildcard `*.inoku.uk`
   block matched it. A marked request appeared twice in AV1's log and never in

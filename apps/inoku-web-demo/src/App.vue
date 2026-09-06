@@ -10,7 +10,7 @@ import {
 import { deleteFileBlob, getFileBlob, LIFEDRIVE_APP_ID, loadDriveState, putFileBlob, saveDriveState } from "./driveStorage";
 import { installDeviceIdentity, installPastedDeviceIdentity, loadDeviceIdentity, removeDeviceIdentity, type DeviceIdentityMetadata } from "./deviceIdentity";
 import { useNode } from "./leitherRuntime";
-import { copyOnLeither, createShareOnLeither, uploadOverLink, openShare as resolveShareToken, shareContentUrl, createFolderOnLeither, getLeitherHealth, getOwnerProfile, getOwnerSession, getStorageSettings, LEITHER_NODE_URL, listLeitherObjects, listLeitherTrash, loginOwner, logoutOwner, moveOnLeither, purgeOnLeither, readFromLeither, restoreOnLeither, setOwnerProfile, setStorageMax, trashOnLeither, type RemoteObject, type StorageSettings, uploadProfileAvatar, uploadToLeither, validateOwnerSession } from "./leitherClient";
+import { copyOnLeither, createShareOnLeither, uploadOverLink, openShare as resolveShareToken, shareContentUrl, createFolderOnLeither, getLeitherHealth, getOwnerProfile, getOwnerSession, getStorageSettings, driveFileUrl, LEITHER_NODE_URL, listLeitherObjects, listLeitherTrash, loginOwner, logoutOwner, moveOnLeither, purgeOnLeither, readFromLeither, restoreOnLeither, setOwnerProfile, setStorageMax, trashOnLeither, type RemoteObject, type StorageSettings, uploadProfileAvatar, uploadToLeither, validateOwnerSession } from "./leitherClient";
 import type { OwnerSession } from "./ownerAuth";
 
 type View = "files" | "search" | "transfers" | "trash" | "settings";
@@ -200,42 +200,62 @@ function doubleClickItem(item:Item){
   showDetails(item);
 }
 function activate(item:Item){item.kind==="folder"?openFolder(item):openPreview(item)}
-function releasePreviewUrl(){if(previewUrl.value){URL.revokeObjectURL(previewUrl.value);previewUrl.value=""}previewText.value=null}
+function releasePreviewUrl(){if(previewUrl.value){releaseObjectUrl(previewUrl.value);previewUrl.value=""}previewText.value=null}
 function isTextFile(item:Item){return Boolean(item.mimeType?.toLowerCase().startsWith("text/")||/\.(txt|md|markdown|json|csv|log|xml|yaml|yml)$/i.test(item.name))}
 async function refreshThumbnails(){
   const run=++thumbnailRun;
   const next:Record<string,string>={};
   for(const item of items.value){
     if(!["image","video"].includes(item.kind)||item.trashedAt)continue;
-    const blob=await ensureItemBlob(item);
-    if(!blob)continue;
-    if(item.kind==="image")next[item.id]=URL.createObjectURL(blob);
-    else{const cover=await createVideoCover(blob);if(cover)next[item.id]=cover}
+    // Address the file rather than downloading it. A thumbnail used to cost a
+    // full transfer of every image and every video in the drive, because the
+    // cover was drawn from a Blob -- opening the drive pulled entire videos
+    // across the network to draw one frame. An <img> fetches what it needs, and
+    // a <video> asking for metadata fetches a few range requests instead of the
+    // whole file.
+    const source=itemSource(item);
+    if(!source)continue;
+    if(item.kind==="image")next[item.id]=source;
+    else{const cover=await createVideoCover(source);if(cover)next[item.id]=cover}
   }
-  if(run!==thumbnailRun){for(const url of Object.values(next))URL.revokeObjectURL(url);return}
-  for(const url of Object.values(thumbnailUrls.value))URL.revokeObjectURL(url);
+  // Only covers are object URLs; a plain drive URL has nothing to revoke.
+  if(run!==thumbnailRun){for(const url of Object.values(next))releaseObjectUrl(url);return}
+  for(const url of Object.values(thumbnailUrls.value))releaseObjectUrl(url);
   thumbnailUrls.value=next;
 }
-function createVideoCover(blob:Blob):Promise<string|null>{
+function releaseObjectUrl(url:string){if(url.startsWith("blob:"))URL.revokeObjectURL(url)}
+// The drive URL for an item, or an object URL when the bytes are only local --
+// a file still uploading, or one opened from a share.
+function itemSource(item:Item):string{
+  if(item.remoteId&&!item.trashedAt){try{return driveFileUrl(remoteObjects.value[item.remoteId]?.path??"")}catch{/* drive not open yet */}}
+  return "";
+}
+function createVideoCover(sourceUrl:string):Promise<string|null>{
   return new Promise(resolve=>{
-    const sourceUrl=URL.createObjectURL(blob),video=document.createElement("video"),canvas=document.createElement("canvas");
+    const video=document.createElement("video"),canvas=document.createElement("canvas");
     let finished=false;
     const timeout=window.setTimeout(()=>finish(null),10000);
-    function finish(result:string|null){if(finished){if(result)URL.revokeObjectURL(result);return}finished=true;clearTimeout(timeout);video.removeAttribute("src");video.load();URL.revokeObjectURL(sourceUrl);resolve(result)}
+    function finish(result:string|null){if(finished){if(result)URL.revokeObjectURL(result);return}finished=true;clearTimeout(timeout);video.removeAttribute("src");video.load();resolve(result)}
     function capture(){
       if(!video.videoWidth||!video.videoHeight)return finish(null);
       const scale=Math.min(1,640/video.videoWidth);canvas.width=Math.max(1,Math.round(video.videoWidth*scale));canvas.height=Math.max(1,Math.round(video.videoHeight*scale));
       const context=canvas.getContext("2d");if(!context)return finish(null);context.drawImage(video,0,0,canvas.width,canvas.height);
       canvas.toBlob(cover=>finish(cover?URL.createObjectURL(cover):null),"image/jpeg",0.82);
     }
-    video.preload="auto";video.muted=true;video.playsInline=true;
+    video.preload="metadata";video.muted=true;video.playsInline=true;video.crossOrigin="anonymous";
     video.addEventListener("loadeddata",capture,{once:true});video.addEventListener("error",()=>finish(null),{once:true});video.src=sourceUrl;video.load();
   });
 }
 async function openPreview(item:Item){
   if(item.kind==="folder")return openFolder(item);
   selected.value=null;menuId.value=null;modalItemId.value=item.id;releasePreviewUrl();previewLoading.value=true;modal.value="preview";
-  const blob=await ensureItemBlob(item);if(blob){if(isTextFile(item))previewText.value=await blob.text();else previewUrl.value=URL.createObjectURL(blob)}
+  // Media streams from the drive: the browser range-fetches as it plays and can
+  // seek, instead of waiting for a whole file to arrive before the first frame.
+  // Text still needs the bytes in hand, and anything with no drive URL -- a
+  // local file mid-upload, or a share -- falls back to fetching them.
+  const source=["video","audio"].includes(item.kind)?itemSource(item):"";
+  if(source)previewUrl.value=source;
+  else{const blob=await ensureItemBlob(item);if(blob){if(isTextFile(item))previewText.value=await blob.text();else previewUrl.value=URL.createObjectURL(blob)}}
   previewLoading.value=false;
 }
 function navigatePreview(direction:number){const current=modalItem.value;if(!current)return;const index=previewItems.value.findIndex(item=>item.id===current.id);if(index<0)return;const next=previewItems.value[(index+direction+previewItems.value.length)%previewItems.value.length];if(next)openPreview(next)}

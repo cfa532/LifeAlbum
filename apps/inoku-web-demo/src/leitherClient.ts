@@ -4,7 +4,6 @@ import { LIFEDRIVE_APP_ID, LIFEDRIVE_APP_VERSION, LEITHER_NODE_URL, nodeUrl, use
 import { isAuthenticationError, normalizeLoginReply, readOwnerSession, removeOwnerSession, type OwnerSession, writeOwnerSession } from "./ownerAuth";
 
 const API_VERSION = "v1";
-const MAX_READ_CHUNK = 524288;
 const SESSION_RENEW_AFTER_MS = 45 * 60 * 1000;
 
 export type RemoteObject = {
@@ -281,6 +280,27 @@ export async function logoutOwner() {
   try { await authClient().Logout(session.sid, "LifeDrive owner logout"); } catch { /* local session is already cleared */ }
 }
 
+// The drive this session opens. Held here because file URLs need it and only
+// access_check and drive_open report it.
+let driveMID = "";
+
+// driveFileUrl addresses a file in the committed drive over plain HTTP.
+//
+// Leither serves a MiMei's contents at /mm/<mid>:<version>/<path>, with byte
+// ranges -- verified 206 -- so the browser can stream, seek and resume. That is
+// what file_read RPC could never do: it moved every byte through hprose frames
+// of half a megabyte, so a 121 MB video was some 240 sequential round trips that
+// nothing along the way could cache.
+//
+// The read carries no session. The drive's default right is read, which is the
+// deliberate trade here: file contents are readable by anyone holding the drive
+// id, while every write stays gated by a session.
+export function driveFileUrl(path: string, version = "last"): string {
+  if (!driveMID) throw new Error("lifedrive.file.drive_unknown");
+  const encoded = path.split("/").filter(Boolean).map(encodeURIComponent).join("/");
+  return `${nodeUrl()}/mm/${encodeURIComponent(driveMID)}:${encodeURIComponent(version)}/${encoded}`;
+}
+
 export async function validateOwnerSession() {
   const result = await run<{ allowed: boolean; uid?: string; drive_mid?: string }>("access_check", {
     action: "view",
@@ -292,7 +312,9 @@ export async function validateOwnerSession() {
     throw new Error("lifedrive.auth.not_owner");
   }
   const opened = await run<{ drive_mid?: string }>("drive_open");
-  return { ...result, drive_mid: result.drive_mid || opened.drive_mid };
+  const mid = result.drive_mid || opened.drive_mid || "";
+  if (mid) driveMID = mid;
+  return { ...result, drive_mid: mid };
 }
 
 export async function getLeitherHealth() {
@@ -555,33 +577,11 @@ export async function purgeOnLeither(trashPath: string) {
   return run<{ trash_path: string; purged: boolean }>("object_purge", { trash_path: trashPath });
 }
 
-function bytesOf(value: unknown): Uint8Array {
-  if (value instanceof Uint8Array) return value;
-  if (value instanceof ArrayBuffer) return new Uint8Array(value);
-  if (Array.isArray(value)) return Uint8Array.from(value as number[]);
-  if (typeof value === "string") return new TextEncoder().encode(value);
-  if (value && typeof value === "object" && "buffer" in value) {
-    const candidate = value as { buffer: ArrayBuffer; byteOffset?: number; byteLength?: number };
-    return new Uint8Array(candidate.buffer, candidate.byteOffset || 0, candidate.byteLength);
-  }
-  throw new Error("lifedrive.file.invalid_bytes");
-}
 
 export async function readFromLeither(object: RemoteObject): Promise<Blob> {
-  const parts: Uint8Array[] = [];
-  let offset = 0;
-  while (offset < object.plaintext_size) {
-    const result = await run<{ bytes: unknown; count: number; eof: boolean }>("file_read", {
-      path: object.path,
-      start: offset,
-      count: Math.min(MAX_READ_CHUNK, object.plaintext_size - offset),
-    });
-    const bytes = bytesOf(result.bytes);
-    if (!bytes.byteLength) throw new Error("lifedrive.file.empty_range");
-    parts.push(bytes);
-    offset += bytes.byteLength;
-    if (result.eof) break;
-  }
-  if (offset !== object.plaintext_size) throw new Error("lifedrive.file.incomplete_read");
-  return new Blob(parts.map(part => part.slice().buffer), { type: object.media_type || "application/octet-stream" });
+  const response = await fetch(driveFileUrl(object.path), { credentials: "omit" });
+  if (!response.ok) throw new Error(`lifedrive.file.read_failed:${response.status}`);
+  const blob = await response.blob();
+  if (blob.size !== object.plaintext_size) throw new Error("lifedrive.file.incomplete_read");
+  return object.media_type ? blob.slice(0, blob.size, object.media_type) : blob;
 }

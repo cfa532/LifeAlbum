@@ -142,6 +142,14 @@ It also does not hide a node's address from the network. `GetVar("", "ips", …)
 is public and TweetWeb already exposes it to browsers. The gateway keeps the
 address out of the *browser's* requests, which is a smaller claim.
 
+## Superseded in part: the browser need not hold a key
+
+This note assumes the web client holds a WebCrypto device key, which forces a
+secure origin and therefore this gateway. `LIFEDRIVE_QR_LOGIN.md` removes that
+assumption: the phone holds the key and the browser receives only a short-lived
+passport, so the page needs no secure context and can address a node directly.
+The gateway remains what is deployed and what the HTTPS client needs today.
+
 ## What runs
 
 `apps/lifedrive-gateway`, a Go service on AV1 listening on `127.0.0.1:4810`,

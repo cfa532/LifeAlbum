@@ -207,8 +207,17 @@ anonymous; the author is the only identity that can open a node temp file.
 
 Both identities can be assumed by any node running this application, so the
 boundary here is the application's own code rather than a key -- the same
-boundary as every other entry. The grant is per drive and made only when an
-owner publishes an upload link.
+boundary as every other entry. The grant is per drive, and it lasts exactly as
+long as a link that can still accept a file: `syncDeliveryGrant` sets
+`deliverRight` while one is live and 0 otherwise, which returns the uid to the
+MiMei's default of read. It runs wherever the set of links changes under the
+owner's session -- create, list, revoke -- because only an author may set
+rights, so a delivery cannot revoke its own grant when it exhausts a link; the
+owner's next call does.
+
+Measured: two live links, revoke one, right stays `0x07`; revoke the last, both
+the drive and the registry drop to `0x04 (DataRight_Read)`; publish a new link,
+both return to `0x07`.
 
 Verified end to end on minipc: an owner published a link, a visitor with no
 identity delivered a file through it, the file was committed to the drive as

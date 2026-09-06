@@ -255,6 +255,56 @@ func releaseShare(c *ctx, authorSID string, record shareRecord) {
 	}
 }
 
+// deliveryUID is the identity an upload link delivers as. See authSID.
+func deliveryUID(c *ctx) (string, error) {
+	sid, err := authSID(c)
+	if err != nil {
+		return "", err
+	}
+	value, err := c.api.GetVar(sid, "userid")
+	if err != nil {
+		return "", err
+	}
+	uid, _ := value.(string)
+	if !validMID(uid) {
+		return "", fmt.Errorf("delivery session has no uid")
+	}
+	return uid, nil
+}
+
+// syncDeliveryGrant holds the delivery identity's write access to exactly the
+// period when a link can still accept a file.
+//
+// A drive is authored by the owner's device, so an anonymous delivery is only
+// possible because the owner granted this uid deliverRight. That grant should
+// not outlive the links that justify it: a household that published one link a
+// month ago should not still be writable by it. Setting the right to zero
+// returns the uid to the MiMei's default, which is read -- verified with
+// getright, which reports 0x04 (DataRight_Read) afterwards.
+//
+// Called wherever the set of links changes under the owner's session, because
+// only a MiMei's author may set rights. A delivery cannot revoke its own grant
+// when it exhausts a link; the owner's next share_list or share_create does.
+func syncDeliveryGrant(c *ctx, access *driveAccess, registryMID string, registry shareRegistry) error {
+	right := uint64(0)
+	for _, record := range registry.Shares {
+		if record.Kind == "upload" && !shareExhausted(record) {
+			right = deliverRight
+			break
+		}
+	}
+	uid, err := deliveryUID(c)
+	if err != nil {
+		return err
+	}
+	for _, target := range []string{access.driveMID, registryMID} {
+		if err := c.api.MMSetRight(access.sid, target, uid, right); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // sweepExpired revokes every share whose expiry has passed. Expiry is only real
 // once the published MiMei is gone, so the owner-side entries sweep before they
 // answer. It reports whether the registry changed and must be written back.
@@ -395,31 +445,6 @@ func entryShareCreate(c *ctx) (any, error) {
 	if len(registry.Shares) >= maxShares {
 		return fail(c, "lifedrive.share.too_many", "error.share.too_many", false), nil
 	}
-	// An upload link is delivered by the identity authSID returns, which authors
-	// neither the drive nor this registry. Grant it here, while the owner's
-	// session is in hand: only a MiMei's author may grant on it, and the owner
-	// authors both. Without this the delivery reaches Leither and is refused with
-	// 1101, which is what "the last author dependency" actually was -- the
-	// session was always obtainable, the rights were not.
-	if kind == "upload" {
-		delivererSession, sessionErr := authSID(c)
-		if sessionErr != nil {
-			logError(c, "upload link: no delivery session: %v", sessionErr)
-			return fail(c, "lifedrive.share.create_failed", "error.share.create_failed", true), nil
-		}
-		delivererUID, _ := c.api.GetVar(delivererSession, "userid")
-		deliverer, _ := delivererUID.(string)
-		if !validMID(deliverer) {
-			logError(c, "upload link: application session has no uid")
-			return fail(c, "lifedrive.share.create_failed", "error.share.create_failed", true), nil
-		}
-		for _, target := range []string{access.driveMID, mid} {
-			if err := c.api.MMSetRight(access.sid, target, deliverer, deliverRight); err != nil {
-				logError(c, "upload link: grant %s on %s: %v", deliverer, target, err)
-				return fail(c, "lifedrive.share.create_failed", "error.share.create_failed", true), nil
-			}
-		}
-	}
 	shareMID, shareVersion := "", ""
 	if kind != "upload" {
 		shareMID, shareVersion, err = publishShare(c, access.sid, c.str("aid"), token, path)
@@ -438,6 +463,12 @@ func entryShareCreate(c *ctx) (any, error) {
 	if err := writeShares(c, access.sid, mid, registry); err != nil {
 		releaseShare(c, access.sid, record)
 		logError(c, "share create failed: %v", err)
+		return fail(c, "lifedrive.share.create_failed", "error.share.create_failed", true), nil
+	}
+	// The link is written but not yet usable: without this an anonymous delivery
+	// reaches Leither and is refused with 1101.
+	if err := syncDeliveryGrant(c, access, mid, registry); err != nil {
+		logError(c, "upload link grant failed: %v", err)
 		return fail(c, "lifedrive.share.create_failed", "error.share.create_failed", true), nil
 	}
 	return ok(c, map[string]any{"share": shareView(record)}), nil
@@ -461,6 +492,11 @@ func entryShareList(c *ctx) (any, error) {
 		if err := writeShares(c, access.sid, mid, registry); err != nil {
 			logError(c, "share sweep write failed: %v", err)
 		}
+	}
+	// Also when nothing was swept: a link exhausted by a delivery cannot revoke
+	// its own grant, because the delivery identity does not author the drive.
+	if err := syncDeliveryGrant(c, access, mid, registry); err != nil {
+		logError(c, "upload link grant sync failed: %v", err)
 	}
 	shares := []map[string]any{}
 	for _, record := range registry.Shares {
@@ -503,6 +539,13 @@ func entryShareRevoke(c *ctx) (any, error) {
 	}
 	registry.Shares = remaining
 	if err := writeShares(c, access.sid, mid, registry); err != nil {
+		return fail(c, "lifedrive.share.revoke_failed", "error.share.revoke_failed", true), nil
+	}
+	// Revoking the last upload link takes the delivery identity's write access
+	// with it. Reported rather than ignored: a link the owner revoked while the
+	// grant stayed would be a revocation in name only.
+	if err := syncDeliveryGrant(c, access, mid, registry); err != nil {
+		logError(c, "upload link grant revoke failed: %v", err)
 		return fail(c, "lifedrive.share.revoke_failed", "error.share.revoke_failed", true), nil
 	}
 	return ok(c, map[string]any{"token": token, "revoked": true}), nil

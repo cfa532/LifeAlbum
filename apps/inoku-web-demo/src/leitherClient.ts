@@ -1,6 +1,6 @@
 import hprose from "hprose-html5";
 import { createDeviceLoginPPT } from "./deviceIdentity";
-import { LIFEDRIVE_APP_ID, LIFEDRIVE_APP_VERSION, LEITHER_NODE_URL, requireLeitherRuntime } from "./leitherRuntime";
+import { LIFEDRIVE_APP_ID, LIFEDRIVE_APP_VERSION, LEITHER_NODE_URL, nodeUrl, useNode, requireLeitherRuntime } from "./leitherRuntime";
 import { isAuthenticationError, normalizeLoginReply, readOwnerSession, removeOwnerSession, type OwnerSession, writeOwnerSession } from "./ownerAuth";
 
 const API_VERSION = "v1";
@@ -52,7 +52,7 @@ type Envelope<T> = {
   error?: { code?: string; retryable?: boolean; details?: unknown };
 };
 
-export { LEITHER_NODE_URL };
+export { LEITHER_NODE_URL, nodeUrl, useNode };
 
 let rpcClient: ReturnType<typeof hprose.Client.create> | null = null;
 let uploadRpcClient: ReturnType<typeof hprose.Client.create> | null = null;
@@ -60,10 +60,27 @@ let authRpcClient: ReturnType<typeof hprose.Client.create> | null = null;
 let ownerSession: OwnerSession | null = null;
 let ownerLoginPromise: Promise<OwnerSession> | null = null;
 
+// The node is not known until an identity is paired, and these clients are
+// memoized -- so anything that talked to the node before pairing would pin the
+// page's own origin, which for a shared client is a static host with no Leither
+// behind it. Each client records the node it was built for and is rebuilt when
+// that changes.
+let clientNodeUrl = "";
+
+function refreshClientsForNode() {
+  const current = nodeUrl();
+  if (current === clientNodeUrl) return;
+  clientNodeUrl = current;
+  rpcClient = null;
+  uploadRpcClient = null;
+  authRpcClient = null;
+}
+
 function client() {
   requireLeitherRuntime();
+  refreshClientsForNode();
   if (!rpcClient) {
-    rpcClient = hprose.Client.create(`${LEITHER_NODE_URL}/webapi/`, ["RunMApp"]);
+    rpcClient = hprose.Client.create(`${nodeUrl()}/webapi/`, ["RunMApp"]);
     rpcClient.timeout = 45000;
   }
   return rpcClient;
@@ -71,10 +88,14 @@ function client() {
 
 function authClient() {
   requireLeitherRuntime();
+  refreshClientsForNode();
   if (!authRpcClient) {
-    const endpoint = new URL(LEITHER_NODE_URL);
+    // Append to the node URL rather than replacing its path. The node address
+    // is no longer a bare origin: routing by node id makes it
+    // https://<gateway>/n/<nodeid>, and setting pathname threw that prefix away,
+    // so sign-in was attempted against the gateway root and failed.
+    const endpoint = new URL(`${nodeUrl()}/ws/`);
     endpoint.protocol = endpoint.protocol === "https:" ? "wss:" : "ws:";
-    endpoint.pathname = "/ws/";
     endpoint.search = "";
     endpoint.hash = "";
     authRpcClient = hprose.Client.create(endpoint.toString(), ["LoginWithPPT", "GetVar", "Logout"]);
@@ -85,8 +106,9 @@ function authClient() {
 
 function uploadClient() {
   requireLeitherRuntime();
+  refreshClientsForNode();
   if (!uploadRpcClient) {
-    uploadRpcClient = hprose.Client.create(`${LEITHER_NODE_URL}/webapi/`, ["RunMApp"]);
+    uploadRpcClient = hprose.Client.create(`${nodeUrl()}/webapi/`, ["RunMApp"]);
     uploadRpcClient.timeout = 10 * 60 * 1000;
   }
   return uploadRpcClient;
@@ -210,7 +232,7 @@ export async function openShare(token: string, password = "") {
 // Each share has its own MiMei holding just the published item, so the drive MID
 // never appears in a link and truncating the URL reveals only that share.
 export function shareContentUrl(shareMid: string, name: string) {
-  return `${LEITHER_NODE_URL}/mm/${encodeURIComponent(shareMid)}:last/${encodeURIComponent(name)}`;
+  return `${nodeUrl()}/mm/${encodeURIComponent(shareMid)}:last/${encodeURIComponent(name)}`;
 }
 
 export function getOwnerSession() {
@@ -274,7 +296,7 @@ export async function validateOwnerSession() {
 }
 
 export async function getLeitherHealth() {
-  return run<{ service: string; status: string; storage_authority: string; server_version?: string }>("health");
+  return run<{ service: string; status: string; storage_authority: string; server_version?: string; node_id?: string }>("health");
 }
 
 export async function getStorageSettings() {
@@ -307,11 +329,14 @@ export async function uploadProfileAvatar(file: File, profile: { displayName: st
   const chunkSize = 256 * 1024;
   let uploadId = "";
   let offset = 0;
+  // Marks the staging MiMei the avatar is written into, as for file uploads.
+  const uploadToken = freshToken();
   try {
     while (offset < file.size) {
       const bytes = new Uint8Array(await file.slice(offset, Math.min(file.size, offset + chunkSize)).arrayBuffer());
       const written = await runUpload<{ upload_id: string; next_offset: number }>("profile_avatar_upload", {
         upload_id: uploadId,
+        upload_token: uploadToken,
         offset: String(offset),
       }, [bytes]);
       uploadId = written.upload_id;
@@ -358,6 +383,7 @@ export async function uploadToLeither(
   requireLeitherRuntime();
   const begun = await runUpload<{
     upload_id: string;
+    scratch_mid: string;
     target_path: string;
     chunk_size: number;
     min_chunk_size?: number;
@@ -366,8 +392,12 @@ export async function uploadToLeither(
     parent_path: item.parentPath,
     name: file.name,
     size: String(file.size),
+    // Marks the staging MiMei this upload writes into, so two uploads running
+    // at once cannot share one.
+    upload_token: freshToken(),
   });
   const uploadId = begun.upload_id;
+  const scratchMid = begun.scratch_mid;
   const minChunkSize = Math.max(
     64 * 1024,
     Math.min(1 * 1024 * 1024, Math.floor(Number(begun.min_chunk_size) || 256 * 1024)),
@@ -405,6 +435,7 @@ export async function uploadToLeither(
     }
     const completed = await runUpload<{ object: RemoteObject }>("upload_complete", {
       upload_id: uploadId,
+      scratch_mid: scratchMid,
       target_path: begun.target_path,
       size: String(file.size),
       mime_type: file.type || "application/octet-stream",
@@ -413,7 +444,7 @@ export async function uploadToLeither(
     onProgress?.(100);
     return completed.object;
   } catch (error) {
-    try { await runUpload("upload_abort", { upload_id: uploadId }); } catch { /* best-effort cleanup */ }
+    try { await runUpload("upload_abort", { upload_id: uploadId, scratch_mid: scratchMid }); } catch { /* best-effort cleanup */ }
     throw error;
   }
 }
@@ -481,12 +512,15 @@ export async function uploadOverLink(
   }
 }
 
-export async function createFolderOnLeither(name: string, parentPath: string): Promise<RemoteObject> {
-  const created = await run<{ object: RemoteObject }>("folder_create", {
+// changed reports whether the drive gained the folder. It is false when the
+// folder was already there, which is worth telling the owner apart from having
+// just made it.
+export async function createFolderOnLeither(name: string, parentPath: string): Promise<{ object: RemoteObject; changed: boolean }> {
+  const created = await run<{ object: RemoteObject; changed?: boolean }>("folder_create", {
     name,
     parent_path: parentPath,
   });
-  return created.object;
+  return { object: created.object, changed: created.changed !== false };
 }
 
 export async function moveOnLeither(sourcePath: string, destinationParent: string, name: string) {

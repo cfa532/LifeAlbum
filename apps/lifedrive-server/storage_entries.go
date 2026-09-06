@@ -36,7 +36,7 @@ func entryStorageGet(c *ctx) (any, error) {
 		logError(c, "storage configuration unavailable request_id=%s", requestID(c))
 		return fail(c, "lifedrive.storage.configuration_unavailable", "error.storage.configuration_unavailable", true), nil
 	}
-	return ok(c, storageStatus(c, access.authorSID, configured, configuredBytes, false)), nil
+	return ok(c, storageStatus(c, access.sid, configured, configuredBytes, false)), nil
 }
 
 func entryStorageSetLimit(c *ctx) (any, error) {
@@ -52,7 +52,7 @@ func entryStorageSetLimit(c *ctx) (any, error) {
 		return fail(c, "lifedrive.storage.invalid_limit", "error.storage.invalid_limit", false), nil
 	}
 	desiredBytes := gigabytes * decimalGigabyte
-	if stat := readRepoStat(c, access.authorSID); stat != nil && desiredBytes < stat.RepoSize {
+	if stat := readRepoStat(c, access.sid); stat != nil && desiredBytes < stat.RepoSize {
 		return failDetails(c, "lifedrive.storage.limit_below_usage", "error.storage.limit_below_usage", false,
 			map[string]any{"used_bytes": stat.RepoSize}), nil
 	}
@@ -61,7 +61,7 @@ func entryStorageSetLimit(c *ctx) (any, error) {
 		logError(c, "storage configuration update failed request_id=%s", requestID(c))
 		return fail(c, "lifedrive.storage.update_failed", "error.storage.update_failed", false), nil
 	}
-	return ok(c, storageStatus(c, access.authorSID, configured, desiredBytes, true)), nil
+	return ok(c, storageStatus(c, access.sid, configured, desiredBytes, true)), nil
 }
 
 func storageStatus(c *ctx, sid, configured string, configuredBytes uint64, restartRequired bool) map[string]any {
@@ -190,6 +190,20 @@ func replaceStorageMax(data []byte, value string) ([]byte, error) {
 		return nil, fmt.Errorf("updated Leither datastore configuration did not validate")
 	}
 	return []byte(next), nil
+}
+
+// leitherRootDirectory locates the running Leither service's own directory.
+//
+// It anchors on ds/config, which every Leither node has, rather than on a file
+// some installer left behind. LifeDrive is published once and run by nodes that
+// never installed it, so an installer artifact is not available to anchor on.
+func leitherRootDirectory() (string, error) {
+	config, err := leitherRootFile("ds/config")
+	if err != nil {
+		return "", err
+	}
+	// <root>/ds/config -> <root>/ds -> <root>
+	return directoryName(directoryName(config)), nil
 }
 
 func leitherConfigPath() (string, error) {

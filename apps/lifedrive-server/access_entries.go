@@ -2,14 +2,96 @@ package lapp
 
 import (
 	"fmt"
+	"os"
 	"strings"
 )
 
+// driveAccess carries the session every operation runs on. That is the caller's
+// own session rather than the application author's: a drive belongs to the
+// owner's device key, so Leither enforces rights against the caller natively and
+// one published application can serve every household. Verified on V0.24.12 that
+// a device key can MMCreate, FilesFlush, MFSetCid and read back its own MiMei
+// with no author session involved.
 type driveAccess struct {
-	authorSID string
-	driveMID  string
-	userID    string
-	version   string
+	sid      string
+	driveMID string
+	userID   string
+	version  string
+}
+
+// driveMIDForNode reads the drive this node owns, recorded beside the Leither
+// service the first time an owner signs in.
+//
+// It is read rather than derived. MMCreate is deterministic in its author, so
+// deriving it under the caller's session would hand every paired device a
+// different MiMei, and an owner's second device would open an empty drive. The
+// household has one drive and every authorized device opens that same MID.
+// driveMIDStatePath names the drive pointer beside the running service.
+func driveMIDStatePath() (string, error) {
+	root, err := leitherRootDirectory()
+	if err != nil {
+		return "", err
+	}
+	return joinUnixPath(root, driveID+".drivemid"), nil
+}
+
+func driveMIDForNode() (string, string, error) {
+	path, err := driveMIDStatePath()
+	if err != nil {
+		return "", "", err
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", path, nil
+	}
+	mid := strings.TrimSpace(string(data))
+	if mid == "" {
+		return "", path, nil
+	}
+	if !validMID(mid) {
+		return "", path, fmt.Errorf("invalid drive id recorded for this node")
+	}
+	return mid, path, nil
+}
+
+// openDrive resolves the household drive for this caller, creating it the first
+// time an owner signs in.
+//
+// The drive is created under the caller's own session so the owner's key is its
+// author: only the author may commit a MiMei with MFSetCid, so a drive authored
+// by anyone else could be read by its owner but never written to. The MID is
+// then recorded beside the Leither service, because MMCreate is deterministic in
+// its author and a second paired device would otherwise derive a different
+// MiMei and open an empty drive.
+//
+// A recorded MID that will not open is an error rather than a reason to create a
+// replacement: silently minting a second drive would strand the first one's
+// contents.
+func openDrive(c *ctx, callerSID, appID, version string) (string, string, error) {
+	mid, statePath, err := driveMIDForNode()
+	if err != nil {
+		return "", "", err
+	}
+	if mid != "" {
+		handle, openErr := c.api.MMOpen(callerSID, mid, version)
+		if openErr != nil && version == "last" {
+			version = "cur"
+			handle, openErr = c.api.MMOpen(callerSID, mid, version)
+		}
+		if openErr != nil {
+			return "", "", nil
+		}
+		closeHandle(c, handle)
+		return mid, version, nil
+	}
+	created, err := c.api.MMCreate(callerSID, appID, driveExt, driveID, fileType, driveRight)
+	if err != nil {
+		return "", "", fmt.Errorf("create drive: %w", err)
+	}
+	if err := os.WriteFile(statePath, []byte(created+"\n"), 0o600); err != nil {
+		return "", "", fmt.Errorf("record drive id: %w", err)
+	}
+	return created, "cur", nil
 }
 
 func authorize(c *ctx, action, resourceKind string) (*driveAccess, bool, error) {
@@ -24,49 +106,34 @@ func authorize(c *ctx, action, resourceKind string) (*driveAccess, bool, error) 
 	if callerSID == "" || len(callerSID) > 1024 {
 		return nil, false, nil
 	}
-	author, err := authSID(c)
-	if err != nil {
-		return nil, false, err
-	}
-	mid, err := c.api.MMCreate(author, appID, driveExt, driveID, fileType, driveRight)
-	if err != nil {
-		return nil, false, err
-	}
 	version := "cur"
 	if action == "view" {
 		version = "last"
 	}
-	handle, err := c.api.MMOpen(callerSID, mid, version)
-	// A newly granted drive has writable state before its first committed
-	// version exists. Verify the same MiMei right against cur so the owner can
-	// initialize that first version after signing in.
-	if err != nil && version == "last" {
-		version = "cur"
-		handle, err = c.api.MMOpen(callerSID, mid, version)
-	}
+	// A newly created drive has writable state before its first committed
+	// version exists, so openDrive falls back to cur when last will not open.
+	mid, version, err := openDrive(c, callerSID, appID, version)
 	if err != nil {
+		return nil, false, err
+	}
+	if mid == "" {
 		return nil, false, nil
 	}
-	closeHandle(c, handle)
 	uidValue, err := c.api.GetVar(callerSID, "userid")
 	if err != nil {
 		return nil, false, err
 	}
 	uid, _ := uidValue.(string)
 	// Reads stay open: the drive's default right already lets any authenticated
-	// UID read. Writes are gated against the installer's device registry, because
-	// no Leither call available to the MApp distinguishes an authorized device.
-	// See device_registry.go.
-	if action != "view" {
-		mayModify, registryErr := deviceMayModify(uid)
-		if registryErr != nil {
-			return nil, false, registryErr
-		}
-		if !mayModify {
-			return nil, false, nil
-		}
-	}
-	return &driveAccess{authorSID: author, driveMID: mid, userID: uid, version: version}, true, nil
+	// UID read. Writes need no check here either. Every mutation commits with
+	// MFSetCid on this caller's own session, and Leither admits only the drive's
+	// author, so an unauthorized device is refused by the node rather than here.
+	//
+	// This replaced an installer-maintained device file. That file emulated the
+	// check back when every mutation ran on the author session and Leither only
+	// ever saw the author writing. It also could not exist on a node that never
+	// installed LifeDrive, where it failed closed and locked the owner out.
+	return &driveAccess{sid: callerSID, driveMID: mid, userID: uid, version: version}, true, nil
 }
 
 func requireAccess(c *ctx, action, resourceKind string) (*driveAccess, error) {
@@ -129,8 +196,16 @@ func entryHealth(c *ctx) (any, error) {
 	if failure := versionFailure(c); failure != nil {
 		return failure, nil
 	}
+	// The identifier this node answers as -- the first line of "Leither swarm
+	// id". It names the node itself rather than whatever address the browser
+	// happened to reach it through, so it stays true however the client is
+	// routed. Empty when the runtime does not supply it; the client shows the
+	// row only when it has a value.
+	nodeID, _ := c.api.GetVar("", "hostid")
+	hostID, _ := nodeID.(string)
 	return ok(c, map[string]any{
 		"service": "LifeDriveServerApp", "server_version": serverVersion, "status": "ok",
+		"node_id":           hostID,
 		"development_stage": "file-storage-api", "storage_authority": "file-type-mimei",
 		"runtime": "leither-go-mapp", "module_loading": false,
 		"mutation_commit": "FilesFlush+MFSetCid", "database_mimei_allowed": false,
@@ -218,4 +293,37 @@ func entryDriveGetState(c *ctx) (any, error) {
 		return fail(c, "lifedrive.drive.state_unavailable", "error.drive.state_unavailable", true), nil
 	}
 	return ok(c, map[string]any{"drive_mid": mid, "storage_type": "file", "mimei_info": info, "versions": versions}), nil
+}
+
+// entryNodeIPs resolves a node id to the addresses it currently answers on.
+//
+// This is the lookup the node-id gateway needs: a browser on an HTTPS origin
+// cannot use these addresses itself, because Leither advertises them as bare
+// host:port and a browser blocks http:// subresources from a secure page. The
+// gateway calls this, connects on the browser's behalf, and the address never
+// reaches the page. See docs/LIFEDRIVE_NODE_ID_GATEWAY.md.
+//
+// Public by design and public already: TweetWeb serves the same value from its
+// own get_node_ips entry. It reveals nothing the DHT does not.
+func entryNodeIPs(c *ctx) (any, error) {
+	if failure := versionFailure(c); failure != nil {
+		return failure, nil
+	}
+	nodeID := c.str("node_id")
+	if !validMID(nodeID) {
+		return fail(c, "lifedrive.request.invalid_node_id", "error.request.invalid_node_id", false), nil
+	}
+	raw, err := c.api.GetVar("", "ips", nodeID)
+	if err != nil {
+		logError(c, "resolve node %s: %v", nodeID, err)
+		return fail(c, "lifedrive.node.unresolved", "error.node.unresolved", true), nil
+	}
+	list, _ := raw.(string)
+	addresses := []string{}
+	for _, address := range strings.Split(list, ",") {
+		if address = strings.TrimSpace(address); address != "" {
+			addresses = append(addresses, address)
+		}
+	}
+	return ok(c, map[string]any{"node_id": nodeID, "addresses": addresses}), nil
 }

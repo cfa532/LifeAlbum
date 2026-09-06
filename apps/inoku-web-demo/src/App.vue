@@ -9,6 +9,7 @@ import {
 } from "lucide-vue-next";
 import { deleteFileBlob, getFileBlob, LIFEDRIVE_APP_ID, loadDriveState, putFileBlob, saveDriveState } from "./driveStorage";
 import { installDeviceIdentity, installPastedDeviceIdentity, loadDeviceIdentity, removeDeviceIdentity, type DeviceIdentityMetadata } from "./deviceIdentity";
+import { useNode } from "./leitherRuntime";
 import { copyOnLeither, createShareOnLeither, uploadOverLink, openShare as resolveShareToken, shareContentUrl, createFolderOnLeither, getLeitherHealth, getOwnerProfile, getOwnerSession, getStorageSettings, LEITHER_NODE_URL, listLeitherObjects, listLeitherTrash, loginOwner, logoutOwner, moveOnLeither, purgeOnLeither, readFromLeither, restoreOnLeither, setOwnerProfile, setStorageMax, trashOnLeither, type RemoteObject, type StorageSettings, uploadProfileAvatar, uploadToLeither, validateOwnerSession } from "./leitherClient";
 import type { OwnerSession } from "./ownerAuth";
 
@@ -98,6 +99,10 @@ const usedBytes=computed(()=>items.value.filter(i=>!i.trashedAt&&i.kind!=="folde
 const serverUsedBytes=computed(()=>storageSettings.value?.usage_available?Number(storageSettings.value.used_bytes)||0:usedBytes.value);
 const storageUsagePercent=computed(()=>storageSettings.value?.storage_max_bytes?Math.min(100,(serverUsedBytes.value/storageSettings.value.storage_max_bytes)*100):0);
 const activeTransfers=computed(()=>transfers.value.filter(t=>t.status==="active"||t.status==="paused")), failedTransfers=computed(()=>transfers.value.filter(t=>t.status==="failed")), completeTransfers=computed(()=>transfers.value.filter(t=>t.status==="complete"));
+// The node this browser is bound to. Not LEITHER_NODE_URL: that is the origin
+// the page was served from, which for the shared client is the machine hosting
+// it rather than anybody's drive. useNode resolves the real one at pairing.
+const nodeId=ref("");
 const connectionLabel=computed(()=>connectionState.value==="connected"?"LifeDrive connected":connectionState.value==="connecting"?"Connecting…":"Local cache");
 const storageStatusLabel=computed(()=>connectionState.value==="connected"?"Stored on LifeDrive":"Saved locally");
 const currentVersionLabel=computed(()=>installedManifest.value?.version||installedServerVersion.value||"");
@@ -292,7 +297,7 @@ async function ensureItemBlob(item:Item):Promise<Blob|null>{
 async function syncFromLeither(){
   connectionState.value="connecting";
   try{
-    const health=await getLeitherHealth();installedServerVersion.value=health.server_version??"";const [remote,remoteTrash]=await Promise.all([listLeitherObjects(),listLeitherTrash().catch(()=>[] as RemoteObject[])]);remote.sort((a,b)=>a.path.split("/").length-b.path.split("/").length);remoteObjects.value=Object.fromEntries(remote.map(item=>[item.object_id,item]));
+    const health=await getLeitherHealth();installedServerVersion.value=health.server_version??"";nodeId.value=health.node_id??"";const [remote,remoteTrash]=await Promise.all([listLeitherObjects(),listLeitherTrash().catch(()=>[] as RemoteObject[])]);remote.sort((a,b)=>a.path.split("/").length-b.path.split("/").length);remoteObjects.value=Object.fromEntries(remote.map(item=>[item.object_id,item]));
     for(const object of remote){const local=items.value.find(item=>item.id===object.object_id||item.remoteId===object.object_id||(!item.trashedAt&&itemPath(item)===object.path));if(local){const mapped=remoteItem(object);Object.assign(local,mapped,{id:local.id,blobId:local.blobId,trashedAt:null,originalParentId:undefined,trashPath:undefined,remoteId:object.object_id})}else items.value.push(remoteItem(object))}
     for(const object of remoteTrash){const originalPath=object.original_path||object.path,local=items.value.find(item=>item.remoteId===originalPath||item.id===originalPath);if(local){local.trashedAt=local.trashedAt||Date.now();local.trashPath=object.trash_path;local.modified="Deleted from LifeDrive";local.protected=true}else items.value.push(remoteItem(object,true))}
     connectionState.value="connected";await refreshThumbnails();
@@ -300,7 +305,17 @@ async function syncFromLeither(){
 }
 async function bootstrapOwner(){
   if(demoMode){ownerMid.value="demo-lifeDrive-file-mimei";authState.value="authenticated";connectionState.value="offline";await loadOwnerProfile();return}
-  try{ownerDevice.value=await loadDeviceIdentity(LIFEDRIVE_APP_ID)}catch{ownerDevice.value=null;authError.value="This browser could not open its protected device identity."}
+  // Point at this owner's node before anything calls it. The identity names the
+  // household, and its node is that name's registered address.
+  // An identity stored before node-id routing carries no node, and nothing in
+  // the browser can supply one: the node id is written by the household's own
+  // node when it issues the identity. Ask for the file again rather than failing
+  // later with a message about a node the owner never removed.
+  try{
+    ownerDevice.value=await loadDeviceIdentity(LIFEDRIVE_APP_ID);
+    if(ownerDevice.value&&!ownerDevice.value.nodeId){ownerDevice.value=null;authState.value="required";authError.value="This browser was paired before LifeDrive addressed nodes by id. Pair it again with the identity file from your node.";return}
+    if(ownerDevice.value)useNode(ownerDevice.value.nodeId??"")
+  }catch{ownerDevice.value=null;authError.value="This browser could not open its protected device identity."}
   const restored=getOwnerSession();
   if(!restored){if(ownerDevice.value){await submitOwnerLogin()}else authState.value="required";return}
   try{const access=await validateOwnerSession();ownerMid.value=access.drive_mid??"";ownerSession.value=restored;authState.value="authenticated";await Promise.all([loadOwnerProfile(),syncFromLeither()])}
@@ -310,7 +325,7 @@ async function submitOwnerLogin(){
   if(authBusy.value||!ownerDevice.value)return;
   authBusy.value=true;authState.value="checking";authError.value="";
   try{const session=await loginOwner();const access=await validateOwnerSession();ownerMid.value=access.drive_mid??"";ownerSession.value=session;authState.value="authenticated";await Promise.all([loadOwnerProfile(),syncFromLeither()])}
-  catch(error){await logoutOwner();ownerMid.value="";ownerSession.value=null;authState.value="required";const code=error instanceof Error?error.message:"";authError.value=code.includes("ed25519_unavailable")?"This browser cannot use the Ed25519 device key required by Leither.":code.includes("permission")||code.includes("not_owner")?"This device key is not authorized for this LifeDrive.":"LifeDrive could not verify this device with Leither."}
+  catch(error){await logoutOwner();ownerMid.value="";ownerSession.value=null;authState.value="required";const code=error instanceof Error?error.message:"";authError.value=code.includes("bootstrap.unavailable")?"This identity file does not name a node. Create a new one on your LifeDrive node and pair with that.":code.includes("ed25519_unavailable")?"This browser cannot use the Ed25519 device key required by Leither.":code.includes("permission")||code.includes("not_owner")?"This device key is not authorized for this LifeDrive.":"LifeDrive could not verify this device with Leither."}
   finally{authBusy.value=false}
 }
 function chooseIdentityFile(){identityFileInput.value?.click()}
@@ -335,7 +350,7 @@ async function submitPastedIdentity(){
 }
 async function pairWithIdentity(install:()=>Promise<DeviceIdentityMetadata>,pasted:boolean){
   authBusy.value=true;authState.value="checking";authError.value="";
-  try{ownerDevice.value=await install()}
+  try{ownerDevice.value=await install();useNode(ownerDevice.value.nodeId??"")}
   catch(error){authState.value="required";authError.value=identityError(error,pasted);authBusy.value=false;return}
   identityPaste.value="";identityPasteOpen.value=false;
   authBusy.value=false;await submitOwnerLogin()
@@ -483,8 +498,8 @@ async function createFolder(){
   const name=folderName.value.trim();if(!name)return;
   const local:Item={id:`fld_${crypto.randomUUID()}`,name,kind:"folder",parentId:folderId.value,sizeBytes:0,size:"Empty folder",modified:"Just now",modifiedAt:Date.now(),detail:"Saved locally · Sending to LifeDrive",accent:"folder-new",protected:false};
   items.value.unshift(local);folderName.value="";modal.value=null;
-  try{const remote=await createFolderOnLeither(name,folderPath(currentFolder.value));remoteObjects.value[remote.object_id]=remote;Object.assign(local,{detail:"Stored on LifeDrive · Direct Leither File path",protected:true,remoteId:remote.object_id});connectionState.value="connected";notify(`${name} created on LifeDrive.`)}
-  catch{local.detail="Saved locally · LifeDrive folder creation failed";connectionState.value="offline";notify(`${name} was saved locally.`)}
+  try{const {object:remote,changed}=await createFolderOnLeither(name,folderPath(currentFolder.value));remoteObjects.value[remote.object_id]=remote;Object.assign(local,{detail:"Stored on LifeDrive · Direct Leither File path",protected:true,remoteId:remote.object_id});connectionState.value="connected";notify(changed?`${name} created on LifeDrive.`:`${name} was already in your LifeDrive.`)}
+  catch(error){const code=error instanceof Error?error.message:"lifedrive.remote.unavailable";local.detail="Saved locally · LifeDrive folder creation failed";connectionState.value="offline";notify(`${name} was saved locally. LifeDrive refused it: ${code}`)}
 }
 async function download(item:Item){
   if(item.kind==="folder")return openFolder(item);
@@ -959,7 +974,7 @@ onMounted(()=>{
           <div class="modal-footer profile-modal-footer"><button v-if="!demoMode" type="button" class="danger-quiet" @click="signOutOwner">Sign out</button><button v-if="!demoMode" type="button" class="danger-quiet" @click="forgetThisDevice">Forget this device</button><span></span><button type="button" class="secondary-button" @click="modal=null">Cancel</button><button type="submit" class="primary-button" :disabled="profileSaving||profileSavePending||!profileDisplayName.trim()"><RefreshCw v-if="profileSaving" class="preview-spinner" :size="16"/>{{profileSavePending?'Saving in background':profileSaving?'Saving…':'Save profile'}}</button></div>
         </form>
       </section>
-      <section v-else class="modal-card" role="dialog"><div class="modal-header"><div><p class="eyebrow">LIFEDRIVE STATUS</p><h2>Technical details</h2></div><button class="icon-button" aria-label="Close" @click="modal=null"><X :size="19"/></button></div><div class="technical-grid"><div><small>App version</small><strong>{{currentVersionLabel?`v${currentVersionLabel}`:'Unavailable'}}</strong></div><div><small>Leither app ID</small><strong>{{LIFEDRIVE_APP_ID}}</strong></div><div><small>Node</small><strong>{{LEITHER_NODE_URL}}</strong></div><div><small>Server storage</small><strong>Private local File MiMei</strong></div><div><small>Distribution</small><strong>Not published or advertised</strong></div><div><small>Local cache</small><strong>IndexedDB</strong></div><div><small>Read state</small><strong>last</strong></div><div><small>Write commit</small><strong>/appDrive → MFSetCid</strong></div><div><small>Data model</small><strong>Direct files and directories</strong></div><div><small>Authorization</small><strong>Leither SID + native MiMei rights</strong></div></div><div class="modal-footer"><button class="primary-button" @click="modal=null">Done</button></div></section>
+      <section v-else class="modal-card" role="dialog"><div class="modal-header"><div><p class="eyebrow">LIFEDRIVE STATUS</p><h2>Technical details</h2></div><button class="icon-button" aria-label="Close" @click="modal=null"><X :size="19"/></button></div><div class="technical-grid"><div><small>App version</small><strong>{{currentVersionLabel?`v${currentVersionLabel}`:'Unavailable'}}</strong></div><div><small>Leither app ID</small><strong>{{LIFEDRIVE_APP_ID}}</strong></div><div><small>Bound node</small><strong>{{nodeId||'Not bound'}}</strong></div><div><small>Server storage</small><strong>Private local File MiMei</strong></div></div><div class="modal-footer"><button class="primary-button" @click="modal=null">Done</button></div></section>
     </div>
     <Transition name="toast"><div v-if="toast" class="toast-message"><Check :size="20"/>{{toast}}</div></Transition>
     <nav class="mobile-bottom-nav"><button v-for="n in nav" :key="n.id" :class="{active:activeView===n.id}" @click="n.id==='files'?goHome():go(n.id)"><component :is="n.icon" :size="19"/><span>{{n.label}}</span></button></nav>

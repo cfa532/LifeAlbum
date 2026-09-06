@@ -46,6 +46,17 @@ if [[ ! -s "$STATE_FILE" ]]; then
 fi
 
 app_id=$(tr -d '[:space:]' < "$STATE_FILE")
+
+# This node's own id, stamped into the identity so a shared client can find its
+# way back here. It is the first line of "Leither swarm id", the same value the
+# health entry reports. Without it a paired browser knows the household but not
+# where the household lives. See docs/LIFEDRIVE_NODE_ID_GATEWAY.md.
+node_id=$("$LEITHER_BIN" swarm id -w "$LEITHER_WORKDIR" 2>/dev/null | sed -n '1p' | tr -d '[:space:]')
+if [[ ! "$node_id" =~ ^[A-Za-z0-9_-]{27}$ ]]; then
+  echo "LifeDrive device setup stopped: this node did not report its own id." >&2
+  echo "Check that '$LEITHER_BIN swarm id' works in $LEITHER_WORKDIR." >&2
+  exit 1
+fi
 is_identifier() {
   local value="$1"
   (( ${#value} >= 8 && ${#value} <= 256 )) && [[ "$value" =~ ^[A-Za-z0-9_-]+$ ]]
@@ -118,6 +129,7 @@ umask 077
 
 LIFEDRIVE_KEY_PATH="$identity_work/device.key" \
 LIFEDRIVE_PPT_PATH="$identity_work/login.ppt" \
+LIFEDRIVE_NODE_ID="$node_id" \
 LIFEDRIVE_IDENTITY_OUT="$identity_work/device.identity.json" \
 LIFEDRIVE_DEVICE_LABEL="$device_label" \
 LIFEDRIVE_PUBLIC_USERNAME="$owner_name" \
@@ -137,7 +149,7 @@ LIFEDRIVE_APP_ID="$app_id" \
   let ppt;try{ppt=JSON.parse(fs.readFileSync(process.env.LIFEDRIVE_PPT_PATH,"utf8").trim())}catch{console.error("LifeDrive device setup stopped: Leither produced an invalid PPT.");process.exit(1)}
   const decode=value=>Buffer.from(value.replace(/-/g,"+").replace(/_/g,"/"),"base64");
   if(!publicKey||decode(publicKey).length!==32||!privateKey||decode(privateKey).length!==64||ppt.KeyType!=="sodiumv2"||typeof ppt.SignerID!=="string"||!/^[A-Za-z0-9_-]{27}$/.test(ppt.SignerID)||typeof ppt.SignerInfo!=="string"||!ppt.SignerInfo){console.error("LifeDrive device setup stopped: Leither produced an unsupported sodiumv2 identity.");process.exit(1)}
-  const bundle={type:"lifedrive-device-identity",version:1,app_id:process.env.LIFEDRIVE_APP_ID,uid:ppt.SignerID,label:process.env.LIFEDRIVE_DEVICE_LABEL,public_username:process.env.LIFEDRIVE_PUBLIC_USERNAME,key_type:"sodiumv2",public_key:publicKey.replace(/=+$/,""),private_key:privateKey.replace(/=+$/,""),signer_info:ppt.SignerInfo,created_at:new Date().toISOString()};
+  const bundle={type:"lifedrive-device-identity",version:1,app_id:process.env.LIFEDRIVE_APP_ID,uid:ppt.SignerID,label:process.env.LIFEDRIVE_DEVICE_LABEL,public_username:process.env.LIFEDRIVE_PUBLIC_USERNAME,key_type:"sodiumv2",public_key:publicKey.replace(/=+$/,""),private_key:privateKey.replace(/=+$/,""),signer_info:ppt.SignerInfo,node_id:process.env.LIFEDRIVE_NODE_ID,created_at:new Date().toISOString()};
   const fd=fs.openSync(process.env.LIFEDRIVE_IDENTITY_OUT,"wx",0o600);try{fs.writeFileSync(fd,JSON.stringify(bundle,null,2)+"\n")}finally{fs.closeSync(fd)}'
 
 device_uid=$(LIFEDRIVE_PPT_PATH="$identity_work/login.ppt" "$NODE_BIN" -e 'const ppt=JSON.parse(require("fs").readFileSync(process.env.LIFEDRIVE_PPT_PATH,"utf8"));process.stdout.write(ppt.SignerID||"")')
@@ -152,10 +164,32 @@ run_leither() {
   if [[ -n "$SERVICE_NODE" ]]; then command_args+=(-n "$SERVICE_NODE"); fi
   "$LEITHER_BIN" "${command_args[@]}"
 }
-request_data=$(LIFEDRIVE_SETUP_UID="$device_uid" LIFEDRIVE_SETUP_APP_ID="$app_id" "$NODE_BIN" -e '
+# The drive this household already has, if any. A second device must be granted
+# on that drive -- the one the application records and opens -- not on a fresh
+# one. Creating a drive here and granting on it left the new device with rights
+# over a MiMei nothing ever opened, which is why --add-device produced a device
+# that could read the household drive and never write to it.
+existing_drive=""
+if [[ -s "$DRIVE_STATE_FILE" ]]; then
+  existing_drive=$(tr -d '[:space:]' < "$DRIVE_STATE_FILE")
+  if ! is_identifier "$existing_drive"; then
+    echo "LifeDrive device setup stopped: $DRIVE_STATE_FILE does not hold a drive id." >&2
+    exit 1
+  fi
+fi
+
+request_data=$(LIFEDRIVE_SETUP_UID="$device_uid" LIFEDRIVE_SETUP_APP_ID="$app_id" LIFEDRIVE_SETUP_DRIVE="$existing_drive" "$NODE_BIN" -e '
   const hex=value=>Buffer.from(value||"","utf8").toString("hex");
-  process.stdout.write(`uid_hex=${hex(process.env.LIFEDRIVE_SETUP_UID)};appid_hex=${hex(process.env.LIFEDRIVE_SETUP_APP_ID)}`);')
-setup_script="local mimei=require('mimei'); local function fromhex(value) if not value then return '' end; return (value:gsub('..',function(byte) return string.char(tonumber(byte,16)) end)); end; local uid=fromhex(request.uid_hex); local appid=fromhex(request.appid_hex); local mid,createErr=mimei.MMCreate(request.sid,appid,'lifedrive.app-drive/v1','lifeDrive',1,0x07276704); if createErr~=nil then return {error=tostring(createErr)}; end; local _,rightErr=mimei.MMSetRight(request.sid,mid,uid,0x07276704); if rightErr~=nil then return {error=tostring(rightErr)}; end; return {uid=uid,mid=mid}"
+  process.stdout.write(`uid_hex=${hex(process.env.LIFEDRIVE_SETUP_UID)};appid_hex=${hex(process.env.LIFEDRIVE_SETUP_APP_ID)};drive_hex=${hex(process.env.LIFEDRIVE_SETUP_DRIVE)}`);')
+
+# 0x07 is DataRight_Operate: Execute, Write and Read. Verified against a live
+# drive -- a device holding it commits with MFSetCid even though the drive is
+# authored by someone else, which is what makes a second device possible at all.
+#
+# Do not pass the MiMei creation right (0x07276704) here. It is not a per-user
+# mask: granting it yields 0x88, which getright reports as "Publish", and the
+# device still cannot write.
+setup_script="local mimei=require('mimei'); local function fromhex(value) if not value then return '' end; return (value:gsub('..',function(byte) return string.char(tonumber(byte,16)) end)); end; local uid=fromhex(request.uid_hex); local appid=fromhex(request.appid_hex); local mid=fromhex(request.drive_hex); if mid=='' then local created,createErr=mimei.MMCreate(request.sid,appid,'lifedrive.app-drive/v1','lifeDrive',1,0x07276704); if createErr~=nil then return {error=tostring(createErr)}; end; mid=created; end; local _,rightErr=mimei.MMSetRight(request.sid,mid,uid,0x07); if rightErr~=nil then return {error=tostring(rightErr)}; end; return {uid=uid,mid=mid}"
 
 cd "$LEITHER_WORKDIR"
 set +e
@@ -166,9 +200,19 @@ if (( setup_status != 0 )); then
   echo "LifeDrive device setup stopped: Leither command exited with status $setup_status." >&2
   exit "$setup_status"
 fi
-setup_values=$(LIFEDRIVE_SETUP_OUTPUT="$setup_output" LIFEDRIVE_EXPECTED_UID="$device_uid" "$NODE_BIN" -e '
+# Only a MiMei's author may change its rights, and this script runs as the node.
+# A drive created by a paired device -- which is how every drive is created now,
+# so that the owner's key owns the data -- cannot be granted from here. Say so,
+# rather than reporting a bare Leither error the operator cannot act on.
+setup_values=$(LIFEDRIVE_SETUP_OUTPUT="$setup_output" LIFEDRIVE_EXPECTED_UID="$device_uid" LIFEDRIVE_SETUP_DRIVE="$existing_drive" "$NODE_BIN" -e '
   const reply=JSON.parse(process.env.LIFEDRIVE_SETUP_OUTPUT);const result=reply?.data?.result??reply?.data;const nativeError=result?.error||reply?.error?.message;
-  if(reply?.exit_code!==0||nativeError){console.error(`LifeDrive device setup stopped: ${nativeError||"Leither returned an unsuccessful result."}`);process.exit(1)}
+  if(reply?.exit_code!==0||nativeError){
+    console.error(`LifeDrive device setup stopped: ${nativeError||"Leither returned an unsuccessful result."}`);
+    if(process.env.LIFEDRIVE_SETUP_DRIVE&&/permission|1101/i.test(String(nativeError||""))){
+      console.error(`This node is not the author of drive ${process.env.LIFEDRIVE_SETUP_DRIVE}, so it cannot grant rights on it.`);
+      console.error("The drive belongs to the device that created it. Authorize the new device from that device, or run this on the node that authored the drive.");
+    }
+    process.exit(1)}
   if(result?.uid!==process.env.LIFEDRIVE_EXPECTED_UID||typeof result?.mid!=="string"||!result.mid){console.error("LifeDrive device setup stopped: Leither returned an incomplete device grant.");process.exit(1)}
   process.stdout.write(`${result.uid}\n${result.mid}`);')
 registered_uid=$(sed -n '1p' <<<"$setup_values")

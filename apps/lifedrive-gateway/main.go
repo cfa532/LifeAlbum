@@ -1,0 +1,279 @@
+// Command lifedrive-gateway carries TLS for household nodes that cannot.
+//
+// LifeDrive's client is one published page served from a single origin. It signs
+// in with a WebCrypto Ed25519 device key, which browsers only allow on a secure
+// origin, and Leither advertises nodes as bare host:port -- which a browser then
+// refuses to load from an HTTPS page as mixed content. So the client can resolve
+// its household node correctly and still not be allowed to talk to it.
+//
+// This gateway is the one thing standing in that gap. A request names its node
+// in the path:
+//
+//	/n/<nodeid>/webapi/       ->  http://<node address>/webapi/
+//	/n/<nodeid>/ws/           ->  ws://<node address>/ws/
+//	/n/<nodeid>/mm/<mid>:...  ->  http://<node address>/mm/<mid>:...
+//
+// It holds no household state and needs no configuration per household: the node
+// id is in the request and the address comes from Leither. Adding a household
+// touches nothing here. That is the whole point of it -- it replaces one nginx
+// vhost and one DNS record per household.
+//
+// See docs/LIFEDRIVE_NODE_ID_GATEWAY.md.
+package main
+
+import (
+	"encoding/json"
+	"log"
+	"net"
+	"net/http"
+	"net/http/httputil"
+	"net/url"
+	"os"
+	"strings"
+	"sync"
+	"time"
+)
+
+// resolveTTL is short because a household on a dynamic address moves without
+// telling anyone. It is not zero because a lookup per request would make every
+// RPC pay for a DHT round trip.
+const resolveTTL = 60 * time.Second
+
+type resolved struct {
+	address string
+	at      time.Time
+}
+
+type gateway struct {
+	// leither is the node this gateway asks to resolve node ids. It answers a
+	// plain HTTP GET; no hprose client is involved.
+	leither string
+	appID   string
+
+	mu    sync.Mutex
+	cache map[string]resolved
+	// client is separate from the proxy transport so a slow resolve cannot hold
+	// a proxied upload open.
+	client *http.Client
+	// transport is shared by every proxied request. It must be: a Transport owns
+	// a connection pool, and building one per request leaks every connection it
+	// opens. That exhausted the host's file descriptors -- the machine stayed up
+	// and stopped accepting connections, sshd included.
+	transport *http.Transport
+}
+
+// resolve turns a node id into an address to dial.
+//
+// It asks the LifeDrive node_ips entry, which wraps lapi.GetVar("", "ips", id).
+// Private addresses are dropped: the list a node publishes includes its LAN and
+// VPN addresses, and this gateway does not sit on that household's network.
+func (g *gateway) resolve(nodeID string, ignoreCache bool) (string, error) {
+	g.mu.Lock()
+	if hit, ok := g.cache[nodeID]; ok && !ignoreCache && time.Since(hit.at) < resolveTTL {
+		g.mu.Unlock()
+		return hit.address, nil
+	}
+	g.mu.Unlock()
+
+	endpoint := g.leither + "/entry?aid=" + url.QueryEscape(g.appID) +
+		"&ver=last&entry=node_ips&node_id=" + url.QueryEscape(nodeID)
+	response, err := g.client.Get(endpoint)
+	if err != nil {
+		return "", err
+	}
+	defer response.Body.Close()
+
+	var payload struct {
+		Success bool `json:"success"`
+		Data    struct {
+			Addresses []string `json:"addresses"`
+		} `json:"data"`
+	}
+	if err := json.NewDecoder(response.Body).Decode(&payload); err != nil {
+		return "", err
+	}
+	if !payload.Success {
+		return "", errNotResolved
+	}
+	address := reachable(payload.Data.Addresses)
+	if address == "" {
+		return "", errNotResolved
+	}
+
+	g.mu.Lock()
+	g.cache[nodeID] = resolved{address: address, at: time.Now()}
+	g.mu.Unlock()
+	return address, nil
+}
+
+type gatewayError string
+
+func (e gatewayError) Error() string { return string(e) }
+
+const errNotResolved = gatewayError("no reachable address for that node")
+
+// sharedAddressSpace is RFC 6598 carrier-grade NAT, 100.64.0.0/10. Tailscale
+// hands out addresses from it, and a node publishes its Tailscale address
+// alongside its real one. net.IP.IsPrivate covers only RFC 1918, so without this
+// the range looks routable and the gateway picks an address it cannot reach.
+var sharedAddressSpace = net.IPNet{IP: net.IPv4(100, 64, 0, 0), Mask: net.CIDRMask(10, 32)}
+
+func plausiblyPublic(address string) bool {
+	host, _, err := net.SplitHostPort(address)
+	if err != nil {
+		return false
+	}
+	ip := net.ParseIP(strings.Trim(host, "[]"))
+	if ip == nil || ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() ||
+		ip.IsUnspecified() || sharedAddressSpace.Contains(ip) {
+		return false
+	}
+	return true
+}
+
+// reachable picks an address by connecting to it.
+//
+// Filtering by range cannot answer this. A node publishes every address it has
+// -- LAN, VPN, carrier NAT, public -- in an order that varies between lookups,
+// and which of them this gateway can reach depends on where the gateway sits,
+// not on what the address looks like. Guessing produced a household that worked
+// on one request and returned 502 on the next, purely because the order changed.
+//
+// So dial. IPv4 first: a gateway with no IPv6 route would otherwise pin a
+// household to an address it cannot use, and the failure would look like the
+// node being down.
+func reachable(addresses []string) string {
+	candidates := make([]string, 0, len(addresses))
+	var v6 []string
+	for _, address := range addresses {
+		if !plausiblyPublic(address) {
+			continue
+		}
+		if host, _, err := net.SplitHostPort(address); err == nil &&
+			net.ParseIP(strings.Trim(host, "[]")).To4() == nil {
+			v6 = append(v6, address)
+			continue
+		}
+		candidates = append(candidates, address)
+	}
+	for _, address := range append(candidates, v6...) {
+		connection, err := net.DialTimeout("tcp", address, 4*time.Second)
+		if err != nil {
+			log.Printf("candidate %s unreachable: %v", address, err)
+			continue
+		}
+		connection.Close()
+		return address
+	}
+	return ""
+}
+
+// splitNodePath pulls the node id out of /n/<nodeid>/<rest>.
+func splitNodePath(path string) (string, string, bool) {
+	if !strings.HasPrefix(path, "/n/") {
+		return "", "", false
+	}
+	remainder := path[len("/n/"):]
+	slash := strings.IndexByte(remainder, '/')
+	if slash <= 0 {
+		return remainder, "/", remainder != ""
+	}
+	return remainder[:slash], remainder[slash:], true
+}
+
+func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == "/healthz" {
+		w.Write([]byte("ok"))
+		return
+	}
+	nodeID, rest, ok := splitNodePath(r.URL.Path)
+	if !ok {
+		http.Error(w, "address a node as /n/<nodeid>/...", http.StatusNotFound)
+		return
+	}
+	// Preflight is answered here and never forwarded. Leither answers OPTIONS
+	// with Access-Control-Allow-Origin: * , and a browser rejects a wildcard
+	// origin for a credentialed request -- which every LifeDrive call is, because
+	// hprose sets withCredentials unconditionally. A credentialed preflight has
+	// to echo the origin and allow credentials explicitly.
+	//
+	// Only preflight. Every other response carries the node's own CORS headers
+	// and the gateway adds none: two Access-Control-Allow-Origin values are
+	// rejected exactly like none, which is what happened when it set them here.
+	if r.Method == http.MethodOptions {
+		if origin := r.Header.Get("Origin"); origin != "" {
+			header := w.Header()
+			header.Set("Access-Control-Allow-Origin", origin)
+			header.Set("Access-Control-Allow-Credentials", "true")
+			header.Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+			requested := r.Header.Get("Access-Control-Request-Headers")
+			if requested == "" {
+				requested = "content-type"
+			}
+			header.Set("Access-Control-Allow-Headers", requested)
+			header.Set("Access-Control-Max-Age", "86400")
+			header.Set("Vary", "Origin")
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	address, err := g.resolve(nodeID, false)
+	if err != nil {
+		log.Printf("resolve %s: %v", nodeID, err)
+		http.Error(w, "that node could not be reached", http.StatusBadGateway)
+		return
+	}
+
+	target := &url.URL{Scheme: "http", Host: address}
+	proxy := &httputil.ReverseProxy{
+		// Rewrite rather than Director: it sets X-Forwarded-* consistently and
+		// leaves the outbound Host to us.
+		Rewrite: func(pr *httputil.ProxyRequest) {
+			pr.SetURL(target)
+			pr.Out.URL.Path = rest
+			pr.Out.URL.RawQuery = r.URL.RawQuery
+			pr.Out.Host = address
+			pr.SetXForwarded()
+		},
+		// A cached address that has moved looks exactly like a dead node. Drop
+		// the entry so the next request re-resolves instead of failing until the
+		// TTL expires.
+		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
+			log.Printf("proxy %s -> %s: %v", nodeID, address, err)
+			g.mu.Lock()
+			delete(g.cache, nodeID)
+			g.mu.Unlock()
+			http.Error(w, "that node could not be reached", http.StatusBadGateway)
+		},
+		// No response timeout: uploads and long polls run through here.
+		Transport: g.transport,
+	}
+	proxy.ServeHTTP(w, r)
+}
+
+func env(name, fallback string) string {
+	if value := strings.TrimSpace(os.Getenv(name)); value != "" {
+		return value
+	}
+	return fallback
+}
+
+func main() {
+	g := &gateway{
+		leither: env("LIFEDRIVE_GATEWAY_LEITHER", "http://127.0.0.1:4801"),
+		appID:   env("LIFEDRIVE_GATEWAY_APP_ID", "FKI2uZtAp6ZjUeecxQ4PvBq4bvK"),
+		cache:   map[string]resolved{},
+		client:  &http.Client{Timeout: 15 * time.Second},
+		transport: &http.Transport{
+			DialContext:         (&net.Dialer{Timeout: 10 * time.Second}).DialContext,
+			TLSHandshakeTimeout: 10 * time.Second,
+			MaxIdleConns:        100,
+			MaxIdleConnsPerHost: 8,
+			IdleConnTimeout:     90 * time.Second,
+		},
+	}
+	listen := env("LIFEDRIVE_GATEWAY_LISTEN", "127.0.0.1:4810")
+	log.Printf("lifedrive-gateway on %s, resolving through %s", listen, g.leither)
+	server := &http.Server{Addr: listen, Handler: g, ReadHeaderTimeout: 15 * time.Second}
+	log.Fatal(server.ListenAndServe())
+}

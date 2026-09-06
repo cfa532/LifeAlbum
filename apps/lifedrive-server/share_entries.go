@@ -3,6 +3,8 @@ package lapp
 import (
 	"encoding/json"
 	"fmt"
+	"os"
+	"strings"
 	"time"
 )
 
@@ -76,6 +78,59 @@ func validToken(value string) bool {
 		}
 	}
 	return true
+}
+
+// shareRegistryStatePath names the registry pointer beside the running service,
+// alongside the drive pointer and for the same reason: the MiMei is created by
+// the owner's key, and a session-less visitor cannot derive its MID.
+func shareRegistryStatePath() (string, error) {
+	root, err := leitherRootDirectory()
+	if err != nil {
+		return "", err
+	}
+	return joinUnixPath(root, driveID+".shares"), nil
+}
+
+// openShareRegistry resolves the owner's share registry, creating it under the
+// caller's own session the first time a link is published. The MID is recorded
+// so share_open, which has no session at all, can find it.
+func openShareRegistry(c *ctx, callerSID string) (string, error) {
+	path, err := shareRegistryStatePath()
+	if err != nil {
+		return "", err
+	}
+	if data, readErr := os.ReadFile(path); readErr == nil {
+		if mid := strings.TrimSpace(string(data)); validMID(mid) {
+			return mid, nil
+		}
+	}
+	mid, err := c.api.MMCreate(callerSID, c.str("aid"), shareExt, shareMark, fileType, driveRight)
+	if err != nil {
+		return "", fmt.Errorf("create share registry: %w", err)
+	}
+	if err := os.WriteFile(path, []byte(mid+"\n"), 0o600); err != nil {
+		return "", fmt.Errorf("record share registry: %w", err)
+	}
+	return mid, nil
+}
+
+// recordedShareRegistry is the read-only half, for the public entries. It never
+// creates: a visitor arriving before the owner has published anything simply
+// finds no registry and therefore no link.
+func recordedShareRegistry() (string, error) {
+	path, err := shareRegistryStatePath()
+	if err != nil {
+		return "", err
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", fmt.Errorf("no share registry recorded for this node")
+	}
+	mid := strings.TrimSpace(string(data))
+	if !validMID(mid) {
+		return "", fmt.Errorf("invalid share registry recorded for this node")
+	}
+	return mid, nil
 }
 
 func shareRegistryMID(c *ctx, authorSID string) (string, error) {
@@ -200,6 +255,56 @@ func releaseShare(c *ctx, authorSID string, record shareRecord) {
 	}
 }
 
+// deliveryUID is the identity an upload link delivers as. See authSID.
+func deliveryUID(c *ctx) (string, error) {
+	sid, err := authSID(c)
+	if err != nil {
+		return "", err
+	}
+	value, err := c.api.GetVar(sid, "userid")
+	if err != nil {
+		return "", err
+	}
+	uid, _ := value.(string)
+	if !validMID(uid) {
+		return "", fmt.Errorf("delivery session has no uid")
+	}
+	return uid, nil
+}
+
+// syncDeliveryGrant holds the delivery identity's write access to exactly the
+// period when a link can still accept a file.
+//
+// A drive is authored by the owner's device, so an anonymous delivery is only
+// possible because the owner granted this uid deliverRight. That grant should
+// not outlive the links that justify it: a household that published one link a
+// month ago should not still be writable by it. Setting the right to zero
+// returns the uid to the MiMei's default, which is read -- verified with
+// getright, which reports 0x04 (DataRight_Read) afterwards.
+//
+// Called wherever the set of links changes under the owner's session, because
+// only a MiMei's author may set rights. A delivery cannot revoke its own grant
+// when it exhausts a link; the owner's next share_list or share_create does.
+func syncDeliveryGrant(c *ctx, access *driveAccess, registryMID string, registry shareRegistry) error {
+	right := uint64(0)
+	for _, record := range registry.Shares {
+		if record.Kind == "upload" && !shareExhausted(record) {
+			right = deliverRight
+			break
+		}
+	}
+	uid, err := deliveryUID(c)
+	if err != nil {
+		return err
+	}
+	for _, target := range []string{access.driveMID, registryMID} {
+		if err := c.api.MMSetRight(access.sid, target, uid, right); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // sweepExpired revokes every share whose expiry has passed. Expiry is only real
 // once the published MiMei is gone, so the owner-side entries sweep before they
 // answer. It reports whether the registry changed and must be written back.
@@ -320,18 +425,18 @@ func entryShareCreate(c *ctx) (any, error) {
 	}
 	// Staged tree, not the committed one: publishShare copies from there, and an
 	// upload link delivers into it.
-	if _, err := c.api.FilesStat(access.authorSID, workPath(path)); err != nil {
+	if _, err := c.api.FilesStat(access.sid, workPath(path)); err != nil {
 		return fail(c, "lifedrive.share.invalid_path", "error.share.invalid_path", false), nil
 	}
-	mid, err := shareRegistryMID(c, access.authorSID)
+	mid, err := openShareRegistry(c, access.sid)
 	if err != nil {
 		return fail(c, "lifedrive.share.create_failed", "error.share.create_failed", true), nil
 	}
-	registry, err := readShares(c, access.authorSID, mid)
+	registry, err := readShares(c, access.sid, mid)
 	if err != nil {
 		return fail(c, "lifedrive.share.create_failed", "error.share.create_failed", true), nil
 	}
-	registry, _ = sweepExpired(c, access.authorSID, registry, time.Now().UTC())
+	registry, _ = sweepExpired(c, access.sid, registry, time.Now().UTC())
 	for _, existing := range registry.Shares {
 		if existing.Token == token {
 			return fail(c, "lifedrive.share.invalid_token", "error.share.invalid_token", false), nil
@@ -342,7 +447,7 @@ func entryShareCreate(c *ctx) (any, error) {
 	}
 	shareMID, shareVersion := "", ""
 	if kind != "upload" {
-		shareMID, shareVersion, err = publishShare(c, access.authorSID, c.str("aid"), token, path)
+		shareMID, shareVersion, err = publishShare(c, access.sid, c.str("aid"), token, path)
 		if err != nil {
 			logError(c, "share publish failed: %v", err)
 			return fail(c, "lifedrive.share.create_failed", "error.share.create_failed", true), nil
@@ -355,9 +460,15 @@ func entryShareCreate(c *ctx) (any, error) {
 	}
 	record.PasswordHash = passwordHash
 	registry.Shares = append(registry.Shares, record)
-	if err := writeShares(c, access.authorSID, mid, registry); err != nil {
-		releaseShare(c, access.authorSID, record)
+	if err := writeShares(c, access.sid, mid, registry); err != nil {
+		releaseShare(c, access.sid, record)
 		logError(c, "share create failed: %v", err)
+		return fail(c, "lifedrive.share.create_failed", "error.share.create_failed", true), nil
+	}
+	// The link is written but not yet usable: without this an anonymous delivery
+	// reaches Leither and is refused with 1101.
+	if err := syncDeliveryGrant(c, access, mid, registry); err != nil {
+		logError(c, "upload link grant failed: %v", err)
 		return fail(c, "lifedrive.share.create_failed", "error.share.create_failed", true), nil
 	}
 	return ok(c, map[string]any{"share": shareView(record)}), nil
@@ -368,19 +479,24 @@ func entryShareList(c *ctx) (any, error) {
 	if err != nil {
 		return fail(c, "lifedrive.security.permission_denied", "error.security.permission_denied", false), nil
 	}
-	mid, err := shareRegistryMID(c, access.authorSID)
+	mid, err := openShareRegistry(c, access.sid)
 	if err != nil {
 		return fail(c, "lifedrive.share.list_failed", "error.share.list_failed", true), nil
 	}
-	registry, err := readShares(c, access.authorSID, mid)
+	registry, err := readShares(c, access.sid, mid)
 	if err != nil {
 		return fail(c, "lifedrive.share.list_failed", "error.share.list_failed", true), nil
 	}
-	registry, swept := sweepExpired(c, access.authorSID, registry, time.Now().UTC())
+	registry, swept := sweepExpired(c, access.sid, registry, time.Now().UTC())
 	if swept {
-		if err := writeShares(c, access.authorSID, mid, registry); err != nil {
+		if err := writeShares(c, access.sid, mid, registry); err != nil {
 			logError(c, "share sweep write failed: %v", err)
 		}
+	}
+	// Also when nothing was swept: a link exhausted by a delivery cannot revoke
+	// its own grant, because the delivery identity does not author the drive.
+	if err := syncDeliveryGrant(c, access, mid, registry); err != nil {
+		logError(c, "upload link grant sync failed: %v", err)
 	}
 	shares := []map[string]any{}
 	for _, record := range registry.Shares {
@@ -400,11 +516,11 @@ func entryShareRevoke(c *ctx) (any, error) {
 	if err != nil {
 		return fail(c, "lifedrive.security.permission_denied", "error.security.permission_denied", false), nil
 	}
-	mid, err := shareRegistryMID(c, access.authorSID)
+	mid, err := openShareRegistry(c, access.sid)
 	if err != nil {
 		return fail(c, "lifedrive.share.revoke_failed", "error.share.revoke_failed", true), nil
 	}
-	registry, err := readShares(c, access.authorSID, mid)
+	registry, err := readShares(c, access.sid, mid)
 	if err != nil {
 		return fail(c, "lifedrive.share.revoke_failed", "error.share.revoke_failed", true), nil
 	}
@@ -412,7 +528,7 @@ func entryShareRevoke(c *ctx) (any, error) {
 	removed := false
 	for _, record := range registry.Shares {
 		if record.Token == token {
-			releaseShare(c, access.authorSID, record)
+			releaseShare(c, access.sid, record)
 			removed = true
 			continue
 		}
@@ -422,7 +538,14 @@ func entryShareRevoke(c *ctx) (any, error) {
 		return fail(c, "lifedrive.share.not_found", "error.share.not_found", false), nil
 	}
 	registry.Shares = remaining
-	if err := writeShares(c, access.authorSID, mid, registry); err != nil {
+	if err := writeShares(c, access.sid, mid, registry); err != nil {
+		return fail(c, "lifedrive.share.revoke_failed", "error.share.revoke_failed", true), nil
+	}
+	// Revoking the last upload link takes the delivery identity's write access
+	// with it. Reported rather than ignored: a link the owner revoked while the
+	// grant stayed would be a revocation in name only.
+	if err := syncDeliveryGrant(c, access, mid, registry); err != nil {
+		logError(c, "upload link grant revoke failed: %v", err)
 		return fail(c, "lifedrive.share.revoke_failed", "error.share.revoke_failed", true), nil
 	}
 	return ok(c, map[string]any{"token": token, "revoked": true}), nil
@@ -452,20 +575,20 @@ func entryShareOpen(c *ctx) (any, error) {
 	if !validToken(token) || !validToken(viewer) {
 		return fail(c, "lifedrive.share.invalid_token", "error.share.invalid_token", false), nil
 	}
-	author, err := authSID(c)
+	mid, err := recordedShareRegistry()
 	if err != nil {
-		return fail(c, "lifedrive.share.open_failed", "error.share.open_failed", true), nil
+		return fail(c, "lifedrive.share.not_found", "error.share.not_found", false), nil
 	}
-	mid, err := shareRegistryMID(c, author)
-	if err != nil {
-		return fail(c, "lifedrive.share.open_failed", "error.share.open_failed", true), nil
-	}
-	registry, err := readShares(c, author, mid)
+	// Read with no session at all. A visitor has none, and reads on this node
+	// need none -- which is the same property that lets a share link open in any
+	// browser. Nothing here writes, so the owner's registry is never touched by
+	// someone who cannot be identified.
+	registry, err := readShares(c, "", mid)
 	if err != nil {
 		return fail(c, "lifedrive.share.open_failed", "error.share.open_failed", true), nil
 	}
 	now := time.Now().UTC()
-	for index, record := range registry.Shares {
+	for _, record := range registry.Shares {
 		if record.Token != token {
 			continue
 		}
@@ -483,20 +606,18 @@ func entryShareOpen(c *ctx) (any, error) {
 				return fail(c, "lifedrive.share.password_invalid", "error.share.password_invalid", false), nil
 			}
 		}
-		known := contains(record.Viewers, viewer)
-		if !known && shareExhausted(record) {
+		// A published share no longer counts distinct viewers. Counting is a
+		// write, and the registry now belongs to the owner's key, which a
+		// visitor does not hold -- so the choice is between counting and being
+		// able to open the link at all. The count was already documented as
+		// link management rather than an access control boundary, while expiry
+		// and revocation are real: both delver the share's own MiMei, after
+		// which its content stops resolving for everyone.
+		//
+		// An upload link still counts, because delivering a file is a write that
+		// goes through link_upload_complete regardless.
+		if record.Kind == "upload" && shareExhausted(record) {
 			return fail(c, "lifedrive.share.exhausted", "error.share.exhausted", false), nil
-		}
-		// An upload link counts senders who actually delivered a file, so only
-		// link_upload_complete registers one. Opening the link must not spend a
-		// slot -- the visitor has not sent anything yet.
-		if !known && record.Kind != "upload" {
-			record.Viewers = append(record.Viewers, viewer)
-			registry.Shares[index] = record
-			if err := writeShares(c, author, mid, registry); err != nil {
-				logError(c, "share viewer registration failed: %v", err)
-				return fail(c, "lifedrive.share.open_failed", "error.share.open_failed", true), nil
-			}
 		}
 		return ok(c, map[string]any{
 			"share": shareView(record), "share_mid": record.MID, "name": baseName(record.Path),

@@ -42,15 +42,25 @@ func entryFolderCreate(c *ctx) (any, error) {
 		}
 		return fail(c, "lifedrive.folder.create_failed", "error.folder.create_failed", true), nil
 	}
-	var version any
-	if len(created) > 0 {
-		version, err = commitDrive(c, access)
-		if err != nil {
-			logError(c, "folder create: commit drive mid=%s: %v", access.driveMID, err)
+	// Commit whichever way ensureDirectory went, like every other mutation here.
+	//
+	// It used to commit only when ensureDirectory reported a new directory, and
+	// ensureDirectory reports nothing when the path already exists in the staging
+	// tree. The staging tree is /appDrive on the node, not the committed drive,
+	// so the two can differ -- a mkdir whose commit never landed leaves the path
+	// staged and absent from the drive. Every retry then found it staged,
+	// committed nothing, and still answered success: the folder could never be
+	// created again and the caller was told each time that it had been.
+	// Reproduced by creating one folder twice, which left the drive at the same
+	// version while the client reported "created on LifeDrive".
+	version, err := commitDrive(c, access)
+	if err != nil {
+		logError(c, "folder create: commit drive mid=%s: %v", access.driveMID, err)
+		if len(created) > 0 {
 			_ = c.api.FilesRm(access.sid, created[0], true, false)
 			_, _ = c.api.FilesFlush(access.sid, driveWorkRoot)
-			return fail(c, "lifedrive.folder.create_failed", "error.folder.create_failed", true), nil
 		}
+		return fail(c, "lifedrive.folder.create_failed", "error.folder.create_failed", true), nil
 	}
 	now := serverTime()
 	return ok(c, map[string]any{

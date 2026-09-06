@@ -512,12 +512,15 @@ export async function uploadOverLink(
   }
 }
 
-export async function createFolderOnLeither(name: string, parentPath: string): Promise<RemoteObject> {
-  const created = await run<{ object: RemoteObject }>("folder_create", {
+// changed reports whether the drive gained the folder. It is false when the
+// folder was already there, which is worth telling the owner apart from having
+// just made it.
+export async function createFolderOnLeither(name: string, parentPath: string): Promise<{ object: RemoteObject; changed: boolean }> {
+  const created = await run<{ object: RemoteObject; changed?: boolean }>("folder_create", {
     name,
     parent_path: parentPath,
   });
-  return created.object;
+  return { object: created.object, changed: created.changed !== false };
 }
 
 export async function moveOnLeither(sourcePath: string, destinationParent: string, name: string) {

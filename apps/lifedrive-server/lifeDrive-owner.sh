@@ -41,7 +41,7 @@ if [[ ! -x "$LEITHER_BIN" ]]; then
 fi
 
 if [[ ! -s "$STATE_FILE" ]]; then
-  echo "LifeDrive device setup stopped: publish the app first so $STATE_FILE exists." >&2
+  echo "LifeDrive device setup stopped: run setup first so $STATE_FILE records the application this node runs." >&2
   exit 1
 fi
 

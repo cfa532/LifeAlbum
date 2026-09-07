@@ -94,7 +94,7 @@ if (( CHECK_ONLY )); then
 fi
 
 if [[ ! -s "$STATE_FILE" ]]; then
-  echo "Public-address registration stopped: publish LifeDrive first." >&2
+  echo "Public-address registration stopped: run setup first so the application MID is recorded." >&2
   exit 1
 fi
 

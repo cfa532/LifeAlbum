@@ -5,6 +5,11 @@ SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 LEITHER_WORKDIR="${LIFEDRIVE_WORKDIR:-$(cd "$SCRIPT_DIR/.." && pwd)}"
 LEITHER_BIN="${LIFEDRIVE_LEITHER_PATH:-$LEITHER_WORKDIR/Leither}"
 REGISTRY_URL="${LIFEDRIVE_REGISTRY_URL:-https://registry.inoku.uk/v1/usernames/register}"
+# The one published LifeDrive, the same MID the web client carries as
+# PUBLISHED_APP_ID. A household node syncs this rather than publishing its own:
+# see docs/LIFEDRIVE_UNIVERSAL_APP_AND_HTTPS.md. Overridable so a candidate
+# application can be installed for testing.
+PUBLISHED_APP_MID="${LIFEDRIVE_PUBLISHED_APP_MID:-FKI2uZtAp6ZjUeecxQ4PvBq4bvK}"
 ADD_DEVICE=0
 DEVICE_LABEL="${LIFEDRIVE_DEVICE_LABEL:-Primary browser}"
 IDENTITY_OUT="${LIFEDRIVE_IDENTITY_OUT:-}"
@@ -19,14 +24,14 @@ usage() {
 Usage: lifeDrive-setup.sh [options]
 
 Options:
-  --upgrade                 Publish upgraded app files without changing device authorization.
+  --upgrade                 Take a newer application version without changing device authorization.
   --add-device LABEL        Create and authorize a separate Leither identity for another device.
   --identity-out FILE       Write the new device identity to this new file.
   --list-devices            List authorized device key IDs and labels.
   --revoke-device UID       Remove one device's native LifeDrive grant.
   --skip-domain             Finish local setup without registering an inoku.uk address.
   --registry-url URL        AV1 public-address registration endpoint.
-  --publisher-key FILE      Publish with a retained key instead of hostkey.cfg.
+  --publisher-key FILE      Publish with a retained key instead of hostkey.cfg (publishing node only).
   -h, --help                Show this help.
 EOF
 }
@@ -132,6 +137,12 @@ leither_service_port() {
   printf '%s' "$port"
 }
 
+# The identifier this node answers as -- the first line of "Leither swarm id".
+# It is how a browser reaches a household now that addresses are routed by node
+# id rather than by a per-household DNS name.
+leither_node_id() {
+  "$LEITHER_BIN" swarm id 2>/dev/null | head -n 1 | tr -d '[:space:]'
+}
 leither_lan_ip() {
   local candidates="" candidate="" fallback=""
   if command -v hostname >/dev/null 2>&1; then
@@ -286,10 +297,21 @@ if [[ -e "$owner_state" ]]; then
   exit 1
 fi
 
+# Registering <name>.inoku.uk binds a username to an application MID. That only
+# distinguishes households while each has its own application, and none does any
+# more -- the second household to register the shared MID would be refused with
+# app_already_registered. So a node running the published application does not
+# register an address; it is reached by node id through the gateway, and
+# public_username is a display name again. See LIFEDRIVE_NODE_ID_GATEWAY.md.
+#
+# Set LIFEDRIVE_REGISTER_DOMAIN=1 to register anyway, which is only meaningful
+# for a node running an application of its own.
 registration_enabled=0
 if [[ -s "$domain_state" ]]; then
   domain=$(tr -d '\r\n' < "$domain_state")
   echo "Public address already registered: https://$domain/"
+elif [[ -z "${LIFEDRIVE_REGISTER_DOMAIN:-}" ]]; then
+  echo "No public address is registered: this node runs the shared LifeDrive and is reached by its node id."
 elif (( SKIP_DOMAIN )); then
   echo "Public-address registration skipped."
 else
@@ -298,22 +320,23 @@ else
   LIFEDRIVE_PUBLIC_USERNAME="$owner_name" "$SCRIPT_DIR/lifeDrive-register.sh" --check "$owner_name"
 fi
 
-echo "Publishing the LifeDrive application..."
-install_publish_status=0
-"$SCRIPT_DIR/lifeDrive.sh" >> "$detail_log" 2>&1 || install_publish_status=$?
-if (( install_publish_status == 3 )); then
-  # Reachable only when a node already records the shared application's MID but
-  # cannot publish it, which is every node but the publisher. Handled the same
-  # way as the upgrade path so the two never disagree about what 3 means.
-  echo "This node runs the published LifeDrive and receives new versions by syncing."
-elif (( install_publish_status != 0 )); then
-  echo "LifeDrive application publication failed." >&2
-  echo "Details: $detail_log" >&2
+# A household node adopts the published application; it does not publish one.
+#
+# It used to publish, which made every household its own application with its own
+# MID, and made an upgrade an N-node operation. One published MID that every node
+# syncs is what makes publishing a new version reach those nodes without anyone
+# touching them. Syncing is a one-time step -- Leither tracks later versions on
+# its own. See docs/LIFEDRIVE_UNIVERSAL_APP_AND_HTTPS.md.
+echo "Synchronizing the published LifeDrive application..."
+if ! "$LEITHER_BIN" mimei sync --mid "$PUBLISHED_APP_MID" >> "$detail_log" 2>&1; then
+  echo "LifeDrive setup stopped: could not synchronize application $PUBLISHED_APP_MID." >&2
+  echo "The node needs to reach a peer that provides it. Details: $detail_log" >&2
   exit 1
-else
-  echo "LifeDrive application published."
 fi
-app_mid=$(tr -d '[:space:]' < "$LEITHER_WORKDIR/lifeDrive.appid")
+umask 077
+printf '%s\n' "$PUBLISHED_APP_MID" > "$LEITHER_WORKDIR/lifeDrive.appid"
+app_mid="$PUBLISHED_APP_MID"
+echo "LifeDrive application synchronized."
 
 echo "Creating the primary LifeDrive device identity..."
 if ! LIFEDRIVE_OWNER_NAME="$owner_name" \
@@ -371,5 +394,11 @@ else
   else
     echo "Local endpoint: http://<LAN-IP>:$service_port/entry?aid=$app_mid&ver=last"
   fi
-  echo "Browser key login requires an HTTPS origin (or localhost); use a trusted TLS proxy when no public address is registered."
+  # How this household is reached from outside it, now that there is no
+  # per-household DNS name to register.
+  node_id=$(leither_node_id)
+  if [[ -n "$node_id" ]]; then
+    echo "Node id: $node_id"
+    echo "From elsewhere: https://gw.inoku.uk/n/$node_id/entry?aid=$app_mid&ver=last"
+  fi
 fi

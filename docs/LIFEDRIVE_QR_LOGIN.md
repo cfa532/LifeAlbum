@@ -1,8 +1,14 @@
 # Signing in a browser by scanning a code with the phone
 
-Status: design. Nothing here is built. It replaces the device-key pairing the
-web client uses today, and it is the piece that lets the web client stop
-requiring HTTPS -- see `LIFEDRIVE_NODE_ID_GATEWAY.md` for what that costs today.
+Status: built. The node entries are `qr_login_deposit` and `qr_login_claim` in
+`apps/lifedrive-server/qr_login_entries.go`; the browser half is
+`apps/inoku-web-demo/src/qrLogin.ts` and the sign-in panel in `App.vue`; the
+phone half is `apps/lifedrive-ios`. It replaces the device-key pairing the web
+client uses today, and it is the piece that lets the web client stop requiring
+HTTPS -- see `LIFEDRIVE_NODE_ID_GATEWAY.md` for what that costs today.
+
+Two things below were decided differently once it was built; both are marked
+where they occur, and both are recorded in "What was decided in building it".
 
 ## Why
 
@@ -79,8 +85,8 @@ browser's ephemeral public key** rather than merely stored. Anyone who can read
 the record gets ciphertext they cannot use. It also means the design does not
 depend on gating reads, which is still an open question.
 
-A pending record should be single-use, deleted on claim, and expire in a minute
-or two regardless.
+A pending record expires in two minutes. It is **not** deleted on claim -- see
+"What was decided in building it".
 
 ## What the browser needs
 
@@ -108,6 +114,78 @@ it.
 
 It also does not authenticate reads. Reads are open because a MiMei's default
 right is read; see the open question below.
+
+## The envelope
+
+Written out in both clients rather than shared, so keep them in step:
+`apps/inoku-web-demo/src/qrLogin.ts` and
+`apps/lifedrive-ios/LifeDrive/Core/QRLoginEnvelope.swift`.
+
+```text
+sealed = base64url( senderPublicKey[32] || nonce[12] || ciphertext || tag[16] )
+shared = X25519(senderPrivate, browserPublic)
+key    = HKDF-SHA256(shared, salt = browserPublic || senderPublic,
+                     info = "lifedrive.qr-login/v1", 32)
+cipher = ChaCha20-Poly1305(key, nonce, aad = token)
+plain  = {"ppt", "uid", "label", "public_username", "node_id"}
+```
+
+The token is the AEAD's associated data, so a sealed envelope cannot be replayed
+under a different token. The identity travels **inside** the envelope rather
+than beside it in the record, because the record is world-readable and a uid or
+a household label stored in the clear would tell a passer-by who lives here.
+
+Verified by sealing in Swift and opening with the browser's own code, including
+that a wrong token is rejected.
+
+The code the browser draws:
+
+```text
+lifedrive://qr-login/v1?t=<token>&k=<browser X25519 public key>&n=<node id>&e=<endpoint>
+```
+
+`n` is empty when the browser was served by a node directly and had no household
+to name; the phone then trusts its own identity's node. `e` is the address the
+browser reached the node on, and the phone refuses a code whose `n` is not its
+own household.
+
+## What was decided in building it
+
+**The hand-off MiMei is authored by the owner, and the claim does not delete.**
+The draft asked for a single-use record deleted on claim. That needs the claim to
+write, and the claim has no session -- so the MiMei would have to be authored by
+the application's own identity, which any node running LifeDrive can assume. A
+deposit would then be open to anyone holding a Leither session, and a browser
+could be handed a passport for somebody else's uid.
+
+Authoring it with the owner's key instead means Leither refuses every write but
+the owner's, so a deposit *is* proof that the household's owner scanned the code.
+That is the property the flow rests on, and it costs deletion on claim. What
+carries single use in its place is the pairing itself: the record expires in two
+minutes, and it is ciphertext sealed to one ephemeral public key, so a second
+reader gets bytes no key of theirs will open. The next deposit sweeps it.
+
+**The deposit checks that the caller authored the drive.** `requireAccess`
+cannot answer that question. Every other entry gets the answer for free, because
+every mutation commits with `MFSetCid` on the caller's own session and Leither
+admits only the drive's author -- an unauthorized device is refused by the node
+rather than by the MApp. A deposit has no such moment: what it writes is the
+hand-off, and what it decides is who a browser will be signed in as. Without the
+check, the first caller to deposit on a node would become the hand-off MiMei's
+author, and could then hand a browser a passport for their own uid.
+
+`GetVar("", "mminfo", <drive mid>)` carries the author -- verified on a live
+node, where it answers a `MiMeiInfo` whose `Author` is the creating uid.
+
+**A scanned browser session cannot be renewed.** The web client renews a session
+by signing a fresh passport, which a browser signed in this way cannot do -- it
+holds no key, which is the point. `OwnerAuthMode` records which half of the
+identity a session came from, and a `leither-qr` session simply runs until
+Leither retires it, after which the owner scans again.
+
+**The phone needs no WebSocket.** The web client opens `LoginWithPPT`, `GetVar`
+and `Logout` over `/ws/`. Measured against a live node, `/webapi/` answers all
+three, so the phone speaks one protocol to one endpoint.
 
 ## Not yet verified
 

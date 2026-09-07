@@ -221,10 +221,14 @@ func entryLinkUploadComplete(c *ctx) (any, error) {
 	if _, err := ensureDriveRoot(c, auth, grant.access.driveMID); err != nil {
 		return uploadCompleteFailure(c, "open_drive", err), nil
 	}
-	if _, err := ensureDirectory(c, auth, workPath(grant.record.Path)); err != nil {
+	// Held for the owner rather than delivered. Nobody has agreed to this file
+	// yet: the sender holds a link, which is not the same as the owner having
+	// seen what is arriving. entryPendingAccept moves it into record.Path.
+	holding := pendingTokenPath(grant.record.Token)
+	if _, err := ensureDirectory(c, auth, workPath(holding)); err != nil {
 		return uploadCompleteFailure(c, "ensure_destination", err), nil
 	}
-	target := linkTargetName(grant.record.Path, name, c.str("viewer"))
+	target := linkTargetName(holding, name, c.str("viewer"))
 	// MFTemp2Files refuses a destination that already exists, which is the only
 	// authoritative answer available -- reads of the folder are not. Report it
 	// rather than trying to write past it.
@@ -246,8 +250,11 @@ func entryLinkUploadComplete(c *ctx) (any, error) {
 	if err := writeShares(c, auth, grant.mid, grant.shares); err != nil {
 		logError(c, "upload link accounting failed: %v", err)
 	}
+	// "held", not "stored": the sender is told their file arrived and is waiting
+	// to be accepted, because telling them it is in the drive would be untrue.
 	return ok(c, map[string]any{
-		"stored": true, "display_name": baseName(target), "plaintext_size": actualSize,
-		"uploads_used": grant.record.Uploads, "max_uploads": grant.record.MaxViewers,
+		"stored": true, "held_for_owner": true, "display_name": baseName(target),
+		"plaintext_size": actualSize,
+		"uploads_used":   grant.record.Uploads, "max_uploads": grant.record.MaxViewers,
 	}), nil
 }

@@ -48,6 +48,8 @@ func entryTable() map[string]entryFunc {
 		"server_capabilities":      entryServerCapabilities,
 		"access_get_security_mode": entryAccessGetSecurityMode,
 		"access_check":             entryAccessCheck,
+		"qr_login_deposit":         entryQRLoginDeposit,
+		"qr_login_claim":           entryQRLoginClaim,
 		"drive_get_state":          entryDriveGetState,
 		"storage_get":              entryStorageGet,
 		"storage_set_limit":        entryStorageSetLimit,
@@ -78,6 +80,9 @@ func entryTable() map[string]entryFunc {
 		"link_upload_write":        entryLinkUploadWrite,
 		"link_upload_complete":     entryLinkUploadComplete,
 		"link_upload_abort":        entryLinkUploadAbort,
+		"pending_list":             entryPendingList,
+		"pending_accept":           entryPendingAccept,
+		"pending_reject":           entryPendingReject,
 	}
 }
 

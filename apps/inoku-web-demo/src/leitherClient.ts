@@ -1,7 +1,8 @@
 import hprose from "hprose-html5";
-import { createDeviceLoginPPT } from "./deviceIdentity";
+import { createDeviceLoginPPT, type DeviceIdentityMetadata } from "./deviceIdentity";
 import { LIFEDRIVE_APP_ID, LIFEDRIVE_APP_VERSION, LEITHER_NODE_URL, nodeUrl, useNode, requireLeitherRuntime } from "./leitherRuntime";
-import { isAuthenticationError, normalizeLoginReply, readOwnerSession, removeOwnerSession, type OwnerSession, writeOwnerSession } from "./ownerAuth";
+import { isAuthenticationError, normalizeLoginReply, readOwnerSession, removeOwnerSession, type OwnerAuthMode, type OwnerSession, writeOwnerSession } from "./ownerAuth";
+import { createQRLoginRequest, openSealedPassport, type QRLoginPassport, type QRLoginRequest } from "./qrLogin";
 
 const API_VERSION = "v1";
 const SESSION_RENEW_AFTER_MS = 45 * 60 * 1000;
@@ -120,7 +121,12 @@ function requestId() {
 async function runWith<T>(rpc: ReturnType<typeof hprose.Client.create>, entry: string, values: Record<string, unknown> = {}, args: unknown[] = []): Promise<T> {
   let session = getOwnerSession();
   if (!session) throw new Error("lifedrive.auth.required");
-  if (Date.now() - session.createdAt >= SESSION_RENEW_AFTER_MS) session = await loginOwner();
+  // Only a browser holding the key can renew. A scanned session has no key to
+  // sign a fresh passport with, so it runs until Leither retires it and the
+  // owner scans again -- see OwnerAuthMode.
+  if (session.authMode === "leither-key" && Date.now() - session.createdAt >= SESSION_RENEW_AFTER_MS) {
+    session = await loginOwner();
+  }
   const request = {
     aid: LIFEDRIVE_APP_ID,
     ver: LIFEDRIVE_APP_VERSION,
@@ -234,6 +240,33 @@ export function shareContentUrl(shareMid: string, name: string) {
   return `${nodeUrl()}/mm/${encodeURIComponent(shareMid)}:last/${encodeURIComponent(name)}`;
 }
 
+export { createQRLoginRequest, type QRLoginPassport, type QRLoginRequest };
+
+// claimQRLoginPassport asks the node whether the phone has deposited yet.
+//
+// It is polled, and "not yet" is the normal answer for as long as it takes
+// somebody to pick up their phone -- the node reports that as
+// lifedrive.qr_login.pending, which the caller distinguishes from a failure.
+export async function claimQRLoginPassport(request: QRLoginRequest): Promise<QRLoginPassport> {
+  const claimed = await runPublic<{ sealed: string }>("qr_login_claim", { token: request.token });
+  return openSealedPassport(claimed.sealed, request.privateKey, request.token);
+}
+
+// The scanned passport authenticates the phone's uid, so this browser signs in
+// as the same owner -- holding a session and nothing else. The identity shown in
+// the UI comes out of the sealed envelope rather than from local storage,
+// because there is no local identity in this flow and that is the point.
+export async function loginOwnerWithPassport(passport: QRLoginPassport): Promise<OwnerSession> {
+  return establishSession(passport.ppt, {
+    appId: LIFEDRIVE_APP_ID,
+    uid: passport.uid,
+    label: passport.label || "Signed in by phone",
+    publicUsername: passport.publicUsername,
+    nodeId: passport.nodeId,
+    keyType: "sodiumv2",
+  }, "leither-qr");
+}
+
 export function getOwnerSession() {
   if (!ownerSession) ownerSession = readOwnerSession(LIFEDRIVE_APP_ID);
   return ownerSession;
@@ -244,12 +277,15 @@ export function clearOwnerSession() {
   removeOwnerSession(LIFEDRIVE_APP_ID);
 }
 
-async function loginOwnerOnce() {
+// establishSession is everything after a passport exists, and it is deliberately
+// the same for both halves of the identity: the passport a phone minted and the
+// one this browser signed for itself are the same object, so neither gets a
+// weaker check than the other.
+async function establishSession(ppt: string, identity: DeviceIdentityMetadata, authMode: OwnerAuthMode) {
   requireLeitherRuntime();
   const previousSession = getOwnerSession();
-  const { ppt, identity } = await createDeviceLoginPPT(LIFEDRIVE_APP_ID);
   const reply = await authClient().LoginWithPPT(ppt);
-  const session = normalizeLoginReply(reply, identity);
+  const session = normalizeLoginReply(reply, identity, authMode);
   const verifiedUID = await authClient().GetVar(session.sid, "userid");
   if (verifiedUID !== session.uid) {
     try { await authClient().Logout(session.sid, "LifeDrive rejected inconsistent key identity"); } catch { /* the session is unusable */ }
@@ -261,6 +297,11 @@ async function loginOwnerOnce() {
     try { await authClient().Logout(previousSession.sid, "LifeDrive renewed device session"); } catch { /* the replacement session is already active */ }
   }
   return session;
+}
+
+async function loginOwnerOnce() {
+  const { ppt, identity } = await createDeviceLoginPPT(LIFEDRIVE_APP_ID);
+  return establishSession(ppt, identity, "leither-key");
 }
 
 export function loginOwner(): Promise<OwnerSession> {
@@ -480,7 +521,7 @@ export async function uploadOverLink(
   token: string,
   password: string,
   onProgress?: (progress: number) => void,
-): Promise<{ display_name: string; plaintext_size: number; uploads_used: number; max_uploads: number }> {
+): Promise<{ display_name: string; plaintext_size: number; uploads_used: number; max_uploads: number; held_for_owner?: boolean }> {
   requireLeitherRuntime();
   const credentials = {
     token, viewer: viewerToken(),
@@ -524,7 +565,7 @@ export async function uploadOverLink(
       else if (duration > 3000) chunkSize = Math.max(minChunkSize, Math.floor(chunkSize / 2));
       onProgress?.(Math.max(2, Math.min(95, Math.round((offset / Math.max(1, file.size)) * 95))));
     }
-    const stored = await call<{ display_name: string; plaintext_size: number; uploads_used: number; max_uploads: number }>(
+    const stored = await call<{ display_name: string; plaintext_size: number; uploads_used: number; max_uploads: number; held_for_owner?: boolean }>(
       "link_upload_complete", { upload_id: uploadId, name: file.name, size: String(file.size) });
     onProgress?.(100);
     return stored;
@@ -532,6 +573,33 @@ export async function uploadOverLink(
     try { await call("link_upload_abort", { upload_id: uploadId }); } catch { /* best-effort cleanup */ }
     throw error;
   }
+}
+
+export type PendingDelivery = {
+  pending_path: string; token: string; display_name: string; kind: string;
+  plaintext_size: number; media_type: string; destination: string;
+};
+
+// What an anonymous sender delivered and nobody has agreed to yet.
+//
+// An upload link is the one write path open to someone with no device key, so a
+// delivery waits in the drive's holding area until the owner accepts it. See
+// pending_entries.go.
+export async function listPendingDeliveries() {
+  const result = await run<{ deliveries: PendingDelivery[] }>("pending_list");
+  return Array.isArray(result.deliveries) ? result.deliveries : [];
+}
+
+// destinationParent overrides the folder the link named, which is the only way
+// to accept a delivery whose link has since been revoked or expired.
+export async function acceptPendingDelivery(pendingPath: string, destinationParent = "") {
+  return run<{ destination_path: string; accepted: boolean }>("pending_accept", {
+    pending_path: pendingPath, destination_parent: destinationParent,
+  });
+}
+
+export async function rejectPendingDelivery(pendingPath: string) {
+  return run<{ rejected: boolean }>("pending_reject", { pending_path: pendingPath });
 }
 
 // changed reports whether the drive gained the folder. It is false when the

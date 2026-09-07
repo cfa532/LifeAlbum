@@ -9,9 +9,10 @@ import {
 } from "lucide-vue-next";
 import { deleteFileBlob, getFileBlob, LIFEDRIVE_APP_ID, loadDriveState, putFileBlob, saveDriveState } from "./driveStorage";
 import { installDeviceIdentity, installPastedDeviceIdentity, loadDeviceIdentity, removeDeviceIdentity, type DeviceIdentityMetadata } from "./deviceIdentity";
-import { useNode } from "./leitherRuntime";
-import { copyOnLeither, createShareOnLeither, uploadOverLink, openShare as resolveShareToken, shareContentUrl, createFolderOnLeither, getLeitherHealth, getOwnerProfile, getOwnerSession, getStorageSettings, driveFileUrl, LEITHER_NODE_URL, listLeitherObjects, listLeitherTrash, loginOwner, logoutOwner, moveOnLeither, purgeOnLeither, readFromLeither, restoreOnLeither, setOwnerProfile, setStorageMax, trashOnLeither, type RemoteObject, type StorageSettings, uploadProfileAvatar, uploadToLeither, validateOwnerSession } from "./leitherClient";
+import { gatewayUrl, nodeUrl, useNode } from "./leitherRuntime";
+import { copyOnLeither, createShareOnLeither, uploadOverLink, openShare as resolveShareToken, shareContentUrl, createFolderOnLeither, getLeitherHealth, getOwnerProfile, getOwnerSession, getStorageSettings, driveFileUrl, LEITHER_NODE_URL, listLeitherObjects, listLeitherTrash, loginOwner, logoutOwner, moveOnLeither, purgeOnLeither, readFromLeither, restoreOnLeither, setOwnerProfile, setStorageMax, trashOnLeither, type RemoteObject, type StorageSettings, uploadProfileAvatar, uploadToLeither, validateOwnerSession, claimQRLoginPassport, createQRLoginRequest, loginOwnerWithPassport, type QRLoginRequest, listPendingDeliveries, acceptPendingDelivery, rejectPendingDelivery, type PendingDelivery } from "./leitherClient";
 import type { OwnerSession } from "./ownerAuth";
+import QRCode from "qrcode";
 
 type View = "files" | "search" | "transfers" | "trash" | "settings";
 type Kind = "folder" | "image" | "audio" | "video" | "pdf" | "file";
@@ -46,6 +47,15 @@ const connectionState=ref<"connecting"|"connected"|"offline">("connecting"), rem
 const restoredOwnerSession=getOwnerSession()??(demoMode?{appId:"demo-app",createdAt:Date.now(),sid:"demo-session",uid:"demo-owner",deviceLabel:"Demo browser",publicUsername:"local-owner",authMode:"leither-key" as const}:null);
 const ownerSession=ref<OwnerSession|null>(restoredOwnerSession),authState=ref<"checking"|"required"|"authenticated">(demoMode?"authenticated":ownerSession.value?"checking":"required");
 const ownerDevice=ref<DeviceIdentityMetadata|null>(null),authBusy=ref(false),authError=ref("");
+// Signing in by scanning a code with the phone. qrNodeId is asked for only when
+// the page cannot already tell which node it is talking to: served by the
+// household's own node it can, and on the shared client it cannot, because
+// nothing has named a household yet. See docs/LIFEDRIVE_QR_LOGIN.md.
+// Files an anonymous sender delivered over an upload link, which nobody has
+// agreed to yet. See pending_entries.go.
+const pendingDeliveries=ref<PendingDelivery[]>([]),pendingBusy=ref("");
+const qrOpen=ref(false),qrNodeId=ref(""),qrCanvas=ref<HTMLCanvasElement|null>(null),qrExpiresIn=ref(0);
+let qrRequest:QRLoginRequest|null=null,qrPollTimer:number|undefined,qrCountdownTimer:number|undefined;
 const ownerMid=ref("");
 const storageSettings=ref<StorageSettings|null>(null),storageLimitGb=ref(""),storageBusy=ref(false),storageSaving=ref(false),storageError=ref(""),storageRestartRequired=ref(false);
 const profile=ref<UserProfile|null>(demoMode&&ownerSession.value?profiles.value[ownerSession.value.uid]??null:null),profileSaving=ref(false),profileSavePending=ref(false),profileSaveError=ref("");
@@ -83,7 +93,7 @@ const fileInput=ref<HTMLInputElement|null>(null), linkUploadInput=ref<HTMLInputE
 
 const nav=computed(()=>[
   {id:"files" as View,label:"Files",icon:Files},{id:"search" as View,label:"Search",icon:Search},
-  {id:"transfers" as View,label:"Transfers",icon:ArrowUpFromLine,badge:transfers.value.filter(t=>t.status==="active").length||undefined},
+  {id:"transfers" as View,label:"Transfers",icon:ArrowUpFromLine,badge:(transfers.value.filter(t=>t.status==="active").length+pendingDeliveries.value.length)||undefined},
   {id:"trash" as View,label:"Trash",icon:Trash2},{id:"settings" as View,label:"Settings",icon:Settings},
 ]);
 const currentFolder=computed(()=>folderId.value?items.value.find(i=>i.id===folderId.value)??null:null);
@@ -338,13 +348,13 @@ async function bootstrapOwner(){
   }catch{ownerDevice.value=null;authError.value="This browser could not open its protected device identity."}
   const restored=getOwnerSession();
   if(!restored){if(ownerDevice.value){await submitOwnerLogin()}else authState.value="required";return}
-  try{const access=await validateOwnerSession();ownerMid.value=access.drive_mid??"";ownerSession.value=restored;authState.value="authenticated";await Promise.all([loadOwnerProfile(),syncFromLeither()])}
+  try{const access=await validateOwnerSession();ownerMid.value=access.drive_mid??"";ownerSession.value=restored;authState.value="authenticated";await Promise.all([loadOwnerProfile(),syncFromLeither(),loadPendingDeliveries()])}
   catch{ownerMid.value="";ownerSession.value=null;if(ownerDevice.value){await submitOwnerLogin()}else{authState.value="required";authError.value="Your session ended. Pair this browser again."}}
 }
 async function submitOwnerLogin(){
   if(authBusy.value||!ownerDevice.value)return;
   authBusy.value=true;authState.value="checking";authError.value="";
-  try{const session=await loginOwner();const access=await validateOwnerSession();ownerMid.value=access.drive_mid??"";ownerSession.value=session;authState.value="authenticated";await Promise.all([loadOwnerProfile(),syncFromLeither()])}
+  try{const session=await loginOwner();const access=await validateOwnerSession();ownerMid.value=access.drive_mid??"";ownerSession.value=session;authState.value="authenticated";await Promise.all([loadOwnerProfile(),syncFromLeither(),loadPendingDeliveries()])}
   catch(error){await logoutOwner();ownerMid.value="";ownerSession.value=null;authState.value="required";const code=error instanceof Error?error.message:"";authError.value=code.includes("bootstrap.unavailable")?"This identity file does not name a node. Create a new one on your LifeDrive node and pair with that.":code.includes("ed25519_unavailable")?"This browser cannot use the Ed25519 device key required by Leither.":code.includes("permission")||code.includes("not_owner")?"This device key is not authorized for this LifeDrive.":"LifeDrive could not verify this device with Leither."}
   finally{authBusy.value=false}
 }
@@ -374,6 +384,75 @@ async function pairWithIdentity(install:()=>Promise<DeviceIdentityMetadata>,past
   catch(error){authState.value="required";authError.value=identityError(error,pasted);authBusy.value=false;return}
   identityPaste.value="";identityPasteOpen.value=false;
   authBusy.value=false;await submitOwnerLogin()
+}
+// Signing in by scanning a code with the phone.
+//
+// The browser holds no key in this flow: it mints an ephemeral keypair, draws
+// the public half in the code, and the phone -- which does hold the identity --
+// mints a short pass, seals it to that key and leaves it on the node. Polling is
+// how the browser learns it arrived, because the phone cannot reach it.
+// See docs/LIFEDRIVE_QR_LOGIN.md.
+const QR_LOGIN_TTL_MS=2*60*1000,QR_LOGIN_POLL_MS=1500;
+function stopQRLogin(){window.clearTimeout(qrPollTimer);window.clearInterval(qrCountdownTimer);qrPollTimer=undefined;qrCountdownTimer=undefined;qrRequest=null}
+function closeQRLogin(){stopQRLogin();qrOpen.value=false;qrExpiresIn.value=0;authError.value=""}
+function openQRLogin(){authError.value="";qrOpen.value=true;qrNodeId.value="";if(nodeUrl())void startQRLogin()}
+// The node id is asked for only when the page cannot already tell which node it
+// is talking to. Served by the household's own node it can, and the field never
+// appears; on the shared client nothing has named a household yet, and the page
+// origin is the client rather than anybody's drive.
+async function startQRLogin(){
+  authError.value="";
+  const id=qrNodeId.value.trim();
+  if(id){if(!gatewayUrl(id)){authError.value="That is not a LifeDrive node id.";return}useNode(id)}
+  const endpoint=nodeUrl();
+  if(!endpoint){authError.value="Enter the node id LifeDrive setup printed, so this browser knows which LifeDrive to open.";return}
+  stopQRLogin();
+  const request=createQRLoginRequest(id,endpoint);
+  qrRequest=request;qrExpiresIn.value=Math.round(QR_LOGIN_TTL_MS/1000);
+  await nextTick();
+  try{if(qrCanvas.value)await QRCode.toCanvas(qrCanvas.value,request.payload,{width:232,margin:1})}
+  catch{stopQRLogin();authError.value="This browser could not draw the sign-in code.";return}
+  // The code stops being useful the moment the node drops the record, so the
+  // countdown is the node's window rather than a display flourish.
+  qrCountdownTimer=window.setInterval(()=>{
+    qrExpiresIn.value-=1;
+    if(qrExpiresIn.value<=0){stopQRLogin();authError.value="That code expired. Show a new one and scan it with your phone."}
+  },1000);
+  pollQRLogin(request);
+}
+function pollQRLogin(request:QRLoginRequest){
+  qrPollTimer=window.setTimeout(async()=>{
+    if(qrRequest!==request)return;
+    try{
+      const passport=await claimQRLoginPassport(request);
+      if(qrRequest!==request)return;
+      stopQRLogin();await completeQRLogin(passport);
+    }catch(error){
+      if(qrRequest!==request)return;
+      const code=error instanceof Error?error.message:"";
+      // "Nothing there yet" is the normal answer until somebody scans, so it
+      // keeps the poll going rather than ending it.
+      if(code.includes("qr_login.pending")){pollQRLogin(request);return}
+      stopQRLogin();
+      authError.value=code.includes("qr_login.expired")?"That code expired. Show a new one and scan it with your phone.":
+        code.includes("qr_login.invalid_payload")?"That sign-in was not meant for this browser. Show a new code and scan it again.":
+        "LifeDrive could not reach your node to finish the phone sign-in.";
+    }
+  },QR_LOGIN_POLL_MS);
+}
+async function completeQRLogin(passport:Awaited<ReturnType<typeof claimQRLoginPassport>>){
+  authBusy.value=true;authState.value="checking";authError.value="";
+  try{
+    const session=await loginOwnerWithPassport(passport);
+    const access=await validateOwnerSession();
+    ownerMid.value=access.drive_mid??"";ownerSession.value=session;qrOpen.value=false;authState.value="authenticated";
+    await Promise.all([loadOwnerProfile(),syncFromLeither(),loadPendingDeliveries()]);
+  }catch(error){
+    await logoutOwner();ownerMid.value="";ownerSession.value=null;authState.value="required";
+    const code=error instanceof Error?error.message:"";
+    authError.value=code.includes("permission")||code.includes("not_owner")?"That phone is not authorized for this LifeDrive.":
+      "LifeDrive could not verify the pass your phone sent.";
+  }finally{authBusy.value=false}
 }
 async function forgetThisDevice(){
   if(!demoMode){await logoutOwner();await removeDeviceIdentity(LIFEDRIVE_APP_ID)}
@@ -731,8 +810,42 @@ async function sendLinkUploads(){
   }
   linkUploadBusy.value=false;
   if(sent.length){
-    notify(sent.length===1?`Sent as ${sent[0]}`:`${sent.length} files sent to this LifeDrive.`,5000);
+    // The file is held for the owner now, not filed. Saying "sent" and nothing
+    // else would leave the sender expecting it to be there already.
+    notify(sent.length===1?`Sent as ${sent[0]}. It is waiting for the owner to accept it.`:`${sent.length} files sent. They are waiting for the owner to accept them.`,6000);
   }
+}
+async function loadPendingDeliveries(){
+  if(demoMode||authState.value!=="authenticated")return;
+  try{pendingDeliveries.value=await listPendingDeliveries()}catch{/* the node will be asked again on the next refresh */}
+}
+// Accepting moves the file into the folder the link named. A link that has since
+// been revoked leaves its deliveries with no destination, so the owner is asked
+// where it should go rather than being offered an accept that cannot work.
+async function acceptDelivery(delivery:PendingDelivery){
+  if(pendingBusy.value)return;
+  let destination=delivery.destination;
+  if(!destination){
+    const chosen=prompt("That upload link is gone. Which folder should this file go to?","/");
+    if(!chosen)return;
+    destination=chosen;
+  }
+  pendingBusy.value=delivery.pending_path;
+  try{
+    const accepted=await acceptPendingDelivery(delivery.pending_path,delivery.destination?"":destination);
+    notify(`Saved to ${accepted.destination_path}`);
+    await Promise.all([loadPendingDeliveries(),syncFromLeither()]);
+  }catch(error){
+    const code=error instanceof Error?error.message:"";
+    notify(code.includes("destination_unknown")?"That upload link is gone. Choose a folder for this file.":"LifeDrive could not save that file.");
+  }finally{pendingBusy.value=""}
+}
+async function rejectDelivery(delivery:PendingDelivery){
+  if(pendingBusy.value||!confirm(`Discard ${delivery.display_name}? It is deleted rather than moved to the trash.`))return;
+  pendingBusy.value=delivery.pending_path;
+  try{await rejectPendingDelivery(delivery.pending_path);notify("Discarded.");await loadPendingDeliveries()}
+  catch{notify("LifeDrive could not discard that file.")}
+  finally{pendingBusy.value=""}
 }
 function submitSharePassword(){if(sharePasswordEntry.value&&!sharePasswordBusy.value)void resolveShare(sharePasswordEntry.value)}
 function keydown(e:KeyboardEvent){
@@ -744,7 +857,7 @@ onMounted(()=>{
   addEventListener("keydown",keydown);addEventListener("hashchange",openSharedItem);addEventListener("beforeunload",warnBeforeUnload);
   void openSharedItem();
   if(shareVisit.value)connectionState.value="offline";else{void loadInstalledVersion();void loadOfficialVersion();void bootstrapOwner()}
-});onBeforeUnmount(()=>{removeEventListener("keydown",keydown);removeEventListener("hashchange",openSharedItem);removeEventListener("beforeunload",warnBeforeUnload);if(toastTimer)clearTimeout(toastTimer);if(itemClickTimer)clearTimeout(itemClickTimer);releasePreviewUrl();for(const url of Object.values(thumbnailUrls.value))URL.revokeObjectURL(url)});
+});onBeforeUnmount(()=>{stopQRLogin();removeEventListener("keydown",keydown);removeEventListener("hashchange",openSharedItem);removeEventListener("beforeunload",warnBeforeUnload);if(toastTimer)clearTimeout(toastTimer);if(itemClickTimer)clearTimeout(itemClickTimer);releasePreviewUrl();for(const url of Object.values(thumbnailUrls.value))URL.revokeObjectURL(url)});
 </script>
 
 <template>
@@ -813,7 +926,20 @@ onMounted(()=>{
       </template>
       <div v-else class="owner-auth-device">
         <span class="owner-auth-shield"><ShieldCheck :size="29"/></span>
-        <p class="eyebrow">YOUR LIFEDRIVE</p><h1 id="owner-auth-title">{{ownerDevice?'Open with this device':'Pair this browser'}}</h1>
+        <p class="eyebrow">YOUR LIFEDRIVE</p><h1 id="owner-auth-title">{{qrOpen?'Scan with your phone':ownerDevice?'Open with this device':'Pair this browser'}}</h1>
+        <!-- Scanning replaces the identity file rather than sitting beside it:
+             the two are alternatives, and showing both at once invites an owner
+             to move a private key to a machine that no longer needs one. -->
+        <template v-if="qrOpen">
+          <p>Open LifeDrive on your phone and scan this code. Your phone signs a short pass for this browser; its key stays on the phone.</p>
+          <label v-if="!nodeUrl()" class="field-label">Node id<input v-model="qrNodeId" spellcheck="false" autocomplete="off" placeholder="The node id LifeDrive setup printed"/></label>
+          <p v-if="authError" class="owner-auth-error" role="alert">{{authError}}</p>
+          <canvas v-show="qrExpiresIn>0" ref="qrCanvas" class="qr-login-code" width="232" height="232"></canvas>
+          <p v-if="qrExpiresIn>0" class="field-help">This code works for {{Math.floor(qrExpiresIn/60)}}:{{String(qrExpiresIn%60).padStart(2,'0')}} more.</p>
+          <button v-if="qrExpiresIn<=0" class="primary-button owner-auth-submit" type="button" @click="startQRLogin"><Camera :size="17"/>Show the code</button>
+          <button class="owner-auth-secondary" type="button" @click="closeQRLogin">Use an identity file instead</button>
+        </template>
+        <template v-else>
         <p v-if="ownerDevice"><strong>{{ownerDevice.label}}</strong> holds an approved Leither key. LifeDrive creates a short-lived signed pass locally; the private key never leaves this browser during sign-in.</p>
         <p v-else>Choose the device identity created during LifeDrive setup. It is imported once and protected by this browser for automatic sign-in.</p>
         <p v-if="authError" class="owner-auth-error" role="alert">{{authError}}</p>
@@ -826,7 +952,9 @@ onMounted(()=>{
           <p class="field-help">Setup prints this on the server next to the file path. Copy the whole block and paste it here — no file transfer needed.</p>
           <button class="primary-button owner-auth-submit" type="button" :disabled="authBusy||!identityPaste.trim()" @click="submitPastedIdentity"><RefreshCw v-if="authBusy" class="preview-spinner" :size="17"/><LockKeyhole v-else :size="17"/>{{authBusy?'Pairing…':'Pair this browser'}}</button>
         </div>
+        <button class="owner-auth-secondary" type="button" @click="openQRLogin">Sign in by scanning with your phone</button>
         <input ref="identityFileInput" class="visually-hidden" type="file" accept="application/json,.json" @change="onIdentityFile"/>
+        </template>
         <small>Keep the original identity file as an offline recovery copy. To authorize another device, create a separate identity on the Leither server instead of copying this browser’s key.</small>
       </div>
     </section>
@@ -850,7 +978,10 @@ onMounted(()=>{
           <div v-else class="empty-state roomy-empty"><span><Folder :size="25"/></span><h3>This folder is empty</h3><p>Upload a file or create a folder.</p><button class="primary-button" @click="openUpload"><Upload :size="17"/>Upload files</button></div>
         </section>
         <section v-else-if="activeView==='search'" class="page inner-page"><div class="page-title-row"><div><p class="eyebrow">FIND A FILE</p><h1>Search</h1></div><button class="secondary-button" @click="filtersOpen=!filtersOpen"><SlidersHorizontal :size="17"/>Filters</button></div><label class="search-hero"><Search :size="24"/><input v-model="query" placeholder="Try a name or file type"/><button v-if="query" aria-label="Clear search" @click="query=''"><X :size="18"/></button></label><div class="filter-chips"><button :class="{active:kindFilter==='all'}" @click="setKindFilter('all')">Everything</button><button :class="{active:kindFilter==='image'}" @click="setKindFilter('image')">Photos</button><button :class="{active:kindFilter==='video'}" @click="setKindFilter('video')">Videos</button><button :class="{active:kindFilter==='pdf'}" @click="setKindFilter('pdf')">Documents</button><button :class="{active:kindFilter==='audio'}" @click="setKindFilter('audio')">Audio</button></div><div v-if="filtersOpen" class="search-filter-panel"><label>Protection<select v-model="protectionFilter"><option value="all">Any status</option><option value="protected">Protected</option><option value="pending">Pending</option></select></label><label>Sort<select v-model="sortBy"><option>Recently modified</option><option>Name</option><option>Size</option><option>Type</option></select></label><button class="text-button clear-filters" @click="resetFilters">Clear filters</button></div><div class="results-heading"><h2>{{query?`${searchItems.length} results`:'Suggested from your drive'}}</h2></div><div class="search-results"><button v-for="item in searchItems" :key="item.id" class="search-result" @click="item.kind==='folder'?openFolder(item):openPreview(item)"><span class="result-thumb" :class="[item.accent,fileVisualClass(item.name,item.kind,item.mimeType)]" :data-file-badge="fileBadge(item.name,item.kind,item.mimeType)"><img v-if="thumbnailUrls[item.id]" :src="thumbnailUrls[item.id]" :alt="item.name"/><component v-else :is="fileIcon(item.name,item.kind,item.mimeType)" :size="28"/><span v-if="['video','audio'].includes(item.kind)" class="media-cover-play compact"><Play :size="10" fill="currentColor"/></span></span><span class="result-copy"><strong>{{item.name}}</strong><small>{{item.detail}}</small></span><ChevronRight :size="17"/></button><div v-if="!searchItems.length" class="empty-state"><h3>No files found</h3><p>Try another name or filter.</p></div></div></section>
-        <section v-else-if="activeView==='transfers'" class="page inner-page"><div class="page-title-row"><div><p class="eyebrow">ACTIVITY</p><h1>Transfers</h1><p>Only uploads performed in this browser appear here.</p></div><button class="secondary-button" :disabled="!failedTransfers.length" @click="retry"><Upload :size="17"/>Upload failed file again</button></div><div class="panel transfer-panel"><div class="panel-heading"><h2>In progress</h2><span>{{activeTransfers.length?`${activeTransfers.length} active`:'Idle'}}</span></div><article v-for="t in activeTransfers" :key="t.id" class="transfer-row compact"><span class="transfer-type" :class="[accent(t.kind),fileVisualClass(t.name,t.kind)]" :data-file-badge="fileBadge(t.name,t.kind)"><component :is="fileIcon(t.name,t.kind)" :size="25"/></span><div class="transfer-main"><div><strong>{{t.name}}</strong><span>{{t.detail}}</span></div><div class="progress-track"><span :style="{width:`${t.progress}%`}"></span></div><small>{{t.progress}}%</small></div><RefreshCw class="preview-spinner" :size="17"/></article><div v-if="!activeTransfers.length" class="empty-state"><h3>Nothing is being transferred</h3><p>New uploads will appear here while they are being saved.</p></div></div><div v-if="failedTransfers.length" class="panel transfer-panel completed-panel"><div class="panel-heading"><h2>Needs attention</h2></div><article v-for="t in failedTransfers" :key="t.id" class="transfer-row compact"><span class="transfer-type" :class="[accent(t.kind),fileVisualClass(t.name,t.kind)]" :data-file-badge="fileBadge(t.name,t.kind)"><component :is="fileIcon(t.name,t.kind)" :size="25"/></span><div class="transfer-main"><strong>{{t.name}}</strong><span>{{t.detail}}</span></div><button class="text-button" @click="retry">Choose again</button><button class="icon-button" aria-label="Remove transfer record" @click="removeTransfer(t)"><X :size="17"/></button></article></div><div class="panel transfer-panel completed-panel"><div class="panel-heading"><h2>Completed</h2><button :disabled="!completeTransfers.length" @click="clearCompleted">Clear history</button></div><article v-for="t in completeTransfers" :key="t.id" class="transfer-row compact"><span class="transfer-type" :class="[accent(t.kind),fileVisualClass(t.name,t.kind)]" :data-file-badge="fileBadge(t.name,t.kind)"><component :is="fileIcon(t.name,t.kind)" :size="25"/></span><div class="transfer-main"><strong>{{t.name}}</strong><span>{{t.detail}}</span></div><Check :size="17"/></article><div v-if="!completeTransfers.length" class="empty-state compact-empty"><p>No completed uploads in this browser.</p></div></div></section>
+        <section v-else-if="activeView==='transfers'" class="page inner-page"><div class="page-title-row"><div><p class="eyebrow">ACTIVITY</p><h1>Transfers</h1><p>Only uploads performed in this browser appear here.</p></div><button class="secondary-button" :disabled="!failedTransfers.length" @click="retry"><Upload :size="17"/>Upload failed file again</button></div><!-- Anonymous deliveries wait here rather than landing in the drive: a link
+             handed to one person should not put files in a household's folders
+             without anyone agreeing to them. -->
+        <div v-if="pendingDeliveries.length" class="panel transfer-panel"><div class="panel-heading"><h2>Waiting for you</h2><span>{{pendingDeliveries.length}} sent over your links</span></div><article v-for="delivery in pendingDeliveries" :key="delivery.pending_path" class="transfer-row compact"><span class="transfer-type" :class="[accent(delivery.kind as Kind),fileVisualClass(delivery.display_name,delivery.kind as Kind)]" :data-file-badge="fileBadge(delivery.display_name,delivery.kind as Kind)"><component :is="fileIcon(delivery.display_name,delivery.kind as Kind)" :size="25"/></span><div class="transfer-main"><strong>{{delivery.display_name}}</strong><span>{{formatSize(delivery.plaintext_size)}} · for {{delivery.destination||'a link that no longer exists'}}</span></div><button class="text-button" :disabled="!!pendingBusy" @click="acceptDelivery(delivery)">Keep</button><button class="icon-button" aria-label="Discard this file" :disabled="!!pendingBusy" @click="rejectDelivery(delivery)"><X :size="17"/></button></article></div><div class="panel transfer-panel"><div class="panel-heading"><h2>In progress</h2><span>{{activeTransfers.length?`${activeTransfers.length} active`:'Idle'}}</span></div><article v-for="t in activeTransfers" :key="t.id" class="transfer-row compact"><span class="transfer-type" :class="[accent(t.kind),fileVisualClass(t.name,t.kind)]" :data-file-badge="fileBadge(t.name,t.kind)"><component :is="fileIcon(t.name,t.kind)" :size="25"/></span><div class="transfer-main"><div><strong>{{t.name}}</strong><span>{{t.detail}}</span></div><div class="progress-track"><span :style="{width:`${t.progress}%`}"></span></div><small>{{t.progress}}%</small></div><RefreshCw class="preview-spinner" :size="17"/></article><div v-if="!activeTransfers.length" class="empty-state"><h3>Nothing is being transferred</h3><p>New uploads will appear here while they are being saved.</p></div></div><div v-if="failedTransfers.length" class="panel transfer-panel completed-panel"><div class="panel-heading"><h2>Needs attention</h2></div><article v-for="t in failedTransfers" :key="t.id" class="transfer-row compact"><span class="transfer-type" :class="[accent(t.kind),fileVisualClass(t.name,t.kind)]" :data-file-badge="fileBadge(t.name,t.kind)"><component :is="fileIcon(t.name,t.kind)" :size="25"/></span><div class="transfer-main"><strong>{{t.name}}</strong><span>{{t.detail}}</span></div><button class="text-button" @click="retry">Choose again</button><button class="icon-button" aria-label="Remove transfer record" @click="removeTransfer(t)"><X :size="17"/></button></article></div><div class="panel transfer-panel completed-panel"><div class="panel-heading"><h2>Completed</h2><button :disabled="!completeTransfers.length" @click="clearCompleted">Clear history</button></div><article v-for="t in completeTransfers" :key="t.id" class="transfer-row compact"><span class="transfer-type" :class="[accent(t.kind),fileVisualClass(t.name,t.kind)]" :data-file-badge="fileBadge(t.name,t.kind)"><component :is="fileIcon(t.name,t.kind)" :size="25"/></span><div class="transfer-main"><strong>{{t.name}}</strong><span>{{t.detail}}</span></div><Check :size="17"/></article><div v-if="!completeTransfers.length" class="empty-state compact-empty"><p>No completed uploads in this browser.</p></div></div></section>
         <section v-else-if="activeView==='trash'" class="page inner-page"><div class="page-title-row"><div><p class="eyebrow">RECOVERY</p><h1>Trash</h1><p>Restore an item or remove it permanently.</p></div><button class="danger-quiet" :disabled="!trashItems.length" @click="emptyTrash"><Trash2 :size="17"/>Empty trash</button></div><div class="notice-card"><Info :size="18"/>Permanent deletion cannot be undone.</div><div class="panel trash-panel"><div class="file-list-head"><span>Name</span><span>Deleted</span><span>Size</span><span></span></div><div v-for="item in trashItems" :key="item.id" class="trash-row"><span class="row-name"><span class="row-icon" :class="[item.accent,fileVisualClass(item.name,item.kind,item.mimeType)]" :data-file-badge="fileBadge(item.name,item.kind,item.mimeType)"><component :is="fileIcon(item.name,item.kind,item.mimeType)" :size="23"/></span><span><strong>{{item.name}}</strong><small>{{item.detail}}</small></span></span><span>{{item.modified}}</span><span>{{item.size}}</span><span class="trash-actions"><button @click="restore(item)"><ArchiveRestore :size="16"/>Restore</button><button class="danger-text-button" @click="deleteForever(item)">Delete forever</button></span></div><div v-if="!trashItems.length" class="empty-state"><h3>Trash is empty</h3></div></div></section>
         <section v-else class="page inner-page settings-page">
           <div class="page-title-row"><div><p class="eyebrow">YOUR LIFEDRIVE</p><h1>Settings</h1><p>See how much space you are using and choose a storage limit.</p></div></div>

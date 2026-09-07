@@ -187,8 +187,10 @@ func cleanName(value string) string {
 	return value
 }
 
+// The two roots the drive keeps for itself. Both are hidden from drive_list and
+// refused as a path by every entry, so nothing an owner names can reach them.
 func reservedRootName(value string) bool {
-	return value == ".lifedrive-trash"
+	return value == ".lifedrive-trash" || value == ".lifedrive-pending"
 }
 
 func joinPath(parent, name string) string {

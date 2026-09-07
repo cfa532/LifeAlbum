@@ -4233,6 +4233,7 @@ button:disabled {
   color: #446d50;
 }
 .owner-auth-submit { width: 100%; justify-content: center; margin: 22px 0 16px; }
+.qr-login-code { display: block; width: 232px; height: 232px; margin: 4px auto 12px; border-radius: 14px; background: #fff; padding: 10px; box-shadow: 0 1px 3px rgba(20, 44, 28, .16); }
 .owner-auth-secondary { width: 100%; margin: -5px 0 16px; border: 0; background: transparent; color: #4e6d57; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
 .owner-auth-card small { display: block; color: #7a827b; line-height: 1.5; }
 .owner-auth-card small strong { color: #4e5d52; }

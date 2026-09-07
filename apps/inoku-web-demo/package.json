@@ -13,9 +13,13 @@
     "start": "vinext start"
   },
   "dependencies": {
+    "@noble/ciphers": "^2.4.0",
+    "@noble/curves": "^2.4.0",
+    "@noble/hashes": "^2.4.0",
     "hprose-html5": "^2.0.36",
     "lucide-vue-next": "^0.468.0",
     "next": "16.2.6",
+    "qrcode": "^1.5.4",
     "react": "19.2.6",
     "react-dom": "19.2.6",
     "vue": "^3.5.24"

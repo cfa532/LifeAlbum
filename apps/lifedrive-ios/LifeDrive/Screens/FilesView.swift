@@ -538,7 +538,7 @@ struct FileCover: View {
         .clipShape(RoundedRectangle(cornerRadius: size > 60 ? 12 : 7))
         .task(id: object.contentID) {
             guard canHaveCover, cover == nil else { return }
-            guard let url = await model.fileURL(for: object) else { return }
+            guard let url = await model.coverURL(for: object) else { return }
             cover = await ThumbnailStore.shared.thumbnail(for: object, at: url)
         }
     }

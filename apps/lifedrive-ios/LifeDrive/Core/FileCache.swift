@@ -42,6 +42,23 @@ actor FileCache {
         return destination
     }
 
+    /// Keeps the copy that was just uploaded, under the id the node gave it.
+    ///
+    /// The phone had the bytes; without this it fetched them straight back to
+    /// draw the cover, and again to preview the file -- two downloads of
+    /// something it had itself sent moments earlier.
+    func adopt(_ file: URL, as object: DriveObject) {
+        let destination = location(for: object)
+        guard !FileManager.default.fileExists(atPath: destination.path) else {
+            touch(destination)
+            return
+        }
+        try? FileManager.default.createDirectory(at: destination.deletingLastPathComponent(),
+                                                 withIntermediateDirectories: true)
+        try? FileManager.default.copyItem(at: file, to: destination)
+        prune()
+    }
+
     /// The finished file, if this object has already been fetched whole.
     ///
     /// A video that streamed to completion lands here too, so the next play is

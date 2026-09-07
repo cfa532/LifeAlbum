@@ -169,6 +169,14 @@ final class AppModel: ObservableObject {
         await client?.fileURL(for: object.path)
     }
 
+    /// Where to draw a cover from: the copy on this phone when there is one,
+    /// and the node otherwise. A file that was just uploaded, or has already
+    /// been previewed, has nothing to fetch.
+    func coverURL(for object: DriveObject) async -> URL? {
+        if let local = await FileCache.shared.completedCopy(of: object) { return local }
+        return await fileURL(for: object)
+    }
+
     /// A local copy to preview, named as the file is named.
     ///
     /// QuickLook cannot be handed the node's /mm/ URL: there is no extension it
@@ -279,8 +287,19 @@ final class AppModel: ObservableObject {
             let name = url.lastPathComponent
             transfers[name] = 0
             do {
-                _ = try await client.upload(url, into: parentPath, kind: driveKind(for: name)) { fraction in
+                let stored = try await client.upload(url, into: parentPath, kind: driveKind(for: name)) { fraction in
                     Task { @MainActor [weak self] in self?.transfers[name] = fraction }
+                }
+                // While the picked file is still readable -- a photo from the
+                // library is a temporary copy the caller deletes on the way out.
+                if let stored {
+                    await FileCache.shared.adopt(url, as: stored)
+                    // The node already described what it committed, so the row
+                    // does not have to wait behind a three-call refresh to
+                    // exist. The refresh after the loop is what the listing
+                    // settles to; this is just what it shows meanwhile.
+                    objects.removeAll { $0.path == stored.path }
+                    objects.append(stored)
                 }
             } catch {
                 report(error)

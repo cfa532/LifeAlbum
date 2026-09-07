@@ -66,13 +66,56 @@ actor NodeEndpoint {
         let client = HproseClient(endpoint: gateway, timeout: 10)
         guard let data = try? await client.runMApp("node_ips", request: ["node_id": nodeID]),
               let list = data["addresses"]?.listValue else { return [] }
-        // Leither advertises every address the node is bound to. Which of them
-        // work depends on where the phone is, so they are all raced and the
-        // answer is checked -- see firstResponding. Loopback and link-local are
-        // dropped here because they can only ever mean this phone.
-        return list.compactMap { $0.stringValue }
-            .filter { !$0.hasPrefix("127.") && !$0.hasPrefix("169.254.") && !$0.hasPrefix("[::1]") }
-            .compactMap { URL(string: "http://\($0)") }
+        return Self.routable(list.compactMap { $0.stringValue })
+    }
+
+    /// The advertised addresses a phone could actually use, best first.
+    ///
+    /// A node advertises every address it is bound to, and most of them are
+    /// noise to a phone:
+    ///
+    /// - **loopback and link-local** can only ever mean this phone;
+    /// - **carrier-grade NAT, 100.64/10**, is the range Tailscale and similar
+    ///   hand out. It is reachable only from inside that overlay, and a phone
+    ///   that is not on it pays a full timeout to learn so.
+    ///
+    /// What is left is ordered household-first. On the home network the LAN
+    /// address wins immediately and the household's bytes never leave the
+    /// house; elsewhere it fails and the public address answers. The reverse
+    /// order would work too, but at home a router that hairpins its own public
+    /// address would send every byte out to the internet and back.
+    ///
+    /// Other VPN ranges are deliberately not filtered: a private literal on a
+    /// VPN is indistinguishable from a home LAN by its address alone, and if
+    /// the phone is on that VPN it is a good route. It costs one slot in a race
+    /// and is rejected by the identity check if it is the wrong machine.
+    static func routable(_ advertised: [String]) -> [URL] {
+        var lan: [URL] = []
+        var wide: [URL] = []
+        for address in advertised {
+            let trimmed = address.trimmingCharacters(in: .whitespaces)
+            guard !trimmed.isEmpty, let url = URL(string: "http://\(trimmed)") else { continue }
+            let host = url.host ?? ""
+            if host.isEmpty || host == "::1" || host.hasPrefix("127.") || host.hasPrefix("169.254.") { continue }
+            if isCarrierGradeNAT(host) { continue }
+            if isPrivate(host) { lan.append(url) } else { wide.append(url) }
+        }
+        return lan + wide
+    }
+
+    private static func isPrivate(_ host: String) -> Bool {
+        if host.hasPrefix("192.168.") || host.hasPrefix("10.") { return true }
+        guard host.hasPrefix("172.") else { return false }
+        let parts = host.split(separator: ".")
+        guard parts.count > 1, let second = Int(parts[1]) else { return false }
+        return (16...31).contains(second)
+    }
+
+    /// 100.64.0.0/10.
+    private static func isCarrierGradeNAT(_ host: String) -> Bool {
+        let parts = host.split(separator: ".")
+        guard parts.count == 4, parts[0] == "100", let second = Int(parts[1]) else { return false }
+        return (64...127).contains(second)
     }
 
     /// Races the candidates and takes the first that answers *as this node*.
@@ -89,14 +132,33 @@ actor NodeEndpoint {
     /// Tweet-iOS drops private literals outright for this reason; checking the
     /// identity keeps the direct LAN route at home without the hazard.
     private func firstResponding(_ candidates: [URL]) async -> URL? {
-        guard !candidates.isEmpty else { return nil }
-        return await withTaskGroup(of: URL?.self) { group in
+        // Two at a time, which is what Tweet-iOS probes providers with and for
+        // the reason it gives there: it avoids stampeding weak nodes. Its other
+        // path uses four, but that one is aimed at large well-connected access
+        // nodes -- a household drive is a small machine on a home connection,
+        // and four simultaneous health probes is a burst it has no reason to
+        // absorb. Two is still enough that a dead address cannot hold up the
+        // next pair.
+        let batchSize = 2
+        for start in stride(from: 0, to: candidates.count, by: batchSize) {
+            let batch = Array(candidates[start..<min(start + batchSize, candidates.count)])
+            if let winner = await raceBatch(batch) { return winner }
+        }
+        return nil
+    }
+
+    private func raceBatch(_ batch: [URL]) async -> URL? {
+        await withTaskGroup(of: URL?.self) { group in
             let expected = nodeID
-            for candidate in candidates {
+            for candidate in batch {
                 group.addTask {
                     let client = HproseClient(endpoint: candidate, timeout: 4)
                     guard let health = try? await client.runMApp("health", request: [:]),
                           health["status"]?.stringValue == "ok",
+                          // The identity check that cannot be skipped: a private
+                          // address is not unique -- 192.168.1.5 exists on every
+                          // network -- so elsewhere it may not merely fail but
+                          // answer, from a different machine.
                           health["node_id"]?.stringValue == expected else { return nil }
                     return candidate
                 }

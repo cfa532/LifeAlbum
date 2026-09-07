@@ -87,9 +87,12 @@ final class AppModel: ObservableObject {
         stage = .checking
         do {
             try await drive.openDrive()
-            serverVersion = try await drive.health().version
             stage = .ready
             await refresh()
+            // Off the critical path: the version is for the settings screen and
+            // is no reason to hold the whole app on a spinner for another round
+            // trip, which on a slow connection is what it was doing.
+            serverVersion = (try? await drive.health().version) ?? ""
         } catch {
             // A phone that cannot reach its node is not an unpaired phone. The
             // identity stays; the screen says what failed and offers a retry.

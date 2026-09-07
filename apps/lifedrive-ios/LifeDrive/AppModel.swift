@@ -233,12 +233,63 @@ final class AppModel: ObservableObject {
         await mutate { try await $0.move(object.path, to: object.parentPath, named: name) }
     }
 
-    func move(_ object: DriveObject, to parentPath: String) async {
-        await mutate { try await $0.move(object.path, to: parentPath, named: object.displayName) }
+    // MARK: - Several at once
+
+    /// Moving, copying and trashing a selection, as the web client's selection
+    /// toolbar does them.
+    ///
+    /// Sequential, like `upload` and for the same reason: the node commits the
+    /// drive tree once per mutation, so sending these together would have
+    /// several commits racing for one tree.
+
+    func move(_ objects: [DriveObject], to parentPath: String) async {
+        await batch(objects, done: "moved") { try await $0.move($1.path, to: parentPath, named: $1.displayName) }
     }
 
-    func copy(_ object: DriveObject, to parentPath: String) async {
-        await mutate { try await $0.copy(object.path, to: parentPath, named: object.displayName) }
+    func copy(_ objects: [DriveObject], to parentPath: String) async {
+        await batch(objects, done: "copied") { try await $0.copy($1.path, to: parentPath, named: $1.displayName) }
+    }
+
+    func trash(_ objects: [DriveObject]) async {
+        // The rows go at once, as a single trash does, folders taking their
+        // contents with them.
+        let doomed = Set(objects.map(\.path))
+        self.objects.removeAll { candidate in
+            doomed.contains(candidate.path) || doomed.contains { candidate.path.hasPrefix($0 + "/") }
+        }
+        await batch(objects, done: "moved to Trash") { try await $0.trash($1.path) }
+    }
+
+    /// Runs one change over a selection and says what actually landed.
+    ///
+    /// No undo on the failing path, unlike the single-object `mutate`: the
+    /// refresh at the end is authoritative, so whatever did not happen comes
+    /// back in the listing on its own. What a batch does need is a count --
+    /// half a selection succeeding is the case worth reporting, and a silent
+    /// partial failure would leave someone believing the rest went too.
+    private func batch(_ objects: [DriveObject], done verb: String,
+                       _ body: @Sendable (DriveClient, DriveObject) async throws -> Void) async {
+        guard let client, !objects.isEmpty else { return }
+        busy = true
+        defer { busy = false }
+        var completed = 0
+        var refusal: Error?
+        for object in objects {
+            do {
+                try await body(client, object)
+                completed += 1
+            } catch {
+                refusal = error
+            }
+        }
+        await refresh()
+        if completed == objects.count {
+            showToast("\(completed) item\(completed == 1 ? "" : "s") \(verb).")
+        } else if completed == 0, let refusal {
+            report(refusal)
+        } else {
+            message = "\(completed) of \(objects.count) items \(verb). Your node refused the rest."
+        }
     }
 
     /// The row goes when it is asked for, not when the node confirms.

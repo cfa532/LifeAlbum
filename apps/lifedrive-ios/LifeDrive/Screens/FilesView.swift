@@ -33,7 +33,12 @@ struct FilesView: View {
     @State private var newName = ""
     @State private var sharing: DriveObject?
     @State private var requestingInto: String?
-    @State private var relocating: (object: DriveObject, copy: Bool)?
+    @State private var relocating: (objects: [DriveObject], copy: Bool)?
+    /// Set by a long press, which is also what opens an item's own menu: the
+    /// press that asks what can be done to one thing is the press that offers
+    /// to do it to several.
+    @State private var selecting = false
+    @State private var chosen: Set<String> = []
     @State private var previewing: URL?
     @State private var playing: VideoStream?
 
@@ -50,6 +55,11 @@ struct FilesView: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .refreshable { await model.refresh() }
                 .toolbar { toolbar }
+                // Its own bar rather than a bottomBar toolbar: Files and
+                // Settings already float there, and a toolbar in that placement
+                // is laid out around them -- the actions ended up behind the
+                // tab pill. A safe-area inset sits above it.
+                .safeAreaInset(edge: .bottom) { selectionBar }
         )
     }
 
@@ -118,7 +128,7 @@ struct FilesView: View {
     }
 
     private var relocation: Binding<Relocation?> {
-        Binding(get: { relocating.map { Relocation(object: $0.object, copy: $0.copy) } },
+        Binding(get: { relocating.map { Relocation(objects: $0.objects, copy: $0.copy) } },
                 set: { if $0 == nil { relocating = nil } })
     }
 
@@ -170,6 +180,8 @@ struct FilesView: View {
                     Label(gridView ? "List view" : "Grid view",
                           systemImage: gridView ? "list.bullet" : "square.grid.2x2")
                 }
+                Button { selecting = true } label: { Label("Select", systemImage: "checkmark.square") }
+                    .disabled(items.isEmpty)
                 if isRoot {
                     // Drive-wide rather than folder-wide, and all of it rare:
                     // asking for files, seeing what arrived, and signing a
@@ -249,10 +261,26 @@ struct FilesView: View {
 
     @ViewBuilder
     private func card(for object: DriveObject) -> some View {
-        // A folder pushes; a file previews. Two different things, so two
-        // different controls -- collapsing both into one button is what stopped
-        // folders opening at all.
-        if object.isFolder {
+        // The box is a sibling of the card's button, not something inside its
+        // label: a control nested in another control's label never receives the
+        // tap itself.
+        ZStack(alignment: .topTrailing) {
+            cardControl(for: object)
+            if selecting { box(for: object).padding(6) }
+        }
+    }
+
+    @ViewBuilder
+    private func cardControl(for object: DriveObject) -> some View {
+        if selecting {
+            // Not a button at all, rather than a disabled one: a disabled
+            // control greys its own label, and the point is to leave the item
+            // looking exactly as it does, only unresponsive.
+            cardLabel(for: object)
+        } else if object.isFolder {
+            // A folder pushes; a file previews. Two different things, so two
+            // different controls -- collapsing both into one button is what
+            // stopped folders opening at all.
             NavigationLink {
                 FilesView(parentPath: object.path, title: object.displayName)
             } label: {
@@ -284,7 +312,17 @@ struct FilesView: View {
 
     @ViewBuilder
     private func row(for object: DriveObject) -> some View {
-        if object.isFolder {
+        HStack(spacing: 12) {
+            rowControl(for: object)
+            if selecting { box(for: object) }
+        }
+    }
+
+    @ViewBuilder
+    private func rowControl(for object: DriveObject) -> some View {
+        if selecting {
+            rowLabel(for: object)
+        } else if object.isFolder {
             NavigationLink {
                 FilesView(parentPath: object.path, title: object.displayName)
             } label: {
@@ -341,12 +379,82 @@ struct FilesView: View {
         Button { renaming = object; newName = object.displayName } label: {
             Label("Rename", systemImage: "pencil")
         }
-        Button { relocating = (object, false) } label: { Label("Move", systemImage: "folder") }
-        Button { relocating = (object, true) } label: { Label("Copy", systemImage: "doc.on.doc") }
+        Button { relocating = ([object], false) } label: { Label("Move", systemImage: "folder") }
+        Button { relocating = ([object], true) } label: { Label("Copy", systemImage: "doc.on.doc") }
         Divider()
         Button(role: .destructive) { Task { await model.trash(object) } } label: {
             Label("Move to Trash", systemImage: "trash")
         }
+    }
+
+    // MARK: - Choosing several
+
+    /// Drawn rather than taken from a symbol, so the border is the same border
+    /// whether the box is ticked or not.
+    ///
+    /// A "square" symbol carries its outline in its own colour, which is fine
+    /// against a list row and gone against a photograph: in the grid the box
+    /// sits on the cover itself. A stroked shape over a filled one keeps the
+    /// edge under the tick as well, where the symbol pair had none.
+    private func box(for object: DriveObject) -> some View {
+        let ticked = chosen.contains(object.id)
+        return Button {
+            if ticked { chosen.remove(object.id) } else { chosen.insert(object.id) }
+        } label: {
+            RoundedRectangle(cornerRadius: 5)
+                .fill(ticked ? Color.accentColor : Color(.systemBackground).opacity(0.9))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 5)
+                        .strokeBorder(ticked ? Color.accentColor : Color.secondary, lineWidth: 1.5)
+                }
+                .overlay {
+                    if ticked {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(.white)
+                    }
+                }
+                .frame(width: 22, height: 22)
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// What the bar acts on, in the order the folder shows them rather than the
+    /// order they were tapped.
+    private var selected: [DriveObject] { items.filter { chosen.contains($0.id) } }
+
+    @ViewBuilder
+    private var selectionBar: some View {
+        if selecting {
+            HStack(spacing: 22) {
+                Text(chosen.isEmpty ? "Select items" : "\(chosen.count) selected")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Group {
+                    Button { relocating = (selected, false) } label: { Image(systemName: "folder") }
+                    Button { relocating = (selected, true) } label: { Image(systemName: "doc.on.doc") }
+                    Button(role: .destructive) {
+                        let doomed = selected
+                        endSelection()
+                        Task { await model.trash(doomed) }
+                    } label: {
+                        Image(systemName: "trash")
+                    }
+                }
+                .disabled(chosen.isEmpty)
+                Button("Done") { endSelection() }
+                    .font(.body.weight(.medium))
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
+            .background(.bar)
+        }
+    }
+
+    private func endSelection() {
+        selecting = false
+        chosen = []
     }
 
     private func open(_ object: DriveObject) {
@@ -430,9 +538,11 @@ private struct Destination: Identifiable {
 }
 
 struct Relocation: Identifiable {
-    let object: DriveObject
+    let objects: [DriveObject]
     let copy: Bool
-    var id: String { "\(copy)-\(object.path)" }
+    var id: String { "\(copy)-\(objects.map(\.path).joined(separator: "|"))" }
+
+    var subject: String { objects.count == 1 ? objects[0].displayName : "\(objects.count) items" }
 }
 
 /// Where a move or a copy should land. Every folder in the drive, flat, because
@@ -444,18 +554,28 @@ struct FolderPickerView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var destination = "/"
 
+    /// Every folder except the ones being moved and anything inside them: a
+    /// folder cannot be put into itself. The web client excludes the same set
+    /// from its batch destinations.
+    private var destinations: [String] {
+        let moving = move.objects.filter(\.isFolder).map(\.path)
+        return model.folderPaths.filter { candidate in
+            !moving.contains { candidate == $0 || candidate.hasPrefix($0 + "/") }
+        }
+    }
+
     var body: some View {
         Form {
             Section {
                 Picker("Folder", selection: $destination) {
-                    ForEach(model.folderPaths, id: \.self) { path in
+                    ForEach(destinations, id: \.self) { path in
                         Text(path == "/" ? "Drive root" : path).tag(path)
                     }
                 }
                 .pickerStyle(.inline)
                 .labelsHidden()
             } header: {
-                Text("\(move.copy ? "Copy" : "Move") \(move.object.displayName) to")
+                Text("\(move.copy ? "Copy" : "Move") \(move.subject) to")
             }
         }
         .navigationTitle(move.copy ? "Copy" : "Move")
@@ -465,15 +585,15 @@ struct FolderPickerView: View {
             ToolbarItem(placement: .confirmationAction) {
                 Button(move.copy ? "Copy" : "Move") {
                     let target = destination
-                    let object = move.object
+                    let objects = move.objects
                     let copying = move.copy
                     Task {
-                        if copying { await model.copy(object, to: target) }
-                        else { await model.move(object, to: target) }
+                        if copying { await model.copy(objects, to: target) }
+                        else { await model.move(objects, to: target) }
                     }
                     dismiss()
                 }
-                .disabled(destination == move.object.parentPath && !move.copy)
+                .disabled(destination == move.objects.first?.parentPath && !move.copy)
             }
         }
     }

@@ -324,6 +324,10 @@ final class AppModel: ObservableObject {
             return "LifeDrive could not find your node's address."
         case "lifedrive.node.unreachable":
             return "Your node stopped answering. Pull to try again."
+        case "lifedrive.node.outdated":
+            return "Your node is running an older LifeDrive that does not know how to sign a browser in. Update the node, then try again."
+        case "lifedrive.node.unreadable":
+            return "Your node sent a reply LifeDrive could not read."
         case "lifedrive.auth.not_owner", "lifedrive.security.permission_denied":
             return "This identity is not authorized for that LifeDrive."
         case "lifedrive.auth.identity_mismatch":

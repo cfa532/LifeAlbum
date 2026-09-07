@@ -3,6 +3,7 @@ import { createDeviceLoginPPT, type DeviceIdentityMetadata } from "./deviceIdent
 import { LIFEDRIVE_APP_ID, LIFEDRIVE_APP_VERSION, LEITHER_NODE_URL, nodeUrl, useNode, requireLeitherRuntime } from "./leitherRuntime";
 import { isAuthenticationError, normalizeLoginReply, readOwnerSession, removeOwnerSession, type OwnerAuthMode, type OwnerSession, writeOwnerSession } from "./ownerAuth";
 import { createQRLoginRequest, openSealedPassport, type QRLoginPassport, type QRLoginRequest } from "./qrLogin";
+import { sha256 } from "@noble/hashes/sha2.js";
 
 const API_VERSION = "v1";
 const SESSION_RENEW_AFTER_MS = 45 * 60 * 1000;
@@ -114,8 +115,20 @@ function uploadClient() {
   return uploadRpcClient;
 }
 
+// crypto.randomUUID and crypto.subtle are secure-context APIs: on a plain
+// http:// origin they are undefined, and calling one throws before a request
+// ever leaves the page. This client is meant to run exactly there -- serving it
+// over HTTP is the point of signing in by scanning, see
+// docs/LIFEDRIVE_QR_LOGIN.md -- so neither may appear on any path that has to
+// work without a device key. getRandomValues is available on an insecure
+// origin; @noble/hashes gives the digest that crypto.subtle would have.
+export function randomId(bytes = 16) {
+  const values = crypto.getRandomValues(new Uint8Array(bytes));
+  return [...values].map(value => value.toString(16).padStart(2, "0")).join("");
+}
+
 function requestId() {
-  return `web_${Date.now()}_${crypto.randomUUID()}`;
+  return `web_${Date.now()}_${randomId(8)}`;
 }
 
 async function runWith<T>(rpc: ReturnType<typeof hprose.Client.create>, entry: string, values: Record<string, unknown> = {}, args: unknown[] = []): Promise<T> {
@@ -180,10 +193,13 @@ export type ShareRecordRemote = {
 // The MApp interpreter has no crypto/sha256, so the share password is digested
 // here and the node only ever compares digests. Salting with the share's own
 // token keeps one password from producing the same hash on two links.
-export async function sharePasswordDigest(token: string, password: string) {
-  const bytes = new TextEncoder().encode(`${token}:${password}`);
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
-  return [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, "0")).join("");
+//
+// Hashed with @noble/hashes rather than crypto.subtle, which does not exist on
+// an insecure origin -- a share password would otherwise fail on exactly the
+// HTTP deployments this client now supports.
+export function sharePasswordDigest(token: string, password: string) {
+  const digest = sha256(new TextEncoder().encode(`${token}:${password}`));
+  return [...digest].map(byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
 function freshToken() {

@@ -10,7 +10,7 @@ import {
 import { deleteFileBlob, getFileBlob, LIFEDRIVE_APP_ID, loadDriveState, putFileBlob, saveDriveState } from "./driveStorage";
 import { installDeviceIdentity, installPastedDeviceIdentity, loadDeviceIdentity, removeDeviceIdentity, type DeviceIdentityMetadata } from "./deviceIdentity";
 import { gatewayUrl, nodeUrl, useNode } from "./leitherRuntime";
-import { copyOnLeither, createShareOnLeither, uploadOverLink, openShare as resolveShareToken, shareContentUrl, createFolderOnLeither, getLeitherHealth, getOwnerProfile, getOwnerSession, getStorageSettings, driveFileUrl, LEITHER_NODE_URL, listLeitherObjects, listLeitherTrash, loginOwner, logoutOwner, moveOnLeither, purgeOnLeither, readFromLeither, restoreOnLeither, setOwnerProfile, setStorageMax, trashOnLeither, type RemoteObject, type StorageSettings, uploadProfileAvatar, uploadToLeither, validateOwnerSession, claimQRLoginPassport, createQRLoginRequest, loginOwnerWithPassport, type QRLoginRequest, listPendingDeliveries, acceptPendingDelivery, rejectPendingDelivery, type PendingDelivery } from "./leitherClient";
+import { copyOnLeither, createShareOnLeither, uploadOverLink, openShare as resolveShareToken, shareContentUrl, createFolderOnLeither, getLeitherHealth, getOwnerProfile, getOwnerSession, getStorageSettings, driveFileUrl, LEITHER_NODE_URL, listLeitherObjects, listLeitherTrash, loginOwner, logoutOwner, moveOnLeither, purgeOnLeither, readFromLeither, restoreOnLeither, setOwnerProfile, setStorageMax, trashOnLeither, type RemoteObject, type StorageSettings, uploadProfileAvatar, uploadToLeither, validateOwnerSession, claimQRLoginPassport, createQRLoginRequest, loginOwnerWithPassport, randomId, type QRLoginRequest, listPendingDeliveries, acceptPendingDelivery, rejectPendingDelivery, type PendingDelivery } from "./leitherClient";
 import type { OwnerSession } from "./ownerAuth";
 import QRCode from "qrcode";
 
@@ -355,14 +355,14 @@ async function submitOwnerLogin(){
   if(authBusy.value||!ownerDevice.value)return;
   authBusy.value=true;authState.value="checking";authError.value="";
   try{const session=await loginOwner();const access=await validateOwnerSession();ownerMid.value=access.drive_mid??"";ownerSession.value=session;authState.value="authenticated";await Promise.all([loadOwnerProfile(),syncFromLeither(),loadPendingDeliveries()])}
-  catch(error){await logoutOwner();ownerMid.value="";ownerSession.value=null;authState.value="required";const code=error instanceof Error?error.message:"";authError.value=code.includes("bootstrap.unavailable")?"This identity file does not name a node. Create a new one on your LifeDrive node and pair with that.":code.includes("ed25519_unavailable")?"This browser cannot use the Ed25519 device key required by Leither.":code.includes("permission")||code.includes("not_owner")?"This device key is not authorized for this LifeDrive.":"LifeDrive could not verify this device with Leither."}
+  catch(error){await logoutOwner();ownerMid.value="";ownerSession.value=null;authState.value="required";const code=error instanceof Error?error.message:"";authError.value=code.includes("bootstrap.unavailable")?"This identity file does not name a node. Create a new one on your LifeDrive node and pair with that.":code.includes("ed25519_unavailable")?"This page is served over plain HTTP, where browsers do not offer the key store an identity file needs. Sign in by scanning with your phone instead.":code.includes("permission")||code.includes("not_owner")?"This device key is not authorized for this LifeDrive.":"LifeDrive could not verify this device with Leither."}
   finally{authBusy.value=false}
 }
 function chooseIdentityFile(){identityFileInput.value?.click()}
 function toggleIdentityPaste(){identityPasteOpen.value=!identityPasteOpen.value;authError.value=""}
 function identityError(error:unknown,pasted:boolean){
   const code=error instanceof Error?error.message:"";
-  return code.includes("ed25519_unavailable")?"This browser cannot protect a Leither Ed25519 device key.":
+  return code.includes("ed25519_unavailable")?"This page is served over plain HTTP, where browsers do not offer the key store an identity file needs. Sign in by scanning with your phone instead.":
     code.includes("wrong_lifedrive_identity")?"That identity belongs to a different LifeDrive.":
     pasted?"That text is not a valid LifeDrive device identity. Copy the whole block, including both braces.":
     "That file is not a valid LifeDrive device identity.";
@@ -434,8 +434,13 @@ function pollQRLogin(request:QRLoginRequest){
       // keeps the poll going rather than ending it.
       if(code.includes("qr_login.pending")){pollQRLogin(request);return}
       stopQRLogin();
+      // "Unknown entry" is the node answering, not failing to answer: it is
+      // running a LifeDrive older than this page. Reporting that as an
+      // unreachable node sends the reader to look at their network for a
+      // version problem, which is exactly what it did once.
       authError.value=code.includes("qr_login.expired")?"That code expired. Show a new one and scan it with your phone.":
         code.includes("qr_login.invalid_payload")?"That sign-in was not meant for this browser. Show a new code and scan it again.":
+        code.includes("unknown LifeDrive entry")?"This node is running an older LifeDrive that cannot sign a browser in by scanning. Update the node, or open LifeDrive from one that is up to date.":
         "LifeDrive could not reach your node to finish the phone sign-in.";
     }
   },QR_LOGIN_POLL_MS);
@@ -536,13 +541,13 @@ async function signOutOwner(){if(!demoMode)await logoutOwner();ownerMid.value=""
 async function runUploads(candidates:UploadCandidate[]){
   if(uploadRunning.value||!candidates.length)return false;
   uploadRunning.value=true;
-  const jobs=candidates.map(candidate=>{const kind=fileKind(candidate.file);return{...candidate,kind,transfer:{id:`t_${crypto.randomUUID()}`,name:candidate.file.name,detail:`${formatSize(candidate.file.size)} · Waiting to upload`,progress:1,status:"active",kind} as Transfer}});
+  const jobs=candidates.map(candidate=>{const kind=fileKind(candidate.file);return{...candidate,kind,transfer:{id:`t_${randomId()}`,name:candidate.file.name,detail:`${formatSize(candidate.file.size)} · Waiting to upload`,progress:1,status:"active",kind} as Transfer}});
   transfers.value.unshift(...jobs.map(job=>job.transfer));
   notify(`${jobs.length} file${jobs.length===1?" is":"s are"} uploading in the background. Keep this page open until finished, especially for large files.`,6500);
   let completed=0,failed=0;
   try{
     for(const {file,parentPath,parentId,kind,transfer} of jobs){
-      const blobId=`blob_${crypto.randomUUID()}`,objectId=`file_${crypto.randomUUID()}`;
+      const blobId=`blob_${randomId()}`,objectId=`file_${randomId()}`;
       let local:Item|null=null;
       updateTransfer(transfer.id,{detail:`${formatSize(file.size)} · Preparing upload`});
       try{
@@ -595,7 +600,7 @@ async function onDriveDrop(event:DragEvent){
 function warnBeforeUnload(event:BeforeUnloadEvent){if(!uploadRunning.value)return;event.preventDefault();event.returnValue=""}
 async function createFolder(){
   const name=folderName.value.trim();if(!name)return;
-  const local:Item={id:`fld_${crypto.randomUUID()}`,name,kind:"folder",parentId:folderId.value,sizeBytes:0,size:"Empty folder",modified:"Just now",modifiedAt:Date.now(),detail:"Saved locally · Sending to LifeDrive",accent:"folder-new",protected:false};
+  const local:Item={id:`fld_${randomId()}`,name,kind:"folder",parentId:folderId.value,sizeBytes:0,size:"Empty folder",modified:"Just now",modifiedAt:Date.now(),detail:"Saved locally · Sending to LifeDrive",accent:"folder-new",protected:false};
   items.value.unshift(local);folderName.value="";modal.value=null;
   try{const {object:remote,changed}=await createFolderOnLeither(name,folderPath(currentFolder.value));remoteObjects.value[remote.object_id]=remote;Object.assign(local,{detail:"Stored on LifeDrive · Direct Leither File path",protected:true,remoteId:remote.object_id});connectionState.value="connected";notify(changed?`${name} created on LifeDrive.`:`${name} was already in your LifeDrive.`)}
   catch(error){const code=error instanceof Error?error.message:"lifedrive.remote.unavailable";local.detail="Saved locally · LifeDrive folder creation failed";connectionState.value="offline";notify(`${name} was saved locally. LifeDrive refused it: ${code}`)}
@@ -630,7 +635,7 @@ async function move(){
 }
 function copiedName(item:Item){if(item.kind==="folder")return`${item.name} copy`;const index=item.name.lastIndexOf(".");return index>0?`${item.name.slice(0,index)} copy${item.name.slice(index)}`:`${item.name} copy`}
 function cloneTree(sourceId:string,parentId:string|null,rootName:string,sourcePrefix?:string,destinationPrefix?:string,isRoot=true):Item[]{
-  const source=items.value.find(i=>i.id===sourceId);if(!source)return[];const children=items.value.filter(i=>i.parentId===sourceId&&!i.trashedAt),id=`copy_${crypto.randomUUID()}`,remoteId=source.remoteId&&sourcePrefix&&destinationPrefix&&source.remoteId.startsWith(sourcePrefix)?destinationPrefix+source.remoteId.slice(sourcePrefix.length):undefined;
+  const source=items.value.find(i=>i.id===sourceId);if(!source)return[];const children=items.value.filter(i=>i.parentId===sourceId&&!i.trashedAt),id=`copy_${randomId()}`,remoteId=source.remoteId&&sourcePrefix&&destinationPrefix&&source.remoteId.startsWith(sourcePrefix)?destinationPrefix+source.remoteId.slice(sourcePrefix.length):undefined;
   const copy:Item={...source,id,name:isRoot?rootName:source.name,parentId,modified:"Just now",modifiedAt:Date.now(),protected:Boolean(remoteId),trashedAt:null,originalParentId:undefined,trashPath:undefined,remoteId};items.value.push(copy);const made=[copy];for(const child of children)made.push(...cloneTree(child.id,id,rootName,sourcePrefix,destinationPrefix,false));return made;
 }
 async function copyOne(item:Item){

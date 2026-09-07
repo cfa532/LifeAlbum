@@ -26,21 +26,37 @@ actor DriveClient {
     /// repeating a dead sid.
     private func run(_ entry: String, _ values: [String: String] = [:], arguments: [HproseValue] = [],
                      timeout: TimeInterval = 45) async throws -> [String: HproseValue] {
-        let sid = try await session.sessionID()
-        guard let node = await endpoint.current() else { throw LifeDriveError.node("lifedrive.node.unresolved") }
-        var request = values
-        request["sid"] = sid
         do {
+            let sid = try await session.sessionID()
+            guard let node = await endpoint.current() else { throw LifeDriveError.node("lifedrive.node.unresolved") }
+            var request = values
+            request["sid"] = sid
             return try await HproseClient(endpoint: node, timeout: timeout)
                 .runMApp(entry, request: request, arguments: arguments)
         } catch let error as LifeDriveError where error.isAuthenticationFailure {
             await session.invalidate()
             throw error
-        } catch is HproseError {
-            // The address stopped answering. Dropping it is what recovers a home
-            // node whose address changed; the caller retries.
-            await endpoint.retire()
-            throw LifeDriveError.node("lifedrive.node.unreachable")
+        } catch let error as HproseError {
+            // A node that answers and a node that cannot be reached are not the
+            // same failure, and telling them apart matters: lumping them
+            // together once sent someone to look at their network for an
+            // application that was simply out of date.
+            switch error {
+            case .transport:
+                // The address stopped working. Dropping it is what recovers a
+                // home node whose address moved; the next call resolves again.
+                await endpoint.retire()
+                throw LifeDriveError.node("lifedrive.node.unreachable")
+            case .remote(let message):
+                // The node replied, and refused. An entry it has never heard of
+                // means it is running a LifeDrive older than this app needs.
+                if message.contains("unknown LifeDrive entry") {
+                    throw LifeDriveError.node("lifedrive.node.outdated")
+                }
+                throw LifeDriveError.node(message)
+            case .malformedResponse:
+                throw LifeDriveError.node("lifedrive.node.unreadable")
+            }
         }
     }
 

@@ -11,10 +11,25 @@ actor NodeEndpoint {
 
     private let nodeID: String
     private var resolved: URL?
+    /// True while the answer is the gateway. It is a way through, not the node's
+    /// address, so it is never treated as settled.
+    private var onFallback = false
+    private var lastDirectAttempt = Date.distantPast
+    /// How often to go looking for a direct route while on the gateway.
+    private let directRetry: TimeInterval = 20
 
     init(nodeID: String) {
         self.nodeID = nodeID
-        resolved = UserDefaults.standard.url(forKey: Self.cacheKey(nodeID))
+        // Stored as a string, not with url(forKey:). That accessor turns a
+        // plain string value into a file URL -- file:///https:/... -- which
+        // fails silently and forever.
+        let cached = UserDefaults.standard.string(forKey: Self.cacheKey(nodeID)).flatMap(URL.init(string:))
+        resolved = cached
+        // An older build cached the gateway as though it were an answer. Nothing
+        // would ever have dislodged it: the gateway serves RPC perfectly well,
+        // so no call fails, so nothing re-resolves -- and video stays broken
+        // because the gateway drops Range.
+        onFallback = cached?.absoluteString.hasPrefix(Self.gatewayHost) ?? false
     }
 
     private static func cacheKey(_ nodeID: String) -> String { "lifedrive.node-endpoint.\(nodeID)" }
@@ -25,10 +40,20 @@ actor NodeEndpoint {
     }
 
     func current() async -> URL? {
-        if let resolved { return resolved }
-        let endpoint = await resolve()
+        if let resolved, !onFallback { return resolved }
+        // On the gateway, keep looking for the node itself. Throttled, because
+        // this runs before calls rather than in the background.
+        if onFallback, Date().timeIntervalSince(lastDirectAttempt) < directRetry { return resolved }
+        lastDirectAttempt = Date()
+        guard let endpoint = await resolve() else { return resolved }
         resolved = endpoint
-        if let endpoint { UserDefaults.standard.set(endpoint, forKey: Self.cacheKey(nodeID)) }
+        // Only a direct address is remembered. Persisting the gateway is what
+        // pinned a phone to it across launches.
+        if onFallback {
+            UserDefaults.standard.removeObject(forKey: Self.cacheKey(nodeID))
+        } else {
+            UserDefaults.standard.set(endpoint.absoluteString, forKey: Self.cacheKey(nodeID))
+        }
         return endpoint
     }
 
@@ -36,14 +61,22 @@ actor NodeEndpoint {
     /// again. A home connection's address moves; this is what recovers from it.
     func retire() {
         resolved = nil
+        onFallback = false
+        lastDirectAttempt = .distantPast
         UserDefaults.standard.removeObject(forKey: Self.cacheKey(nodeID))
     }
 
     private func resolve() async -> URL? {
         guard let gateway = Self.gatewayURL(for: nodeID) else { return nil }
-        // The gateway is both how the addresses are looked up and the answer of
-        // last resort. Note it cannot serve video: it drops Range headers.
-        return await firstResponding(await nodeAddresses(through: gateway)) ?? gateway
+        // The gateway is both how the addresses are looked up and the way
+        // through when none of them answers -- but it cannot serve video, since
+        // it drops Range headers, so reaching the node directly is the goal.
+        if let direct = await firstResponding(await nodeAddresses(through: gateway)) {
+            onFallback = false
+            return direct
+        }
+        onFallback = true
+        return gateway
     }
 
     private func nodeAddresses(through gateway: URL) async -> [URL] {

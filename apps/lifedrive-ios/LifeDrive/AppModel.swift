@@ -409,6 +409,8 @@ final class AppModel: ObservableObject {
         // the network actually did, which is the part worth reporting back.
         let detail = failure.detail.map { " (\($0))" } ?? ""
         switch failure.code {
+        case "lifedrive.device.offline":
+            return "You are offline. LifeDrive is showing what it last saw; pull to refresh once you are connected."
         case "lifedrive.node.unresolved":
             return "LifeDrive could not find your node's address."
         case "lifedrive.node.unreachable":

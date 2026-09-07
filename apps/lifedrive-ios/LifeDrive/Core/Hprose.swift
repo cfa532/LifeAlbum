@@ -62,12 +62,17 @@ enum HproseError: LocalizedError {
     case malformedResponse
     case remote(String)
     case transport(String)
+    /// The phone has no network at all. Distinct from `transport`, which is a
+    /// call that left the phone and did not come back: nothing about the node
+    /// is known when this happens, and nothing is worth retrying.
+    case offline
 
     var errorDescription: String? {
         switch self {
         case .malformedResponse: return "The node sent a reply LifeDrive could not read."
         case .remote(let message): return message
         case .transport(let message): return message
+        case .offline: return "This phone is not connected to a network."
         }
     }
 }

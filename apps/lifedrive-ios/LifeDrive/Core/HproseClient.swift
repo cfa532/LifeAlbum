@@ -43,10 +43,21 @@ struct HproseClient: Sendable {
             // That is not the node failing, and must not be retried or reported
             // as one.
             throw CancellationError()
+        } catch let error as URLError where Self.meansOffline(error.code) {
+            // The request never left the phone. Saying the node stopped
+            // answering would send someone to look at a node that is fine.
+            throw HproseError.offline
         } catch {
             throw HproseError.transport(error.localizedDescription)
         }
         return try HproseReader.result(from: data)
+    }
+
+    /// Whether the phone itself has no way to send anything. A connection that
+    /// dropped mid-call is deliberately not here: that one may well be the node,
+    /// and it is the case a second try fixes.
+    private static func meansOffline(_ code: URLError.Code) -> Bool {
+        [.notConnectedToInternet, .dataNotAllowed, .internationalRoamingOff].contains(code)
     }
 
     /// Unwraps the envelope every LifeDrive entry answers with, so a caller sees

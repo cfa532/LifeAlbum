@@ -90,6 +90,8 @@ actor DriveClient {
     /// the second try, since that one is the fault worth naming.
     private static func failure(_ error: HproseError, afterTransport reason: String?) -> LifeDriveError {
         switch error {
+        case .offline:
+            return LifeDriveError.node("lifedrive.device.offline")
         case .transport(let again):
             return LifeDriveError(code: "lifedrive.node.unreachable", detail: reason ?? again)
         case .remote(let message):

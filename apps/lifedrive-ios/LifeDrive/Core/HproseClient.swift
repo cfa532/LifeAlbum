@@ -64,9 +64,15 @@ struct HproseClient: Sendable {
     /// either the `data` map or the node's own error code. The code is carried
     /// through unchanged because the app decides what to say about it -- an
     /// expired share and a refused write are not the same message.
-    func runMApp(_ entry: String, request values: [String: String], arguments: [HproseValue] = []) async throws -> [String: HproseValue] {
+    /// `appID` is the published application to run the entry against. It is the
+    /// compiled-in one everywhere except the bootstrap path -- a node found through
+    /// an entry page is running the application that page names, and asking it
+    /// under a constant baked into this build would be asking about a different
+    /// application that node may not hold.
+    func runMApp(_ entry: String, request values: [String: String], arguments: [HproseValue] = [],
+                 appID: String = LifeDrive.appID) async throws -> [String: HproseValue] {
         var payload: [String: HproseValue] = [
-            "aid": .string(LifeDrive.appID),
+            "aid": .string(appID),
             "ver": .string(LifeDrive.appVersion),
             "api_version": .string(LifeDrive.apiVersion),
             "request_id": .string("ios_\(Int(Date().timeIntervalSince1970 * 1000))_\(UUID().uuidString.prefix(8))"),

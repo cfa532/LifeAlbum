@@ -37,6 +37,12 @@ struct HproseClient: Sendable {
         let data: Data
         do {
             (data, _) = try await URLSession.shared.data(for: request)
+        } catch let error as URLError where error.code == .cancelled {
+            // The caller went away -- SwiftUI cancels a screen's .task when the
+            // screen does, so leaving a tab cancels whatever it was loading.
+            // That is not the node failing, and must not be retried or reported
+            // as one.
+            throw CancellationError()
         } catch {
             throw HproseError.transport(error.localizedDescription)
         }

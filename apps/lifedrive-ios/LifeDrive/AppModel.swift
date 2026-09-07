@@ -177,7 +177,7 @@ final class AppModel: ObservableObject {
         do {
             return try await FileCache.shared.localCopy(of: object, from: remote)
         } catch {
-            message = "That file could not be read from your node."
+            if !Self.wasCancelled(error) { message = "That file could not be read from your node." }
             return nil
         }
     }
@@ -368,7 +368,17 @@ final class AppModel: ObservableObject {
     }
 
     private func report(_ error: Error) {
+        // A cancelled call is a screen that closed, not a fault to announce.
+        if Self.wasCancelled(error) { return }
         message = phrase(error)
+    }
+
+    /// Whether a call ended because whoever asked for it went away. SwiftUI
+    /// cancels a screen's `.task` when the screen goes, so this is the ordinary
+    /// consequence of leaving a tab -- and it arrives as `CancellationError`
+    /// through the RPC and as `URLError.cancelled` from a plain download.
+    private static func wasCancelled(_ error: Error) -> Bool {
+        error is CancellationError || (error as? URLError)?.code == .cancelled
     }
 
     /// Turns a node's code into something a person can act on. Codes that are

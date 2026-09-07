@@ -331,8 +331,6 @@ struct FilesView: View {
             NavigationLink { FilesView(parentPath: object.path, title: object.displayName) } label: {
                 Label("Open", systemImage: "folder")
             }
-        } else {
-            Button { open(object) } label: { Label("Preview", systemImage: "eye") }
         }
         Button { sharing = object } label: { Label("Share", systemImage: "link") }
         if object.isFolder {

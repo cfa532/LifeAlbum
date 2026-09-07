@@ -233,8 +233,22 @@ final class AppModel: ObservableObject {
         await mutate { try await $0.copy(object.path, to: parentPath, named: object.displayName) }
     }
 
+    /// The row goes when it is asked for, not when the node confirms.
+    ///
+    /// A trash is an RPC and a full re-list away from being visible, which on a
+    /// household connection is long enough to read as nothing having happened
+    /// and to invite a second tap. The refresh that follows is what the listing
+    /// actually settles to either way; a refusal puts the object back and says
+    /// why, which is the one case the old order was buying and the reason the
+    /// previous listing is kept rather than the row rebuilt.
+    ///
+    /// A folder takes its contents with it. They are held flat in `objects`, so
+    /// leaving them would keep the folder's children in the pickers that list
+    /// every folder, pointing inside something no longer there.
     func trash(_ object: DriveObject) async {
-        await mutate { try await $0.trash(object.path) }
+        let previous = objects
+        objects.removeAll { $0.path == object.path || $0.path.hasPrefix(object.path + "/") }
+        await mutate(revert: { self.objects = previous }) { try await $0.trash(object.path) }
     }
 
     func restore(_ object: DriveObject) async {
@@ -244,9 +258,12 @@ final class AppModel: ObservableObject {
         await mutate { try await $0.restore(trashPath, to: parent.isEmpty ? "/" : parent, named: object.displayName) }
     }
 
+    /// Emptying one thing out of the trash, on the same terms as trashing it.
     func purge(_ object: DriveObject) async {
         guard let trashPath = object.trashPath else { return }
-        await mutate { try await $0.purge(trashPath) }
+        let previous = trashed
+        trashed.removeAll { $0.id == object.id }
+        await mutate(revert: { self.trashed = previous }) { try await $0.purge(trashPath) }
     }
 
     /// Uploads the files a picker handed over, one at a time.
@@ -376,7 +393,14 @@ final class AppModel: ObservableObject {
 
     // MARK: - Plumbing
 
-    private func mutate(_ body: @Sendable (DriveClient) async throws -> Void) async {
+    /// Runs a change and re-lists after it.
+    ///
+    /// `revert` undoes a screen that was updated before the node was asked. It
+    /// runs only on the failing path, because the refresh is what corrects the
+    /// listing when the call succeeds -- including a cancelled call, which
+    /// report stays quiet about but which did not delete anything either.
+    private func mutate(revert: (() -> Void)? = nil,
+                        _ body: @Sendable (DriveClient) async throws -> Void) async {
         guard let client else { return }
         busy = true
         defer { busy = false }
@@ -384,6 +408,7 @@ final class AppModel: ObservableObject {
             try await body(client)
             await refresh()
         } catch {
+            revert?()
             report(error)
         }
     }

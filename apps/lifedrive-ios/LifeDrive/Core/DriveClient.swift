@@ -27,12 +27,7 @@ actor DriveClient {
     private func run(_ entry: String, _ values: [String: String] = [:], arguments: [HproseValue] = [],
                      timeout: TimeInterval = 45) async throws -> [String: HproseValue] {
         do {
-            let sid = try await session.sessionID()
-            guard let node = await endpoint.current() else { throw LifeDriveError.node("lifedrive.node.unresolved") }
-            var request = values
-            request["sid"] = sid
-            return try await HproseClient(endpoint: node, timeout: timeout)
-                .runMApp(entry, request: request, arguments: arguments)
+            return try await attempt(entry, values, arguments: arguments, timeout: timeout)
         } catch let error as LifeDriveError where error.isAuthenticationFailure {
             await session.invalidate()
             throw error
@@ -43,10 +38,21 @@ actor DriveClient {
             // application that was simply out of date.
             switch error {
             case .transport:
-                // The address stopped working. Dropping it is what recovers a
-                // home node whose address moved; the next call resolves again.
+                // The address stopped working. Much the commonest reason is
+                // that the phone left the house: it resolved a LAN address
+                // while at home, and that address means nothing on a cellular
+                // network. Dropping it and trying once more resolves again and
+                // lands on the gateway.
+                //
+                // The retry is the point. Retiring alone left the recovery to
+                // "the next call", so every departure from the LAN cost one
+                // visible failure before anything worked again.
                 await endpoint.retire()
-                throw LifeDriveError.node("lifedrive.node.unreachable")
+                do {
+                    return try await attempt(entry, values, arguments: arguments, timeout: timeout)
+                } catch {
+                    throw LifeDriveError.node("lifedrive.node.unreachable")
+                }
             case .remote(let message):
                 // The node replied, and refused. An entry it has never heard of
                 // means it is running a LifeDrive older than this app needs.
@@ -58,6 +64,17 @@ actor DriveClient {
                 throw LifeDriveError.node("lifedrive.node.unreadable")
             }
         }
+    }
+
+    /// One try, on whatever address is currently resolved.
+    private func attempt(_ entry: String, _ values: [String: String], arguments: [HproseValue],
+                         timeout: TimeInterval) async throws -> [String: HproseValue] {
+        let sid = try await session.sessionID()
+        guard let node = await endpoint.current() else { throw LifeDriveError.node("lifedrive.node.unresolved") }
+        var request = values
+        request["sid"] = sid
+        return try await HproseClient(endpoint: node, timeout: timeout)
+            .runMApp(entry, request: request, arguments: arguments)
     }
 
     /// Runs a public entry. A share visitor and a QR hand-off carry no session

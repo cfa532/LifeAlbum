@@ -363,21 +363,38 @@ private struct StreamingVideo: Identifiable {
 }
 
 private struct VideoPlayerScreen: View {
-    let url: URL
     @Environment(\.dismiss) private var dismiss
+    // Held, not built in body. Constructing the player inside body made a new
+    // one on every re-render, which is why playback would not have survived one.
+    @State private var player: AVPlayer
+
+    init(url: URL) {
+        _player = State(initialValue: AVPlayer(url: url))
+    }
 
     var body: some View {
         ZStack(alignment: .topLeading) {
             Color.black.ignoresSafeArea()
-            VideoPlayer(player: AVPlayer(url: url))
+            VideoPlayer(player: player)
                 .ignoresSafeArea()
-            Button { dismiss() } label: {
+            Button {
+                player.pause()
+                dismiss()
+            } label: {
                 Image(systemName: "xmark.circle.fill")
                     .font(.system(size: 30))
                     .foregroundStyle(.white.opacity(0.9), .black.opacity(0.35))
             }
             .padding(20)
         }
+        .onAppear {
+            // Playback, so a film is not silenced by the ring switch the way a
+            // notification sound should be.
+            try? AVAudioSession.sharedInstance().setCategory(.playback)
+            try? AVAudioSession.sharedInstance().setActive(true)
+            player.play()
+        }
+        .onDisappear { player.pause() }
     }
 }
 

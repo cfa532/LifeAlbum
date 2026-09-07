@@ -201,7 +201,13 @@ struct FilesView: View {
     private var grid: some View {
         ScrollView {
             transfers
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 14)], spacing: 16) {
+            // Aligned to the top of the row, not centred in it. A card is as
+            // tall as its name needs -- one line for a folder, two for a long
+            // filename, plus a size line that a folder does not have -- and the
+            // default centres each one in the row, so covers of different cards
+            // start at different heights. Visible all along in the covers
+            // themselves; obvious once a checkbox sat on each.
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 14, alignment: .top)], spacing: 16) {
                 ForEach(items) { object in
                     card(for: object)
                 }

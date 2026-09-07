@@ -201,11 +201,23 @@ if (( UPGRADE_ONLY )); then
     exit 1
   fi
 
-  echo "Publishing the LifeDrive upgrade..."
-  if ! "$SCRIPT_DIR/lifeDrive.sh" >> "$detail_log" 2>&1; then
+  # LifeDrive is published once and synced by every node that runs it, so all
+  # but one node has nothing to publish. That used to be reported as
+  # "publication failed; the previous published version remains active", which
+  # named a normal state as a failure, implied the node was stuck on old code,
+  # and pointed the reader at a publishing key nobody running a household node
+  # should have. lifeDrive.sh answers 3 for that case.
+  publish_status=0
+  "$SCRIPT_DIR/lifeDrive.sh" >> "$detail_log" 2>&1 || publish_status=$?
+  if (( publish_status == 3 )); then
+    echo "This node runs the published LifeDrive and receives new versions by syncing, so there is nothing to publish here."
+    echo "Restart Leither to load a version that has already synced."
+  elif (( publish_status != 0 )); then
     echo "LifeDrive upgrade publication failed; the previous published version remains active." >&2
     echo "Details: $detail_log" >&2
     exit 1
+  else
+    echo "Publishing the LifeDrive upgrade..."
   fi
   upgraded_app_mid=$(tr -d '[:space:]' < "$app_state")
   if [[ "$upgraded_app_mid" != "$saved_app_mid" ]]; then
@@ -287,13 +299,21 @@ else
 fi
 
 echo "Publishing the LifeDrive application..."
-if ! "$SCRIPT_DIR/lifeDrive.sh" >> "$detail_log" 2>&1; then
+install_publish_status=0
+"$SCRIPT_DIR/lifeDrive.sh" >> "$detail_log" 2>&1 || install_publish_status=$?
+if (( install_publish_status == 3 )); then
+  # Reachable only when a node already records the shared application's MID but
+  # cannot publish it, which is every node but the publisher. Handled the same
+  # way as the upgrade path so the two never disagree about what 3 means.
+  echo "This node runs the published LifeDrive and receives new versions by syncing."
+elif (( install_publish_status != 0 )); then
   echo "LifeDrive application publication failed." >&2
   echo "Details: $detail_log" >&2
   exit 1
+else
+  echo "LifeDrive application published."
 fi
 app_mid=$(tr -d '[:space:]' < "$LEITHER_WORKDIR/lifeDrive.appid")
-echo "LifeDrive application published."
 
 echo "Creating the primary LifeDrive device identity..."
 if ! LIFEDRIVE_OWNER_NAME="$owner_name" \

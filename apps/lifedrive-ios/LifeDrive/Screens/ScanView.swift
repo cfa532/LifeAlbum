@@ -9,7 +9,7 @@ import SwiftUI
 /// See docs/LIFEDRIVE_QR_LOGIN.md.
 struct ScanView: View {
     @EnvironmentObject private var model: AppModel
-    @State private var outcome: String?
+    @State private var outcome: AppModel.QRLoginOutcome?
     @State private var working = false
     /// One scan per visit to this screen. A camera reports the same code many
     /// times a second, and each deposit is a write to the node.
@@ -17,7 +17,10 @@ struct ScanView: View {
 
     var body: some View {
         ZStack {
-            CameraScanner { scanned in
+            // The camera stops once there is something to report. Leaving the
+            // preview running under a result is what made a finished scan look
+            // like a scan still in progress.
+            CameraScanner(isActive: outcome == nil && !working) { scanned in
                 guard !handled else { return }
                 handled = true
                 working = true
@@ -28,34 +31,67 @@ struct ScanView: View {
             }
             .ignoresSafeArea(edges: .bottom)
 
-            VStack {
-                Spacer()
-                if working {
-                    ProgressView("Signing that browser in…")
-                        .padding()
-                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
-                } else if let outcome {
-                    VStack(spacing: 10) {
-                        Text(outcome).multilineTextAlignment(.center)
-                        Button("Scan another") {
-                            self.outcome = nil
-                            handled = false
-                        }
-                        .buttonStyle(.borderedProminent)
-                    }
-                    .padding()
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
-                } else {
+            if working {
+                Color.black.opacity(0.45).ignoresSafeArea()
+                ProgressView("Sending the pass…")
+                    .padding(20)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+            } else if let outcome {
+                Color.black.opacity(0.55).ignoresSafeArea()
+                result(for: outcome)
+            } else {
+                VStack {
+                    Spacer()
                     Text("Point this at the code on the LifeDrive sign-in page.")
                         .font(.footnote)
                         .padding(10)
                         .background(.regularMaterial, in: Capsule())
+                        .padding(.bottom, 28)
                 }
             }
-            .padding(.bottom, 28)
         }
         .navigationTitle("Scan to sign in")
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    @ViewBuilder
+    private func result(for outcome: AppModel.QRLoginOutcome) -> some View {
+        VStack(spacing: 14) {
+            switch outcome {
+            case .sent:
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: 54))
+                    .foregroundStyle(.green)
+                Text("Sent to that browser")
+                    .font(.title3.weight(.semibold))
+                // The phone cannot watch the browser sign in -- all it did was
+                // leave a sealed pass on the node, and the browser collects it.
+                // So this says what this phone actually did.
+                Text("It should sign in right away. You can put the phone down.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            case .failed(let message):
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 46))
+                    .foregroundStyle(.orange)
+                Text("That scan did not go through")
+                    .font(.title3.weight(.semibold))
+                Text(message)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+            Button("Scan another") {
+                self.outcome = nil
+                handled = false
+            }
+            .buttonStyle(.borderedProminent)
+            .padding(.top, 2)
+        }
+        .padding(26)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
+        .padding(.horizontal, 28)
     }
 }
 
@@ -65,6 +101,7 @@ struct ScanView: View {
 /// `startRunning` blocks, and the delegate hops back to the main actor before
 /// touching SwiftUI state.
 struct CameraScanner: UIViewControllerRepresentable {
+    let isActive: Bool
     let onScan: (String) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(onScan: onScan) }
@@ -75,7 +112,9 @@ struct CameraScanner: UIViewControllerRepresentable {
         return controller
     }
 
-    func updateUIViewController(_ controller: ScannerController, context: Context) {}
+    func updateUIViewController(_ controller: ScannerController, context: Context) {
+        controller.setRunning(isActive)
+    }
 
     final class Coordinator: NSObject, AVCaptureMetadataOutputObjectsDelegate {
         private let onScan: (String) -> Void
@@ -121,18 +160,24 @@ struct CameraScanner: UIViewControllerRepresentable {
             preview?.frame = view.bounds
         }
 
+        /// startRunning and stopRunning both block, so neither may be called on
+        /// the main actor.
+        func setRunning(_ running: Bool) {
+            let session = session
+            guard running != session.isRunning else { return }
+            DispatchQueue.global(qos: .userInitiated).async {
+                if running { session.startRunning() } else { session.stopRunning() }
+            }
+        }
+
         override func viewWillAppear(_ animated: Bool) {
             super.viewWillAppear(animated)
-            let session = session
-            guard !session.isRunning else { return }
-            DispatchQueue.global(qos: .userInitiated).async { session.startRunning() }
+            setRunning(true)
         }
 
         override func viewWillDisappear(_ animated: Bool) {
             super.viewWillDisappear(animated)
-            let session = session
-            guard session.isRunning else { return }
-            DispatchQueue.global(qos: .userInitiated).async { session.stopRunning() }
+            setRunning(false)
         }
     }
 }

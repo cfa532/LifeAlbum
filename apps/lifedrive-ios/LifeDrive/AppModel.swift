@@ -254,16 +254,24 @@ final class AppModel: ObservableObject {
 
     // MARK: - Signing a browser in
 
-    func depositQRLogin(_ scanned: String) async -> String {
-        guard let client, let identity else { return "This phone is not holding a LifeDrive identity." }
+    /// The result of one scan. Typed rather than a string, because the screen
+    /// has to tell success from failure at a glance: when both were only text
+    /// over a live camera preview, a scan that had worked read as a stall.
+    enum QRLoginOutcome {
+        case sent
+        case failed(String)
+    }
+
+    func depositQRLogin(_ scanned: String) async -> QRLoginOutcome {
+        guard let client, let identity else { return .failed("This phone is not holding a LifeDrive identity.") }
         do {
             let request = try QRLoginEnvelope.parse(scanned)
             try await client.depositQRLogin(for: request, identity: identity)
-            return "That browser is signed in."
+            return .sent
         } catch let error as QRLoginEnvelope.Failure {
-            return error.localizedDescription
+            return .failed(error.localizedDescription)
         } catch {
-            return phrase(error)
+            return .failed(phrase(error))
         }
     }
 

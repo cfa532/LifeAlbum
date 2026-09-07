@@ -25,7 +25,12 @@ set -euo pipefail
 #   1  something went wrong
 #   3  this node does not publish LifeDrive -- see below, this is not an error
 
-LEITHER_WORKDIR="${LIFEDRIVE_WORKDIR:-/home/pi/demo}"
+# This script lives in the Leither root, beside the application directory it
+# publishes -- as tweet1.sh sits beside tweet1/ -- so its own directory is the
+# working directory. A hardcoded path was wrong on any node that installed
+# Leither somewhere else.
+SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
+LEITHER_WORKDIR="${LIFEDRIVE_WORKDIR:-$SCRIPT_DIR}"
 LEITHER_BIN="${LIFEDRIVE_LEITHER_PATH:-$LEITHER_WORKDIR/Leither}"
 APP_NAME="${LIFEDRIVE_APP_NAME:-lifeDrive}"
 # Optional retained publishing key. Named, never read by this script and never

@@ -265,8 +265,13 @@ Copy only:
 
 - `apps/lifedrive-server/README.md`
 - `apps/lifedrive-server/*.go`
-- `apps/lifedrive-server/*.sh`
+- `apps/lifedrive-server/*.sh`, **except `lifeDrive.sh`**
 - the contents of `apps/inoku-web-demo/dist/lifedrive-web/`
+
+Everything under `lifeDrive/` is the code that gets published, so the script that
+does the publishing must not be in it. `lifeDrive.sh` is operator tooling for the
+one node holding the publishing key, and belongs in that node's Leither root
+beside the application directory, exactly as `tweet1.sh` sits beside `tweet1/`.
 
 Make the copied shell scripts executable. Build the archive from the directory containing `lifeDrive`:
 

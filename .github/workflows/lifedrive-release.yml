@@ -40,7 +40,13 @@ jobs:
           mkdir -p release/lifeDrive
           cp apps/lifedrive-server/README.md release/lifeDrive/
           cp apps/lifedrive-server/*.go release/lifeDrive/
+          # Everything under lifeDrive/ is the code that gets published, so the
+          # script that does the publishing does not belong in it. It is
+          # operator tooling for the one node holding the publishing key, and it
+          # lives in that node's Leither root beside the application directory --
+          # the same place tweet1.sh sits next to tweet1/.
           cp apps/lifedrive-server/*.sh release/lifeDrive/
+          rm -f release/lifeDrive/lifeDrive.sh
           cp -R apps/inoku-web-demo/dist/lifedrive-web/. release/lifeDrive/
           chmod 700 release/lifeDrive/*.sh
           COPYFILE_DISABLE=1 tar --no-xattrs -C release -czf lifedrive-bundle.tar.gz lifeDrive

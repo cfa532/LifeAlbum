@@ -212,24 +212,18 @@ if (( UPGRADE_ONLY )); then
     exit 1
   fi
 
-  # LifeDrive is published once and synced by every node that runs it, so all
-  # but one node has nothing to publish. That used to be reported as
-  # "publication failed; the previous published version remains active", which
-  # named a normal state as a failure, implied the node was stuck on old code,
-  # and pointed the reader at a publishing key nobody running a household node
-  # should have. lifeDrive.sh answers 3 for that case.
-  publish_status=0
-  "$SCRIPT_DIR/lifeDrive.sh" >> "$detail_log" 2>&1 || publish_status=$?
-  if (( publish_status == 3 )); then
-    echo "This node runs the published LifeDrive and receives new versions by syncing, so there is nothing to publish here."
-    echo "Restart Leither to load a version that has already synced."
-  elif (( publish_status != 0 )); then
-    echo "LifeDrive upgrade publication failed; the previous published version remains active." >&2
-    echo "Details: $detail_log" >&2
+  # An upgrade takes the newer published version; it does not publish one. The
+  # node runs the application from the synced MiMei, so this is the whole of it.
+  echo "Synchronizing the published LifeDrive application..."
+  if ! "$LEITHER_BIN" mimei sync --mid "$saved_app_mid" >> "$detail_log" 2>&1; then
+    echo "LifeDrive upgrade stopped: could not synchronize application $saved_app_mid." >&2
+    echo "The node needs to reach a peer that provides it. Details: $detail_log" >&2
     exit 1
-  else
-    echo "Publishing the LifeDrive upgrade..."
   fi
+  # Leither holds the loaded application until it restarts, so a synced version
+  # is not a running version until then. Measured: a node served the previous
+  # code on "last" while the new version was already present locally.
+  echo "Synchronized. Restart Leither to load it."
   upgraded_app_mid=$(tr -d '[:space:]' < "$app_state")
   if [[ "$upgraded_app_mid" != "$saved_app_mid" ]]; then
     echo "LifeDrive upgrade stopped: the application identity changed unexpectedly." >&2

@@ -124,7 +124,6 @@ struct FilesView: View {
 
             Menu {
                 Button { creatingFolder = true } label: { Label("New folder", systemImage: "folder.badge.plus") }
-                Button { requestingInto = parentPath } label: { Label("Request files here", systemImage: "tray.and.arrow.down") }
                 Divider()
                 Picker("Sort", selection: $model.sortOrder) {
                     ForEach(AppModel.SortOrder.allCases) { Text($0.rawValue).tag($0) }
@@ -136,15 +135,16 @@ struct FilesView: View {
                           systemImage: gridView ? "list.bullet" : "square.grid.2x2")
                 }
                 if isRoot {
-                    // Drive-wide, not folder-wide. Scanning in particular is
-                    // done once or twice in the life of the app, which is no
-                    // reason for a permanent place in the tab bar.
+                    // Drive-wide rather than folder-wide, and all of it rare:
+                    // asking for files, seeing what arrived, and signing a
+                    // browser in happen a handful of times in the life of an
+                    // install. Hence down here, and hence one entry for the two
+                    // halves of the same thing -- see SharingView.
                     Divider()
-                    NavigationLink { InboxView() } label: {
-                        Label(model.pending.isEmpty ? "Waiting for you" : "Waiting for you (\(model.pending.count))",
-                              systemImage: "tray")
+                    NavigationLink { SharingView() } label: {
+                        Label(model.pending.isEmpty ? "Sharing" : "Sharing (\(model.pending.count) waiting)",
+                              systemImage: "person.2")
                     }
-                    NavigationLink { SharesView() } label: { Label("Links you shared", systemImage: "link") }
                     NavigationLink { TrashView() } label: { Label("Trash", systemImage: "trash") }
                     Divider()
                     NavigationLink { ScanView() } label: { Label("Sign a browser in", systemImage: "qrcode.viewfinder") }

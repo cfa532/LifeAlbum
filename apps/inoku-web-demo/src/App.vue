@@ -9,7 +9,7 @@ import {
 } from "lucide-vue-next";
 import { deleteFileBlob, getFileBlob, LIFEDRIVE_APP_ID, loadDriveState, putFileBlob, saveDriveState } from "./driveStorage";
 import { installDeviceIdentity, installPastedDeviceIdentity, loadDeviceIdentity, removeDeviceIdentity, type DeviceIdentityMetadata } from "./deviceIdentity";
-import { gatewayUrl, nodeUrl, useNode } from "./leitherRuntime";
+import { isNodeId, needsPlainHTTP, nodeUrl, useNode } from "./leitherRuntime";
 import { copyOnLeither, createShareOnLeither, uploadOverLink, openShare as resolveShareToken, shareContentUrl, createFolderOnLeither, getLeitherHealth, getOwnerProfile, getOwnerSession, getStorageSettings, driveFileUrl, LEITHER_NODE_URL, listLeitherObjects, listLeitherTrash, loginOwner, logoutOwner, moveOnLeither, purgeOnLeither, readFromLeither, restoreOnLeither, setOwnerProfile, setStorageMax, trashOnLeither, type RemoteObject, type StorageSettings, uploadProfileAvatar, uploadToLeither, validateOwnerSession, claimQRLoginPassport, createQRLoginRequest, loginOwnerWithPassport, randomId, type QRLoginRequest, listPendingDeliveries, acceptPendingDelivery, rejectPendingDelivery, type PendingDelivery } from "./leitherClient";
 import type { OwnerSession } from "./ownerAuth";
 import QRCode from "qrcode";
@@ -344,7 +344,7 @@ async function bootstrapOwner(){
   try{
     ownerDevice.value=await loadDeviceIdentity(LIFEDRIVE_APP_ID);
     if(ownerDevice.value&&!ownerDevice.value.nodeId){ownerDevice.value=null;authState.value="required";authError.value="This browser was paired before LifeDrive addressed nodes by id. Pair it again with the identity file from your node.";return}
-    if(ownerDevice.value)useNode(ownerDevice.value.nodeId??"")
+    if(ownerDevice.value)await useNode(ownerDevice.value.nodeId??"")
   }catch{ownerDevice.value=null;authError.value="This browser could not open its protected device identity."}
   const restored=getOwnerSession();
   if(!restored){if(ownerDevice.value){await submitOwnerLogin()}else authState.value="required";return}
@@ -380,7 +380,7 @@ async function submitPastedIdentity(){
 }
 async function pairWithIdentity(install:()=>Promise<DeviceIdentityMetadata>,pasted:boolean){
   authBusy.value=true;authState.value="checking";authError.value="";
-  try{ownerDevice.value=await install();useNode(ownerDevice.value.nodeId??"")}
+  try{ownerDevice.value=await install();await useNode(ownerDevice.value.nodeId??"")}
   catch(error){authState.value="required";authError.value=identityError(error,pasted);authBusy.value=false;return}
   identityPaste.value="";identityPasteOpen.value=false;
   authBusy.value=false;await submitOwnerLogin()
@@ -393,6 +393,11 @@ async function pairWithIdentity(install:()=>Promise<DeviceIdentityMetadata>,past
 // how the browser learns it arrived, because the phone cannot reach it.
 // See docs/LIFEDRIVE_QR_LOGIN.md.
 const QR_LOGIN_TTL_MS=2*60*1000,QR_LOGIN_POLL_MS=1500;
+// Said plainly and early. A secure page can reach no node, so every attempt
+// below would fail the same way with a different sentence.
+const plainHTTPNotice=needsPlainHTTP
+  ?`Open this page over http:// instead. A secure page cannot reach your node directly, and LifeDrive no longer relays anybody's files through a gateway. Try http://${typeof window==="undefined"?"":window.location.host}${typeof window==="undefined"?"":window.location.pathname}`
+  :"";
 function stopQRLogin(){window.clearTimeout(qrPollTimer);window.clearInterval(qrCountdownTimer);qrPollTimer=undefined;qrCountdownTimer=undefined;qrRequest=null}
 function closeQRLogin(){stopQRLogin();qrOpen.value=false;qrExpiresIn.value=0;authError.value=""}
 function openQRLogin(){authError.value="";qrOpen.value=true;qrNodeId.value="";if(nodeUrl())void startQRLogin()}
@@ -403,9 +408,14 @@ function openQRLogin(){authError.value="";qrOpen.value=true;qrNodeId.value="";if
 async function startQRLogin(){
   authError.value="";
   const id=qrNodeId.value.trim();
-  if(id){if(!gatewayUrl(id)){authError.value="That is not a LifeDrive node id.";return}useNode(id)}
+  if(id){
+    if(!isNodeId(id)){authError.value="That is not a LifeDrive node id.";return}
+    // Finding the node is a lookup and a health check or two, so it is not
+    // instant on a cold browser; saying so beats a button that looks stuck.
+    authError.value="Looking for your node...";await useNode(id);authError.value=""
+  }
   const endpoint=nodeUrl();
-  if(!endpoint){authError.value="Enter the node id LifeDrive setup printed, so this browser knows which LifeDrive to open.";return}
+  if(!endpoint){authError.value=plainHTTPNotice||(id?"Your node did not answer at any address it advertises.":"Enter the node id LifeDrive setup printed, so this browser knows which LifeDrive to open.");return}
   stopQRLogin();
   const request=createQRLoginRequest(id,endpoint);
   qrRequest=request;qrExpiresIn.value=Math.round(QR_LOGIN_TTL_MS/1000);

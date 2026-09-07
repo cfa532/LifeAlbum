@@ -105,31 +105,135 @@ const BOOTSTRAP_NODE_URL = runtimeNode || (import.meta.env.DEV ? DEVELOPMENT_NOD
 // This replaced <public_username>.inoku.uk, which cost a DNS record and an
 // nginx vhost per household and put a node's address in DNS. public_username is
 // a display name again. See docs/LIFEDRIVE_NODE_ID_GATEWAY.md.
-const NODE_GATEWAY = "https://gw.inoku.uk";
 let resolvedNodeUrl = BOOTSTRAP_NODE_URL;
 
-export function gatewayUrl(nodeId: string): string {
-  return /^[A-Za-z0-9_-]{27}$/.test(nodeId) ? `${NODE_GATEWAY}/n/${nodeId}` : "";
+// Where a household's node actually is.
+//
+// TweetWeb's way, and the phone's: ask a node that runs this application where
+// the household node lives, check that one of its addresses answers *as* that
+// node, and talk to it directly from then on. Nothing of a household's passes
+// through anyone else's machine, and byte ranges survive, so video seeks.
+//
+// This replaced a gateway that resolved node ids and proxied every call. The
+// gateway existed because a WebCrypto device key needs a secure origin, and an
+// HTTPS page may not load `http://host:port` -- so one certificate had to stand
+// in front of every household, and all their traffic went through it. Signing
+// in by scanning removed the reason: the phone holds the key and the browser
+// only carries a session, so the page can be plain HTTP and reach the node
+// itself. See docs/LIFEDRIVE_QR_LOGIN.md.
+//
+// It rests on two things measured against live nodes: Leither answers
+// `/entry?...&entry=<name>` as JSON over GET with `Access-Control-Allow-Origin:
+// *`, and `node_ips` is a DHT lookup rather than a registry, so any node
+// running this application can resolve any other.
+const ENTRY_NODES = ["http://lifedrive.inoku.uk", "http://minipc.inoku.uk"];
+
+function entryNodes(): string[] {
+  const stored = (localStorage.getItem("lifedrive.entry-nodes") || "")
+    .split(",").map(one => one.trim()).filter(Boolean);
+  return stored.length ? stored : ENTRY_NODES;
+}
+
+export function isNodeId(nodeId: string): boolean {
+  return /^[A-Za-z0-9_-]{27}$/.test(nodeId);
+}
+
+// One published entry, over GET, as the gateway itself used to ask it.
+async function ask(base: string, entry: string, extra = ""): Promise<Record<string, unknown> | null> {
+  const url = `${base}/entry?aid=${encodeURIComponent(LIFEDRIVE_APP_ID)}` +
+    `&ver=${encodeURIComponent(LIFEDRIVE_APP_VERSION)}&entry=${encodeURIComponent(entry)}${extra}`;
+  try {
+    const answer = await fetch(url, { signal: AbortSignal.timeout(6000) });
+    if (!answer.ok) return null;
+    const payload = await answer.json() as { success?: boolean; data?: Record<string, unknown> };
+    return payload.success === false ? null : payload.data ?? null;
+  } catch {
+    return null;
+  }
+}
+
+// Usable addresses, household first.
+//
+// A node advertises everything it is bound to. Loopback and link-local can only
+// mean this browser's own machine, and 100.64/10 is the overlay range Tailscale
+// hands out -- reachable only from inside it, a full timeout to discover
+// otherwise. Other private addresses stay: reaching the node across the house is
+// a first-class way to use LifeDrive, and LAN first means a router that hairpins
+// its own public address cannot send local traffic out and back.
+function routable(advertised: string[]): string[] {
+  const lan: string[] = [], wide: string[] = [];
+  for (const raw of advertised) {
+    const address = raw.trim();
+    if (!address) continue;
+    const host = address.startsWith("[")
+      ? address.slice(1, address.indexOf("]"))
+      : address.split(":")[0];
+    if (host === "::1" || host.startsWith("127.") || host.startsWith("169.254.")) continue;
+    const octets = host.split(".").map(Number);
+    if (octets.length === 4 && octets.every(part => Number.isInteger(part))) {
+      if (octets[0] === 100 && octets[1] >= 64 && octets[1] <= 127) continue;
+      if (octets[0] === 10 || (octets[0] === 192 && octets[1] === 168) ||
+          (octets[0] === 172 && octets[1] >= 16 && octets[1] <= 31)) {
+        lan.push(`http://${address}`);
+        continue;
+      }
+    }
+    wide.push(`http://${address}`);
+  }
+  return [...lan, ...wide];
+}
+
+// Whether an address answers as this node, rather than merely answering.
+// 192.168.1.5 exists on every network, so away from home one may not fail but
+// reply -- from a different machine.
+async function respondsAsNode(base: string, nodeId: string): Promise<boolean> {
+  const health = await ask(base, "health");
+  return health?.status === "ok" && health?.node_id === nodeId;
+}
+
+const remembered = (nodeId: string) => `lifedrive.node.${nodeId}`;
+
+// An HTTPS page cannot reach a node at all: every address Leither advertises is
+// `http://host:port`, and a browser refuses to load one from a secure page. This
+// is not a preference between two routes, it is the absence of the only route,
+// so it is answered here rather than discovered as a string of failed fetches.
+export const needsPlainHTTP = typeof window !== "undefined" && window.location.protocol === "https:";
+
+async function findNode(nodeId: string): Promise<string> {
+  if (needsPlainHTTP) return "";
+  const cached = localStorage.getItem(remembered(nodeId));
+  if (cached && await respondsAsNode(cached, nodeId)) return cached;
+  localStorage.removeItem(remembered(nodeId));
+
+  // Whatever the page's own bootstrap named, then the published entry hosts.
+  // Any of them can answer; the first that does ends the search.
+  const seeds = [...(Array.isArray(param?.ips) ? param.ips.map(normalizeNode).filter(Boolean) : []),
+                 ...entryNodes()];
+  for (const seed of seeds) {
+    const answer = await ask(seed, "node_ips", `&node_id=${encodeURIComponent(nodeId)}`);
+    const advertised = Array.isArray(answer?.addresses) ? answer.addresses as string[] : [];
+    for (const candidate of routable(advertised)) {
+      if (await respondsAsNode(candidate, nodeId)) {
+        localStorage.setItem(remembered(nodeId), candidate);
+        return candidate;
+      }
+    }
+  }
+  return "";
 }
 
 // Called once a device identity is known.
 //
 // The page origin is kept when it is already this household's node -- localhost,
 // a LAN address or .local, which is how an owner reaches their own node from
-// inside the house. Routing those out to the gateway would send household
-// traffic to the internet and back.
-//
-// Any other origin means the client is shared rather than the owner's node. If
-// the identity names no node, the node is left unresolved rather than falling
-// back to the page origin: that origin is whatever machine serves the client,
-// and sending a household's drive calls there is worse than failing.
-// requireLeitherRuntime reports it.
-export function useNode(nodeId: string): void {
+// inside the house. Anything else means the client is shared rather than the
+// owner's node, and the node has to be found.
+export async function useNode(nodeId: string): Promise<void> {
   const here = window.location.hostname;
   const isDirectAddress = here === "localhost" || /^\d{1,3}(\.\d{1,3}){3}$/.test(here) ||
     here.endsWith(".local") || here === "[::1]";
   if (isDirectAddress) return;
-  resolvedNodeUrl = gatewayUrl(nodeId);
+  resolvedNodeUrl = isNodeId(nodeId) ? await findNode(nodeId) : "";
 }
 
 export function nodeUrl(): string {

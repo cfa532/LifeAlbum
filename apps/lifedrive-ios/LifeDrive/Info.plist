@@ -30,13 +30,20 @@
 	</array>
 	<key>NSAppTransportSecurity</key>
 	<dict>
-		<!-- A household node speaks plain HTTP on the local network, which is
-		     the whole point of a phone talking to it directly: there is no
-		     gateway in the path and no certificate to obtain for an address
-		     that changes. Limited to local networking so this is not a blanket
-		     exemption. -->
-		<key>NSAllowsLocalNetworking</key>
-		<true/>
+		<!-- A household node speaks plain HTTP, and there is no certificate to
+		     obtain for an address that changes: the node advertises whatever it
+		     is bound to, LAN and public alike, and reaching it directly is the
+		     whole point of a phone talking to it rather than through the
+		     gateway.
+
+		     NSAllowsLocalNetworking is deliberately absent. Its presence does
+		     not narrow this exemption -- it cancels it: iOS ignores
+		     NSAllowsArbitraryLoads entirely whenever NSAllowsLocalNetworking is
+		     also declared. With both keys set, only private-range addresses
+		     loaded, and the node's public address was refused with -1022 before
+		     a single byte left the phone -- so a phone away from home could
+		     never reach its node directly and fell to the gateway, which drops
+		     Range, so video stayed broken. -->
 		<key>NSAllowsArbitraryLoads</key>
 		<true/>
 	</dict>

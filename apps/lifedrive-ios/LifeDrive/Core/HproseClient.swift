@@ -12,7 +12,17 @@ struct HproseClient: Sendable {
 
     init(endpoint: URL, timeout: TimeInterval = 45) {
         // Callers hold a node origin; the RPC lives under /webapi/.
-        self.endpoint = endpoint.path.hasSuffix("/webapi/") ? endpoint : endpoint.appendingPathComponent("webapi/")
+        //
+        // The trailing slash is not cosmetic. Leither answers /webapi with a 307
+        // to /webapi/, and through the node-id gateway that Location is relative
+        // to the node's own root -- so the /n/<id> prefix is lost and the
+        // redirect lands on a 404. Built from the string rather than
+        // appendingPathComponent, which is free to drop the slash; URL.path
+        // drops it too, which is why the old idempotence check never matched.
+        var origin = endpoint.absoluteString
+        while origin.hasSuffix("/") { origin.removeLast() }
+        if origin.hasSuffix("/webapi") { origin.removeLast("/webapi".count) }
+        self.endpoint = URL(string: origin + "/webapi/") ?? endpoint
         self.timeout = timeout
     }
 

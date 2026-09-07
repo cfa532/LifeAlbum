@@ -1,0 +1,78 @@
+import Foundation
+
+/// One HTTP transport for everything the app asks a node.
+///
+/// The web client needs two: a WebSocket for `LoginWithPPT` and HTTP for
+/// `RunMApp`. That split is a browser artefact. Measured against a live node,
+/// `/webapi/` answers `LoginWithPPT`, `GetVar` and `Logout` as readily as it
+/// answers `RunMApp`, so the phone speaks one protocol to one endpoint.
+struct HproseClient: Sendable {
+    let endpoint: URL
+    var timeout: TimeInterval = 45
+
+    init(endpoint: URL, timeout: TimeInterval = 45) {
+        // Callers hold a node origin; the RPC lives under /webapi/.
+        self.endpoint = endpoint.path.hasSuffix("/webapi/") ? endpoint : endpoint.appendingPathComponent("webapi/")
+        self.timeout = timeout
+    }
+
+    func invoke(_ method: String, _ arguments: [HproseValue]) async throws -> HproseValue {
+        var writer = HproseWriter()
+        writer.writeCall(method, arguments: arguments)
+        var request = URLRequest(url: endpoint)
+        request.httpMethod = "POST"
+        request.timeoutInterval = timeout
+        request.setValue("application/hprose", forHTTPHeaderField: "Content-Type")
+        request.httpBody = writer.stream
+        let data: Data
+        do {
+            (data, _) = try await URLSession.shared.data(for: request)
+        } catch {
+            throw HproseError.transport(error.localizedDescription)
+        }
+        return try HproseReader.result(from: data)
+    }
+
+    /// Unwraps the envelope every LifeDrive entry answers with, so a caller sees
+    /// either the `data` map or the node's own error code. The code is carried
+    /// through unchanged because the app decides what to say about it -- an
+    /// expired share and a refused write are not the same message.
+    func runMApp(_ entry: String, request values: [String: String], arguments: [HproseValue] = []) async throws -> [String: HproseValue] {
+        var payload: [String: HproseValue] = [
+            "aid": .string(LifeDrive.appID),
+            "ver": .string(LifeDrive.appVersion),
+            "api_version": .string(LifeDrive.apiVersion),
+            "request_id": .string("ios_\(Int(Date().timeIntervalSince1970 * 1000))_\(UUID().uuidString.prefix(8))"),
+        ]
+        for (key, value) in values { payload[key] = .string(value) }
+        let reply = try await invoke("RunMApp", [.string(entry), .map(payload), .list(arguments)])
+        if reply["success"]?.boolValue == true, let data = reply["data"]?.mapValue {
+            return data
+        }
+        let code = reply["error"]?["code"]?.stringValue ?? "lifedrive.remote.unavailable"
+        throw LifeDriveError.node(code)
+    }
+}
+
+/// The one published LifeDrive application, the same id the web client uses.
+enum LifeDrive {
+    static let appID = "FKI2uZtAp6ZjUeecxQ4PvBq4bvK"
+    static let appVersion = "last"
+    static let apiVersion = "v1"
+}
+
+/// A code the node returned. Kept as the code rather than a sentence so the
+/// screens can phrase it, and so `isAuthenticationFailure` can spot the ones
+/// that mean the session is gone.
+struct LifeDriveError: LocalizedError {
+    let code: String
+
+    static func node(_ code: String) -> LifeDriveError { LifeDriveError(code: code) }
+
+    var isAuthenticationFailure: Bool {
+        ["auth", "login", "session", "permission_denied", "access_denied", "invalid_sid", "expired"]
+            .contains { code.contains($0) }
+    }
+
+    var errorDescription: String? { code }
+}

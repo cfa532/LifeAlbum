@@ -1,0 +1,341 @@
+import Foundation
+import SwiftUI
+
+/// The app's one piece of shared state.
+///
+/// Every drive call goes through `DriveClient`, which is an actor, so this class
+/// stays on the main actor and never touches the network itself. The rule the
+/// sibling Tweet app learned the hard way applies here too: values cross the
+/// boundary, models do not.
+@MainActor
+final class AppModel: ObservableObject {
+    enum Stage: Equatable {
+        case checking
+        case unpaired
+        case ready
+    }
+
+    @Published private(set) var stage: Stage = .checking
+    @Published private(set) var identity: DeviceIdentity?
+    @Published private(set) var objects: [DriveObject] = []
+    @Published private(set) var trashed: [DriveObject] = []
+    @Published private(set) var shares: [ShareRecord] = []
+    @Published private(set) var pending: [PendingDelivery] = []
+    @Published private(set) var storage: StorageSettings?
+    @Published private(set) var profile: OwnerProfile?
+    @Published private(set) var serverVersion = ""
+    @Published var busy = false
+    @Published var message: String?
+
+    /// Active transfers, keyed by the name being sent, so the files screen can
+    /// show progress without the upload owning a view.
+    @Published private(set) var transfers: [String: Double] = [:]
+
+    private(set) var client: DriveClient?
+
+    // MARK: - Pairing
+
+    func start() async {
+        guard let stored = DeviceIdentityStore.current() else {
+            stage = .unpaired
+            return
+        }
+        await adopt(stored)
+    }
+
+    func pair(with data: Data) async {
+        busy = true
+        defer { busy = false }
+        do {
+            let installed = try DeviceIdentityStore.install(bundle: data, expecting: LifeDrive.appID)
+            await adopt(installed)
+        } catch {
+            message = error.localizedDescription
+            stage = .unpaired
+        }
+    }
+
+    func forgetIdentity() async {
+        await client?.signOut()
+        DeviceIdentityStore.forget()
+        client = nil
+        identity = nil
+        objects = []; trashed = []; shares = []; pending = []; storage = nil; profile = nil
+        stage = .unpaired
+        message = "This phone no longer holds a LifeDrive identity."
+    }
+
+    private func adopt(_ stored: DeviceIdentity) async {
+        identity = stored
+        let drive = DriveClient(identity: stored)
+        client = drive
+        stage = .checking
+        do {
+            try await drive.openDrive()
+            serverVersion = try await drive.health().version
+            stage = .ready
+            await refresh()
+        } catch {
+            // A phone that cannot reach its node is not an unpaired phone. The
+            // identity stays; the screen says what failed and offers a retry.
+            stage = .ready
+            report(error)
+        }
+    }
+
+    // MARK: - Reading
+
+    func refresh() async {
+        guard let client else { return }
+        do {
+            async let listing = client.list()
+            async let deleted = client.listTrash()
+            objects = try await listing
+            trashed = (try? await deleted) ?? []
+            pending = (try? await client.pendingDeliveries()) ?? []
+        } catch {
+            report(error)
+        }
+    }
+
+    func children(of parentPath: String) -> [DriveObject] {
+        objects
+            .filter { $0.parentPath == parentPath }
+            .sorted { left, right in
+                left.isFolder == right.isFolder
+                    ? left.displayName.localizedStandardCompare(right.displayName) == .orderedAscending
+                    : left.isFolder
+            }
+    }
+
+    func fileURL(for object: DriveObject) async -> URL? {
+        await client?.fileURL(for: object.path)
+    }
+
+    /// A local copy to preview, named as the file is named.
+    ///
+    /// QuickLook cannot be handed the node's /mm/ URL: there is no extension it
+    /// can trust in a path that carries a MiMei version, so it renders every
+    /// file as generic "data". Downloading first and keeping the display name
+    /// gives it the extension it infers the type from.
+    ///
+    /// This does fetch the whole file, which is right for an image, a PDF or a
+    /// document and wrong for a long video -- the /mm/ URL serves byte ranges,
+    /// so video should stream from it through AVPlayer instead. That is not
+    /// built yet.
+    func localCopy(of object: DriveObject) async -> URL? {
+        guard let remote = await fileURL(for: object) else {
+            message = "LifeDrive does not know where that file lives."
+            return nil
+        }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("lifedrive-preview", isDirectory: true)
+        let destination = folder.appendingPathComponent(object.displayName)
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let (downloaded, _) = try await URLSession.shared.download(from: remote)
+            try? FileManager.default.removeItem(at: destination)
+            try FileManager.default.moveItem(at: downloaded, to: destination)
+            return destination
+        } catch {
+            message = "That file could not be read from your node."
+            return nil
+        }
+    }
+
+    // MARK: - Writing
+
+    func createFolder(named name: String, in parentPath: String) async {
+        await mutate { try await $0.createFolder(named: name, in: parentPath) }
+    }
+
+    func rename(_ object: DriveObject, to name: String) async {
+        await mutate { try await $0.move(object.path, to: object.parentPath, named: name) }
+    }
+
+    func move(_ object: DriveObject, to parentPath: String) async {
+        await mutate { try await $0.move(object.path, to: parentPath, named: object.displayName) }
+    }
+
+    func trash(_ object: DriveObject) async {
+        await mutate { try await $0.trash(object.path) }
+    }
+
+    func restore(_ object: DriveObject) async {
+        guard let trashPath = object.trashPath else { return }
+        let original = object.originalPath ?? object.path
+        let parent = (original as NSString).deletingLastPathComponent
+        await mutate { try await $0.restore(trashPath, to: parent.isEmpty ? "/" : parent, named: object.displayName) }
+    }
+
+    func purge(_ object: DriveObject) async {
+        guard let trashPath = object.trashPath else { return }
+        await mutate { try await $0.purge(trashPath) }
+    }
+
+    /// Uploads the files a picker handed over, one at a time.
+    ///
+    /// Sequential on purpose: the node stages each upload into its own MiMei and
+    /// commits the drive tree per file, so sending three at once would have
+    /// three commits racing for the same tree.
+    func upload(_ urls: [URL], into parentPath: String) async {
+        guard let client else { return }
+        for url in urls {
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            let name = url.lastPathComponent
+            transfers[name] = 0
+            do {
+                _ = try await client.upload(url, into: parentPath, kind: driveKind(for: name)) { fraction in
+                    Task { @MainActor [weak self] in self?.transfers[name] = fraction }
+                }
+            } catch {
+                report(error)
+            }
+            transfers[name] = nil
+        }
+        await refresh()
+    }
+
+    // MARK: - Sharing
+
+    func loadShares() async {
+        guard let client else { return }
+        do { shares = try await client.shares() } catch { report(error) }
+    }
+
+    func createShare(path: String, kind: String, days: Int, maxViewers: Int,
+                     password: String, maxBytes: Int64) async {
+        guard let client else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            let expires = Calendar.current.date(byAdding: .day, value: days, to: Date()) ?? Date()
+            _ = try await client.createShare(path: path, kind: kind, expires: expires,
+                                             maxViewers: maxViewers, password: password, maxBytes: maxBytes)
+            shares = try await client.shares()
+        } catch {
+            report(error)
+        }
+    }
+
+    func revokeShare(_ share: ShareRecord) async {
+        guard let client else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            try await client.revokeShare(share.token)
+            shares = try await client.shares()
+        } catch {
+            report(error)
+        }
+    }
+
+    /// The link a recipient opens. It is built here rather than by the node
+    /// because the node answers about tokens, not about where the web client
+    /// happens to be served.
+    func shareLink(for share: ShareRecord) async -> String {
+        guard let node = await client?.nodeURL() else { return "" }
+        return "\(node.absoluteString)/#\(share.isUploadLink ? "send" : "share")=\(share.token)"
+    }
+
+    // MARK: - Confirming what was sent
+
+    /// Accepting files it into the folder the link named; a delivery whose link
+    /// is gone needs the owner to name one, which the screen asks for.
+    func acceptDelivery(_ delivery: PendingDelivery, destination: String = "") async {
+        await mutate { try await $0.acceptDelivery(delivery.pendingPath, destinationParent: destination) }
+    }
+
+    /// Rejecting deletes rather than trashing: the trash is for things the owner
+    /// once had, and this is a thing the owner has just declined to have.
+    func rejectDelivery(_ delivery: PendingDelivery) async {
+        await mutate { try await $0.rejectDelivery(delivery.pendingPath) }
+    }
+
+    // MARK: - Signing a browser in
+
+    func depositQRLogin(_ scanned: String) async -> String {
+        guard let client, let identity else { return "This phone is not holding a LifeDrive identity." }
+        do {
+            let request = try QRLoginEnvelope.parse(scanned)
+            try await client.depositQRLogin(for: request, identity: identity)
+            return "That browser is signed in."
+        } catch let error as QRLoginEnvelope.Failure {
+            return error.localizedDescription
+        } catch {
+            return phrase(error)
+        }
+    }
+
+    // MARK: - Settings
+
+    func loadSettings() async {
+        guard let client else { return }
+        do {
+            storage = try await client.storage()
+            profile = try await client.profile()
+        } catch {
+            report(error)
+        }
+    }
+
+    func setStorageLimit(gb: Int) async {
+        guard let client else { return }
+        do { storage = try await client.setStorageLimit(gb: gb) } catch { report(error) }
+    }
+
+    func setProfile(displayName: String, bio: String) async {
+        guard let client else { return }
+        do { profile = try await client.setProfile(displayName: displayName, bio: bio) } catch { report(error) }
+    }
+
+    // MARK: - Plumbing
+
+    private func mutate(_ body: @Sendable (DriveClient) async throws -> Void) async {
+        guard let client else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            try await body(client)
+            await refresh()
+        } catch {
+            report(error)
+        }
+    }
+
+    private func report(_ error: Error) {
+        message = phrase(error)
+    }
+
+    /// Turns a node's code into something a person can act on. Codes that are
+    /// not recognised are shown as themselves rather than replaced by a generic
+    /// sentence, because an unrecognised code is a bug report.
+    private func phrase(_ error: Error) -> String {
+        // Leither answers a passport it will not accept with "checkSign false",
+        // which says nothing to the person holding the phone. It means the node
+        // would not verify this identity's signature -- in practice an identity
+        // that belongs to a different node, or one the node no longer knows.
+        if case HproseError.remote(let message) = error, message.contains("checkSign") {
+            return "Your node would not accept this identity. Check it was created on the node this phone is pointed at."
+        }
+        guard let failure = error as? LifeDriveError else { return error.localizedDescription }
+        switch failure.code {
+        case "lifedrive.node.unresolved":
+            return "LifeDrive could not find your node's address."
+        case "lifedrive.node.unreachable":
+            return "Your node stopped answering. Pull to try again."
+        case "lifedrive.auth.not_owner", "lifedrive.security.permission_denied":
+            return "This identity is not authorized for that LifeDrive."
+        case "lifedrive.auth.identity_mismatch":
+            return "The node signed in a different identity than this phone holds."
+        case "lifedrive.qr_login.invalid_payload":
+            return "That sign-in code could not be sealed for the browser."
+        case "lifedrive.pending.destination_unknown":
+            return "That upload link is gone. Choose a folder for this file."
+        case "lifedrive.share.password_required":
+            return "An upload link needs a password."
+        default:
+            return failure.code
+        }
+    }
+}

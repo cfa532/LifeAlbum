@@ -1,0 +1,332 @@
+import CryptoKit
+import Foundation
+
+/// Every LifeDrive entry the app calls, in one place.
+///
+/// It mirrors `apps/inoku-web-demo/src/leitherClient.ts` deliberately: the two
+/// clients talk to the same MApp, so where the web client has learned something
+/// -- that a file is read over `/mm/` rather than through RPC frames, that an
+/// upload's chunk size adapts, that a share password is digested by the client
+/// because the interpreter has no SHA-256 -- the phone does the same thing
+/// rather than a different one.
+actor DriveClient {
+    private let session: LeitherSession
+    private let endpoint: NodeEndpoint
+    private var driveMID = ""
+
+    init(identity: DeviceIdentity) {
+        endpoint = NodeEndpoint(nodeID: identity.nodeID)
+        session = LeitherSession(endpoint: endpoint)
+    }
+
+    // MARK: - Calls
+
+    /// Runs an authenticated entry, signing in first if needed. A refusal that
+    /// names the session drops it, so the next call opens a new one rather than
+    /// repeating a dead sid.
+    private func run(_ entry: String, _ values: [String: String] = [:], arguments: [HproseValue] = [],
+                     timeout: TimeInterval = 45) async throws -> [String: HproseValue] {
+        let sid = try await session.sessionID()
+        guard let node = await endpoint.current() else { throw LifeDriveError.node("lifedrive.node.unresolved") }
+        var request = values
+        request["sid"] = sid
+        do {
+            return try await HproseClient(endpoint: node, timeout: timeout)
+                .runMApp(entry, request: request, arguments: arguments)
+        } catch let error as LifeDriveError where error.isAuthenticationFailure {
+            await session.invalidate()
+            throw error
+        } catch is HproseError {
+            // The address stopped answering. Dropping it is what recovers a home
+            // node whose address changed; the caller retries.
+            await endpoint.retire()
+            throw LifeDriveError.node("lifedrive.node.unreachable")
+        }
+    }
+
+    /// Runs a public entry. A share visitor and a QR hand-off carry no session
+    /// at all, so these must not open one.
+    private func runPublic(_ entry: String, _ values: [String: String] = [:]) async throws -> [String: HproseValue] {
+        guard let node = await endpoint.current() else { throw LifeDriveError.node("lifedrive.node.unresolved") }
+        return try await HproseClient(endpoint: node).runMApp(entry, request: values)
+    }
+
+    func signOut() async {
+        await session.close()
+    }
+
+    func nodeURL() async -> URL? { await endpoint.current() }
+
+    // MARK: - Opening the drive
+
+    @discardableResult
+    func openDrive() async throws -> String {
+        let checked = try await run("access_check", ["action": "view", "resource_kind": "drive", "resource_id": "lifeDrive"])
+        guard checked["allowed"]?.boolValue == true else { throw LifeDriveError.node("lifedrive.auth.not_owner") }
+        let opened = try await run("drive_open")
+        driveMID = checked["drive_mid"]?.stringValue ?? opened["drive_mid"]?.stringValue ?? ""
+        return driveMID
+    }
+
+    func health() async throws -> (version: String, nodeID: String) {
+        let record = try await run("health")
+        return (record["server_version"]?.stringValue ?? "", record["node_id"]?.stringValue ?? "")
+    }
+
+    // MARK: - Reading
+
+    func list() async throws -> [DriveObject] {
+        let record = try await run("drive_list")
+        return (record["objects"]?.listValue ?? []).compactMap(DriveObject.init)
+    }
+
+    func listTrash() async throws -> [DriveObject] {
+        let record = try await run("trash_list")
+        return (record["objects"]?.listValue ?? []).compactMap(DriveObject.init)
+    }
+
+    /// A file is fetched over HTTP, not through RPC.
+    ///
+    /// Leither serves a MiMei at `/mm/<mid>:<version>/<path>` with byte ranges,
+    /// so this streams, seeks and resumes; the RPC path moved every byte through
+    /// hprose frames, which for a video was hundreds of sequential round trips
+    /// that nothing could cache. The read carries no session, because the
+    /// drive's default right is read -- the accepted trade is that drive
+    /// contents are readable by anyone holding the drive id, while every write
+    /// stays gated.
+    func fileURL(for path: String, version: String = "last") async -> URL? {
+        guard !driveMID.isEmpty, let node = await endpoint.current() else { return nil }
+        let encoded = path.split(separator: "/").map {
+            String($0).addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? String($0)
+        }.joined(separator: "/")
+        return URL(string: "\(node.absoluteString)/mm/\(driveMID):\(version)/\(encoded)")
+    }
+
+    // MARK: - Writing
+
+    func createFolder(named name: String, in parentPath: String) async throws -> DriveObject? {
+        let record = try await run("folder_create", ["name": name, "parent_path": parentPath])
+        return (record["object"].flatMap(DriveObject.init))
+    }
+
+    func move(_ path: String, to parent: String, named name: String) async throws {
+        _ = try await run("object_move", ["source_path": path, "destination_parent": parent, "name": name])
+    }
+
+    func copy(_ path: String, to parent: String, named name: String) async throws {
+        _ = try await run("object_copy", ["source_path": path, "destination_parent": parent, "name": name])
+    }
+
+    func trash(_ path: String) async throws {
+        _ = try await run("object_trash", ["path": path])
+    }
+
+    func restore(_ trashPath: String, to parent: String, named name: String) async throws {
+        _ = try await run("trash_restore", ["trash_path": trashPath, "destination_parent": parent, "name": name])
+    }
+
+    func purge(_ trashPath: String) async throws {
+        _ = try await run("object_purge", ["trash_path": trashPath])
+    }
+
+    /// Uploads one file in chunks, growing or shrinking them by how fast the
+    /// last one went. The staging MiMei is marked with a fresh token so two
+    /// uploads at once cannot share one, and a transfer that fails releases the
+    /// node's temp file rather than leaving it open.
+    func upload(_ fileURL: URL, into parentPath: String, kind: String,
+                progress: @Sendable (Double) -> Void) async throws -> DriveObject? {
+        let handle = try FileHandle(forReadingFrom: fileURL)
+        defer { try? handle.close() }
+        let size = Int64((try? FileManager.default.attributesOfItem(atPath: fileURL.path)[.size] as? Int) ?? 0)
+        let name = fileURL.lastPathComponent
+        let begun = try await run("upload_begin", [
+            "parent_path": parentPath, "name": name, "size": String(size), "upload_token": freshToken(),
+        ])
+        guard let uploadID = begun["upload_id"]?.stringValue else {
+            throw LifeDriveError.node("lifedrive.upload.begin_failed")
+        }
+        let scratchMID = begun["scratch_mid"]?.stringValue ?? ""
+        let targetPath = begun["target_path"]?.stringValue ?? ""
+        let minimum = Int(begun["min_chunk_size"]?.intValue ?? 262_144)
+        let maximum = Int(begun["max_chunk_size"]?.intValue ?? 4 << 20)
+        var chunkSize = max(minimum, min(maximum, Int(begun["chunk_size"]?.intValue ?? 1 << 20)))
+        var offset: Int64 = 0
+        do {
+            while offset < size {
+                try handle.seek(toOffset: UInt64(offset))
+                let chunk = try handle.read(upToCount: chunkSize) ?? Data()
+                if chunk.isEmpty { break }
+                let startedAt = Date()
+                let written = try await run("upload_write", ["upload_id": uploadID, "offset": String(offset)],
+                                            arguments: [.bytes(chunk)], timeout: 600)
+                guard let next = written["next_offset"]?.intValue, next > offset, next <= size else {
+                    throw LifeDriveError.node("lifedrive.upload.invalid_offset")
+                }
+                offset = next
+                let elapsed = Date().timeIntervalSince(startedAt)
+                if chunk.count == chunkSize && elapsed < 0.5 { chunkSize = min(maximum, chunkSize * 2) }
+                else if elapsed > 3 { chunkSize = max(minimum, chunkSize / 2) }
+                progress(Double(offset) / Double(max(1, size)))
+            }
+            let completed = try await run("upload_complete", [
+                "upload_id": uploadID, "scratch_mid": scratchMID, "target_path": targetPath,
+                "size": String(size), "mime_type": mediaType(for: name), "kind": kind,
+            ], timeout: 600)
+            progress(1)
+            return completed["object"].flatMap(DriveObject.init)
+        } catch {
+            _ = try? await run("upload_abort", ["upload_id": uploadID, "scratch_mid": scratchMID])
+            throw error
+        }
+    }
+
+    // MARK: - Sharing
+
+    func shares() async throws -> [ShareRecord] {
+        let record = try await run("share_list")
+        return (record["shares"]?.listValue ?? []).compactMap(ShareRecord.init)
+    }
+
+    /// Publishes a link. `kind` is "file", "folder" or "upload"; an upload link
+    /// names the folder that receives files and, unlike a share, may not be
+    /// published without a password, because it is a write path open to anyone
+    /// holding it.
+    func createShare(path: String, kind: String, expires: Date, maxViewers: Int,
+                     password: String, maxBytes: Int64) async throws -> ShareRecord? {
+        let token = freshToken()
+        let record = try await run("share_create", [
+            "token": token, "path": path, "kind": kind,
+            "expires_at": ISO8601DateFormatter().string(from: expires),
+            "max_viewers": String(maxViewers),
+            "password_hash": password.isEmpty ? "" : Self.passwordDigest(token: token, password: password),
+            "max_bytes": String(maxBytes),
+        ])
+        return record["share"].flatMap(ShareRecord.init)
+    }
+
+    func revokeShare(_ token: String) async throws {
+        _ = try await run("share_revoke", ["token": token])
+    }
+
+    /// The digest the node compares. It is SHA-256 of "<token>:<password>",
+    /// computed here because the MApp's interpreter has no crypto/sha256 -- the
+    /// node never sees the password. Salting with the share's own token means
+    /// one password on two links stores two different hashes.
+    static func passwordDigest(token: String, password: String) -> String {
+        SHA256.hash(data: Data("\(token):\(password)".utf8))
+            .map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// Resolves a link the way a visitor does, with no session. Used to preview
+    /// what a recipient will see before the owner sends the link on.
+    func openShare(token: String, password: String) async throws -> (name: String, url: URL?) {
+        let record = try await runPublic("share_open", [
+            "token": token, "viewer": viewerToken(),
+            "password_hash": password.isEmpty ? "" : Self.passwordDigest(token: token, password: password),
+        ])
+        let name = record["name"]?.stringValue ?? ""
+        guard let mid = record["share_mid"]?.stringValue, !mid.isEmpty,
+              let node = await endpoint.current() else { return (name, nil) }
+        let encoded = name.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? name
+        return (name, URL(string: "\(node.absoluteString)/mm/\(mid):last/\(encoded)"))
+    }
+
+    // MARK: - Confirming what was sent
+
+    /// What anonymous senders delivered and nobody has agreed to yet. An upload
+    /// link is the one write path open without a device key, so a delivery waits
+    /// in the drive's holding area until the owner decides. See
+    /// `pending_entries.go`.
+    func pendingDeliveries() async throws -> [PendingDelivery] {
+        let record = try await run("pending_list")
+        return (record["deliveries"]?.listValue ?? []).compactMap(PendingDelivery.init)
+    }
+
+    /// `destinationParent` overrides the folder the link named, which is the
+    /// only way to accept a delivery whose link is gone.
+    @discardableResult
+    func acceptDelivery(_ pendingPath: String, destinationParent: String = "") async throws -> String {
+        let record = try await run("pending_accept", [
+            "pending_path": pendingPath, "destination_parent": destinationParent,
+        ])
+        return record["destination_path"]?.stringValue ?? ""
+    }
+
+    func rejectDelivery(_ pendingPath: String) async throws {
+        _ = try await run("pending_reject", ["pending_path": pendingPath])
+    }
+
+    // MARK: - Signing a browser in
+
+    /// Deposits the sealed passport the scanned browser is waiting for.
+    ///
+    /// It runs on this phone's own session, which is what makes it meaningful:
+    /// the hand-off MiMei is authored by the owner's key, so Leither admits this
+    /// write only from the owner. See docs/LIFEDRIVE_QR_LOGIN.md.
+    func depositQRLogin(for request: QRLoginEnvelope.Request, identity: DeviceIdentity) async throws {
+        // Short, because the browser cannot renew it: when it lapses the owner
+        // scans again, which is the cost of the browser holding no key.
+        let passport = try DeviceIdentityStore.passport(validFor: 15)
+        let sealed = try QRLoginEnvelope.seal(passport: passport, identity: identity, for: request)
+        _ = try await run("qr_login_deposit", ["token": request.token, "sealed": sealed])
+    }
+
+    // MARK: - Settings
+
+    func storage() async throws -> StorageSettings {
+        StorageSettings(try await run("storage_get"))
+    }
+
+    func setStorageLimit(gb: Int) async throws -> StorageSettings {
+        StorageSettings(try await run("storage_set_limit", ["storage_max_gb": String(gb)]))
+    }
+
+    func profile() async throws -> OwnerProfile {
+        let record = try await run("profile_get")
+        return OwnerProfile(record["profile"]?.mapValue ?? [:])
+    }
+
+    func setProfile(displayName: String, bio: String) async throws -> OwnerProfile {
+        let record = try await run("profile_set", [
+            "display_name": displayName, "bio": bio, "avatar_action": "keep",
+        ])
+        return OwnerProfile(record["profile"]?.mapValue ?? [:])
+    }
+}
+
+/// 24 random bytes, base64url -- the same token shape the node validates for
+/// shares, uploads and QR requests.
+func freshToken() -> String {
+    var bytes = Data(count: 24)
+    _ = bytes.withUnsafeMutableBytes { SecRandomCopyBytes(kSecRandomDefault, 24, $0.baseAddress!) }
+    return encodeBase64URL(bytes)
+}
+
+/// Identifies this device to a share's viewer counter. Stored, so the count is
+/// distinct devices rather than distinct openings.
+func viewerToken() -> String {
+    let key = "lifedrive.share-viewer.v1"
+    if let existing = UserDefaults.standard.string(forKey: key) { return existing }
+    let created = freshToken()
+    UserDefaults.standard.set(created, forKey: key)
+    return created
+}
+
+func mediaType(for name: String) -> String {
+    let known = [
+        "jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png", "gif": "image/gif",
+        "webp": "image/webp", "heic": "image/heic", "mp4": "video/mp4", "mov": "video/quicktime",
+        "m4v": "video/x-m4v", "webm": "video/webm", "mp3": "audio/mpeg", "m4a": "audio/mp4",
+        "wav": "audio/wav", "flac": "audio/flac", "pdf": "application/pdf", "txt": "text/plain",
+    ]
+    return known[(name as NSString).pathExtension.lowercased()] ?? "application/octet-stream"
+}
+
+func driveKind(for name: String) -> String {
+    let ext = (name as NSString).pathExtension.lowercased()
+    if ["jpg", "jpeg", "png", "gif", "webp", "heic", "heif", "avif", "bmp", "tif", "tiff"].contains(ext) { return "image" }
+    if ["mp4", "mov", "m4v", "webm", "mkv", "avi"].contains(ext) { return "video" }
+    if ["mp3", "m4a", "aac", "wav", "flac", "ogg", "opus"].contains(ext) { return "audio" }
+    if ext == "pdf" { return "pdf" }
+    return "file"
+}

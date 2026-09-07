@@ -1,0 +1,128 @@
+import Foundation
+
+/// One object in the drive, as `drive_list` and the mutation entries report it.
+/// The path is the identity: LifeDrive addresses objects by path, not by an id
+/// the server invents, so a move changes what an object is called and nothing
+/// has to be reconciled afterwards.
+struct DriveObject: Identifiable, Hashable, Sendable {
+    let path: String
+    let displayName: String
+    let kind: String
+    let parentPath: String
+    let mediaType: String
+    let size: Int64
+    let contentID: String
+    /// Set only for objects listed from the trash.
+    let originalPath: String?
+    let trashPath: String?
+
+    var id: String { trashPath ?? path }
+    var isFolder: Bool { kind == "folder" }
+
+    init?(_ value: HproseValue) {
+        guard let record = value.mapValue, let path = record["path"]?.stringValue else { return nil }
+        self.path = path
+        displayName = record["display_name"]?.stringValue ?? (path as NSString).lastPathComponent
+        kind = record["kind"]?.stringValue ?? "file"
+        // The node spells the drive root "root", not "/", in parent_path -- see
+        // parentID in common.go. Paths everywhere else in this client are real
+        // paths, so it is normalised here at the boundary rather than left for
+        // each caller to remember; forgetting it made the root folder list
+        // empty no matter what the drive held.
+        let parent = record["parent_path"]?.stringValue ?? "root"
+        parentPath = parent == "root" ? "/" : parent
+        mediaType = record["media_type"]?.stringValue ?? "application/octet-stream"
+        size = record["plaintext_size"]?.intValue ?? 0
+        contentID = record["content_id"]?.stringValue ?? ""
+        originalPath = record["original_path"]?.stringValue
+        trashPath = record["trash_path"]?.stringValue
+    }
+}
+
+/// A published link or an upload link. The node keeps both in one registry and
+/// tells them apart by `kind`, so this does too.
+struct ShareRecord: Identifiable, Hashable, Sendable {
+    let token: String
+    let path: String
+    let kind: String
+    let createdAt: String
+    let expiresAt: String
+    let maxViewers: Int
+    let viewersUsed: Int
+    let exhausted: Bool
+    let passwordProtected: Bool
+    let maxBytes: Int64
+
+    var id: String { token }
+    var isUploadLink: Bool { kind == "upload" }
+
+    init?(_ value: HproseValue) {
+        guard let record = value.mapValue, let token = record["token"]?.stringValue else { return nil }
+        self.token = token
+        path = record["path"]?.stringValue ?? "/"
+        kind = record["kind"]?.stringValue ?? "file"
+        createdAt = record["created_at"]?.stringValue ?? ""
+        expiresAt = record["expires_at"]?.stringValue ?? ""
+        maxViewers = Int(record["max_viewers"]?.intValue ?? 0)
+        viewersUsed = Int(record["viewers_used"]?.intValue ?? 0)
+        exhausted = record["exhausted"]?.boolValue ?? false
+        passwordProtected = record["password_protected"]?.boolValue ?? false
+        maxBytes = record["max_bytes"]?.intValue ?? 0
+    }
+}
+
+struct StorageSettings: Sendable {
+    let maxBytes: Int64
+    let maxGB: Int64
+    let usedBytes: Int64
+    let objectCount: Int64
+    let usageAvailable: Bool
+    let restartRequired: Bool
+
+    init(_ record: [String: HproseValue]) {
+        maxBytes = record["storage_max_bytes"]?.intValue ?? 0
+        maxGB = record["storage_max_gb"]?.intValue ?? 0
+        usedBytes = record["used_bytes"]?.intValue ?? 0
+        objectCount = record["object_count"]?.intValue ?? 0
+        usageAvailable = record["usage_available"]?.boolValue ?? false
+        restartRequired = record["restart_required"]?.boolValue ?? false
+    }
+}
+
+struct OwnerProfile: Sendable {
+    let displayName: String
+    let bio: String
+    let avatarCID: String
+    let avatarMediaType: String
+
+    init(_ record: [String: HproseValue]) {
+        displayName = record["display_name"]?.stringValue ?? ""
+        bio = record["bio"]?.stringValue ?? ""
+        avatarCID = record["avatar_cid"]?.stringValue ?? ""
+        avatarMediaType = record["avatar_media_type"]?.stringValue ?? ""
+    }
+}
+
+/// A file an anonymous sender delivered over an upload link, waiting for the
+/// owner to accept it. `destination` is empty when the link that admitted it has
+/// since been revoked or expired, and the owner then has to name a folder.
+struct PendingDelivery: Identifiable, Hashable, Sendable {
+    let pendingPath: String
+    let token: String
+    let displayName: String
+    let kind: String
+    let size: Int64
+    let destination: String
+
+    var id: String { pendingPath }
+
+    init?(_ value: HproseValue) {
+        guard let record = value.mapValue, let pendingPath = record["pending_path"]?.stringValue else { return nil }
+        self.pendingPath = pendingPath
+        token = record["token"]?.stringValue ?? ""
+        displayName = record["display_name"]?.stringValue ?? (pendingPath as NSString).lastPathComponent
+        kind = record["kind"]?.stringValue ?? "file"
+        size = record["plaintext_size"]?.intValue ?? 0
+        destination = record["destination"]?.stringValue ?? ""
+    }
+}

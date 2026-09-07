@@ -43,7 +43,11 @@ struct FilesView: View {
         presenting(
             listing
                 .navigationTitle(title)
-                .navigationBarTitleDisplayMode(isRoot ? .large : .inline)
+                // The same compact heading in every folder. A large title at
+                // the root is a second layout for the same screen: the header
+                // reflows on the way in and again on the way out, moving the
+                // first row about fifty points under a toolbar that stays put.
+                .navigationBarTitleDisplayMode(.inline)
                 .refreshable { await model.refresh() }
                 .toolbar { toolbar }
         )

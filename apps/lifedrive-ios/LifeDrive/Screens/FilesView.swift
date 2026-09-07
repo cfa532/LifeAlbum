@@ -1,3 +1,4 @@
+import AVKit
 import PhotosUI
 import QuickLook
 import SwiftUI
@@ -34,78 +35,113 @@ struct FilesView: View {
     @State private var requestingInto: String?
     @State private var relocating: (object: DriveObject, copy: Bool)?
     @State private var previewing: URL?
+    @State private var playing: URL?
 
     private var items: [DriveObject] { model.children(of: parentPath) }
 
     var body: some View {
-        Group {
-            if items.isEmpty && model.transfers.isEmpty {
-                ContentUnavailableView("Nothing here yet", systemImage: "tray",
-                                       description: Text("Add files with the button above."))
-            } else if gridView {
-                grid
-            } else {
-                list
-            }
+        presenting(
+            listing
+                .navigationTitle(title)
+                .navigationBarTitleDisplayMode(isRoot ? .large : .inline)
+                .refreshable { await model.refresh() }
+                .toolbar { toolbar }
+        )
+    }
+
+    @ViewBuilder
+    private var listing: some View {
+        if items.isEmpty && model.transfers.isEmpty {
+            ContentUnavailableView("Nothing here yet", systemImage: "tray",
+                                   description: Text("Add files with the button above."))
+        } else if gridView {
+            grid
+        } else {
+            list
         }
-        .navigationTitle(title)
-        .navigationBarTitleDisplayMode(isRoot ? .large : .inline)
-        .refreshable { await model.refresh() }
-        .toolbar { toolbar }
-        .alert("New folder", isPresented: $creatingFolder) {
-            TextField("Name", text: $folderName)
-            Button("Cancel", role: .cancel) { folderName = "" }
-            Button("Create") {
-                let name = folderName
-                folderName = ""
-                Task { await model.createFolder(named: name, in: parentPath) }
-            }
-        }
-        .alert("Rename", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
-            TextField("Name", text: $newName)
-            Button("Cancel", role: .cancel) { renaming = nil }
-            Button("Rename") {
-                if let object = renaming { let name = newName; Task { await model.rename(object, to: name) } }
-                renaming = nil
-            }
-        }
-        .fileImporter(isPresented: $importing, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
-            guard case .success(let urls) = result else { return }
-            Task { await model.upload(urls, into: parentPath) }
-        }
-        // A picked photo arrives as a Transferable, not a file the app can read
-        // in place, so it is copied out first -- keeping the name the library
-        // gave it -- and then uploaded exactly as a chosen file is.
-        .onChange(of: picking) { _, chosen in
-            guard !chosen.isEmpty else { return }
-            picking = []
-            Task {
-                var urls: [URL] = []
-                for item in chosen {
-                    if let media = try? await item.loadTransferable(type: PickedMedia.self) {
-                        urls.append(media.url)
-                    }
+    }
+
+    /// Every dialog, importer and cover this screen can raise. Split off the
+    /// main chain because the type-checker gives up on one long enough to hold
+    /// all of them.
+    private func presenting<Base: View>(_ base: Base) -> some View {
+        base
+            .alert("New folder", isPresented: $creatingFolder) {
+                TextField("Name", text: $folderName)
+                Button("Cancel", role: .cancel) { folderName = "" }
+                Button("Create") {
+                    let name = folderName
+                    folderName = ""
+                    Task { await model.createFolder(named: name, in: parentPath) }
                 }
-                guard !urls.isEmpty else {
-                    model.message = "Those items could not be read from your photo library."
-                    return
-                }
-                await model.upload(urls, into: parentPath)
-                for url in urls { try? FileManager.default.removeItem(at: url) }
             }
+            .alert("Rename", isPresented: renamingActive) {
+                TextField("Name", text: $newName)
+                Button("Cancel", role: .cancel) { renaming = nil }
+                Button("Rename") {
+                    if let object = renaming { let name = newName; Task { await model.rename(object, to: name) } }
+                    renaming = nil
+                }
+            }
+            .fileImporter(isPresented: $importing, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+                guard case .success(let urls) = result else { return }
+                Task { await model.upload(urls, into: parentPath) }
+            }
+            .onChange(of: picking) { _, chosen in uploadPicked(chosen) }
+            .sheet(item: $sharing) { object in
+                NavigationStack { ShareComposerView(object: object, destination: nil) }
+            }
+            .sheet(item: requestDestination) { destination in
+                NavigationStack { ShareComposerView(object: nil, destination: destination.path) }
+            }
+            .sheet(item: relocation) { move in
+                NavigationStack { FolderPickerView(move: move) }
+            }
+            .quickLookPreview($previewing)
+            // Video gets a player rather than a preview, so it streams instead
+            // of being downloaded whole first.
+            .fullScreenCover(item: streamingVideo) { video in
+                VideoPlayerScreen(url: video.url)
+            }
+    }
+
+    private var renamingActive: Binding<Bool> {
+        Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })
+    }
+
+    private var requestDestination: Binding<Destination?> {
+        Binding(get: { requestingInto.map(Destination.init) }, set: { requestingInto = $0?.path })
+    }
+
+    private var relocation: Binding<Relocation?> {
+        Binding(get: { relocating.map { Relocation(object: $0.object, copy: $0.copy) } },
+                set: { if $0 == nil { relocating = nil } })
+    }
+
+    private var streamingVideo: Binding<StreamingVideo?> {
+        Binding(get: { playing.map(StreamingVideo.init) }, set: { if $0 == nil { playing = nil } })
+    }
+
+    /// A picked photo arrives as a Transferable, not a file the app can read in
+    /// place, so it is copied out first -- keeping the name the library gave it
+    /// -- and then uploaded exactly as a chosen file is.
+    private func uploadPicked(_ chosen: [PhotosPickerItem]) {
+        guard !chosen.isEmpty else { return }
+        picking = []
+        Task {
+            var urls: [URL] = []
+            for item in chosen {
+                if let media = try? await item.loadTransferable(type: PickedMedia.self) {
+                    urls.append(media.url)
+                }
+            }
+            guard !urls.isEmpty else {
+                model.message = "Those items could not be read from your photo library."
+                return
+            }
+            await model.upload(urls, into: parentPath)
+            for url in urls { try? FileManager.default.removeItem(at: url) }
         }
-        .sheet(item: $sharing) { object in
-            NavigationStack { ShareComposerView(object: object, destination: nil) }
-        }
-        .sheet(item: Binding(get: { requestingInto.map(Destination.init) },
-                             set: { requestingInto = $0?.path })) { destination in
-            NavigationStack { ShareComposerView(object: nil, destination: destination.path) }
-        }
-        .sheet(item: Binding(get: { relocating.map { Relocation(object: $0.object, copy: $0.copy) } },
-                             set: { if $0 == nil { relocating = nil } })) { move in
-            NavigationStack { FolderPickerView(move: move) }
-        }
-        .quickLookPreview($previewing)
     }
 
     // MARK: - The two menus at the top
@@ -205,32 +241,61 @@ struct FilesView: View {
         }
     }
 
+    @ViewBuilder
     private func card(for object: DriveObject) -> some View {
-        Button {
-            open(object)
-        } label: {
-            VStack(spacing: 6) {
+        // A folder pushes; a file previews. Two different things, so two
+        // different controls -- collapsing both into one button is what stopped
+        // folders opening at all.
+        if object.isFolder {
+            NavigationLink {
+                FilesView(parentPath: object.path, title: object.displayName)
+            } label: {
+                cardLabel(for: object)
+            }
+            .buttonStyle(.plain)
+            .contextMenu { actions(for: object) }
+        } else {
+            Button { open(object) } label: { cardLabel(for: object) }
+                .buttonStyle(.plain)
+                .contextMenu { actions(for: object) }
+        }
+    }
+
+    private func cardLabel(for object: DriveObject) -> some View {
+        VStack(spacing: 6) {
                 FileCover(object: object, size: 104)
                 Text(object.displayName)
                     .font(.caption)
                     .lineLimit(2)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity)
-                if !object.isFolder {
-                    Text(ByteCountFormatter.string(fromByteCount: object.size, countStyle: .file))
-                        .font(.caption2).foregroundStyle(.secondary)
-                }
+            if !object.isFolder {
+                Text(ByteCountFormatter.string(fromByteCount: object.size, countStyle: .file))
+                    .font(.caption2).foregroundStyle(.secondary)
             }
         }
-        .buttonStyle(.plain)
-        .contextMenu { actions(for: object) }
     }
 
+    @ViewBuilder
     private func row(for object: DriveObject) -> some View {
-        Button {
-            open(object)
-        } label: {
-            HStack(spacing: 12) {
+        if object.isFolder {
+            NavigationLink {
+                FilesView(parentPath: object.path, title: object.displayName)
+            } label: {
+                rowLabel(for: object)
+            }
+            .contextMenu { actions(for: object) }
+            .swipeActions(edge: .trailing) { rowSwipeActions(for: object) }
+        } else {
+            Button { open(object) } label: { rowLabel(for: object) }
+                .buttonStyle(.plain)
+                .contextMenu { actions(for: object) }
+                .swipeActions(edge: .trailing) { rowSwipeActions(for: object) }
+        }
+    }
+
+    private func rowLabel(for object: DriveObject) -> some View {
+        HStack(spacing: 12) {
                 FileCover(object: object, size: 38)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(object.displayName).lineLimit(1)
@@ -239,29 +304,29 @@ struct FilesView: View {
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
-                Spacer()
-                if object.isFolder {
-                    Image(systemName: "chevron.right").font(.footnote).foregroundStyle(.tertiary)
-                }
-            }
-            .contentShape(Rectangle())
+            Spacer()
         }
-        .buttonStyle(.plain)
-        .contextMenu { actions(for: object) }
-        .swipeActions(edge: .trailing) {
-            Button(role: .destructive) { Task { await model.trash(object) } } label: {
-                Label("Delete", systemImage: "trash")
-            }
-            Button { sharing = object } label: { Label("Share", systemImage: "link") }.tint(.blue)
+        .contentShape(Rectangle())
+    }
+
+    @ViewBuilder
+    private func rowSwipeActions(for object: DriveObject) -> some View {
+        Button(role: .destructive) { Task { await model.trash(object) } } label: {
+            Label("Delete", systemImage: "trash")
         }
+        Button { sharing = object } label: { Label("Share", systemImage: "link") }.tint(.blue)
     }
 
     /// Everything you can do to one item, in the order the web client's item
     /// menu uses.
     @ViewBuilder
     private func actions(for object: DriveObject) -> some View {
-        Button { open(object) } label: {
-            Label(object.isFolder ? "Open" : "Preview", systemImage: object.isFolder ? "folder" : "eye")
+        if object.isFolder {
+            NavigationLink { FilesView(parentPath: object.path, title: object.displayName) } label: {
+                Label("Open", systemImage: "folder")
+            }
+        } else {
+            Button { open(object) } label: { Label("Preview", systemImage: "eye") }
         }
         Button { sharing = object } label: { Label("Share", systemImage: "link") }
         if object.isFolder {
@@ -281,8 +346,38 @@ struct FilesView: View {
     }
 
     private func open(_ object: DriveObject) {
-        guard !object.isFolder else { return }
-        Task { previewing = await model.localCopy(of: object) }
+        Task {
+            if object.kind == "video" {
+                playing = await model.streamURL(for: object)
+            } else {
+                previewing = await model.localCopy(of: object)
+            }
+        }
+    }
+}
+
+private struct StreamingVideo: Identifiable {
+    let url: URL
+    var id: String { url.absoluteString }
+    init(_ url: URL) { self.url = url }
+}
+
+private struct VideoPlayerScreen: View {
+    let url: URL
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            Color.black.ignoresSafeArea()
+            VideoPlayer(player: AVPlayer(url: url))
+                .ignoresSafeArea()
+            Button { dismiss() } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.system(size: 30))
+                    .foregroundStyle(.white.opacity(0.9), .black.opacity(0.35))
+            }
+            .padding(20)
+        }
     }
 }
 

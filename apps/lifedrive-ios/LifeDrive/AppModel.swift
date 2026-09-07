@@ -158,30 +158,35 @@ final class AppModel: ObservableObject {
     ///
     /// QuickLook cannot be handed the node's /mm/ URL: there is no extension it
     /// can trust in a path that carries a MiMei version, so it renders every
-    /// file as generic "data". Downloading first and keeping the display name
+    /// file as generic data. Downloading first and keeping the display name
     /// gives it the extension it infers the type from.
     ///
-    /// This does fetch the whole file, which is right for an image, a PDF or a
-    /// document and wrong for a long video -- the /mm/ URL serves byte ranges,
-    /// so video should stream from it through AVPlayer instead. That is not
-    /// built yet.
+    /// Kept afterwards, by content id -- see FileCache. Opening the same photo
+    /// twice used to fetch it twice, which on a household connection is the
+    /// difference between instant and not.
+    ///
+    /// Video does not come through here at all. It streams; see streamURL.
     func localCopy(of object: DriveObject) async -> URL? {
         guard let remote = await fileURL(for: object) else {
             message = "LifeDrive does not know where that file lives."
             return nil
         }
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("lifedrive-preview", isDirectory: true)
-        let destination = folder.appendingPathComponent(object.displayName)
         do {
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let (downloaded, _) = try await URLSession.shared.download(from: remote)
-            try? FileManager.default.removeItem(at: destination)
-            try FileManager.default.moveItem(at: downloaded, to: destination)
-            return destination
+            return try await FileCache.shared.localCopy(of: object, from: remote)
         } catch {
             message = "That file could not be read from your node."
             return nil
         }
+    }
+
+    /// Where a video plays from.
+    ///
+    /// The node serves /mm/ with byte ranges, so AVPlayer fetches the part it is
+    /// about to show and buffers ahead, rather than pulling the whole file
+    /// first. A two-gigabyte film should start playing in a second, not after
+    /// two gigabytes.
+    func streamURL(for object: DriveObject) async -> URL? {
+        await fileURL(for: object)
     }
 
     // MARK: - Writing

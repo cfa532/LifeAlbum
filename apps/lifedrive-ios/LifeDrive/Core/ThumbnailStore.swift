@@ -29,6 +29,15 @@ actor ThumbnailStore {
     private static let maximumSourceBytes: Int64 = 20 * 1024 * 1024
 
     private let cache = NSCache<NSString, UIImage>()
+    /// Memory alone meant every relaunch re-fetched every photo in the folder.
+    /// Covers are small and keyed by content id, so they belong on disk beside
+    /// the files they came from.
+    private let diskRoot: URL = {
+        let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        let root = base.appendingPathComponent("lifedrive-covers", isDirectory: true)
+        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        return root
+    }()
     /// Files that produced nothing, so a broken or unreadable one is not
     /// retried every time its row scrolls back into view.
     private var failed: Set<String> = []
@@ -37,6 +46,11 @@ actor ThumbnailStore {
         let key = object.contentID.isEmpty ? object.path : object.contentID
         if let cached = cache.object(forKey: key as NSString) { return cached }
         if failed.contains(key) { return nil }
+        if let data = try? Data(contentsOf: diskRoot.appendingPathComponent(key)),
+           let stored = UIImage(data: data) {
+            cache.setObject(stored, forKey: key as NSString)
+            return stored
+        }
 
         let image: UIImage?
         switch object.kind {
@@ -52,6 +66,9 @@ actor ThumbnailStore {
             return nil
         }
         cache.setObject(image, forKey: key as NSString)
+        if let data = image.jpegData(compressionQuality: 0.8) {
+            try? data.write(to: diskRoot.appendingPathComponent(key), options: .atomic)
+        }
         return image
     }
 

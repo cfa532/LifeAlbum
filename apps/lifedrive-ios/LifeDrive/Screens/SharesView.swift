@@ -66,7 +66,7 @@ struct SharesView: View {
         .refreshable { await model.loadShares() }
         .task { await model.loadShares() }
         .sheet(isPresented: $composingUploadLink) {
-            NavigationStack { ShareComposerView(object: nil) }
+            NavigationStack { ShareComposerView(object: nil, destination: nil) }
         }
     }
 
@@ -83,6 +83,10 @@ struct SharesView: View {
 /// destination folder rather than something to publish.
 struct ShareComposerView: View {
     let object: DriveObject?
+    /// The folder an upload link should fill. Passed in, because the request
+    /// starts from a folder -- "Request files here" -- rather than from a
+    /// picker the person has to find the folder in again.
+    var destination: String?
 
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
@@ -90,7 +94,7 @@ struct ShareComposerView: View {
     @State private var days = 7
     @State private var maxUses = 20
     @State private var password = ""
-    @State private var destination = "/"
+    @State private var chosenDestination = "/"
     @State private var sizeLimitMB = 512
 
     private var isUploadLink: Bool { object == nil }
@@ -103,10 +107,9 @@ struct ShareComposerView: View {
                 }
             } else {
                 Section("Files land in") {
-                    Picker("Folder", selection: $destination) {
-                        Text("Drive root").tag("/")
-                        ForEach(model.objects.filter(\.isFolder)) { folder in
-                            Text(folder.path).tag(folder.path)
+                    Picker("Folder", selection: $chosenDestination) {
+                        ForEach(model.folderPaths, id: \.self) { path in
+                            Text(path == "/" ? "Drive root" : path).tag(path)
                         }
                     }
                 }
@@ -130,12 +133,13 @@ struct ShareComposerView: View {
             }
         }
         .navigationTitle(isUploadLink ? "Request files" : "Share")
+        .onAppear { if let destination { chosenDestination = destination } }
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             ToolbarItem(placement: .confirmationAction) {
                 Button("Publish") {
                     let kind = object.map { $0.isFolder ? "folder" : "file" } ?? "upload"
-                    let path = object?.path ?? destination
+                    let path = object?.path ?? chosenDestination
                     let bytes = isUploadLink ? Int64(sizeLimitMB) * 1_048_576 : 0
                     Task {
                         await model.createShare(path: path, kind: kind, days: days,

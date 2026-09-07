@@ -26,6 +26,21 @@ final class AppModel: ObservableObject {
     @Published private(set) var serverVersion = ""
     @Published var busy = false
     @Published var message: String?
+    /// A brief confirmation, for things that finish and get out of the way. An
+    /// alert would need dismissing, which is the wrong shape for "that worked".
+    @Published var toast: String?
+
+    private var toastTask: Task<Void, Never>?
+
+    func showToast(_ text: String) {
+        toast = text
+        toastTask?.cancel()
+        toastTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(3))
+            guard !Task.isCancelled else { return }
+            self?.toast = nil
+        }
+    }
 
     /// Active transfers, keyed by the name being sent, so the files screen can
     /// show progress without the upload owning a view.
@@ -98,14 +113,41 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// The same choices the web client offers in its files toolbar.
+    enum SortOrder: String, CaseIterable, Identifiable {
+        case name = "Name"
+        case size = "Size"
+        case kind = "Type"
+        var id: String { rawValue }
+    }
+
+    @Published var sortOrder: SortOrder = .name
+
+    /// Folders first in every order, as the web client lists them: a folder is a
+    /// place rather than a thing, so sorting it among files by size reads as
+    /// noise.
     func children(of parentPath: String) -> [DriveObject] {
-        objects
-            .filter { $0.parentPath == parentPath }
-            .sorted { left, right in
-                left.isFolder == right.isFolder
+        objects.filter { $0.parentPath == parentPath }.sorted { left, right in
+            if left.isFolder != right.isFolder { return left.isFolder }
+            switch sortOrder {
+            case .name:
+                return left.displayName.localizedStandardCompare(right.displayName) == .orderedAscending
+            case .size:
+                return left.size == right.size
                     ? left.displayName.localizedStandardCompare(right.displayName) == .orderedAscending
-                    : left.isFolder
+                    : left.size > right.size
+            case .kind:
+                return left.kind == right.kind
+                    ? left.displayName.localizedStandardCompare(right.displayName) == .orderedAscending
+                    : left.kind < right.kind
             }
+        }
+    }
+
+    /// Every folder in the drive, for the pickers that move, copy, or aim an
+    /// upload link at one.
+    var folderPaths: [String] {
+        ["/"] + objects.filter(\.isFolder).map(\.path).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
 
     func fileURL(for object: DriveObject) async -> URL? {
@@ -154,6 +196,10 @@ final class AppModel: ObservableObject {
 
     func move(_ object: DriveObject, to parentPath: String) async {
         await mutate { try await $0.move(object.path, to: parentPath, named: object.displayName) }
+    }
+
+    func copy(_ object: DriveObject, to parentPath: String) async {
+        await mutate { try await $0.copy(object.path, to: parentPath, named: object.displayName) }
     }
 
     func trash(_ object: DriveObject) async {

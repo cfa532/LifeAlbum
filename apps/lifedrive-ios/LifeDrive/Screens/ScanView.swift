@@ -1,5 +1,6 @@
 import AVFoundation
 import SwiftUI
+import VisionKit
 
 /// Signing a browser in by scanning the code it drew.
 ///
@@ -7,38 +8,47 @@ import SwiftUI
 /// ephemeral key in the code, and leaves it on the node for the browser to
 /// collect -- the browser never holds a key, and never needs one.
 /// See docs/LIFEDRIVE_QR_LOGIN.md.
+///
+/// Scanning is done once or twice in the life of the app, so it lives in the
+/// files menu rather than in the tab bar.
 struct ScanView: View {
     @EnvironmentObject private var model: AppModel
-    @State private var outcome: AppModel.QRLoginOutcome?
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var failure: String?
     @State private var working = false
-    /// One scan per visit to this screen. A camera reports the same code many
-    /// times a second, and each deposit is a write to the node.
+    /// One scan per visit. A camera reports the same code many times a second
+    /// and each deposit is a write to the node.
     @State private var handled = false
 
     var body: some View {
         ZStack {
-            // The camera stops once there is something to report. Leaving the
-            // preview running under a result is what made a finished scan look
-            // like a scan still in progress.
-            CameraScanner(isActive: outcome == nil && !working) { scanned in
-                guard !handled else { return }
-                handled = true
-                working = true
-                Task {
-                    outcome = await model.depositQRLogin(scanned)
-                    working = false
-                }
-            }
-            .ignoresSafeArea(edges: .bottom)
+            CodeScanner(isActive: !handled, onScan: deposit)
+                .ignoresSafeArea(edges: .bottom)
 
             if working {
                 Color.black.opacity(0.45).ignoresSafeArea()
                 ProgressView("Sending the pass…")
                     .padding(20)
                     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
-            } else if let outcome {
+            } else if let failure {
                 Color.black.opacity(0.55).ignoresSafeArea()
-                result(for: outcome)
+                VStack(spacing: 14) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 46))
+                        .foregroundStyle(.orange)
+                    Text("That scan did not go through").font(.title3.weight(.semibold))
+                    Text(failure)
+                        .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    Button("Try again") {
+                        self.failure = nil
+                        handled = false
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+                .padding(26)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
+                .padding(.horizontal, 28)
             } else {
                 VStack {
                     Spacer()
@@ -54,53 +64,116 @@ struct ScanView: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    @ViewBuilder
-    private func result(for outcome: AppModel.QRLoginOutcome) -> some View {
-        VStack(spacing: 14) {
+    private func deposit(_ scanned: String) {
+        guard !handled else { return }
+        handled = true
+        working = true
+        Task {
+            let outcome = await model.depositQRLogin(scanned)
+            working = false
             switch outcome {
             case .sent:
-                Image(systemName: "checkmark.circle.fill")
-                    .font(.system(size: 54))
-                    .foregroundStyle(.green)
-                Text("Sent to that browser")
-                    .font(.title3.weight(.semibold))
-                // The phone cannot watch the browser sign in -- all it did was
-                // leave a sealed pass on the node, and the browser collects it.
-                // So this says what this phone actually did.
-                Text("It should sign in right away. You can put the phone down.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
+                // Nothing left to do here, so the screen leaves rather than
+                // asking to be dismissed. The confirmation follows it out.
+                model.showToast("Sent to that browser — it should sign in right away.")
+                dismiss()
             case .failed(let message):
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .font(.system(size: 46))
-                    .foregroundStyle(.orange)
-                Text("That scan did not go through")
-                    .font(.title3.weight(.semibold))
-                Text(message)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
+                failure = message
             }
-            Button("Scan another") {
-                self.outcome = nil
-                handled = false
-            }
-            .buttonStyle(.borderedProminent)
-            .padding(.top, 2)
         }
-        .padding(26)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
-        .padding(.horizontal, 28)
     }
 }
 
-/// A plain AVFoundation QR reader.
+/// A QR reader, on VisionKit where that is available.
 ///
-/// The capture session is started and stopped off the main thread because
-/// `startRunning` blocks, and the delegate hops back to the main actor before
-/// touching SwiftUI state.
-struct CameraScanner: UIViewControllerRepresentable {
+/// The first version of this was AVCaptureMetadataOutput with its delegate on
+/// the main queue, no focus configuration and no region of interest, and it felt
+/// exactly as slow as that implies. VisionKit's DataScannerViewController is the
+/// same machinery Live Text uses: it handles focus, zoom, guidance and
+/// highlighting, and it locks onto a code on a screen far faster than a
+/// hand-configured capture session does.
+///
+/// It is not what WeChat does. WeChat's engine is open source as OpenCV's
+/// `wechat_qrcode`, and it is a CNN detector plus a super-resolution pass that
+/// upscales small or blurry codes before decoding, which is why it reads codes
+/// across a room. Matching that means carrying OpenCV and two models; VisionKit
+/// closes most of the gap for a code on a screen at arm's length, at no
+/// dependency cost. The AVFoundation path below stays for devices VisionKit
+/// will not run on, tuned the way it always should have been.
+struct CodeScanner: View {
+    let isActive: Bool
+    let onScan: (String) -> Void
+
+    var body: some View {
+        if DataScannerViewController.isSupported && DataScannerViewController.isAvailable {
+            VisionScanner(isActive: isActive, onScan: onScan)
+        } else {
+            CaptureScanner(isActive: isActive, onScan: onScan)
+        }
+    }
+}
+
+private struct VisionScanner: UIViewControllerRepresentable {
+    let isActive: Bool
+    let onScan: (String) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(onScan: onScan) }
+
+    func makeUIViewController(context: Context) -> DataScannerViewController {
+        let scanner = DataScannerViewController(
+            recognizedDataTypes: [.barcode(symbologies: [.qr])],
+            qualityLevel: .balanced,
+            recognizesMultipleItems: false,
+            isHighFrameRateTrackingEnabled: true,
+            isPinchToZoomEnabled: true,
+            isGuidanceEnabled: true,
+            isHighlightingEnabled: true)
+        scanner.delegate = context.coordinator
+        return scanner
+    }
+
+    func updateUIViewController(_ scanner: DataScannerViewController, context: Context) {
+        if isActive {
+            try? scanner.startScanning()
+        } else {
+            scanner.stopScanning()
+        }
+    }
+
+    static func dismantleUIViewController(_ scanner: DataScannerViewController, coordinator: Coordinator) {
+        scanner.stopScanning()
+    }
+
+    final class Coordinator: NSObject, DataScannerViewControllerDelegate {
+        private let onScan: (String) -> Void
+
+        init(onScan: @escaping (String) -> Void) { self.onScan = onScan }
+
+        func dataScanner(_ scanner: DataScannerViewController, didAdd items: [RecognizedItem],
+                         allItems: [RecognizedItem]) {
+            report(items)
+        }
+
+        // A code already on screen when scanning starts arrives here rather
+        // than in didAdd, so both are handled or the first one can be missed.
+        func dataScanner(_ scanner: DataScannerViewController, didUpdate items: [RecognizedItem],
+                         allItems: [RecognizedItem]) {
+            report(items)
+        }
+
+        private func report(_ items: [RecognizedItem]) {
+            for item in items {
+                if case .barcode(let barcode) = item, let value = barcode.payloadStringValue {
+                    onScan(value)
+                    return
+                }
+            }
+        }
+    }
+}
+
+/// The fallback, for devices VisionKit's scanner does not support.
+private struct CaptureScanner: UIViewControllerRepresentable {
     let isActive: Bool
     let onScan: (String) -> Void
 
@@ -134,7 +207,11 @@ struct CameraScanner: UIViewControllerRepresentable {
     final class ScannerController: UIViewController {
         weak var delegate: AVCaptureMetadataOutputObjectsDelegate?
         private let session = AVCaptureSession()
+        // Detection runs here, not on the main queue. Sharing a queue with the
+        // interface is what made the first version feel unresponsive.
+        private let detectionQueue = DispatchQueue(label: "uk.inoku.lifedrive.scan")
         private var preview: AVCaptureVideoPreviewLayer?
+        private let output = AVCaptureMetadataOutput()
 
         override func viewDidLoad() {
             super.viewDidLoad()
@@ -142,12 +219,26 @@ struct CameraScanner: UIViewControllerRepresentable {
             guard let device = AVCaptureDevice.default(for: .video),
                   let input = try? AVCaptureDeviceInput(device: device),
                   session.canAddInput(input) else { return }
+            session.beginConfiguration()
+            session.sessionPreset = .hd1920x1080
             session.addInput(input)
-            let output = AVCaptureMetadataOutput()
-            guard session.canAddOutput(output) else { return }
-            session.addOutput(output)
-            output.setMetadataObjectsDelegate(delegate, queue: .main)
-            output.metadataObjectTypes = [.qr]
+            if session.canAddOutput(output) {
+                session.addOutput(output)
+                output.setMetadataObjectsDelegate(delegate, queue: detectionQueue)
+                output.metadataObjectTypes = [.qr]
+            }
+            session.commitConfiguration()
+            // A code held at reading distance is close, and the default focus
+            // range hunts across the whole span looking for it.
+            if let _ = try? device.lockForConfiguration() {
+                if device.isFocusModeSupported(.continuousAutoFocus) {
+                    device.focusMode = .continuousAutoFocus
+                }
+                if device.isAutoFocusRangeRestrictionSupported {
+                    device.autoFocusRangeRestriction = .near
+                }
+                device.unlockForConfiguration()
+            }
             let layer = AVCaptureVideoPreviewLayer(session: session)
             layer.videoGravity = .resizeAspectFill
             layer.frame = view.bounds
@@ -158,6 +249,14 @@ struct CameraScanner: UIViewControllerRepresentable {
         override func viewWillLayoutSubviews() {
             super.viewWillLayoutSubviews()
             preview?.frame = view.bounds
+            // Only the middle of the frame is searched. Scanning the whole
+            // image costs work on a region the person is not aiming with.
+            if let preview {
+                let side = min(view.bounds.width, view.bounds.height) * 0.7
+                let box = CGRect(x: view.bounds.midX - side / 2, y: view.bounds.midY - side / 2,
+                                 width: side, height: side)
+                output.rectOfInterest = preview.metadataOutputRectConverted(fromLayerRect: box)
+            }
         }
 
         /// startRunning and stopRunning both block, so neither may be called on

@@ -2,44 +2,30 @@ import AVFoundation
 import ImageIO
 import UIKit
 
-/// Covers for the file rows.
+/// Covers for the file rows, cached by content id.
 ///
-/// The web client carries a hard-won comment about this: drawing thumbnails from
-/// downloaded blobs once pulled entire videos across the network to show one
-/// frame. The same trap is easier to fall into here, because URLSession has no
-/// equivalent of an `<img>` that fetches only what it needs. So the two kinds
-/// are handled differently on purpose:
-///
-/// - an **image** is fetched and decoded down by ImageIO, which is what the
-///   browser does too, and is bounded by `maximumSourceBytes`;
-/// - a **video** is never fetched. AVFoundation range-requests the parts of the
-///   file it needs to produce one frame, which the node's /mm/ URL serves --
-///   verified 206 -- so a two-gigabyte film costs a few hundred kilobytes.
-///
-/// Results are cached by content id. That id is the file's CID, so it is stable
-/// across renames and moves and changes exactly when the bytes do.
+/// The two kinds differ on purpose. An image is fetched and decoded down by
+/// ImageIO; a video is never fetched -- AVFoundation range-requests only what it
+/// needs for one frame, so a two-gigabyte film costs a few hundred kilobytes.
+/// The web client learned this the hard way: drawing covers from downloaded
+/// blobs once pulled entire videos across the network to show one frame.
 actor ThumbnailStore {
     static let shared = ThumbnailStore()
 
-    /// Enough for a row on a 3x screen, and small enough that a folder of them
-    /// costs little memory.
+    /// Enough for a row on a 3x screen.
     private static let pixelSize: CGFloat = 160
-    /// A cover is a convenience, not a reason to move 50 MB over a household
-    /// connection. Larger images keep their icon.
+    /// A cover is not a reason to move 50 MB. Larger images keep their icon.
     private static let maximumSourceBytes: Int64 = 20 * 1024 * 1024
 
     private let cache = NSCache<NSString, UIImage>()
-    /// Memory alone meant every relaunch re-fetched every photo in the folder.
-    /// Covers are small and keyed by content id, so they belong on disk beside
-    /// the files they came from.
+    /// Memory alone meant every relaunch re-fetched every photo.
     private let diskRoot: URL = {
         let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
         let root = base.appendingPathComponent("lifedrive-covers", isDirectory: true)
         try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         return root
     }()
-    /// Files that produced nothing, so a broken or unreadable one is not
-    /// retried every time its row scrolls back into view.
+    /// So a broken file is not retried every time its row scrolls back.
     private var failed: Set<String> = []
 
     func thumbnail(for object: DriveObject, at url: URL) async -> UIImage? {

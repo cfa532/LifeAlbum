@@ -3,17 +3,15 @@ import Foundation
 
 /// The phone's half of signing a browser in.
 ///
-/// The browser drew a code holding an ephemeral X25519 public key. This seals a
-/// freshly minted passport to that key and hands the result to the node, which
-/// holds it until the browser claims it. Nobody else can open it: the record is
-/// readable without a session, deliberately, and this is why that costs nothing.
+/// The browser drew a code holding an ephemeral X25519 public key; this seals a
+/// freshly minted passport to it and leaves the result on the node. The
+/// hand-off record is world-readable by design, which costs nothing because
+/// only that browser can open the envelope.
 ///
-/// The envelope must match `apps/inoku-web-demo/src/qrLogin.ts` byte for byte.
-/// Both sides are written out in full rather than sharing a library, so keep
-/// them in step: sender public key, nonce, ciphertext; HKDF-SHA256 over the
-/// X25519 secret salted with both public keys; the request token as the AEAD's
-/// associated data, which stops a sealed envelope being replayed under a
-/// different token.
+/// Layout, which must match `apps/inoku-web-demo/src/qrLogin.ts` exactly:
+/// sender public key, nonce, ciphertext; HKDF-SHA256 over the X25519 secret
+/// salted with both public keys; the token as AEAD associated data, so an
+/// envelope cannot be replayed under a different one.
 enum QRLoginEnvelope {
     static let scheme = "lifedrive://qr-login/v1"
     private static let kdfInfo = "lifedrive.qr-login/v1"

@@ -32,22 +32,26 @@ actor DriveClient {
             await session.invalidate()
             throw error
         } catch HproseError.transport(let reason) {
-            // The address stopped working. Two reasons are common: the phone
-            // left the house, so the LAN address it resolved at home means
-            // nothing; or a cellular network dropped an idle connection that
-            // URLSession then reused, and URLSession never retries a POST by
-            // itself. Both are cured by going round once more, and retiring
-            // first means the retry resolves an address instead of repeating a
-            // dead one.
-            await endpoint.retire()
-            do {
-                return try await attempt(entry, values, arguments: arguments, timeout: timeout)
-            } catch let retried as HproseError {
-                // Whatever the second try hit, not what the first one did.
-                // Reporting every retry as unreachable hid the actual fault and
-                // cost an evening of looking at the wrong thing.
-                throw Self.failure(retried, afterTransport: reason)
+            // A phone's connections die far more often than its node moves.
+            // URLSession pools them, a cellular network drops an idle one
+            // without telling anyone, and URLSession never retries a POST by
+            // itself -- so the same address on a new connection is usually all
+            // this needs. Retiring first threw away an address that was working
+            // a second earlier and paid a gateway lookup plus a round of LAN
+            // probes that cannot succeed off the LAN, and the lookup itself
+            // rides the same broken connection. Only a second transport failure
+            // means the address, rather than the connection, is the problem.
+            for retireFirst in [false, true] {
+                if retireFirst { await endpoint.retire() }
+                do {
+                    return try await attempt(entry, values, arguments: arguments, timeout: timeout)
+                } catch HproseError.transport {
+                    continue
+                } catch let other as HproseError {
+                    throw Self.failure(other, afterTransport: reason)
+                }
             }
+            throw LifeDriveError(code: "lifedrive.node.unreachable", detail: reason)
         } catch let error as HproseError {
             throw Self.failure(error, afterTransport: nil)
         }

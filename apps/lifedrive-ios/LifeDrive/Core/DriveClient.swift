@@ -12,11 +12,35 @@ import Foundation
 actor DriveClient {
     private let session: LeitherSession
     private let endpoint: NodeEndpoint
-    private var driveMID = ""
+    private let nodeID: String
+    /// The drive's MiMei id, which every `/mm/` read is addressed by.
+    ///
+    /// Remembered across launches for the same reason the listing is: it names
+    /// the drive, not a session, so it does not change between one launch and
+    /// the next. Held only in memory it was empty until `drive_open` answered,
+    /// and `fileURL` returns nil while it is -- so with the listing now on
+    /// screen before that call finishes, every cover and preview asked for in
+    /// those first moments failed and, being a `.task(id:)` that had already
+    /// run, was never asked for again.
+    private var driveMID: String {
+        didSet {
+            guard !driveMID.isEmpty, driveMID != oldValue else { return }
+            UserDefaults.standard.set(driveMID, forKey: Self.midKey(nodeID))
+        }
+    }
 
     init(identity: DeviceIdentity) {
+        nodeID = identity.nodeID
         endpoint = NodeEndpoint(nodeID: identity.nodeID)
         session = LeitherSession(endpoint: endpoint)
+        driveMID = UserDefaults.standard.string(forKey: Self.midKey(identity.nodeID)) ?? ""
+    }
+
+    private static func midKey(_ nodeID: String) -> String { "lifedrive.drive-mid.\(nodeID)" }
+
+    /// Forgets the drive this phone was reading, when the identity goes.
+    static func forgetDrive(nodeID: String) {
+        UserDefaults.standard.removeObject(forKey: midKey(nodeID))
     }
 
     // MARK: - Calls
@@ -110,7 +134,10 @@ actor DriveClient {
         let checked = try await run("access_check", ["action": "view", "resource_kind": "drive", "resource_id": "lifeDrive"])
         guard checked["allowed"]?.boolValue == true else { throw LifeDriveError.node("lifedrive.auth.not_owner") }
         let opened = try await run("drive_open")
-        driveMID = checked["drive_mid"]?.stringValue ?? opened["drive_mid"]?.stringValue ?? ""
+        // A blank answer does not unseat what the phone already knows: the id
+        // it is holding came from this same node and still addresses the drive.
+        let named = checked["drive_mid"]?.stringValue ?? opened["drive_mid"]?.stringValue ?? ""
+        if !named.isEmpty { driveMID = named }
         return driveMID
     }
 

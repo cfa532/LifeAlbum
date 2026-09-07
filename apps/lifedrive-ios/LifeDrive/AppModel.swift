@@ -55,6 +55,11 @@ final class AppModel: ObservableObject {
             stage = .unpaired
             return
         }
+        // What the drive held when the app was last open, before anything is
+        // asked of the network. A paired phone has no reason to sit on a
+        // spinner through a sign-in, an access check, drive_open and a listing
+        // to be told what it already knew.
+        objects = DriveListingCache.load(nodeID: stored.nodeID)
         await adopt(stored)
     }
 
@@ -72,6 +77,10 @@ final class AppModel: ObservableObject {
 
     func forgetIdentity() async {
         await client?.signOut()
+        if let nodeID = identity?.nodeID {
+            DriveListingCache.forget(nodeID: nodeID)
+            DriveClient.forgetDrive(nodeID: nodeID)
+        }
         DeviceIdentityStore.forget()
         client = nil
         identity = nil
@@ -84,7 +93,9 @@ final class AppModel: ObservableObject {
         identity = stored
         let drive = DriveClient(identity: stored)
         client = drive
-        stage = .checking
+        // Only a phone with nothing cached waits. Everyone else is already
+        // looking at their files while the calls below run behind them.
+        stage = objects.isEmpty ? .checking : .ready
         do {
             try await drive.openDrive()
             stage = .ready
@@ -109,6 +120,7 @@ final class AppModel: ObservableObject {
             async let listing = client.list()
             async let deleted = client.listTrash()
             objects = try await listing
+            if let nodeID = identity?.nodeID { DriveListingCache.save(objects, nodeID: nodeID) }
             trashed = (try? await deleted) ?? []
             pending = (try? await client.pendingDeliveries()) ?? []
         } catch {

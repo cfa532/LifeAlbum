@@ -4,7 +4,7 @@ import Foundation
 /// The path is the identity: LifeDrive addresses objects by path, not by an id
 /// the server invents, so a move changes what an object is called and nothing
 /// has to be reconciled afterwards.
-struct DriveObject: Identifiable, Hashable, Sendable {
+struct DriveObject: Identifiable, Hashable, Sendable, Codable {
     let path: String
     let displayName: String
     let kind: String

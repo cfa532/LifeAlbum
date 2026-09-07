@@ -118,14 +118,15 @@ actor NodeEndpoint {
     /// disk and is deliberately not a Leither node, so it carries no setParam
     /// block and `setdomain` refuses it for having no host id.
     ///
-    /// minipc is plain HTTP because it holds no certificate: its name resolves
-    /// straight to the machine rather than through Cloudflare, which is the
-    /// point -- a name that terminates on AV1 like every other one cannot be
-    /// the way in when AV1 is what is missing. Nothing is read from the page
+    /// Plain HTTP throughout, deliberately. A name has to be able to resolve
+    /// straight to its own machine -- one that terminates on AV1 like every
+    /// other one cannot be the way in when AV1 is what is missing -- and a node
+    /// reached that way holds no certificate. Nothing is read from these pages
     /// but the application id and the addresses its nodes publish, both of
-    /// which the DHT gives to anyone who asks.
+    /// which the DHT hands to anyone who asks, and the node_ips calls that
+    /// follow are plain HTTP to those same nodes.
     private static let publishedEntryPages = [
-        "https://lifedrive.inoku.uk",
+        "http://lifedrive.inoku.uk",
         "http://minipc.inoku.uk",
     ]
 

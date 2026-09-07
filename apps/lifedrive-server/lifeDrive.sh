@@ -1,75 +1,104 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-LEITHER_WORKDIR="${LIFEDRIVE_WORKDIR:-/home/pi/demo}"
+# Publishes the LifeDrive application from the node holding the publisher key.
+#
+# The shape follows tweet1.sh, which is how the other applications on this node
+# are published: request the mimei service, upload the app directory, back it up
+# to create a version, then publish the resulting MiMei.
+#
+# The application MID is decoded from the backup output rather than written into
+# this script. A hardcoded MID is wrong in two directions -- it goes stale when
+# the app is republished under a different identity, and it silently publishes
+# the wrong object if the app name changes.
+#
+# That last case is not hypothetical. A MID is derived from the publisher
+# identity and the app name, so `lifeDrive` and `LifeDrive` are different
+# applications: on this node they resolve to FKI2uZtAp6ZjUeecxQ4PvBq4bvK and
+# 1_Oq9RrPsrZp7Pc_-h9KHzXBqPP respectively. Renaming the directory renames the
+# application, which strands every paired device and every provider. So the
+# expected MID is resolved before anything is uploaded, and the MID that comes
+# back from the backup has to match it.
+
+LEITHER_WORKDIR="${LIFEDRIVE_WORKDIR:-/home/pi/tweet}"
 LEITHER_BIN="${LIFEDRIVE_LEITHER_PATH:-$LEITHER_WORKDIR/Leither}"
 APP_NAME="${LIFEDRIVE_APP_NAME:-lifeDrive}"
-SERVICE_NODE="${LIFEDRIVE_SERVICE_NODE:-}"
-PUBLISHER_KEY="${LIFEDRIVE_PUBLISHER_KEY:-}"
-PUBLISHER_CERT="${LIFEDRIVE_PUBLISHER_CERT:-}"
+# The retained publisher key. Named, never read by this script and never copied.
+PUBLISHER_KEY="${LIFEDRIVE_PUBLISHER_KEY:-$LEITHER_WORKDIR/gen8.key}"
+# The node the application is uploaded to and served from.
+SERVICE_NODE="${LIFEDRIVE_SERVICE_NODE:-5TVMyFk-DsUH8n_FeF927OEoZSZ}"
 SERVICE_REQUEST="${LIFEDRIVE_SERVICE_REQUEST:-RequestService=mimei}"
 STATE_FILE="${LIFEDRIVE_PUBLICATION_STATE:-$LEITHER_WORKDIR/$APP_NAME.appid}"
-PUBLISHER_KEY_STATE="${LIFEDRIVE_PUBLISHER_KEY_STATE:-$LEITHER_WORKDIR/$APP_NAME.publisher-key}"
-
-if [[ -z "$PUBLISHER_KEY" && -s "$PUBLISHER_KEY_STATE" ]]; then
-  PUBLISHER_KEY=$(tr -d '\r\n' < "$PUBLISHER_KEY_STATE")
-fi
-
-run_leither() {
-  local command_args=("$@")
-  if [[ -n "$PUBLISHER_KEY" ]]; then
-    command_args+=(-k "$PUBLISHER_KEY")
-  fi
-  if [[ -n "$SERVICE_NODE" ]]; then
-    command_args+=(-n "$SERVICE_NODE")
-  fi
-  "$LEITHER_BIN" "${command_args[@]}"
-}
 
 cd "$LEITHER_WORKDIR"
 
+[[ -s "$PUBLISHER_KEY" ]] || {
+  echo "LifeDrive publication stopped: no publisher key at $PUBLISHER_KEY." >&2
+  exit 1
+}
+[[ -d "$LEITHER_WORKDIR/$APP_NAME" ]] || {
+  echo "LifeDrive publication stopped: no application directory $LEITHER_WORKDIR/$APP_NAME." >&2
+  exit 1
+}
+
+# Pulls "<field>":"<value>" out of a Leither --json reply. The CLI answers a
+# flat envelope, and this avoids depending on jq being installed on a node.
+json_field() {
+  sed -n "s/.*\"$1\":\"\([^\"]*\)\".*/\1/p" <<<"$2" | head -1
+}
+
+run_leither() {
+  "$LEITHER_BIN" "$@" -k "$PUBLISHER_KEY" -n "$SERVICE_NODE"
+}
+
+# What this key and this name resolve to, before anything is written.
+app_json=$(run_leither lapp showapp -a "$APP_NAME" --json 2>&1 || true)
+expected_mid=$(json_field app_id "$app_json")
+if [[ -z "$expected_mid" ]]; then
+  echo "LifeDrive publication stopped: could not resolve an application MID for name '$APP_NAME'." >&2
+  echo "$app_json" >&2
+  exit 1
+fi
+
+# A recorded MID that disagrees is the rename trap above: stop rather than
+# publish a second application nobody is paired with.
 if [[ -s "$STATE_FILE" ]]; then
-  saved_app_id=$(tr -d '[:space:]' < "$STATE_FILE")
-  identity_json=$(run_leither lapp showapp -a "$APP_NAME" --json 2>/dev/null || true)
-  identity_app_id=$(sed -n 's/.*"app_id":"\([^"]*\)".*/\1/p' <<<"$identity_json")
-  if [[ -z "$identity_app_id" || "$identity_app_id" != "$saved_app_id" ]]; then
-    echo "LifeDrive publication stopped: the selected publisher identity does not match saved app MID $saved_app_id." >&2
-    echo "Set LIFEDRIVE_PUBLISHER_KEY or restore $PUBLISHER_KEY_STATE before publishing." >&2
+  saved_mid=$(tr -d '[:space:]' < "$STATE_FILE")
+  if [[ -n "$saved_mid" && "$saved_mid" != "$expected_mid" ]]; then
+    echo "LifeDrive publication stopped: name '$APP_NAME' resolves to $expected_mid," >&2
+    echo "but $STATE_FILE records $saved_mid." >&2
+    echo "Publishing would create a separate application. Check the app name and the publisher key." >&2
     exit 1
   fi
 fi
 
-if [[ -n "$SERVICE_NODE" ]]; then
-  request_args=(lpki reqservice -m "$SERVICE_REQUEST")
-  if [[ -n "$PUBLISHER_CERT" ]]; then
-    request_args+=(-c "$PUBLISHER_CERT")
-  fi
-  run_leither "${request_args[@]}"
-fi
+echo "Publishing '$APP_NAME' as $expected_mid to $SERVICE_NODE"
 
+run_leither lpki reqservice -m "$SERVICE_REQUEST"
 run_leither lapp uploadapp "$APP_NAME"
-run_leither lapp backup -a "$APP_NAME"
 
-app_json=$(run_leither lapp showapp -a "$APP_NAME" --json)
-app_id=$(sed -n 's/.*"app_id":"\([^"]*\)".*/\1/p' <<<"$app_json")
-reported_name=$(sed -n 's/.*"name":"\([^"]*\)".*/\1/p' <<<"$app_json")
+# Not --json: showapp honours it, backup does not and answers a human report.
+backup_out=$(run_leither lapp backup -a "$APP_NAME")
+echo "$backup_out"
 
-if [[ -z "$app_id" || "$reported_name" != "$APP_NAME" ]]; then
-  echo "LifeDrive publication stopped: Leither did not return an application MID." >&2
+# The MID the backup reports is the one that gets published. It appears twice in
+# that report -- once in the app summary as "AppID\t: <mid>" and once on its own
+# as "appid= <mid>" -- so take either, and refuse to guess when neither is there.
+app_mid=$(sed -n 's/^[[:space:]]*AppID[[:space:]]*:[[:space:]]*\([A-Za-z0-9_-]\{20,\}\).*/\1/p' <<<"$backup_out" | head -1)
+[[ -n "$app_mid" ]] || app_mid=$(sed -n 's/^appid=[[:space:]]*\([A-Za-z0-9_-]\{20,\}\).*/\1/p' <<<"$backup_out" | head -1)
+if [[ -z "$app_mid" ]]; then
+  echo "LifeDrive publication stopped: the backup did not report an application MID." >&2
+  exit 1
+fi
+if [[ "$app_mid" != "$expected_mid" ]]; then
+  echo "LifeDrive publication stopped: the backup produced $app_mid, not $expected_mid." >&2
   exit 1
 fi
 
-run_leither mimei publish --mid "$app_id"
+"$LEITHER_BIN" mimei publish --mid "$app_mid" -k "$PUBLISHER_KEY"
 
 umask 077
-printf '%s\n' "$app_id" > "$STATE_FILE"
-if [[ -n "$PUBLISHER_KEY" ]]; then
-  printf '%s\n' "$PUBLISHER_KEY" > "$PUBLISHER_KEY_STATE"
-fi
+printf '%s\n' "$app_mid" > "$STATE_FILE"
 
 echo "LifeDrive published"
-echo "App MID: $app_id"
-echo "The local setup command can now create the first device identity and request an Inoku address:"
-echo "$LEITHER_WORKDIR/$APP_NAME/lifeDrive-setup.sh"
-echo "AV1 administrators can register an address manually with:"
-echo "register-username.sh <username> $app_id"
+echo "App MID: $app_mid"

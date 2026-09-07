@@ -31,38 +31,47 @@ actor DriveClient {
         } catch let error as LifeDriveError where error.isAuthenticationFailure {
             await session.invalidate()
             throw error
-        } catch let error as HproseError {
-            // A node that answers and a node that cannot be reached are not the
-            // same failure, and telling them apart matters: lumping them
-            // together once sent someone to look at their network for an
-            // application that was simply out of date.
-            switch error {
-            case .transport:
-                // The address stopped working. Much the commonest reason is
-                // that the phone left the house: it resolved a LAN address
-                // while at home, and that address means nothing on a cellular
-                // network. Dropping it and trying once more resolves again and
-                // lands on the gateway.
-                //
-                // The retry is the point. Retiring alone left the recovery to
-                // "the next call", so every departure from the LAN cost one
-                // visible failure before anything worked again.
-                await endpoint.retire()
-                do {
-                    return try await attempt(entry, values, arguments: arguments, timeout: timeout)
-                } catch {
-                    throw LifeDriveError.node("lifedrive.node.unreachable")
-                }
-            case .remote(let message):
-                // The node replied, and refused. An entry it has never heard of
-                // means it is running a LifeDrive older than this app needs.
-                if message.contains("unknown LifeDrive entry") {
-                    throw LifeDriveError.node("lifedrive.node.outdated")
-                }
-                throw LifeDriveError.node(message)
-            case .malformedResponse:
-                throw LifeDriveError.node("lifedrive.node.unreadable")
+        } catch HproseError.transport(let reason) {
+            // The address stopped working. Two reasons are common: the phone
+            // left the house, so the LAN address it resolved at home means
+            // nothing; or a cellular network dropped an idle connection that
+            // URLSession then reused, and URLSession never retries a POST by
+            // itself. Both are cured by going round once more, and retiring
+            // first means the retry resolves an address instead of repeating a
+            // dead one.
+            await endpoint.retire()
+            do {
+                return try await attempt(entry, values, arguments: arguments, timeout: timeout)
+            } catch let retried as HproseError {
+                // Whatever the second try hit, not what the first one did.
+                // Reporting every retry as unreachable hid the actual fault and
+                // cost an evening of looking at the wrong thing.
+                throw Self.failure(retried, afterTransport: reason)
             }
+        } catch let error as HproseError {
+            throw Self.failure(error, afterTransport: nil)
+        }
+    }
+
+    /// What a failure from the node means to the app.
+    ///
+    /// A node that answers and a node that cannot be reached are not the same
+    /// failure, and telling them apart matters: lumping them together once sent
+    /// someone to look at their network for an application that was simply out
+    /// of date. `afterTransport` carries the first failure's reason when this is
+    /// the second try, since that one is the fault worth naming.
+    private static func failure(_ error: HproseError, afterTransport reason: String?) -> LifeDriveError {
+        switch error {
+        case .transport(let again):
+            return LifeDriveError(code: "lifedrive.node.unreachable", detail: reason ?? again)
+        case .remote(let message):
+            // An entry the node has never heard of means it is running a
+            // LifeDrive older than this app needs.
+            return message.contains("unknown LifeDrive entry")
+                ? LifeDriveError.node("lifedrive.node.outdated")
+                : LifeDriveError.node(message)
+        case .malformedResponse:
+            return LifeDriveError.node("lifedrive.node.unreadable")
         }
     }
 

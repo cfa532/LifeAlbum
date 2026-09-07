@@ -76,6 +76,10 @@ enum LifeDrive {
 /// that mean the session is gone.
 struct LifeDriveError: LocalizedError {
     let code: String
+    /// What actually went wrong underneath, when the code alone does not say.
+    /// A dropped connection and a refused one are both "unreachable" to a
+    /// person, and only this tells them apart afterwards.
+    var detail: String?
 
     static func node(_ code: String) -> LifeDriveError { LifeDriveError(code: code) }
 

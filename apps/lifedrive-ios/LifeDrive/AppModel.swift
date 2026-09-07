@@ -383,11 +383,14 @@ final class AppModel: ObservableObject {
             return "Your node would not accept this identity. Check it was created on the node this phone is pointed at."
         }
         guard let failure = error as? LifeDriveError else { return error.localizedDescription }
+        // The code becomes a sentence; the detail, when there is one, says what
+        // the network actually did, which is the part worth reporting back.
+        let detail = failure.detail.map { " (\($0))" } ?? ""
         switch failure.code {
         case "lifedrive.node.unresolved":
             return "LifeDrive could not find your node's address."
         case "lifedrive.node.unreachable":
-            return "Your node stopped answering. Pull to try again."
+            return "Your node stopped answering. Pull to try again.\(detail)"
         case "lifedrive.node.outdated":
             return "Your node is running an older LifeDrive that does not know how to sign a browser in. Update the node, then try again."
         case "lifedrive.node.unreadable":

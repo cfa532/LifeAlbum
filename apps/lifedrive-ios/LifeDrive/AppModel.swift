@@ -195,7 +195,9 @@ final class AppModel: ObservableObject {
     // MARK: - Writing
 
     func createFolder(named name: String, in parentPath: String) async {
-        await mutate { try await $0.createFolder(named: name, in: parentPath) }
+        // The created object comes back from the refresh that mutate runs, so
+        // the one returned here is deliberately dropped.
+        await mutate { _ = try await $0.createFolder(named: name, in: parentPath) }
     }
 
     func rename(_ object: DriveObject, to name: String) async {

@@ -80,8 +80,14 @@ final class VideoStream: Identifiable {
 
 /// Serves AVPlayer its byte ranges, from disk where they are already known and
 /// from the node where they are not, writing every fetched byte down as it goes.
-final class CachingResourceLoader: NSObject, AVAssetResourceLoaderDelegate {
-    /// One request at a time off the loader's queue; the work itself is async.
+///
+/// Unchecked because `served` is the only mutable state and every access to it
+/// is on `queue`: AVAssetResourceLoader calls its delegate on the queue given to
+/// setDelegate, which is both delegate methods, and the one place a finished
+/// request clears itself hops back onto it deliberately.
+final class CachingResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unchecked Sendable {
+    /// The queue AVFoundation is told to call this loader on, and so the queue
+    /// that serialises everything below. The work itself is async and elsewhere.
     let queue = DispatchQueue(label: "lifedrive.video-loader")
 
     private let remote: URL

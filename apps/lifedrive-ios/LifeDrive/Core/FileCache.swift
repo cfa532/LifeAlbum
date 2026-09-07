@@ -42,6 +42,51 @@ actor FileCache {
         return destination
     }
 
+    /// The finished file, if this object has already been fetched whole.
+    ///
+    /// A video that streamed to completion lands here too, so the next play is
+    /// a local file and never consults the network -- see VideoStream.
+    func completedCopy(of object: DriveObject) -> URL? {
+        let destination = location(for: object)
+        guard FileManager.default.fileExists(atPath: destination.path) else { return nil }
+        touch(destination)
+        return destination
+    }
+
+    /// Where a video being streamed accumulates, and where its record of which
+    /// byte ranges have arrived lives.
+    ///
+    /// Deliberately not the finished name: a half-written file sitting where a
+    /// whole one belongs would be served as complete by `completedCopy`. It
+    /// takes that name only once every byte is in it.
+    func partialSlot(for object: DriveObject) throws -> (data: URL, index: URL) {
+        let destination = location(for: object)
+        try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(),
+                                                withIntermediateDirectories: true)
+        return (destination.appendingPathExtension("partial"),
+                destination.appendingPathExtension("ranges"))
+    }
+
+    /// Turns a fully downloaded partial into the finished file.
+    func promote(_ object: DriveObject) {
+        guard let slot = try? partialSlot(for: object),
+              // Nothing to promote means this already happened. Clearing the
+              // destination first and discovering that afterwards would delete
+              // the finished file this call was meant to produce.
+              FileManager.default.fileExists(atPath: slot.data.path) else { return }
+        let destination = location(for: object)
+        try? FileManager.default.removeItem(at: destination)
+        guard (try? FileManager.default.moveItem(at: slot.data, to: destination)) != nil else { return }
+        try? FileManager.default.removeItem(at: slot.index)
+        prune()
+    }
+
+    /// Keeps a directory being written to at the young end of the LRU order, so
+    /// prune cannot reclaim a video that is still streaming into it.
+    func keepWarm(_ object: DriveObject) {
+        touch(location(for: object))
+    }
+
     private func location(for object: DriveObject) -> URL {
         // A file with no content id has nothing stable to key on, so it gets a
         // per-path slot rather than being shared with anything else.

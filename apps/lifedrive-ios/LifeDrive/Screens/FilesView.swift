@@ -35,7 +35,7 @@ struct FilesView: View {
     @State private var requestingInto: String?
     @State private var relocating: (object: DriveObject, copy: Bool)?
     @State private var previewing: URL?
-    @State private var playing: URL?
+    @State private var playing: VideoStream?
 
     private var items: [DriveObject] { model.children(of: parentPath) }
 
@@ -100,8 +100,8 @@ struct FilesView: View {
             .quickLookPreview($previewing)
             // Video gets a player rather than a preview, so it streams instead
             // of being downloaded whole first.
-            .fullScreenCover(item: streamingVideo) { video in
-                VideoPlayerScreen(url: video.url)
+            .fullScreenCover(item: $playing) { stream in
+                VideoPlayerScreen(stream: stream)
             }
     }
 
@@ -116,10 +116,6 @@ struct FilesView: View {
     private var relocation: Binding<Relocation?> {
         Binding(get: { relocating.map { Relocation(object: $0.object, copy: $0.copy) } },
                 set: { if $0 == nil { relocating = nil } })
-    }
-
-    private var streamingVideo: Binding<StreamingVideo?> {
-        Binding(get: { playing.map(StreamingVideo.init) }, set: { if $0 == nil { playing = nil } })
     }
 
     /// A picked photo arrives as a Transferable, not a file the app can read in
@@ -348,7 +344,7 @@ struct FilesView: View {
     private func open(_ object: DriveObject) {
         Task {
             if object.kind == "video" {
-                playing = await model.streamURL(for: object)
+                playing = await model.videoStream(for: object)
             } else {
                 previewing = await model.localCopy(of: object)
             }
@@ -356,20 +352,18 @@ struct FilesView: View {
     }
 }
 
-private struct StreamingVideo: Identifiable {
-    let url: URL
-    var id: String { url.absoluteString }
-    init(_ url: URL) { self.url = url }
-}
-
 private struct VideoPlayerScreen: View {
     @Environment(\.dismiss) private var dismiss
     // Held, not built in body. Constructing the player inside body made a new
     // one on every re-render, which is why playback would not have survived one.
     @State private var player: AVPlayer
+    // The stream owns the resource loader that feeds the player and writes the
+    // bytes to the cache. Letting it go would stall playback mid-frame.
+    private let stream: VideoStream
 
-    init(url: URL) {
-        _player = State(initialValue: AVPlayer(url: url))
+    init(stream: VideoStream) {
+        self.stream = stream
+        _player = State(initialValue: AVPlayer(playerItem: AVPlayerItem(asset: stream.asset)))
     }
 
     var body: some View {

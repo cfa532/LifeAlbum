@@ -180,7 +180,8 @@ final class AppModel: ObservableObject {
     /// twice used to fetch it twice, which on a household connection is the
     /// difference between instant and not.
     ///
-    /// Video does not come through here at all. It streams; see streamURL.
+    /// Video does not come through here at all. It streams into the same
+    /// cache as it plays; see videoStream.
     func localCopy(of object: DriveObject) async -> URL? {
         guard let remote = await fileURL(for: object) else {
             message = "LifeDrive does not know where that file lives."
@@ -200,8 +201,16 @@ final class AppModel: ObservableObject {
     /// about to show and buffers ahead, rather than pulling the whole file
     /// first. A two-gigabyte film should start playing in a second, not after
     /// two gigabytes.
-    func streamURL(for object: DriveObject) async -> URL? {
-        await fileURL(for: object)
+    ///
+    /// What comes back is a stream rather than a URL because the bytes are kept
+    /// as they go past -- see VideoStream. The caller must hold it for as long
+    /// as the player lives.
+    func videoStream(for object: DriveObject) async -> VideoStream? {
+        guard let remote = await fileURL(for: object) else {
+            message = "LifeDrive does not know where that file lives."
+            return nil
+        }
+        return await VideoStream(object: object, remote: remote)
     }
 
     // MARK: - Writing

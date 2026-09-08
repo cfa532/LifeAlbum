@@ -57,7 +57,7 @@ actor ThumbnailStore {
         case "image":
             image = object.size <= Self.maximumSourceBytes ? await decodedImage(at: url) : nil
         case "video":
-            image = await videoFrame(at: url)
+            image = await videoFrame(for: object, at: url)
         default:
             image = nil
         }
@@ -86,17 +86,28 @@ actor ThumbnailStore {
         return UIImage(cgImage: cgImage)
     }
 
-    private func videoFrame(at url: URL) async -> UIImage? {
-        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+    /// The asset comes from `VideoStream` rather than straight from the URL.
+    ///
+    /// A household file is addressed with a scheme of ours, served by a
+    /// URLProtocol on our own URLSession -- which AVFoundation does not use. A
+    /// bare `AVURLAsset` on that URL therefore never loaded a byte, and no
+    /// household video has ever had a cover. `VideoStream` is what builds an
+    /// asset AVFoundation can read, so the cover is taken from the same asset a
+    /// play uses, and the bytes fetched for the frame are the ones a later play
+    /// would have fetched anyway.
+    private func videoFrame(for object: DriveObject, at url: URL) async -> UIImage? {
+        let stream = await VideoStream(object: object, remote: url)
+        let generator = AVAssetImageGenerator(asset: await stream.asset)
         generator.appliesPreferredTrackTransform = true
         generator.maximumSize = CGSize(width: Self.pixelSize, height: Self.pixelSize)
         // A frame at exactly zero is black in plenty of videos, so ask a little
         // way in and let the generator settle for what is nearby.
         generator.requestedTimeToleranceBefore = CMTime(seconds: 1, preferredTimescale: 600)
         generator.requestedTimeToleranceAfter = CMTime(seconds: 3, preferredTimescale: 600)
-        guard let (cgImage, _) = try? await generator.image(at: CMTime(seconds: 1, preferredTimescale: 600)) else {
-            return nil
-        }
-        return UIImage(cgImage: cgImage)
+        let frame = try? await generator.image(at: CMTime(seconds: 1, preferredTimescale: 600))
+        // The asset's resource loader is held weakly, and the stream is what
+        // owns it. Released early, the generator stalls on a loader that is
+        // already gone.
+        return withExtendedLifetime(stream) { frame.map { UIImage(cgImage: $0.image) } }
     }
 }

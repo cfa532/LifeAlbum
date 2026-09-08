@@ -34,6 +34,25 @@ type leitherRPC struct {
 	MFReaddir    func(string, int) (any, error)
 	MMBackup     func(string, string, string, ...string) (string, error)
 	RunMApp      func(string, map[string]string, []any) (any, error)
+	// Reads served natively, so they never re-enter the interpreter. See
+	// native_reads.go.
+	MMOpenUrl     func(string, string) (string, error)
+	MFGetSize     func(string) (int64, error)
+	MFStat        func(string) (any, error)
+	MFGetMimeType func(string) (string, error)
+	FilesLs       func(string, string) ([]lsLink, error)
+	FilesStat     func(string, string) (any, error)
+}
+
+// Leither's lapi.LsLink, redeclared because this service does not import the
+// interpreter's app packages. Field order and names must match what Hprose
+// sends.
+type lsLink struct {
+	Name   string
+	Hash   string
+	Size   uint64
+	Type   int
+	Target string
 }
 type runtime struct {
 	cfg      config
@@ -262,6 +281,12 @@ func (rt *runtime) identity(u *user) error {
 	return nil
 }
 func (rt *runtime) entry(u *user, entry string, values map[string]string, chunk []byte) (map[string]any, error) {
+	// Reads are answered from storage directly. Going through RunMApp meant
+	// asking for the interpreter that the household_request waiting on this
+	// call is already holding.
+	if result, handled, err := rt.nativeRead(u, entry, values); handled {
+		return result, err
+	}
 	sid, err := rt.login(u)
 	if err != nil {
 		return nil, err

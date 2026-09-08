@@ -1,9 +1,18 @@
 # Reaching a household node by its node id
 
-Status: built and serving. `apps/lifedrive-gateway` runs on AV1 behind
-`gw.inoku.uk`. It replaces the per-household subdomain that `useHomeNode`
+Status: the service is built and serving. `apps/lifedrive-gateway` runs on AV1
+behind `gw.inoku.uk`. It replaces the per-household subdomain that `useHomeNode`
 introduced, and it assumes the reader already knows
 `LIFEDRIVE_UNIVERSAL_APP_AND_HTTPS.md`.
+
+**The clients have since moved off it.** The web client holds no gateway at all
+and reaches the household node directly; the iOS client uses it for discovery
+and as a last resort, never as a settled address. The reason is in this
+document's own argument: the gateway proxies every byte of a household's files
+through a machine that is not theirs, and it drops `Range`, so video cannot
+seek. What the clients do instead, and the browser rules that shape it, are in
+`LIFEDRIVE_REACHING_A_NODE.md`. Everything below still describes the service
+accurately.
 
 ## What is wrong with what runs today
 

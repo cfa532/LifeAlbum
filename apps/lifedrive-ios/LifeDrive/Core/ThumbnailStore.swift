@@ -5,10 +5,13 @@ import UIKit
 /// Covers for the file rows, cached by content id.
 ///
 /// The two kinds differ on purpose. An image is fetched and decoded down by
-/// ImageIO; a video is never fetched -- AVFoundation range-requests only what it
-/// needs for one frame, so a two-gigabyte film costs a few hundred kilobytes.
-/// The web client learned this the hard way: drawing covers from downloaded
-/// blobs once pulled entire videos across the network to show one frame.
+/// ImageIO; a video is only covered when its bytes are already on this phone.
+///
+/// The tempting version of the second one -- point AVFoundation at the remote
+/// file and let it range-request its way to a frame -- was tried and measured.
+/// It reads until it finds the movie index, which in most files sits at the
+/// end, so it pulls the entire video. The web client hit the same wall drawing
+/// covers from downloaded blobs. Nothing here fetches a video.
 actor ThumbnailStore {
     static let shared = ThumbnailStore()
 
@@ -57,7 +60,11 @@ actor ThumbnailStore {
         case "image":
             image = object.size <= Self.maximumSourceBytes ? await decodedImage(at: url) : nil
         case "video":
-            image = await videoFrame(for: object, at: url)
+            // A video that is not on disk yet has no cover, and that is not a
+            // failure -- it becomes one the moment the file is cached, so this
+            // returns without marking the key failed and stays retryable.
+            guard let local = await FileCache.shared.completedCopy(of: object) else { return nil }
+            image = await videoFrame(at: local)
         default:
             image = nil
         }
@@ -86,28 +93,33 @@ actor ThumbnailStore {
         return UIImage(cgImage: cgImage)
     }
 
-    /// The asset comes from `VideoStream` rather than straight from the URL.
+    /// From a file already on disk, never from the node.
     ///
-    /// A household file is addressed with a scheme of ours, served by a
-    /// URLProtocol on our own URLSession -- which AVFoundation does not use. A
-    /// bare `AVURLAsset` on that URL therefore never loaded a byte, and no
-    /// household video has ever had a cover. `VideoStream` is what builds an
-    /// asset AVFoundation can read, so the cover is taken from the same asset a
-    /// play uses, and the bytes fetched for the frame are the ones a later play
-    /// would have fetched anyway.
-    private func videoFrame(for object: DriveObject, at url: URL) async -> UIImage? {
-        let stream = await VideoStream(object: object, remote: url)
-        let generator = AVAssetImageGenerator(asset: await stream.asset)
+    /// Generating a cover from a streaming asset looked cheap and was not.
+    /// AVFoundation reads until it finds the movie index, and in a file whose
+    /// `moov` sits at the end -- which is most of them -- that means the whole
+    /// file: 74 MB measured to draw four 160px thumbnails, and a 2 GB film
+    /// would have pulled 2 GB. Worse, every 512KB range is its own
+    /// household_request and so its own interpreter entry, so one screen of
+    /// videos saturated ixgo and unrelated screens timed out behind it.
+    ///
+    /// A local file has none of that: the index is one seek away and nothing
+    /// touches the network. The cost is that a video only gets a cover once it
+    /// has been played, which is the point at which its bytes are on disk
+    /// anyway. Covering one that has never been opened needs a poster made on
+    /// the node at upload time, not the phone dragging the file across to look
+    /// at one frame.
+    private func videoFrame(at url: URL) async -> UIImage? {
+        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
         generator.appliesPreferredTrackTransform = true
         generator.maximumSize = CGSize(width: Self.pixelSize, height: Self.pixelSize)
         // A frame at exactly zero is black in plenty of videos, so ask a little
         // way in and let the generator settle for what is nearby.
         generator.requestedTimeToleranceBefore = CMTime(seconds: 1, preferredTimescale: 600)
         generator.requestedTimeToleranceAfter = CMTime(seconds: 3, preferredTimescale: 600)
-        let frame = try? await generator.image(at: CMTime(seconds: 1, preferredTimescale: 600))
-        // The asset's resource loader is held weakly, and the stream is what
-        // owns it. Released early, the generator stalls on a loader that is
-        // already gone.
-        return withExtendedLifetime(stream) { frame.map { UIImage(cgImage: $0.image) } }
+        guard let (cgImage, _) = try? await generator.image(at: CMTime(seconds: 1, preferredTimescale: 600)) else {
+            return nil
+        }
+        return UIImage(cgImage: cgImage)
     }
 }

@@ -21,6 +21,13 @@ final class AppModel: ObservableObject {
     @Published private(set) var trashed: [DriveObject] = []
     @Published private(set) var shares: [ShareRecord] = []
     @Published private(set) var pending: [PendingDelivery] = []
+    /// This user's devices, the enrollments waiting for approval, and the
+    /// household's members. Held here rather than in the screen that shows
+    /// them: see `loadDevices()`.
+    @Published private(set) var devices: [[String: HproseValue]] = []
+    @Published private(set) var pendingDevices: [[String: HproseValue]] = []
+    @Published private(set) var members: [[String: HproseValue]] = []
+    private var devicesTask: Task<Void, Never>?
     @Published private(set) var storage: StorageSettings?
     @Published private(set) var profile: OwnerProfile?
     @Published private(set) var serverVersion = ""
@@ -84,6 +91,56 @@ final class AppModel: ObservableObject {
         } catch {
             message = error.localizedDescription
             stage = .unpaired
+        }
+    }
+
+    /// Loads My devices, in a task this model owns.
+    ///
+    /// It used to run in the screen's own `.task`, and never finished. My
+    /// devices is pushed from a NavigationLink, so every publish from this
+    /// model re-evaluates that destination and cancels the task it started --
+    /// and `NodeEndpoint.current()` answers a cancelled task with nothing, so
+    /// each attempt died before it reached the network. Five minutes on that
+    /// screen produced nine requests and an empty list. Pull to refresh worked
+    /// only because its task is not tied to the view.
+    ///
+    /// An unstructured task does not inherit that cancellation, and the rows
+    /// live here, so a screen rebuilt mid-flight still finds them when it
+    /// returns. `devicesTask` keeps a second call from starting on top of the
+    /// first, which is what the rebuilding would otherwise cause.
+    func loadDevices() {
+        guard devicesTask == nil, let client else { return }
+        let administrator = identity?.household?.administrator == true
+        devicesTask = Task { [weak self] in
+            defer { self?.devicesTask = nil }
+            do {
+                let listing = try await client.householdCall("devices.list")
+                self?.devices = (listing["devices"]?.listValue ?? []).compactMap(\.mapValue)
+                    .sorted { ($0["added_at"]?.intValue ?? 0) < ($1["added_at"]?.intValue ?? 0) }
+                self?.pendingDevices = (listing["pending"]?.listValue ?? []).compactMap(\.mapValue)
+                guard administrator else { return }
+                let household = try await client.householdCall("household.members")
+                self?.members = (household["members"]?.listValue ?? []).compactMap(\.mapValue)
+            } catch {
+                self?.report(error)
+            }
+        }
+    }
+
+    /// Runs one My devices operation, then reloads the list it changed.
+    func manageDevice(_ op: String, _ values: [String: String]) async {
+        guard let client else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            _ = try await client.householdCall(op, values)
+            if op == "devices.revoke", values["device_id"] == identity?.household?.deviceID {
+                await forgetIdentity()
+                return
+            }
+            loadDevices()
+        } catch {
+            report(error)
         }
     }
 

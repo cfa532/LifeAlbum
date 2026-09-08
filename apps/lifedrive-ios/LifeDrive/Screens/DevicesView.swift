@@ -38,9 +38,6 @@ private struct InvitationShareSheet: UIViewControllerRepresentable {
 
 struct DevicesView: View {
     @EnvironmentObject private var model: AppModel
-    @State private var devices: [[String: HproseValue]] = []
-    @State private var pending: [[String: HproseValue]] = []
-    @State private var members: [[String: HproseValue]] = []
     @State private var invitationAttachment: InvitationAttachment?
     @State private var invitationTask: Task<Void, Never>?
     @State private var preparingInvitation = false
@@ -58,10 +55,10 @@ struct DevicesView: View {
                 Button("Pair another device") { invite("devices.invite") }
                 if model.identity?.household?.administrator == true { Button("Invite another user") { invite("household.invite") } }
             } footer: { Text("Pair your own devices with your drive, or invite another person to create their own private drive on this node.") }
-            if !pending.isEmpty {
+            if !model.pendingDevices.isEmpty {
                 Section("Waiting for approval") {
-                    ForEach(pending.indices, id: \.self) { index in
-                        let row = pending[index]
+                    ForEach(model.pendingDevices.indices, id: \.self) { index in
+                        let row = model.pendingDevices[index]
                         VStack(alignment: .leading, spacing: 8) {
                             Text(row["label"]?.stringValue ?? "New device")
                             Text("Match code: \(row["verification_code"]?.stringValue ?? "")").font(.headline.monospaced())
@@ -74,8 +71,8 @@ struct DevicesView: View {
                 }
             }
             Section("My devices") {
-                ForEach(devices.indices, id: \.self) { index in
-                    let row = devices[index]
+                ForEach(model.devices.indices, id: \.self) { index in
+                    let row = model.devices[index]
                     VStack(alignment: .leading, spacing: 5) {
                         // Every phone defaults to the name "My iPhone", so two
                         // of them are told apart only by this badge. It sat
@@ -110,10 +107,10 @@ struct DevicesView: View {
                     }.padding(.vertical, 4)
                 }
             }
-            if !members.isEmpty {
+            if !model.members.isEmpty {
                 Section("People on this node") {
-                    ForEach(members.indices, id: \.self) { index in
-                        let row = members[index]
+                    ForEach(model.members.indices, id: \.self) { index in
+                        let row = model.members[index]
                         LabeledContent(row["display_name"]?.stringValue ?? "Member", value: row["state"]?.stringValue ?? "")
                     }
                 }
@@ -131,8 +128,8 @@ struct DevicesView: View {
             }
         }
         .navigationTitle("My devices")
-        .task { await refresh() }
-        .refreshable { await refresh() }
+        .onAppear { model.loadDevices() }
+        .refreshable { model.loadDevices() }
         .alert("Rename device", isPresented: $renaming) {
             TextField("Device name", text: $newName)
             Button("Save") { perform("devices.rename", ["device_id": selectedID, "label": newName]) }
@@ -153,30 +150,8 @@ struct DevicesView: View {
         .onDisappear { invitationTask?.cancel() }
     }
 
-    private func refresh() async {
-        guard let client = model.client else { return }
-        do {
-            let result = try await client.householdCall("devices.list")
-            devices = (result["devices"]?.listValue ?? []).compactMap(\.mapValue).sorted { ($0["added_at"]?.intValue ?? 0) < ($1["added_at"]?.intValue ?? 0) }
-            pending = (result["pending"]?.listValue ?? []).compactMap(\.mapValue)
-            if model.identity?.household?.administrator == true {
-                let household = try await client.householdCall("household.members")
-                members = (household["members"]?.listValue ?? []).compactMap(\.mapValue)
-            }
-        } catch is CancellationError {
-            // Leaving the screen cancels this. Nothing failed and there is
-            // nobody left to tell.
-        } catch { self.error = error.localizedDescription }
-    }
     private func perform(_ op: String, _ values: [String: String]) {
-        Task {
-            working = true; defer { working = false }
-            do {
-                _ = try await model.client?.householdCall(op, values)
-                if op == "devices.revoke", selectedID == model.identity?.household?.deviceID { await model.forgetIdentity(); return }
-                await refresh()
-            } catch { self.error = error.localizedDescription }
-        }
+        Task { await model.manageDevice(op, values) }
     }
     private func invite(_ op: String) {
         guard !working else { return }

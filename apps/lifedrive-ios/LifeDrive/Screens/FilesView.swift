@@ -205,11 +205,13 @@ struct FilesView: View {
                         }
                     }
                     NavigationLink { TrashView() } label: { Label("Trash", systemImage: "trash") }
-                    Divider()
+                    // Legacy installs sign a browser in from here. A household
+                    // does it from Settings -> My devices, beside the rest of
+                    // its device management, so this menu carries nothing for
+                    // them -- not even the divider.
                     if model.identity?.household == nil {
+                        Divider()
                         NavigationLink { ScanView() } label: { Label("Sign a browser in", systemImage: "qrcode.viewfinder") }
-                    } else {
-                        NavigationLink { DevicesView() } label: { Label("Add or manage devices", systemImage: "desktopcomputer") }
                     }
                 }
             } label: {

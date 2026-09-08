@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -37,7 +38,7 @@ type leitherRPC struct {
 type runtime struct {
 	cfg      config
 	rpc      leitherRPC
-	sessions map[string]string
+	sessions map[string]session
 }
 
 func (rt *runtime) prepare() error {
@@ -69,7 +70,7 @@ func newRuntime(cfg config) *runtime {
 	rpchttp.RegisterTransport()
 	client := core.NewClient(strings.TrimRight(cfg.Upstream, "/") + "/webapi/")
 	client.Timeout = 45 * time.Second
-	rt := &runtime{cfg: cfg, sessions: map[string]string{}}
+	rt := &runtime{cfg: cfg, sessions: map[string]session{}}
 	client.UseService(&rt.rpc)
 	return rt
 }
@@ -85,9 +86,25 @@ func (rt *runtime) command(args ...string) error {
 	}
 	return nil
 }
+
+// How long lpki signs the login passport for, in hours. The session Leither
+// returns lives no longer than this, so the two are one constant rather than a
+// literal in the command and an assumption in the cache.
+const passportHours = 1
+
+type session struct {
+	sid     string
+	expires time.Time
+}
+
 func (rt *runtime) login(u *user) (string, error) {
-	if sid := rt.sessions[u.ID]; sid != "" {
-		return sid, nil
+	// Reuse the session until it actually expires. Signing a passport and
+	// logging in again costs two lpki subprocesses and a round trip, and the
+	// old code could only discover an expired session by spending a request to
+	// have it refused. Renew a little early so a call cannot cross the boundary
+	// between this check and Leither reading it.
+	if s := rt.sessions[u.ID]; s.sid != "" && time.Now().Before(s.expires) {
+		return s.sid, nil
 	}
 	dir := filepath.Join(rt.cfg.StateDir, "authorities", u.ID)
 	if err := os.MkdirAll(dir, 0700); err != nil {
@@ -112,7 +129,7 @@ func (rt *runtime) login(u *user) (string, error) {
 	if err := os.Chmod(cert, 0600); err != nil {
 		return "", err
 	}
-	if err := rt.command("lpki", "signppt", "-c", cert, "-p", "1", "-m", "CertFor=Self", "-o", ppt); err != nil {
+	if err := rt.command("lpki", "signppt", "-c", cert, "-p", strconv.Itoa(passportHours), "-m", "CertFor=Self", "-o", ppt); err != nil {
 		return "", err
 	}
 	defer os.Remove(ppt)
@@ -131,7 +148,7 @@ func (rt *runtime) login(u *user) (string, error) {
 		return "", errors.New("user authority changed; refusing replacement")
 	}
 	u.AuthorityUID = result.Uid
-	rt.sessions[u.ID] = result.Sid
+	rt.sessions[u.ID] = session{sid: result.Sid, expires: time.Now().Add(passportHours*time.Hour - 5*time.Minute)}
 	return result.Sid, nil
 }
 func (rt *runtime) provision(u *user) error {
@@ -264,10 +281,17 @@ func (rt *runtime) entry(u *user, entry string, values map[string]string, chunk 
 	}
 	result, err := rt.rpc.RunMApp(entry, req, args)
 	if err != nil {
-		delete(rt.sessions, u.ID)
 		if core.IsTimeoutError(err) {
+			// A timeout means the interpreter was busy -- this call is queued
+			// behind the household_request that is waiting for it -- so the
+			// entry never ran and this session is untouched. Dropping it threw
+			// away a login that is still valid for the hour it was signed for,
+			// and made the retry pay a fresh signppt and LoginWithPPT on the
+			// one path already struggling. Only an authorization failure, which
+			// the reply below reports, says a session has gone bad.
 			return nil, fmt.Errorf("Leither %s timed out; retry to resume the pending operation", entry)
 		}
+		delete(rt.sessions, u.ID)
 		return nil, fmt.Errorf("Leither %s unavailable; retry with a fresh request", entry)
 	}
 	env, ok := normalize(result).(map[string]any)

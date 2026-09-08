@@ -3,7 +3,6 @@
 package main
 
 import (
-	"context"
 	"crypto/ecdh"
 	"crypto/ed25519"
 	"crypto/sha256"
@@ -172,6 +171,9 @@ func start(path string, issue bool) error {
 		return json.NewEncoder(os.Stdout).Encode(result)
 	}
 	mux := http.NewServeMux()
+	if cfg.Transport == "leither" {
+		mux.Handle("/ws3/", s.householdRPC())
+	}
 	mux.HandleFunc("/v1/request", s.handle)
 	mux.HandleFunc("/v1/sealed", s.sealed)
 	mux.HandleFunc("/v1/file", s.file)
@@ -181,11 +183,6 @@ func start(path string, issue bool) error {
 	})
 	server := &http.Server{Addr: cfg.Listen, Handler: s.headers(mux), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 60 * time.Second, WriteTimeout: 5 * time.Minute, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 8192, TLSConfig: &tls.Config{MinVersion: tls.VersionTLS13}}
 	if cfg.Transport == "leither" {
-		ctx, cancel := context.WithCancel(context.Background())
-		defer cancel()
-		if err := s.relay(ctx); err != nil {
-			return err
-		}
 		return server.ListenAndServe()
 	}
 	return server.ListenAndServeTLS(cfg.TLSCert, cfg.TLSKey)

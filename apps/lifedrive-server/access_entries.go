@@ -210,6 +210,7 @@ func entryHealth(c *ctx) (any, error) {
 		"service": "LifeDriveServerApp", "server_version": serverVersion, "status": "ok",
 		"household_protocol":  1,
 		"household_transport": 1,
+		"household_rpc":       1,
 		"household_active":    householdActive(),
 		"node_id":             hostID,
 		"development_stage":   "file-storage-api", "storage_authority": "file-type-mimei",

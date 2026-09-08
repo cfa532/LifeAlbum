@@ -459,10 +459,15 @@ installed node. An unavailable import fails at compile time with
 
 Two consequences follow from the absences rather than the presences:
 
-- With no `crypto/*` and no `net/http`, an application cannot hash, verify a
-  signature, or make an outbound request on its own. Anything of that kind must come
-  from `lapi`, and if `lapi` does not expose it, the capability simply does not exist
-  for that application.
+- Missing direct imports do not imply missing Leither capabilities. Use the
+  wrappers exposed by `lapi`: `InitStubByUrl(stub, url)` provides outbound Hprose
+  RPC without importing `net/http` or Hprose into the MApp. The current helper
+  converts HTTP URLs to WebSocket URLs and appends `/ws3/`; supply an origin,
+  not an endpoint path. Cryptographic operations likewise require a supported
+  wrapper when their direct imports are unavailable. On 2026-09-08, MiniPC
+  successfully ran the interpreted LifeDrive Hprose stub against the loopback
+  identity service and returned an encrypted authorization response. This
+  verifies the wrapper, not direct Hprose package imports.
 - `encoding/json` is available and sorts map keys, so a hand-written JSON encoder is
   not required for deterministic output.
 

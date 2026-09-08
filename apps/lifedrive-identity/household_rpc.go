@@ -1,0 +1,130 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"sync"
+	"time"
+
+	"github.com/fasthttp/websocket"
+	"github.com/hprose/hprose-golang/v3/rpc/core"
+	rpcws "github.com/hprose/hprose-golang/v3/rpc/websocket"
+)
+
+// Leither's InitStubByUrl connects to /ws3/. Only these two operations are
+// exposed, plus connection cleanup, on the fixed loopback listener. Clients
+// cannot choose a destination or invoke private authority methods.
+func (s *service) householdRPC() http.Handler {
+	rpcws.RegisterHandler()
+	rpc := core.NewService()
+	rpc.MaxRequestLength = 10 * 1024 * 1024
+	slots := make(chan struct{}, 8)
+	// InitStubByUrl does not expose Client.Close. HouseholdClose releases each
+	// completed MApp call. Abandoned connections close after 90 seconds of
+	// inactivity, while active file chunks reuse the same connection.
+	var idle sync.Map
+	touch := func(ctx context.Context) {
+		if c := core.GetServiceContext(ctx); c != nil {
+			conn, _ := c.Items().Get("conn")
+			if timer, ok := idle.Load(conn); ok {
+				timer.(*time.Timer).Reset(90 * time.Second)
+			}
+		}
+	}
+	rpc.AddFunction(func(ctx context.Context, packet string) (string, error) {
+		touch(ctx)
+		defer touch(ctx)
+		select {
+		case slots <- struct{}{}:
+		default:
+			return "", errors.New("household service busy")
+		}
+		defer func() { <-slots }()
+		if len(packet) == 0 || len(packet) > 9*1024*1024 {
+			return "", errors.New("invalid household request size")
+		}
+		ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+		defer cancel()
+		request, err := http.NewRequestWithContext(ctx, "POST", "http://localhost/v1/sealed", bytes.NewBufferString(packet))
+		if err != nil {
+			return "", err
+		}
+		response := &transportResponse{header: make(http.Header)}
+		s.sealed(response, request)
+		if !json.Valid(response.Body.Bytes()) {
+			return "", errors.New("invalid household request")
+		}
+		return response.Body.String(), nil
+	}, "HouseholdRequest")
+	rpc.AddFunction(func(ctx context.Context, token string, offset int64) (string, error) {
+		touch(ctx)
+		defer touch(ctx)
+		select {
+		case slots <- struct{}{}:
+		default:
+			return "", errors.New("household service busy")
+		}
+		defer func() { <-slots }()
+		if len(token) != 43 || offset < 0 {
+			return "", errors.New("invalid file request")
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		ticket, ok := s.tickets[digest(token)]
+		user := s.state.Users[ticket.UserID]
+		if s.fatal || !ok || ticket.Expires < now() || user == nil || user.State != "active" || !active(user.Devices[ticket.DeviceID]) {
+			return "", errors.New("file access refused or expired")
+		}
+		part, err := s.runtime.entry(user, "file_read", map[string]string{"path": ticket.Path, "start": fmt.Sprint(offset), "count": "524288"}, nil)
+		if err != nil {
+			return "", err
+		}
+		result, err := json.Marshal(map[string]any{"success": true, "bytes": part["bytes"], "eof": part["eof"]})
+		return string(result), err
+	}, "HouseholdFile")
+	// The MApp defers this operation after receiving its result. Closing the
+	// socket intentionally returns EOF to that cleanup call, which is ignored.
+	rpc.AddFunction(func(ctx context.Context) error {
+		c := core.GetServiceContext(ctx)
+		if c == nil {
+			return errors.New("WebSocket required")
+		}
+		value, _ := c.Items().Get("conn")
+		conn, ok := value.(*websocket.Conn)
+		if !ok {
+			return errors.New("WebSocket required")
+		}
+		return conn.Close()
+	}, "HouseholdClose")
+	handler := rpc.GetHandler("websocket").(*rpcws.Handler)
+	handler.OnAccept = func(conn *websocket.Conn) *websocket.Conn {
+		conn.SetReadLimit(int64(rpc.MaxRequestLength + 4))
+		idle.Store(conn, time.AfterFunc(90*time.Second, func() { _ = conn.Close() }))
+		return conn
+	}
+	handler.OnClose = func(conn *websocket.Conn) {
+		if timer, ok := idle.LoadAndDelete(conn); ok {
+			timer.(*time.Timer).Stop()
+		}
+	}
+	connections := make(chan struct{}, 64)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// This endpoint is for the local MApp, never a browser connection.
+		if r.Header.Get("Origin") != "" {
+			http.Error(w, "origin refused", http.StatusForbidden)
+			return
+		}
+		select {
+		case connections <- struct{}{}:
+		default:
+			http.Error(w, "household service busy", http.StatusServiceUnavailable)
+			return
+		}
+		defer func() { <-connections }()
+		handler.ServeHTTP(w, r)
+	})
+}

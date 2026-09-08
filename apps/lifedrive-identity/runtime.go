@@ -49,7 +49,7 @@ func (rt *runtime) prepare() error {
 			return false
 		}
 		data, ok := env["data"].(map[string]any)
-		return ok && (rt.cfg.Transport != "leither" || number(data["household_transport"]) == 1) && env["success"] == true && number(data["household_protocol"]) == 1 && str(data, "node_id") == rt.cfg.NodeID
+		return ok && (rt.cfg.Transport != "leither" || (number(data["household_transport"]) == 1 && number(data["household_rpc"]) == 1)) && env["success"] == true && number(data["household_protocol"]) == 1 && str(data, "node_id") == rt.cfg.NodeID
 	}
 	if check() {
 		return nil

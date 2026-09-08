@@ -1,90 +1,58 @@
 package lapp
 
 import (
+	"Leither/lapi"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"io"
-	"os"
-	"strings"
-	"time"
 )
 
-// A bounded local mailbox avoids network packages unavailable in ixgo. The
-// service, not the interpreter, opens network connections and verifies proofs.
-func householdRelay(values map[string]any) (map[string]any, error) {
-	root, err := leitherRootDirectory()
+// The endpoint is fixed to this node. The helper supplies Leither's Hprose
+// transport without importing network packages into the interpreter.
+type householdStub struct {
+	HouseholdClose   func() error                        `timeout:"1000"`
+	HouseholdRequest func(string) (string, error)        `timeout:"60000"`
+	HouseholdFile    func(string, int64) (string, error) `timeout:"60000"`
+}
+
+func householdClient() *householdStub {
+	rpc := &householdStub{}
+	lapi.InitStubByUrl(rpc, "http://127.0.0.1:4811")
+	return rpc
+}
+func householdResponse(raw string, err error) (map[string]any, error) {
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("household service: %v", err)
 	}
-	dir := joinUnixPath(root, ".lifedrive-household/relay")
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil, fmt.Errorf("household service is not running")
+	if len(raw) == 0 || len(raw) > 12*1024*1024 {
+		return nil, fmt.Errorf("invalid household response")
 	}
-	if len(entries) >= 128 {
-		return nil, fmt.Errorf("household service busy")
+	var result map[string]any
+	if json.Unmarshal([]byte(raw), &result) != nil || result == nil {
+		return nil, fmt.Errorf("invalid household response")
 	}
-	data, err := json.Marshal(values)
-	if err != nil {
-		return nil, err
-	}
-	file, err := os.CreateTemp(dir, "request-*.tmp")
-	if err != nil {
-		return nil, err
-	}
-	temporary := file.Name()
-	defer os.Remove(temporary)
-	name := strings.TrimSuffix(temporary, ".tmp")
-	defer os.Remove(name + ".request")
-	defer os.Remove(name + ".reply")
-	_, err = file.Write(data)
-	closeErr := file.Close()
-	if err != nil {
-		return nil, err
-	}
-	if closeErr != nil {
-		return nil, closeErr
-	}
-	if err = os.Rename(temporary, name+".request"); err != nil {
-		return nil, err
-	}
-	deadline := time.Now().Add(60 * time.Second)
-	for time.Now().Before(deadline) {
-		response, err := os.Open(name + ".reply")
-		if err == nil {
-			raw, readErr := io.ReadAll(io.LimitReader(response, 12*1024*1024+1))
-			response.Close()
-			if readErr != nil || len(raw) > 12*1024*1024 {
-				return nil, fmt.Errorf("invalid household response")
-			}
-			var result map[string]any
-			if json.Unmarshal(raw, &result) != nil {
-				return nil, fmt.Errorf("invalid household response")
-			}
-			return result, nil
-		}
-		if !os.IsNotExist(err) {
-			return nil, err
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	return nil, fmt.Errorf("household service timed out")
+	return result, nil
 }
 func entryHouseholdRequest(c *ctx) (any, error) {
 	packet := c.str("packet")
 	if len(packet) == 0 || len(packet) > 9*1024*1024 {
 		return nil, fmt.Errorf("invalid household request size")
 	}
-	return householdRelay(map[string]any{"kind": "sealed", "packet": packet})
+	rpc := householdClient()
+	defer rpc.HouseholdClose()
+	raw, err := rpc.HouseholdRequest(packet)
+	return householdResponse(raw, err)
 }
 func entryHouseholdFile(c *ctx) (any, error) {
 	token := c.str("ticket")
 	if len(token) != 43 || c.wr == nil {
 		return nil, fmt.Errorf("invalid file request")
 	}
+	rpc := householdClient()
+	defer rpc.HouseholdClose()
 	for offset := int64(0); ; {
-		result, err := householdRelay(map[string]any{"kind": "file", "ticket": token, "offset": offset})
+		raw, err := rpc.HouseholdFile(token, offset)
+		result, err := householdResponse(raw, err)
 		if err != nil {
 			return nil, err
 		}

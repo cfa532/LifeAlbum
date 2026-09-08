@@ -150,6 +150,30 @@ function entryNodes(): string[] {
   return stored.length ? stored : ENTRY_NODES;
 }
 
+// The household this browser belongs to, without anybody typing it.
+//
+// A shared client cannot know whose drive it is: the sign-in code names where
+// the pass will be deposited, and the phone deposits only at home, because the
+// node requires the depositor to own the drive it is writing to. So the link
+// handed out carries the id -- http://drive.inoku.uk/?n=<node id> -- and the
+// browser keeps it, so the bare address works from then on.
+const REMEMBERED_HOUSEHOLD = "lifedrive.household";
+
+export function linkedNodeId(): string {
+  const asked = new URLSearchParams(window.location.search).get("n") ||
+    new URLSearchParams(window.location.search).get("node") || "";
+  if (isNodeId(asked)) {
+    localStorage.setItem(REMEMBERED_HOUSEHOLD, asked);
+    return asked;
+  }
+  const kept = localStorage.getItem(REMEMBERED_HOUSEHOLD) || "";
+  return isNodeId(kept) ? kept : "";
+}
+
+export function forgetHousehold(): void {
+  localStorage.removeItem(REMEMBERED_HOUSEHOLD);
+}
+
 export function isNodeId(nodeId: string): boolean {
   return /^[A-Za-z0-9_-]{27}$/.test(nodeId);
 }

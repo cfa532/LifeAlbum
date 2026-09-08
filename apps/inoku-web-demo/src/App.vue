@@ -9,7 +9,7 @@ import {
 } from "lucide-vue-next";
 import { deleteFileBlob, getFileBlob, LIFEDRIVE_APP_ID, loadDriveState, putFileBlob, saveDriveState } from "./driveStorage";
 import { installDeviceIdentity, installPastedDeviceIdentity, loadDeviceIdentity, removeDeviceIdentity, type DeviceIdentityMetadata } from "./deviceIdentity";
-import { isNodeId, needsPlainHTTP, nodeUrl, useNode } from "./leitherRuntime";
+import { forgetHousehold, isNodeId, linkedNodeId, needsPlainHTTP, nodeUrl, useNode } from "./leitherRuntime";
 import { copyOnLeither, createShareOnLeither, uploadOverLink, openShare as resolveShareToken, shareContentUrl, createFolderOnLeither, getLeitherHealth, getOwnerProfile, getOwnerSession, getStorageSettings, driveFileUrl, LEITHER_NODE_URL, listLeitherObjects, listLeitherTrash, loginOwner, logoutOwner, moveOnLeither, purgeOnLeither, readFromLeither, restoreOnLeither, setOwnerProfile, setStorageMax, trashOnLeither, type RemoteObject, type StorageSettings, uploadProfileAvatar, uploadToLeither, validateOwnerSession, claimQRLoginPassport, createQRLoginRequest, loginOwnerWithPassport, randomId, type QRLoginRequest, listPendingDeliveries, acceptPendingDelivery, rejectPendingDelivery, type PendingDelivery } from "./leitherClient";
 import type { OwnerSession } from "./ownerAuth";
 import QRCode from "qrcode";
@@ -344,7 +344,9 @@ async function bootstrapOwner(){
   try{
     ownerDevice.value=await loadDeviceIdentity(LIFEDRIVE_APP_ID);
     if(ownerDevice.value&&!ownerDevice.value.nodeId){ownerDevice.value=null;authState.value="required";authError.value="This browser was paired before LifeDrive addressed nodes by id. Pair it again with the identity file from your node.";return}
-    if(ownerDevice.value)await useNode(ownerDevice.value.nodeId??"")
+    // The identity names the node when there is one; otherwise the link does.
+    const named=ownerDevice.value?.nodeId||linkedNodeId();
+    if(named)await useNode(named)
   }catch{ownerDevice.value=null;authError.value="This browser could not open its protected device identity."}
   const restored=getOwnerSession();
   if(!restored){if(ownerDevice.value){await submitOwnerLogin()}else authState.value="required";return}
@@ -400,7 +402,7 @@ const plainHTTPNotice=needsPlainHTTP
   :"";
 function stopQRLogin(){window.clearTimeout(qrPollTimer);window.clearInterval(qrCountdownTimer);qrPollTimer=undefined;qrCountdownTimer=undefined;qrRequest=null}
 function closeQRLogin(){stopQRLogin();qrOpen.value=false;qrExpiresIn.value=0;authError.value=""}
-function openQRLogin(){authError.value="";qrOpen.value=true;qrNodeId.value="";if(nodeUrl())void startQRLogin()}
+function openQRLogin(){authError.value="";qrOpen.value=true;qrNodeId.value=linkedNodeId();if(nodeUrl()||qrNodeId.value)void startQRLogin()}
 // The node id is asked for only when the page cannot already tell which node it
 // is talking to. Served by the household's own node it can, and the field never
 // appears; on the shared client nothing has named a household yet, and the page
@@ -547,7 +549,7 @@ async function saveProfile(){
   }catch{profile.value=previousProfile;profileSaveError.value="Your profile could not be saved on the LifeDrive node.";notify("Your profile could not be saved. Open your profile and try again.",6500)}
   finally{profileSaving.value=false;profileSavePending.value=false}
 }
-async function signOutOwner(){if(!demoMode)await logoutOwner();ownerMid.value="";ownerSession.value=null;profile.value=null;storageSettings.value=null;storageLimitGb.value="";storageRestartRequired.value=false;authState.value="required";modal.value=null;selected.value=null;clearSelection();authError.value=""}
+async function signOutOwner(){if(!demoMode)await logoutOwner();forgetHousehold();ownerMid.value="";ownerSession.value=null;profile.value=null;storageSettings.value=null;storageLimitGb.value="";storageRestartRequired.value=false;authState.value="required";modal.value=null;selected.value=null;clearSelection();authError.value=""}
 async function runUploads(candidates:UploadCandidate[]){
   if(uploadRunning.value||!candidates.length)return false;
   uploadRunning.value=true;

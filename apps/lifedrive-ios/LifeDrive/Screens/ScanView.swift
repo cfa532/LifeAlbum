@@ -93,8 +93,8 @@ struct ScanView: View {
                     .foregroundStyle(.secondary)
                 if household != nil {
                     Picker("Address", selection: $useHousehold) {
-                        Text("Anywhere").tag(false)
-                        Text("This network").tag(true)
+                        Text("Public").tag(false)
+                        Text("Local network").tag(true)
                     }
                     .pickerStyle(.segmented)
                     .onChange(of: useHousehold) { _, _ in copied = false }
@@ -118,11 +118,6 @@ struct ScanView: View {
                         Label("Send", systemImage: "square.and.arrow.up").font(.footnote)
                     }
                     .buttonStyle(.bordered)
-                }
-                if useHousehold {
-                    Text("Works only on this network, and is far quicker: the browser reaches your node directly instead of out through the router and back.")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

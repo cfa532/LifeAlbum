@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"crypto/ecdh"
 	"crypto/ed25519"
 	"crypto/sha256"
@@ -26,6 +27,7 @@ import (
 )
 
 type config struct {
+	AppVersion    string `json:"app_version,omitempty"`
 	Transport     string `json:"transport,omitempty"`
 	Listen        string `json:"listen"`
 	PublicURL     string `json:"public_url"`
@@ -179,6 +181,11 @@ func start(path string, issue bool) error {
 	})
 	server := &http.Server{Addr: cfg.Listen, Handler: s.headers(mux), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 60 * time.Second, WriteTimeout: 5 * time.Minute, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 8192, TLSConfig: &tls.Config{MinVersion: tls.VersionTLS13}}
 	if cfg.Transport == "leither" {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		if err := s.relay(ctx); err != nil {
+			return err
+		}
 		return server.ListenAndServe()
 	}
 	return server.ListenAndServeTLS(cfg.TLSCert, cfg.TLSKey)

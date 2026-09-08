@@ -40,7 +40,7 @@ type runtime struct {
 
 func (rt *runtime) prepare() error {
 	check := func() bool {
-		value, err := rt.rpc.RunMApp("health", map[string]string{"aid": rt.cfg.AppID, "ver": "last", "entry": "health"}, []any{})
+		value, err := rt.rpc.RunMApp("health", map[string]string{"aid": rt.cfg.AppID, "ver": rt.appVersion(), "entry": "health"}, []any{})
 		if err != nil {
 			return false
 		}
@@ -237,7 +237,7 @@ func (rt *runtime) entry(u *user, entry string, values map[string]string, chunk 
 		req[k] = v
 	}
 	req["aid"] = rt.cfg.AppID
-	req["ver"] = "last"
+	req["ver"] = rt.appVersion()
 	req["api_version"] = "v1"
 	req["sid"] = sid
 	req["entry"] = entry
@@ -310,4 +310,11 @@ func number(v any) int64 {
 	var n int64
 	_, _ = fmt.Sscan(fmt.Sprint(v), &n)
 	return n
+}
+
+func (rt *runtime) appVersion() string {
+	if rt.cfg.AppVersion != "" {
+		return rt.cfg.AppVersion
+	}
+	return "last"
 }

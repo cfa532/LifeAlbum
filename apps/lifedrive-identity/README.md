@@ -16,7 +16,7 @@ This compiled service implements mobile-led household enrollment and per-user st
 
 ## Node discovery and setup
 
-The default transport follows `docs/LIFEDRIVE_REACHING_A_NODE.md`: the browser opens `http://drive.inoku.uk/?n=<node-id>` and the phone resolves the node through `NodeEndpoint`, preferring LAN addresses. The identity service listens only on `127.0.0.1:4811`. Public clients call the fixed `household_request` MApp entry through the node's existing Leither endpoint. No additional public port, household DNS name, certificate, or Tailscale membership is needed.
+The default transport follows `docs/LIFEDRIVE_REACHING_A_NODE.md`: the browser opens `http://drive.inoku.uk/?n=<node-id>` and the phone resolves the node through `NodeEndpoint`, preferring LAN addresses. The identity service listens only on `127.0.0.1:4811`. Public clients call the fixed `household_request` MApp entry through the node's existing Leither endpoint. A bounded private filesystem mailbox connects the MApp to the service because ixgo does not import `net/http`. No additional public port, household DNS name, certificate, or Tailscale membership is needed.
 
 The invitation carries an X25519 node public key. Every request uses a fresh ephemeral key, HKDF-SHA256 and AES-256-GCM; request and response keys are distinct and bound to the node ID and both public keys. The encrypted payload contains the existing Ed25519 device proof and nonce. Native users pin the key from their invitation. Addresses may change without changing this identity. Never put `transport.key` in the MApp or a public archive.
 
@@ -24,10 +24,10 @@ The HTTP web client retains the trust limitations described in the reaching-a-no
 
 Direct mode depends on native Leither MiMei rights. It requires creation policy `0`, rejects anonymous `MMOpen`, and checks the raw `/mm` routes for the new drive and committed identity before activating enrollment. An unavailable or ambiguous raw-route result stops activation. This does not claim encryption at rest or protection against the node administrator or a separately configured raw CID/file export. Existing optional TLS mode retains its explicit upstream-isolation requirement.
 
-After this candidate is released, the setup command is:
+The setup command for the matching release is:
 
 ```bash
-npx --yes @inoku/lifedrive@<matching-version> --upgrade --household
+npx --yes @inoku/lifedrive@0.7.19 --upgrade --household
 ```
 
 The helper discovers the running node's ID and local port, preserves the published app MID, creates private configuration under `<Leither root>/.lifedrive-household/`, and prints a ten-minute setup invitation. On Linux it installs and starts **only** `lifedrive-identity.service` through sudo, under the invoking account. It never restarts Leither. On macOS it prints the foreground start command. The configuration and binary can also be run manually.
@@ -36,15 +36,28 @@ On iPhone, open **Settings → Set up household users**, paste the invitation an
 
 If the initial invitation expires before pairing, stop only the identity service and rerun setup. A reserved or completed user claim cannot be reset by issuing another invitation: resume the original claim instead. An ordinary npm upgrade preserves configured users; restart only the identity service when its binary changes.
 
-The MApp advertises `household_transport=1` as well as the existing household protocol. Setup refuses an older app and attempts synchronization once. Publishing the same app MID remains the application update mechanism.
+The optional private `app_version` configuration is for staging an explicit published version; normal installations leave it unset and follow `last`. The MApp advertises `household_transport=1` as well as the existing household protocol. Setup refuses an older app and attempts synchronization once. Publishing the same app MID remains the application update mechanism.
 
-## Future iOS photo and file sync
+## Future iOS, Android, and social-app sync
 
 Sync belongs to the persistent native device identity, never the temporary browser credential. Scope its queue/checkpoints to `(node_id, user_id, drive_mid, device_id)` so changing accounts cannot upload to the previous person's drive. Native credentials have no browser-style expiry; revocation remains effective on every request. Household Keychain items use `AfterFirstUnlockThisDeviceOnly` so future background sync can sign while the phone is locked after its first unlock following a reboot; they do not migrate through an iCloud Keychain backup.
 
 The existing opaque upload records survive identity-service restarts. `upload_status` returns the owning device's acknowledged offset, size and expiry without exposing Leither handles. Successful chunks renew the thirty-minute inactivity window. A client that loses a response should query status before deciding which chunk to resend. The current foreground uploader still aborts on failure: the persistent background queue and resume behavior are future iOS work.
 
-Before implementing automatic sync, add stable source identifiers (Photos asset/resource IDs or file-provider IDs), idempotent begin/commit reconciliation, source modification versions, conflict policy, and a paginated change cursor. An upload record alone cannot reconcile a successful commit whose reply was lost. Preserve originals and Live Photo components explicitly; deletion propagation must be an explicit sync policy. iOS background scheduling and file-access permissions remain client concerns. No sync engine is implemented in this change.
+Before implementing automatic sync, add stable source identifiers (Photos asset/resource IDs or file-provider IDs), idempotent begin/commit reconciliation, source modification versions, conflict policy, and a paginated change cursor. An upload record alone cannot reconcile a successful commit whose reply was lost. Preserve originals and Live Photo components explicitly; deletion propagation must be an explicit sync policy. Background scheduling, device-keystore access and source permissions remain platform-specific client concerns on both iOS and Android. No sync engine is implemented in this change.
+
+The same server contract applies to Android: an independent persistent device key, the same personal drive, resumable uploads, revocation, and account-scoped checkpoints. Android should keep its native credential in its platform keystore and implement its own background scheduling and permission handling; it must not reuse the browser session or copy another phone's key.
+
+Treat photo libraries, selected files/folders, WeChat, LINE, Messenger, and future integrations as separate **sync sources** feeding this shared transfer contract. A source adapter discovers authorized content, supplies stable item identifiers and versions, and describes its available operations. The server should not depend on a particular mobile OS or social app.
+
+- Extend queue/checkpoint scope with `(source_type, source_account_id, source_instance_id)`. Keep two accounts in the same app and two phones' copies distinct until an explicit reconciliation rule matches them. Local app identifiers are not assumed to be globally unique.
+- Record origin, original name/path, source item ID, modification version, capture/message timestamps where available, content checksum, and relationships between an item and its attachments. Preserve original exports with enough metadata to interpret them; do not flatten conversation context into an unlabeled media folder.
+- Model capabilities per adapter: one-time import, repeated export ingestion, incremental backup, or bidirectional sync. Initially prefer additive backup/import with explicit deletion and conflict policies. An export disappearing or a source permission being revoked must not automatically erase the archived copy.
+- Use platform-authorized access, user-selected files, supported exports, share actions, or supported APIs. Do not assume LifeDrive can read another app's private storage. Identify supported content and omissions for each integration before implementing it, including whether messages, attachments, edits, and deletions are available.
+- Deduplicate retransmissions through scoped item/version identities and checksums. Content deduplication must preserve separate source records and attachment relationships, and must not grant another household user access to the content.
+- Surface status and controls per device and per source: enabled/paused, last successful sync, pending items, permission required, and recoverable errors. Pausing one source should leave other sources running; revoking a device stops all of its sources.
+
+The archive is not automatically a restorable backup of the originating social app. Restoration and bidirectional updates require explicit support from that app and a separately defined adapter contract. These are design requirements, not claims that Android sync or any social-app integration is implemented.
 
 ## State and failure handling
 

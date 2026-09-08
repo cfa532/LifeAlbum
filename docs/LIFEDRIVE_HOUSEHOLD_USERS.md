@@ -200,8 +200,10 @@ Future acceptance scenarios: two people using identical paths remain isolated; r
 
 These are runtime acceptance criteria. Implementation has been statically compiled; no tests, live probes, node installation changes, or deployment have been performed. Legacy public sharing/anonymous delivery, avatar upload, and QR-login v1 are not enabled through the new household boundary; browser enrollment uses approved identity invitation files.
 
-## Transport revision and planned iOS sync
+## Transport revision and planned mobile/source sync
 
 The original dedicated HTTPS deployment described above is superseded for default setup by the direct-node transport in [service notes](../apps/lifedrive-identity/README.md). Node discovery, the shared HTTP browser URL, and the public app MID follow `LIFEDRIVE_REACHING_A_NODE.md`. A loopback identity service receives encrypted device requests through a fixed MApp entry. This retains native persistent device identities and uses temporary browser sessions; it does not copy the phone's authority to a browser.
 
-Future iOS photo/file synchronization uses the user's existing personal drive and independent native device key. Service upload state is resumable by its owning device, but source mapping, commit idempotency, background queues and change cursors are still required before implementing sync. See the service notes for the concrete contract and current limitations.
+Future iOS and Android photo/file synchronization uses the user's existing personal drive and independent native device key. Service upload state is resumable by its owning device, but source mapping, commit idempotency, background queues and change cursors are still required before implementing sync. See the service notes for the concrete contract and current limitations.
+
+Future source adapters also cover user-authorized WeChat, LINE, Messenger, and other social-app content. Each adapter uses the same user drive and device authority while maintaining separate source-account/item identities, checkpoints, metadata, attachment relationships, and capability declarations. Export/import and incremental backup are distinct from bidirectional sync or app restoration. Do not assume access to another app's private storage. See the service notes for source isolation, deduplication, deletion policies, and per-source controls. No Android or social-app sync implementation is included yet.

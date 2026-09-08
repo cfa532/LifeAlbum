@@ -156,8 +156,8 @@ sealed envelope; it is not built.
   appeared to work while every request was being served by AV1's wildcard vhost;
   the probe that settled it was a unique query string and AV1's access log.
 
-## Household enrollment extension (candidate, not yet deployed)
+## Household enrollment extension (0.7.19)
 
 The household identity service now has a Leither transport instead of requiring a new public HTTPS origin. `household_request` relays an encrypted, device-signed envelope to a fixed loopback service. Invitations pin a node transport key while clients retain the node-ID discovery described above. Browser sessions are per-tab and expire after eight hours; native device identities remain persistent for future photo/file sync. The normal `?n=<node-id>` URL selects the household client after node health reports activation.
 
-See [service setup and sync considerations](../apps/lifedrive-identity/README.md). This candidate still requires interpreter compatibility and deployment verification before an npm setup command can be advertised as available.
+See [service setup and sync considerations](../apps/lifedrive-identity/README.md). The 0.7.19 candidate was validated on MiniPC: the interpreted app renders and the browser encryption code completed a round trip through the local relay. Household enrollment and device/media acceptance remain separate from that compatibility check.

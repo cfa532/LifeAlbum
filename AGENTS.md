@@ -103,9 +103,11 @@ LifeDrive runs in Leither's `ixgo` interpreter, whose standard-library import
 set is smaller than ordinary Go. Do not add `regexp` or `unicode/utf8`; use
 simple byte validation and native `for range` character counting instead. A
 normal Go build cannot detect an unavailable interpreter package. When backend
-imports change, publish the candidate to the controlled `gen8` node, restart
-its Leither service, and confirm the domain renders without an import error
-before tagging the release.
+imports change, use `minipc` as the staging node until the user says otherwise.
+Publish the candidate there and confirm the explicitly published version and
+domain render without an import error before tagging the release. Leither
+activates published updates automatically; allow its cache to refresh instead
+of treating a service restart as a normal upgrade requirement.
 
 Do not restart Leither from the LifeDrive installer. Leither can host other
 applications, and the displayed LifeDrive version is local published metadata,

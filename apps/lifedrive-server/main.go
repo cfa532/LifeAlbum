@@ -49,6 +49,7 @@ func entryTable() map[string]entryFunc {
 	return map[string]entryFunc{
 		"health":                   entryHealth,
 		"household_request":        entryHouseholdRequest,
+		"household_info":           entryHouseholdInfo,
 		"household_file":           entryHouseholdFile,
 		"node_ips":                 entryNodeIPs,
 		"server_capabilities":      entryServerCapabilities,

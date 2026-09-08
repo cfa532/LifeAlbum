@@ -192,6 +192,8 @@ Leither uses several handle types with different scopes:
 - `fsid`: opened file, directory, or temporary-file resource session.
 - CID/Mac ID: immutable content identity, not a session.
 
+A new MiMei has no `last` until the first commit. Inspect `GetVar(sid, "mmversions", mid)` before resolving `last` during initial creation; use `cur` while initializing. Check private data access through the MiMei Hprose APIs and rights, not by interpreting an application-asset `/mm/` HTTP response as a permission result.
+
 Code must not substitute one kind for another merely because each is represented as a string. Opened MiMei and resource sessions must be closed on every success and failure path. Repository documentation names `MFClose` for file resources, while the current Go stub and examples expose `MMClose` for opened handles; the installed binding decides which close operation is callable.
 
 ### 5.5 File Paths as Relationships
@@ -307,7 +309,7 @@ Leither identities are rooted in asymmetric keys. A node creates and retains a h
 
 That full authentication and authorization system is still under development and should not yet be described as a production-ready application security boundary. A current practical mechanism is a per-user key file supplied to privileged operations. For example, the installed CLI exposes `--key-file` on `mimei publish` and `mimei setright`. Each user should have a distinct key; a shared node or application key would collapse user authority.
 
-MiMei rights are stored per MiMei and recipient UID. The API shape is `MMSetRight(authorSID, mid, recipientUID, right)`, with `MMGetRight(sid, mid, uid)` available to retrieve the current value. The author SID identifies the authenticated authority making the change; the recipient UID is the stable identity receiving the permission. Consequently, the grant survives the expiry of the particular browser SID used by the recipient: a later authenticated SID is mapped back to the UID when `MMOpen` evaluates access.
+MiMei rights are stored per MiMei and recipient UID. The API shape is `MMSetRight(authorSID, mid, recipientUID, right)`, with `MMGetRight(sid, mid, uid)` available to retrieve the current value. The author SID identifies the authenticated authority making the change; the recipient UID is the stable identity receiving the permission. Consequently, the grant survives the expiry of the particular browser SID used by the recipient: a later authenticated SID is mapped back to the UID when File-MiMei data operations evaluate access. On MiniPC (2026-09-08), anonymous `MMOpen` returned a non-empty handle even with rights `0`, while `MFGetData` and `MFReaddir` both returned `1101:Permission denied`, through both loopback and public RPC. A successful open is not evidence of permission to read or list contents.
 
 The `right` argument is a packed `uint64` made from Linux-style permission groups. Inside a group, read is `4`, write is `2`, and execute/use is `1`; combinations use bitwise OR, as with Unix file modes. For example, `6` is read plus write and `7` is read plus write plus execute. A larger value such as LifeDrive's `0x07276704` contains several such groups and must be interpreted using Leither's group layout rather than as one `rwx` triplet. Software changing only part of an existing grant should read it with `MMGetRight`, update the intended bits, and then call `MMSetRight` with the resulting complete mask.
 
@@ -459,9 +461,10 @@ installed node. An unavailable import fails at compile time with
 
 Two consequences follow from the absences rather than the presences:
 
-- Missing direct imports do not imply missing Leither capabilities. Use the
-  wrappers exposed by `lapi`: `InitStubByUrl(stub, url)` provides outbound Hprose
-  RPC without importing `net/http` or Hprose into the MApp. The current helper
+- Missing direct imports do not imply missing Leither capabilities.
+  `InitStubByUrl(stub, url)` is an exported Go stub helper, not the public HTTP
+  API. It provides outbound Hprose RPC without importing `net/http` or Hprose
+  into the MApp. The current helper
   converts HTTP URLs to WebSocket URLs and appends `/ws3/`; supply an origin,
   not an endpoint path. Cryptographic operations likewise require a supported
   wrapper when their direct imports are unavailable. On 2026-09-08, MiniPC
@@ -649,6 +652,29 @@ Leither exposes Hprose RPC over HTTP and WebSocket endpoints:
 https://<node-or-gateway>/webapi/
 wss://<node-or-gateway>/ws/
 ```
+
+These public endpoints are distinct from the Go `lapi.InitStubByUrl` helper,
+which currently forces WebSocket `/ws3/` and sets a 24-hour default timeout.
+LifeDrive uses explicit 60-second method timeouts for its local household calls.
+Its iOS and browser clients, and the identity service's calls back into Leither,
+already use Hprose HTTP through `/webapi/`.
+
+The network API documentation (`Leither/api/Net.md`, section 4) also documents
+outbound HTTP operations:
+
+```go
+Proxyget(sid, url string) (string, error)
+Proxypost(sid, url string, header map[string]string, postContent interface{}) (string, error)
+```
+
+Both names appear in MiniPC's public `/webapi/` method list. On 2026-09-08,
+`Proxyget` with an empty SID targeting the loopback identity-service health
+endpoint returned `5006:Insufficient permissions Run as administrator`.
+Thus public method discovery does not imply anonymous access. The checked Go
+`lapi.LApi` / `INetStub` declarations do not expose these methods directly;
+their availability over public RPC does not establish availability through the
+injected Go MApp interface. Do not replace the fixed local household connection
+with an anonymous proxy call or give pairing clients administrator credentials.
 
 A browser client creates an Hprose client with an explicit allowlist of node methods and invokes a MApp through:
 

@@ -1,12 +1,39 @@
 import SwiftUI
-import UniformTypeIdentifiers
+import UIKit
+private final class InvitationAttachment: Identifiable {
+    let id = UUID()
+    let directory: URL
+    let file: URL
 
-struct IdentityExport: FileDocument {
-    static var readableContentTypes: [UTType] { [.json] }
-    var data: Data
-    init(_ data: Data) { self.data = data }
-    init(configuration: ReadConfiguration) throws { data = configuration.file.regularFileContents ?? Data() }
-    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { FileWrapper(regularFileWithContents: data) }
+    init(data: Data) throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("lifedrive-invitation-\(UUID().uuidString)", isDirectory: true)
+        let file = directory.appendingPathComponent("lifedrive-user.identity.json")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        do {
+            try data.write(to: file, options: [.atomic, .completeFileProtection])
+        } catch {
+            try? FileManager.default.removeItem(at: directory)
+            throw error
+        }
+        self.directory = directory
+        self.file = file
+    }
+
+    deinit { try? FileManager.default.removeItem(at: directory) }
+}
+
+private struct InvitationShareSheet: UIViewControllerRepresentable {
+    let file: URL
+    let completion: (Error?) -> Void
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        let controller = UIActivityViewController(activityItems: [file], applicationActivities: nil)
+        controller.completionWithItemsHandler = { _, _, _, error in completion(error) }
+        return controller
+    }
+
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
 
 struct DevicesView: View {
@@ -14,30 +41,23 @@ struct DevicesView: View {
     @State private var devices: [[String: HproseValue]] = []
     @State private var pending: [[String: HproseValue]] = []
     @State private var members: [[String: HproseValue]] = []
-    @State private var export = IdentityExport(Data())
-    @State private var exporting = false
+    @State private var invitationAttachment: InvitationAttachment?
+    @State private var invitationTask: Task<Void, Never>?
+    @State private var preparingInvitation = false
     @State private var working = false
     @State private var selectedID = ""
     @State private var newName = ""
     @State private var renaming = false
     @State private var removing = false
     @State private var error: String?
-    @State private var recoverySecret = ""
-    @State private var exportName = "lifedrive-user.identity"
 
     var body: some View {
         List {
             Section {
-                Button("Add my device") { invite("devices.invite") }
-                Button("Export recovery backup") { invite("recovery.export") }
-                if model.identity?.household?.administrator == true { Button("Invite a household member") { invite("household.invite") } }
-            } footer: { Text("Send the invitation file to the new device. Approve its matching code here. Each device keeps its own key.") }
-            if !recoverySecret.isEmpty {
-                Section("Save your recovery secret separately") {
-                    Text(recoverySecret).font(.footnote.monospaced()).textSelection(.enabled)
-                    Text("Keep this secret separate from the encrypted recovery file. A new export replaces the previous recovery secret. Recovery removes access from all previous devices.")
-                }
-            }
+                NavigationLink("Pair a browser") { BrowserPairingView() }
+                Button("Pair another device") { invite("devices.invite") }
+                if model.identity?.household?.administrator == true { Button("Invite another user") { invite("household.invite") } }
+            } footer: { Text("Pair your own devices with your drive, or invite another person to create their own private drive on this node.") }
             if !pending.isEmpty {
                 Section("Waiting for approval") {
                     ForEach(pending.indices, id: \.self) { index in
@@ -77,7 +97,7 @@ struct DevicesView: View {
                 }
             }
             if !members.isEmpty {
-                Section("Household") {
+                Section("People on this node") {
                     ForEach(members.indices, id: \.self) { index in
                         let row = members[index]
                         LabeledContent(row["display_name"]?.stringValue ?? "Member", value: row["state"]?.stringValue ?? "")
@@ -86,6 +106,16 @@ struct DevicesView: View {
             }
         }
         .disabled(working)
+        .overlay {
+            if preparingInvitation {
+                VStack(spacing: 14) {
+                    ProgressView("Creating invitation…")
+                    Button("Cancel") { invitationTask?.cancel() }
+                }
+                .padding(24)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+            }
+        }
         .navigationTitle("My devices")
         .task { await refresh() }
         .refreshable { await refresh() }
@@ -100,9 +130,13 @@ struct DevicesView: View {
         .alert("Device management", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
             Button("OK") { error = nil }
         } message: { Text(error ?? "") }
-        .fileExporter(isPresented: $exporting, document: export, contentType: .json, defaultFilename: exportName) { result in
-            if case .failure(let failure) = result { error = failure.localizedDescription }
+        .sheet(item: $invitationAttachment) { attachment in
+            InvitationShareSheet(file: attachment.file) { failure in
+                if let failure { error = failure.localizedDescription }
+                invitationAttachment = nil
+            }
         }
+        .onDisappear { invitationTask?.cancel() }
     }
 
     private func refresh() async {
@@ -128,19 +162,23 @@ struct DevicesView: View {
         }
     }
     private func invite(_ op: String) {
-        Task {
-            working = true; defer { working = false }
+        guard !working else { return }
+        working = true
+        preparingInvitation = true
+        invitationTask = Task {
+            defer { working = false; preparingInvitation = false; invitationTask = nil }
             do {
                 guard let result = try await model.client?.householdCall(op) else { return }
+                try Task.checkCancellation()
                 var json: [String: Any] = [:]
                 let source = result["file"]?.mapValue ?? result
-                recoverySecret = result["recovery_secret"]?.stringValue ?? ""
-                exportName = op == "recovery.export" ? "lifedrive-recovery" : "lifedrive-user.identity"
                 for (key, value) in source {
                     switch value { case .int(let n): json[key] = n; case .string(let s): json[key] = s; default: break }
                 }
-                export = IdentityExport(try JSONSerialization.data(withJSONObject: json, options: [.prettyPrinted, .sortedKeys]))
-                exporting = true
+                let data = try JSONSerialization.data(withJSONObject: json, options: [.prettyPrinted, .sortedKeys])
+                invitationAttachment = try InvitationAttachment(data: data)
+            } catch is CancellationError {
+                // Cancellation leaves the current identity intact.
             } catch { self.error = error.localizedDescription }
         }
     }

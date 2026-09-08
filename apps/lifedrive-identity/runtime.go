@@ -26,9 +26,11 @@ type leitherRPC struct {
 	MMCreate     func(string, string, string, string, byte, uint64) (string, error)
 	MMOpen       func(string, string, string) (string, error)
 	MMClose      func(string) error
+	MMGetRight   func(string, string, string) (uint64, error)
 	MFSetData    func(string, []byte, int64) (int, error)
 	MFTruncate   func(string, int64) error
 	MFGetData    func(string, int64, int) ([]byte, error)
+	MFReaddir    func(string, int) (any, error)
 	MMBackup     func(string, string, string, ...string) (string, error)
 	RunMApp      func(string, map[string]string, []any) (any, error)
 }
@@ -153,11 +155,14 @@ func (rt *runtime) provision(u *user) error {
 			return errors.New("MiMei identity changed during provisioning")
 		}
 		*item.mid = mid
-		// Capability detection is part of enrollment, not an assumed permission
-		// mask. An unsafe runtime cannot activate a household account.
-		if handle, e := rt.rpc.MMOpen("", mid, "cur"); e == nil {
-			_ = rt.rpc.MMClose(handle)
-			return errors.New("Leither permits anonymous access to the private MiMei; household setup stopped")
+		right, rightErr := rt.rpc.MMGetRight(sid, mid, "")
+		if rightErr != nil || right != rt.cfg.PrivateRight {
+			return errors.New("private MiMei rights could not be verified")
+		}
+		// MMOpen allocates a handle even without read permission. Verify the
+		// data operations, where Leither enforces the MiMei's rights.
+		if err := rt.verifyPrivateRPC(mid, "cur"); err != nil {
+			return err
 		}
 	}
 	if err = rt.route(u, true); err != nil {
@@ -167,8 +172,17 @@ func (rt *runtime) provision(u *user) error {
 	if err != nil {
 		return err
 	}
-	if err = rt.verifyPrivateHTTP(u.DriveMID); err != nil {
+	if err = rt.verifyPrivateRPC(u.DriveMID, "last"); err != nil {
 		return err
+	}
+	handle, err := rt.rpc.MMOpen(sid, u.DriveMID, "last")
+	if err != nil {
+		return errors.New("private drive readback failed")
+	}
+	_, err = rt.rpc.MFReaddir(handle, 1)
+	_ = rt.rpc.MMClose(handle)
+	if err != nil {
+		return errors.New("private drive readback failed")
 	}
 	return rt.route(u, false)
 }
@@ -225,7 +239,10 @@ func (rt *runtime) identity(u *user) error {
 	if err != nil || string(read) != string(bytes) {
 		return errors.New("identity commit verification failed")
 	}
-	return rt.verifyPrivateHTTP(u.IdentityMID)
+	if err := rt.verifyPrivateRPC(u.IdentityMID, "last"); err != nil {
+		return err
+	}
+	return nil
 }
 func (rt *runtime) entry(u *user, entry string, values map[string]string, chunk []byte) (map[string]any, error) {
 	sid, err := rt.login(u)
@@ -248,7 +265,10 @@ func (rt *runtime) entry(u *user, entry string, values map[string]string, chunk 
 	result, err := rt.rpc.RunMApp(entry, req, args)
 	if err != nil {
 		delete(rt.sessions, u.ID)
-		return nil, errors.New("Leither operation unavailable; retry with a fresh request")
+		if core.IsTimeoutError(err) {
+			return nil, fmt.Errorf("Leither %s timed out; retry to resume the pending operation", entry)
+		}
+		return nil, fmt.Errorf("Leither %s unavailable; retry with a fresh request", entry)
 	}
 	env, ok := normalize(result).(map[string]any)
 	if !ok {

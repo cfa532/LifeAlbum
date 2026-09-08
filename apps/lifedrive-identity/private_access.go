@@ -1,41 +1,32 @@
 package main
 
 import (
-	"encoding/json"
 	"errors"
-	"io"
-	"net/http"
 	"strings"
-	"time"
 )
 
-// Direct discovery leaves Leither's own endpoints reachable. Enrollment must
-// therefore verify the raw MiMei route too, not just the broker's RPC policy.
-// Indeterminate responses stop activation rather than accepting a configuration
-// flag as evidence that private identity records are protected.
-func (rt *runtime) verifyPrivateHTTP(mid string) error {
-	if rt.cfg.Transport != "leither" {
+// Leither permits allocating a MiMei handle without granting access to its
+// contents. Both byte reads and directory reads must explicitly deny access;
+// an empty result, missing version, or unrelated error is not evidence of privacy.
+func nativePermissionDenied(err error) bool {
+	return err != nil && strings.EqualFold(strings.TrimSpace(err.Error()), "1101:Permission denied")
+}
+func (rt *runtime) verifyPrivateRPC(mid, version string) error {
+	handle, err := rt.rpc.MMOpen("", mid, version)
+	if nativePermissionDenied(err) {
 		return nil
 	}
-	client := &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	for _, suffix := range []string{"", "/"} {
-		response, err := client.Get(strings.TrimRight(rt.cfg.Upstream, "/") + "/mm/" + mid + ":last" + suffix)
-		if err != nil {
-			return errors.New("could not verify native private MiMei access")
-		}
-		data, readErr := io.ReadAll(io.LimitReader(response.Body, 65537))
-		response.Body.Close()
-		if readErr != nil {
-			return errors.New("could not verify native private MiMei access")
-		}
-		if response.StatusCode == 401 || response.StatusCode == 403 || response.StatusCode == 404 {
-			continue
-		}
-		var failure map[string]any
-		if response.StatusCode == 200 && json.Unmarshal(data, &failure) == nil && failure["success"] == false {
-			continue
-		}
-		return errors.New("Leither raw MiMei route did not deny anonymous access; household activation stopped")
+	if err != nil || handle == "" {
+		return errors.New("could not verify native private MiMei access")
+	}
+	defer rt.rpc.MMClose(handle)
+	_, readErr := rt.rpc.MFGetData(handle, 0, 1)
+	_, listErr := rt.rpc.MFReaddir(handle, 1)
+	if readErr == nil || listErr == nil {
+		return errors.New("Leither permits anonymous reads of the private MiMei; household setup stopped")
+	}
+	if !nativePermissionDenied(readErr) || !nativePermissionDenied(listErr) {
+		return errors.New("could not verify native private MiMei read permissions")
 	}
 	return nil
 }

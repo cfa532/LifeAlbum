@@ -10,9 +10,21 @@ import (
 // The endpoint is fixed to this node. The helper supplies Leither's Hprose
 // transport without importing network packages into the interpreter.
 type householdStub struct {
+	HouseholdInfo    func() (string, error)              `timeout:"5000"`
 	HouseholdClose   func() error                        `timeout:"1000"`
 	HouseholdRequest func(string) (string, error)        `timeout:"60000"`
 	HouseholdFile    func(string, int64) (string, error) `timeout:"60000"`
+}
+
+func entryHouseholdInfo(c *ctx) (any, error) {
+	rpc := householdClient()
+	defer rpc.HouseholdClose()
+	raw, err := rpc.HouseholdInfo()
+	value, err := householdResponse(raw, err)
+	if err != nil {
+		return nil, err
+	}
+	return ok(c, value), nil
 }
 
 func householdClient() *householdStub {

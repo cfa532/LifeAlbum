@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -23,6 +24,10 @@ func (s *service) householdRPC() http.Handler {
 	rpc := core.NewService()
 	rpc.MaxRequestLength = 10 * 1024 * 1024
 	slots := make(chan struct{}, 8)
+	rpc.AddFunction(func() (string, error) {
+		value, err := json.Marshal(map[string]any{"node_id": s.cfg.NodeID, "app_id": s.cfg.AppID, "transport_key": base64.RawURLEncoding.EncodeToString(s.tunnelKey.PublicKey().Bytes()), "browser_pairing": 1})
+		return string(value), err
+	}, "HouseholdInfo")
 	// InitStubByUrl does not expose Client.Close. HouseholdClose releases each
 	// completed MApp call. Abandoned connections close after 90 seconds of
 	// inactivity, while active file chunks reuse the same connection.

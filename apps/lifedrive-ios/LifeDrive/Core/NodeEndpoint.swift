@@ -1,100 +1,43 @@
 import Foundation
 
-/// Where this household's node is, from a phone.
-///
-/// A phone is not a browser: no mixed-content rule, no secure-origin
-/// requirement, and no reason for a household's bytes to leave the house. So a
-/// direct address is the goal and the gateway is the fallback -- the reverse of
-/// the web client's order.
+/// Resolves the household directly through Leither entry pages. No gateway hop.
 actor NodeEndpoint {
-    static let gatewayHost = "https://gw.inoku.uk"
-
     private let nodeID: String
     private var resolved: URL?
-    /// True while the answer is the gateway. It is a way through, not the node's
-    /// address, so it is never treated as settled.
-    private var onFallback = false
-    private var lastDirectAttempt = Date.distantPast
-    /// How often to go looking for a direct route while on the gateway.
-    private let directRetry: TimeInterval = 20
+    private var resolving: Task<URL?, Never>?
 
     init(nodeID: String) {
         self.nodeID = nodeID
-        // Stored as a string, not with url(forKey:). That accessor turns a
-        // plain string value into a file URL -- file:///https:/... -- which
-        // fails silently and forever.
         let cached = UserDefaults.standard.string(forKey: Self.cacheKey(nodeID)).flatMap(URL.init(string:))
-        resolved = cached
-        // An older build cached the gateway as though it were an answer. Nothing
-        // would ever have dislodged it: the gateway serves RPC perfectly well,
-        // so no call fails, so nothing re-resolves -- and video stays broken
-        // because the gateway drops Range.
-        onFallback = cached?.absoluteString.hasPrefix(Self.gatewayHost) ?? false
+        // Drop addresses saved by builds that routed through the old gateway.
+        if let cached, cached.host != "gw.inoku.uk" {
+            resolved = cached
+        } else {
+            UserDefaults.standard.removeObject(forKey: Self.cacheKey(nodeID))
+        }
     }
 
     private static func cacheKey(_ nodeID: String) -> String { "lifedrive.node-endpoint.\(nodeID)" }
 
-    static func gatewayURL(for nodeID: String) -> URL? {
-        guard nodeID.count == 27 else { return nil }
-        return URL(string: "\(gatewayHost)/n/\(nodeID)")
-    }
-
     func current() async -> URL? {
-        if let resolved, !onFallback { return resolved }
-        // On the gateway, keep looking for the node itself. Throttled, because
-        // this runs before calls rather than in the background.
-        if onFallback, Date().timeIntervalSince(lastDirectAttempt) < directRetry { return resolved }
-        lastDirectAttempt = Date()
-        guard let endpoint = await resolve() else { return resolved }
-        resolved = endpoint
-        // Only a direct address is remembered. Persisting the gateway is what
-        // pinned a phone to it across launches.
-        if onFallback {
-            UserDefaults.standard.removeObject(forKey: Self.cacheKey(nodeID))
-        } else {
+        guard !Task.isCancelled else { return nil }
+        if let resolved { return resolved }
+        if let resolving { return await resolving.value }
+        let task = Task { await firstResponding(await bootstrapAddresses()) }
+        resolving = task
+        let endpoint = await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
+        resolving = nil
+        if let endpoint {
+            resolved = endpoint
             UserDefaults.standard.set(endpoint.absoluteString, forKey: Self.cacheKey(nodeID))
         }
         return endpoint
     }
 
-    /// Drops the address after a transport failure, so the next call resolves
-    /// again. A home connection's address moves; this is what recovers from it.
     func retire() {
         resolved = nil
-        onFallback = false
-        lastDirectAttempt = .distantPast
         UserDefaults.standard.removeObject(forKey: Self.cacheKey(nodeID))
     }
-
-    private func resolve() async -> URL? {
-        guard let gateway = Self.gatewayURL(for: nodeID) else { return nil }
-        // The gateway is both how the addresses are looked up and the way
-        // through when none of them answers -- but it cannot serve video, since
-        // it drops Range headers, so reaching the node directly is the goal.
-        let advertised = await nodeAddresses(through: gateway)
-        if let direct = await firstResponding(advertised) {
-            onFallback = false
-            return direct
-        }
-        // The gateway is one machine, and until now the only way a phone could
-        // find its node at all: with it down, a phone whose remembered address
-        // had also gone was simply lost. Any node running LifeDrive can answer
-        // node_ips, because that entry is a DHT lookup rather than a registry
-        // of the gateway's own.
-        //
-        // Only when the gateway said nothing. An answer that no address
-        // responded to is not a reason to ask again elsewhere: both read the
-        // same DHT record, so a second source returns the same list, and this
-        // runs every time the fallback re-checks for a direct route.
-        if advertised.isEmpty, let direct = await firstResponding(await bootstrapAddresses()) {
-            onFallback = false
-            return direct
-        }
-        onFallback = true
-        return gateway
-    }
-
-    // MARK: - Finding the node without the gateway
 
     /// The entry pages to ask, in order.
     ///
@@ -132,23 +75,38 @@ actor NodeEndpoint {
 
     /// This node's addresses, learned from a node that is not the gateway.
     private func bootstrapAddresses() async -> [URL] {
-        for page in Self.bootstrapPages {
-            guard let url = URL(string: page.contains("://") ? page : "https://\(page)"),
-                  let html = await Self.fetchPage(url) else { continue }
-            let entry = Self.entryParameters(in: html)
-            guard let advertised = entry.addresses else { continue }
-            for host in Self.entryCandidates(in: advertised) {
-                // Short: this is already the slow path, and the next candidate
-                // is a different machine.
-                let client = HproseClient(endpoint: host, timeout: 8)
-                guard let data = try? await client.runMApp("node_ips", request: ["node_id": nodeID],
-                                                           appID: entry.applicationID ?? LifeDrive.appID),
-                      let list = data["addresses"]?.listValue else { continue }
-                let usable = Self.routable(list.compactMap { $0.stringValue })
-                if !usable.isEmpty { return usable }
+        let expected = nodeID
+        return await withTaskGroup(of: [URL].self) { pages in
+            for page in Self.bootstrapPages.prefix(4) {
+                pages.addTask {
+                    guard !Task.isCancelled,
+                          let url = URL(string: page.contains("://") ? page : "http://" + page),
+                          let html = await Self.fetchPage(url),
+                          let advertised = Self.entryParameters(in: html).addresses else { return [] }
+                    return await withTaskGroup(of: [URL].self) { nodes in
+                        for host in Self.entryCandidates(in: advertised).prefix(4) {
+                            nodes.addTask {
+                                guard !Task.isCancelled else { return [] }
+                                let value = try? await HproseClient(endpoint: host, timeout: 4)
+                                    .invoke("GetVar", [.string(""), .string("ips"), .string(expected)])
+                                guard let addresses = value?.stringValue else { return [] }
+                                return Self.routable(addresses.split(separator: ",").map(String.init))
+                            }
+                        }
+                        for await result in nodes where !result.isEmpty {
+                            nodes.cancelAll()
+                            return result
+                        }
+                        return []
+                    }
+                }
             }
+            for await result in pages where !result.isEmpty {
+                pages.cancelAll()
+                return result
+            }
+            return []
         }
-        return []
     }
 
     private static func fetchPage(_ url: URL) async -> String? {
@@ -284,15 +242,6 @@ actor NodeEndpoint {
         return ranked.sorted { $0.metric < $1.metric }
     }
 
-    private func nodeAddresses(through gateway: URL) async -> [URL] {
-        // Short: a slow gateway is no reason to wait when the gateway is itself
-        // the fallback.
-        let client = HproseClient(endpoint: gateway, timeout: 10)
-        guard let data = try? await client.runMApp("node_ips", request: ["node_id": nodeID]),
-              let list = data["addresses"]?.listValue else { return [] }
-        return Self.routable(list.compactMap { $0.stringValue })
-    }
-
     /// Usable addresses, household first.
     ///
     /// A node advertises everything it is bound to. Loopback and link-local can
@@ -340,6 +289,7 @@ actor NodeEndpoint {
         for pair in stride(from: 0, to: candidates.count, by: 2).map({
             Array(candidates[$0..<min($0 + 2, candidates.count)])
         }) {
+            guard !Task.isCancelled else { return nil }
             if let winner = await race(pair) { return winner }
         }
         return nil
@@ -350,10 +300,9 @@ actor NodeEndpoint {
             let expected = nodeID
             for candidate in pair {
                 group.addTask {
-                    let health = try? await HproseClient(endpoint: candidate, timeout: 4)
-                        .runMApp("health", request: [:])
-                    guard health?["status"]?.stringValue == "ok",
-                          health?["node_id"]?.stringValue == expected else { return nil }
+                    let identity = try? await HproseClient(endpoint: candidate, timeout: 4)
+                        .invoke("GetVar", [.string(""), .string("hostid")])
+                    guard identity?.stringValue == expected else { return nil }
                     return candidate
                 }
             }

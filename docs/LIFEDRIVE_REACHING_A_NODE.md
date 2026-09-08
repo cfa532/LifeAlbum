@@ -1,7 +1,7 @@
 # Reaching a household node
 
-Status: running. The web client no longer routes through the node-id gateway;
-the iOS client uses it only when discovery fails. This supersedes the client
+Status: the current web and iOS source both resolve direct node addresses without
+routing through the node-id gateway. The iOS change requires an updated app build. This supersedes the client
 half of `LIFEDRIVE_NODE_ID_GATEWAY.md`, which still describes the gateway
 service itself accurately.
 
@@ -17,9 +17,10 @@ app is not.
 resolve **any** other. Measured against minipc, gen8 and AV1 for two different
 household ids, all three answered for both.
 
-So resolution is: ask a node that runs LifeDrive for the household node's
-advertised addresses, check that one of them answers `health` with the expected
-`node_id`, and use it. The identity check is not optional — `192.168.1.5` exists
+So resolution is: ask a node for the target node's advertised addresses, verify
+the identity at a candidate address, and use it. The web resolver uses app
+`health`; the updated iOS resolver uses public `GetVar("", "hostid")` without
+loading the interpreted app. The identity check is not optional — `192.168.1.5` exists
 on every network, so away from home an address may not fail but answer, from
 somebody else's machine.
 
@@ -91,9 +92,11 @@ the question never arises.
 ## What each client does
 
 **iOS** (`NodeEndpoint`) remembers the last direct address and returns it with no
-lookup at all. On a miss it asks the gateway's `node_ips`, and if the gateway
-says nothing, walks the published entry pages instead. Only a direct address is
-remembered; the gateway is a way through, never an answer.
+lookup. On a miss it reads the published Leither entry pages in parallel, asks
+the advertised providers through public HTTP `GetVar("", "ips", nodeID)`, and
+checks candidate identity with `GetVar("", "hostid")`. These checks do not load
+the interpreted LifeDrive app. Old gateway cache entries are discarded; there
+is no gateway lookup or fallback. Concurrent calls share one resolution task.
 
 **Web** (`leitherRuntime.ts`) keeps the page origin when the page is served by a
 node, and otherwise resolves as above from the entry pages. It holds no gateway
@@ -102,12 +105,15 @@ household addresses the node itself advertises, because the first address that
 answered is not necessarily the right one — a browser that resolved from outside
 the house would otherwise keep the public address while sitting next to the node.
 
-**The phone offers the browser its address.** The scan screen shows the link to
-open on a computer: `http://drive.inoku.uk/?n=<node id>` by default, and — only
-when this phone reached its node on a household address — a *Local network*
-choice giving `http://<lan address>:8080/entry?aid=<app>&ver=last`. That second
-page is served by the node, so its origin is private and the browser is fast for
-the same reason the phone is.
+**The phone offers the browser its address.** In the updated household flow,
+**My devices → Pair a browser** offers
+`http://<resolved-host>:<port>/entry?aid=<app>&ver=last&household=1&n=<node-id>`.
+This loads the node's published bundle. A LAN address requires the computer to
+be on the same network. The legacy scan screen retains the shared
+`http://drive.inoku.uk/?n=<node-id>` link and a local-network option. The new
+household pairing MApp and iOS app have been installed; the matching identity
+service still requires its operator restart. See the
+[session implementation record](LIFEDRIVE_SESSION_2026-09-08.md).
 
 ## Addressing today
 
@@ -116,13 +122,13 @@ the same reason the phone is.
 | `drive.inoku.uk` | the published client, static, from nginx on AV1 | **http only**, DNS-only at Cloudflare | HTTPS would forbid it from reaching any node directly |
 | `lifedrive.inoku.uk` | the same client, from AV1's Leither | http | entry page: its `setParam` names the application and every node running it |
 | `minipc.inoku.uk` | the same client, from minipc's Leither | http | second entry page, so no single machine is the way in |
-| `gw.inoku.uk` | the node-id gateway on AV1 | https | iOS discovery and last-resort route; no longer in the web client |
+| `gw.inoku.uk` | legacy node-id gateway on AV1 | https | not used by current web or updated iOS source; old iOS builds may still contact it |
 
 `drive.inoku.uk` answers HTTPS with a `*.cnvpn.us` certificate, which fails
 validation for that name. That is deliberate: browsers upgrade `http://` links
 when HTTPS works, and an upgraded page cannot reach a node at all.
 
-## Sign-in and why the node id is in the link
+## Legacy sign-in and why the node id is in the link
 
 `qr_login_deposit` requires `requireAccess(c, "modify", "drive")` **and**
 `ownsDrive(c, access)`: the depositor must own the drive on the node receiving
@@ -156,8 +162,14 @@ sealed envelope; it is not built.
   appeared to work while every request was being served by AV1's wildcard vhost;
   the probe that settled it was a unique query string and AV1's access log.
 
-## Household enrollment extension (0.7.19)
+## Household enrollment extension (0.7.20 and MiniPC fixes)
 
 The household identity service now has a Leither transport instead of requiring a new public HTTPS origin. `household_request` forwards an encrypted, device-signed envelope directly over Leither’s `lapi.InitStubByUrl` Hprose WebSocket client to the fixed loopback identity service (`127.0.0.1:4811/ws3/`). The service exposes only encrypted requests and authorized file chunks; the filesystem mailbox used in 0.7.19 has been removed from the source. Invitations pin a node transport key while clients retain the node-ID discovery described above. Browser sessions are per-tab and expire after eight hours; native device identities remain persistent for future photo/file sync. The normal `?n=<node-id>` URL selects the household client after node health reports activation.
 
-See [service setup and sync considerations](../apps/lifedrive-identity/README.md). The 0.7.19 candidate was validated on MiniPC: the interpreted app renders and the browser encryption code completed a round trip through the local relay. Household enrollment and device/media acceptance remain separate from that compatibility check.
+Public iOS/browser calls enter Leither through Hprose HTTP `/webapi/`; the identity service also uses `/webapi/` for upstream MiMei operations. `InitStubByUrl` supplies only the local WebSocket connection described above. It is distinct from Leither's public outbound HTTP methods `Proxyget` and `Proxypost`; an anonymous `Proxyget` call on MiniPC requires administrator permission.
+
+On 2026-09-08, the user confirmed successful iPhone household pairing on MiniPC after the systemd setup and native MiMei permission-check fixes. The corrected MApp was backed up and published as version `170` under the same app MID and loaded without restarting Leither. The identity-service binary was updated separately; these later service/installer fixes are not part of npm 0.7.20. Broader device, multi-user isolation, and media/sync acceptance remain separate. MiniPC is the active target until instructed otherwise. See [service setup, validation status, and sync considerations](../apps/lifedrive-identity/README.md).
+
+### Separate household pairing actions
+
+The household **Pair a browser** screen now offers the node-hosted HTTP `/entry?aid=…&ver=last&household=1&n=…` address and opens the scanner. This loads the published client directly; the static `drive.inoku.uk` snapshot is a separate deployment and must not be assumed to contain a newly published UI. A LAN URL requires the browser to share that network. **Pair another device** immediately shares an invitation attachment. Both use independent device keys for the same personal drive; browser pairing uses signed QR approval instead of importing a file. These follow-up source changes are built but still need activation and interactive acceptance on the updated phone and service. MiniPC publication stalled before upload; the pending helper was stopped and the previously installed files were restored.

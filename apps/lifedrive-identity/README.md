@@ -2,6 +2,8 @@
 
 This compiled service implements mobile-led household enrollment and per-user storage authority. It runs beside Leither, outside the distributed MApp. The existing single-owner mode remains available when `lifeDrive.households.json` is absent.
 
+See the [2026-09-08 implementation record](../../docs/LIFEDRIVE_SESSION_2026-09-08.md) for confirmed MiniPC setup, the subsequent version `172` publication and iPhone installation, and activation/release status.
+
 ## Implemented
 
 - One-time node claims and household-member invitations, bound to an independently generated mobile key.
@@ -11,7 +13,7 @@ This compiled service implements mobile-led household enrollment and per-user st
 - Temporary, per-tab browser keys with server-enforced eight-hour expiry; persistent native keys in iOS Keychain.
 - Device-scoped uploads and expiring download tickets, checked again after every bounded file chunk.
 - Per-drive staging reconstructed from committed state, serialized mutations, and no fallback to a new empty drive when an existing drive cannot be read.
-- Encrypted per-user recovery export and mobile recovery that revokes previous devices and consumes the recovery secret.
+- Older encrypted recovery APIs and formats remain for compatibility. Recovery export and secret entry are removed from the app; a dedicated node-operator repair command remains future work.
 - Fresh household setup with an empty personal drive; no legacy-file migration or old owner credential is required.
 
 ## Node discovery and setup
@@ -24,19 +26,23 @@ The invitation carries an X25519 node public key. Every request uses a fresh eph
 
 The HTTP web client retains the trust limitations described in the reaching-a-node document: active replacement of the delivered JavaScript is not prevented by an encrypted API. Browser download tickets currently stream through HTTP; do not describe those downloads as encrypted transport. Native media uses authenticated encrypted bounded reads through the existing cache/resource loader, including range requests, instead of an expiring bearer URL.
 
-Direct mode depends on native Leither MiMei rights. It requires creation policy `0`, rejects anonymous `MMOpen`, and checks the raw `/mm` routes for the new drive and committed identity before activating enrollment. An unavailable or ambiguous raw-route result stops activation. This does not claim encryption at rest or protection against the node administrator or a separately configured raw CID/file export. Existing optional TLS mode retains its explicit upstream-isolation requirement.
+Direct mode depends on native Leither MiMei rights. It requires creation policy `0`, reads the stored default rights back, and requires anonymous byte reads and directory listings to return Leither’s explicit permission-denied error. `MMOpen` may return a handle without granting either operation. Committed drive and identity data must also be readable through the user authority’s session. The application-asset HTTP route is not a permission API and is not used to gate enrollment. This does not claim encryption at rest or protection against the node administrator or a separately configured raw CID/file export. Existing optional TLS mode retains its explicit upstream-isolation requirement.
 
-The setup command for the matching release is:
+The published installer baseline used on MiniPC was:
 
 ```bash
-npx --yes @inoku/lifedrive@0.7.19 --upgrade --household
+npx --yes @inoku/lifedrive@0.7.20 --upgrade --household
 ```
+
+Successful pairing on 2026-09-08 also required the MiniPC fixes recorded below. Those identity-service and installer fixes are not included in the immutable npm 0.7.20 package; a new npm release is still required to distribute them. The corrected MApp was published under the existing application MID.
 
 The helper discovers the running node's ID and local port, preserves the published app MID, creates private configuration under `<Leither root>/.lifedrive-household/`, and prints a ten-minute setup invitation. On Linux it installs and starts **only** `lifedrive-identity.service` through sudo, under the invoking account. It never restarts Leither. On macOS it prints the foreground start command. The configuration and binary can also be run manually.
 
-On iPhone, open **Settings → Set up household users**, paste the invitation and enter the names. Claiming creates an empty personal drive. Existing legacy files are not imported. **My devices → Add my device** exports a binding invitation for another native device or browser; approve the matching code on the existing manager. The ordinary browser URL detects household mode through node health after setup.
+On iPhone, open **Settings → Set up users**, paste the invitation and enter the names. Claiming creates an empty personal drive. Existing legacy files are not imported. **My devices → Pair another device** creates a binding invitation and immediately opens the system share sheet. Send it through AirDrop or a compatible messaging/social app; **Save to Files** is one optional destination, not a prerequisite. Import the attachment on the new device and approve the matching code on the existing manager. **Invite another user** uses the same share sheet. Recovery export and recovery-secret entry are removed from the app; users without a working paired device are directed to the node operator. The ordinary browser URL detects household mode through node health after setup.
 
-If the initial invitation expires before pairing, stop only the identity service and rerun setup. A reserved or completed user claim cannot be reset by issuing another invitation: resume the original claim instead. An ordinary npm upgrade preserves configured users; restart only the identity service when its binary changes.
+The share sheet uses a temporary attachment that is removed when sharing is completed or dismissed; it does not require a persistent copy in iCloud Drive or the user's Files folders. This source change requires an updated iOS app. **Pair a browser** is a separate screen: copy/share the node-hosted HTTP browser URL, open it on the computer, scan the browser QR in LifeDrive, and approve. The browser opens the personal drive automatically. The node-hosted URL loads the published MApp bundle; it does not depend on the separately hosted static browser copy being updated. A LAN address requires the computer to be on the same network.
+
+If an unused invitation expires before a claim is reserved, stop only the identity service and rerun setup. Once a claim is reserved, retry with the original invitation on the same phone: the pending device key and claim can resume after the ten-minute expiry. Do not clear the phone's pending identity or generate a replacement invitation to recover that claim. A completed claim must not be reset; add further devices through My devices. An ordinary npm upgrade preserves configured users; restart only the identity service when its binary changes.
 
 The optional private `app_version` configuration is for staging an explicit published version; normal installations leave it unset and follow `last`. The MApp advertises `household_transport=1` as well as the existing household protocol. Setup refuses an older app and attempts synchronization once. Publishing the same app MID remains the application update mechanism.
 
@@ -75,12 +81,42 @@ Downloaded local copies cannot be recalled. iOS caches are scoped by user and dr
 
 Household setup creates a new empty personal drive and profile. Preserving previous uploaded files is not a requirement. The service does not read or adopt the legacy drive pointer, request a legacy owner passport, or copy old profiles, shares, or device identities. Existing files on the node are left untouched and are not attached to the new household. This does not change the preservation of data during upgrades of an already configured household.
 
-On a paired legacy phone, Settings → Set up household users accepts the new node invitation. Other devices enroll again using a new user invitation. Public share links, anonymous delivery, avatar uploads, and QR-login v1 remain refused by the household service until they have a scoped private-service adapter. The legacy installation path retains its existing behavior. The new browser uses invitation-file approval.
+On a paired legacy phone, **Settings → Set up users** accepts the new node invitation. Other devices enroll again using a new user invitation. Public share links, anonymous delivery, avatar uploads, and QR-login v1 remain refused by the household service until they have a scoped private-service adapter. The legacy installation path retains its existing behavior. The household browser uses QR approval by a mobile device manager; other native devices retain invitation-file approval.
 
-Use My devices → Export recovery backup to save the encrypted file and its separately displayed recovery secret. A new export replaces the previous secret. Importing that recovery file in mobile with its secret creates a new mobile credential and revokes existing devices. Recovery restores access on the current node from its latest protected journal; it never imports an old device list. Loss of the entire node requires an operator restore of the protected service directory and MiMei data. An authority-key compromise requires a separately planned key/drive migration.
+Recovery is an operator-assisted task on the node when no existing device manager can enroll a replacement. The app no longer exports a recovery file or asks for a recovery secret. Existing recovery endpoints and formats remain for compatibility, but a dedicated local repair command is not added by this UI change. Any future repair command must explicitly identify the user, bind a fresh device key, preserve the existing personal-drive MID, and revoke lost device access.
 
 ## Validation status
 
-The source is implemented for static compilation and review. No live Leither capability check, node data change, or automated test suite was run during implementation. Before release, explicitly authorize the runtime acceptance checks listed in `docs/LIFEDRIVE_HOUSEHOLD_USERS.md`, especially private rights, multi-user file isolation, revocation during upload/download, interrupted enrollment, and fresh setup. Do not describe a successful compiler build as proof of those runtime properties.
+On 2026-09-08, the user confirmed successful iPhone household pairing on MiniPC after the fixes below. This records completion of the reported setup flow, including its provisioning interruption; it is not acceptance of every recovery scenario or additional-device flow. MiniPC remains the deployment target until the user directs otherwise.
+
+- Fixed the generated systemd unit's `WorkingDirectory` quoting and made setup verify service readiness before displaying the invitation.
+- Replaced the incorrect assumption that anonymous `MMOpen` must fail. With private rights `0`, MiniPC returns a handle but denies both `MFGetData` and `MFReaddir` with `1101:Permission denied`, through loopback and public RPC. Setup reads back stored rights and verifies owner access to committed drive and identity data.
+- Removed the application-asset `/mm/` HTTP status check from enrollment. A generic HTTP 500 does not establish MiMei read permissions; use the native MiMei operations instead.
+- Made first-run drive initialization inspect `mmversions` before resolving `last`. The exact cause of the earlier slow `RunMApp` failure was not established; the service now identifies the failing operation and distinguishes recognized timeouts.
+- Installed the corrected identity binary and published the MApp as MiMei version `170`, preserving the application MID. The interpreted app loaded successfully without restarting Leither. Loading a replaced identity binary requires restarting only `lifedrive-identity.service`.
+
+The transport check also confirmed that public clients and the identity service's upstream calls use Hprose HTTP `/webapi/`. Only the MApp-to-identity-service connection uses the exported `lapi.InitStubByUrl` WebSocket helper. Public outbound HTTP methods `Proxyget` and `Proxypost` are listed by MiniPC; an anonymous `Proxyget` call was refused with `5006:Insufficient permissions Run as administrator`. See [the API distinction](../../docs/LEITHER_AND_MIMEI.md#94-browser-rpc-and-binary-arguments).
+
+Multi-user file isolation, additional household device enrollment, revocation during upload/download, and comprehensive interrupted-enrollment recovery remain acceptance work. Go compilation and live compatibility diagnostics were performed; no automated test suite was run. iOS/Android automatic sync and social-app adapters remain future work.
 
 The shared browser and interpreted app still use the same public application MID. The compiled identity service remains a system component: its updates require npm and an identity-service restart. Mobile application updates are installed separately.
+
+## Browser QR pairing and responsive invitation sharing
+
+The source now separates **Pair a browser** from **Pair another device**. The latter presents an attachment-backed system share sheet instead of a Boolean presentation flag with a separately loaded payload, avoiding an empty first presentation. Invitation creation displays progress and supports cancellation; it does not silently disable the screen while waiting for the node.
+
+For browser pairing, `household_info` returns only the node ID, app ID, public transport key, and protocol capability. The browser generates an ephemeral Ed25519 key and a random request ID, then signs a ten-minute QR request bound to the node, application, key, expiry, and browser label. The native scanner checks the signature and compares the QR's node transport key with the phone's pinned key. After explicit approval, `devices.pair_browser` assigns that browser key to the approving user's personal drive; `devices.browser_status` requires the browser's signed proof to collect its binding. The service grants an eight-hour, revocable, non-manager browser device. Retries of the same approved request do not create another device. No phone key, user-authority key, or Leither author session is transferred.
+
+The iOS resolver no longer contacts `gw.inoku.uk`, and discards old gateway cache entries. It reads Leither entry-page addresses, asks public HTTP `GetVar` for `ips`, and verifies direct candidates using `GetVar("", "hostid")`. It avoids loading the interpreted MApp merely to identify an address. Application refusals and cancellation no longer discard a working route. After a transport failure, the client first checks the node identity through the public API: a responsive node with a stalled MApp keeps its address and gets a distinct error; an unreachable node is resolved again. Browser signing/encryption continues to use libraries compatible with direct HTTP, without `crypto.subtle`.
+
+These follow-up changes have passed iOS simulator compilation, Go builds, and the web production build. Interactive share-sheet and household QR acceptance are still required. During the reported failure, MiniPC's identity-service health replied while interpreted app health timed out locally; the underlying application delay was not resolved or attributed to gateway routing. The earlier successful iPhone enrollment remains the confirmed runtime result. Activating the new QR API requires the matching identity-service binary and MApp; installing the new iOS build is a separate step. No automated tests were run.
+
+MiniPC activation of this follow-up was not completed: the publishing helper stalled while resolving the application, before upload. The pending helper was stopped and the backed-up installed application and identity binary were restored; the running services were not restarted. The source changes and compiled candidate remain available, but neither the new QR API nor the new browser UI should be described as live on MiniPC or included in npm 0.7.20.
+
+## People invited to this node
+
+The app says **Invite another user** and **People on this node**. An invited person receives a separate identity and private drive regardless of where they live. Node-administrator approval and network reachability still apply; shared residency is not an authorization rule. Internal `household.*` operation names and saved fields remain compatible with existing installations. The app's recovery-export action, secret display/input, and associated Files exporter have been removed; device invitations continue to open the share sheet.
+
+## 0.7.21 deployment follow-up
+
+The subsequent deployment successfully published the MApp as version `172`; explicit-version health reports `0.7.21` and the served web assets match the build. The earlier publication stall did not recur. The updated iOS app is installed on the connected iPhone. MiniPC has the matching identity binary, pending its operator’s sudo service restart. Leither was not restarted; its `last` app response initially retained the older cache. See the session record for remaining acceptance and npm release status.

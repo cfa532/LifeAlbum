@@ -11,7 +11,7 @@ import (
 
 const (
 	apiVersion    = "v1"
-	serverVersion = "0.7.20"
+	serverVersion = "0.7.21"
 	driveID       = "lifeDrive"
 	driveExt      = "lifedrive.app-drive/v1"
 	driveWorkRoot = "/appDrive"
@@ -318,8 +318,37 @@ func ensureDirectory(c *ctx, auth, path string) ([]string, error) {
 }
 
 func ensureDriveRoot(c *ctx, auth, mid string) (bool, error) {
-	if _, err := c.api.FilesStat(auth, mimeiURL(mid, "last", "/")); err == nil {
-		return false, nil
+	checkLast := true
+	if c.household != nil && c.household.Initializing {
+		// A new MiMei has no committed version. Inspect its versions before
+		// attempting to resolve last during initialization.
+		versions, err := c.api.GetVar(auth, "mmversions", mid)
+		if err != nil {
+			return false, err
+		}
+		checkLast = false
+		switch values := versions.(type) {
+		case nil:
+		case []string:
+			for _, value := range values {
+				if value == "last" {
+					checkLast = true
+				}
+			}
+		case []any:
+			for _, value := range values {
+				if value == "last" {
+					checkLast = true
+				}
+			}
+		default:
+			return false, fmt.Errorf("could not inspect household drive versions")
+		}
+	}
+	if checkLast {
+		if _, err := c.api.FilesStat(auth, mimeiURL(mid, "last", "/")); err == nil {
+			return false, nil
+		}
 	}
 	if c.household != nil && !c.household.Initializing {
 		return false, fmt.Errorf("committed household drive unavailable")

@@ -313,6 +313,8 @@ func (s *service) dispatch(key string, r request) (any, error) {
 	v := r.Values
 	u, d := s.findDevice(key)
 	switch r.Op {
+	case "devices.browser_status":
+		return s.browserStatus(key, v)
 	case "setup.claim", "member.accept", "devices.request_binding":
 		return s.accept(key, r)
 	case "recovery.restore":
@@ -332,6 +334,8 @@ func (s *service) dispatch(key string, r request) (any, error) {
 	}
 	d.LastSeen = now()
 	switch r.Op {
+	case "devices.pair_browser":
+		return s.pairBrowser(u, d, v)
 	case "identity.get":
 		return s.binding(u, d), nil
 	case "upload_status":

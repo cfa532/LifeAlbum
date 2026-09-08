@@ -14,7 +14,6 @@ struct PairingView: View {
     @State private var choosingFile = false
     @State private var displayName = ""
     @State private var deviceLabel = "My iPhone"
-    @State private var recoverySecret = ""
 
     var body: some View {
         ScrollView {
@@ -25,7 +24,7 @@ struct PairingView: View {
                     .padding(.top, 48)
                 Text("Set up your LifeDrive")
                     .font(.title2.weight(.semibold))
-                Text("Paste the invitation from your node to create your personal drive, or import an invitation from your household or another device.")
+                Text("Paste the invitation from your node to create your personal drive, or import an invitation from another person or one of your devices.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -33,7 +32,6 @@ struct PairingView: View {
                 TextField("Your name", text: $displayName).textContentType(.name).textFieldStyle(.roundedBorder)
                 TextField("This device’s name", text: $deviceLabel).textFieldStyle(.roundedBorder)
 
-                SecureField("Recovery secret (only for recovery)", text: $recoverySecret).textFieldStyle(.roundedBorder)
 
                 Button {
                     choosingFile = true
@@ -65,7 +63,7 @@ struct PairingView: View {
                         model.message = "There is nothing on the clipboard. Copy the identity block your node printed, then tap Paste again."
                         return
                     }
-                    Task { await model.pair(with: Data(text.utf8), displayName: displayName, deviceLabel: deviceLabel, recoverySecret: recoverySecret) }
+                    Task { await model.pair(with: Data(text.utf8), displayName: displayName, deviceLabel: deviceLabel) }
                 } label: {
                     Label("Paste node identity", systemImage: "doc.on.clipboard")
                         .frame(maxWidth: .infinity)
@@ -79,7 +77,7 @@ struct PairingView: View {
 
                 if model.busy { ProgressView() }
 
-                Text("Your phone creates its own device key. Add your other devices from Settings → My devices. Invitations expire and are not recovery backups.")
+                Text("Your phone creates its own device key. Add your other devices from Settings → My devices. Invitations expire. If you lose access to all your devices, contact the node operator.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -96,7 +94,7 @@ struct PairingView: View {
                     model.message = "That file could not be read."
                     return
                 }
-                await model.pair(with: data, displayName: displayName, deviceLabel: deviceLabel, recoverySecret: recoverySecret)
+                await model.pair(with: data, displayName: displayName, deviceLabel: deviceLabel)
             }
         }
     }

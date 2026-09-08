@@ -128,7 +128,17 @@ actor HouseholdClient {
                 var decoded = data.mapValues(Self.value)
                 if let encoded = data["bytes"] as? String, let bytes = Data(base64Encoded: encoded) { decoded["bytes"] = .bytes(bytes) }
                 return decoded
-            } catch { await resolver.retire(); throw error }
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch HproseError.transport(let message) {
+                let identity = try? await HproseClient(endpoint: node, timeout: 4)
+                    .invoke("GetVar", [.string(""), .string("hostid")])
+                if identity?.stringValue == credential.nodeID {
+                    throw HouseholdError("Your node is reachable, but LifeDrive did not respond. Try again shortly.")
+                }
+                await resolver.retire()
+                throw HouseholdError("Your LifeDrive did not respond. Check that the node is reachable and try again. \(message)")
+            }
         }
         guard let url = URL(string: credential.endpoint + "/v1/request"), url.scheme == "https" else { throw HouseholdError("A secure node address is required.") }
         var request = URLRequest(url: url)

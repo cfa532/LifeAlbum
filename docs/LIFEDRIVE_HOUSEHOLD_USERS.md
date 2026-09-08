@@ -1,18 +1,18 @@
-# Household users and mobile-led node setup
+# Multiple users and mobile-led node setup
 
-Status: implementation added on the household feature branch; a direct-node transport revision is in progress, with live-runtime validation outstanding. See [implementation and deployment notes](../apps/lifedrive-identity/README.md) for supported flows and explicit limitations.
+Status: the user confirmed successful iPhone setup on MiniPC on 2026-09-08 after the permission/provisioning fixes and MApp version `170` publication. The subsequent deployment published the QR/sharing MApp as version `172` and installed the updated iOS app. The new identity binary is in place pending the operator’s service restart, and npm `0.7.21` publication is being prepared. See the [session implementation record](LIFEDRIVE_SESSION_2026-09-08.md) for delivered scope, validation, and deployment still pending, and the [service notes](../apps/lifedrive-identity/README.md) for implementation details.
 Date: 2026-09-08.
-Scope: multiple people on one household node, mandatory initial mobile pairing, personal drives, user identity files, and management of each user's devices.
+Scope: multiple people on one node, mandatory initial mobile pairing, personal drives, user identity files, and management of each user's devices.
 
 ## 1. Product decision
 
-A household node hosts several independent LifeDrive users. Each user has a personal drive and a stable user identity. Phones, tablets, and computers bind to that user through separate device credentials. A phone sets up the node and creates the first user; household invitations let additional people create their own users from their phones.
+A node hosts several independent LifeDrive users, including people outside the operator's household. Invitations do not require a shared address, family relationship, or local network. The `household` names in existing APIs and stored records are retained for compatibility; they do not impose a residency restriction. Each user has a personal drive and a stable user identity. Phones, tablets, and computers bind to that user through separate device credentials. A phone sets up the node and creates the first user; household invitations let additional people create their own users from their phones.
 
 The first user is also the household administrator. Household administration manages membership and node settings; it does not confer access to another member's personal drive through LifeDrive. Each user can see and manage their own devices from any device authorized for device management. A household-wide shared drive is a later, explicit sharing feature.
 
-The node must have a paired mobile app before becoming ready for normal use. The phone need not remain online for other enrolled devices to use the drive. Removing the last enrolled mobile requires pairing a replacement mobile first. A lost last phone uses recovery enrollment rather than leaving an unrecoverable pairing requirement.
+The node must have a paired mobile app before becoming ready for normal use. The phone need not remain online for other enrolled devices to use the drive. Removing the last enrolled mobile requires pairing a replacement mobile first. If no device manager remains usable, recovery is directed to the node operator; a dedicated local repair command remains to be implemented.
 
-This proposal replaces the one-owner assumptions in the current design, data model, and QR-login documents when implemented. Those documents still describe the deployed version; this file does not claim the new behavior exists.
+This document retains the original architecture and acceptance requirements alongside implementation updates. Proposed operations and future acceptance scenarios below are not all delivered UI or verified runtime behavior. The session record separates implemented source from deployed behavior; the QR-login document separates the new household protocol from legacy passport handoff.
 
 ## 2. What the Leither documents establish
 
@@ -24,9 +24,9 @@ Read from the adjacent Leither checkout, revision `1ced531` (2025-10-26):
 - [`lapi/stub.go`](../../Leither/lapi/stub.go): exposes `LoginWithPPT`, `MMCreate`, `MMSetRight`, and `MMGetRight`. It does not establish a complete device-enrollment or delegation protocol.
 - [The project's Leither reference](LEITHER_AND_MIMEI.md): File-type storage, installed-runtime differences, private-key boundaries, and interpreter restrictions.
 
-The local upstream checkout is older than the deployed runtime. Attempts to retrieve the upstream web documents during this review failed; no current online verification or live-node experiment was performed. Treat the above as documented architecture, not proof of current runtime behavior.
+The local upstream checkout is older than the deployed runtime. The original design review did not establish current runtime behavior. Subsequent MiniPC diagnostics verified the specific native permission and public HTTP API behavior recorded in sections 11–13 and the service notes; they do not validate every upstream contract.
 
-### Current implementation findings
+### Original single-owner implementation findings
 
 | Current behavior | Required change |
 |---|---|
@@ -67,7 +67,7 @@ Do not make a phone's daily device key the permanent MiMei author. Otherwise rem
 
 ## 4. Authority and implementation boundary
 
-Use a small **node-local identity service** for enrollment, device authorization, sessions, and per-user storage authority. This is a proposed additional component, not an existing Leither API. It is installed with LifeDrive and starts in an unpaired state.
+Use a small **node-local identity service** for enrollment, device authorization, sessions, and per-user storage authority. This is implemented as a compiled LifeDrive component, not an existing Leither API. It is installed with LifeDrive and starts in an unpaired state.
 
 On mobile-authorized user creation, the service creates a distinct Leither authority key for that user. It stores the key in a protected local credential store, outside application MiMeis, public bundles, user drive contents, and logs. Mobile devices retain their own keys and a binding to the user; they never need the node host key or the user's storage-authority key for ordinary access.
 
@@ -85,19 +85,19 @@ The node operator remains trusted with locally stored plaintext and per-user key
 
 1. Installation prepares the application and local identity service without creating a default personal drive. It displays **Pair with LifeDrive mobile** and a copyable setup block or QR code.
 2. The block contains `type=lifedrive-node-setup`, version, node ID, application ID, endpoint hints, a pinned service public-key fingerprint, claim ID, expiry, and a random single-use claim secret. It contains no host or publisher private key.
-3. On mobile, **Set up a household node → Paste node identity** validates the format and establishes an encrypted authenticated connection pinned to the setup identity. Reading a public `health.node_id` response is insufficient proof against an active network attacker.
+3. On mobile, **Settings → Set up users → Paste node identity** validates the format and establishes an encrypted authenticated connection pinned to the setup identity. Reading a public `health.node_id` response is insufficient proof against an active network attacker.
 4. The phone generates its own device key in platform-protected storage and proves possession. The user provides their display name and device name. No Internet account or public username is required.
 5. The service atomically reserves the claim for that device, creates the user authority, creates a personal drive File MiMei and a separate identity File MiMei, enrolls the mobile as a device manager, and records the first household administrator.
 6. It commits and reads back the initial identity and drive state. Only then does it activate membership, consume the claim, and mark the node ready.
-7. The mobile stores its user binding and offers an encrypted recovery export. The user lands in their personal drive, with **Household** and **My devices** available in Settings.
+7. The mobile stores its user binding and opens the personal drive. **My devices** contains **Pair a browser**, **Pair another device**, and, for a node administrator, **Invite another user**. The account list is labeled **People on this node**.
 
-An interrupted claim resumes using the same operation ID and device proof. The service journals provisioning states: `reserved → authority_created → mimeis_committed → active`. A second claimant cannot win after reservation, and a retry must not create extra users or drives. Expired abandoned reservations require deliberate local reset or a renewed invitation; they do not silently make ownership available again.
+An interrupted claim resumes using the same operation ID and device proof. The service records a reserved invitation and a provisioning user before creating the authority and committing the MiMeis, then activates the user. A second claimant cannot win after reservation, and a retry must not create extra users or drives. A reserved claim can resume on the same phone with its original invitation after the ten-minute expiry. Issuing a new invitation does not reset a reserved claim; do not discard the pending device key.
 
-Default invitations expire after ten minutes and can be regenerated locally. Claim validation is rate-limited; secrets stay out of URLs, analytics, request logs, and diagnostic exports. Transport details must be pinned before implementation: use TLS with authenticated pinning on mobile and a browser-trusted HTTPS endpoint for web clients. Do not send identity-service bearer sessions over the current plain-HTTP route.
+Unused setup invitations expire after ten minutes and can be regenerated locally before reservation. Claim validation is rate-limited; secrets stay out of URLs, analytics, request logs, and diagnostic exports. The implemented default uses encrypted, device-signed envelopes through Leither's existing endpoint, with the node transport public key pinned by the invitation. The optional dedicated HTTPS mode remains available. An HTTP-delivered browser app retains the risk of active JavaScript replacement; encrypted API envelopes do not remove that delivery limitation. See the service notes for the current transport contract.
 
-## 6. Add another household member
+## 6. Invite another user
 
-1. A household administrator selects **Household → Invite person** from their paired mobile.
+1. A node administrator selects **My devices → Invite another user** from their paired mobile. The person can live anywhere that can reach the node.
 2. The node issues a short-lived, single-use invitation scoped to creating one ordinary member, bound to this node and administrator.
 3. The other person opens their mobile app, pastes or scans the invitation, names their profile, and proves their new device key.
 4. The node creates that person's authority, identity MiMei, and drive MiMei using the same resumable enrollment process.
@@ -110,7 +110,7 @@ The administrator can list members, invite, suspend membership, and transfer adm
 The requested user identity file has two distinct forms:
 
 - **Authoritative identity:** private `identity.json` in the user's identity File MiMei. It records the stable user ID, node binding, drive MID, profile, devices, and authorization revision. It contains no private key, passport, or reusable session.
-- **Portable binding file:** `lifedrive-user.identity.json`, produced on the mobile for **Add my device**. It carries node ID, user ID, identity MID, a binding-request ID, expiry, and public connection information. Opening this file selects the existing user; it does not itself grant access.
+- **Portable binding file:** `lifedrive-user.identity.json`, produced on the mobile for **Pair another device** and immediately offered through the system share sheet. AirDrop and compatible messaging/social apps can receive the attachment; saving it to Files is optional. It carries node ID, user ID, identity MID, a binding-request ID, expiry, and public connection information. Opening this file selects the existing user; it does not itself grant access.
 
 A new device imports the binding file or scans its equivalent QR, generates its own key, and sends a proof-of-possession request. An existing device manager sees the target device name, platform, and a matching short verification code, then approves it. The server binds approval to the exact node, user, request ID, and target public key. Enrollment is consumed once, only after a committed registry update and target acknowledgment. A copied or expired file cannot independently enroll a device.
 
@@ -120,9 +120,9 @@ This produces the same user and drive on every device without copying credential
 
 Every enrolled device can list its user's devices. Devices granted `manage_devices` can rename devices, approve enrollment, remove devices, and sign out sessions. Native devices receive this permission by default; a newly signed-in browser starts with file access and can be promoted by an existing manager after fresh confirmation.
 
-Each row shows device name, type, added date, approximate last activity, status, and **This device**. Last activity is not a guarantee that a device is online. Actions include **Rename**, **Remove access**, and **Sign out**, plus **Add device** above the list. No member sees another member's device inventory. Household membership screens expose only the information needed to administer the household.
+The iOS list shows device name, type, approximate last activity, status, and **This device**. Last activity is not a guarantee that a device is online. Active-device actions include **Rename**, **Remove access**, and **Allow device management** where applicable. The list has separate **Pair a browser** and **Pair another device** actions. No member sees another member's device inventory. Node administrators also see **Invite another user** and **People on this node**.
 
-Removal transitions `active → revoking → revoked`. At `revoking`, the service rejects new requests and refreshes, cancels queued operations, and invalidates that device's sessions and pending invitations. Each upload chunk, final commit, download range, and device-management request rechecks the current device state. A serialized authorization check at the commit boundary prevents an already queued mutation from committing after revocation takes effect. Close active streams where feasible; bytes already delivered cannot be recalled.
+The original design describes removal as `active → revoking → revoked`. The implementation serializes operations under the service lock and records revocation in its protected journal, rather than exposing a separate `revoking` state. Subsequent requests reject revoked credentials; tickets are removed and scratch cleanup is attempted. Revocation during transfers remains an interactive acceptance scenario. Bytes already delivered cannot be recalled.
 
 Keep a tombstone and audit event so restoring an old identity snapshot cannot accidentally re-enable the key. Authorization revisions must advance monotonically in local protected state; file-history restore cannot roll them back. Do not display successful removal while cleanup still permits access. Other devices remain signed in. Self-removal signs out the current client after server acknowledgment, subject to the last-mobile and last-manager rules.
 
@@ -183,7 +183,7 @@ Existing node files are left untouched; this transition does not delete or garba
 
 Activate household membership only after the new drive and identity records are committed and read back. The restricted upstream boundary remains required so legacy endpoints cannot bypass the new access model. Devices bind afresh and client caches remain scoped by `(node_id, user_id, drive_mid)`.
 
-Recovery export is a separate encrypted artifact, clearly named **Recovery backup**, not the ordinary binding file. It includes the per-user authority material and required identifiers protected by a high-entropy recovery secret stored separately. Normal phone loss is handled by another device manager enrolling a replacement; loss of all devices uses the recovery artifact and fresh device proof. Recovery invalidates previous device sessions and advances the security revision. Full node recovery also needs the data/identity MiMeis and protected service state; the identity file alone is not a file backup.
+The app no longer offers recovery-backup export or asks users to store a recovery file and secret. Another active device manager can enroll a replacement device. If no device remains usable, the node operator handles recovery locally using the protected node state and existing user authority, preserving the user's drive identity. This is the selected operator-assisted recovery direction; a dedicated local account-repair command is not implemented in this UI change. The existing recovery API/data format remains for compatibility with earlier builds. Node data and authority loss are distinct from loss of a phone.
 
 A suspected user-authority key compromise requires migration to a new authority and potentially a new MID; do not promise in-place author rotation without a verified Leither contract. Suspected node compromise affects all locally held user authorities.
 
@@ -192,13 +192,13 @@ A suspected user-authority key compromise requires migration to a new authority 
 1. Establish private creation rights, raw-content routing restrictions, key generation/login formats, and author-session behavior for the target Leither version. Pin the authenticated transport and local service boundary.
 2. Implement the local identity service, recoverable provisioning, identity records, and per-user drive resolution. Make file operations and caches tenant-aware before exposing additional users.
 3. Implement mobile setup, household invitations, binding files, My devices, and independent browser sessions.
-4. Implement fresh household setup, encrypted recovery, and interruption/revocation handling; update installer and current product/API documents with the final behavior.
+4. Implement fresh household setup and interruption/revocation handling; update installer and current product/API documents with the final behavior. Recovery export was implemented earlier but removed from the app in this session. Backend compatibility remains; the selected operator-assisted repair command is future work.
 
-Runtime facts that remain unverified include private creation masks, raw `/mm/` authentication, revocation effects on open Leither handles, native passport-binding deletion, and native delegation. None is assumed merely because a symbol appears in a document. The selected service architecture avoids reliance on native per-device author delegation, but private data access still must be established.
+MiniPC diagnostics confirmed stored private creation rights `0`, authenticated drive readback, and anonymous byte-read/directory-list denial through native MiMei RPC. Anonymous `MMOpen` can still return a handle. The application-asset `/mm/` HTTP status is not a MiMei permission contract and no longer gates setup. Remaining runtime work includes broader raw-content exposure review, revocation effects on open Leither handles, native passport-binding deletion, and native delegation. The selected service architecture avoids reliance on native per-device author delegation.
 
 Future acceptance scenarios: two people using identical paths remain isolated; repeated setup creates one account; two simultaneous claims produce one administrator; a copied binding file cannot self-enroll; a second device opens the same user drive; a device manager can remove the first phone after pairing a replacement; revocation stops refresh and in-flight commit; a browser cannot inherit the phone's authority; fresh household setup creates an empty drive without importing legacy uploads; interrupted enrollment resumes without resetting a household drive; restoring old identity history cannot restore revoked access; direct content routes do not bypass isolation.
 
-These are runtime acceptance criteria. Implementation has been statically compiled; no tests, live probes, node installation changes, or deployment have been performed. Legacy public sharing/anonymous delivery, avatar upload, and QR-login v1 are not enabled through the new household boundary; browser enrollment uses approved identity invitation files.
+On 2026-09-08, the user confirmed successful iPhone household pairing on MiniPC after resuming the reported setup flow. Static builds, live compatibility diagnostics, an identity-service binary update, and MApp publication were performed. This confirms the reported pairing outcome, not every scenario above; no automated test suite was run. The npm 0.7.20 baseline does not contain the later identity-service and installer fixes. See the service notes for deployment details. Legacy public sharing/anonymous delivery, avatar upload, and QR-login v1 are not enabled through the new household boundary; browser enrollment now uses signed QR requests approved by a mobile device manager; other-device enrollment uses shared invitation files.
 
 ## Transport revision and planned mobile/source sync
 
@@ -207,3 +207,7 @@ The original dedicated HTTPS deployment described above is superseded for defaul
 Future iOS and Android photo/file synchronization uses the user's existing personal drive and independent native device key. Service upload state is resumable by its owning device, but source mapping, commit idempotency, background queues and change cursors are still required before implementing sync. See the service notes for the concrete contract and current limitations.
 
 Future source adapters also cover user-authorized WeChat, LINE, Messenger, and other social-app content. Each adapter uses the same user drive and device authority while maintaining separate source-account/item identities, checkpoints, metadata, attachment relationships, and capability declarations. Export/import and incremental backup are distinct from bidirectional sync or app restoration. Do not assume access to another app's private storage. See the service notes for source isolation, deduplication, deletion policies, and per-source controls. No Android or social-app sync implementation is included yet.
+
+## Pairing UI follow-up
+
+The two actions in My devices are **Pair a browser** and **Pair another device**. Browser pairing offers a copyable/shareable HTTP node URL and a native QR scanner. Opening that URL generates the browser's signed, expiring QR; phone approval assigns the browser's independent key to the user's existing drive and the browser completes automatically. Invitation files for other devices open the share sheet immediately, with AirDrop, compatible messaging apps, and Save to Files as destinations. Recovery export is removed from the app; access recovery is directed to the node operator. See the service notes for protocol details, build verification, and the remaining interactive acceptance checks.

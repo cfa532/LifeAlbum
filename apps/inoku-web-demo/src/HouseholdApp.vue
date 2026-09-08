@@ -1,11 +1,14 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
-import { householdNonce, finishHouseholdBinding, forgetHouseholdDevice, householdCall, householdFile, loadHousehold, pairHousehold, type HouseholdBinding } from "./householdClient";
+import { computed, onMounted, onUnmounted, nextTick, ref } from "vue";
+import QRCode from "qrcode";
+import { householdNonce, beginBrowserPairing, finishBrowserPairing, forgetHouseholdDevice, householdCall, householdFile, loadHousehold, type HouseholdBinding } from "./householdClient";
 
 type FileRow = {path:string;display_name:string;kind:string;plaintext_size:number;trash_path?:string};
 type Device = {id:string;label:string;platform:string;state:string;last_seen:number;manage_devices:boolean};
 type Pending = {request_id:string;label:string;verification_code:string};
-const binding=ref<HouseholdBinding>();const invitation=ref("");const label=ref("My browser");const code=ref("");
+const binding=ref<HouseholdBinding>();const label=ref("My browser");const qrCanvas=ref<HTMLCanvasElement>();
+const qrReady=ref(false);const pairingStatus=ref("");
+let pairingGeneration=0,pollTimer:number|undefined;
 const error=ref("");const busy=ref(false);const tab=ref("files");const files=ref<FileRow[]>([]);const trash=ref<FileRow[]>([]);
 const devices=ref<Device[]>([]);const pending=ref<Pending[]>([]);const folder=ref("/");const newName=ref("");const selected=ref<FileRow>();
 const rename=ref("");const devicesName=ref("");const targetDevice=ref<Device>();const name=ref("");const bio=ref("");const progress=ref("");
@@ -16,9 +19,31 @@ async function refresh(){
   files.value=(await householdCall<{objects:FileRow[]}>("drive_list")).objects;
 }
 async function adopt(value:HouseholdBinding){binding.value=value;name.value=value.display_name;await refresh()}
-async function pair(){await act(async()=>{const result=await pairHousehold(invitation.value,label.value);if(result.user_id)await adopt(result as HouseholdBinding);else code.value=String(result.verification_code??"")})}
-async function finish(){await act(async()=>{const result=await finishHouseholdBinding();if(result.user_id)await adopt(result);else error.value="Waiting for approval on an existing device."})}
-async function importFile(event:Event){const file=(event.target as HTMLInputElement).files?.[0];if(file){invitation.value=await file.text();await pair()}}
+function stopPairing(){pairingGeneration++;window.clearTimeout(pollTimer);qrReady.value=false}
+async function pair(){
+  stopPairing();const generation=pairingGeneration;
+  await act(async()=>{
+    pairingStatus.value="Connecting to your node…";
+    const request=await beginBrowserPairing(label.value);
+    if(generation!==pairingGeneration)return;
+    await nextTick();
+    if(!qrCanvas.value)return;
+    await QRCode.toCanvas(qrCanvas.value,request.payload,{width:300,margin:2});
+    qrReady.value=true;pairingStatus.value="Scan this code in LifeDrive on your phone, then approve this browser.";
+    const poll=async()=>{
+      if(generation!==pairingGeneration)return;
+      if(Date.now()/1000>=request.expires){stopPairing();pairingStatus.value="This code expired. Show a new code.";return}
+      try {
+        const result=await finishBrowserPairing();
+        if(generation!==pairingGeneration)return;
+        if(result.user_id){stopPairing();await adopt(result);return}
+        pairingStatus.value="Waiting for approval on your phone…";
+      }catch(e){if(generation!==pairingGeneration)return;pairingStatus.value=e instanceof Error?e.message:"The node did not respond. Retrying…"}
+      pollTimer=window.setTimeout(poll,3000);
+    };
+    pollTimer=window.setTimeout(poll,3000);
+  });
+}
 async function show(value:string){tab.value=value;await act(async()=>{
   if(value==="files")await refresh();
   if(value==="trash")trash.value=(await householdCall<{objects:FileRow[]}>("trash_list")).objects;
@@ -28,7 +53,7 @@ async function show(value:string){tab.value=value;await act(async()=>{
 async function invite(op:string){await act(async()=>{const result=await householdCall(op);const url=URL.createObjectURL(new Blob([JSON.stringify(result,null,2)],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download="lifedrive-user.identity.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)})}
 async function approve(row:Pending){if(!confirm(`Does the new device show ${row.verification_code}?`))return;await act(async()=>{await householdCall("devices.approve",{request_id:row.request_id,verification_code:row.verification_code});pending.value=pending.value.filter(p=>p.request_id!==row.request_id);devices.value=(await householdCall<{devices:Device[]}>("devices.list")).devices})}
 async function revoke(row:Device){if(!confirm(`Remove access for ${row.label}? Downloaded copies remain on that device.`))return;await act(async()=>{await householdCall("devices.revoke",{device_id:row.id});if(row.id===binding.value?.device_id){await forget();return};row.state="revoked"})}
-async function forget(){await forgetHouseholdDevice();binding.value=undefined;files.value=[];devices.value=[];pending.value=[];invitation.value="";code.value=""}
+async function forget(){stopPairing();await forgetHouseholdDevice();binding.value=undefined;files.value=[];devices.value=[];pending.value=[];await pair()}
 async function open(row:FileRow){if(row.kind==="folder"){folder.value=row.path;return};await act(async()=>{const url=await householdFile(row.path);const a=document.createElement("a");a.href=url;a.download=row.display_name;a.rel="noreferrer";a.click()})}
 async function createFolder(){await act(async()=>{await householdCall("folder_create",{name:newName.value,parent_path:folder.value});newName.value="";await refresh()})}
 async function upload(event:Event){const picked=Array.from((event.target as HTMLInputElement).files??[]);await act(async()=>{
@@ -43,7 +68,8 @@ async function move(){if(!selected.value)return;await act(async()=>{await househ
 async function remove(row:FileRow){await act(async()=>{await householdCall("object_trash",{path:row.path});await refresh()})}
 async function restore(row:FileRow){await act(async()=>{await householdCall("trash_restore",{trash_path:row.trash_path??"",destination_parent:"/",name:row.display_name});trash.value=trash.value.filter(f=>f!==row)})}
 async function purge(row:FileRow){if(!confirm(`Permanently delete ${row.display_name}?`))return;await act(async()=>{await householdCall("object_purge",{trash_path:row.trash_path??""});trash.value=trash.value.filter(f=>f!==row)})}
-onMounted(()=>act(async()=>{const stored=await loadHousehold();if(stored){const current=await householdCall<HouseholdBinding>("identity.get");await adopt(current)}}));
+onMounted(async()=>{const stored=await loadHousehold();if(stored){await act(async()=>{const current=await householdCall<HouseholdBinding>("identity.get");await adopt(current)})}else await pair()});
+onUnmounted(stopPairing);
 </script>
 
 <template>
@@ -51,13 +77,13 @@ onMounted(()=>act(async()=>{const stored=await loadHousehold();if(stored){const 
     <header><a href="?household=1" class="brand">inoku <span>LifeDrive</span></a><span v-if="binding">{{binding.display_name}}’s drive</span></header>
     <p v-if="error" role="alert" class="notice">{{error}}</p>
     <section v-if="!binding" class="pair-card">
-      <p class="eyebrow">YOUR HOUSEHOLD, YOUR OWN SPACE</p><h1>Bring your drive to this device.</h1>
-      <p>Open <strong>Settings → My devices → Add my device</strong> on your mobile app. Import that invitation here, then approve the matching code on your phone.</p>
-      <label>This browser’s name<input v-model="label" maxlength="80" autocomplete="off"></label>
-      <label>Identity invitation<textarea v-model="invitation" rows="5" spellcheck="false" autocomplete="off" placeholder="Paste the user invitation"></textarea></label>
-      <div class="actions"><button :disabled="busy||!invitation" @click="pair">Bind this browser</button><label class="file-button">Import invitation<input type="file" accept="application/json,.json" @change="importFile"></label></div>
-      <div v-if="code" class="approval"><p>Match this code on your existing device</p><strong>{{code}}</strong><button :disabled="busy" @click="finish">I’ve approved this device</button></div>
-      <p class="muted">New households and new household members are set up in the mobile app. This tab receives its own removable session, valid for up to eight hours. Closing or reloading the page requires pairing again.</p>
+      <p class="eyebrow">YOUR FILES, YOUR OWN SPACE</p><h1>Bring your drive to this device.</h1>
+      <p>Open <strong>Settings → My devices → Pair a browser</strong> on your phone. Scan this code and approve this browser.</p>
+      <label>This browser’s name<input v-model="label" maxlength="80" autocomplete="off" :disabled="busy||qrReady"></label>
+      <canvas v-show="qrReady" ref="qrCanvas" aria-label="Scan this pairing code with LifeDrive on your phone" style="max-width:100%;height:auto"></canvas>
+      <p role="status">{{pairingStatus}}</p>
+      <button :disabled="busy" @click="pair">{{busy?'Preparing code…':'Show a new code'}}</button>
+      <p class="muted">Node setup and invitations for new people are handled in the mobile app. This tab receives its own removable session, valid for up to eight hours. Closing or reloading the page requires pairing again.</p>
     </section>
     <div v-else class="workspace">
       <nav aria-label="Drive navigation"><button v-for="item in ['files','trash','devices','profile']" :key="item" :aria-current="tab===item?'page':undefined" @click="show(item)">{{item==='devices'?'My devices':item}}</button></nav>
@@ -75,7 +101,7 @@ onMounted(()=>act(async()=>{const stored=await loadHousehold();if(stored){const 
         <div v-for="request in pending" :key="request.request_id" class="approval"><strong>{{request.label}} · {{request.verification_code}}</strong><button @click="approve(request)">Approve matching device</button></div>
         <ul class="rows"><li v-for="device in devices" :key="device.id"><span><strong>{{device.label}}</strong><small>{{device.platform}} · {{device.state}}{{device.id===binding.device_id?' · This device':''}}<br>{{device.last_seen?'Last active '+new Date(device.last_seen*1000).toLocaleString():'Not used yet'}}</small></span><template v-if="device.state==='active'&&binding.manage_devices"><button @click="targetDevice=device;devicesName=device.label">Rename</button><button @click="revoke(device)">Remove access</button></template></li></ul>
         <form v-if="targetDevice" @submit.prevent="act(async()=>{await householdCall('devices.rename',{device_id:targetDevice!.id,label:devicesName});targetDevice!.label=devicesName;targetDevice=undefined})"><label>Device name<input v-model="devicesName"></label><button :disabled="busy">Save name</button></form>
-        <button v-if="binding.administrator&&binding.manage_devices" @click="invite('household.invite')">Invite a household member</button>
+        <button v-if="binding.administrator&&binding.manage_devices" @click="invite('household.invite')">Invite another user</button>
         <p v-if="!binding.manage_devices" class="muted">An existing device manager can promote this browser to manage devices.</p>
         <button class="secondary" @click="forget">Forget this browser’s local identity</button>
       </section>

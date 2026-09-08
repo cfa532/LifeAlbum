@@ -1,13 +1,15 @@
 # LifeDrive for iOS
 
-The phone client, and the sibling of `apps/inoku-web-demo`. It does what the web
-client does -- browse, read, write, share, publish upload links, and confirm what
-anonymous senders delivered -- and two things the web client cannot:
+The phone client, and the sibling of `apps/inoku-web-demo`. It browses and manages
+the user's drive, keeps its independent device key in Keychain, and approves
+browser pairing by scanning a QR code. Household browsers use their own temporary
+keys and HTTP-compatible signing libraries; they do not receive the phone's key.
+Public sharing and anonymous delivery remain legacy-mode features and are not
+enabled through the household service.
 
-- **it holds the identity.** The device key lives in the Keychain, which is where
-  a private key belongs. In a browser the same key is an IndexedDB `CryptoKey`,
-  which is the best a page can manage and is what forces the page onto HTTPS.
-- **it signs a browser in by scanning.** See `docs/LIFEDRIVE_QR_LOGIN.md`.
+See [browser pairing](../../docs/LIFEDRIVE_QR_LOGIN.md) and the
+[2026-09-08 implementation record](../../docs/LIFEDRIVE_SESSION_2026-09-08.md)
+for current behavior and deployment status.
 
 ## Building
 
@@ -39,16 +41,16 @@ back-references, integers, booleans -- is decoded by this reader.
 ## How the phone reaches the node
 
 The reverse of the web client's order. A phone has no mixed-content rule and no
-secure-origin requirement, so the direct address is the goal and the gateway is
-the fallback:
+secure-origin requirement, so the client resolves and uses direct addresses without a gateway fallback:
 
-1. resolve the node id through the gateway's `node_ips`;
-2. race the advertised `host:port` candidates with a `health` call, because an
+1. resolve the node ID through published Leither entry pages and public HTTP `GetVar("", "ips", nodeID)`;
+2. race the advertised `host:port` candidates with `GetVar("", "hostid")`, because an
    unreachable address costs a full connect timeout and a node may advertise
    several;
-3. keep whichever answers, and drop it the moment a request fails at the
-   transport -- a home connection's address changes, and re-resolving is the only
-   thing that recovers from that.
+3. keep the working direct address. After a household transport failure, probe
+   the public node identity before discarding the route: a reachable node with
+   an unresponsive LifeDrive app gets a distinct error. Cancellation and
+   application refusals do not discard the route.
 
 `NSAllowsLocalNetworking` is set for the same reason: a household node speaks
 plain HTTP and has no certificate for an address that moves.
@@ -65,3 +67,9 @@ LifeDrive/
 
 `AppModel` is the one `@MainActor` observable; every network call goes through
 `DriveClient`, which is an actor. Values cross that boundary, not models.
+
+## Household device management
+
+**Pair a browser** provides a copyable/shareable node-hosted HTTP URL and a scanner for household browser QR requests. **Pair another device** immediately presents the invitation attachment in the system share sheet; AirDrop, compatible messaging apps, and Save to Files are choices. Invitation creation shows progress with cancellation, and the share sheet is driven by the actual attachment to avoid an empty first presentation. **Invite another user** creates a separate user and private drive on the node, with no same-household requirement. The account list is **People on this node**. Recovery export and secret entry have been removed; recovery assistance is directed to the node operator.
+
+The household QR flow requires the matching updated identity service and MApp. It grants the browser an independent, expiring, revocable device identity rather than a phone passport. The signed updated app has now been installed on the connected iPhone, and MiniPC publication subsequently succeeded as MApp version `172`. The matching identity binary awaits an operator service restart. QR approval and sharing remain to be confirmed interactively.

@@ -1,5 +1,19 @@
 # Signing in a browser by scanning a code with the phone
 
+## Household pairing (current source)
+
+Household mode uses **Settings → My devices → Pair a browser**. Copy or share the node-hosted HTTP address, open it in the browser, then scan and approve its QR code in the phone app. Browser completion is automatic; no invitation file is transferred. **Pair another device** separately shares an invitation file through the system share sheet.
+
+The browser creates its own ephemeral Ed25519 key. Its ten-minute QR is signed over `lifedrive-browser-pair/v1`, request ID, node ID, app ID, public key, expiry, and label, joined with newline separators. The QR also carries the public node transport key, which the phone checks against its pinned key. `devices.pair_browser` requires an active mobile device manager, verifies the browser proof, and binds the browser key to that manager's user. `devices.browser_status` returns the binding only to that browser's signed requests. The browser receives an eight-hour revocable session without device-management permission. Repeated approval is idempotent for the same user and browser request.
+
+Public `household_info` supplies the node/app IDs, public transport key, and capability only. Phone authority keys and Leither sessions are never passed to the browser. Ed25519/X25519 and AES-GCM run through the existing HTTP-compatible browser libraries; the browser displays the QR and does not need camera access. HTTP-delivered JavaScript retains its existing active-replacement risk.
+
+Implementation: `apps/lifedrive-identity/browser_pairing.go`, `apps/inoku-web-demo/src/householdClient.ts`, `HouseholdApp.vue`, and iOS `BrowserPairingView.swift`. Static builds passed; live QR acceptance remains pending on matching updated clients and identity service. The initial activation stalled before upload, but the later deployment published MApp version `172` and installed the iOS update. The matching identity binary awaits the operator’s service restart. This QR flow is not included in npm `0.7.20`; see the [session implementation record](LIFEDRIVE_SESSION_2026-09-08.md).
+
+## Legacy single-owner implementation
+
+The remaining sections describe the older passport handoff, which is not enabled for household users.
+
 Status: built. The node entries are `qr_login_deposit` and `qr_login_claim` in
 `apps/lifedrive-server/qr_login_entries.go`; the browser half is
 `apps/inoku-web-demo/src/qrLogin.ts` and the sign-in panel in `App.vue`; the

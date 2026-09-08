@@ -1,6 +1,6 @@
 # Multiple users and mobile-led node setup
 
-Status: the user confirmed successful iPhone setup on MiniPC on 2026-09-08 after the permission/provisioning fixes and MApp version `170` publication. The subsequent deployment published the QR/sharing MApp as version `172` and installed the updated iOS app. The identity service is restarted, the browser QR screen loads on the LAN, and npm `0.7.21` is published as `latest`. Interactive phone approval and sharing acceptance remain outstanding. See the [session implementation record](LIFEDRIVE_SESSION_2026-09-08.md) for delivered scope, validation, and deployment still pending, and the [service notes](../apps/lifedrive-identity/README.md) for implementation details.
+Status: the user confirmed successful iPhone setup on MiniPC on 2026-09-08 after the permission/provisioning fixes and MApp version `170` publication. The subsequent deployment published the QR/sharing MApp as version `172` and installed the updated iOS app. The identity service is restarted, the browser QR screen loads on the LAN, and npm `0.7.21` is published as `latest`. Interactive phone approval and sharing acceptance remain outstanding. See the [session implementation record](LIFEDRIVE_SESSION_2026-09-08.md) for delivered scope, completed deployment, and pending user acceptance, and the [service notes](../apps/lifedrive-identity/README.md) for implementation details.
 Date: 2026-09-08.
 Scope: multiple people on one node, mandatory initial mobile pairing, personal drives, user identity files, and management of each user's devices.
 

@@ -34,7 +34,7 @@ The published installer baseline used on MiniPC was:
 npx --yes @inoku/lifedrive@0.7.20 --upgrade --household
 ```
 
-Successful pairing on 2026-09-08 also required the MiniPC fixes recorded below. Those identity-service and installer fixes are not included in the immutable npm 0.7.20 package; a new npm release is still required to distribute them. The corrected MApp was published under the existing application MID.
+Successful pairing on 2026-09-08 also required the MiniPC fixes recorded below. Those identity-service and installer fixes are not included in the immutable npm 0.7.20 package; they are now distributed in 0.7.21. The corrected MApp was published under the existing application MID.
 
 The helper discovers the running node's ID and local port, preserves the published app MID, creates private configuration under `<Leither root>/.lifedrive-household/`, and prints a ten-minute setup invitation. On Linux it installs and starts **only** `lifedrive-identity.service` through sudo, under the invoking account. It never restarts Leither. On macOS it prints the foreground start command. The configuration and binary can also be run manually.
 
@@ -111,7 +111,7 @@ The iOS resolver no longer contacts `gw.inoku.uk`, and discards old gateway cach
 
 These follow-up changes have passed iOS simulator compilation, Go builds, and the web production build. Interactive share-sheet and household QR acceptance are still required. During the reported failure, MiniPC's identity-service health replied while interpreted app health timed out locally; the underlying application delay was not resolved or attributed to gateway routing. The earlier successful iPhone enrollment remains the confirmed runtime result. Activating the new QR API requires the matching identity-service binary and MApp; installing the new iOS build is a separate step. No automated tests were run.
 
-MiniPC activation of this follow-up was not completed: the publishing helper stalled while resolving the application, before upload. The pending helper was stopped and the backed-up installed application and identity binary were restored; the running services were not restarted. The source changes and compiled candidate remain available, but neither the new QR API nor the new browser UI should be described as live on MiniPC or included in npm 0.7.20.
+The initial MiniPC activation of this follow-up was not completed: the publishing helper stalled while resolving the application, before upload. The pending helper was stopped and the backed-up installed application and identity binary were restored; the running services were not restarted. This was the initial attempt only: the successful 0.7.21 deployment below supersedes it. The new QR API and browser UI are now live on MiniPC and remain absent from the immutable npm 0.7.20 baseline.
 
 ## People invited to this node
 
@@ -120,3 +120,5 @@ The app says **Invite another user** and **People on this node**. An invited per
 ## 0.7.21 deployment follow-up
 
 The subsequent deployment successfully published the MApp as version `172`; explicit-version health reports `0.7.21` and the served web assets match the build. The earlier publication stall did not recur. The updated iOS app is installed on the connected iPhone. MiniPC’s matching identity service restarted successfully; `household_info` reports `browser_pairing: 1`. The `last` response now reports `0.7.21` without a Leither restart, and the browser QR screen loads on the LAN. npm `0.7.21` is published as `latest`. The private synchronization token remains unconfigured; the documented fallback and public trusted-publishing workflow completed the release. See the session record for remaining interactive acceptance.
+
+The user has confirmed the identity-service restart and will perform the interactive pairing/sharing checks. Results are pending; see the [user test handoff](../../docs/LIFEDRIVE_SESSION_2026-09-08.md#user-test-handoff) for the exact steps and expected outcomes.

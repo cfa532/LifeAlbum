@@ -33,21 +33,34 @@ A LAN URL requires the browser to be on that network. This path loads the node's
 - First provisioning checks `mmversions` before opening `last`; runtime errors identify the failed operation and recognized timeouts. The exact cause of the earlier slow operation was not established.
 - Confirmed public client and identity-service upstream calls use Hprose HTTP `/webapi/`. The exported `lapi.InitStubByUrl` helper is used only on the fixed local MApp-to-identity WebSocket connection. It is not the public HTTP client path. See [Leither API notes](LEITHER_AND_MIMEI.md#94-browser-rpc-and-binary-arguments).
 
-## Verified and deployed scope
+## Earlier setup verification and initial deployment attempt
 
 The user confirmed successful iPhone setup on MiniPC after the corrected identity binary was installed and the MApp was published as version `170`, preserving the application MID. Leither was not restarted. This verifies the reported enrollment outcome, not every multi-user, transfer, or revocation scenario.
 
 The later browser QR, sharing, direct-discovery, and UI changes are source implementations. Go builds, the web production build, and iOS simulator compilation passed during this work; the final invitation-label rename was a text-only edit. No automated tests were run. New QR pairing and the share sheet have not been verified interactively.
 
-The attempted MiniPC activation of these later changes stalled while the publishing helper resolved the application, before upload. That helper was stopped, and the backed-up installed application files and identity binary were restored. Running services were not restarted. The new QR API and browser UI are therefore **not live on MiniPC**. Identity-service health responded during diagnostics while interpreted app health timed out; the underlying delay remains unresolved and was not established to be caused by gateway routing.
+The attempted MiniPC activation of these later changes stalled while the publishing helper resolved the application, before upload. That helper was stopped, and the backed-up installed application files and identity binary were restored. Running services were not restarted. At that point the new QR API and browser UI were not live on MiniPC. The successful `0.7.21` deployment below supersedes that initial outcome. Identity-service health responded during diagnostics while interpreted app health timed out; the underlying delay remains unresolved and was not established to be caused by gateway routing.
 
-The immutable npm `0.7.20` baseline does not include the later session fixes. No new npm version was published. Displayed `0.7.20` metadata alone cannot establish whether a node has the locally installed fixes.
+The immutable npm `0.7.20` baseline does not include the later session fixes. No new npm version had been published at that stage; `0.7.21` was published in the subsequent deployment. Displayed `0.7.20` metadata alone cannot establish whether a node has the locally installed fixes.
 
 ## Deployment follow-up: 0.7.21
 
 The later deployment request successfully published the QR/sharing MApp as version `172` under the same application identity. Explicit-version health reports `0.7.21`; the published browser bundle and release manifest match the local release build. The `last` interpreted response initially remained cached at `0.7.20`, while static assets already served the update. Leither was not restarted.
 
 The matching Linux identity binary is installed on MiniPC, with the previous files retained in a deployment backup. Its service restarted at 20:31 CST, and the new `household_info` endpoint returned `browser_pairing: 1`. The cached `last` health response subsequently advanced to `0.7.21` without restarting Leither. The signed updated iOS app was installed on the connected iPhone without uninstalling it. The browser QR screen loaded successfully through MiniPC’s LAN address. The public-IP browser attempt was refused from this computer, so off-LAN browser access is not verified. End-to-end phone approval and invitation sharing still require interactive acceptance.
+
+## User test handoff
+
+The user confirmed completion of the identity-service restart and will now run the interactive checks. Deployment is complete; test results have not yet been reported. No additional setup invitation or node upgrade is needed for this round.
+
+| Check | Expected behavior | Status |
+|---|---|---|
+| Pair a browser | On iPhone, open **Settings → My devices → Pair a browser**. Copy/share the URL, open it on a computer, scan its QR in LifeDrive, and approve. The browser opens the same personal drive and appears in My devices. Use the same network when the phone supplies a LAN URL. | QR rendering verified; phone approval pending user test |
+| Pair another device | The action displays progress, then immediately opens the system share sheet. Share via AirDrop or a compatible messaging app; saving to Files is optional. Import on the other device and approve its matching code on the existing manager. | Pending user test |
+| Cancel invitation creation | Cancel returns control to the screen without leaving a greyed-out view or an empty share sheet. | Pending user test |
+| Invite another user | The administrator shares an invitation; the recipient creates a separate user and private drive. | Pending user test |
+
+Record results only after they are reported or observed. Do not treat the completed service restart as confirmation that browser approval or invitation sharing passed.
 
 ## Remaining work
 

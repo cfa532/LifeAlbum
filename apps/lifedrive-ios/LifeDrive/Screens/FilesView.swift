@@ -182,6 +182,12 @@ struct FilesView: View {
                 }
                 Button { selecting = true } label: { Label("Select", systemImage: "checkmark.square") }
                     .disabled(items.isEmpty)
+                // Pulling the list down does this too, but a folder can change
+                // under you from another device with nothing on screen to say
+                // so, and a gesture nobody thinks to try is not a way to ask.
+                Button { Task { await model.refresh() } } label: {
+                    Label("Refresh", systemImage: "arrow.clockwise")
+                }
                 if isRoot {
                     // Drive-wide rather than folder-wide, and all of it rare:
                     // asking for files, seeing what arrived, and signing a

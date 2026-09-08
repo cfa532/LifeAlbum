@@ -179,11 +179,11 @@ export function isNodeId(nodeId: string): boolean {
 }
 
 // One published entry, over GET, as the gateway itself used to ask it.
-async function ask(base: string, entry: string, extra = ""): Promise<Record<string, unknown> | null> {
+async function ask(base: string, entry: string, extra = "", within = 6000): Promise<Record<string, unknown> | null> {
   const url = `${base}/entry?aid=${encodeURIComponent(LIFEDRIVE_APP_ID)}` +
     `&ver=${encodeURIComponent(LIFEDRIVE_APP_VERSION)}&entry=${encodeURIComponent(entry)}${extra}`;
   try {
-    const answer = await fetch(url, { signal: AbortSignal.timeout(6000) });
+    const answer = await fetch(url, { signal: AbortSignal.timeout(within) });
     if (!answer.ok) return null;
     const payload = await answer.json() as { success?: boolean; data?: Record<string, unknown> };
     return payload.success === false ? null : payload.data ?? null;
@@ -226,9 +226,41 @@ function routable(advertised: string[]): string[] {
 // Whether an address answers as this node, rather than merely answering.
 // 192.168.1.5 exists on every network, so away from home one may not fail but
 // reply -- from a different machine.
-async function respondsAsNode(base: string, nodeId: string): Promise<boolean> {
-  const health = await ask(base, "health");
+async function respondsAsNode(base: string, nodeId: string, within = 6000): Promise<boolean> {
+  const health = await ask(base, "health", "", within);
   return health?.status === "ok" && health?.node_id === nodeId;
+}
+
+/// Whether an address is on this network rather than out on the internet.
+function isHouseholdAddress(base: string): boolean {
+  const host = (() => { try { return new URL(base).hostname; } catch { return ""; } })();
+  const octets = host.split(".").map(Number);
+  if (octets.length !== 4 || !octets.every(part => Number.isInteger(part))) return false;
+  return octets[0] === 10 || (octets[0] === 192 && octets[1] === 168) ||
+    (octets[0] === 172 && octets[1] >= 16 && octets[1] <= 31);
+}
+
+// A working address is not the same as the right one.
+//
+// The first address to answer was remembered and then kept for good, so a
+// browser that resolved its node once from outside the house went on using the
+// public address while sitting next to it -- every file, every cover, out to
+// the internet and back through the router. The node knows its own addresses,
+// and it is already answering, so asking it costs one call: if a LAN address
+// replies quickly, it is the better route by definition.
+async function preferHouseholdRoute(reachable: string, nodeId: string): Promise<string> {
+  if (isHouseholdAddress(reachable)) return reachable;
+  const answer = await ask(reachable, "node_ips", `&node_id=${encodeURIComponent(nodeId)}`);
+  const advertised = Array.isArray(answer?.addresses) ? answer.addresses as string[] : [];
+  const local = routable(advertised).filter(isHouseholdAddress);
+  for (const candidate of local) {
+    // Short: an address on this network answers immediately or is not on it.
+    if (await respondsAsNode(candidate, nodeId, 1500)) {
+      localStorage.setItem(remembered(nodeId), candidate);
+      return candidate;
+    }
+  }
+  return reachable;
 }
 
 const remembered = (nodeId: string) => `lifedrive.node.${nodeId}`;
@@ -242,7 +274,7 @@ export const needsPlainHTTP = typeof window !== "undefined" && window.location.p
 async function findNode(nodeId: string): Promise<string> {
   if (needsPlainHTTP) return "";
   const cached = localStorage.getItem(remembered(nodeId));
-  if (cached && await respondsAsNode(cached, nodeId)) return cached;
+  if (cached && await respondsAsNode(cached, nodeId)) return preferHouseholdRoute(cached, nodeId);
   localStorage.removeItem(remembered(nodeId));
 
   // Whatever the page's own bootstrap named, then the published entry hosts.
@@ -257,6 +289,8 @@ async function findNode(nodeId: string): Promise<string> {
         localStorage.setItem(remembered(nodeId), candidate);
         return candidate;
       }
+      // Left as it is: routable() already puts household addresses first, so
+      // reaching a wide one here means the local ones did not answer.
     }
   }
   return "";

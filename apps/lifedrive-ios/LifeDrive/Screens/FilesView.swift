@@ -640,8 +640,13 @@ struct FileCover: View {
 
     @EnvironmentObject private var model: AppModel
     @State private var cover: UIImage?
+    /// The opening lines of a text file, which is what a text file has instead
+    /// of a picture. Only at card size: six lines in a 38pt row would be a grey
+    /// smudge, and the icon says more.
+    @State private var peek: String?
 
     private var canHaveCover: Bool { object.kind == "image" || object.kind == "video" }
+    private var canPeek: Bool { size > 60 && TextPeek.reads(object) }
 
     var body: some View {
         ZStack {
@@ -655,6 +660,15 @@ struct FileCover: View {
                         .foregroundStyle(.white)
                         .shadow(radius: 2)
                 }
+            } else if let peek {
+                Color(.secondarySystemBackground)
+                Text(peek)
+                    .font(.system(size: size * 0.075, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(6)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .padding(6)
             } else {
                 if size > 60 { Color.secondary.opacity(0.08) }
                 Image(systemName: icon)
@@ -665,9 +679,13 @@ struct FileCover: View {
         .frame(width: size, height: size)
         .clipShape(RoundedRectangle(cornerRadius: size > 60 ? 12 : 7))
         .task(id: object.contentID) {
-            guard canHaveCover, cover == nil else { return }
+            guard canHaveCover || canPeek, cover == nil, peek == nil else { return }
             guard let url = await model.coverURL(for: object) else { return }
-            cover = await ThumbnailStore.shared.thumbnail(for: object, at: url)
+            if canHaveCover {
+                cover = await ThumbnailStore.shared.thumbnail(for: object, at: url)
+            } else {
+                peek = await TextPeek.shared.snippet(for: object, at: url)
+            }
         }
     }
 

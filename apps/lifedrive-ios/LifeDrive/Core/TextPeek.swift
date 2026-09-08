@@ -1,0 +1,98 @@
+import Foundation
+
+/// The first few lines of a text file, for the card that stands in for it.
+///
+/// A photograph shows itself and a document does not, so every text file in a
+/// folder looked identical: the same grey page icon, distinguishable only by
+/// name. The head of the file is the cheapest thing that tells them apart, and
+/// it is genuinely cheap -- Leither serves `/mm/` with byte ranges, so this asks
+/// for two kilobytes and stops, whatever the file's size.
+///
+/// Cached by content id like everything else, so a folder redraws from disk.
+actor TextPeek {
+    static let shared = TextPeek()
+
+    /// Enough for a handful of lines at card size, and small enough that a
+    /// hundred of them cost nothing.
+    private static let headBytes = 2048
+    private static let lines = 6
+
+    private var kept: [String: String] = [:]
+    private var failed: Set<String> = []
+
+    private let diskRoot: URL = {
+        let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        let root = base.appendingPathComponent("lifedrive-peeks", isDirectory: true)
+        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        return root
+    }()
+
+    /// Whether this object is the sort of thing that has readable text in it.
+    ///
+    /// The node names `text/plain` and `application/json`, and everything else
+    /// it does not recognise arrives as `application/octet-stream` -- so a .md
+    /// or .csv would be missed on media type alone.
+    nonisolated static func reads(_ object: DriveObject) -> Bool {
+        guard !object.isFolder, object.kind == "file" else { return false }
+        if object.mediaType.hasPrefix("text/") || object.mediaType == "application/json" { return true }
+        let extensions = ["txt", "md", "markdown", "csv", "tsv", "log", "json", "xml", "yml", "yaml", "ini", "conf"]
+        return extensions.contains((object.displayName as NSString).pathExtension.lowercased())
+    }
+
+    func snippet(for object: DriveObject, at url: URL) async -> String? {
+        let key = object.contentID.isEmpty ? object.path : object.contentID
+        if let kept = kept[key] { return kept }
+        if failed.contains(key) { return nil }
+        if let stored = try? String(contentsOf: diskRoot.appendingPathComponent(key), encoding: .utf8) {
+            kept[key] = stored
+            return stored
+        }
+
+        guard let head = await head(of: url), let text = Self.opening(of: head) else {
+            failed.insert(key)
+            return nil
+        }
+        kept[key] = text
+        try? text.write(to: diskRoot.appendingPathComponent(key), atomically: true, encoding: .utf8)
+        return text
+    }
+
+    /// The first bytes, however the file is reachable. A cached copy is already
+    /// on this phone, and a Range header means nothing to a file URL.
+    private func head(of url: URL) async -> Data? {
+        if url.isFileURL {
+            guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+            defer { try? handle.close() }
+            return try? handle.read(upToCount: Self.headBytes)
+        }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 15
+        request.setValue("bytes=0-\(Self.headBytes - 1)", forHTTPHeaderField: "Range")
+        guard let (data, _) = try? await URLSession.shared.data(for: request) else { return nil }
+        return data.prefix(Self.headBytes)
+    }
+
+    /// Readable opening lines, or nothing at all.
+    ///
+    /// Two kilobytes of a text file end mid-character often enough that strict
+    /// UTF-8 decoding would drop perfectly good files, so the tail is trimmed
+    /// back until it decodes. A file that still will not decode is binary
+    /// whatever its extension claimed, and gets its icon back.
+    private static func opening(of head: Data) -> String? {
+        var candidate = head
+        var text: String?
+        for _ in 0..<4 {
+            if let decoded = String(data: candidate, encoding: .utf8) { text = decoded; break }
+            guard !candidate.isEmpty else { break }
+            candidate = candidate.dropLast()
+        }
+        guard let text else { return nil }
+        let opening = text
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .split(separator: "\n", omittingEmptySubsequences: false)
+            .prefix(lines)
+            .joined(separator: "\n")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return opening.isEmpty ? nil : opening
+    }
+}

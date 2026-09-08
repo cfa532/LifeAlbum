@@ -13,6 +13,7 @@ import (
 )
 
 type device struct {
+	ExpiresAt int64  `json:"expires_at,omitempty"`
 	ID        string `json:"id"`
 	PublicKey string `json:"public_key"`
 	Label     string `json:"label"`
@@ -73,8 +74,10 @@ func randomID() string {
 }
 func digest(value string) string { b := sha256.Sum256([]byte(value)); return hex.EncodeToString(b[:]) }
 func now() int64                 { return time.Now().Unix() }
-func active(d *device) bool      { return d != nil && d.State == "active" }
-func mobile(d *device) bool      { return d.Platform == "ios" || d.Platform == "android" }
+func active(d *device) bool {
+	return d != nil && d.State == "active" && (d.ExpiresAt == 0 || d.ExpiresAt > now())
+}
+func mobile(d *device) bool { return d.Platform == "ios" || d.Platform == "android" }
 
 // A fsynced replace is the local transaction boundary. The process holds the
 // exclusive state lock for its entire lifetime; no other writer can race it.

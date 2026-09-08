@@ -182,8 +182,7 @@ actor DriveClient {
     /// stays gated.
     func fileURL(for path: String, version: String = "last") async -> URL? {
         if let household {
-            guard let reply = try? await household.call("file.ticket", ["path": path]), let value = reply["url"]?.stringValue else { return nil }
-            return URL(string: value)
+            return try? await household.fileURL(path)
         }
         guard !driveMID.isEmpty, let node = await endpoint.current() else { return nil }
         let encoded = path.split(separator: "/").map {

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
-import { finishHouseholdBinding, forgetHouseholdDevice, householdCall, householdFile, loadHousehold, pairHousehold, type HouseholdBinding } from "./householdClient";
+import { householdNonce, finishHouseholdBinding, forgetHouseholdDevice, householdCall, householdFile, loadHousehold, pairHousehold, type HouseholdBinding } from "./householdClient";
 
 type FileRow = {path:string;display_name:string;kind:string;plaintext_size:number;trash_path?:string};
 type Device = {id:string;label:string;platform:string;state:string;last_seen:number;manage_devices:boolean};
@@ -33,7 +33,7 @@ async function open(row:FileRow){if(row.kind==="folder"){folder.value=row.path;r
 async function createFolder(){await act(async()=>{await householdCall("folder_create",{name:newName.value,parent_path:folder.value});newName.value="";await refresh()})}
 async function upload(event:Event){const picked=Array.from((event.target as HTMLInputElement).files??[]);await act(async()=>{
   for(const file of picked){
-    const begin=await householdCall<{upload_id:string;target_path:string;chunk_size:number}>("upload_begin",{name:file.name,parent_path:folder.value,size:String(file.size),upload_token:crypto.randomUUID().replaceAll("-","")});
+    const begin=await householdCall<{upload_id:string;target_path:string;chunk_size:number}>("upload_begin",{name:file.name,parent_path:folder.value,size:String(file.size),upload_token:householdNonce()});
     try{for(let offset=0;offset<file.size;){const chunk=new Uint8Array(await file.slice(offset,offset+Math.min(begin.chunk_size,4*1024*1024)).arrayBuffer());const reply=await householdCall<{next_offset:number}>("upload_write",{upload_id:begin.upload_id,offset:String(offset)},chunk);if(reply.next_offset!==offset+chunk.length)throw new Error("Upload offset did not match");offset=reply.next_offset;progress.value=`${file.name} · ${Math.round(offset/Math.max(file.size,1)*100)}%`}
       await householdCall("upload_complete",{upload_id:begin.upload_id,size:String(file.size),mime_type:file.type||"application/octet-stream"});
     }catch(e){try{await householdCall("upload_abort",{upload_id:begin.upload_id})}catch{}throw e}
@@ -57,7 +57,7 @@ onMounted(()=>act(async()=>{const stored=await loadHousehold();if(stored){const 
       <label>Identity invitation<textarea v-model="invitation" rows="5" spellcheck="false" autocomplete="off" placeholder="Paste the user invitation"></textarea></label>
       <div class="actions"><button :disabled="busy||!invitation" @click="pair">Bind this browser</button><label class="file-button">Import invitation<input type="file" accept="application/json,.json" @change="importFile"></label></div>
       <div v-if="code" class="approval"><p>Match this code on your existing device</p><strong>{{code}}</strong><button :disabled="busy" @click="finish">I’ve approved this device</button></div>
-      <p class="muted">New households and new household members are set up in the mobile app. Your browser receives its own removable credential.</p>
+      <p class="muted">New households and new household members are set up in the mobile app. This tab receives its own removable session, valid for up to eight hours. Closing or reloading the page requires pairing again.</p>
     </section>
     <div v-else class="workspace">
       <nav aria-label="Drive navigation"><button v-for="item in ['files','trash','devices','profile']" :key="item" :aria-current="tab===item?'page':undefined" @click="show(item)">{{item==='devices'?'My devices':item}}</button></nav>

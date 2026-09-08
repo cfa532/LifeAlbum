@@ -50,7 +50,7 @@ jobs:
               CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath -o "../../release/identity/lifedrive-identity-$os-$arch" .
             done
           done
-          cp install.sh config.example.json lifedrive-identity.service ../../release/identity/
+          cp install.sh setup-node.sh config.example.json lifedrive-identity.service ../../release/identity/
 
       - name: Assemble release bundle
         run: |

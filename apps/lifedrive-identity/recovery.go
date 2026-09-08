@@ -12,14 +12,16 @@ import (
 )
 
 type recoveryFile struct {
-	Type        string `json:"type"`
-	Version     int    `json:"version"`
-	NodeID      string `json:"node_id"`
-	UserID      string `json:"user_id"`
-	Endpoint    string `json:"endpoint"`
-	Fingerprint string `json:"certificate_sha256"`
-	Nonce       []byte `json:"nonce"`
-	Ciphertext  []byte `json:"ciphertext"`
+	TransportKey string `json:"transport_key,omitempty"`
+	Transport    string `json:"transport,omitempty"`
+	Type         string `json:"type"`
+	Version      int    `json:"version"`
+	NodeID       string `json:"node_id"`
+	UserID       string `json:"user_id"`
+	Endpoint     string `json:"endpoint"`
+	Fingerprint  string `json:"certificate_sha256"`
+	Nonce        []byte `json:"nonce"`
+	Ciphertext   []byte `json:"ciphertext"`
 }
 type recoveryPayload struct {
 	User      *user  `json:"user"`
@@ -50,7 +52,7 @@ func (s *service) recovery(u *user, d *device) (any, error) {
 		return nil, err
 	}
 	aad := []byte("lifedrive-recovery/v1:" + s.cfg.NodeID + ":" + u.ID)
-	file := recoveryFile{"lifedrive-recovery", 1, s.cfg.NodeID, u.ID, s.cfg.PublicURL, s.fingerprint, nonce, aead.Seal(nil, nonce, payload, aad)}
+	file := recoveryFile{base64.RawURLEncoding.EncodeToString(s.tunnelKey.PublicKey().Bytes()), s.cfg.Transport, "lifedrive-recovery", 1, s.cfg.NodeID, u.ID, s.cfg.PublicURL, s.fingerprint, nonce, aead.Seal(nil, nonce, payload, aad)}
 	if s.state.RecoveryHashes == nil {
 		s.state.RecoveryHashes = map[string]string{}
 	}

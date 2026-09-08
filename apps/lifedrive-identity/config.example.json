@@ -1,15 +1,12 @@
 {
-  "listen": ":8443",
-  "public_url": "https://drive.example.com:8443",
-  "tls_cert": "/etc/lifedrive/fullchain.pem",
-  "tls_key": "/etc/lifedrive/privkey.pem",
-  "state_dir": "/var/lib/lifedrive-identity",
+  "transport": "leither",
+  "listen": "127.0.0.1:4811",
+  "public_url": "http://drive.inoku.uk",
+  "state_dir": "/opt/leither/.lifedrive-household/state",
   "leither_root": "/opt/leither",
   "leither_binary": "/opt/leither/Leither",
   "upstream": "http://127.0.0.1:4800",
   "node_id": "REPLACE_WITH_THIS_NODE_ID",
-  "app_id": "REPLACE_WITH_PUBLISHED_APP_ID",
-  "web_root": "/opt/leither/lifeDrive",
-  "private_right": 0,
-  "isolated_upstream": false
+  "app_id": "FKI2uZtAp6ZjUeecxQ4PvBq4bvK",
+  "private_right": 0
 }

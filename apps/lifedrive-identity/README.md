@@ -8,34 +8,43 @@ This compiled service implements mobile-led household enrollment and per-user st
 - Separate Leither authority, private drive File MiMei, and identity File MiMei per person.
 - Signed, replay-protected device requests; no user-authority SID or Leither upload handle reaches a client.
 - User identity invitation files, approval codes, device lists, renaming, management permission, and revocation.
-- Independent browser credentials stored as non-extractable keys in IndexedDB; native keys in iOS Keychain.
+- Temporary, per-tab browser keys with server-enforced eight-hour expiry; persistent native keys in iOS Keychain.
 - Device-scoped uploads and expiring download tickets, checked again after every bounded file chunk.
 - Per-drive staging reconstructed from committed state, serialized mutations, and no fallback to a new empty drive when an existing drive cannot be read.
 - Encrypted per-user recovery export and mobile recovery that revokes previous devices and consumes the recovery secret.
 - Fresh household setup with an empty personal drive; no legacy-file migration or old owner credential is required.
 
-## Deployment boundary
+## Node discovery and setup
 
-Do not expose Leither's raw RPC, `/entry`, `/mm`, IPFS, or node administration routes to household clients. Restrict those listeners/routes using the deployment's network policy so clients can reach only this service. Setting `isolated_upstream` acknowledges an established boundary; the service cannot prove the absence of an external reverse proxy or firewall bypass. It refuses startup unless this value is true and the configured upstream is loopback HTTP.
+The default transport follows `docs/LIFEDRIVE_REACHING_A_NODE.md`: the browser opens `http://drive.inoku.uk/?n=<node-id>` and the phone resolves the node through `NodeEndpoint`, preferring LAN addresses. The identity service listens only on `127.0.0.1:4811`. Public clients call the fixed `household_request` MApp entry through the node's existing Leither endpoint. No additional public port, household DNS name, certificate, or Tailscale membership is needed.
 
-TLS is mandatory. iOS pins the leaf certificate fingerprint from the setup invitation; the browser uses the normal browser-trusted HTTPS certificate. Certificate changes require a new authenticated connection binding; there is no silent unpinned fallback. Use a stable certificate lifecycle and plan re-pairing before replacing a pin. The service serves only the allowlisted built web files, not a general-purpose Leither proxy.
+The invitation carries an X25519 node public key. Every request uses a fresh ephemeral key, HKDF-SHA256 and AES-256-GCM; request and response keys are distinct and bound to the node ID and both public keys. The encrypted payload contains the existing Ed25519 device proof and nonce. Native users pin the key from their invitation. Addresses may change without changing this identity. Never put `transport.key` in the MApp or a public archive.
 
-`private_right` is a Leither creation policy, not a recipient grant. The example uses `0`; the exact suitable mask must be established for the installed runtime. Enrollment refuses activation if an anonymous `MMOpen` succeeds. This check alone does not establish confidentiality on raw content endpoints; upstream isolation is still required. The service also requires `household_protocol=1` from the matching LifeDrive MApp. It will try synchronizing the configured application when that contract is unavailable, then stop if it remains unavailable.
+The HTTP web client retains the trust limitations described in the reaching-a-node document: active replacement of the delivered JavaScript is not prevented by an encrypted API. Browser download tickets currently stream through HTTP; do not describe those downloads as encrypted transport. Native media uses authenticated encrypted bounded reads through the existing cache/resource loader, including range requests, instead of an expiring bearer URL.
 
-The operating-system/node administrator remains trusted with locally stored plaintext and per-user authority keys. This service does not provide end-to-end encryption against the node operator.
+Direct mode depends on native Leither MiMei rights. It requires creation policy `0`, rejects anonymous `MMOpen`, and checks the raw `/mm` routes for the new drive and committed identity before activating enrollment. An unavailable or ambiguous raw-route result stops activation. This does not claim encryption at rest or protection against the node administrator or a separately configured raw CID/file export. Existing optional TLS mode retains its explicit upstream-isolation requirement.
 
-## Build and install
+After this candidate is released, the setup command is:
 
-Build locally with `go build -o /private/tmp/lifedrive-identity .`. Release packaging builds separate Linux and macOS arm64/amd64 binaries under the archive's `identity/` directory. These binaries never go inside the published `lifeDrive/` MApp.
+```bash
+npx --yes @inoku/lifedrive@<matching-version> --upgrade --household
+```
 
-1. Install the matching LifeDrive application, establish the restricted upstream boundary, and obtain a TLS certificate trusted by the browsers that will use the node.
-2. Copy `config.example.json` to a private configuration path. Set the actual node/application IDs, Leither directory, state directory, web bundle directory, listener, HTTPS origin, certificate paths, and verified private-right policy. Keep the state directory outside any publicly served tree; run as the Leither service's unprivileged account with a `0077` umask.
-3. Install the distribution with `lifedrive-install.sh --household-config /absolute/path/identity.json`, or run the packaged `identity/install.sh` with that configuration path. This creates the one-time setup block. It does not restart Leither.
-4. Start the selected platform binary with `-config /absolute/path/identity.json`. The included systemd unit is a template: set its binary architecture, account, and paths before enabling it. The installer prints the exact foreground command; it does not silently install a machine-wide service or change a firewall.
-5. Paste the block into LifeDrive mobile. Setup expires after ten minutes. If the node has no users or reserved claim, `-issue-setup` creates a replacement invitation while the service is stopped. Interrupted claims resume with the original phone's persisted key and invitation.
-6. Open the configured HTTPS origin for the browser client. The service selects household mode automatically. On mobile, use Settings → My devices → Add my device, import the exported file in the browser, and approve its displayed code on the phone. New browsers can access their files; an existing manager can promote them to device management.
+The helper discovers the running node's ID and local port, preserves the published app MID, creates private configuration under `<Leither root>/.lifedrive-household/`, and prints a ten-minute setup invitation. On Linux it installs and starts **only** `lifedrive-identity.service` through sudo, under the invoking account. It never restarts Leither. On macOS it prints the foreground start command. The configuration and binary can also be run manually.
 
-The ordinary app installation/upgrade path does not automatically switch existing nodes into household mode. Once household routes exist, the installer preserves household state and avoids regenerating a legacy owner identity. Upgrading the service binary requires restarting **only the identity service** through its manager; active file tickets expire and clients request new ones.
+On iPhone, open **Settings → Set up household users**, paste the invitation and enter the names. Claiming creates an empty personal drive. Existing legacy files are not imported. **My devices → Add my device** exports a binding invitation for another native device or browser; approve the matching code on the existing manager. The ordinary browser URL detects household mode through node health after setup.
+
+If the initial invitation expires before pairing, stop only the identity service and rerun setup. A reserved or completed user claim cannot be reset by issuing another invitation: resume the original claim instead. An ordinary npm upgrade preserves configured users; restart only the identity service when its binary changes.
+
+The MApp advertises `household_transport=1` as well as the existing household protocol. Setup refuses an older app and attempts synchronization once. Publishing the same app MID remains the application update mechanism.
+
+## Future iOS photo and file sync
+
+Sync belongs to the persistent native device identity, never the temporary browser credential. Scope its queue/checkpoints to `(node_id, user_id, drive_mid, device_id)` so changing accounts cannot upload to the previous person's drive. Native credentials have no browser-style expiry; revocation remains effective on every request. Household Keychain items use `AfterFirstUnlockThisDeviceOnly` so future background sync can sign while the phone is locked after its first unlock following a reboot; they do not migrate through an iCloud Keychain backup.
+
+The existing opaque upload records survive identity-service restarts. `upload_status` returns the owning device's acknowledged offset, size and expiry without exposing Leither handles. Successful chunks renew the thirty-minute inactivity window. A client that loses a response should query status before deciding which chunk to resend. The current foreground uploader still aborts on failure: the persistent background queue and resume behavior are future iOS work.
+
+Before implementing automatic sync, add stable source identifiers (Photos asset/resource IDs or file-provider IDs), idempotent begin/commit reconciliation, source modification versions, conflict policy, and a paginated change cursor. An upload record alone cannot reconcile a successful commit whose reply was lost. Preserve originals and Live Photo components explicitly; deletion propagation must be an explicit sync policy. iOS background scheduling and file-access permissions remain client concerns. No sync engine is implemented in this change.
 
 ## State and failure handling
 
@@ -59,4 +68,4 @@ Use My devices → Export recovery backup to save the encrypted file and its sep
 
 The source is implemented for static compilation and review. No live Leither capability check, node data change, or automated test suite was run during implementation. Before release, explicitly authorize the runtime acceptance checks listed in `docs/LIFEDRIVE_HOUSEHOLD_USERS.md`, especially private rights, multi-user file isolation, revocation during upload/download, interrupted enrollment, and fresh setup. Do not describe a successful compiler build as proof of those runtime properties.
 
-The browser bundle is read from the configured public application MID at `last` through the private Leither connection. Publishing that MID updates the browser and interpreted application through Leither. The compiled identity service remains a system component: changes to it require an npm upgrade and an identity-service restart. Mobile application updates are installed separately.
+The shared browser and interpreted app still use the same public application MID. The compiled identity service remains a system component: its updates require npm and an identity-service restart. Mobile application updates are installed separately.

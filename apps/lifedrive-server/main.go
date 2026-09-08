@@ -48,6 +48,8 @@ func RunMApp(entry string, request map[string]string, args []any, wr io.Writer) 
 func entryTable() map[string]entryFunc {
 	return map[string]entryFunc{
 		"health":                   entryHealth,
+		"household_request":        entryHouseholdRequest,
+		"household_file":           entryHouseholdFile,
 		"node_ips":                 entryNodeIPs,
 		"server_capabilities":      entryServerCapabilities,
 		"access_get_security_mode": entryAccessGetSecurityMode,

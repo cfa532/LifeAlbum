@@ -194,7 +194,7 @@ async function runUpload<T>(entry: string, values: Record<string, unknown> = {},
 
 // Public entries carry no session. A share visitor has no device identity at
 // all, so runPublic must not touch the owner session or trigger a renewal.
-async function runPublic<T>(entry: string, values: Record<string, unknown> = {}): Promise<T> {
+export async function runPublic<T>(entry: string, values: Record<string, unknown> = {}): Promise<T> {
   requireLeitherRuntime();
   const request = {
     aid: LIFEDRIVE_APP_ID,

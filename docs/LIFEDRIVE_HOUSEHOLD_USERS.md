@@ -1,6 +1,6 @@
 # Household users and mobile-led node setup
 
-Status: implementation added on the household feature branch; live-runtime validation remains outstanding. See [implementation and deployment notes](../apps/lifedrive-identity/README.md) for supported flows and explicit limitations.
+Status: implementation added on the household feature branch; a direct-node transport revision is in progress, with live-runtime validation outstanding. See [implementation and deployment notes](../apps/lifedrive-identity/README.md) for supported flows and explicit limitations.
 Date: 2026-09-08.
 Scope: multiple people on one household node, mandatory initial mobile pairing, personal drives, user identity files, and management of each user's devices.
 
@@ -199,3 +199,9 @@ Runtime facts that remain unverified include private creation masks, raw `/mm/` 
 Future acceptance scenarios: two people using identical paths remain isolated; repeated setup creates one account; two simultaneous claims produce one administrator; a copied binding file cannot self-enroll; a second device opens the same user drive; a device manager can remove the first phone after pairing a replacement; revocation stops refresh and in-flight commit; a browser cannot inherit the phone's authority; fresh household setup creates an empty drive without importing legacy uploads; interrupted enrollment resumes without resetting a household drive; restoring old identity history cannot restore revoked access; direct content routes do not bypass isolation.
 
 These are runtime acceptance criteria. Implementation has been statically compiled; no tests, live probes, node installation changes, or deployment have been performed. Legacy public sharing/anonymous delivery, avatar upload, and QR-login v1 are not enabled through the new household boundary; browser enrollment uses approved identity invitation files.
+
+## Transport revision and planned iOS sync
+
+The original dedicated HTTPS deployment described above is superseded for default setup by the direct-node transport in [service notes](../apps/lifedrive-identity/README.md). Node discovery, the shared HTTP browser URL, and the public app MID follow `LIFEDRIVE_REACHING_A_NODE.md`. A loopback identity service receives encrypted device requests through a fixed MApp entry. This retains native persistent device identities and uses temporary browser sessions; it does not copy the phone's authority to a browser.
+
+Future iOS photo/file synchronization uses the user's existing personal drive and independent native device key. Service upload state is resumable by its owning device, but source mapping, commit idempotency, background queues and change cursors are still required before implementing sync. See the service notes for the concrete contract and current limitations.

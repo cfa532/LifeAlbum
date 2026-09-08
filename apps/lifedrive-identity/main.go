@@ -3,6 +3,7 @@
 package main
 
 import (
+	"crypto/ecdh"
 	"crypto/ed25519"
 	"crypto/sha256"
 	"crypto/tls"
@@ -25,6 +26,7 @@ import (
 )
 
 type config struct {
+	Transport     string `json:"transport,omitempty"`
 	Listen        string `json:"listen"`
 	PublicURL     string `json:"public_url"`
 	TLSCert       string `json:"tls_cert"`
@@ -42,6 +44,7 @@ type config struct {
 	IsolatedUpstream bool `json:"isolated_upstream"`
 }
 type service struct {
+	tunnelKey   *ecdh.PrivateKey
 	mu          sync.Mutex
 	cfg         config
 	state       *state
@@ -69,9 +72,16 @@ type ticket struct {
 }
 
 func main() {
+	configureRoot := flag.String("configure-node", "", "prepare local Leither transport configuration")
 	configPath := flag.String("config", "", "private configuration file")
 	issueSetup := flag.Bool("issue-setup", false, "write a new one-time setup invitation to stdout, then exit")
 	flag.Parse()
+	if *configureRoot != "" {
+		if err := configureNode(*configureRoot); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if err := start(*configPath, *issueSetup); err != nil {
 		log.Fatal(err)
 	}
@@ -85,15 +95,22 @@ func start(path string, issue bool) error {
 	if err = json.Unmarshal(data, &cfg); err != nil {
 		return err
 	}
+	if cfg.Transport != "" && cfg.Transport != "leither" {
+		return errors.New("unknown household transport")
+	}
 	public, err := url.Parse(cfg.PublicURL)
-	if err != nil || public.Scheme != "https" || public.Host == "" || public.User != nil || public.RawQuery != "" || public.Fragment != "" || (public.Path != "" && public.Path != "/") {
+	if err != nil || ((cfg.Transport != "leither" && public.Scheme != "https") || (public.Scheme != "http" && public.Scheme != "https")) || public.Host == "" || public.User != nil || public.RawQuery != "" || public.Fragment != "" || (public.Path != "" && public.Path != "/") {
 		return errors.New("public_url must be an HTTPS origin")
 	}
 	upstream, err := url.Parse(cfg.Upstream)
 	if err != nil || upstream.Scheme != "http" || (upstream.Hostname() != "127.0.0.1" && upstream.Hostname() != "::1") || upstream.User != nil || upstream.RawQuery != "" || upstream.Fragment != "" {
 		return errors.New("upstream must be a loopback HTTP URL")
 	}
-	if !cfg.IsolatedUpstream {
+	if cfg.Transport == "leither" {
+		if cfg.Listen != "127.0.0.1:4811" || cfg.PrivateRight != 0 {
+			return errors.New("Leither transport requires loopback port 4811 and private_right 0")
+		}
+	} else if !cfg.IsolatedUpstream {
 		return errors.New("household mode requires Leither RPC, /mm and IPFS routes isolated from clients; see README")
 	}
 	if cfg.StateDir == "" || cfg.LeitherRoot == "" || cfg.LeitherBinary == "" || cfg.NodeID == "" || cfg.AppID == "" || cfg.Listen == "" {
@@ -113,16 +130,23 @@ func start(path string, issue bool) error {
 	if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		return errors.New("identity service is already running; stop it before issuing setup")
 	}
-	pair, err := tls.LoadX509KeyPair(cfg.TLSCert, cfg.TLSKey)
-	if err != nil {
-		return err
+	fingerprint := ""
+	if cfg.Transport != "leither" {
+		pair, e := tls.LoadX509KeyPair(cfg.TLSCert, cfg.TLSKey)
+		if e != nil {
+			return e
+		}
+		sum := sha256.Sum256(pair.Certificate[0])
+		fingerprint = hex.EncodeToString(sum[:])
 	}
-	sum := sha256.Sum256(pair.Certificate[0])
 	st, err := loadState(filepath.Join(cfg.StateDir, "state.json"), cfg.NodeID)
 	if err != nil {
 		return err
 	}
-	s := &service{cfg: cfg, state: st, fingerprint: hex.EncodeToString(sum[:]), uploads: map[string]upload{}, tickets: map[string]ticket{}}
+	s := &service{cfg: cfg, state: st, fingerprint: fingerprint, uploads: map[string]upload{}, tickets: map[string]ticket{}}
+	if err = s.transportKey(); err != nil {
+		return err
+	}
 	s.runtime = newRuntime(cfg)
 	if err := s.runtime.prepare(); err != nil {
 		return err
@@ -147,12 +171,16 @@ func start(path string, issue bool) error {
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/v1/request", s.handle)
+	mux.HandleFunc("/v1/sealed", s.sealed)
 	mux.HandleFunc("/v1/file", s.file)
 	mux.HandleFunc("/", s.web)
 	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
 		reply(w, 200, map[string]any{"service": "lifedrive-identity", "version": 1, "node_id": cfg.NodeID})
 	})
 	server := &http.Server{Addr: cfg.Listen, Handler: s.headers(mux), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 60 * time.Second, WriteTimeout: 5 * time.Minute, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 8192, TLSConfig: &tls.Config{MinVersion: tls.VersionTLS13}}
+	if cfg.Transport == "leither" {
+		return server.ListenAndServe()
+	}
 	return server.ListenAndServeTLS(cfg.TLSCert, cfg.TLSKey)
 }
 func (s *service) headers(next http.Handler) http.Handler {
@@ -272,10 +300,10 @@ func (s *service) invite(kind, uid, issuer string) map[string]any {
 	if owner := s.state.Users[uid]; owner != nil && kind == "device" {
 		identityMID = owner.IdentityMID
 	}
-	return map[string]any{"type": map[string]string{"setup": "lifedrive-node-setup", "member": "lifedrive-household-invite", "device": "lifedrive-user-identity"}[kind], "version": 1, "node_id": s.cfg.NodeID, "app_id": s.cfg.AppID, "endpoint": s.cfg.PublicURL, "certificate_sha256": s.fingerprint, "request_id": id, "secret": secret, "expires": inv.Expires, "user_id": uid, "identity_mid": identityMID}
+	return map[string]any{"type": map[string]string{"setup": "lifedrive-node-setup", "member": "lifedrive-household-invite", "device": "lifedrive-user-identity"}[kind], "version": 1, "node_id": s.cfg.NodeID, "app_id": s.cfg.AppID, "endpoint": s.cfg.PublicURL, "certificate_sha256": s.fingerprint, "transport": s.cfg.Transport, "transport_key": base64.RawURLEncoding.EncodeToString(s.tunnelKey.PublicKey().Bytes()), "browser_url": "http://drive.inoku.uk/?n=" + s.cfg.NodeID, "request_id": id, "secret": secret, "expires": inv.Expires, "user_id": uid, "identity_mid": identityMID}
 }
 func (s *service) binding(u *user, d *device) map[string]any {
-	return map[string]any{"user_id": u.ID, "device_id": d.ID, "display_name": u.Name, "label": d.Label, "node_id": s.cfg.NodeID, "app_id": s.cfg.AppID, "drive_mid": u.DriveMID, "identity_mid": u.IdentityMID, "endpoint": s.cfg.PublicURL, "certificate_sha256": s.fingerprint, "administrator": u.Admin, "manage_devices": d.Manager}
+	return map[string]any{"user_id": u.ID, "device_id": d.ID, "display_name": u.Name, "label": d.Label, "node_id": s.cfg.NodeID, "app_id": s.cfg.AppID, "drive_mid": u.DriveMID, "identity_mid": u.IdentityMID, "endpoint": s.cfg.PublicURL, "certificate_sha256": s.fingerprint, "transport": s.cfg.Transport, "transport_key": base64.RawURLEncoding.EncodeToString(s.tunnelKey.PublicKey().Bytes()), "browser_url": "http://drive.inoku.uk/?n=" + s.cfg.NodeID, "administrator": u.Admin, "manage_devices": d.Manager}
 }
 func (s *service) dispatch(key string, r request) (any, error) {
 	v := r.Values
@@ -302,6 +330,12 @@ func (s *service) dispatch(key string, r request) (any, error) {
 	switch r.Op {
 	case "identity.get":
 		return s.binding(u, d), nil
+	case "upload_status":
+		a, ok := s.uploads[v["upload_id"]]
+		if !ok || a.UserID != u.ID || a.DeviceID != d.ID || a.Expires < now() {
+			return nil, errors.New("upload expired or belongs to another device")
+		}
+		return map[string]any{"upload_id": v["upload_id"], "next_offset": a.Offset, "size": a.Size, "expires": a.Expires}, nil
 	case "recovery.export":
 		if !d.Manager {
 			return nil, errors.New("device manager permission required")
@@ -324,6 +358,9 @@ func (s *service) dispatch(key string, r request) (any, error) {
 	case "devices.list":
 		list := []*device{}
 		for _, other := range u.Devices {
+			if other.State == "active" && other.ExpiresAt != 0 && other.ExpiresAt <= now() {
+				other.State = "expired"
+			}
 			list = append(list, other)
 		}
 		pending := []map[string]any{}
@@ -399,6 +436,9 @@ func (s *service) dispatch(key string, r request) (any, error) {
 		}
 		token := randomID()
 		s.tickets[digest(token)] = ticket{u.ID, d.ID, v["path"], now() + 300}
+		if s.cfg.Transport == "leither" {
+			return map[string]any{"ticket": token, "expires": now() + 300}, nil
+		}
 		return map[string]any{"url": s.cfg.PublicURL + "/v1/file?ticket=" + token, "expires": now() + 300}, nil
 	case "storage_get", "storage_set_limit":
 		if !u.Admin {
@@ -517,7 +557,11 @@ func (s *service) manage(u *user, d *device, r request) (any, error) {
 		}
 		i.DeviceID = randomID()
 		i.State = "active"
-		u.Devices[i.DeviceID] = &device{ID: i.DeviceID, PublicKey: i.PublicKey, Label: i.Label, Platform: i.Platform, Manager: i.Platform != "browser", State: "active", AddedAt: now()}
+		expires := int64(0)
+		if i.Platform == "browser" {
+			expires = now() + 8*60*60
+		}
+		u.Devices[i.DeviceID] = &device{ExpiresAt: expires, ID: i.DeviceID, PublicKey: i.PublicKey, Label: i.Label, Platform: i.Platform, Manager: i.Platform != "browser", State: "active", AddedAt: now()}
 		s.audit(d.ID, i.DeviceID, r.Op)
 	} else {
 		target := u.Devices[v["device_id"]]
@@ -631,6 +675,7 @@ func (s *service) entry(u *user, d *device, r request) (any, error) {
 	case "upload_write":
 		a := s.uploads[id]
 		a.Offset += int64(len(r.Chunk))
+		a.Expires = now() + 1800
 		s.uploads[id] = a
 		result["upload_id"] = id
 	case "upload_complete", "upload_abort":

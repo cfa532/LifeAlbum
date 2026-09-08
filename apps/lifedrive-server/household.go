@@ -38,7 +38,7 @@ func prepareHousehold(c *ctx) error {
 	}
 	// The HTML and non-sensitive discovery remain available on the loopback
 	// upstream. Legacy QR and public-share entries are not household auth paths.
-	if c.entry == "" || c.entry == "health" || c.entry == "node_ips" {
+	if c.entry == "" || c.entry == "health" || c.entry == "node_ips" || c.entry == "household_request" || c.entry == "household_file" {
 		return nil
 	}
 	sid := c.str("sid")
@@ -93,4 +93,13 @@ func (c *ctx) creationRight() uint64 {
 		return c.household.PrivateRight
 	}
 	return driveRight
+}
+
+func householdActive() bool {
+	root, err := leitherRootDirectory()
+	if err != nil {
+		return false
+	}
+	_, err = os.Stat(joinUnixPath(root, "lifeDrive.households.json"))
+	return err == nil
 }

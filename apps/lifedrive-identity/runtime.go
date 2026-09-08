@@ -49,7 +49,7 @@ func (rt *runtime) prepare() error {
 			return false
 		}
 		data, ok := env["data"].(map[string]any)
-		return ok && env["success"] == true && number(data["household_protocol"]) == 1 && str(data, "node_id") == rt.cfg.NodeID
+		return ok && (rt.cfg.Transport != "leither" || number(data["household_transport"]) == 1) && env["success"] == true && number(data["household_protocol"]) == 1 && str(data, "node_id") == rt.cfg.NodeID
 	}
 	if check() {
 		return nil
@@ -167,6 +167,9 @@ func (rt *runtime) provision(u *user) error {
 	if err != nil {
 		return err
 	}
+	if err = rt.verifyPrivateHTTP(u.DriveMID); err != nil {
+		return err
+	}
 	return rt.route(u, false)
 }
 func (rt *runtime) route(u *user, initializing bool) error {
@@ -222,7 +225,7 @@ func (rt *runtime) identity(u *user) error {
 	if err != nil || string(read) != string(bytes) {
 		return errors.New("identity commit verification failed")
 	}
-	return nil
+	return rt.verifyPrivateHTTP(u.IdentityMID)
 }
 func (rt *runtime) entry(u *user, entry string, values map[string]string, chunk []byte) (map[string]any, error) {
 	sid, err := rt.login(u)

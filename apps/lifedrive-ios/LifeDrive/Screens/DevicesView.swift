@@ -163,6 +163,9 @@ struct DevicesView: View {
                 let household = try await client.householdCall("household.members")
                 members = (household["members"]?.listValue ?? []).compactMap(\.mapValue)
             }
+        } catch is CancellationError {
+            // Leaving the screen cancels this. Nothing failed and there is
+            // nobody left to tell.
         } catch { self.error = error.localizedDescription }
     }
     private func perform(_ op: String, _ values: [String: String]) {

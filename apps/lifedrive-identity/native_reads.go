@@ -174,9 +174,15 @@ func (rt *runtime) fileGetInfo(sid string, u *user, values map[string]string) (m
 	if err != nil {
 		return nil, fmt.Errorf("lifedrive.file.not_found")
 	}
+	// Fall back to the name, not to octet-stream. AVPlayer decides whether it
+	// can play a file from the type this reply gives, and octet-stream told it
+	// "unknown container" -- AVErrorFileFormatNotRecognized, a crossed-out play
+	// button on a file whose bytes were arriving perfectly well. The drive
+	// listing already names the same object video/quicktime from its extension,
+	// so this also stops one file being described two ways.
 	mimeType, err := rt.rpc.MFGetMimeType(handle)
-	if err != nil || mimeType == "" {
-		mimeType = "application/octet-stream"
+	if err != nil || mimeType == "" || mimeType == "application/octet-stream" {
+		mimeType = mediaTypeOf(path, kindOf(path, false, ""))
 	}
 	return map[string]any{
 		"path": path, "object_id": path, "drive_mid": u.DriveMID, "stat": stat,

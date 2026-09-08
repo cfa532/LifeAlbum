@@ -114,7 +114,16 @@ actor HouseholdClient {
         let bytes = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
         var signed = Data("lifedrive-request/v1\n".utf8); signed.append(bytes)
         if credential.transportMode == "leither" {
-            guard let node = await resolver.current() else { throw HouseholdError("Your node could not be reached.") }
+            guard let node = await resolver.current() else {
+                // The resolver returns nothing for a cancelled task as well as
+                // for a node it cannot find, and cancellation is the ordinary
+                // consequence of leaving a screen -- SwiftUI cancels its .task.
+                // Reporting that as an unreachable node is what put "Your node
+                // could not be reached" on My devices every time it opened,
+                // while a pull to refresh, which nothing cancels, worked.
+                try Task.checkCancellation()
+                throw HouseholdError("Your node could not be reached.")
+            }
             do {
                 guard let serverKey = credential.transportKey else { throw HouseholdError("Missing node transport key.") }
                 let sealed = try HouseholdEnvelope(node: credential.nodeID, serverKey: serverKey, proof: [

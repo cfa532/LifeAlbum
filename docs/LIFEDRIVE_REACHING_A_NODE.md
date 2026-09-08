@@ -111,8 +111,8 @@ the house would otherwise keep the public address while sitting next to the node
 This loads the node's published bundle. A LAN address requires the computer to
 be on the same network. The legacy scan screen retains the shared
 `http://drive.inoku.uk/?n=<node-id>` link and a local-network option. The new
-household pairing MApp and iOS app have been installed; the matching identity
-service still requires its operator restart. See the
+household pairing MApp, identity service, and iOS app are installed, and the QR
+screen loads through MiniPC’s LAN address. See the
 [session implementation record](LIFEDRIVE_SESSION_2026-09-08.md).
 
 ## Addressing today

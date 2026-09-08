@@ -1,6 +1,6 @@
 # LifeDrive implementation record — 2026-09-08
 
-This records the session's implemented changes and deployment status. The initial documentation handoff was left uncommitted as requested; the subsequent deployment request prepares these changes for release `0.7.21`. MiniPC is the deployment target until instructed otherwise.
+This records the session's implemented changes and deployment status. The initial documentation handoff was left uncommitted as requested; the subsequent deployment request authorized release `0.7.21`, now published. MiniPC is the deployment target until instructed otherwise.
 
 ## Implemented behavior
 
@@ -47,14 +47,29 @@ The immutable npm `0.7.20` baseline does not include the later session fixes. No
 
 The later deployment request successfully published the QR/sharing MApp as version `172` under the same application identity. Explicit-version health reports `0.7.21`; the published browser bundle and release manifest match the local release build. The `last` interpreted response initially remained cached at `0.7.20`, while static assets already served the update. Leither was not restarted.
 
-The matching Linux identity binary is installed on MiniPC, with the previous files retained in a deployment backup. Loading it requires the operator to run `sudo systemctl restart lifedrive-identity.service`; MiniPC does not permit that operation without the local sudo password. The signed updated iOS app was successfully installed on the connected iPhone without uninstalling it. End-to-end QR approval and sharing still require interactive acceptance. npm publication is tracked separately from these node/app installation steps.
+The matching Linux identity binary is installed on MiniPC, with the previous files retained in a deployment backup. Its service restarted at 20:31 CST, and the new `household_info` endpoint returned `browser_pairing: 1`. The cached `last` health response subsequently advanced to `0.7.21` without restarting Leither. The signed updated iOS app was installed on the connected iPhone without uninstalling it. The browser QR screen loaded successfully through MiniPC’s LAN address. The public-IP browser attempt was refused from this computer, so off-LAN browser access is not verified. End-to-end phone approval and invitation sharing still require interactive acceptance.
 
 ## Remaining work
 
-- Complete the identity-service restart on MiniPC and confirm the cached `last` app response advances. The matching MApp and iOS app have now been installed; Leither does not need restarting.
 - Verify browser QR approval, immediate sharing/cancellation, another device joining the same drive, separate users' file isolation, and revocation during transfers on the updated installation.
-- Publish a new immutable npm installer release when requested. MApp updates follow the existing application MID through Leither; npm upgrades remain necessary for installer and compiled service changes. Mobile app installation is separate.
+- Repair the private repository’s `LIFEDRIVE_RELEASE_TOKEN` to restore automated synchronization. The `0.7.21` release used the documented public-repository fallback and successful npm OIDC publishing. MApp updates follow the existing application MID through Leither; npm upgrades remain necessary for installer and compiled service changes. Mobile app installation is separate.
 - Implement the selected node-operator account-repair command.
 - Implement iOS/Android photo and file sync, background queues, source identities, and commit reconciliation. WeChat, LINE, Messenger, and other source adapters remain planned; no sync engine or social-app integration was delivered in this session.
 
 Architecture and future requirements remain in [multiple users and mobile-led setup](LIFEDRIVE_HOUSEHOLD_USERS.md). Detailed service behavior and limitations are in the [identity-service README](../apps/lifedrive-identity/README.md).
+
+## Completed release verification
+
+- Source commit: `854299937bbf4de8dde0d6f2abb70cb4c47e4bbc`; immutable annotated tag: `lifedrive-v0.7.21`. The source commit was pushed to `main` before the tag.
+- Public installer commit: `603ae34`; [public release](https://github.com/cfa532/lifedrive-installer/releases/tag/lifedrive-v0.7.21) is published, not a draft or prerelease, with exactly the installer, archive, and checksum assets.
+- npm verified `version=0.7.21`, `latest=0.7.21`, and a non-empty integrity value. Public trusted-publishing run `34227988879` succeeded.
+- Archive SHA-256: `8c582989178de4f072bf859cc7bd0c51a5e064c889ef93c8d6585b0d3f1571f8`. Contents were checked against the allowlist and the checksum verified.
+- Private run `34226679313` built successfully but failed synchronization because `GH_TOKEN` was empty; `LIFEDRIVE_RELEASE_TOKEN` remains unconfigured. No npm publication was performed from the developer machine.
+
+Pinned installer command for other existing installations, run on their Leither node:
+
+```bash
+npx --yes @inoku/lifedrive@0.7.21 --upgrade
+```
+
+MiniPC’s application and running identity service are already updated. The installer command is not needed to repeat this completed deployment. No automated test suites were run.

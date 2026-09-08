@@ -8,7 +8,7 @@ The browser creates its own ephemeral Ed25519 key. Its ten-minute QR is signed o
 
 Public `household_info` supplies the node/app IDs, public transport key, and capability only. Phone authority keys and Leither sessions are never passed to the browser. Ed25519/X25519 and AES-GCM run through the existing HTTP-compatible browser libraries; the browser displays the QR and does not need camera access. HTTP-delivered JavaScript retains its existing active-replacement risk.
 
-Implementation: `apps/lifedrive-identity/browser_pairing.go`, `apps/inoku-web-demo/src/householdClient.ts`, `HouseholdApp.vue`, and iOS `BrowserPairingView.swift`. Static builds passed; live QR acceptance remains pending on matching updated clients and identity service. The initial activation stalled before upload, but the later deployment published MApp version `172` and installed the iOS update. The matching identity binary awaits the operator’s service restart. This QR flow is not included in npm `0.7.20`; see the [session implementation record](LIFEDRIVE_SESSION_2026-09-08.md).
+Implementation: `apps/lifedrive-identity/browser_pairing.go`, `apps/inoku-web-demo/src/householdClient.ts`, `HouseholdApp.vue`, and iOS `BrowserPairingView.swift`. Static builds passed; live QR acceptance remains pending on matching updated clients and identity service. The initial activation stalled before upload, but the later deployment published MApp version `172` and installed the iOS update. The matching service is now restarted, the QR screen renders on the LAN, and npm `0.7.21` is published as `latest`. This QR flow is not included in npm `0.7.20`; see the [session implementation record](LIFEDRIVE_SESSION_2026-09-08.md).
 
 ## Legacy single-owner implementation
 

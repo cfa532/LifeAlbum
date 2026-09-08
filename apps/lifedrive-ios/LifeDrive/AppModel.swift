@@ -397,6 +397,11 @@ final class AppModel: ObservableObject {
     /// The link a recipient opens. It is built here rather than by the node
     /// because the node answers about tokens, not about where the web client
     /// happens to be served.
+    /// Where this phone is talking to its node, when it knows.
+    func nodeAddress() async -> URL? {
+        await client?.nodeURL()
+    }
+
     func shareLink(for share: ShareRecord) async -> String {
         guard let node = await client?.nodeURL() else { return "" }
         return "\(node.absoluteString)/#\(share.isUploadLink ? "send" : "share")=\(share.token)"

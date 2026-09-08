@@ -18,6 +18,12 @@ struct ScanView: View {
     @State private var failure: String?
     @State private var working = false
     @State private var copied = false
+    /// The node's own address, when this phone reached it on the household
+    /// network. Nothing is offered when there is none: away from home the
+    /// public name is the only address that works, and a choice between one
+    /// thing is not a choice.
+    @State private var household: URL?
+    @State private var useHousehold = false
     /// One scan per visit. A camera reports the same code many times a second
     /// and each deposit is a write to the node.
     @State private var handled = false
@@ -73,13 +79,26 @@ struct ScanView: View {
     /// nothing on the computer says where to find one. The address carries this
     /// household's node id, so the page knows whose drive to open before anyone
     /// has scanned anything -- see LifeDrive.webClientURL.
+    private var link: URL? {
+        if useHousehold, let household { return LifeDrive.nodeClientURL(at: household) }
+        return LifeDrive.webClientURL(forNode: model.identity?.nodeID ?? "")
+    }
+
     @ViewBuilder
     private var address: some View {
-        if let link = LifeDrive.webClientURL(forNode: model.identity?.nodeID ?? "") {
+        if let link {
             VStack(alignment: .leading, spacing: 8) {
                 Text("On your computer, open")
                     .font(.footnote.weight(.medium))
                     .foregroundStyle(.secondary)
+                if household != nil {
+                    Picker("Address", selection: $useHousehold) {
+                        Text("Anywhere").tag(false)
+                        Text("This network").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .onChange(of: useHousehold) { _, _ in copied = false }
+                }
                 Text(link.absoluteString)
                     .font(.footnote.monospaced())
                     .textSelection(.enabled)
@@ -100,12 +119,25 @@ struct ScanView: View {
                     }
                     .buttonStyle(.bordered)
                 }
+                if useHousehold {
+                    Text("Works only on this network, and is far quicker: the browser reaches your node directly instead of out through the router and back.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(14)
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
             .padding(.horizontal, 16)
             .padding(.top, 12)
+            .task {
+                // Only when this phone actually reached the node that way. The
+                // address is the one it is using, so if it is on the household
+                // network the browser beside it can be too.
+                if let node = await model.nodeAddress(), LifeDrive.isHouseholdAddress(node) {
+                    household = node
+                }
+            }
         }
     }
 

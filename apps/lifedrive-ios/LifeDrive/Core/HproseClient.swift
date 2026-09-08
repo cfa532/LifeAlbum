@@ -105,6 +105,33 @@ enum LifeDrive {
     static func webClientURL(forNode nodeID: String) -> URL? {
         URL(string: nodeID.isEmpty ? webClient : "\(webClient)/?n=\(nodeID)")
     }
+
+    /// The same client, served by the node itself.
+    ///
+    /// Worth offering because it is not a smaller version of the public route
+    /// but a different one: measured on one household's own Mac, the node's LAN
+    /// address served a file at 11 MB/s while its public address managed 32 KB/s
+    /// -- the same machine, the same file, the difference being a router sending
+    /// traffic out to the internet and back to reach a machine beside it.
+    ///
+    /// A browser cannot make that choice for itself. A page served from a public
+    /// name may not open a connection into a private address at all unless it is
+    /// a secure context, so it is stuck on the slow route no matter what it
+    /// knows. A page served *by* the node has a private origin already, and the
+    /// question never arises.
+    static func nodeClientURL(at node: URL) -> URL? {
+        URL(string: "\(node.absoluteString)/entry?aid=\(appID)&ver=last")
+    }
+
+    /// Whether an address is on the household's own network rather than out on
+    /// the internet.
+    static func isHouseholdAddress(_ node: URL) -> Bool {
+        guard let host = node.host else { return false }
+        let octets = host.split(separator: ".").compactMap { Int($0) }
+        guard octets.count == 4 else { return false }
+        if octets[0] == 10 || (octets[0] == 192 && octets[1] == 168) { return true }
+        return octets[0] == 172 && (16...31).contains(octets[1])
+    }
     static let appVersion = "last"
     static let apiVersion = "v1"
 }

@@ -90,6 +90,21 @@ struct HproseClient: Sendable {
 /// The one published LifeDrive application, the same id the web client uses.
 enum LifeDrive {
     static let appID = "FKI2uZtAp6ZjUeecxQ4PvBq4bvK"
+
+    /// The published web client, and the household it should open.
+    ///
+    /// Plain HTTP on purpose. A browser refuses to load `http://host:port` from
+    /// a secure page, and every address a node advertises is exactly that, so a
+    /// client served over HTTPS can only reach a drive through something
+    /// holding a certificate -- which means somebody else's machine in the
+    /// middle of a household's files. The node id travels in the link because
+    /// one shared client cannot know whose drive it is: the sign-in code names
+    /// where the pass will be left, and the phone leaves it only at home.
+    static let webClient = "http://drive.inoku.uk"
+
+    static func webClientURL(forNode nodeID: String) -> URL? {
+        URL(string: nodeID.isEmpty ? webClient : "\(webClient)/?n=\(nodeID)")
+    }
     static let appVersion = "last"
     static let apiVersion = "v1"
 }

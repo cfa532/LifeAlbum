@@ -17,6 +17,7 @@ struct ScanView: View {
 
     @State private var failure: String?
     @State private var working = false
+    @State private var copied = false
     /// One scan per visit. A camera reports the same code many times a second
     /// and each deposit is a write to the node.
     @State private var handled = false
@@ -51,6 +52,7 @@ struct ScanView: View {
                 .padding(.horizontal, 28)
             } else {
                 VStack {
+                    address
                     Spacer()
                     Text("Point this at the code on the LifeDrive sign-in page.")
                         .font(.footnote)
@@ -62,6 +64,49 @@ struct ScanView: View {
         }
         .navigationTitle("Scan to sign in")
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    /// Where to open LifeDrive on the computer whose code is about to be
+    /// scanned.
+    ///
+    /// There is nothing to scan until a browser is showing a sign-in page, and
+    /// nothing on the computer says where to find one. The address carries this
+    /// household's node id, so the page knows whose drive to open before anyone
+    /// has scanned anything -- see LifeDrive.webClientURL.
+    @ViewBuilder
+    private var address: some View {
+        if let link = LifeDrive.webClientURL(forNode: model.identity?.nodeID ?? "") {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("On your computer, open")
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(.secondary)
+                Text(link.absoluteString)
+                    .font(.footnote.monospaced())
+                    .textSelection(.enabled)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.8)
+                HStack(spacing: 10) {
+                    Button {
+                        UIPasteboard.general.string = link.absoluteString
+                        copied = true
+                    } label: {
+                        Label(copied ? "Copied" : "Copy link",
+                              systemImage: copied ? "checkmark" : "doc.on.doc")
+                            .font(.footnote)
+                    }
+                    .buttonStyle(.bordered)
+                    ShareLink(item: link) {
+                        Label("Send", systemImage: "square.and.arrow.up").font(.footnote)
+                    }
+                    .buttonStyle(.bordered)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(14)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+            .padding(.horizontal, 16)
+            .padding(.top, 12)
+        }
     }
 
     private func deposit(_ scanned: String) {

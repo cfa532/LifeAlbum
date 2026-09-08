@@ -26,6 +26,9 @@ final class AppModel: ObservableObject {
     @Published private(set) var serverVersion = ""
     @Published var busy = false
     @Published var message: String?
+    /// The match code a device manager has to confirm, set only while this
+    /// device is waiting in the approval queue.
+    @Published private(set) var pairingCode: String?
     /// A brief confirmation, for things that finish and get out of the way. An
     /// alert would need dismissing, which is the wrong shape for "that worked".
     @Published var toast: String?
@@ -65,12 +68,15 @@ final class AppModel: ObservableObject {
 
     func pair(with data: Data, displayName: String = "", deviceLabel: String = "My iPhone", recoverySecret: String = "") async {
         busy = true
-        defer { busy = false }
+        defer { busy = false; pairingCode = nil }
         do {
             let raw = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
             let installed: DeviceIdentity
             if (raw?["type"] as? String) != "lifedrive-device-identity" {
-                installed = try await HouseholdClient.pair(data: data, displayName: displayName, label: deviceLabel, recoverySecret: recoverySecret)
+                installed = try await HouseholdClient.pair(data: data, displayName: displayName, label: deviceLabel,
+                                                           recoverySecret: recoverySecret) { [weak self] code in
+                    self?.pairingCode = code
+                }
             } else {
                 installed = try DeviceIdentityStore.install(bundle: data, expecting: LifeDrive.appID)
             }

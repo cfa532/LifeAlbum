@@ -493,6 +493,15 @@ func (s *service) accept(key string, r request) (any, error) {
 	inv.Platform = v["platform"]
 	if inv.Kind == "device" {
 		inv.State = "requested"
+		// The original ten minutes covered sharing the file and importing it.
+		// Proof of possession has just bound this invitation to one key, so a
+		// copy of the file can no longer enroll anything; what is left is a
+		// person walking to a device manager and approving it. That needs its
+		// own window. Sharing this one clock meant a request that arrived late
+		// was already dead: devices.list hides a pending row once Expires
+		// passes and devices.approve refuses it, so the waiting device sat on
+		// "approve this on an existing device" with nothing left to approve.
+		inv.Expires = now() + 600
 		return map[string]any{"status": "requested", "verification_code": digest(inv.ID + key)[:8]}, nil
 	}
 	if inv.Platform != "ios" && inv.Platform != "android" {

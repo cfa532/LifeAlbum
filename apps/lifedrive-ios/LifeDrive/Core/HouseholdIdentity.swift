@@ -182,7 +182,10 @@ actor HouseholdClient {
         return .null
     }
 
-    static func pair(data: Data, displayName: String, label: String, recoverySecret: String = "") async throws -> DeviceIdentity {
+    /// `waiting` reports the match code while this device sits in the approval
+    /// queue, so the screen can show it and say what it is for.
+    static func pair(data: Data, displayName: String, label: String, recoverySecret: String = "",
+                     waiting: @MainActor @Sendable (String) -> Void = { _ in }) async throws -> DeviceIdentity {
         if let raw = try? JSONSerialization.jsonObject(with: data) as? [String: Any], raw["type"] as? String == "lifedrive-recovery" {
             return try await recover(data: data, secret: recoverySecret, label: label)
         }
@@ -215,10 +218,23 @@ actor HouseholdClient {
         let op = kind == "lifedrive-node-setup" ? "setup.claim" : kind == "lifedrive-household-invite" ? "member.accept" : "devices.request_binding"
         let values = ["request_id": id, "secret": secret, "display_name": displayName, "label": label, "platform": "ios"]
         var result = try await client.call(op, values)
+        // Wait here for a device manager to approve, rather than telling the
+        // person to paste the same invitation a second time: they had no way to
+        // know when approval had happened, and the second paste had to land
+        // before the invitation ran out. The manager's own list only reloads
+        // when it is opened or pulled, so the waiting side is what polls.
+        //
+        // Bounded by the node's approval window, so a request nobody ever
+        // approves ends with a sentence instead of a spinner.
         if kind == "lifedrive-user-identity", result["user_id"] == nil {
-            result = try await client.call("devices.binding_status", ["request_id": id])
-            guard result["user_id"] != nil else {
-                throw HouseholdError("Approve this phone on an existing device. Match code \(result["verification_code"]?.stringValue ?? ""), then paste this invitation again to continue.")
+            let deadline = Date().addingTimeInterval(600)
+            while result["user_id"] == nil {
+                if let code = result["verification_code"]?.stringValue { await waiting(code) }
+                guard Date() < deadline else {
+                    throw HouseholdError("Nobody approved this device in time. Create a new invitation on a device you already use, then import it here.")
+                }
+                try await Task.sleep(for: .seconds(3))
+                result = try await client.call("devices.binding_status", ["request_id": id])
             }
         }
         guard let user = result["user_id"]?.stringValue, let device = result["device_id"]?.stringValue,

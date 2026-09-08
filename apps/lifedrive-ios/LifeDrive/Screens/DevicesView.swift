@@ -77,10 +77,24 @@ struct DevicesView: View {
                 ForEach(devices.indices, id: \.self) { index in
                     let row = devices[index]
                     VStack(alignment: .leading, spacing: 5) {
-                        Text(row["label"]?.stringValue ?? "Device").font(.headline)
+                        // Every phone defaults to the name "My iPhone", so two
+                        // of them are told apart only by this badge. It sat
+                        // below the platform line as plain caption text, where
+                        // it read as one more grey detail rather than the one
+                        // thing that says which row is you.
+                        HStack(spacing: 8) {
+                            Text(row["label"]?.stringValue ?? "Device").font(.headline)
+                            if row["id"]?.stringValue == model.identity?.household?.deviceID {
+                                Text("This device")
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 3)
+                                    .background(.tint, in: Capsule())
+                            }
+                        }
                         Text([row["platform"]?.stringValue ?? "", row["state"]?.stringValue ?? ""].joined(separator: " · "))
                             .foregroundStyle(.secondary)
-                        if row["id"]?.stringValue == model.identity?.household?.deviceID { Text("This device").font(.caption) }
                         if let timestamp = row["last_seen"]?.intValue, timestamp > 0 {
                             Text("Last active \(Date(timeIntervalSince1970: Double(timestamp)), style: .relative) ago").font(.caption)
                         }

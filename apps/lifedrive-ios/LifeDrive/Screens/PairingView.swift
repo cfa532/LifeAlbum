@@ -75,7 +75,26 @@ struct PairingView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
-                if model.busy { ProgressView() }
+                // Waiting for someone to approve this device is the one part of
+                // pairing that takes as long as a person takes, so it says what
+                // it is waiting for and finishes by itself.
+                if let code = model.pairingCode {
+                    VStack(spacing: 9) {
+                        ProgressView()
+                        Text("Waiting for approval")
+                            .font(.callout.weight(.semibold))
+                        Text(code)
+                            .font(.title3.monospaced().weight(.semibold))
+                            .textSelection(.enabled)
+                        Text("On a device you already use, open Settings → My devices, check the match code is the same, and approve. This screen continues on its own.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                    }
+                    .padding(.top, 6)
+                } else if model.busy {
+                    ProgressView()
+                }
 
                 Text("Your phone creates its own device key. Add your other devices from Settings → My devices. Invitations expire. If you lose access to all your devices, contact the node operator.")
                     .font(.caption)

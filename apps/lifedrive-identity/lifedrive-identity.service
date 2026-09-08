@@ -1,0 +1,19 @@
+[Unit]
+Description=LifeDrive household identity service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Use the same unprivileged account and Leither root as the node service.
+User=leither
+WorkingDirectory=/opt/leither
+ExecStart=/opt/leither/lifedrive-identity/lifedrive-identity-linux-amd64 -config /etc/lifedrive/identity.json
+UMask=0077
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

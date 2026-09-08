@@ -11,7 +11,7 @@ import (
 
 const (
 	apiVersion    = "v1"
-	serverVersion = "0.7.17"
+	serverVersion = "0.7.18"
 	driveID       = "lifeDrive"
 	driveExt      = "lifedrive.app-drive/v1"
 	driveWorkRoot = "/appDrive"
@@ -135,8 +135,6 @@ func mimeiURL(mid, version, path string) string {
 	}
 	return "mm://" + mid + ":" + version + path
 }
-
-func workPath(path string) string { return driveWorkRoot + path }
 
 func splitCleanPath(value string) ([]string, error) {
 	if strings.Contains(value, "\x00") || strings.Contains(value, "\\") {
@@ -323,12 +321,15 @@ func ensureDriveRoot(c *ctx, auth, mid string) (bool, error) {
 	if _, err := c.api.FilesStat(auth, mimeiURL(mid, "last", "/")); err == nil {
 		return false, nil
 	}
-	if _, err := c.api.FilesStat(auth, driveWorkRoot); err != nil {
-		if err := c.api.FilesMkdir(auth, driveWorkRoot, false); err != nil {
+	if c.household != nil && !c.household.Initializing {
+		return false, fmt.Errorf("committed household drive unavailable")
+	}
+	if _, err := c.api.FilesStat(auth, c.workRoot()); err != nil {
+		if _, err := ensureDirectory(c, auth, c.workRoot()); err != nil {
 			return false, err
 		}
 	}
-	cid, err := c.api.FilesFlush(auth, driveWorkRoot)
+	cid, err := c.api.FilesFlush(auth, c.workRoot())
 	if err != nil {
 		return false, err
 	}

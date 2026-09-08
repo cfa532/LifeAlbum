@@ -13,6 +13,7 @@ actor DriveClient {
     private let session: LeitherSession
     private let endpoint: NodeEndpoint
     private let nodeID: String
+    private let household: HouseholdClient?
     /// The drive's MiMei id, which every `/mm/` read is addressed by.
     ///
     /// Remembered across launches for the same reason the listing is: it names
@@ -30,10 +31,11 @@ actor DriveClient {
     }
 
     init(identity: DeviceIdentity) {
-        nodeID = identity.nodeID
+        nodeID = identity.cacheIdentity
+        household = identity.household.map(HouseholdClient.init)
         endpoint = NodeEndpoint(nodeID: identity.nodeID)
         session = LeitherSession(endpoint: endpoint)
-        driveMID = UserDefaults.standard.string(forKey: Self.midKey(identity.nodeID)) ?? ""
+        driveMID = identity.household?.driveMID ?? UserDefaults.standard.string(forKey: Self.midKey(identity.cacheIdentity)) ?? ""
     }
 
     private static func midKey(_ nodeID: String) -> String { "lifedrive.drive-mid.\(nodeID)" }
@@ -108,6 +110,10 @@ actor DriveClient {
     /// One try, on whatever address is currently resolved.
     private func attempt(_ entry: String, _ values: [String: String], arguments: [HproseValue],
                          timeout: TimeInterval) async throws -> [String: HproseValue] {
+        if let household {
+            let chunk: Data? = arguments.first.flatMap { if case .bytes(let data) = $0 { return data }; return nil }
+            return try await household.call(entry, values, chunk: chunk)
+        }
         let sid = try await session.sessionID()
         guard let node = await endpoint.current() else { throw LifeDriveError.node("lifedrive.node.unresolved") }
         var request = values
@@ -121,6 +127,11 @@ actor DriveClient {
     private func runPublic(_ entry: String, _ values: [String: String] = [:]) async throws -> [String: HproseValue] {
         guard let node = await endpoint.current() else { throw LifeDriveError.node("lifedrive.node.unresolved") }
         return try await HproseClient(endpoint: node).runMApp(entry, request: values)
+    }
+
+    func householdCall(_ op: String, _ values: [String: String] = [:]) async throws -> [String: HproseValue] {
+        guard let household else { throw HouseholdError("Pair a household node to manage devices.") }
+        return try await household.call(op, values)
     }
 
     func signOut() async {
@@ -170,6 +181,10 @@ actor DriveClient {
     /// contents are readable by anyone holding the drive id, while every write
     /// stays gated.
     func fileURL(for path: String, version: String = "last") async -> URL? {
+        if let household {
+            guard let reply = try? await household.call("file.ticket", ["path": path]), let value = reply["url"]?.stringValue else { return nil }
+            return URL(string: value)
+        }
         guard !driveMID.isEmpty, let node = await endpoint.current() else { return nil }
         let encoded = path.split(separator: "/").map {
             String($0).addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? String($0)

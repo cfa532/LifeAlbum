@@ -290,7 +290,7 @@ func entryProfileAvatarUpload(c *ctx) (any, error) {
 		if !validToken(token) {
 			return fail(c, "lifedrive.request.invalid_chunk", "error.request.invalid_chunk", false), nil
 		}
-		scratch, createErr := c.api.MMCreate(access.sid, c.str("aid"), uploadScratchExt, token, fileType, driveRight)
+		scratch, createErr := c.api.MMCreate(access.sid, c.str("aid"), uploadScratchExt, token, fileType, c.creationRight())
 		if createErr != nil {
 			logError(c, "avatar scratch unavailable: %v", createErr)
 			return fail(c, "lifedrive.profile.avatar_upload_failed", "error.profile.avatar_upload_failed", true), nil

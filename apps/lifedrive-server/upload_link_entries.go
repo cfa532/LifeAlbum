@@ -225,14 +225,14 @@ func entryLinkUploadComplete(c *ctx) (any, error) {
 	// yet: the sender holds a link, which is not the same as the owner having
 	// seen what is arriving. entryPendingAccept moves it into record.Path.
 	holding := pendingTokenPath(grant.record.Token)
-	if _, err := ensureDirectory(c, auth, workPath(holding)); err != nil {
+	if _, err := ensureDirectory(c, auth, c.workPath(holding)); err != nil {
 		return uploadCompleteFailure(c, "ensure_destination", err), nil
 	}
 	target := linkTargetName(holding, name, c.str("viewer"))
 	// MFTemp2Files refuses a destination that already exists, which is the only
 	// authoritative answer available -- reads of the folder are not. Report it
 	// rather than trying to write past it.
-	if _, err := c.api.MFTemp2Files(handle, workPath(target)); err != nil {
+	if _, err := c.api.MFTemp2Files(handle, c.workPath(target)); err != nil {
 		if strings.Contains(fmt.Sprintf("%v", err), "already exists") {
 			return failDetails(c, "lifedrive.upload.already_sent", "error.upload.already_sent", false,
 				map[string]any{"name": baseName(target)}), nil
@@ -240,7 +240,7 @@ func entryLinkUploadComplete(c *ctx) (any, error) {
 		return uploadCompleteFailure(c, "copy_to_drive", err), nil
 	}
 	if _, err := commitDrive(c, grant.access); err != nil {
-		rollbackUploadedPath(c, auth, workPath(target))
+		rollbackUploadedPath(c, auth, c.workPath(target))
 		return uploadCompleteFailure(c, "commit_drive", err), nil
 	}
 	// Counted per file once it has landed, so a failed transfer spends nothing

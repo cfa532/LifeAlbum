@@ -7,6 +7,7 @@ This directory contains the current partner-level product and business documents
 
 - [Leither and MiMei Technical Foundation](LEITHER_AND_MIMEI.md) — Verified system model, File-type MiMei, versions, references, distribution, identity, and API boundaries.
 - [LifeDrive Design](LIFEDRIVE_DESIGN.md) — Independent cloud drive using only File-type MiMei, JSON objects, and directory-based relationships.
+- [Household Users and Mobile Setup](LIFEDRIVE_HOUSEHOLD_USERS.md) — Multi-user node design, personal drives, identity files, mobile enrollment, and device management; feature-branch implementation awaiting runtime validation.
 - [LifeDrive Phase I](LIFEDRIVE_PHASE1.md) — Fundamental functions and the Vue, Swift/UIKit, and Kotlin client contract.
 - [LifeDrive Functional Requirements](LIFEDRIVE_FUNCTIONAL_REQUIREMENTS.md) — Numbered Phase I behavior, priority, acceptance rules, and release scenarios.
 - [LifeDrive Server Application](LIFEDRIVE_SERVER_APP.md) — Dependency-free flat Go MApp interpreted by Leither, File-type MiMei API boundary, transfer workflow, internal metadata, and server milestones.

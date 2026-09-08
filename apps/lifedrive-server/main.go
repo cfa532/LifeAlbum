@@ -11,11 +11,12 @@ import (
 type entryFunc func(*ctx) (any, error)
 
 type ctx struct {
-	api   lapi.LApi
-	entry string
-	req   map[string]string
-	args  []any
-	wr    io.Writer
+	api       lapi.LApi
+	entry     string
+	req       map[string]string
+	args      []any
+	wr        io.Writer
+	household *householdRoute
 }
 
 // RunMApp is the single dispatcher Leither calls for every LifeDrive entry.
@@ -31,6 +32,9 @@ func RunMApp(entry string, request map[string]string, args []any, wr io.Writer) 
 		entry = request["entry"]
 	}
 	c := &ctx{api: api, entry: entry, req: request, args: args, wr: wr}
+	if err := prepareHousehold(c); err != nil {
+		return fail(c, "lifedrive.household.access_denied", "error.security.permission_denied", false), nil
+	}
 	if entry == "" {
 		return c.serveWebRoot()
 	}

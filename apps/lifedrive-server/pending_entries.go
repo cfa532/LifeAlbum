@@ -140,12 +140,12 @@ func entryPendingAccept(c *ctx) (any, error) {
 		// folder, say so: the owner names one or rejects the delivery.
 		return fail(c, "lifedrive.pending.destination_unknown", "error.pending.destination_unknown", false), nil
 	}
-	if _, err := ensureDirectory(c, access.sid, workPath(destination)); err != nil {
+	if _, err := ensureDirectory(c, access.sid, c.workPath(destination)); err != nil {
 		logError(c, "pending accept: ensure destination %s: %v", destination, err)
 		return fail(c, "lifedrive.pending.accept_failed", "error.pending.accept_failed", true), nil
 	}
 	target := joinPath(destination, name)
-	if err := c.api.FilesMv(access.sid, workPath(path), workPath(target), false); err != nil {
+	if err := c.api.FilesMv(access.sid, c.workPath(path), c.workPath(target), false); err != nil {
 		logError(c, "pending accept: move %s: %v", path, err)
 		return fail(c, "lifedrive.pending.accept_failed", "error.pending.accept_failed", true), nil
 	}
@@ -174,7 +174,7 @@ func entryPendingReject(c *ctx) (any, error) {
 	if err != nil {
 		return fail(c, "lifedrive.security.permission_denied", "error.security.permission_denied", false), nil
 	}
-	if err := c.api.FilesRm(access.sid, workPath(path), false, true); err != nil {
+	if err := c.api.FilesRm(access.sid, c.workPath(path), false, true); err != nil {
 		logError(c, "pending reject: remove %s: %v", path, err)
 		return fail(c, "lifedrive.pending.reject_failed", "error.pending.reject_failed", true), nil
 	}

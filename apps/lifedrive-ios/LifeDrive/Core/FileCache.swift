@@ -35,7 +35,10 @@ actor FileCache {
         }
         try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(),
                                                 withIntermediateDirectories: true)
-        let (downloaded, _) = try await URLSession.shared.download(from: remote)
+        let (downloaded, response) = try await HouseholdStore.transport(for: remote).download(from: remote)
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200 else { throw HouseholdError("File access was refused.") }
+        let attributes = try FileManager.default.attributesOfItem(atPath: downloaded.path)
+        guard (attributes[.size] as? NSNumber)?.int64Value == object.size else { throw HouseholdError("The download was incomplete.") }
         try? FileManager.default.removeItem(at: destination)
         try FileManager.default.moveItem(at: downloaded, to: destination)
         prune()
@@ -110,7 +113,7 @@ actor FileCache {
         let key = object.contentID.isEmpty
             ? String(object.path.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }.map(Character.init))
             : object.contentID
-        return root.appendingPathComponent(key, isDirectory: true)
+        return root.appendingPathComponent(HouseholdStore.cacheKey(key), isDirectory: true)
             .appendingPathComponent(object.displayName)
     }
 

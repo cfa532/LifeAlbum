@@ -19,7 +19,7 @@ func entryDriveOpen(c *ctx) (any, error) {
 		return fail(c, "lifedrive.drive.open_failed", "error.drive.open_failed", true), nil
 	}
 	return ok(c, map[string]any{
-		"drive_id": driveID, "drive_mid": access.driveMID, "root_path": "/", "work_root": driveWorkRoot,
+		"drive_id": driveID, "drive_mid": access.driveMID, "root_path": "/", "work_root": c.workRoot(),
 		"initialized": initialized, "storage_type": "file", "storage_model": "direct-filesystem/v1",
 		"security_mode": "leither-native/v1",
 	}), nil
@@ -79,7 +79,7 @@ func entryFileGetInfo(c *ctx) (any, error) {
 	if err != nil {
 		return fail(c, "lifedrive.security.permission_denied", "error.security.permission_denied", false), nil
 	}
-	handle, err := c.api.MMOpenUrl("", mimeiURL(access.driveMID, "last", path))
+	handle, err := c.api.MMOpenUrl(access.sid, mimeiURL(access.driveMID, "last", path))
 	if err != nil {
 		return fail(c, "lifedrive.file.not_found", "error.file.not_found", false), nil
 	}
@@ -123,7 +123,7 @@ func entryFileRead(c *ctx) (any, error) {
 	if err != nil {
 		return fail(c, "lifedrive.security.permission_denied", "error.security.permission_denied", false), nil
 	}
-	handle, err := c.api.MMOpenUrl("", mimeiURL(access.driveMID, "last", path))
+	handle, err := c.api.MMOpenUrl(access.sid, mimeiURL(access.driveMID, "last", path))
 	if err != nil {
 		return fail(c, "lifedrive.file.read_failed", "error.file.read_failed", true), nil
 	}

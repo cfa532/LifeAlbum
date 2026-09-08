@@ -19,6 +19,8 @@ struct DeviceIdentity: Sendable, Equatable {
     /// node-id routing do not carry it and cannot be used, because nothing on
     /// the phone can supply one.
     let nodeID: String
+    var household: HouseholdCredential? = nil
+    var cacheIdentity: String { household.map { "\(nodeID).\($0.userID).\($0.driveMID)" } ?? nodeID }
 }
 
 enum DeviceIdentityError: LocalizedError {
@@ -98,6 +100,7 @@ enum DeviceIdentityStore {
     }
 
     static func current() -> DeviceIdentity? {
+        if let credential = HouseholdStore.load() { return credential.identity }
         guard let metadata = UserDefaults.standard.dictionary(forKey: metadataKey) as? [String: String],
               let appID = metadata["app_id"], let uid = metadata["uid"], let label = metadata["label"],
               let nodeID = metadata["node_id"], loadSeed() != nil else { return nil }
@@ -106,6 +109,7 @@ enum DeviceIdentityStore {
     }
 
     static func forget() {
+        HouseholdStore.forget()
         SecItemDelete([kSecClass: kSecClassGenericPassword, kSecAttrService: service] as CFDictionary)
         UserDefaults.standard.removeObject(forKey: metadataKey)
     }

@@ -1,0 +1,733 @@
+// LifeDrive's private identity boundary. It must not share a public origin
+// with an unrestricted reverse proxy to Leither.
+package main
+
+import (
+	"crypto/ed25519"
+	"crypto/sha256"
+	"crypto/tls"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+)
+
+type config struct {
+	Listen        string `json:"listen"`
+	PublicURL     string `json:"public_url"`
+	TLSCert       string `json:"tls_cert"`
+	TLSKey        string `json:"tls_key"`
+	StateDir      string `json:"state_dir"`
+	LeitherRoot   string `json:"leither_root"`
+	LeitherBinary string `json:"leither_binary"`
+	Upstream      string `json:"upstream"`
+	NodeID        string `json:"node_id"`
+	AppID         string `json:"app_id"`
+	PrivateRight  uint64 `json:"private_right"`
+	WebRoot       string `json:"web_root"`
+	// Household mode is not enabled without an operator-established network
+	// boundary blocking clients from every raw Leither/content endpoint.
+	IsolatedUpstream bool `json:"isolated_upstream"`
+}
+type service struct {
+	mu          sync.Mutex
+	cfg         config
+	state       *state
+	runtime     *runtime
+	fingerprint string
+	uploads     map[string]upload
+	tickets     map[string]ticket
+	fatal       bool
+}
+type request struct {
+	Op     string            `json:"op"`
+	NodeID string            `json:"node_id"`
+	Nonce  string            `json:"nonce"`
+	Time   int64             `json:"time"`
+	Values map[string]string `json:"values"`
+	Chunk  []byte            `json:"chunk,omitempty"`
+}
+type upload struct {
+	UserID, DeviceID, Handle, Scratch, Target, Kind string
+	Size, Offset, Expires                           int64
+}
+type ticket struct {
+	UserID, DeviceID, Path string
+	Expires                int64
+}
+
+func main() {
+	configPath := flag.String("config", "", "private configuration file")
+	issueSetup := flag.Bool("issue-setup", false, "write a new one-time setup invitation to stdout, then exit")
+	flag.Parse()
+	if err := start(*configPath, *issueSetup); err != nil {
+		log.Fatal(err)
+	}
+}
+func start(path string, issue bool) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	var cfg config
+	if err = json.Unmarshal(data, &cfg); err != nil {
+		return err
+	}
+	public, err := url.Parse(cfg.PublicURL)
+	if err != nil || public.Scheme != "https" || public.Host == "" || public.User != nil || public.RawQuery != "" || public.Fragment != "" || (public.Path != "" && public.Path != "/") {
+		return errors.New("public_url must be an HTTPS origin")
+	}
+	upstream, err := url.Parse(cfg.Upstream)
+	if err != nil || upstream.Scheme != "http" || (upstream.Hostname() != "127.0.0.1" && upstream.Hostname() != "::1") || upstream.User != nil || upstream.RawQuery != "" || upstream.Fragment != "" {
+		return errors.New("upstream must be a loopback HTTP URL")
+	}
+	if !cfg.IsolatedUpstream {
+		return errors.New("household mode requires Leither RPC, /mm and IPFS routes isolated from clients; see README")
+	}
+	if cfg.StateDir == "" || cfg.LeitherRoot == "" || cfg.LeitherBinary == "" || cfg.NodeID == "" || cfg.AppID == "" || cfg.Listen == "" {
+		return errors.New("incomplete identity configuration")
+	}
+	if err = os.MkdirAll(cfg.StateDir, 0700); err != nil {
+		return err
+	}
+	if err = os.Chmod(cfg.StateDir, 0700); err != nil {
+		return err
+	}
+	lock, err := os.OpenFile(filepath.Join(cfg.StateDir, "service.lock"), os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		return errors.New("identity service is already running; stop it before issuing setup")
+	}
+	pair, err := tls.LoadX509KeyPair(cfg.TLSCert, cfg.TLSKey)
+	if err != nil {
+		return err
+	}
+	sum := sha256.Sum256(pair.Certificate[0])
+	st, err := loadState(filepath.Join(cfg.StateDir, "state.json"), cfg.NodeID)
+	if err != nil {
+		return err
+	}
+	s := &service{cfg: cfg, state: st, fingerprint: hex.EncodeToString(sum[:]), uploads: map[string]upload{}, tickets: map[string]ticket{}}
+	s.runtime = newRuntime(cfg)
+	if err := s.runtime.prepare(); err != nil {
+		return err
+	}
+	if stored, err := os.ReadFile(filepath.Join(cfg.StateDir, "uploads.json")); err == nil {
+		if json.Unmarshal(stored, &s.uploads) != nil {
+			return errors.New("invalid upload recovery state")
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if issue {
+		if len(st.Users) != 0 {
+			return errors.New("node already has users or an interrupted claim; resume it instead")
+		}
+		st.Invitations = map[string]*invitation{}
+		result := s.invite("setup", "", "local")
+		if err = s.save(); err != nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(result)
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/v1/request", s.handle)
+	mux.HandleFunc("/v1/file", s.file)
+	mux.HandleFunc("/", s.web)
+	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, 200, map[string]any{"service": "lifedrive-identity", "version": 1, "node_id": cfg.NodeID})
+	})
+	server := &http.Server{Addr: cfg.Listen, Handler: s.headers(mux), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 60 * time.Second, WriteTimeout: 5 * time.Minute, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 8192, TLSConfig: &tls.Config{MinVersion: tls.VersionTLS13}}
+	return server.ListenAndServeTLS(cfg.TLSCert, cfg.TLSKey)
+}
+func (s *service) headers(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		// No wildcard CORS and no ambient cookies: browser requests must be signed.
+		if origin := r.Header.Get("Origin"); origin != "" {
+			if origin != strings.TrimRight(s.cfg.PublicURL, "/") {
+				http.Error(w, "origin refused", 403)
+				return
+			}
+			w.Header().Set("Access-Control-Allow-Origin", origin)
+		}
+		if r.Method == "OPTIONS" {
+			w.Header().Set("Access-Control-Allow-Headers", "Content-Type,X-LifeDrive-Key,X-LifeDrive-Signature")
+			w.Header().Set("Access-Control-Allow-Methods", "POST,GET,HEAD")
+			w.WriteHeader(204)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+func reply(w http.ResponseWriter, status int, value any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(value)
+}
+func failure(w http.ResponseWriter, err error) {
+	reply(w, 400, map[string]any{"success": false, "error": map[string]string{"code": err.Error()}})
+}
+func (s *service) handle(w http.ResponseWriter, r *http.Request) {
+	if r.Method != "POST" {
+		w.WriteHeader(405)
+		return
+	}
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 6*1024*1024))
+	if err != nil {
+		failure(w, errors.New("request too large"))
+		return
+	}
+	var req request
+	if json.Unmarshal(raw, &req) != nil || req.NodeID != s.cfg.NodeID || len(req.Nonce) < 24 || len(req.Nonce) > 128 || req.Time < now()-90 || req.Time > now()+30 {
+		failure(w, errors.New("invalid or expired request"))
+		return
+	}
+	pk, err := base64.RawURLEncoding.DecodeString(r.Header.Get("X-LifeDrive-Key"))
+	sig, _ := base64.RawURLEncoding.DecodeString(r.Header.Get("X-LifeDrive-Signature"))
+	if err != nil || len(pk) != ed25519.PublicKeySize || !ed25519.Verify(pk, append([]byte("lifedrive-request/v1\n"), raw...), sig) {
+		failure(w, errors.New("invalid device proof"))
+		return
+	}
+	key := base64.RawURLEncoding.EncodeToString(pk)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.fatal {
+		failure(w, errors.New("identity state unavailable; restart after repairing storage"))
+		return
+	}
+	// Persist nonce consumption before any external side effect. Replays after a
+	// crash are rejected, while an operation can resume with a fresh signed nonce.
+	for n, expiry := range s.state.Nonces {
+		if expiry < now() {
+			delete(s.state.Nonces, n)
+		}
+	}
+	nonceKey := digest(key + ":" + req.Nonce)
+	if _, exists := s.state.Nonces[nonceKey]; exists {
+		failure(w, errors.New("request already used"))
+		return
+	}
+	if len(s.state.Nonces) > 10000 {
+		failure(w, errors.New("node busy; retry shortly"))
+		return
+	}
+	s.state.Nonces[nonceKey] = req.Time + 120
+	if err = s.save(); err != nil {
+		s.fatal = true
+		failure(w, errors.New("identity storage unavailable"))
+		return
+	}
+	if req.Values == nil {
+		req.Values = map[string]string{}
+	}
+	result, err := s.dispatch(key, req)
+	if saveErr := atomicJSON(filepath.Join(s.cfg.StateDir, "uploads.json"), s.uploads); saveErr != nil {
+		s.fatal = true
+		failure(w, errors.New("upload recovery storage unavailable"))
+		return
+	}
+	if err != nil {
+		failure(w, err)
+		return
+	}
+	if err = s.save(); err != nil {
+		s.fatal = true
+		failure(w, errors.New("identity storage unavailable"))
+		return
+	}
+	reply(w, 200, map[string]any{"success": true, "data": result})
+}
+func require(condition bool, message string) error {
+	if !condition {
+		return errors.New(message)
+	}
+	return nil
+}
+func label(value string) bool {
+	return len(strings.TrimSpace(value)) > 0 && len(value) <= 240 && !strings.ContainsAny(value, "\x00\r\n")
+}
+func (s *service) invite(kind, uid, issuer string) map[string]any {
+	id, secret := randomID(), randomID()
+	inv := &invitation{ID: id, Kind: kind, SecretHash: digest(secret), UserID: uid, Issuer: issuer, Expires: now() + 600, State: "pending"}
+	s.state.Invitations[id] = inv
+	identityMID := ""
+	if owner := s.state.Users[uid]; owner != nil && kind == "device" {
+		identityMID = owner.IdentityMID
+	}
+	return map[string]any{"type": map[string]string{"setup": "lifedrive-node-setup", "member": "lifedrive-household-invite", "device": "lifedrive-user-identity"}[kind], "version": 1, "node_id": s.cfg.NodeID, "app_id": s.cfg.AppID, "endpoint": s.cfg.PublicURL, "certificate_sha256": s.fingerprint, "request_id": id, "secret": secret, "expires": inv.Expires, "user_id": uid, "identity_mid": identityMID}
+}
+func (s *service) binding(u *user, d *device) map[string]any {
+	return map[string]any{"user_id": u.ID, "device_id": d.ID, "display_name": u.Name, "label": d.Label, "node_id": s.cfg.NodeID, "app_id": s.cfg.AppID, "drive_mid": u.DriveMID, "identity_mid": u.IdentityMID, "endpoint": s.cfg.PublicURL, "certificate_sha256": s.fingerprint, "administrator": u.Admin, "manage_devices": d.Manager}
+}
+func (s *service) dispatch(key string, r request) (any, error) {
+	v := r.Values
+	u, d := s.findDevice(key)
+	switch r.Op {
+	case "setup.claim", "member.accept", "devices.request_binding":
+		return s.accept(key, r)
+	case "recovery.restore":
+		return s.restore(key, r.Values)
+	case "devices.binding_status":
+		inv := s.state.Invitations[v["request_id"]]
+		if inv == nil || inv.PublicKey != key {
+			return nil, errors.New("binding not found")
+		}
+		if u != nil && active(d) && u.State == "active" {
+			return s.binding(u, d), nil
+		}
+		return map[string]any{"status": inv.State, "verification_code": digest(inv.ID + key)[:8]}, nil
+	}
+	if u == nil || u.State != "active" || !active(d) {
+		return nil, errors.New("device access revoked or not enrolled")
+	}
+	d.LastSeen = now()
+	switch r.Op {
+	case "identity.get":
+		return s.binding(u, d), nil
+	case "recovery.export":
+		if !d.Manager {
+			return nil, errors.New("device manager permission required")
+		}
+		return s.recovery(u, d)
+	case "profile_get":
+		return map[string]any{"drive_mid": u.DriveMID, "profile_mid": u.IdentityMID, "exists": true, "profile": map[string]any{"version": 4, "mid": u.IdentityMID, "display_name": u.Name, "bio": u.Bio}}, nil
+	case "profile_set":
+		if !label(v["display_name"]) || len(v["bio"]) > 2000 {
+			return nil, errors.New("invalid profile")
+		}
+		u.Name = v["display_name"]
+		u.Bio = v["bio"]
+		u.Revision++
+		if err := s.syncUser(u); err != nil {
+			return nil, err
+		}
+		r.Op = "profile_get"
+		return s.dispatch(key, r)
+	case "devices.list":
+		list := []*device{}
+		for _, other := range u.Devices {
+			list = append(list, other)
+		}
+		pending := []map[string]any{}
+		if d.Manager {
+			for _, i := range s.state.Invitations {
+				if i.Kind == "device" && i.UserID == u.ID && i.State == "requested" && i.Expires > now() {
+					pending = append(pending, map[string]any{"request_id": i.ID, "label": i.Label, "platform": i.Platform, "verification_code": digest(i.ID + i.PublicKey)[:8]})
+				}
+			}
+		}
+		return map[string]any{"devices": list, "pending": pending, "current_device_id": d.ID}, nil
+	case "devices.invite", "household.invite":
+		if !d.Manager || (r.Op == "household.invite" && !u.Admin) {
+			return nil, errors.New("device manager permission required")
+		}
+		for id, i := range s.state.Invitations {
+			if i.Expires < now() && i.State != "reserved" {
+				delete(s.state.Invitations, id)
+			}
+		}
+		if len(s.state.Invitations) >= 100 {
+			return nil, errors.New("too many pending invitations")
+		}
+		kind := "device"
+		if r.Op == "household.invite" {
+			kind = "member"
+		}
+		return s.invite(kind, u.ID, d.ID), nil
+	case "devices.approve", "devices.rename", "devices.revoke", "devices.promote":
+		return s.manage(u, d, r)
+	case "household.members":
+		if !u.Admin {
+			return nil, errors.New("household administrator required")
+		}
+		list := []map[string]any{}
+		for _, m := range s.state.Users {
+			list = append(list, map[string]any{"user_id": m.ID, "display_name": m.Name, "state": m.State, "administrator": m.Admin})
+		}
+		return map[string]any{"members": list}, nil
+	case "household.suspend", "household.promote":
+		if !u.Admin || !d.Manager {
+			return nil, errors.New("household administrator required")
+		}
+		target := s.state.Users[v["user_id"]]
+		if target == nil {
+			return nil, errors.New("member not found")
+		}
+		if target.ID == u.ID {
+			return nil, errors.New("manage your account from another administrator")
+		}
+		if r.Op == "household.suspend" {
+			target.State = "suspended"
+		} else {
+			if target.State != "active" {
+				return nil, errors.New("member is not active")
+			}
+			target.Admin = true
+		}
+		target.Revision++
+		s.audit(d.ID, target.ID, r.Op)
+		return map[string]any{"updated": true}, s.syncUser(target)
+	case "file.ticket":
+		if !validPath(v["path"]) {
+			return nil, errors.New("invalid file path")
+		}
+		for id, t := range s.tickets {
+			if t.Expires < now() {
+				delete(s.tickets, id)
+			}
+		}
+		if len(s.tickets) > 1000 {
+			return nil, errors.New("too many open files")
+		}
+		token := randomID()
+		s.tickets[digest(token)] = ticket{u.ID, d.ID, v["path"], now() + 300}
+		return map[string]any{"url": s.cfg.PublicURL + "/v1/file?ticket=" + token, "expires": now() + 300}, nil
+	case "storage_get", "storage_set_limit":
+		if !u.Admin {
+			return nil, errors.New("household administrator required")
+		}
+	}
+	return s.entry(u, d, r)
+}
+
+func (s *service) accept(key string, r request) (any, error) {
+	v := r.Values
+	inv := s.state.Invitations[v["request_id"]]
+	if inv == nil || inv.SecretHash != digest(v["secret"]) {
+		return nil, errors.New("invalid invitation")
+	}
+	expected := map[string]string{"setup.claim": "setup", "member.accept": "member", "devices.request_binding": "device"}[r.Op]
+	if inv.Kind != expected || (inv.PublicKey != "" && inv.PublicKey != key) {
+		return nil, errors.New("invitation already claimed")
+	}
+	if inv.PublicKey == key && inv.State == "active" {
+		u, d := s.findDevice(key)
+		if u != nil && active(d) && u.State == "active" {
+			return s.binding(u, d), nil
+		}
+		return nil, errors.New("device no longer active")
+	}
+	if inv.Expires < now() && inv.State != "reserved" {
+		return nil, errors.New("invitation expired")
+	}
+	if !label(v["label"]) || (v["platform"] != "ios" && v["platform"] != "android" && v["platform"] != "browser" && v["platform"] != "desktop") {
+		return nil, errors.New("invalid device details")
+	}
+	if existing, _ := s.findDevice(key); existing != nil && inv.PublicKey == "" {
+		return nil, errors.New("generate a new key for this enrollment")
+	}
+	if inv.Kind != "setup" {
+		issuerUser, issuerDevice := s.deviceByID(inv.Issuer)
+		if issuerUser == nil || issuerUser.State != "active" || !active(issuerDevice) || !issuerDevice.Manager || (inv.Kind == "member" && !issuerUser.Admin) {
+			return nil, errors.New("invitation issuer is no longer authorized")
+		}
+	}
+	inv.PublicKey = key
+	inv.Label = v["label"]
+	inv.Platform = v["platform"]
+	if inv.Kind == "device" {
+		inv.State = "requested"
+		return map[string]any{"status": "requested", "verification_code": digest(inv.ID + key)[:8]}, nil
+	}
+	if inv.Platform != "ios" && inv.Platform != "android" {
+		return nil, errors.New("use the mobile app to create a household user")
+	}
+	if !label(v["display_name"]) {
+		return nil, errors.New("display name required")
+	}
+	if inv.State != "reserved" {
+		if len(s.state.Users) >= 64 {
+			return nil, errors.New("household member limit reached")
+		}
+		if inv.Kind == "setup" && len(s.state.Users) > 0 {
+			return nil, errors.New("node already claimed")
+		}
+		inv.UserID = randomID()
+		inv.DeviceID = randomID()
+		inv.State = "reserved"
+		s.state.Users[inv.UserID] = &user{ID: inv.UserID, Name: v["display_name"], Admin: inv.Kind == "setup", State: "provisioning", Revision: 1, Devices: map[string]*device{inv.DeviceID: {ID: inv.DeviceID, PublicKey: key, Label: inv.Label, Platform: inv.Platform, Manager: true, State: "active", AddedAt: now()}}}
+		if err := s.save(); err != nil {
+			return nil, err
+		}
+	}
+	u := s.state.Users[inv.UserID]
+	if u == nil {
+		return nil, errors.New("claim requires local repair")
+	}
+	if err := s.runtime.provision(u); err != nil {
+		return nil, err
+	}
+	if err := s.runtime.identity(u); err != nil {
+		return nil, err
+	}
+	u.State = "active"
+	inv.State = "active"
+	if err := s.runtime.identity(u); err != nil {
+		u.State = "provisioning"
+		inv.State = "reserved"
+		if saveErr := s.save(); saveErr != nil {
+			return nil, saveErr
+		}
+		return nil, err
+	}
+	s.audit(inv.DeviceID, u.ID, "user.created")
+	if err := s.save(); err != nil {
+		return nil, err
+	}
+	return s.binding(u, u.Devices[inv.DeviceID]), nil
+}
+func (s *service) deviceByID(id string) (*user, *device) {
+	for _, u := range s.state.Users {
+		if d := u.Devices[id]; d != nil {
+			return u, d
+		}
+	}
+	return nil, nil
+}
+func (s *service) manage(u *user, d *device, r request) (any, error) {
+	if !d.Manager {
+		return nil, errors.New("device manager permission required")
+	}
+	v := r.Values
+	if r.Op == "devices.approve" {
+		if len(u.Devices) >= 256 {
+			return nil, errors.New("device history limit reached; contact the node administrator")
+		}
+		i := s.state.Invitations[v["request_id"]]
+		if i == nil || i.UserID != u.ID || i.Kind != "device" || i.State != "requested" || i.Expires < now() || v["verification_code"] != digest(i.ID + i.PublicKey)[:8] {
+			return nil, errors.New("binding request expired or verification code differs")
+		}
+		i.DeviceID = randomID()
+		i.State = "active"
+		u.Devices[i.DeviceID] = &device{ID: i.DeviceID, PublicKey: i.PublicKey, Label: i.Label, Platform: i.Platform, Manager: i.Platform != "browser", State: "active", AddedAt: now()}
+		s.audit(d.ID, i.DeviceID, r.Op)
+	} else {
+		target := u.Devices[v["device_id"]]
+		if !active(target) {
+			return nil, errors.New("device not found")
+		}
+		switch r.Op {
+		case "devices.rename":
+			if !label(v["label"]) {
+				return nil, errors.New("invalid device name")
+			}
+			target.Label = v["label"]
+		case "devices.promote":
+			target.Manager = true
+		case "devices.revoke":
+			managers, phones := 0, 0
+			for _, other := range u.Devices {
+				if active(other) && other.ID != target.ID {
+					if other.Manager {
+						managers++
+					}
+					if mobile(other) {
+						phones++
+					}
+				}
+			}
+			if managers == 0 || phones == 0 {
+				return nil, errors.New("pair a replacement mobile and device manager first")
+			}
+			target.State = "revoked"
+			target.RevokedAt = now()
+			for id, i := range s.state.Invitations {
+				if i.Issuer == target.ID && i.State != "active" {
+					delete(s.state.Invitations, id)
+				}
+			}
+			for id, t := range s.tickets {
+				if t.DeviceID == target.ID {
+					delete(s.tickets, id)
+				}
+			}
+			for id, a := range s.uploads {
+				if a.DeviceID == target.ID {
+					s.runtime.abort(u, a)
+					delete(s.uploads, id)
+				}
+			}
+		}
+		s.audit(d.ID, target.ID, r.Op)
+	}
+	u.Revision++
+	return map[string]any{"updated": true}, s.syncUser(u)
+}
+
+// A single lock serializes authorization, runtime calls and revocation. A
+// revocation acknowledgement therefore follows any earlier commit and rejects
+// every later chunk/commit. No device receives a Leither resource handle.
+func (s *service) entry(u *user, d *device, r request) (any, error) {
+	allowed := map[string]bool{"health": true, "access_check": true, "drive_open": true, "drive_list": true, "file_get_info": true, "file_read": true, "folder_create": true, "object_move": true, "object_copy": true, "object_trash": true, "trash_list": true, "trash_restore": true, "object_purge": true, "upload_begin": true, "upload_write": true, "upload_complete": true, "upload_abort": true, "storage_get": true, "storage_set_limit": true}
+	if !allowed[r.Op] {
+		return nil, fmt.Errorf("operation %s is not available in household mode", r.Op)
+	}
+	v := map[string]string{}
+	for k, value := range r.Values {
+		switch k {
+		case "sid", "owner_sid", "aid", "ver", "drive_mid", "user_id", "identity_mid", "scratch_mid", "target_path", "household_user":
+			continue
+		}
+		v[k] = value
+	}
+	id := v["upload_id"]
+	if r.Op == "upload_begin" {
+		for expiredID, a := range s.uploads {
+			if a.Expires < now() {
+				if owner := s.state.Users[a.UserID]; owner != nil {
+					s.runtime.abort(owner, a)
+				}
+				delete(s.uploads, expiredID)
+			}
+		}
+		if len(s.uploads) >= 64 {
+			return nil, errors.New("too many active uploads")
+		}
+		v["upload_token"] = randomID()
+	}
+	if strings.HasPrefix(r.Op, "upload_") && r.Op != "upload_begin" {
+		a, ok := s.uploads[id]
+		if !ok || a.UserID != u.ID || a.DeviceID != d.ID || a.Expires < now() {
+			return nil, errors.New("upload expired or belongs to another device")
+		}
+		v["upload_id"] = a.Handle
+		v["scratch_mid"] = a.Scratch
+		v["target_path"] = a.Target
+		v["size"] = fmt.Sprint(a.Size)
+		if r.Op == "upload_write" && (v["offset"] != fmt.Sprint(a.Offset) || len(r.Chunk) == 0 || a.Offset+int64(len(r.Chunk)) > a.Size) {
+			return nil, errors.New("invalid upload offset or size")
+		}
+	}
+	result, err := s.runtime.entry(u, r.Op, v, r.Chunk)
+	if err != nil {
+		return nil, err
+	}
+	switch r.Op {
+	case "upload_begin":
+		size := int64(-1)
+		_, _ = fmt.Sscan(v["size"], &size)
+		id = randomID()
+		s.uploads[id] = upload{u.ID, d.ID, str(result, "upload_id"), str(result, "scratch_mid"), str(result, "target_path"), "file", size, 0, now() + 1800}
+		result["upload_id"] = id
+		delete(result, "scratch_mid")
+	case "upload_write":
+		a := s.uploads[id]
+		a.Offset += int64(len(r.Chunk))
+		s.uploads[id] = a
+		result["upload_id"] = id
+	case "upload_complete", "upload_abort":
+		delete(s.uploads, id)
+		result["upload_id"] = id
+	}
+	return result, nil
+}
+
+func validPath(p string) bool {
+	if !strings.HasPrefix(p, "/") || len(p) > 4096 || strings.ContainsAny(p, "\x00\\") {
+		return false
+	}
+	for _, part := range strings.Split(p, "/") {
+		if part == ".." || part == "." || strings.HasPrefix(part, ".lifedrive-") {
+			return false
+		}
+	}
+	return p != "/"
+}
+
+// Range reads pass through the service and recheck the device on every bounded
+// chunk. Short-lived tickets support platform media players without exposing
+// raw MiMei/CID URLs. Tickets are memory-only and die on restart or revocation.
+func (s *service) file(w http.ResponseWriter, r *http.Request) {
+	if r.Method != "GET" && r.Method != "HEAD" {
+		w.WriteHeader(405)
+		return
+	}
+	s.mu.Lock()
+	t, ok := s.tickets[digest(r.URL.Query().Get("ticket"))]
+	u := s.state.Users[t.UserID]
+	if !ok || t.Expires < now() || u == nil || u.State != "active" || !active(u.Devices[t.DeviceID]) {
+		s.mu.Unlock()
+		w.WriteHeader(403)
+		return
+	}
+	info, err := s.runtime.entry(u, "file_get_info", map[string]string{"path": t.Path}, nil)
+	s.mu.Unlock()
+	if err != nil {
+		w.WriteHeader(404)
+		return
+	}
+	size := number(info["plaintext_size"])
+	start, end := int64(0), size-1
+	status := 200
+	if rangeValue := r.Header.Get("Range"); rangeValue != "" {
+		if _, err = fmt.Sscanf(rangeValue, "bytes=%d-%d", &start, &end); err != nil {
+			end = size - 1
+			if _, err = fmt.Sscanf(rangeValue, "bytes=%d-", &start); err != nil {
+				w.WriteHeader(416)
+				return
+			}
+		}
+		if start < 0 || end < start || start >= size {
+			w.Header().Set("Content-Range", fmt.Sprintf("bytes */%d", size))
+			w.WriteHeader(416)
+			return
+		}
+		if end >= size {
+			end = size - 1
+		}
+		status = 206
+		w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, size))
+	}
+	w.Header().Set("Accept-Ranges", "bytes")
+	w.Header().Set("Content-Type", str(info, "media_type"))
+	w.Header().Set("Content-Length", fmt.Sprint(end-start+1))
+	w.WriteHeader(status)
+	if r.Method == "HEAD" {
+		return
+	}
+	for offset := start; offset <= end; {
+		if r.Context().Err() != nil {
+			return
+		}
+		count := end - offset + 1
+		if count > 524288 {
+			count = 524288
+		}
+		s.mu.Lock()
+		if s.fatal || u.State != "active" || !active(u.Devices[t.DeviceID]) || t.Expires < now() {
+			s.mu.Unlock()
+			return
+		}
+		part, e := s.runtime.entry(u, "file_read", map[string]string{"path": t.Path, "start": fmt.Sprint(offset), "count": fmt.Sprint(count)}, nil)
+		s.mu.Unlock()
+		if e != nil {
+			return
+		}
+		bytes, ok := part["bytes"].([]byte)
+		if !ok || len(bytes) == 0 {
+			return
+		}
+		if _, e = w.Write(bytes); e != nil {
+			return
+		}
+		offset += int64(len(bytes))
+	}
+}

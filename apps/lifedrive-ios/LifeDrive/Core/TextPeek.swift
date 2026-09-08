@@ -40,7 +40,7 @@ actor TextPeek {
     }
 
     func snippet(for object: DriveObject, at url: URL) async -> String? {
-        let key = object.contentID.isEmpty ? object.path : object.contentID
+        let key = HouseholdStore.cacheKey(object.contentID.isEmpty ? object.path : object.contentID)
         if let kept = kept[key] { return kept }
         if failed.contains(key) { return nil }
         if let stored = try? String(contentsOf: diskRoot.appendingPathComponent(key), encoding: .utf8) {
@@ -68,7 +68,7 @@ actor TextPeek {
         var request = URLRequest(url: url)
         request.timeoutInterval = 15
         request.setValue("bytes=0-\(Self.headBytes - 1)", forHTTPHeaderField: "Range")
-        guard let (data, _) = try? await URLSession.shared.data(for: request) else { return nil }
+        guard let (data, _) = try? await HouseholdStore.transport(for: url).data(for: request) else { return nil }
         return data.prefix(Self.headBytes)
     }
 

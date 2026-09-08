@@ -1,0 +1,164 @@
+package main
+
+import (
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"time"
+)
+
+type device struct {
+	ID        string `json:"id"`
+	PublicKey string `json:"public_key"`
+	Label     string `json:"label"`
+	Platform  string `json:"platform"`
+	Manager   bool   `json:"manage_devices"`
+	State     string `json:"state"`
+	AddedAt   int64  `json:"added_at"`
+	LastSeen  int64  `json:"last_seen"`
+	RevokedAt int64  `json:"revoked_at,omitempty"`
+}
+type user struct {
+	ID           string             `json:"user_id"`
+	Name         string             `json:"display_name"`
+	Bio          string             `json:"bio"`
+	AuthorityUID string             `json:"authority_uid"`
+	DriveMID     string             `json:"drive_mid"`
+	IdentityMID  string             `json:"identity_mid"`
+	Admin        bool               `json:"administrator"`
+	State        string             `json:"state"`
+	Revision     uint64             `json:"revision"`
+	Devices      map[string]*device `json:"devices"`
+}
+type invitation struct {
+	ID         string `json:"id"`
+	Kind       string `json:"kind"`
+	SecretHash string `json:"secret_hash"`
+	UserID     string `json:"user_id,omitempty"`
+	Issuer     string `json:"issuer,omitempty"`
+	Expires    int64  `json:"expires"`
+	PublicKey  string `json:"public_key,omitempty"`
+	Label      string `json:"label,omitempty"`
+	Platform   string `json:"platform,omitempty"`
+	DeviceID   string `json:"device_id,omitempty"`
+	State      string `json:"state"`
+}
+type event struct {
+	At     int64  `json:"at"`
+	Actor  string `json:"actor"`
+	Target string `json:"target"`
+	Action string `json:"action"`
+}
+type state struct {
+	RecoveryHashes map[string]string      `json:"recovery_hashes"`
+	Version        int                    `json:"version"`
+	NodeID         string                 `json:"node_id"`
+	Users          map[string]*user       `json:"users"`
+	Invitations    map[string]*invitation `json:"invitations"`
+	Nonces         map[string]int64       `json:"nonces"`
+	Events         []event                `json:"events"`
+}
+
+func randomID() string {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		panic("system entropy unavailable")
+	}
+	return base64.RawURLEncoding.EncodeToString(b)
+}
+func digest(value string) string { b := sha256.Sum256([]byte(value)); return hex.EncodeToString(b[:]) }
+func now() int64                 { return time.Now().Unix() }
+func active(d *device) bool      { return d != nil && d.State == "active" }
+func mobile(d *device) bool      { return d.Platform == "ios" || d.Platform == "android" }
+
+// A fsynced replace is the local transaction boundary. The process holds the
+// exclusive state lock for its entire lifetime; no other writer can race it.
+func atomicJSON(path string, value any) error {
+	data, err := json.MarshalIndent(value, "", "  ")
+	if err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(filepath.Dir(path), ".identity-*")
+	if err != nil {
+		return err
+	}
+	name := f.Name()
+	defer os.Remove(name)
+	if err = f.Chmod(0600); err == nil {
+		_, err = f.Write(data)
+	}
+	if err == nil {
+		err = f.Sync()
+	}
+	closeErr := f.Close()
+	if err != nil {
+		return err
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	if err = os.Rename(name, path); err != nil {
+		return err
+	}
+	dir, err := os.Open(filepath.Dir(path))
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	return dir.Sync()
+}
+func loadState(path, node string) (*state, error) {
+	s := &state{Version: 1, NodeID: node, Users: map[string]*user{}, Invitations: map[string]*invitation{}, Nonces: map[string]int64{}}
+	b, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return s, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if json.Unmarshal(b, s) != nil || s.Version != 1 || s.NodeID != node || s.Users == nil || s.Invitations == nil || s.Nonces == nil {
+		return nil, errors.New("invalid identity state; restore protected state before starting")
+	}
+	for id, u := range s.Users {
+		if u == nil || u.ID != id || u.Devices == nil {
+			return nil, errors.New("invalid user state")
+		}
+	}
+	return s, nil
+}
+func (s *service) save() error {
+	err := atomicJSON(filepath.Join(s.cfg.StateDir, "state.json"), s.state)
+	if err != nil {
+		s.fatal = true
+	}
+	return err
+}
+func (s *service) audit(actor, target, action string) {
+	s.state.Events = append(s.state.Events, event{now(), actor, target, action})
+	if len(s.state.Events) > 1000 {
+		s.state.Events = s.state.Events[len(s.state.Events)-1000:]
+	}
+}
+func (s *service) findDevice(key string) (*user, *device) {
+	for _, u := range s.state.Users {
+		for _, d := range u.Devices {
+			if d.PublicKey == key {
+				return u, d
+			}
+		}
+	}
+	return nil, nil
+}
+func (s *service) syncUser(u *user) error {
+	// Persist authorization first. Failure to back up cannot resurrect a revoked
+	// device; the next request retries mirroring the same monotonic revision.
+	if err := s.save(); err != nil {
+		return err
+	}
+	return s.runtime.identity(u)
+}

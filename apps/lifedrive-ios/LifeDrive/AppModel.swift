@@ -59,15 +59,21 @@ final class AppModel: ObservableObject {
         // asked of the network. A paired phone has no reason to sit on a
         // spinner through a sign-in, an access check, drive_open and a listing
         // to be told what it already knew.
-        objects = DriveListingCache.load(nodeID: stored.nodeID)
+        objects = DriveListingCache.load(nodeID: stored.cacheIdentity)
         await adopt(stored)
     }
 
-    func pair(with data: Data) async {
+    func pair(with data: Data, displayName: String = "", deviceLabel: String = "My iPhone", recoverySecret: String = "") async {
         busy = true
         defer { busy = false }
         do {
-            let installed = try DeviceIdentityStore.install(bundle: data, expecting: LifeDrive.appID)
+            let raw = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+            let installed: DeviceIdentity
+            if (raw?["type"] as? String) != "lifedrive-device-identity" {
+                installed = try await HouseholdClient.pair(data: data, displayName: displayName, label: deviceLabel, recoverySecret: recoverySecret)
+            } else {
+                installed = try DeviceIdentityStore.install(bundle: data, expecting: LifeDrive.appID)
+            }
             await adopt(installed)
         } catch {
             message = error.localizedDescription
@@ -77,7 +83,7 @@ final class AppModel: ObservableObject {
 
     func forgetIdentity() async {
         await client?.signOut()
-        if let nodeID = identity?.nodeID {
+        if let nodeID = identity?.cacheIdentity {
             DriveListingCache.forget(nodeID: nodeID)
             DriveClient.forgetDrive(nodeID: nodeID)
         }
@@ -120,7 +126,7 @@ final class AppModel: ObservableObject {
             async let listing = client.list()
             async let deleted = client.listTrash()
             objects = try await listing
-            if let nodeID = identity?.nodeID { DriveListingCache.save(objects, nodeID: nodeID) }
+            if let nodeID = identity?.cacheIdentity { DriveListingCache.save(objects, nodeID: nodeID) }
             trashed = (try? await deleted) ?? []
             pending = (try? await client.pendingDeliveries()) ?? []
         } catch {
@@ -449,7 +455,7 @@ final class AppModel: ObservableObject {
     func loadSettings() async {
         guard let client else { return }
         do {
-            storage = try await client.storage()
+            storage = try? await client.storage()
             profile = try await client.profile()
         } catch {
             report(error)

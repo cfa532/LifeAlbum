@@ -1,0 +1,310 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/hprose/hprose-golang/v3/rpc/core"
+	rpchttp "github.com/hprose/hprose-golang/v3/rpc/http"
+)
+
+type loginReply struct {
+	Sid string
+	Uid string
+}
+type leitherRPC struct {
+	LoginWithPPT func(string) (*loginReply, error)
+	Logout       func(string, string) error
+	GetVar       func(string, string, ...string) (any, error)
+	MMCreate     func(string, string, string, string, byte, uint64) (string, error)
+	MMOpen       func(string, string, string) (string, error)
+	MMClose      func(string) error
+	MFSetData    func(string, []byte, int64) (int, error)
+	MFTruncate   func(string, int64) error
+	MFGetData    func(string, int64, int) ([]byte, error)
+	MMBackup     func(string, string, string, ...string) (string, error)
+	RunMApp      func(string, map[string]string, []any) (any, error)
+}
+type runtime struct {
+	cfg      config
+	rpc      leitherRPC
+	sessions map[string]string
+}
+
+func (rt *runtime) prepare() error {
+	check := func() bool {
+		value, err := rt.rpc.RunMApp("health", map[string]string{"aid": rt.cfg.AppID, "ver": "last", "entry": "health"}, []any{})
+		if err != nil {
+			return false
+		}
+		env, ok := normalize(value).(map[string]any)
+		if !ok {
+			return false
+		}
+		data, ok := env["data"].(map[string]any)
+		return ok && env["success"] == true && number(data["household_protocol"]) == 1 && str(data, "node_id") == rt.cfg.NodeID
+	}
+	if check() {
+		return nil
+	}
+	if err := rt.command("mimei", "sync", "--mid", rt.cfg.AppID); err != nil {
+		return errors.New("matching household application is not available on this node")
+	}
+	if !check() {
+		return errors.New("install the matching LifeDrive household application before starting the identity service")
+	}
+	return nil
+}
+
+func newRuntime(cfg config) *runtime {
+	rpchttp.RegisterTransport()
+	client := core.NewClient(strings.TrimRight(cfg.Upstream, "/") + "/webapi/")
+	client.Timeout = 45 * time.Second
+	rt := &runtime{cfg: cfg, sessions: map[string]string{}}
+	client.UseService(&rt.rpc)
+	return rt
+}
+func (rt *runtime) command(args ...string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, rt.cfg.LeitherBinary, args...)
+	cmd.Dir = rt.cfg.LeitherRoot
+	// Leither's CLI may print private key material even on successful creation.
+	// Neither output stream is ever returned to a client or recorded in a log.
+	if err := cmd.Run(); err != nil {
+		return errors.New("Leither identity operation failed")
+	}
+	return nil
+}
+func (rt *runtime) login(u *user) (string, error) {
+	if sid := rt.sessions[u.ID]; sid != "" {
+		return sid, nil
+	}
+	dir := filepath.Join(rt.cfg.StateDir, "authorities", u.ID)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return "", err
+	}
+	key := filepath.Join(dir, "authority.key")
+	cert := filepath.Join(dir, "authority.ca")
+	ppt := filepath.Join(dir, "login.ppt")
+	if _, err := os.Stat(key); errors.Is(err, os.ErrNotExist) {
+		if err = rt.command("lpki", "genkey", "-o", key); err != nil {
+			return "", err
+		}
+	} else if err != nil {
+		return "", err
+	}
+	if err := os.Chmod(key, 0600); err != nil {
+		return "", err
+	}
+	if err := rt.command("lpki", "gencert", "-k", key, "-m", "name=lifedrive-user", "-o", cert); err != nil {
+		return "", err
+	}
+	if err := os.Chmod(cert, 0600); err != nil {
+		return "", err
+	}
+	if err := rt.command("lpki", "signppt", "-c", cert, "-p", "1", "-m", "CertFor=Self", "-o", ppt); err != nil {
+		return "", err
+	}
+	defer os.Remove(ppt)
+	if err := os.Chmod(ppt, 0600); err != nil {
+		return "", err
+	}
+	bytes, err := os.ReadFile(ppt)
+	if err != nil {
+		return "", err
+	}
+	result, err := rt.rpc.LoginWithPPT(string(bytes))
+	if err != nil || result == nil || result.Sid == "" || result.Uid == "" {
+		return "", errors.New("Leither user login failed")
+	}
+	if u.AuthorityUID != "" && u.AuthorityUID != result.Uid {
+		return "", errors.New("user authority changed; refusing replacement")
+	}
+	u.AuthorityUID = result.Uid
+	rt.sessions[u.ID] = result.Sid
+	return result.Sid, nil
+}
+func (rt *runtime) provision(u *user) error {
+	sid, err := rt.login(u)
+	if err != nil {
+		return err
+	}
+	node, err := rt.rpc.GetVar("", "hostid")
+	if err != nil || fmt.Sprint(node) != rt.cfg.NodeID {
+		return errors.New("Leither node identity mismatch")
+	}
+	for _, item := range []struct {
+		mid       *string
+		ext, mark string
+	}{{&u.DriveMID, "lifedrive.user-drive/v1", "drive:" + u.ID}, {&u.IdentityMID, "lifedrive.user-identity/v1", "identity:" + u.ID}} {
+		mid, e := rt.rpc.MMCreate(sid, rt.cfg.AppID, item.ext, item.mark, 1, rt.cfg.PrivateRight)
+		if e != nil || mid == "" {
+			return errors.New("private MiMei creation failed")
+		}
+		if *item.mid != "" && *item.mid != mid {
+			return errors.New("MiMei identity changed during provisioning")
+		}
+		*item.mid = mid
+		// Capability detection is part of enrollment, not an assumed permission
+		// mask. An unsafe runtime cannot activate a household account.
+		if handle, e := rt.rpc.MMOpen("", mid, "cur"); e == nil {
+			_ = rt.rpc.MMClose(handle)
+			return errors.New("Leither permits anonymous access to the private MiMei; household setup stopped")
+		}
+	}
+	if err = rt.route(u, true); err != nil {
+		return err
+	}
+	_, err = rt.entry(u, "drive_open", nil, nil)
+	if err != nil {
+		return err
+	}
+	return rt.route(u, false)
+}
+func (rt *runtime) route(u *user, initializing bool) error {
+	path := filepath.Join(rt.cfg.LeitherRoot, "lifeDrive.households.json")
+	routes := map[string]any{"version": 1, "users": map[string]any{}}
+	if bytes, err := os.ReadFile(path); err == nil {
+		if json.Unmarshal(bytes, &routes) != nil {
+			return errors.New("invalid household routes")
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	users, ok := routes["users"].(map[string]any)
+	if !ok {
+		return errors.New("invalid household routes")
+	}
+	users[u.AuthorityUID] = map[string]any{"user_id": u.ID, "drive_mid": u.DriveMID, "identity_mid": u.IdentityMID, "private_right": rt.cfg.PrivateRight, "initializing": initializing}
+	return atomicJSON(path, routes)
+}
+func (rt *runtime) identity(u *user) error {
+	sid, err := rt.login(u)
+	if err != nil {
+		return err
+	}
+	bytes, err := json.Marshal(u)
+	if err != nil {
+		return err
+	}
+	handle, err := rt.rpc.MMOpen(sid, u.IdentityMID, "cur")
+	if err != nil {
+		return errors.New("identity MiMei unavailable")
+	}
+	written, err := rt.rpc.MFSetData(handle, bytes, 0)
+	if err == nil && written != len(bytes) {
+		err = errors.New("incomplete identity write")
+	}
+	if err == nil {
+		err = rt.rpc.MFTruncate(handle, int64(len(bytes)))
+	}
+	_ = rt.rpc.MMClose(handle)
+	if err != nil {
+		return errors.New("identity write failed")
+	}
+	if _, err = rt.rpc.MMBackup(sid, u.IdentityMID, "identity revision"); err != nil {
+		return errors.New("identity commit failed")
+	}
+	handle, err = rt.rpc.MMOpen(sid, u.IdentityMID, "last")
+	if err != nil {
+		return errors.New("identity readback failed")
+	}
+	defer rt.rpc.MMClose(handle)
+	read, err := rt.rpc.MFGetData(handle, 0, len(bytes))
+	if err != nil || string(read) != string(bytes) {
+		return errors.New("identity commit verification failed")
+	}
+	return nil
+}
+func (rt *runtime) entry(u *user, entry string, values map[string]string, chunk []byte) (map[string]any, error) {
+	sid, err := rt.login(u)
+	if err != nil {
+		return nil, err
+	}
+	req := map[string]string{}
+	for k, v := range values {
+		req[k] = v
+	}
+	req["aid"] = rt.cfg.AppID
+	req["ver"] = "last"
+	req["api_version"] = "v1"
+	req["sid"] = sid
+	req["entry"] = entry
+	args := []any{}
+	if len(chunk) > 0 {
+		args = append(args, chunk)
+	}
+	result, err := rt.rpc.RunMApp(entry, req, args)
+	if err != nil {
+		delete(rt.sessions, u.ID)
+		return nil, errors.New("Leither operation unavailable; retry with a fresh request")
+	}
+	env, ok := normalize(result).(map[string]any)
+	if !ok {
+		return nil, errors.New("invalid Leither response")
+	}
+	if env["success"] != true {
+		if e, ok := env["error"].(map[string]any); ok {
+			code := str(e, "code")
+			if strings.Contains(code, "auth") || strings.Contains(code, "permission") {
+				delete(rt.sessions, u.ID)
+			}
+			return nil, errors.New(code)
+		}
+		return nil, errors.New("Leither rejected operation")
+	}
+	data, ok := env["data"].(map[string]any)
+	if !ok {
+		return nil, errors.New("invalid Leither data")
+	}
+	return data, nil
+}
+func (rt *runtime) abort(u *user, a upload) {
+	_, _ = rt.entry(u, "upload_abort", map[string]string{"upload_id": a.Handle, "scratch_mid": a.Scratch}, nil)
+}
+func normalize(v any) any {
+	switch x := v.(type) {
+	case map[any]any:
+		m := map[string]any{}
+		for k, v := range x {
+			m[fmt.Sprint(k)] = normalize(v)
+		}
+		return m
+	case map[string]any:
+		m := map[string]any{}
+		for k, v := range x {
+			m[k] = normalize(v)
+		}
+		return m
+	case []any:
+		for i, v := range x {
+			x[i] = normalize(v)
+		}
+		return x
+	}
+	return v
+}
+func str(m map[string]any, k string) string { v, _ := m[k].(string); return v }
+func number(v any) int64 {
+	switch x := v.(type) {
+	case int:
+		return int64(x)
+	case int64:
+		return x
+	case uint64:
+		return int64(x)
+	case float64:
+		return int64(x)
+	}
+	var n int64
+	_, _ = fmt.Sscan(fmt.Sprint(v), &n)
+	return n
+}

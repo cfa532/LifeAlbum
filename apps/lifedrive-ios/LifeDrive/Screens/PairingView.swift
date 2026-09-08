@@ -12,6 +12,9 @@ import UniformTypeIdentifiers
 struct PairingView: View {
     @EnvironmentObject private var model: AppModel
     @State private var choosingFile = false
+    @State private var displayName = ""
+    @State private var deviceLabel = "My iPhone"
+    @State private var recoverySecret = ""
 
     var body: some View {
         ScrollView {
@@ -20,12 +23,17 @@ struct PairingView: View {
                     .font(.system(size: 46))
                     .foregroundStyle(.tint)
                     .padding(.top, 48)
-                Text("Hold your LifeDrive identity")
+                Text("Set up your LifeDrive")
                     .font(.title2.weight(.semibold))
-                Text("Import the identity file your node created during setup. It stays in this phone's Keychain, and it is what signs a browser in when you scan its code.")
+                Text("Paste the invitation from your node to create your personal drive, or import an invitation from your household or another device.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
+
+                TextField("Your name", text: $displayName).textContentType(.name).textFieldStyle(.roundedBorder)
+                TextField("This device’s name", text: $deviceLabel).textFieldStyle(.roundedBorder)
+
+                SecureField("Recovery secret (only for recovery)", text: $recoverySecret).textFieldStyle(.roundedBorder)
 
                 Button {
                     choosingFile = true
@@ -57,9 +65,9 @@ struct PairingView: View {
                         model.message = "There is nothing on the clipboard. Copy the identity block your node printed, then tap Paste again."
                         return
                     }
-                    Task { await model.pair(with: Data(text.utf8)) }
+                    Task { await model.pair(with: Data(text.utf8), displayName: displayName, deviceLabel: deviceLabel, recoverySecret: recoverySecret) }
                 } label: {
-                    Label("Paste identity", systemImage: "doc.on.clipboard")
+                    Label("Paste node identity", systemImage: "doc.on.clipboard")
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.bordered)
@@ -71,7 +79,7 @@ struct PairingView: View {
 
                 if model.busy { ProgressView() }
 
-                Text("Keep the original file as an offline recovery copy. To authorize another device, create a separate identity on the node rather than copying this one.")
+                Text("Your phone creates its own device key. Add your other devices from Settings → My devices. Invitations expire and are not recovery backups.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -88,7 +96,7 @@ struct PairingView: View {
                     model.message = "That file could not be read."
                     return
                 }
-                await model.pair(with: data)
+                await model.pair(with: data, displayName: displayName, deviceLabel: deviceLabel, recoverySecret: recoverySecret)
             }
         }
     }

@@ -68,6 +68,9 @@ func driveMIDForNode() (string, string, error) {
 // replacement: silently minting a second drive would strand the first one's
 // contents.
 func openDrive(c *ctx, callerSID, appID, version string) (string, string, error) {
+	if c.household != nil {
+		return c.household.DriveMID, version, nil
+	}
 	mid, statePath, err := driveMIDForNode()
 	if err != nil {
 		return "", "", err
@@ -84,7 +87,7 @@ func openDrive(c *ctx, callerSID, appID, version string) (string, string, error)
 		closeHandle(c, handle)
 		return mid, version, nil
 	}
-	created, err := c.api.MMCreate(callerSID, appID, driveExt, driveID, fileType, driveRight)
+	created, err := c.api.MMCreate(callerSID, appID, driveExt, driveID, fileType, c.creationRight())
 	if err != nil {
 		return "", "", fmt.Errorf("create drive: %w", err)
 	}
@@ -205,8 +208,9 @@ func entryHealth(c *ctx) (any, error) {
 	hostID, _ := nodeID.(string)
 	return ok(c, map[string]any{
 		"service": "LifeDriveServerApp", "server_version": serverVersion, "status": "ok",
-		"node_id":           hostID,
-		"development_stage": "file-storage-api", "storage_authority": "file-type-mimei",
+		"household_protocol": 1,
+		"node_id":            hostID,
+		"development_stage":  "file-storage-api", "storage_authority": "file-type-mimei",
 		"runtime": "leither-go-mapp", "module_loading": false,
 		"mutation_commit": "FilesFlush+MFSetCid", "database_mimei_allowed": false,
 		"security_mode": "leither-key/v1", "protected_operations": "signed device PPT, expiring SID, and MiMei rights",
@@ -240,7 +244,7 @@ func entryServerCapabilities(c *ctx) (any, error) {
 			"module_loading": false, "self_contained_entries": false, "dispatcher": "RunMApp",
 		},
 		"mutation_contract": map[string]any{
-			"work_root": driveWorkRoot, "commit": "FilesFlush+MFSetCid", "mix_mmbackup_with_setcid": false,
+			"work_root": c.workRoot(), "commit": "FilesFlush+MFSetCid", "mix_mmbackup_with_setcid": false,
 			"distribution": "private-local", "publish_drive": false, "advertise_provider": false,
 		},
 		"storage_limit": map[string]any{
@@ -281,7 +285,8 @@ func entryDriveGetState(c *ctx) (any, error) {
 	if !validMID(mid) {
 		return fail(c, "lifedrive.request.invalid_drive_mid", "error.request.invalid_drive_mid", false), nil
 	}
-	if _, err := requireAccess(c, "view", "drive"); err != nil {
+	access, err := requireAccess(c, "view", "drive")
+	if err != nil || mid != access.driveMID {
 		return fail(c, "lifedrive.security.permission_denied", "error.security.permission_denied", false), nil
 	}
 	info, err := c.api.GetVar("", "mminfo", mid)

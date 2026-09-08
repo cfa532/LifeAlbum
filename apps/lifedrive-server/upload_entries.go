@@ -28,7 +28,7 @@ func entryUploadBegin(c *ctx) (any, error) {
 	// an application published once cannot rely on an author session existing on
 	// the node that runs it. A device key can create and write its own MiMei, so
 	// the upload stages there and is copied into the drive on completion.
-	scratch, err := c.api.MMCreate(access.sid, c.str("aid"), uploadScratchExt, token, fileType, driveRight)
+	scratch, err := c.api.MMCreate(access.sid, c.str("aid"), uploadScratchExt, token, fileType, c.creationRight())
 	if err != nil {
 		logError(c, "upload scratch unavailable: %v", err)
 		return fail(c, "lifedrive.upload.begin_failed", "error.upload.begin_failed", true), nil
@@ -95,10 +95,10 @@ func entryUploadComplete(c *ctx) (any, error) {
 	if _, err := ensureDriveRoot(c, access.sid, access.driveMID); err != nil {
 		return uploadCompleteFailure(c, "open_drive", err), nil
 	}
-	if _, err := ensureDirectory(c, access.sid, workPath(parentPath(target))); err != nil {
+	if _, err := ensureDirectory(c, access.sid, c.workPath(parentPath(target))); err != nil {
 		return uploadCompleteFailure(c, "ensure_parent", err), nil
 	}
-	targetWork := workPath(target)
+	targetWork := c.workPath(target)
 	if _, err := c.api.FilesStat(access.sid, targetWork); err == nil {
 		return failDetails(c, "lifedrive.file.already_exists", "error.file.already_exists", false, map[string]any{"path": target}), nil
 	}
@@ -118,7 +118,7 @@ func entryUploadComplete(c *ctx) (any, error) {
 	if stat, statErr := c.api.FilesStat(access.sid, targetWork); statErr == nil {
 		cid = stat.Hash
 	}
-	rootCID, err := c.api.FilesFlush(access.sid, driveWorkRoot)
+	rootCID, err := c.api.FilesFlush(access.sid, c.workRoot())
 	if err != nil {
 		rollbackUploadedPath(c, access.sid, targetWork)
 		return uploadCompleteFailure(c, "flush_drive", err), nil
@@ -157,7 +157,7 @@ func entryUploadComplete(c *ctx) (any, error) {
 
 func rollbackUploadedPath(c *ctx, author, target string) {
 	if err := c.api.FilesRm(author, target, true, false); err == nil {
-		_, _ = c.api.FilesFlush(author, driveWorkRoot)
+		_, _ = c.api.FilesFlush(author, c.workRoot())
 	}
 }
 

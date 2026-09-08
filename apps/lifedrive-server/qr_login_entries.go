@@ -85,7 +85,7 @@ func openQRLoginRegistry(c *ctx, callerSID string) (string, error) {
 			return mid, nil
 		}
 	}
-	mid, err := c.api.MMCreate(callerSID, c.str("aid"), qrLoginExt, qrLoginMark, fileType, driveRight)
+	mid, err := c.api.MMCreate(callerSID, c.str("aid"), qrLoginExt, qrLoginMark, fileType, c.creationRight())
 	if err != nil {
 		return "", fmt.Errorf("create qr login registry: %w", err)
 	}

@@ -94,7 +94,7 @@ final class CachingResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unc
     private let store: VideoPartialStore
     /// What the drive said this file is, used when the node's reply does not say.
     private let declaredType: String
-    private let session = URLSession(configuration: .default)
+    private lazy var session = HouseholdStore.transport(for: remote)
     /// One round trip per chunk, so a request for the rest of a film does not
     /// become one enormous response that cannot be handed over progressively.
     private static let chunk: Int64 = 1 << 20
@@ -201,7 +201,7 @@ final class CachingResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unc
     /// The same question, asked before a stream has decided how to play -- see
     /// VideoStream.
     static func measure(remote: URL, declaredType: String) async throws -> Shape {
-        let session = URLSession(configuration: .ephemeral)
+        let session = HouseholdStore.transport(for: remote)
         var probe = URLRequest(url: remote)
         probe.setValue("bytes=0-1", forHTTPHeaderField: "Range")
         let (bytes, response) = try await session.bytes(for: probe)

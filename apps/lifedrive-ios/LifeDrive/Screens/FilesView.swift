@@ -199,13 +199,18 @@ struct FilesView: View {
                     // install. Hence down here, and hence one entry for the two
                     // halves of the same thing -- see SharingView.
                     Divider()
-                    NavigationLink { SharingView() } label: {
-                        Label(model.pending.isEmpty ? "Sharing" : "Sharing (\(model.pending.count) waiting)",
-                              systemImage: "person.2")
+                    if model.identity?.household == nil {
+                        NavigationLink { SharingView() } label: {
+                            Label(model.pending.isEmpty ? "Sharing" : "Sharing (\(model.pending.count) waiting)", systemImage: "person.2")
+                        }
                     }
                     NavigationLink { TrashView() } label: { Label("Trash", systemImage: "trash") }
                     Divider()
-                    NavigationLink { ScanView() } label: { Label("Sign a browser in", systemImage: "qrcode.viewfinder") }
+                    if model.identity?.household == nil {
+                        NavigationLink { ScanView() } label: { Label("Sign a browser in", systemImage: "qrcode.viewfinder") }
+                    } else {
+                        NavigationLink { DevicesView() } label: { Label("Add or manage devices", systemImage: "desktopcomputer") }
+                    }
                 }
             } label: {
                 Image(systemName: "ellipsis.circle")
@@ -368,7 +373,9 @@ struct FilesView: View {
         Button(role: .destructive) { Task { await model.trash(object) } } label: {
             Label("Delete", systemImage: "trash")
         }
-        Button { sharing = object } label: { Label("Share", systemImage: "link") }.tint(.blue)
+        if model.identity?.household == nil {
+            Button { sharing = object } label: { Label("Share", systemImage: "link") }.tint(.blue)
+        }
     }
 
     /// Everything you can do to one item, in the order the web client's item
@@ -380,8 +387,10 @@ struct FilesView: View {
                 Label("Open", systemImage: "folder")
             }
         }
-        Button { sharing = object } label: { Label("Share", systemImage: "link") }
-        if object.isFolder {
+        if model.identity?.household == nil {
+            Button { sharing = object } label: { Label("Share", systemImage: "link") }
+        }
+        if object.isFolder && model.identity?.household == nil {
             Button { requestingInto = object.path } label: {
                 Label("Request files here", systemImage: "tray.and.arrow.down")
             }

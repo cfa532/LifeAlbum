@@ -9,6 +9,11 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
+            if model.identity?.household != nil {
+                Section { NavigationLink("My devices") { DevicesView() } }
+            } else {
+                Section { NavigationLink("Set up household users") { PairingView() } }
+            }
             Section("This phone") {
                 LabeledContent("Identity", value: model.identity?.label ?? "—")
                 LabeledContent("Node", value: model.identity?.nodeID ?? "—")
@@ -46,7 +51,7 @@ struct SettingsView: View {
             Section {
                 Button("Forget this identity", role: .destructive) { confirmingForget = true }
             } footer: {
-                Text("The key is removed from this phone's Keychain. Your recovery file can pair it again.")
+                Text(model.identity?.household == nil ? "The key is removed from this phone's Keychain. Your recovery file can pair it again." : "This removes the local key. To reconnect, use an invitation from another device or your encrypted recovery backup and its secret.")
             }
         }
         .navigationTitle("Settings")

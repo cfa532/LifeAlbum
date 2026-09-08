@@ -104,7 +104,7 @@ func openShareRegistry(c *ctx, callerSID string) (string, error) {
 			return mid, nil
 		}
 	}
-	mid, err := c.api.MMCreate(callerSID, c.str("aid"), shareExt, shareMark, fileType, driveRight)
+	mid, err := c.api.MMCreate(callerSID, c.str("aid"), shareExt, shareMark, fileType, c.creationRight())
 	if err != nil {
 		return "", fmt.Errorf("create share registry: %w", err)
 	}
@@ -134,7 +134,7 @@ func recordedShareRegistry() (string, error) {
 }
 
 func shareRegistryMID(c *ctx, authorSID string) (string, error) {
-	mid, err := c.api.MMCreate(authorSID, c.str("aid"), shareExt, shareMark, fileType, driveRight)
+	mid, err := c.api.MMCreate(authorSID, c.str("aid"), shareExt, shareMark, fileType, c.creationRight())
 	if err != nil {
 		return "", fmt.Errorf("resolve share registry: %w", err)
 	}
@@ -208,7 +208,7 @@ func shareStagePath(token string) string { return shareWorkRoot + "/" + token }
 // version. MFSetCid backs up internally -- do not add MMBackup, which would
 // overwrite the tree just committed (see commitDrive).
 func publishShare(c *ctx, authorSID, appID, token, path string) (string, string, error) {
-	mid, err := c.api.MMCreate(authorSID, appID, shareContentExt, token, fileType, driveRight)
+	mid, err := c.api.MMCreate(authorSID, appID, shareContentExt, token, fileType, c.creationRight())
 	if err != nil {
 		return "", "", fmt.Errorf("create share mimei: %w", err)
 	}
@@ -220,7 +220,7 @@ func publishShare(c *ctx, authorSID, appID, token, path string) (string, string,
 		return "", "", fmt.Errorf("stage share directory: %w", err)
 	}
 	name := baseName(path)
-	if err := c.api.FilesCopy(authorSID, workPath(path), stage+"/"+name, false); err != nil {
+	if err := c.api.FilesCopy(authorSID, c.workPath(path), stage+"/"+name, false); err != nil {
 		_ = c.api.FilesRm(authorSID, stage, true, false)
 		return "", "", fmt.Errorf("copy shared object: %w", err)
 	}
@@ -425,7 +425,7 @@ func entryShareCreate(c *ctx) (any, error) {
 	}
 	// Staged tree, not the committed one: publishShare copies from there, and an
 	// upload link delivers into it.
-	if _, err := c.api.FilesStat(access.sid, workPath(path)); err != nil {
+	if _, err := c.api.FilesStat(access.sid, c.workPath(path)); err != nil {
 		return fail(c, "lifedrive.share.invalid_path", "error.share.invalid_path", false), nil
 	}
 	mid, err := openShareRegistry(c, access.sid)

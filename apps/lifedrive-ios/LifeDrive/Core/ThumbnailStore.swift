@@ -34,7 +34,7 @@ actor ThumbnailStore {
     /// in the same frame as the tap: the point is that no black rectangle is
     /// ever shown while something is being read.
     func readyCover(for object: DriveObject) -> UIImage? {
-        let key = object.contentID.isEmpty ? object.path : object.contentID
+        let key = HouseholdStore.cacheKey(object.contentID.isEmpty ? object.path : object.contentID)
         if let cached = cache.object(forKey: key as NSString) { return cached }
         guard let data = try? Data(contentsOf: diskRoot.appendingPathComponent(key)),
               let stored = UIImage(data: data) else { return nil }
@@ -43,7 +43,7 @@ actor ThumbnailStore {
     }
 
     func thumbnail(for object: DriveObject, at url: URL) async -> UIImage? {
-        let key = object.contentID.isEmpty ? object.path : object.contentID
+        let key = HouseholdStore.cacheKey(object.contentID.isEmpty ? object.path : object.contentID)
         if let cached = cache.object(forKey: key as NSString) { return cached }
         if failed.contains(key) { return nil }
         if let data = try? Data(contentsOf: diskRoot.appendingPathComponent(key)),
@@ -73,7 +73,7 @@ actor ThumbnailStore {
     }
 
     private func decodedImage(at url: URL) async -> UIImage? {
-        guard let (data, _) = try? await URLSession.shared.data(from: url),
+        guard let (data, _) = try? await HouseholdStore.transport(for: url).data(from: url),
               let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
         // Decoded straight to thumbnail size: the full-resolution bitmap of a
         // large photo is never built.

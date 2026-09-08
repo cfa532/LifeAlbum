@@ -54,7 +54,7 @@ const ownerDevice=ref<DeviceIdentityMetadata|null>(null),authBusy=ref(false),aut
 // Files an anonymous sender delivered over an upload link, which nobody has
 // agreed to yet. See pending_entries.go.
 const pendingDeliveries=ref<PendingDelivery[]>([]),pendingBusy=ref("");
-const qrOpen=ref(false),qrNodeId=ref(""),qrCanvas=ref<HTMLCanvasElement|null>(null),qrExpiresIn=ref(0);
+const qrOpen=ref(false),qrNodeId=ref(""),qrCanvas=ref<HTMLCanvasElement|null>(null),qrExpiresIn=ref(0),qrLocating=ref(false);
 let qrRequest:QRLoginRequest|null=null,qrPollTimer:number|undefined,qrCountdownTimer:number|undefined;
 const ownerMid=ref("");
 const storageSettings=ref<StorageSettings|null>(null),storageLimitGb=ref(""),storageBusy=ref(false),storageSaving=ref(false),storageError=ref(""),storageRestartRequired=ref(false);
@@ -414,7 +414,11 @@ async function startQRLogin(){
     if(!isNodeId(id)){authError.value="That is not a LifeDrive node id.";return}
     // Finding the node is a lookup and a health check or two, so it is not
     // instant on a cold browser; saying so beats a button that looks stuck.
-    authError.value="Looking for your node...";await useNode(id);authError.value=""
+    // Not through authError: that is the box for something having gone wrong,
+    // and this is the opposite -- work in progress, with a turning spinner to
+    // say the page has not simply stopped.
+    qrLocating.value=true;
+    try{await useNode(id)}finally{qrLocating.value=false}
   }
   const endpoint=nodeUrl();
   if(!endpoint){authError.value=plainHTTPNotice||(id?"Your node did not answer at any address it advertises.":"Enter the node id LifeDrive setup printed, so this browser knows which LifeDrive to open.");return}
@@ -950,7 +954,8 @@ onMounted(()=>{
         <template v-if="qrOpen">
           <p>Open LifeDrive on your phone and scan this code. Your phone signs a short pass for this browser; its key stays on the phone.</p>
           <label v-if="!nodeUrl()" class="field-label">Node id<input v-model="qrNodeId" spellcheck="false" autocomplete="off" placeholder="The node id LifeDrive setup printed"/></label>
-          <p v-if="authError" class="owner-auth-error" role="alert">{{authError}}</p>
+          <p v-if="qrLocating" class="qr-locating" role="status"><RefreshCw :size="15" class="preview-spinner"/>Looking for your node…</p>
+          <p v-if="authError&&!qrLocating" class="owner-auth-error" role="alert">{{authError}}</p>
           <canvas v-show="qrExpiresIn>0" ref="qrCanvas" class="qr-login-code" width="232" height="232"></canvas>
           <p v-if="qrExpiresIn>0" class="field-help">This code works for {{Math.floor(qrExpiresIn/60)}}:{{String(qrExpiresIn%60).padStart(2,'0')}} more.</p>
           <button v-if="qrExpiresIn<=0" class="primary-button owner-auth-submit" type="button" @click="startQRLogin"><Camera :size="17"/>Show the code</button>

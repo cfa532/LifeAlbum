@@ -4050,6 +4050,18 @@ button:disabled {
   animation: preview-spin 900ms linear infinite;
 }
 
+/* Looking for a node is progress, not a fault, so it reads as the quiet line
+   it is rather than borrowing the error box's alarm. */
+.qr-locating {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
 @keyframes preview-spin {
   to { transform: rotate(360deg); }
 }

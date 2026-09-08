@@ -68,7 +68,33 @@ let ownerLoginPromise: Promise<OwnerSession> | null = null;
 // that changes.
 let clientNodeUrl = "";
 
+// A node answers cross-origin with `Access-Control-Allow-Origin: *`, and a
+// browser refuses a wildcard on any request that carries credentials. hprose
+// sets `xhr.withCredentials = "true"` on every CORS request and offers no way
+// to turn it off -- see hprose-html5.src.js:5526 -- so every call to the node
+// died in preflight after reaching it perfectly well.
+//
+// Nothing in LifeDrive rides on credentials: a session is a sid in the payload
+// and never a cookie, and the node sets none. So the flag is refused at the one
+// place that can refuse it, the XHR itself. Installed once, before any client is
+// built.
+let credentialsDisabled = false;
+function refuseCredentials() {
+  if (credentialsDisabled || typeof XMLHttpRequest === "undefined") return;
+  credentialsDisabled = true;
+  Object.defineProperty(XMLHttpRequest.prototype, "withCredentials", {
+    configurable: true,
+    get() { return false; },
+    set() { /* a wildcard origin cannot be combined with credentials */ },
+  });
+}
+
+function withoutCredentials<T>(created: T): T {
+  return created;
+}
+
 function refreshClientsForNode() {
+  refuseCredentials();
   const current = nodeUrl();
   if (current === clientNodeUrl) return;
   clientNodeUrl = current;
@@ -81,7 +107,7 @@ function client() {
   requireLeitherRuntime();
   refreshClientsForNode();
   if (!rpcClient) {
-    rpcClient = hprose.Client.create(`${nodeUrl()}/webapi/`, ["RunMApp"]);
+    rpcClient = withoutCredentials(hprose.Client.create(`${nodeUrl()}/webapi/`, ["RunMApp"]));
     rpcClient.timeout = 45000;
   }
   return rpcClient;
@@ -99,7 +125,7 @@ function authClient() {
     endpoint.protocol = endpoint.protocol === "https:" ? "wss:" : "ws:";
     endpoint.search = "";
     endpoint.hash = "";
-    authRpcClient = hprose.Client.create(endpoint.toString(), ["LoginWithPPT", "GetVar", "Logout"]);
+    authRpcClient = withoutCredentials(hprose.Client.create(endpoint.toString(), ["LoginWithPPT", "GetVar", "Logout"]));
     authRpcClient.timeout = 45000;
   }
   return authRpcClient;
@@ -109,7 +135,7 @@ function uploadClient() {
   requireLeitherRuntime();
   refreshClientsForNode();
   if (!uploadRpcClient) {
-    uploadRpcClient = hprose.Client.create(`${nodeUrl()}/webapi/`, ["RunMApp"]);
+    uploadRpcClient = withoutCredentials(hprose.Client.create(`${nodeUrl()}/webapi/`, ["RunMApp"]));
     uploadRpcClient.timeout = 10 * 60 * 1000;
   }
   return uploadRpcClient;

@@ -65,13 +65,29 @@ function servingNode(param: LeitherBootstrap | null): string {
       if (candidate && !(secure && candidate.startsWith("http://"))) return candidate;
     }
   }
+  // The page's own origin, but only where the page could be a node.
+  //
+  // A client with no Leither bootstrap is served by a static host -- the shared
+  // one at drive.inoku.uk answers no RPC at all -- and taking its origin as the
+  // node produced a sign-in code addressed to a web server: the phone had
+  // nowhere to deposit a pass, and the browser waited for one that could never
+  // arrive. Reached at an address rather than a name, the page really is the
+  // node, which is how an owner opens their own drive from inside the house.
+  //
   // No port test: a page served on 443 or 80 has an empty location.port, and
-  // requiring one left the node address empty on exactly the public HTTPS
-  // addresses LifeDrive hands out.
-  if (/^https?:$/.test(window.location.protocol)) {
+  // requiring one left the node address empty on exactly the public addresses
+  // LifeDrive hands out.
+  if (isNodeAddress(window.location.hostname) && /^https?:$/.test(window.location.protocol)) {
     return window.location.origin;
   }
   return "";
+}
+
+// Whether a host is an address rather than a name. A name is served by whatever
+// machine happens to hold the client; an address is the node itself.
+function isNodeAddress(host: string): boolean {
+  return host === "localhost" || /^\d{1,3}(\.\d{1,3}){3}$/.test(host) ||
+    host.endsWith(".local") || host === "[::1]" || host.startsWith("[");
 }
 
 const param = bootstrap();
@@ -229,10 +245,7 @@ async function findNode(nodeId: string): Promise<string> {
 // inside the house. Anything else means the client is shared rather than the
 // owner's node, and the node has to be found.
 export async function useNode(nodeId: string): Promise<void> {
-  const here = window.location.hostname;
-  const isDirectAddress = here === "localhost" || /^\d{1,3}(\.\d{1,3}){3}$/.test(here) ||
-    here.endsWith(".local") || here === "[::1]";
-  if (isDirectAddress) return;
+  if (isNodeAddress(window.location.hostname)) return;
   resolvedNodeUrl = isNodeId(nodeId) ? await findNode(nodeId) : "";
 }
 

@@ -41,6 +41,7 @@ struct FilesView: View {
     @State private var chosen: Set<String> = []
     @State private var previewing: URL?
     @State private var playing: VideoStream?
+    @State private var showing: ShownImage?
 
     private var items: [DriveObject] { model.children(of: parentPath) }
 
@@ -116,6 +117,9 @@ struct FilesView: View {
             // of being downloaded whole first.
             .fullScreenCover(item: $playing) { stream in
                 VideoPlayerScreen(stream: stream)
+            }
+            .fullScreenCover(item: $showing) { shown in
+                ImageScreen(shown: shown)
             }
     }
 
@@ -467,9 +471,88 @@ struct FilesView: View {
         Task {
             if object.kind == "video" {
                 playing = await model.videoStream(for: object)
+            } else if object.kind == "image" {
+                // The cover first, so the screen is never empty. QuickLook drew
+                // an image on black and showed the black before it had laid the
+                // image out, which is the flash: a whole dark screen between the
+                // tap and the picture, every time, on a file already downloaded.
+                let cover = await ThumbnailStore.shared.readyCover(for: object)
+                guard let file = await model.localCopy(of: object) else { return }
+                showing = ShownImage(file: file, cover: cover)
             } else {
                 previewing = await model.localCopy(of: object)
             }
+        }
+    }
+}
+
+/// A picture, and the cover to stand in for it until it is decoded.
+struct ShownImage: Identifiable {
+    let file: URL
+    let cover: UIImage?
+    var id: String { file.path }
+}
+
+/// Full-screen viewing for a photograph.
+///
+/// Its own screen rather than QuickLook because QuickLook opens black and stays
+/// black until it has laid the image out, and the file is already on this phone
+/// by the time this appears -- there is nothing to wait for but a decode, and
+/// the cover covers that.
+private struct ImageScreen: View {
+    let shown: ShownImage
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var full: UIImage?
+    @State private var scale: CGFloat = 1
+    @State private var settled: CGFloat = 1
+
+    var body: some View {
+        // The picture centres itself; the button is laid over the top corner
+        // rather than sharing an alignment with it, which pinned the photograph
+        // to the top of the screen.
+        ZStack {
+            Color.black.ignoresSafeArea()
+            picture
+        }
+        .overlay(alignment: .topLeading) {
+            Button {
+                dismiss()
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.system(size: 30))
+                    .foregroundStyle(.white.opacity(0.9), .black.opacity(0.35))
+            }
+            .padding(20)
+        }
+        .task {
+            // Off the main actor: decoding a twelve-megapixel photograph there
+            // is a visible stall on the very frame this screen appears.
+            let file = shown.file
+            full = await Task.detached(priority: .userInitiated) {
+                guard let data = try? Data(contentsOf: file) else { return nil as UIImage? }
+                return UIImage(data: data)?.preparingForDisplay()
+            }.value
+        }
+    }
+
+    @ViewBuilder
+    private var picture: some View {
+        if let image = full ?? shown.cover {
+            Image(uiImage: image)
+                .resizable()
+                .scaledToFit()
+                .scaleEffect(scale)
+                .ignoresSafeArea()
+                .gesture(
+                    MagnifyGesture()
+                        .onChanged { scale = min(6, max(1, settled * $0.magnification)) }
+                        .onEnded { _ in settled = scale }
+                )
+                .onTapGesture(count: 2) {
+                    scale = scale > 1 ? 1 : 2.5
+                    settled = scale
+                }
         }
     }
 }

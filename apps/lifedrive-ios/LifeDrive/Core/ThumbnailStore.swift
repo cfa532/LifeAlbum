@@ -28,6 +28,20 @@ actor ThumbnailStore {
     /// So a broken file is not retried every time its row scrolls back.
     private var failed: Set<String> = []
 
+    /// The cover already decoded, or nothing. Never fetches.
+    ///
+    /// The full-screen viewer opens on whatever this returns, so it must answer
+    /// in the same frame as the tap: the point is that no black rectangle is
+    /// ever shown while something is being read.
+    func readyCover(for object: DriveObject) -> UIImage? {
+        let key = object.contentID.isEmpty ? object.path : object.contentID
+        if let cached = cache.object(forKey: key as NSString) { return cached }
+        guard let data = try? Data(contentsOf: diskRoot.appendingPathComponent(key)),
+              let stored = UIImage(data: data) else { return nil }
+        cache.setObject(stored, forKey: key as NSString)
+        return stored
+    }
+
     func thumbnail(for object: DriveObject, at url: URL) async -> UIImage? {
         let key = object.contentID.isEmpty ? object.path : object.contentID
         if let cached = cache.object(forKey: key as NSString) { return cached }

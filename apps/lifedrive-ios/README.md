@@ -22,11 +22,13 @@ feedback because its destination may be off screen. Rename, move and deletion
 are silent on success. Failures remain visible. Folder context menus omit Open;
 tapping a folder still opens it.
 
-The top search field matches filenames in the current folder and all of its
+Search is the first item in the dropdown menu and opens a keyword dialog with
+Search and Cancel buttons. Submitting matches filenames in the current folder and all of its
 subfolders, including folders that have not been opened. Matches ignore case
 and accents, retain the selected sort order, and show each file's relative
 folder in both grid and list views. Clearing search restores the current folder.
-New folder follows Select in the dropdown menu; pull down to refresh.
+The result summary appears only while a search is active; there is no permanent search field.
+New folder is in the same menu section as Trash; pull down to refresh.
 
 Video covers use the node's shared poster cache, with requests tied to visible
 rows and backoff for failed jobs. Only a small JPEG reaches the phone; opening or

@@ -43,6 +43,8 @@ struct FilesView: View {
     @State private var playing: VideoStream?
     @State private var showing: ShownImage?
     @State private var searchText = ""
+    @State private var searchDraft = ""
+    @State private var enteringSearch = false
 
     private var searchQuery: String { searchText.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var isSearching: Bool { !searchQuery.isEmpty }
@@ -63,7 +65,9 @@ struct FilesView: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .refreshable { await model.refresh() }
                 .toolbar { toolbar }
-                .safeAreaInset(edge: .top, spacing: 0) { searchBar }
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    if isSearching { searchSummary }
+                }
                 .onChange(of: searchQuery) { _, _ in endSelection() }
                 .onChange(of: items.map(\.id)) { _, ids in chosen.formIntersection(ids) }
                 // Its own bar rather than a bottomBar toolbar: Files and
@@ -89,28 +93,17 @@ struct FilesView: View {
         }
     }
 
-    private var searchBar: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("Search files", text: $searchText)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .submitLabel(.search)
-                    .accessibilityLabel("Search files in this folder and subfolders")
-                if !searchText.isEmpty {
-                    Button { searchText = "" } label: {
-                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
-                    }
-                    .accessibilityLabel("Clear search")
-                }
+    private var searchSummary: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Results for “\(searchQuery)”")
+                    .font(.subheadline).lineLimit(2)
+                Text("\(items.count) matching file\(items.count == 1 ? "" : "s") · This folder and subfolders")
+                    .font(.caption).foregroundStyle(.secondary)
             }
-            .padding(10)
-            .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10))
-            Text(isSearching
-                 ? "\(items.count) matching file\(items.count == 1 ? "" : "s") · This folder and subfolders"
-                 : "This folder and subfolders")
-                .font(.caption).foregroundStyle(.secondary)
+            Spacer(minLength: 0)
+            Button("Clear") { searchText = "" }
+                .accessibilityLabel("Clear search and show this folder")
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
@@ -128,6 +121,18 @@ struct FilesView: View {
     /// all of them.
     private func presenting<Base: View>(_ base: Base) -> some View {
         base
+            .alert("Search files", isPresented: $enteringSearch) {
+                TextField("Search keywords", text: $searchDraft)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                Button("Cancel", role: .cancel) { }
+                Button("Search") {
+                    searchText = searchDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                }
+                .disabled(searchDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            } message: {
+                Text("Find filenames in this folder and all subfolders.")
+            }
             .alert("New folder", isPresented: $creatingFolder) {
                 TextField("Name", text: $folderName)
                 Button("Cancel", role: .cancel) { folderName = "" }
@@ -224,6 +229,13 @@ struct FilesView: View {
             Button { importing = true } label: { Image(systemName: "doc.badge.plus") }
 
             Menu {
+                Button {
+                    searchDraft = searchText
+                    enteringSearch = true
+                } label: {
+                    Label("Search", systemImage: "magnifyingglass")
+                }
+                Divider()
                 Picker("Sort", selection: $model.sortOrder) {
                     ForEach(AppModel.SortOrder.allCases) { Text($0.rawValue).tag($0) }
                 }
@@ -235,6 +247,7 @@ struct FilesView: View {
                 }
                 Button { selecting = true } label: { Label("Select", systemImage: "checkmark.square") }
                     .disabled(items.isEmpty)
+                Divider()
                 Button { creatingFolder = true } label: { Label("New folder", systemImage: "folder.badge.plus") }
                 if isRoot {
                     // Drive-wide rather than folder-wide, and all of it rare:
@@ -242,7 +255,6 @@ struct FilesView: View {
                     // browser in happen a handful of times in the life of an
                     // install. Hence down here, and hence one entry for the two
                     // halves of the same thing -- see SharingView.
-                    Divider()
                     if model.identity?.household == nil {
                         NavigationLink { SharingView() } label: {
                             Label(model.pending.isEmpty ? "Sharing" : "Sharing (\(model.pending.count) waiting)", systemImage: "person.2")

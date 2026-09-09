@@ -98,7 +98,9 @@ names the node and destination and states plainly:
   appear; clearing WeChat's storage removes them from the phone but never from
   the node;
 - it is a copy, not a mirror: turning it off or WeChat deleting originals
-  leaves node copies in place.
+  leaves node copies in place;
+- what it is not: a chat backup. Messages, voice notes and conversation
+  structure are not included and cannot be recovered from this archive.
 
 The picker cannot be constrained to WeChat's container and LifeDrive cannot
 verify a picked folder belongs to WeChat (app-container UUIDs are not
@@ -194,6 +196,37 @@ are already fixed by the rules above:
   exhaustion surfaces as an ordinary per-source sync failure, not silent
   data loss.
 
+### 4.7 Recovery reality, and the official WeChat backup
+
+Losing the phone tests what the archive really is. It returns every file
+WeChat exposed — media, documents, filenames, folder layout — from any
+enrolled device. It does not return conversations: message text, voice notes,
+senders and threading live only in WeChat's private database, which this sync
+never sees. LifeDrive preserves what was shared, not what was said, and the
+consent wording says so rather than letting a user assume a chat backup.
+
+WeChat's own transfer functions bound what can be exploited:
+
+| WeChat function | Can LifeDrive exploit it? |
+|---|---|
+| Chat migration (transfer to another phone) | No. Both devices must be alive and online together, and it is a live transfer, not a file — there is nothing to capture, and in the lost-phone scenario the source device is exactly what is gone. |
+| Back up to computer (encrypted archive) | Yes, as a couriered artifact. The archive is an ordinary file only WeChat can decode. The node can store it, keep dated copies, and verify integrity by digest; restoring means pulling it from the drive, restoring through WeChat's computer client, then migrating to the new phone. |
+
+Today, with no new code: point WeChat's computer client at a backup directory
+that reaches LifeDrive — manual upload through the web client, or a backup
+folder in iCloud Drive selected as an iOS folder-sync source. The folder
+reader already stages provider reads and hashes in bounded chunks, with the
+README's caveat that cloud providers need time to download originals. Each
+backup is a fresh multi-gigabyte blob with no delta between copies, so dated
+retention matters more than frequency.
+
+A deliberate later option is a **chat-backup vault**: a source that watches
+for new WeChat backup archives, labels them by date, retains a chosen number,
+and surfaces the age of the last chat backup next to file sync — so the
+household can see how recoverable conversations actually are. LifeDrive never
+decrypts, deltas, or triggers the archive; creating it stays a WeChat-owned
+action on the user's own devices.
+
 ## 5. Implementation steps
 
 All inside `apps/lifedrive-ios`; no server, service or web changes.
@@ -233,8 +266,9 @@ iPhone, which is already behind the simulator build per the status page:
 - **Phase C — device verification and documentation.** Section 6.
 
 Explicitly later, each behind its own decision: background scheduling
-(BGTaskScheduler), per-source pause controls, metadata sidecars, Android, and
-the LINE/Messenger adapters the household design mentions.
+(BGTaskScheduler), per-source pause controls, metadata sidecars, a WeChat
+chat-backup vault (section 4.7), Android, and the LINE/Messenger adapters the
+household design mentions.
 
 ## 8. Risks
 

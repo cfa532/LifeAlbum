@@ -24,6 +24,7 @@ struct FilesView: View {
 
     @EnvironmentObject private var model: AppModel
     @AppStorage("lifedrive.files.grid") private var gridView = true
+    @AppStorage("lifedrive.files.searchContents") private var includeContents = false
 
     @State private var creatingFolder = false
     @State private var folderName = ""
@@ -45,12 +46,36 @@ struct FilesView: View {
     @State private var searchText = ""
     @State private var searchDraft = ""
     @State private var enteringSearch = false
+    @State private var searchContents = false
+    @State private var contentMatches: Set<DriveObject> = []
+    @State private var contentSearchBusy = false
+    @State private var contentChecked = 0
+    @State private var contentSkipped = 0
+    @State private var searchRevision = UUID()
+
+    private struct ContentSearchRequest: Hashable {
+        let revision: UUID
+        let query: String
+        let identity: String
+        let files: [DriveObject]
+    }
+
+    private var contentSearchRequest: ContentSearchRequest {
+        ContentSearchRequest(
+            revision: searchRevision,
+            query: isSearching && searchContents ? searchQuery : "",
+            identity: model.identity?.cacheIdentity ?? "",
+            files: isSearching && searchContents ? model.files(in: parentPath).filter {
+                FileContentSearch.supports($0) && !$0.displayName.localizedStandardContains(searchQuery)
+            } : [])
+    }
 
     private var searchQuery: String { searchText.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var isSearching: Bool { !searchQuery.isEmpty }
     private var items: [DriveObject] {
         isSearching
-            ? model.searchFiles(in: parentPath, matching: searchQuery)
+            ? model.searchFiles(in: parentPath, matching: searchQuery,
+                                contentMatches: searchContents ? contentMatches : [])
             : model.children(of: parentPath)
     }
 
@@ -70,6 +95,7 @@ struct FilesView: View {
                 }
                 .onChange(of: searchQuery) { _, _ in endSelection() }
                 .onChange(of: items.map(\.id)) { _, ids in chosen.formIntersection(ids) }
+                .task(id: contentSearchRequest) { await searchFileContents(contentSearchRequest) }
                 // Its own bar rather than a bottomBar toolbar: Files and
                 // Settings already float there, and a toolbar in that placement
                 // is laid out around them -- the actions ended up behind the
@@ -81,8 +107,14 @@ struct FilesView: View {
     @ViewBuilder
     private var listing: some View {
         if isSearching && items.isEmpty {
-            ContentUnavailableView("No matching files", systemImage: "magnifyingglass",
-                                   description: Text("Try another name. Search includes this folder and all subfolders."))
+            if contentSearchBusy {
+                ProgressView("Searching file contents…")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ContentUnavailableView(contentSkipped > 0 ? "No matches in searched files" : "No matching files",
+                                       systemImage: "magnifyingglass",
+                                       description: Text("Try other keywords. Search includes this folder and all subfolders."))
+            }
         } else if items.isEmpty && model.transfers.isEmpty {
             ContentUnavailableView("Nothing here yet", systemImage: "tray",
                                    description: Text("Add files with the button above."))
@@ -100,6 +132,20 @@ struct FilesView: View {
                     .font(.subheadline).lineLimit(2)
                 Text("\(items.count) matching file\(items.count == 1 ? "" : "s") · This folder and subfolders")
                     .font(.caption).foregroundStyle(.secondary)
+                if contentSearchBusy {
+                    HStack(spacing: 6) {
+                        ProgressView().controlSize(.small)
+                        Text("Searching contents · \(contentChecked) of \(contentSearchRequest.files.count) checked")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                } else if searchContents {
+                    Text("Names and file contents")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                if contentSkipped > 0 {
+                    Text("\(contentSkipped) file\(contentSkipped == 1 ? "" : "s") could not be searched: unavailable, unreadable, or over 20 MB.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
             Spacer(minLength: 0)
             Button("Clear") { searchText = "" }
@@ -116,22 +162,45 @@ struct FilesView: View {
         return String(object.parentPath.dropFirst(prefix.count))
     }
 
+    private func searchFileContents(_ request: ContentSearchRequest) async {
+        guard !Task.isCancelled else { return }
+        contentMatches = []
+        contentChecked = 0
+        contentSkipped = 0
+        contentSearchBusy = !request.files.isEmpty
+        guard !request.query.isEmpty else { return }
+        // One download at a time keeps searches from flooding the node. The
+        // task is cancelled when the query, listing, identity, or view changes.
+        for object in request.files {
+            guard !Task.isCancelled else { return }
+            do {
+                let matched = try await model.fileContentMatches(object, query: request.query)
+                guard !Task.isCancelled else { return }
+                if matched == true { contentMatches.insert(object) }
+                if matched == nil { contentSkipped += 1 }
+            } catch {
+                guard !Task.isCancelled else { return }
+                contentSkipped += 1
+            }
+            contentChecked += 1
+        }
+        contentSearchBusy = false
+    }
+
     /// Every dialog, importer and cover this screen can raise. Split off the
     /// main chain because the type-checker gives up on one long enough to hold
     /// all of them.
     private func presenting<Base: View>(_ base: Base) -> some View {
         base
-            .alert("Search files", isPresented: $enteringSearch) {
-                TextField("Search keywords", text: $searchDraft)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                Button("Cancel", role: .cancel) { }
-                Button("Search") {
+            .fullScreenCover(isPresented: $enteringSearch) {
+                FileSearchDialog(keywords: $searchDraft, includeContents: $includeContents) {
+                    endSelection()
+                    contentMatches = []
+                    contentSkipped = 0
+                    searchContents = includeContents
                     searchText = searchDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                    searchRevision = UUID()
                 }
-                .disabled(searchDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            } message: {
-                Text("Find filenames in this folder and all subfolders.")
             }
             .alert("New folder", isPresented: $creatingFolder) {
                 TextField("Name", text: $folderName)

@@ -22,12 +22,27 @@ feedback because its destination may be off screen. Rename, move and deletion
 are silent on success. Failures remain visible. Folder context menus omit Open;
 tapping a folder still opens it.
 
-Search is the first item in the dropdown menu and opens a keyword dialog with
-Search and Cancel buttons. Submitting matches filenames in the current folder and all of its
-subfolders, including folders that have not been opened. Matches ignore case
-and accents, retain the selected sort order, and show each file's relative
-folder in both grid and list views. Clearing search restores the current folder.
-The result summary appears only while a search is active; there is no permanent search field.
+Search is the first item in the dropdown menu and opens a compact centered popup
+with a keyword field, a checkbox, and Cancel / Search buttons, without helper
+text or a heading. The input placeholder is "Keywords". Its "Search file contents" checkbox defaults to
+off and persists across folders and app launches, even when the dialog is
+cancelled. A submitted search snapshots that preference; changing the checkbox
+does not change existing results until Search is pressed.
+
+Search includes the current folder and all subfolders, including unopened ones.
+Names always match; optional content matching reads complete UTF-8 / BOM-marked
+UTF-16 text files (including Markdown, CSV, JSON, logs, and source files) and
+PDFs with selectable text, up to 20 MiB per file. It does not perform OCR or
+extract Office documents. Uncached documents are downloaded through the existing
+file cache, one at a time, and extraction runs away from the UI actor. Progress
+and skipped documents are shown; unavailable, oversized, locked, image-only,
+and undecodable documents are not silently treated as confirmed misses.
+
+Matches ignore case and accents, retain the selected sort order, and show each
+file's relative folder in both grid and list views. Clearing search restores
+the current folder and cancels content searching. Changing the search, listing,
+or paired identity also cancels stale work. The result summary appears only
+while a search is active; there is no permanent search field.
 New folder is in the same menu section as Trash; pull down to refresh.
 
 Video covers use the node's shared poster cache, with requests tied to visible

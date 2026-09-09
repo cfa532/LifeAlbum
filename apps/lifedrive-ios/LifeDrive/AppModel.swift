@@ -279,12 +279,32 @@ final class AppModel: ObservableObject {
 
     /// The drive listing includes every descendant, even in unopened folders.
     /// Include the slash in the prefix so /Photos never matches /Photos-old.
-    func searchFiles(in parentPath: String, matching query: String) -> [DriveObject] {
+    func files(in parentPath: String) -> [DriveObject] {
         let prefix = parentPath == "/" ? "/" : parentPath + "/"
-        return sortedFiles(objects.filter {
-            !$0.isFolder && $0.path.hasPrefix(prefix)
-                && $0.displayName.localizedStandardContains(query)
+        return objects.filter { !$0.isFolder && $0.path.hasPrefix(prefix) }
+    }
+
+    func searchFiles(in parentPath: String, matching query: String,
+                     contentMatches: Set<DriveObject> = []) -> [DriveObject] {
+        sortedFiles(files(in: parentPath).filter {
+            $0.displayName.localizedStandardContains(query) || contentMatches.contains($0)
         })
+    }
+
+    /// Search failures are summarized by the search UI, not shown as a separate
+    /// preview-error alert for every unavailable file.
+    func fileContentMatches(_ object: DriveObject, query: String) async throws -> Bool? {
+        guard object.size <= FileContentSearch.maximumBytes else { return nil }
+        let local: URL
+        if let cached = await FileCache.shared.completedCopy(of: object) {
+            local = cached
+        } else {
+            guard let remote = await fileURL(for: object) else { return nil }
+            try Task.checkCancellation()
+            local = try await FileCache.shared.localCopy(of: object, from: remote)
+        }
+        try Task.checkCancellation()
+        return try await FileContentSearch.shared.contains(query, in: object, at: local)
     }
 
     private func sortedFiles(_ files: [DriveObject]) -> [DriveObject] {

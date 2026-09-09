@@ -43,6 +43,14 @@ type leitherRPC struct {
 	MFGetMimeType func(string) (string, error)
 	FilesLs       func(string, string) ([]lsLink, error)
 	FilesStat     func(string, string) (any, error)
+	// Mutations, likewise served here rather than asked of the interpreter.
+	// See native_writes.go.
+	FilesMkdir func(string, string, bool) error
+	FilesMv    func(string, string, string, bool) error
+	FilesCopy  func(string, string, string, bool) error
+	FilesRm    func(string, string, bool, bool) error
+	FilesFlush func(string, string) (string, error)
+	MFSetCid   func(string, string, string) (string, error)
 }
 
 // Leither's lapi.LsLink, redeclared because this service does not import the
@@ -312,6 +320,12 @@ func (rt *runtime) entry(u *user, entry string, values map[string]string, chunk 
 	// asking for the interpreter that the household_request waiting on this
 	// call is already holding.
 	if result, handled, err := rt.nativeRead(u, entry, values); handled {
+		return result, err
+	}
+	// Writes too. Leaving these on RunMApp is what kept the interpreter
+	// deadlocking after the reads were moved: the request holding it was waiting
+	// for a call that needed it.
+	if result, handled, err := rt.nativeWrite(u, entry, values); handled {
 		return result, err
 	}
 	sid, err := rt.login(u)

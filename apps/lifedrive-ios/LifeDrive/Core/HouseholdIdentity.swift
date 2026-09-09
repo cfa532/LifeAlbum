@@ -180,6 +180,49 @@ actor HouseholdClient {
         return url.url
     }
 
+    /// One span of a file, in one request.
+    ///
+    /// This used to be `file_read` over the encrypted envelope, once per 512KB.
+    /// Each of those is a `household_request`, and each `household_request`
+    /// occupies Leither's interpreter for its whole duration, so a video pulled
+    /// hundreds of interpreter entries and starved every other screen -- My
+    /// devices timed out behind a screen of thumbnails. The ticket route serves
+    /// the same bytes over ordinary HTTP with a Range, so a span costs one entry
+    /// however large it is.
+    ///
+    /// The ticket stays inside this call. It is minted per span and never
+    /// reaches AVPlayer, so there is still no five-minute bearer URL held open
+    /// for a long video, and the node still authorizes every span.
+    func fileRange(_ path: String, start: Int64, count: Int64) async throws -> Data {
+        let issued = try await call("file.ticket", ["path": path])
+        guard let token = issued["ticket"]?.stringValue, let node = await resolver.current(),
+              var components = URLComponents(string: node.absoluteString + "/entry") else {
+            throw HouseholdError("Your node could not be reached.")
+        }
+        components.queryItems = [URLQueryItem(name: "aid", value: LifeDrive.appID),
+                                 URLQueryItem(name: "ver", value: "last"),
+                                 URLQueryItem(name: "entry", value: "household_file"),
+                                 URLQueryItem(name: "ticket", value: token)]
+        guard let url = components.url else { throw HouseholdError("Your node could not be reached.") }
+        var request = URLRequest(url: url)
+        request.setValue("bytes=\(start)-\(start + count - 1)", forHTTPHeaderField: "Range")
+        request.timeoutInterval = 60
+        // The ticket makes every one of these URLs unique already, which is the
+        // usual reason for putting a timestamp on a MiMei URL. Said outright
+        // anyway: a cache that returned the wrong span here would corrupt a
+        // video rather than merely serve something stale, and the entry answers
+        // 200 to a Range, which is exactly the shape a cache mishandles.
+        request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+        let (data, response) = try await URLSession(configuration: .ephemeral).data(for: request)
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+            throw HouseholdError("This file could not be read.")
+        }
+        // The entry writes a body and cannot set a status or Content-Range, so
+        // the length asked for is the only check that the right span came back.
+        guard data.count == Int(count) else { throw HouseholdError("Incomplete file range.") }
+        return data
+    }
+
     private static func value(_ raw: Any) -> HproseValue {
         if let v = raw as? String { return .string(v) }
         if let v = raw as? NSNumber {
@@ -363,15 +406,10 @@ final class HouseholdFileProtocol: URLProtocol, @unchecked Sendable {
                 guard let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: headers) else { throw HouseholdError("Invalid file response.") }
                 try Task.checkCancellation()
                 client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-                if request.httpMethod != "HEAD" {
-                    var offset = start
-                    while offset <= end {
-                        try Task.checkCancellation()
-                        let count = min(Int64(524288), end-offset+1)
-                        let part = try await broker.call("file_read", ["path": path, "start": String(offset), "count": String(count)])
-                        guard case .bytes(let bytes) = part["bytes"], bytes.count == Int(count) else { throw HouseholdError("Incomplete file range.") }
-                        try Task.checkCancellation(); client?.urlProtocol(self, didLoad: bytes); offset += Int64(bytes.count)
-                    }
+                if request.httpMethod != "HEAD", end >= start {
+                    try Task.checkCancellation()
+                    let bytes = try await broker.fileRange(path, start: start, count: end-start+1)
+                    try Task.checkCancellation(); client?.urlProtocol(self, didLoad: bytes)
                 }
                 client?.urlProtocolDidFinishLoading(self)
             } catch is CancellationError { } catch { client?.urlProtocol(self, didFailWithError: error) }

@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"strings"
 )
 
 // The endpoint is fixed to this node. The helper supplies Leither's Hprose
@@ -55,14 +56,30 @@ func entryHouseholdRequest(c *ctx) (any, error) {
 	raw, err := rpc.HouseholdRequest(packet)
 	return householdResponse(raw, err)
 }
+
+// Serves the file behind a ticket, honouring a Range.
+//
+// The Range arrives as an ordinary parameter: Leither passes request headers
+// through to the entry. Reading it here is what keeps a video from costing one
+// interpreter entry per 512KB -- the client asks once for the span it wants
+// instead of once per chunk, and a household_request per chunk was saturating
+// ixgo badly enough that unrelated screens timed out behind it.
+//
+// `wr` is a plain io.Writer, so this cannot answer 206 or set Content-Range.
+// The only client that sends a Range here is LifeDrive's own file protocol,
+// which knows what it asked for and builds those headers itself.
 func entryHouseholdFile(c *ctx) (any, error) {
 	token := c.str("ticket")
 	if len(token) != 43 || c.wr == nil {
 		return nil, fmt.Errorf("invalid file request")
 	}
+	start, remaining, ranged, err := requestedRange(c.str("range"))
+	if err != nil {
+		return nil, err
+	}
 	rpc := householdClient()
 	defer rpc.HouseholdClose()
-	for offset := int64(0); ; {
+	for offset := start; ; {
 		raw, err := rpc.HouseholdFile(token, offset)
 		result, err := householdResponse(raw, err)
 		if err != nil {
@@ -79,11 +96,21 @@ func entryHouseholdFile(c *ctx) (any, error) {
 		if len(data) > 524288 {
 			return nil, fmt.Errorf("invalid file chunk")
 		}
+		// The last chunk of a range usually overshoots, because the service
+		// answers in fixed 512KB reads and knows nothing about the span asked
+		// for here.
+		if ranged && int64(len(data)) > remaining {
+			data = data[:remaining]
+		}
 		if len(data) > 0 {
 			if _, err = c.wr.Write(data); err != nil {
 				return nil, err
 			}
 			offset += int64(len(data))
+			remaining -= int64(len(data))
+		}
+		if ranged && remaining <= 0 {
+			return nil, nil
 		}
 		if result["eof"] == true {
 			return nil, nil
@@ -92,4 +119,26 @@ func entryHouseholdFile(c *ctx) (any, error) {
 			return nil, fmt.Errorf("incomplete file")
 		}
 	}
+}
+
+// bytes=START-END, the only form served. An open end is deliberately refused
+// rather than guessed: answering it would mean asking the service for the file
+// size first, and the one client that sends a Range always names both ends.
+func requestedRange(value string) (start, count int64, ranged bool, err error) {
+	if value == "" {
+		return 0, 0, false, nil
+	}
+	if !strings.HasPrefix(value, "bytes=") {
+		return 0, 0, false, fmt.Errorf("unsupported range")
+	}
+	parts := strings.SplitN(strings.TrimPrefix(value, "bytes="), "-", 2)
+	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
+		return 0, 0, false, fmt.Errorf("unsupported range")
+	}
+	start = parseInt64(parts[0], -1)
+	end := parseInt64(parts[1], -1)
+	if start < 0 || end < start {
+		return 0, 0, false, fmt.Errorf("invalid range")
+	}
+	return start, end - start + 1, true, nil
 }

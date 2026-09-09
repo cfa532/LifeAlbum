@@ -1,7 +1,10 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 )
@@ -40,7 +43,7 @@ const (
 // initializes a root) and for storage_get (it reads node configuration).
 func (rt *runtime) nativeRead(u *user, entry string, values map[string]string) (map[string]any, bool, error) {
 	switch entry {
-	case "access_check", "drive_open", "drive_list", "file_get_info", "file_read", "trash_list":
+	case "health", "access_check", "drive_open", "drive_list", "file_get_info", "file_read", "trash_list":
 	default:
 		return nil, false, nil
 	}
@@ -67,6 +70,11 @@ func (rt *runtime) nativeRead(u *user, entry string, values map[string]string) (
 }
 
 func (rt *runtime) readOnce(u *user, entry string, values map[string]string) (map[string]any, bool, error) {
+	// Answered before the session and the drive are resolved, because it needs
+	// neither, and a phone asks for it while its drive is still opening.
+	if entry == "health" {
+		return rt.health(), true, nil
+	}
 	// Authority comes from the service's own state, never from the request: the
 	// caller cannot name a drive, a user or a session. The MApp's authorize()
 	// resolves the same values from c.household for household mode.
@@ -103,6 +111,40 @@ func (rt *runtime) readOnce(u *user, entry string, values map[string]string) (ma
 		return result, true, err
 	}
 	return nil, false, nil
+}
+
+// The version and node this app is running on.
+//
+// Answering this through the MApp meant every phone asked the interpreter for it
+// immediately after opening its drive -- and that ask, made from inside the
+// request already holding the interpreter, was the deadlock. It cost sixty
+// seconds and everything queued behind it, so opening the app made the next few
+// screens look broken. Nothing in the answer needs the interpreter: the node is
+// this service's own configuration and the version is a file in the installed
+// application.
+func (rt *runtime) health() map[string]any {
+	return map[string]any{
+		"server_version": rt.installedVersion(),
+		"node_id":        rt.cfg.NodeID,
+		"status":         "ok",
+	}
+}
+
+// installedVersion reads the published application's own release manifest. An
+// unreadable manifest is reported as unknown rather than failing the call: the
+// version is shown on a settings row, and nothing depends on it.
+func (rt *runtime) installedVersion() string {
+	data, err := os.ReadFile(filepath.Join(rt.cfg.LeitherRoot, "lifeDrive", "lifedrive-release.json"))
+	if err != nil {
+		return ""
+	}
+	var manifest struct {
+		Version string `json:"version"`
+	}
+	if json.Unmarshal(data, &manifest) != nil {
+		return ""
+	}
+	return manifest.Version
 }
 
 // The MApp's authorize() admits any authenticated session in household mode and

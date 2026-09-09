@@ -22,6 +22,19 @@ feedback because its destination may be off screen. Rename, move and deletion
 are silent on success. Failures remain visible. Folder context menus omit Open;
 tapping a folder still opens it.
 
+The file context menu includes **Download** in both grid and list views, for
+household and legacy users. Photos and videos save directly to Photos using
+add-only permission; other files open the system Files save dialog. There is no
+destination chooser. Downloads show progress and can be cancelled before Photos
+starts committing the save. Success appears only after Photos or Files confirms
+it, and failures stay visible with a retry action. Exports preserve filenames and
+use a separate temporary copy so preview-cache eviction cannot delete a large
+video during saving. Folder downloads are not offered. The current build is installed in the paired
+iPhone 17 simulator. On 2026-09-09, its Photos library confirmed that LifeDrive
+imported `4041_raw.mov` (11,077,253 bytes) through Download. Photo and regular-file
+saves, cancellation and denial paths still need end-to-end verification; no
+physical-iPhone validation has been performed.
+
 Search is the first item in the dropdown menu and opens a compact centered popup
 with a keyword field, a checkbox, and Cancel / Search buttons, without helper
 text or a heading. The input placeholder is "Keywords". Its "Search file contents" checkbox defaults to
@@ -57,6 +70,7 @@ See the [poster record](../../docs/LIFEDRIVE_VIDEO_POSTERS_2026-09-09.md).
 |---|---|
 | Navigation | My devices in household mode; Set up users in legacy mode |
 | This phone | Device name, Node, LifeDrive |
+| Auto sync | Photo and video consent, selected folders, Wi-Fi policy, progress and destination |
 | Storage | Username, Used when available, Limit |
 | Local identity | Forget this identity, with confirmation |
 
@@ -72,6 +86,47 @@ management requires manager permission. Legacy labels are local metadata only.
 Profile and About are absent from Settings. Username edits preserve existing
 biography data. Historical and later UI checks are distinguished in the
 [Settings verification record](../../docs/LIFEDRIVE_IOS_SETTINGS_VERIFICATION_2026-09-09.md).
+
+## Automatic copies to the node
+
+Settings → Auto sync offers separate, initially disabled switches for photos and
+selected folders. Each requires **Agree and enable**, with the destination node,
+scope and metadata disclosure shown before enabling. Photo sync also requires
+iOS Photo Library access; limited access syncs only the allowed assets. Merely
+granting system permission or choosing a folder does not enable a disabled sync
+source. Folder selection uses the system picker and saved security-scoped
+bookmarks. Removing a folder stops future work for that source.
+
+The app checks on returning to the foreground and every minute while open. Wi-Fi
+without Low Data Mode is required by default; the user can allow cellular data.
+There is no background scheduler in this implementation. Leaving the foreground,
+disabling a source, losing the permitted network, or forgetting the identity
+cancels pending work, including Photo Library downloads and chunked uploads. A
+commit already received by the node may still finish. Manual drive changes drain
+auto sync first, so the automatic worker does not race a user's tree mutations.
+
+Copies go into a dedicated `Phone sync <id>` folder in the user's private drive.
+Photo originals include video and Live Photo components; Photos adjustments are
+not exported as rendered edits. Selected folders retain their subfolder layout;
+hidden files, packages and symbolic links are skipped. Provider reads are
+coordinated and staged, and files are hashed in bounded chunks away from the UI.
+Content-derived filenames preserve the original stem and extension and save
+changed files as separate versions. Originals and old node copies are never
+deleted by sync. Renames produce another copy; this is a one-way backup, not a
+two-way mirror.
+
+Consent, folder bookmarks, successful-copy receipts and destination are scoped
+to the node, application, user, drive and device identity. Forgetting the identity
+removes that state. Receipts are saved only after a confirmed upload or a matching
+deterministic destination, allowing a retry after a lost completion response.
+Missing node copies are uploaded again. Failures remain in the status and retry
+after one minute; one failed folder does not suppress other folder sources.
+
+Validation: the iOS simulator target compiles. No tests or live photo/file uploads
+were run. Device verification is still needed for limited Photos selection,
+iCloud and third-party folder providers, interrupted transfers and network
+changes. APIs follow Apple's [directory access](https://developer.apple.com/documentation/uikit/providing-access-to-directories)
+and [cancellable photo-resource requests](https://developer.apple.com/documentation/photos/phassetresourcemanager/canceldatarequest(_:)).
 
 ## Building
 

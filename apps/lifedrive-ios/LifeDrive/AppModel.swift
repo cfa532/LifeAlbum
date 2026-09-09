@@ -63,6 +63,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var transfers: [String: Double] = [:]
 
     private(set) var client: DriveClient?
+    let autoSync = AutoSync()
 
     private struct FileChange {
         var added: [DriveObject] = []
@@ -195,6 +196,7 @@ final class AppModel: ObservableObject {
     }
 
     func forgetIdentity() async {
+        await autoSync.forget()
         await client?.signOut()
         if let nodeID = identity?.cacheIdentity {
             DriveListingCache.forget(nodeID: nodeID)
@@ -216,6 +218,8 @@ final class AppModel: ObservableObject {
         identity = stored
         let drive = DriveClient(identity: stored)
         client = drive
+        autoSync.didUpload = { [weak self] in await self?.refresh() }
+        autoSync.configure(identity: stored, client: drive)
         // Only a phone with nothing cached waits. Everyone else is already
         // looking at their files while the calls below run behind them.
         stage = objects.isEmpty ? .checking : .ready
@@ -373,6 +377,17 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// A stable export copy, independent of preview-cache eviction.
+    func downloadCopy(of object: DriveObject) async throws -> DownloadedFile {
+        guard let client, let expected = identity, !object.isFolder else {
+            throw HouseholdError("Connect to your node before downloading a file.")
+        }
+        let copy = try await FileCache.shared.downloadCopy(of: object, client: client)
+        try Task.checkCancellation()
+        guard sameDevice(as: expected) else { throw CancellationError() }
+        return copy
+    }
+
     /// Where a video plays from.
     ///
     /// The node serves /mm/ with byte ranges, so AVPlayer fetches the part it is
@@ -395,6 +410,8 @@ final class AppModel: ObservableObject {
 
     func createFolder(named name: String, in parentPath: String) async {
         guard let client else { return }
+        await autoSync.beginUserWrite()
+        defer { autoSync.endUserWrite() }
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard validFileName(name) else {
             message = "That folder name cannot be used. Choose a shorter name without slashes or reserved names."
@@ -538,6 +555,8 @@ final class AppModel: ObservableObject {
                        settled: ((DriveObject, Bool) -> Void)? = nil,
                        _ body: @Sendable (DriveClient, DriveObject) async throws -> Void) async {
         guard let client, !objects.isEmpty else { return }
+        await autoSync.beginUserWrite()
+        defer { autoSync.endUserWrite() }
         busy = true
         defer { busy = false }
         var completed = 0
@@ -598,6 +617,8 @@ final class AppModel: ObservableObject {
     /// three commits racing for the same tree.
     func upload(_ urls: [URL], into parentPath: String) async {
         guard let client else { return }
+        await autoSync.beginUserWrite()
+        defer { autoSync.endUserWrite() }
         for url in urls {
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
@@ -895,6 +916,8 @@ final class AppModel: ObservableObject {
     private func mutate(revert: (() -> Void)? = nil,
                         _ body: @Sendable (DriveClient) async throws -> Void) async {
         guard let client else { return }
+        await autoSync.beginUserWrite()
+        defer { autoSync.endUserWrite() }
         busy = true
         defer { busy = false }
         do {

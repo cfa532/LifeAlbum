@@ -45,6 +45,37 @@ actor FileCache {
         return destination
     }
 
+    /// Downloads for Photos and Files have a separate lifetime from this cache:
+    /// pruning must not delete a large video while the system is saving it.
+    func downloadCopy(of object: DriveObject, client: DriveClient) async throws -> DownloadedFile {
+        try Task.checkCancellation()
+        let copy = try DownloadedFile(name: object.displayName)
+        let cached = location(for: object)
+        if FileManager.default.fileExists(atPath: cached.path) {
+            // No suspension between finding the cache entry and copying it;
+            // another cache operation cannot prune it in the middle.
+            try FileManager.default.copyItem(at: cached, to: copy.file)
+            touch(cached)
+        } else {
+            guard let remote = await client.fileURL(for: object.path) else {
+                throw HouseholdError("LifeDrive could not find this file on your node.")
+            }
+            try Task.checkCancellation()
+            let (downloaded, response) = try await HouseholdStore.transport(for: remote).download(from: remote)
+            defer { try? FileManager.default.removeItem(at: downloaded) }
+            guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
+                throw HouseholdError("The node refused this download. Try again after reconnecting.")
+            }
+            try FileManager.default.moveItem(at: downloaded, to: copy.file)
+        }
+        let attributes = try FileManager.default.attributesOfItem(atPath: copy.file.path)
+        guard (attributes[.size] as? NSNumber)?.int64Value == object.size else {
+            throw HouseholdError("The download was incomplete. Please try again.")
+        }
+        try Task.checkCancellation()
+        return copy
+    }
+
     /// Keeps the copy that was just uploaded, under the id the node gave it.
     ///
     /// The phone had the bytes; without this it fetched them straight back to

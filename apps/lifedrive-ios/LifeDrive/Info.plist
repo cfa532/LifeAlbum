@@ -20,6 +20,10 @@
 	<string>1</string>
 	<key>NSCameraUsageDescription</key>
 	<string>LifeDrive uses the camera to scan the sign-in code a browser shows, so you can open LifeDrive there without moving your key.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>When you enable photo sync, LifeDrive copies the photos and videos you allow to your paired node, including future items in that selection.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>LifeDrive saves photos and videos you download from your node to your iPhone photo library.</string>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UISupportedInterfaceOrientations</key>

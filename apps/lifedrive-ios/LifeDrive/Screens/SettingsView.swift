@@ -60,6 +60,14 @@ struct SettingsView: View {
                 LabeledContent("LifeDrive", value: model.serverVersion.isEmpty ? "—" : model.serverVersion)
             }
 
+            if let identity = model.identity {
+                Section {
+                    NavigationLink("Auto sync") {
+                        AutoSyncView(sync: model.autoSync, nodeID: identity.nodeID)
+                    }
+                }
+            }
+
             Section {
                 if let profile = model.profile {
                     Button {

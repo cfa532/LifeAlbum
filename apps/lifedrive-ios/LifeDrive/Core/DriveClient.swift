@@ -245,6 +245,7 @@ actor DriveClient {
     /// node's temp file rather than leaving it open.
     func upload(_ fileURL: URL, into parentPath: String, kind: String,
                 progress: @Sendable (Double) -> Void) async throws -> DriveObject? {
+        try Task.checkCancellation()
         let handle = try FileHandle(forReadingFrom: fileURL)
         defer { try? handle.close() }
         let size = Int64((try? FileManager.default.attributesOfItem(atPath: fileURL.path)[.size] as? Int) ?? 0)
@@ -263,6 +264,7 @@ actor DriveClient {
         var offset: Int64 = 0
         do {
             while offset < size {
+                try Task.checkCancellation()
                 try handle.seek(toOffset: UInt64(offset))
                 let chunk = try handle.read(upToCount: chunkSize) ?? Data()
                 if chunk.isEmpty { break }
@@ -278,6 +280,7 @@ actor DriveClient {
                 else if elapsed > 3 { chunkSize = max(minimum, chunkSize / 2) }
                 progress(Double(offset) / Double(max(1, size)))
             }
+            try Task.checkCancellation()
             let completed = try await run("upload_complete", [
                 "upload_id": uploadID, "scratch_mid": scratchMID, "target_path": targetPath,
                 "size": String(size), "mime_type": mediaType(for: name), "kind": kind,
@@ -285,7 +288,11 @@ actor DriveClient {
             progress(1)
             return completed["object"].flatMap(DriveObject.init)
         } catch {
-            _ = try? await run("upload_abort", ["upload_id": uploadID, "scratch_mid": scratchMID])
+            // A cancelled URLSession task cannot send its own abort. Drain an
+            // independent cleanup before sign-out or the next upload proceeds.
+            await Task.detached(priority: .utility) { [self] in
+                _ = try? await run("upload_abort", ["upload_id": uploadID, "scratch_mid": scratchMID])
+            }.value
             throw error
         }
     }

@@ -33,6 +33,7 @@ struct FilesView: View {
     @State private var renaming: DriveObject?
     @State private var newName = ""
     @State private var sharing: DriveObject?
+    @State private var downloading: DriveObject?
     @State private var requestingInto: String?
     @State private var relocating: (objects: [DriveObject], copy: Bool)?
     /// Set by a long press, which is also what opens an item's own menu: the
@@ -226,6 +227,9 @@ struct FilesView: View {
             .onChange(of: picking) { _, chosen in uploadPicked(chosen) }
             .sheet(item: $sharing) { object in
                 NavigationStack { ShareComposerView(object: object, destination: nil) }
+            }
+            .sheet(item: $downloading) { object in
+                DownloadView(object: object)
             }
             .sheet(item: requestDestination) { destination in
                 NavigationStack { ShareComposerView(object: nil, destination: destination.path) }
@@ -526,6 +530,12 @@ struct FilesView: View {
     /// menu uses.
     @ViewBuilder
     private func actions(for object: DriveObject) -> some View {
+        if !object.isFolder {
+            Button { downloading = object } label: {
+                Label("Download", systemImage: "arrow.down.to.line")
+            }
+            .disabled(model.isChangingFile(object.path))
+        }
         if model.identity?.household == nil {
             Button { sharing = object } label: { Label("Share", systemImage: "link") }
         }

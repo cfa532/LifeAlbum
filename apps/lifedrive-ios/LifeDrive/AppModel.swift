@@ -27,6 +27,10 @@ final class AppModel: ObservableObject {
     @Published private(set) var devices: [[String: HproseValue]] = []
     @Published private(set) var pendingDevices: [[String: HproseValue]] = []
     @Published private(set) var members: [[String: HproseValue]] = []
+    /// Bumped when a file's bytes land on this phone, so a row that could not
+    /// draw a cover before is asked again. A video only gets a poster once it
+    /// is cached, and nothing else would prompt the grid to retry.
+    @Published private(set) var mediaGeneration = 0
     private var devicesTask: Task<Void, Never>?
     @Published private(set) var storage: StorageSettings?
     @Published private(set) var profile: OwnerProfile?
@@ -93,6 +97,8 @@ final class AppModel: ObservableObject {
             stage = .unpaired
         }
     }
+
+    func mediaArrived() { mediaGeneration += 1 }
 
     /// Loads My devices, in a task this model owns.
     ///

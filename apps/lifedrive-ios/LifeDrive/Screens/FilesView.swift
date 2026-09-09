@@ -115,6 +115,11 @@ struct FilesView: View {
             .quickLookPreview($previewing)
             // Video gets a player rather than a preview, so it streams instead
             // of being downloaded whole first.
+            .onChange(of: playing == nil) { _, closed in
+                // Watching a video is what puts it on disk, which is the only
+                // thing that lets it have a cover.
+                if closed { model.mediaArrived() }
+            }
             .fullScreenCover(item: $playing) { stream in
                 VideoPlayerScreen(stream: stream)
             }
@@ -778,7 +783,10 @@ struct FileCover: View {
         }
         .frame(width: size, height: size)
         .clipShape(RoundedRectangle(cornerRadius: size > 60 ? 12 : 7))
-        .task(id: object.contentID) {
+        // Keyed on the cache generation as well as the object, so a video whose
+        // bytes have just arrived is asked for its cover again instead of
+        // keeping the film icon until the app is next launched.
+        .task(id: "\(object.contentID):\(model.mediaGeneration)") {
             guard canHaveCover || canPeek, cover == nil, peek == nil else { return }
             guard let url = await model.coverURL(for: object) else { return }
             if canHaveCover {

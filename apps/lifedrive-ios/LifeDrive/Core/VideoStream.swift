@@ -118,13 +118,21 @@ final class CachingResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unc
     /// One round trip per chunk, so a request for the rest of a film does not
     /// become one enormous response that cannot be handed over progressively.
     ///
-    /// Eight megabytes rather than one. The node now serves a whole span in a
-    /// single request, where it used to answer in fixed 512KB pieces, so the
-    /// span asked for is what decides the cost: at one megabyte the new route
-    /// saved nothing, because the request for the bytes was outnumbered by the
-    /// requests around it. Still bounded, which is what the paragraph above is
-    /// about -- the whole film is still never one response.
-    private static let chunk: Int64 = 8 << 20
+    /// A megabyte. Eight was tried and made things worse.
+    ///
+    /// The node serves a span inside one MApp entry, and that entry occupies
+    /// Leither's single interpreter until the whole span has been read out of
+    /// the service 512KB at a time. Eight megabytes is sixteen round trips
+    /// holding it, so every other request -- opening My devices, listing a
+    /// folder -- waited behind one video. Measured: waits of five seconds or
+    /// more went from 1.9% of dispatches to 8.4%, nine of them over thirty
+    /// seconds, the worst forty-five.
+    ///
+    /// Counting entries said the opposite, which is what made eight look like
+    /// an improvement. Entries are not the cost; how long each one holds the
+    /// interpreter is. A megabyte is two round trips, short enough that other
+    /// work interleaves between spans.
+    private static let chunk: Int64 = 1 << 20
 
     private var served: [ObjectIdentifier: Task<Void, Never>] = [:]
 

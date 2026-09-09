@@ -1,13 +1,21 @@
 # LifeAlbum Documents / LifeAlbum 文档
 
-This directory contains the current partner-level product and business documents.  
-本目录包含当前面向合作伙伴的产品与商业文档。
+This directory contains product designs, implementation guides, release runbooks
+and dated verification records. Current status and historical evidence are indexed separately.
+本目录包含产品设计、实现指南、发布流程和按日期归档的验证记录。
 
-## English
+## Start here: current implementation
+
+- [LifeDrive implementation and staging status](LIFEDRIVE_STATUS.md) — Latest verified development build, published-installer boundary and remaining acceptance.
+- [iOS client guide](../apps/lifedrive-ios/README.md) — Current Files behavior, Settings, device naming, video covers and builds.
+- [Identity-service guide](../apps/lifedrive-identity/README.md) — Native request handling, enrollment, authorization, quota and shared posters.
+- [Installer release runbook](LIFEDRIVE_NPM_INSTALLER_RELEASE.md) — Publishing and verifying an installable upgrade; separate from direct MiniPC staging.
+
+## English: product and architecture
 
 - [Leither and MiMei Technical Foundation](LEITHER_AND_MIMEI.md) — Verified system model, File-type MiMei, versions, references, distribution, identity, and API boundaries.
 - [LifeDrive Design](LIFEDRIVE_DESIGN.md) — Independent cloud drive using only File-type MiMei, JSON objects, and directory-based relationships.
-- [Household Users and Mobile Setup](LIFEDRIVE_HOUSEHOLD_USERS.md) — Multi-user node design, personal drives, identity files, mobile enrollment, and device management; feature-branch implementation awaiting runtime validation.
+- [Household Users and Mobile Setup](LIFEDRIVE_HOUSEHOLD_USERS.md) — Multi-user architecture, personal drives, mobile enrollment and device authority; verification boundaries are tracked in current status.
 - [LifeDrive Phase I](LIFEDRIVE_PHASE1.md) — Fundamental functions and the Vue, Swift/UIKit, and Kotlin client contract.
 - [LifeDrive Functional Requirements](LIFEDRIVE_FUNCTIONAL_REQUIREMENTS.md) — Numbered Phase I behavior, priority, acceptance rules, and release scenarios.
 - [Reaching a Household Node](LIFEDRIVE_REACHING_A_NODE.md) — How each client finds its node and by which address, what a browser may not do, and the measured cost of the wrong route.
@@ -20,6 +28,24 @@ This directory contains the current partner-level product and business documents
 - [General Design](GENERAL_DESIGN.md) — Product vision, layered architecture, personal AI strategy, implementation stages, and development priorities.
 - [Simple Business Plan](BUSINESS_PLAN.md) — Customers, product tiers, revenue model, go-to-market plan, costs, risks, milestones, and metrics.
 - [Detailed Layered Design](LAYERED_DESIGN.md) — Extended architecture, implementation detail, safeguards, and open decisions.
+
+## Specialized designs
+
+- [QR login and browser pairing](LIFEDRIVE_QR_LOGIN.md)
+- [Pending deliveries](LIFEDRIVE_PENDING_DELIVERIES.md)
+- [Account and Tweet binding](LIFEDRIVE_ACCOUNT_AND_TWEET_BINDING.md)
+- [Universal application and HTTPS](LIFEDRIVE_UNIVERSAL_APP_AND_HTTPS.md)
+- [Node-ID gateway](LIFEDRIVE_NODE_ID_GATEWAY.md) — Gateway service design; current direct-client routing is covered by Reaching a Household Node.
+
+## Dated implementation and verification records
+
+These retain the behavior and results observed at each stage. An old process ID,
+About/profile test or installation statement is not the current deployment status.
+
+- [September 9 session](LIFEDRIVE_SESSION_2026-09-09.md) — Native operations, quota/usage, file operations and Settings follow-ups.
+- [September 9 Settings verification](LIFEDRIVE_IOS_SETTINGS_VERIFICATION_2026-09-09.md) — Original editor failures and later label/device-name changes, with tested boundaries.
+- [September 9 video-poster verification](LIFEDRIVE_VIDEO_POSTERS_2026-09-09.md) — Shared cache, byte counts and format fixtures.
+- [September 8 session and release](LIFEDRIVE_SESSION_2026-09-08.md) — Household setup, pairing and 0.7.21 release history.
 
 ## 中文
 
@@ -47,7 +73,11 @@ This directory contains the current partner-level product and business documents
 
 ## Document status / 文档状态
 
-These documents capture the agreed direction and Phase I product contract. Pricing, schedules, security review, exact API schemas, model selection, and legal structures remain to be validated before commitment.
+Product documents capture the agreed direction and Phase I contract; they are
+not blanket claims that every target is implemented. Component guides describe
+current source behavior, the status page records the deployment boundary, and
+dated records preserve verification evidence. Pricing, schedules, security review,
+exact API schemas, model selection and legal structures still require validation.
 
 这些文档记录已经形成共识的方向和第一阶段产品合约。定价、时间安排、安全审查、精确 API Schema、模型选型和法律结构仍需在正式承诺前完成验证。
 

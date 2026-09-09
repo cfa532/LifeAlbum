@@ -19,6 +19,8 @@ struct SettingsView: View {
                     ProfileEditor(profile: profile)
                 case .storage(let gigabytes):
                     StorageLimitEditor(gigabytes: gigabytes)
+                case .deviceName(let name):
+                    DeviceNameEditor(name: name)
                 }
             }
             .id(draft.id)
@@ -41,29 +43,37 @@ struct SettingsView: View {
                 Section { NavigationLink("Set up users") { PairingView() } }
             }
             Section("This phone") {
-                LabeledContent("Identity", value: model.identity?.label ?? "—")
+                if let identity = model.identity {
+                    Button {
+                        editor = SettingsEditorDraft(content: .deviceName(identity.label))
+                    } label: {
+                        editableRow("Device name", value: identity.label)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Opens the device name editor")
+                } else {
+                    LabeledContent("Device name", value: "—")
+                }
                 LabeledContent("Node", value: model.identity?.nodeID ?? "—")
                     .font(.footnote)
                 LabeledContent("LifeDrive", value: model.serverVersion.isEmpty ? "—" : model.serverVersion)
             }
 
-            Section("Profile") {
+            Section {
                 if let profile = model.profile {
                     Button {
                         editor = SettingsEditorDraft(content: .profile(profile))
                     } label: {
-                        editableRow("Display name", value: profile.displayName.isEmpty ? "Add name" : profile.displayName)
+                        editableRow("Username", value: profile.displayName.isEmpty ? "Add username" : profile.displayName)
                     }
                     .buttonStyle(.plain)
-                    .accessibilityHint("Opens the profile editor")
+                    .accessibilityHint("Opens the username editor")
 
                 } else {
-                    Button("Load profile") { Task { await model.loadSettings() } }
+                    Button("Load username") { Task { await model.loadSettings() } }
                 }
-            }
 
-            if let storage = model.storage {
-                Section {
+                if let storage = model.storage {
                     if storage.usageAvailable {
                         LabeledContent("Used",
                                        value: ByteCountFormatter.string(fromByteCount: storage.usedBytes, countStyle: .file))
@@ -76,12 +86,12 @@ struct SettingsView: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel("Storage limit, \(storage.maxGB) gigabytes")
                     .accessibilityHint("Opens the storage limit editor")
-                } header: {
-                    Text("Storage")
-                } footer: {
-                    if storage.restartRequired {
-                        Text("Restart Leither for the saved storage limit to take effect.")
-                    }
+                }
+            } header: {
+                Text("Storage")
+            } footer: {
+                if model.storage?.restartRequired == true {
+                    Text("Restart Leither for the saved storage limit to take effect.")
                 }
             }
 
@@ -111,10 +121,64 @@ private struct SettingsEditorDraft: Identifiable {
     enum Content {
         case profile(OwnerProfile)
         case storage(Int64)
+        case deviceName(String)
     }
 
     let id = UUID()
     let content: Content
+}
+
+private struct DeviceNameEditor: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var name: String
+    @State private var saving = false
+    @State private var saveError: String?
+    @FocusState private var editing: Bool
+
+    init(name: String) { _name = State(initialValue: name) }
+
+    private var validName: Bool {
+        let value = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !value.isEmpty && value.utf8.count <= 240 && !value.contains { "\0\r\n".contains($0) }
+    }
+
+    var body: some View {
+        VStack(spacing: 20) {
+            Text("Device name").font(.headline)
+            TextField("Device name", text: $name)
+                .textFieldStyle(.roundedBorder)
+                .focused($editing)
+                .disabled(saving)
+            if !validName {
+                Text("Enter a shorter device name on one line.").font(.footnote).foregroundStyle(.red)
+            }
+            if let saveError { Text(saveError).font(.footnote).foregroundStyle(.red) }
+            HStack {
+                Button("Cancel", role: .cancel) { dismiss() }.disabled(saving)
+                Spacer()
+                Button(saving ? "Saving…" : "Save") {
+                    let value = name.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard value != model.identity?.label else { dismiss(); return }
+                    editing = false
+                    saveError = nil
+                    saving = true
+                    Task {
+                        defer { saving = false }
+                        saveError = await model.setDeviceName(value)
+                        if saveError == nil { dismiss() }
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(saving || !validName)
+            }
+        }
+        .padding(20)
+        .frame(idealWidth: 340)
+        .tint(.accentColor)
+        .interactiveDismissDisabled(saving)
+        .onChange(of: name) { _, _ in saveError = nil }
+    }
 }
 
 private struct StorageLimitEditor: View {
@@ -233,17 +297,17 @@ private struct ProfileEditor: View {
 
     var body: some View {
         VStack(spacing: 20) {
-            Text("Edit profile").font(.headline)
+            Text("Edit username").font(.headline)
             VStack(alignment: .leading, spacing: 8) {
-                Text("Display name").font(.subheadline)
-                TextField("Display name", text: $displayName)
+                Text("Username").font(.subheadline)
+                TextField("Username", text: $displayName)
                     .textContentType(.name)
                     .textFieldStyle(.roundedBorder)
                     .focused($editing)
                     .disabled(saving)
             }
             if !hasName {
-                Text("Enter a display name.").font(.footnote).foregroundStyle(.red)
+                Text("Enter a username.").font(.footnote).foregroundStyle(.red)
             }
             if let saveError {
                 Text(saveError).font(.footnote).foregroundStyle(.red)

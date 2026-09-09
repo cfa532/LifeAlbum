@@ -2,7 +2,9 @@
 
 This compiled service implements mobile-led household enrollment and per-user storage authority. It runs beside Leither, outside the distributed MApp. The existing single-owner mode remains available when `lifeDrive.households.json` is absent.
 
-See the [2026-09-08 implementation record](../../docs/LIFEDRIVE_SESSION_2026-09-08.md) for confirmed MiniPC setup, the subsequent version `172` publication and iPhone installation, and activation/release status.
+See [current implementation and staging status](../../docs/LIFEDRIVE_STATUS.md)
+for deployment boundaries and open acceptance. This guide describes the service
+contract; dated deployment and failure history lives in the session records.
 
 ## Implemented
 
@@ -44,25 +46,19 @@ MiMei RPC, which does not enter the interpreter:
 | `health` | Answered before the session and drive are resolved; needs neither |
 | `access_check`, `drive_open`, `drive_list`, `file_get_info`, `file_read`, `trash_list` | Reads |
 | `folder_create`, `object_move`, `object_copy`, `object_trash`, `trash_restore`, `object_purge` | Staged under `/lifedrive-work/<drive mid>`, committed with `FilesFlush` then `MFSetCid` |
+| `video_poster` | Authenticated cache lookup and bounded background generation; see [shared video posters](#shared-video-posters) |
 | `upload_begin`, `upload_write`, `upload_complete`, `upload_abort` | Staged in a scratch MiMei the user's authority creates |
 | `storage_get`, `storage_set_limit` | Reads or atomically updates Leither's datastore configuration; usage comes from native `RepoStat` |
 
-`storage_set_limit` now uses the native path in source. It retains the household
-administrator check, positive whole-GB and overflow validation, rejection below
-reported usage, and the restart-required response. It preserves unrelated config
-fields and never restarts Leither. This quota fix was compiled from `28e2827`
-and deployed to MiniPC on 2026-09-09. The running binary checksum and service
-health were verified, and the user confirmed that the storage limit updates.
-Only the identity service was restarted; Leither kept its process. The missing
-iOS restart toast is fixed in source and requires an updated phone build.
+`storage_set_limit` retains the household-administrator check, positive whole-GB
+and overflow validation, rejection below reported usage, and the restart-required
+response. It preserves unrelated configuration fields and never restarts Leither.
+The iOS client shows the restart instruction in its success toast and Settings footer.
 
-Storage usage is the native `RepoStat` total for Leither's repository, including
-other applications, rather than a sum of visible LifeDrive files. A follow-up
-fixed Hprose's lowercase field names being misread as zero. The shared decoder
-now drives displayed usage, the below-usage quota guard and pending-restart
-detection. It was deployed to MiniPC and a read-only query through the production
-storage handler reported about 184.47 GB used. Missing or malformed statistics
-are treated as unavailable.
+Storage usage is native `RepoStat` for Leither's entire repository, including
+other applications. The shared decoder accepts Hprose wire names and Go field
+names; missing or malformed statistics are unavailable rather than zero. It
+also drives the below-usage quota guard and pending-restart detection.
 
 The request dispatcher rejects entries without a native handler instead of
 falling back to `RunMApp`. The only remaining `RunMApp` call is the startup
@@ -83,17 +79,16 @@ The Hprose service and MApp must be upgraded together from 0.7.19: the new servi
 
 The invitation carries an X25519 node public key. Every request uses a fresh ephemeral key, HKDF-SHA256 and AES-256-GCM; request and response keys are distinct and bound to the node ID and both public keys. The encrypted payload contains the existing Ed25519 device proof and nonce. Native users pin the key from their invitation. Addresses may change without changing this identity. Never put `transport.key` in the MApp or a public archive.
 
-The HTTP web client retains the trust limitations described in the reaching-a-node document: active replacement of the delivered JavaScript is not prevented by an encrypted API. Browser download tickets currently stream through HTTP; do not describe those downloads as encrypted transport. Native media uses authenticated encrypted bounded reads through the existing cache/resource loader, including range requests, instead of an expiring bearer URL.
+The HTTP web client retains the trust limitations described in the reaching-a-node document: active replacement of the delivered JavaScript is not prevented by an encrypted API. Browser download tickets currently stream through HTTP; do not describe those downloads as encrypted transport. In Leither transport mode, native video ranges also use authenticated, short-lived file tickets over HTTP. The ticket request is encrypted, but the media body is not. Shared poster JPEGs travel inside the encrypted household response. The existing optional TLS mode is a separate transport.
 
 Direct mode depends on native Leither MiMei rights. It requires creation policy `0`, reads the stored default rights back, and requires anonymous byte reads and directory listings to return Leither’s explicit permission-denied error. `MMOpen` may return a handle without granting either operation. Committed drive and identity data must also be readable through the user authority’s session. The application-asset HTTP route is not a permission API and is not used to gate enrollment. This does not claim encryption at rest or protection against the node administrator or a separately configured raw CID/file export. Existing optional TLS mode retains its explicit upstream-isolation requirement.
 
-The published installer baseline used on MiniPC was:
+## Installation and enrollment
 
-```bash
-npx --yes @inoku/lifedrive@0.7.20 --upgrade --household
-```
-
-Successful pairing on 2026-09-08 also required the MiniPC fixes recorded below. Those identity-service and installer fixes are not included in the immutable npm 0.7.20 package; they are now distributed in 0.7.21. The corrected MApp was published under the existing application MID.
+For the last verified installer baseline and the separate MiniPC development
+build, see [staging status](../../docs/LIFEDRIVE_STATUS.md#deployment-boundary).
+Use the [installer release runbook](../../docs/LIFEDRIVE_NPM_INSTALLER_RELEASE.md)
+for publishing; a direct service-binary update does not publish an npm upgrade.
 
 The helper discovers the running node's ID and local port, preserves the published app MID, creates private configuration under `<Leither root>/.lifedrive-household/`, and prints a ten-minute setup invitation. On Linux it installs and starts **only** `lifedrive-identity.service` through sudo, under the invoking account. It never restarts Leither. On macOS it prints the foreground start command. The configuration and binary can also be run manually.
 
@@ -144,40 +139,61 @@ On a paired legacy phone, **Settings → Set up users** accepts the new node inv
 
 Recovery is an operator-assisted task on the node when no existing device manager can enroll a replacement. The app no longer exports a recovery file or asks for a recovery secret. Existing recovery endpoints and formats remain for compatibility, but a dedicated local repair command is not added by this UI change. Any future repair command must explicitly identify the user, bind a fresh device key, preserve the existing personal-drive MID, and revoke lost device access.
 
-## Validation status
+## Validation and deployment records
 
-On 2026-09-08, the user confirmed successful iPhone household pairing on MiniPC after the fixes below. This records completion of the reported setup flow, including its provisioning interruption; it is not acceptance of every recovery scenario or additional-device flow. MiniPC remains the deployment target until the user directs otherwise.
+- [Current status](../../docs/LIFEDRIVE_STATUS.md): latest verified build,
+  installation boundaries and remaining acceptance.
+- [September 8](../../docs/LIFEDRIVE_SESSION_2026-09-08.md): initial enrollment,
+  private-rights checks, the initial failed activation and successful 0.7.21 release.
+- [September 9](../../docs/LIFEDRIVE_SESSION_2026-09-09.md): interpreter deadlock,
+  native operations, quota/usage corrections and device-name synchronization.
+- [Video posters](../../docs/LIFEDRIVE_VIDEO_POSTERS_2026-09-09.md): real-video
+  results, cached readbacks and temporary format fixtures.
 
-- Fixed the generated systemd unit's `WorkingDirectory` quoting and made setup verify service readiness before displaying the invitation.
-- Replaced the incorrect assumption that anonymous `MMOpen` must fail. With private rights `0`, MiniPC returns a handle but denies both `MFGetData` and `MFReaddir` with `1101:Permission denied`, through loopback and public RPC. Setup reads back stored rights and verifies owner access to committed drive and identity data.
-- Removed the application-asset `/mm/` HTTP status check from enrollment. A generic HTTP 500 does not establish MiMei read permissions; use the native MiMei operations instead.
-- Made first-run drive initialization inspect `mmversions` before resolving `last`. The exact cause of the earlier slow `RunMApp` failure was not established; the service now identifies the failing operation and distinguishes recognized timeouts.
-- Installed the corrected identity binary and published the MApp as MiMei version `170`, preserving the application MID. The interpreted app loaded successfully without restarting Leither. Loading a replaced identity binary requires restarting only `lifedrive-identity.service`.
+The compiled identity service is a system component. Its running process must
+be restarted to load a replaced binary. Leither activates published MApp updates
+without a normal restart, and each mobile app must be installed separately.
 
-The transport check also confirmed that public clients and the identity service's upstream calls use Hprose HTTP `/webapi/`. Only the MApp-to-identity-service connection uses the exported `lapi.InitStubByUrl` WebSocket helper. Public outbound HTTP methods `Proxyget` and `Proxypost` are listed by MiniPC; an anonymous `Proxyget` call was refused with `5006:Insufficient permissions Run as administrator`. See [the API distinction](../../docs/LEITHER_AND_MIMEI.md#94-browser-rpc-and-binary-arguments).
+## Device naming
 
-Multi-user file isolation, additional household device enrollment, revocation during upload/download, and comprehensive interrupted-enrollment recovery remain acceptance work. Go compilation and live compatibility diagnostics were performed; no automated test suite was run. iOS/Android automatic sync and social-app adapters remain future work.
+Any active enrolled device may use `devices.rename` to rename
+itself. Renaming other devices, promotion, revocation and approval still require
+device-manager permission. A rename changes the label only. Settings calls this
+field **Device name** and keeps the local saved credential label synchronized
+with the node and My devices.
 
-The shared browser and interpreted app still use the same public application MID. The compiled identity service remains a system component: its updates require npm and an identity-service restart. Mobile application updates are installed separately.
+## Shared video posters
 
-## Browser QR pairing and responsive invitation sharing
+The identity service requires `ffmpeg` on its PATH for shared video posters.
+The native `video_poster` entry returns `pending`, `ready` (JPEG `bytes` and
+`content_id`), or `unavailable`/`unsupported`, with `retry_after` for backoff.
+Requests use the existing authenticated household transport. The entry opens
+the caller's current drive path and validates its content ID before serving
+anything from the cache; a supplied CID never grants access to another drive.
 
-The source now separates **Pair a browser** from **Pair another device**. The latter presents an attachment-backed system share sheet instead of a Boolean presentation flag with a separately loaded payload, avoiding an empty first presentation. Invitation creation displays progress and supports cancellation; it does not silently disable the screen while waiting for the node.
+Generation is queued after video upload and on the first poster request for an
+existing video. One background worker uses native `MFGetData` reads through a
+private loopback range endpoint. It never calls `RunMApp` and never holds the
+household request open while decoding. All authorized devices for the same drive
+reuse the result. A move or rename retains the cache key; changing the content
+produces a new key. Revocation continues to be checked at the household boundary.
 
-For browser pairing, `household_info` returns only the node ID, app ID, public transport key, and protocol capability. The browser generates an ephemeral Ed25519 key and a random request ID, then signs a ten-minute QR request bound to the node, application, key, expiry, and browser label. The native scanner checks the signature and compares the QR's node transport key with the phone's pinned key. After explicit approval, `devices.pair_browser` assigns that browser key to the approving user's personal drive; `devices.browser_status` requires the browser's signed proof to collect its binding. The service grants an eight-hour, revocable, non-manager browser device. Retries of the same approved request do not create another device. No phone key, user-authority key, or Leither author session is transferred.
+Supported containers are MOV, MP4, M4V, MKV, WebM and AVI, subject to the installed
+FFmpeg decoders. The worker explicitly selects a container, disables MOV external
+data references, and restricts input protocols. It prefers a frame at one second,
+falling back to the first frame for short clips. See the official
+[FFmpeg options](https://ffmpeg.org/ffmpeg.html) and
+[protocol controls](https://ffmpeg.org/ffmpeg-protocols.html).
 
-The iOS resolver no longer contacts `gw.inoku.uk`, and discards old gateway cache entries. It reads Leither entry-page addresses, asks public HTTP `GetVar` for `ips`, and verifies direct candidates using `GetVar("", "hostid")`. It avoids loading the interpreted MApp merely to identify an address. Application refusals and cancellation no longer discard a working route. After a transport failure, the client first checks the node identity through the public API: a responsive node with a stalled MApp keeps its address and gets a distinct error; an unreachable node is resolved again. Browser signing/encryption continues to use libraries compatible with direct HTTP, without `crypto.subtle`.
+Limits: one decoder, 32 queued jobs, 30 seconds and 32 MiB of node-local source
+reads per job, 5 seconds per native read, and a 320-pixel JPEG of at most 128 KiB.
+Failed jobs back off for five minutes. The phone receives only the JPEG and
+keeps a local copy; no video download or playback is needed for a poster.
 
-These follow-up changes have passed iOS simulator compilation, Go builds, and the web production build. Interactive share-sheet and household QR acceptance are still required. During the reported failure, MiniPC's identity-service health replied while interpreted app health timed out locally; the underlying application delay was not resolved or attributed to gateway routing. The earlier successful iPhone enrollment remains the confirmed runtime result. Activating the new QR API requires the matching identity-service binary and MApp; installing the new iOS build is a separate step. No automated tests were run.
-
-The initial MiniPC activation of this follow-up was not completed: the publishing helper stalled while resolving the application, before upload. The pending helper was stopped and the backed-up installed application and identity binary were restored; the running services were not restarted. This was the initial attempt only: the successful 0.7.21 deployment below supersedes it. The new QR API and browser UI are now live on MiniPC and remain absent from the immutable npm 0.7.20 baseline.
-
-## People invited to this node
-
-The app says **Invite another user** and **People on this node**. An invited person receives a separate identity and private drive regardless of where they live. Node-administrator approval and network reachability still apply; shared residency is not an authorization rule. Internal `household.*` operation names and saved fields remain compatible with existing installations. The app's recovery-export action, secret display/input, and associated Files exporter have been removed; device invitations continue to open the share sheet.
-
-## 0.7.21 deployment follow-up
-
-The subsequent deployment successfully published the MApp as version `172`; explicit-version health reports `0.7.21` and the served web assets match the build. The earlier publication stall did not recur. The updated iOS app is installed on the connected iPhone. MiniPC’s matching identity service restarted successfully; `household_info` reports `browser_pairing: 1`. The `last` response now reports `0.7.21` without a Leither restart, and the browser QR screen loads on the LAN. npm `0.7.21` is published as `latest`. The private synchronization token remains unconfigured; the documented fallback and public trusted-publishing workflow completed the release. See the session record for remaining interactive acceptance.
-
-The user has confirmed the identity-service restart and will perform the interactive pairing/sharing checks. Results are pending; see the [user test handoff](../../docs/LIFEDRIVE_SESSION_2026-09-08.md#user-test-handoff) for the exact steps and expected outcomes.
+Posters are disposable derivatives under `<state_dir>/video-posters-v1`, keyed
+by drive MID and video CID, with private directory/file permissions. This cache
+survives service restarts and prunes oldest entries above 256 MiB. It is local to
+the node, not a new MiMei revision or a user-visible drive folder. Copying a drive
+to another node regenerates its posters there. Missing FFmpeg, unsupported codecs
+or exhausted budgets leave an icon; iOS can still use a fully cached local video
+as a fallback. Consult the current-status page for release availability.

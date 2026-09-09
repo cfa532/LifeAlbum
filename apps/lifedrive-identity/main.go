@@ -560,7 +560,9 @@ func (s *service) deviceByID(id string) (*user, *device) {
 	return nil, nil
 }
 func (s *service) manage(u *user, d *device, r request) (any, error) {
-	if !d.Manager {
+	// Naming this device does not confer authority over any other enrollment.
+	selfRename := r.Op == "devices.rename" && r.Values["device_id"] == d.ID
+	if !d.Manager && !selfRename {
 		return nil, errors.New("device manager permission required")
 	}
 	v := r.Values
@@ -587,10 +589,11 @@ func (s *service) manage(u *user, d *device, r request) (any, error) {
 		}
 		switch r.Op {
 		case "devices.rename":
-			if !label(v["label"]) {
+			name := strings.TrimSpace(v["label"])
+			if !label(name) {
 				return nil, errors.New("invalid device name")
 			}
-			target.Label = v["label"]
+			target.Label = name
 		case "devices.promote":
 			target.Manager = true
 		case "devices.revoke":
@@ -637,7 +640,7 @@ func (s *service) manage(u *user, d *device, r request) (any, error) {
 // revocation acknowledgement therefore follows any earlier commit and rejects
 // every later chunk/commit. No device receives a Leither resource handle.
 func (s *service) entry(u *user, d *device, r request) (any, error) {
-	allowed := map[string]bool{"health": true, "access_check": true, "drive_open": true, "drive_list": true, "file_get_info": true, "file_read": true, "folder_create": true, "object_move": true, "object_copy": true, "object_trash": true, "trash_list": true, "trash_restore": true, "object_purge": true, "upload_begin": true, "upload_write": true, "upload_complete": true, "upload_abort": true, "storage_get": true, "storage_set_limit": true}
+	allowed := map[string]bool{"health": true, "access_check": true, "drive_open": true, "drive_list": true, "file_get_info": true, "file_read": true, "video_poster": true, "folder_create": true, "object_move": true, "object_copy": true, "object_trash": true, "trash_list": true, "trash_restore": true, "object_purge": true, "upload_begin": true, "upload_write": true, "upload_complete": true, "upload_abort": true, "storage_get": true, "storage_set_limit": true}
 	if !allowed[r.Op] {
 		return nil, fmt.Errorf("operation %s is not available in household mode", r.Op)
 	}

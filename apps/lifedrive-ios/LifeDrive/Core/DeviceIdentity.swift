@@ -21,6 +21,13 @@ struct DeviceIdentity: Sendable, Equatable {
     let nodeID: String
     var household: HouseholdCredential? = nil
     var cacheIdentity: String { household.map { "\(nodeID).\($0.userID).\($0.driveMID)" } ?? nodeID }
+
+    func named(_ name: String) -> DeviceIdentity {
+        var credential = household
+        credential?.label = name
+        return DeviceIdentity(appID: appID, uid: uid, label: name,
+                              publicUsername: publicUsername, nodeID: nodeID, household: credential)
+    }
 }
 
 enum DeviceIdentityError: LocalizedError {
@@ -106,6 +113,27 @@ enum DeviceIdentityStore {
               let nodeID = metadata["node_id"], loadSeed() != nil else { return nil }
         return DeviceIdentity(appID: appID, uid: uid, label: label,
                               publicUsername: metadata["public_username"] ?? "", nodeID: nodeID)
+    }
+
+    /// Change metadata only, preserving the active key and every binding field.
+    /// Refuse a late response from an identity that has since been replaced.
+    static func updateLabel(_ name: String, matching expected: DeviceIdentity) throws -> DeviceIdentity {
+        guard let active = current(), active.appID == expected.appID, active.uid == expected.uid,
+              active.cacheIdentity == expected.cacheIdentity,
+              active.household?.deviceID == expected.household?.deviceID else {
+            throw DeviceIdentityError.notPaired
+        }
+        let updated = active.named(name)
+        if let credential = updated.household {
+            try HouseholdStore.save(credential)
+        } else {
+            guard var metadata = UserDefaults.standard.dictionary(forKey: metadataKey) as? [String: String] else {
+                throw DeviceIdentityError.notPaired
+            }
+            metadata["label"] = name
+            UserDefaults.standard.set(metadata, forKey: metadataKey)
+        }
+        return updated
     }
 
     static func forget() {

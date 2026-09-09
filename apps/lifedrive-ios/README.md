@@ -7,9 +7,48 @@ keys and HTTP-compatible signing libraries; they do not receive the phone's key.
 Public sharing and anonymous delivery remain legacy-mode features and are not
 enabled through the household service.
 
-See [browser pairing](../../docs/LIFEDRIVE_QR_LOGIN.md) and the
-[2026-09-08 implementation record](../../docs/LIFEDRIVE_SESSION_2026-09-08.md)
-for current behavior and deployment status.
+See [current implementation and staging status](../../docs/LIFEDRIVE_STATUS.md)
+for deployment and verification boundaries, and [browser pairing](../../docs/LIFEDRIVE_QR_LOGIN.md)
+for the household browser flow. The latest development build is installed in the
+paired simulator; an earlier physical-iPhone installation does not include it.
+
+## Files
+
+Folder creation, rename, move, copy and deletion update the listing immediately.
+Pending items show progress and cannot start conflicting operations. Subtree
+paths update with a renamed or moved folder. A rejected operation restores only
+its own changes; stale refreshes cannot erase pending edits. Copy shows success
+feedback because its destination may be off screen. Rename, move and deletion
+are silent on success. Failures remain visible. Folder context menus omit Open;
+tapping a folder still opens it.
+
+Video covers use the node's shared poster cache, with requests tied to visible
+rows and backoff for failed jobs. Only a small JPEG reaches the phone; opening or
+downloading the video is unnecessary. A complete local video can supply a fallback
+on older nodes. Source and local cover caches are scoped to the paired identity.
+See the [poster record](../../docs/LIFEDRIVE_VIDEO_POSTERS_2026-09-09.md).
+
+## Settings
+
+| Section | Rows |
+|---|---|
+| Navigation | My devices in household mode; Set up users in legacy mode |
+| This phone | Device name, Node, LifeDrive |
+| Storage | Username, Used when available, Limit |
+| Local identity | Forget this identity, with confirmation |
+
+Device name, Username and Limit open Save/Cancel sheets. The quota editor permits
+direct numeric entry and −/+ adjustments. Saving a quota that needs activation
+shows a six-second restart toast and retains the instruction in the footer.
+Used is the entire Leither repository, including other applications.
+
+Device name is the device's label, not its signing key or user identity. Renames
+update optimistically, save to the node and local metadata, and synchronize with
+My devices. Ordinary enrolled devices may rename themselves; other-device
+management requires manager permission. Legacy labels are local metadata only.
+Profile and About are absent from Settings. Username edits preserve existing
+biography data. Historical and later UI checks are distinguished in the
+[Settings verification record](../../docs/LIFEDRIVE_IOS_SETTINGS_VERIFICATION_2026-09-09.md).
 
 ## Building
 
@@ -72,4 +111,7 @@ LifeDrive/
 
 **Pair a browser** provides a copyable/shareable node-hosted HTTP URL and a scanner for household browser QR requests. **Pair another device** immediately presents the invitation attachment in the system share sheet; AirDrop, compatible messaging apps, and Save to Files are choices. Invitation creation shows progress with cancellation, and the share sheet is driven by the actual attachment to avoid an empty first presentation. **Invite another user** creates a separate user and private drive on the node, with no same-household requirement. The account list is **People on this node**. Recovery export and secret entry have been removed; recovery assistance is directed to the node operator.
 
-The household QR flow requires the matching updated identity service and MApp. It grants the browser an independent, expiring, revocable device identity rather than a phone passport. The signed updated app has now been installed on the connected iPhone, and MiniPC publication subsequently succeeded as MApp version `172`. The matching identity service is now running, and the browser QR screen loads through MiniPC’s LAN address. Phone approval and sharing remain to be confirmed interactively.
+The household QR flow requires matching identity-service and MApp support. It
+grants the browser an independent, expiring, revocable device identity rather
+than a phone passport. See [current acceptance status](../../docs/LIFEDRIVE_STATUS.md#evidence-and-remaining-verification)
+for the remaining phone-approval and invitation-sharing checks.

@@ -171,6 +171,27 @@ actor DriveClient {
         return (record["objects"]?.listValue ?? []).compactMap(DriveObject.init)
     }
 
+    /// Shared, authenticated poster. A pending reply queues work on the node;
+    /// this request never downloads the video or waits for a decoder.
+    func videoPoster(for object: DriveObject) async throws -> (data: Data?, retryAfter: Double, pending: Bool) {
+        guard let household, !object.contentID.isEmpty else { return (nil, 300, false) }
+        let reply = try await household.call("video_poster", ["path": object.path, "content_id": object.contentID])
+        guard reply["status"]?.stringValue == "ready" else {
+            return (nil, min(300, max(3, Double(reply["retry_after"]?.intValue ?? 30))),
+                    reply["status"]?.stringValue == "pending")
+        }
+        guard reply["content_id"]?.stringValue == object.contentID else {
+            throw HouseholdError("This video's contents have changed.")
+        }
+        let data: Data?
+        if case .bytes(let bytes) = reply["bytes"] { data = bytes }
+        else { data = reply["bytes"]?.stringValue.flatMap { Data(base64Encoded: $0) } }
+        guard let data, !data.isEmpty, data.count <= 128 * 1024 else {
+            throw HouseholdError("The node returned an invalid video poster.")
+        }
+        return (data, 0, false)
+    }
+
     /// A file is fetched over HTTP, not through RPC.
     ///
     /// Leither serves a MiMei at `/mm/<mid>:<version>/<path>` with byte ranges,

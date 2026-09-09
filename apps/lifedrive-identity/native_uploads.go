@@ -149,6 +149,12 @@ func (rt *runtime) uploadComplete(sid string, u *user, values map[string]string)
 		mediaType = mediaTypeOf(target, kindOf(target, false, values["kind"]))
 	}
 	name := baseName(target)
+	if kindOf(name, false, values["kind"]) == "video" {
+		// Prepare the shared derivative without delaying upload completion.
+		// Only immutable authority fields cross into the background task.
+		owner := user{DriveMID: u.DriveMID}
+		go func() { _, _ = rt.videoPoster(sid, &owner, map[string]string{"path": target}) }()
+	}
 	return map[string]any{
 		"drive_mid": u.DriveMID, "version": version, "storage_state": "committed",
 		"object": map[string]any{

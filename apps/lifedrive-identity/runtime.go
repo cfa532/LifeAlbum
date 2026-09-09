@@ -71,9 +71,11 @@ type runtime struct {
 	// Guards `sessions` alone. Requests no longer hold the service lock across
 	// a Leither call, so two of them can be logging in at the same time, and a
 	// Go map does not survive that.
-	sessionsMu sync.Mutex
-	sessions   map[string]session
-	storageMu  sync.Mutex
+	sessionsMu  sync.Mutex
+	sessions    map[string]session
+	storageMu   sync.Mutex
+	postersOnce sync.Once
+	posters     *posterCache
 }
 
 // prepare runs before the service accepts requests, so its compatibility

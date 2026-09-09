@@ -1,11 +1,14 @@
 # Session record, 2026-09-09
 
-Status at the end of the measured session: the identity service answered every
-allowlisted operation except `storage_set_limit` without re-entering Leither's
-interpreter. The native quota follow-up is now also deployed on MiniPC (see below); the branch is `codex/household-users-mobile-setup`. See the
-[household design](LIFEDRIVE_HOUSEHOLD_USERS.md) for the architecture and the
-[service notes](../apps/lifedrive-identity/README.md) for the rule this session
-established.
+Historical record of the September 9 diagnosis, fixes and live checks. The final
+development build serves every allowlisted operation without re-entering Leither's
+interpreter and includes the later quota, Settings, file-operation and poster
+changes. See [current staging status](LIFEDRIVE_STATUS.md) for the final binary,
+installation boundaries and open work. Process IDs and checksums below describe
+the individual stages, not the currently running process.
+
+Architecture: [household design](LIFEDRIVE_HOUSEHOLD_USERS.md).
+Implementation: [identity-service guide](../apps/lifedrive-identity/README.md).
 
 ## The fault
 
@@ -110,7 +113,7 @@ completed; no tests were run.
 
 The identity binary built from source commit `28e2827` was then deployed to
 MiniPC on 2026-09-09. Only `lifedrive-identity.service` was restarted. The new
-process is `2868413`, reports healthy, and its executable checksum matches the
+process at that stage was `2868413`, reported healthy, and its executable checksum matched the
 uploaded Linux amd64 build:
 
 ```text
@@ -143,7 +146,7 @@ The production storage-read path was queried against MiniPC without changing its
 quota and returned `used_bytes=184469910798`, `object_count=791607`,
 `storage_max=700GB`, `usage_available=true` and `restart_required=true`. The Linux
 binary was built and deployed, and only the identity service was restarted. Its
-running executable checksum is
+executable checksum at that stage was
 `8ee3a1d11e066c37080783c05646310529d7468da7065accd020e026886e3946`.
 The previous binary is preserved under
 `/mnt/tweet/tweet/lifedrive-identity/usage-fix.R2z4lP/`.
@@ -160,16 +163,40 @@ and success toasts were checked interactively. Original profile content and the
 700 GB quota were restored. See the [verification record](LIFEDRIVE_IOS_SETTINGS_VERIFICATION_2026-09-09.md)
 for individual results and the simulator-only deployment boundary.
 
+## Device-name follow-up
+
+Settings now shows an editable **Device name** row with
+the same Save/Cancel sheet pattern as Username. The shared rename path updates
+Settings and My devices optimistically, rolls back request failures and saves
+the confirmed label locally without replacing identity keys. Refreshing either
+screen synchronizes a name changed on another device. Ordinary devices can
+rename themselves; other management operations retain their manager check.
+Go and signed iOS builds passed. On the paired simulator, a temporary name was
+saved, appeared in both screens and survived relaunch; renaming through My
+devices then restored **My iPhone** in Settings. No failure or non-manager-device
+interaction tests were run. MiniPC's service update is active (PID `2947410`),
+with its previous binary under `device-name-upgrade.7DxrlY/previous`.
+Leither remained PID `2774643`. The app update is installed in the simulator.
+
+## File-operation and video-poster follow-ups
+
+Optimistic folder creation, rename, move, copy and deletion, selective success
+feedback and removal of Open from folder context menus were committed as
+`843002a`. User feedback accepted the behavior; build/static checks passed.
+No dedicated automated regression suite was run for these changes.
+
+Shared node-generated posters superseded the initial per-device bounded-fetch
+proposal. They were installed on MiniPC and in the simulator, then retained in
+the later device-name build. See the [poster verification record](LIFEDRIVE_VIDEO_POSTERS_2026-09-09.md)
+for real-video results, cache reuse and format fixtures.
+
+Settings was subsequently simplified: Username shares the Storage section with
+Used and Limit; Profile and About were removed. The earlier About tests are
+preserved as historical evidence in the Settings verification record.
+
 ## Remaining
 
-- Install the tested Settings editor build on the physical iPhone; live simulator interaction checks are complete.
-- Video covers render only from a fully cached file, so an unopened video keeps
-  its icon. The agreed direction is a bounded fetch — enough for the header,
-  index and one frame — with the poster generated on the device and the fetched
-  portion left in the partial cache.
-- `object_move`, `object_copy`, `object_trash`, `trash_restore` and
-  `object_purge` were ported and build, but only folder creation and upload were
-  exercised. Browser pairing, invitations, sharing and upload links have not
-  been re-checked since the port.
-- The MApp and the service now hold two implementations of every read and write.
-  Nothing enforces that they agree.
+The consolidated [current-status page](LIFEDRIVE_STATUS.md#evidence-and-remaining-verification)
+tracks outstanding acceptance and deployment boundaries. In particular, the
+latest iOS changes still need physical-device installation, and these direct
+MiniPC updates are not an npm installer release.

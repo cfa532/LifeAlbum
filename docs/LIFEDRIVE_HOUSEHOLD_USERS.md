@@ -1,6 +1,10 @@
 # Multiple users and mobile-led node setup
 
-Status: household setup, pairing, browsing, playback, folder and file mutations and uploads are working on MiniPC as of 2026-09-09, from both a paired iPhone and a second paired device. The identity service source now answers every allowlisted operation without re-entering Leither's interpreter; the final `storage_set_limit` port is deployed on MiniPC with its running binary and service health verified, and the user has confirmed that the storage limit updates; see the [2026-09-09 session record](LIFEDRIVE_SESSION_2026-09-09.md) for why that mattered and what it cost. Interactive browser pairing, invitation sharing and revocation during transfers remain unverified. See the [2026-09-08 record](LIFEDRIVE_SESSION_2026-09-08.md) for the deployment that preceded it, and the [service notes](../apps/lifedrive-identity/README.md) for implementation details.
+Status: implemented on MiniPC, with deployment and acceptance boundaries tracked
+in [current status](LIFEDRIVE_STATUS.md). The September 9 development build includes
+native quota/usage handling, shared video posters and device self-renaming.
+See the [session record](LIFEDRIVE_SESSION_2026-09-09.md) for evidence and the
+[service guide](../apps/lifedrive-identity/README.md) for operational details.
 Date: 2026-09-08, revised 2026-09-09.
 Scope: multiple people on one node, mandatory initial mobile pairing, personal drives, user identity files, and management of each user's devices.
 
@@ -8,7 +12,7 @@ Scope: multiple people on one node, mandatory initial mobile pairing, personal d
 
 A node hosts several independent LifeDrive users, including people outside the operator's household. Invitations do not require a shared address, family relationship, or local network. The `household` names in existing APIs and stored records are retained for compatibility; they do not impose a residency restriction. Each user has a personal drive and a stable user identity. Phones, tablets, and computers bind to that user through separate device credentials. A phone sets up the node and creates the first user; household invitations let additional people create their own users from their phones.
 
-The first user is also the household administrator. Household administration manages membership and node settings; it does not confer access to another member's personal drive through LifeDrive. Each user can see and manage their own devices from any device authorized for device management. A household-wide shared drive is a later, explicit sharing feature.
+The first user is also the household administrator. Household administration manages membership and node settings; it does not confer access to another member's personal drive through LifeDrive. Each user can see their devices. An active device may rename itself; managing other devices requires device-manager permission. A household-wide shared drive is a later, explicit sharing feature.
 
 The node must have a paired mobile app before becoming ready for normal use. The phone need not remain online for other enrolled devices to use the drive. Removing the last enrolled mobile requires pairing a replacement mobile first. If no device manager remains usable, recovery is directed to the node operator; a dedicated local repair command remains to be implemented.
 

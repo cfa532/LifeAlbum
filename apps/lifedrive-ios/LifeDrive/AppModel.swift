@@ -27,11 +27,12 @@ final class AppModel: ObservableObject {
     @Published private(set) var devices: [[String: HproseValue]] = []
     @Published private(set) var pendingDevices: [[String: HproseValue]] = []
     @Published private(set) var members: [[String: HproseValue]] = []
-    /// Bumped when a file's bytes land on this phone, so a row that could not
-    /// draw a cover before is asked again. A video only gets a poster once it
-    /// is cached, and nothing else would prompt the grid to retry.
+    /// Bumped when media arrives, so visible rows can retry the local fallback
+    /// as well as fetching the node's shared poster.
     @Published private(set) var mediaGeneration = 0
     private var devicesTask: Task<Void, Never>?
+    private var deviceNameRevision = 0
+    private var renamingDevices: Set<String> = []
     @Published private(set) var storage: StorageSettings?
     @Published private(set) var profile: OwnerProfile?
     @Published private(set) var serverVersion = ""
@@ -116,6 +117,10 @@ final class AppModel: ObservableObject {
 
     func mediaArrived() { mediaGeneration += 1 }
 
+    func videoPoster(for object: DriveObject) async -> UIImage? {
+        await ThumbnailStore.shared.thumbnail(for: object, at: nil, client: client)
+    }
+
     /// Loads My devices, in a task this model owns.
     ///
     /// It used to run in the screen's own `.task`, and never finished. My
@@ -133,16 +138,30 @@ final class AppModel: ObservableObject {
     func loadDevices() {
         guard devicesTask == nil, let client else { return }
         let administrator = identity?.household?.administrator == true
+        let expected = identity
+        let revision = deviceNameRevision
         devicesTask = Task { [weak self] in
-            defer { self?.devicesTask = nil }
+            defer {
+                self?.devicesTask = nil
+                if self?.deviceNameRevision != revision { self?.loadDevices() }
+            }
             do {
                 let listing = try await client.householdCall("devices.list")
-                self?.devices = (listing["devices"]?.listValue ?? []).compactMap(\.mapValue)
+                guard let self, self.sameDevice(as: expected), self.deviceNameRevision == revision,
+                      self.renamingDevices.isEmpty else { return }
+                self.devices = (listing["devices"]?.listValue ?? []).compactMap(\.mapValue)
                     .sorted { ($0["added_at"]?.intValue ?? 0) < ($1["added_at"]?.intValue ?? 0) }
-                self?.pendingDevices = (listing["pending"]?.listValue ?? []).compactMap(\.mapValue)
+                if let expected, let deviceID = expected.household?.deviceID,
+                   !self.renamingDevices.contains(deviceID),
+                   let row = self.devices.first(where: { $0["id"]?.stringValue == deviceID }),
+                   let name = row["label"]?.stringValue {
+                    try self.synchronizeDeviceName(name, expected: expected)
+                }
+                self.pendingDevices = (listing["pending"]?.listValue ?? []).compactMap(\.mapValue)
                 guard administrator else { return }
                 let household = try await client.householdCall("household.members")
-                self?.members = (household["members"]?.listValue ?? []).compactMap(\.mapValue)
+                guard self.sameDevice(as: expected) else { return }
+                self.members = (household["members"]?.listValue ?? []).compactMap(\.mapValue)
             } catch {
                 self?.report(error)
             }
@@ -151,6 +170,12 @@ final class AppModel: ObservableObject {
 
     /// Runs one My devices operation, then reloads the list it changed.
     func manageDevice(_ op: String, _ values: [String: String]) async {
+        if op == "devices.rename" {
+            if let error = await renameDevice(values["device_id"] ?? "", to: values["label"] ?? "") {
+                message = error
+            }
+            return
+        }
         guard let client else { return }
         busy = true
         defer { busy = false }
@@ -177,6 +202,8 @@ final class AppModel: ObservableObject {
         identity = nil
         fileChanges.removeAll()
         listingRevision += 1
+        deviceNameRevision += 1
+        renamingDevices.removeAll()
         objects = []; trashed = []; shares = []; pending = []; storage = nil; profile = nil
         stage = .unpaired
         message = "This phone no longer holds a LifeDrive identity."
@@ -650,9 +677,20 @@ final class AppModel: ObservableObject {
 
     func loadSettings() async {
         guard let client else { return }
+        let expected = identity
+        let revision = deviceNameRevision
         do {
             storage = try? await client.storage()
             profile = try await client.profile()
+            if let expected, let credential = expected.household {
+                let binding = try await client.householdCall("identity.get")
+                if sameDevice(as: expected), deviceNameRevision == revision,
+                   !renamingDevices.contains(credential.deviceID),
+                   binding["device_id"]?.stringValue == expected.household?.deviceID,
+                   let name = binding["label"]?.stringValue {
+                    try synchronizeDeviceName(name, expected: expected)
+                }
+            }
         } catch {
             report(error)
         }
@@ -675,10 +713,10 @@ final class AppModel: ObservableObject {
 
     /// Returns an error for the editor to show without dismissing the draft.
     func setProfile(displayName: String, bio: String) async -> String? {
-        guard let client else { return "Connect to a node before changing your profile." }
+        guard let client else { return "Connect to a node before changing your username." }
         do {
             profile = try await client.setProfile(displayName: displayName, bio: bio)
-            showToast("Profile saved.")
+            showToast("Username saved.")
             return nil
         } catch {
             return phrase(error)
@@ -686,6 +724,74 @@ final class AppModel: ObservableObject {
     }
 
     // MARK: - Plumbing
+
+    func setDeviceName(_ name: String) async -> String? {
+        guard let identity else { return "Connect to a node before changing the device name." }
+        return await renameDevice(identity.household?.deviceID ?? "local", to: name)
+    }
+
+    private func sameDevice(as expected: DeviceIdentity?) -> Bool {
+        guard let expected, let identity else { return false }
+        return identity.uid == expected.uid && identity.cacheIdentity == expected.cacheIdentity &&
+            identity.household?.deviceID == expected.household?.deviceID
+    }
+
+    private func updateDeviceRow(_ deviceID: String, name: String) {
+        if let index = devices.firstIndex(where: { $0["id"]?.stringValue == deviceID }) {
+            devices[index]["label"] = .string(name)
+        }
+    }
+
+    private func synchronizeDeviceName(_ name: String, expected: DeviceIdentity) throws {
+        guard sameDevice(as: expected) else { return }
+        if identity?.label != name || DeviceIdentityStore.current()?.label != name {
+            identity = try DeviceIdentityStore.updateLabel(name, matching: expected)
+            deviceNameRevision += 1
+        }
+        if let deviceID = expected.household?.deviceID { updateDeviceRow(deviceID, name: name) }
+    }
+
+    /// Both Settings and My devices use this optimistic rename path.
+    private func renameDevice(_ deviceID: String, to value: String) async -> String? {
+        guard let expected = identity else { return "This phone is not paired." }
+        let name = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, name.utf8.count <= 240, !name.contains(where: { "\0\r\n".contains($0) }) else {
+            return "Enter a shorter device name on one line."
+        }
+        guard !renamingDevices.contains(deviceID) else { return "This device name is already being saved." }
+        let isSelf = expected.household?.deviceID == deviceID || expected.household == nil
+        let previous = isSelf ? expected.label : devices.first { $0["id"]?.stringValue == deviceID }?["label"]?.stringValue
+        renamingDevices.insert(deviceID)
+        deviceNameRevision += 1
+        if isSelf { identity = expected.named(name) }
+        updateDeviceRow(deviceID, name: name)
+        var committed = false
+        defer {
+            if sameDevice(as: expected) {
+                renamingDevices.remove(deviceID)
+                deviceNameRevision += 1
+                if expected.household != nil { loadDevices() }
+            }
+        }
+        do {
+            if expected.household != nil {
+                guard let client else { throw DeviceIdentityError.notPaired }
+                _ = try await client.householdCall("devices.rename", ["device_id": deviceID, "label": name])
+                committed = true
+            }
+            guard sameDevice(as: expected) else { return nil }
+            if isSelf { try synchronizeDeviceName(name, expected: expected) }
+            return nil
+        } catch {
+            guard sameDevice(as: expected) else { return nil }
+            if committed {
+                return "The name was saved on the node, but could not be saved on this phone. Reopen Settings to sync it."
+            }
+            if isSelf { identity = expected }
+            if let previous { updateDeviceRow(deviceID, name: previous) }
+            return phrase(error)
+        }
+    }
 
     private func validFileName(_ name: String) -> Bool {
         !name.isEmpty && name != "." && name != ".." && name.utf8.count <= 255 &&

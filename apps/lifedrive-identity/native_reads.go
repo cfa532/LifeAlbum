@@ -41,7 +41,7 @@ const (
 // Entries without a native handler are rejected without entering the MApp.
 func (rt *runtime) nativeRead(u *user, entry string, values map[string]string) (map[string]any, bool, error) {
 	switch entry {
-	case "health", "access_check", "drive_open", "drive_list", "file_get_info", "file_read", "trash_list":
+	case "health", "access_check", "drive_open", "drive_list", "file_get_info", "file_read", "video_poster", "trash_list":
 	default:
 		return nil, false, nil
 	}
@@ -102,6 +102,9 @@ func (rt *runtime) readOnce(u *user, entry string, values map[string]string) (ma
 		return result, true, err
 	case "file_read":
 		result, err := rt.fileRead(sid, u, values)
+		return result, true, err
+	case "video_poster":
+		result, err := rt.videoPoster(sid, u, values)
 		return result, true, err
 	case "trash_list":
 		result, err := rt.trashList(sid, u)

@@ -116,8 +116,7 @@ struct FilesView: View {
             // Video gets a player rather than a preview, so it streams instead
             // of being downloaded whole first.
             .onChange(of: playing == nil) { _, closed in
-                // Watching a video is what puts it on disk, which is the only
-                // thing that lets it have a cover.
+                // Newly cached bytes can supply a fallback cover on old nodes.
                 if closed { model.mediaArrived() }
             }
             .fullScreenCover(item: $playing) { stream in
@@ -787,6 +786,15 @@ struct FileCover: View {
         // keeping the film icon until the app is next launched.
         .task(id: "\(object.contentID):\(model.mediaGeneration)") {
             guard canHaveCover || canPeek, cover == nil, peek == nil else { return }
+            if object.kind == "video" {
+                // Poll only while visible. The store backs off failed jobs;
+                // leaving the folder cancels both requests and these waits.
+                while !Task.isCancelled {
+                    if let image = await model.videoPoster(for: object) { cover = image; return }
+                    do { try await Task.sleep(for: .seconds(3)) } catch { return }
+                }
+                return
+            }
             guard let url = await model.coverURL(for: object) else { return }
             if canHaveCover {
                 cover = await ThumbnailStore.shared.thumbnail(for: object, at: url)

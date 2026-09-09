@@ -97,11 +97,15 @@ struct DevicesView: View {
                         }
                         if row["state"]?.stringValue == "active" {
                             HStack {
-                                Button("Rename") { selectedID = row["id"]?.stringValue ?? ""; newName = row["label"]?.stringValue ?? ""; renaming = true }
-                                if row["manage_devices"]?.boolValue != true {
-                                    Button("Allow device management") { perform("devices.promote", ["device_id": row["id"]?.stringValue ?? ""]) }
+                                if model.identity?.household?.manager == true || row["id"]?.stringValue == model.identity?.household?.deviceID {
+                                    Button("Rename") { selectedID = row["id"]?.stringValue ?? ""; newName = row["label"]?.stringValue ?? ""; renaming = true }
                                 }
-                                Button("Remove access", role: .destructive) { selectedID = row["id"]?.stringValue ?? ""; removing = true }
+                                if model.identity?.household?.manager == true {
+                                    if row["manage_devices"]?.boolValue != true {
+                                        Button("Allow device management") { perform("devices.promote", ["device_id": row["id"]?.stringValue ?? ""]) }
+                                    }
+                                    Button("Remove access", role: .destructive) { selectedID = row["id"]?.stringValue ?? ""; removing = true }
+                                }
                             }.buttonStyle(.borderless)
                         }
                     }.padding(.vertical, 4)

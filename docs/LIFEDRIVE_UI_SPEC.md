@@ -1,8 +1,13 @@
 # LifeDrive Phase I UI and Interaction Specification
 
-**Status:** Implementation baseline
+**Status:** Phase I design baseline with current iOS behavior noted below
 **Platforms:** Vue web, Swift/UIKit iOS, Kotlin Android
 **Related documents:** `LIFEDRIVE_PHASE1.md`, `LIFEDRIVE_SERVER_APP.md`, `LIFEDRIVE_FUNCTIONAL_REQUIREMENTS.md`, `LIFEDRIVE_DATA_MODEL.md`, `LIFEDRIVE_INTERIM_SECURITY.md`
+
+The [iOS guide](../apps/lifedrive-ios/README.md) documents the current native
+client, and [implementation status](LIFEDRIVE_STATUS.md) records what is deployed
+and verified. Broader platform and protection features below remain design
+targets unless that status records their implementation.
 
 ## 1. UI Goals
 
@@ -192,7 +197,8 @@ Single-object actions:
 - Details.
 - Move to trash.
 
-Permanent purge never appears in the normal Files context menu.
+Permanent purge never appears in the normal Files context menu. In the current
+iOS client, tapping a folder opens it; its context menu omits the redundant Open item.
 
 ### 5.6 Empty Folder
 
@@ -310,6 +316,11 @@ Technical values support copy but avoid accidental editing.
 
 ## 9. Rename, Move, and Copy UI
 
+Current iOS behavior: folder creation, rename, move, copy and deletion update
+optimistically. Pending paths cannot start conflicting operations. Failed requests
+restore only the affected items, and stale refreshes cannot erase pending edits.
+A folder rename or move updates its descendant paths together.
+
 ### 9.1 Rename
 
 - Prepopulate current display name.
@@ -386,7 +397,21 @@ Search states distinguish:
 
 ## 12. Settings and Health
 
-Sections:
+### Current iOS Settings
+
+- Navigation: My devices in household mode, Set up users in legacy mode.
+- This phone: Device name, Node, LifeDrive.
+- Storage: Username, Used when statistics are available, Limit.
+- Local identity: Forget this identity with confirmation.
+
+Device name, Username and Limit use modal Save/Cancel sheets. Profile and About
+are absent. Limit accepts typed whole-GB values and −/+ adjustments inside its
+editor. Usage is the entire Leither repository. A saved quota requiring activation
+shows a restart toast and a persistent footer; LifeDrive does not restart Leither.
+Device name is an editable label, synchronized with My devices and saved locally.
+Self-renaming is available to ordinary devices; other-device management is gated.
+
+The following protection views describe the broader Phase I target:
 
 ### Household Drive and Node
 
@@ -414,7 +439,9 @@ The detail screen can expose provider IDs and timestamps.
 
 ### Devices
 
-Device registration and revocation are not shown in Phase I. This section may be introduced only when the production authentication backend can enforce it.
+Household-mode My devices is implemented with server-enforced enrollment and
+management permissions. This is separate from the legacy owner-mode baseline.
+See the [household design](LIFEDRIVE_HOUSEHOLD_USERS.md) for the authority model.
 
 ### Access
 
@@ -462,9 +489,12 @@ The primary button says “Restore as new latest version,” not “Roll back,�
 
 Use transient feedback for reversible or low-risk success:
 
-- Folder created.
-- Rename completed.
+- Copy completed, because the destination may not be visible.
 - Transfer queued.
+
+Current iOS Files uses the updated listing as success feedback for folder
+creation, rename, move and deletion. Successful deletions show no toast.
+Failures remain visible and optimistic state is rolled back.
 
 Use persistent surfaces for states requiring action:
 

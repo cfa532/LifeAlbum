@@ -32,6 +32,7 @@ and dated verification records. Current status and historical evidence are index
 ## Specialized designs
 
 - [QR login and browser pairing](LIFEDRIVE_QR_LOGIN.md)
+- [WeChat storage sync](LIFEDRIVE_WECHAT_SYNC.md) — Plan for copying WeChat-exposed files from iPhone into the personal drive as an auto-sync source.
 - [Pending deliveries](LIFEDRIVE_PENDING_DELIVERIES.md)
 - [Account and Tweet binding](LIFEDRIVE_ACCOUNT_AND_TWEET_BINDING.md)
 - [Universal application and HTTPS](LIFEDRIVE_UNIVERSAL_APP_AND_HTTPS.md)

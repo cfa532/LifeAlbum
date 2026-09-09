@@ -61,6 +61,12 @@ No package manager and no dependencies. The Xcode project uses a synchronized
 file-system group, so a new file under `LifeDrive/` joins the target by existing;
 `Info.plist` is the one membership exception.
 
+Keep normal code signing enabled when installing simulator builds. Building with
+`CODE_SIGNING_ALLOWED=NO` omits the simulator application-identifier entitlement,
+so the app cannot read its existing Keychain pairing and appears unpaired.
+Reinstalling a normally signed build restores access; do not erase the simulator
+or pair again to resolve this build configuration mistake.
+
 ## Why there is no hprose pod
 
 The sibling Tweet app uses the `hprose` CocoaPod. This one does not.

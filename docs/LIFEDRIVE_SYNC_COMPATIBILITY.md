@@ -1,4 +1,4 @@
-# Household sync and WeChat adapter compatibility
+# Household sync and social-app adapter compatibility
 
 Date: 2026-09-09.
 Implementation branch: `codex/ios-sync-download`.
@@ -9,7 +9,8 @@ multiple devices for each user. Sync is an additive copy into the authenticated
 user's private drive. Each device supplies its own identity and grants its own
 source consent. It is not a shared household folder or a two-way filesystem
 mirror. This document records the integration contract and the remaining gaps;
-it does not claim the WeChat adapter is implemented or production-validated.
+it does not claim the WeChat, LINE or other social-app adapters are implemented
+or production-validated.
 
 ## Review basis
 
@@ -66,6 +67,8 @@ Treat the persisted device destination as opaque. Never reconstruct it from
       Photos/...
       Files/<folder instance>/...
     WeChat/<source instance>/...       # adapter integration target
+    LINE/<source instance>/...         # future adapter
+    <Other app>/<source instance>/...  # future adapters
 ```
 
 Existing `Phone sync <id>` folders remain unchanged. New device destinations
@@ -88,6 +91,35 @@ before allowing multiple selections or replacement selections. A folder UUID
 must survive renewed bookmark bytes and explicit reauthorization of that same
 source. Removing it and adding a different source creates a new UUID. Do not
 merge two devices or two users merely because their bytes match.
+
+## Future LINE and other social-app sources
+
+The user confirmed LINE and other social apps as future sync sources. Add each
+as a sibling beneath the persisted device destination, following the same
+ownership, consent and source-instance contract as WeChat. Keep a stable
+internal source type (for example, `wechat` or `line`) separate from its display
+name and directory label. Renaming or translating a label must not create a new
+source or move existing backups.
+
+Each adapter discovers only content available through an authorized platform
+API, export or user-selected folder, and supplies logical item identity,
+version information and staged bytes to the shared transfer flow. Reuse the
+existing household authentication and upload operations. Adding a social app
+does not require a separate node identity, private drive or upload protocol.
+Availability and coverage must be verified for each provider; a folder copy
+must not be presented as a full chat-history backup.
+
+Persist consent, source instances, checkpoints and errors independently for
+each source. New sources default to disabled when upgrading existing settings;
+Photos, folder or WeChat consent never enables LINE or another app. One blocked
+provider must not prevent other enabled sources from progressing. Removing a
+source stops future copies while preserving its node files. Retain separate
+origins when identical content appears in different apps.
+
+This is the extension contract, not a completed generic adapter framework. The
+current client implements Photos and selected folders. Introduce shared adapter
+interfaces as social sources are implemented, and expose controls only for
+working integrations rather than adding placeholder switches now.
 
 ## Required corrections to the WeChat draft
 
@@ -167,7 +199,8 @@ existing isolated-upstream security boundary.
 
 ## Boundaries and verification
 
-- Photos/folder sync is foreground-only additive backup; WeChat remains a plan.
+- Photos/folder sync is foreground-only additive backup; WeChat remains a plan,
+  and LINE and other social-app adapters are future work.
 - Cross-device merging, a central sync-source registry and durable commit
   idempotency/change cursors are not implemented.
 - Upload resumption after a failed chunk remains future client work; current

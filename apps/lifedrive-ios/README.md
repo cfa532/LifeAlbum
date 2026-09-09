@@ -89,7 +89,7 @@ biography data. Historical and later UI checks are distinguished in the
 
 ## Automatic copies to the node
 
-For multiple users and devices, and the WeChat adapter integration rules, see
+For multiple users and devices, and future social-app adapter integration rules, see
 the [shared sync contract](../../docs/LIFEDRIVE_SYNC_COMPATIBILITY.md). The node
 hosts a separate private drive per user. That user's devices can browse all
 copies in the drive, but each device independently opts in and owns its sync
@@ -115,8 +115,10 @@ commit already received by the node may still finish. Manual drive changes drain
 auto sync first, so the automatic worker does not race a user's tree mutations.
 
 New copies go into `Phone sync <id>/iOS` in the user's private drive, with
-`Photos` and `Files` beneath it. The planned `WeChat` directory is a sibling of
-`iOS` under that same device root. Existing receipts and old backup locations
+`Photos` and `Files` beneath it. Planned `WeChat`, `LINE` and other social-app
+directories are siblings of `iOS` under that same device root. Each future
+source requires its own consent and saved progress; these adapters are not yet
+implemented. Existing receipts and old backup locations
 remain valid; upgrading does not move or duplicate those copies. Settings shows
 the iOS destination and explains when earlier copies remain outside it.
 Photo originals include video and Live Photo components; Photos adjustments are

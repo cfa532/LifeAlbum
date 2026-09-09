@@ -219,7 +219,7 @@ final class AppModel: ObservableObject {
         let drive = DriveClient(identity: stored)
         client = drive
         autoSync.didUpload = { [weak self] in await self?.refresh() }
-        autoSync.configure(identity: stored, client: drive)
+        await autoSync.configure(identity: stored, client: drive)
         // Only a phone with nothing cached waits. Everyone else is already
         // looking at their files while the calls below run behind them.
         stage = objects.isEmpty ? .checking : .ready

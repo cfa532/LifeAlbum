@@ -22,6 +22,28 @@ private struct SyncPreferences: Codable {
     var destination = "Phone sync \(UUID().uuidString.prefix(8))"
     var receipts: [String: SyncReceipt] = [:]
     var lastCompleted: Date?
+
+    init(destination: String = "Phone sync \(UUID().uuidString.prefix(8))") {
+        self.destination = destination
+    }
+
+    // Synthesized Codable does not use property defaults for absent keys.
+    // New source settings must decode as disabled without discarding existing
+    // consent, receipts or the destination when an older record is opened.
+    private enum CodingKeys: String, CodingKey {
+        case photos, files, wifiOnly, folders, destination, receipts, lastCompleted
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        photos = try values.decodeIfPresent(Bool.self, forKey: .photos) ?? false
+        files = try values.decodeIfPresent(Bool.self, forKey: .files) ?? false
+        wifiOnly = try values.decodeIfPresent(Bool.self, forKey: .wifiOnly) ?? true
+        folders = try values.decodeIfPresent([SyncFolder].self, forKey: .folders) ?? []
+        destination = try values.decode(String.self, forKey: .destination)
+        receipts = try values.decodeIfPresent([String: SyncReceipt].self, forKey: .receipts) ?? [:]
+        lastCompleted = try values.decodeIfPresent(Date.self, forKey: .lastCompleted)
+    }
 }
 
 /// Consent, bookmarks and receipts belong to this exact account, app and device.
@@ -33,10 +55,16 @@ final class AutoSync: ObservableObject {
     @Published private(set) var wifiOnly = true
     @Published private(set) var folders: [SyncFolder] = []
     @Published private(set) var destination = ""
+    @Published private(set) var hasLegacyCopies = false
+    /// Keep the shared per-device root available for sibling source adapters.
+    var iosDestination: String { destination + "/iOS" }
     @Published private(set) var status = "Auto sync is off."
     @Published private(set) var lastCompleted: Date?
     @Published private(set) var isRunning = false
     @Published private(set) var limitedPhotos = false
+    @Published private(set) var deviceName = ""
+    @Published private(set) var userName = ""
+    @Published private(set) var scopeID = UUID()
     @Published var error: String?
 
     private var preferences = SyncPreferences()
@@ -65,27 +93,45 @@ final class AutoSync: ObservableObject {
         monitor.start(queue: DispatchQueue(label: "LifeDrive.auto-sync.network"))
     }
 
-    func configure(identity: DeviceIdentity, client: DriveClient) {
+    func configure(identity: DeviceIdentity, client: DriveClient) async {
+        let revision = UUID()
+        scopeID = revision
+        self.client = nil
         worker?.cancel()
+        await worker?.value
+        guard scopeID == revision else { return }
         let scope = [identity.nodeID, identity.appID, identity.uid, identity.cacheIdentity,
                      identity.household?.deviceID ?? "legacy"]
         let key = "lifedrive.auto-sync.v1." + syncDigest((try? JSONEncoder().encode(scope)) ?? Data())
         storageKey = key
-        preferences = UserDefaults.standard.data(forKey: key)
-            .flatMap { try? JSONDecoder().decode(SyncPreferences.self, from: $0) } ?? SyncPreferences()
+        let stored = UserDefaults.standard.data(forKey: key)
+        let decoded = stored.flatMap { try? JSONDecoder().decode(SyncPreferences.self, from: $0) }
+        // Labels can change and are not identities. Existing roots stay put;
+        // new roots derive from enrollment identity, independently of labels.
+        preferences = decoded ?? SyncPreferences(destination: "Phone sync " + String(syncDigest(Data(key.utf8)).prefix(16)))
+        deviceName = identity.label
+        let displayName = identity.household?.displayName ?? ""
+        userName = displayName.isEmpty ? identity.uid : displayName
+        error = stored != nil && decoded == nil ? "Saved sync settings could not be read. Auto sync is off; enable sources again to grant consent." : nil
         self.client = client
-        publish()
+        save()
         restart()
     }
 
     func forget() async {
+        scopeID = UUID()
+        let revision = scopeID
         client = nil
+        let forgottenKey = storageKey
+        if let forgottenKey { UserDefaults.standard.removeObject(forKey: forgottenKey) }
         worker?.cancel()
         await worker?.value
-        if let storageKey { UserDefaults.standard.removeObject(forKey: storageKey) }
+        guard scopeID == revision else { return }
         storageKey = nil
         preferences = SyncPreferences()
         error = nil
+        deviceName = ""
+        userName = ""
         publish()
         updateIdleStatus()
     }
@@ -98,9 +144,10 @@ final class AutoSync: ObservableObject {
     func setPhotos(_ enabled: Bool) async {
         if enabled {
             let expectedKey = storageKey
+            let expectedScope = scopeID
             guard expectedKey != nil else { return }
             let authorization = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
-            guard storageKey == expectedKey else { return }
+            guard storageKey == expectedKey, scopeID == expectedScope else { return }
             guard authorization == .authorized || authorization == .limited else {
                 error = "Photo access is off. Allow access in iPhone Settings to enable photo sync."
                 return
@@ -229,14 +276,18 @@ final class AutoSync: ObservableObject {
         wifiOnly = preferences.wifiOnly
         folders = preferences.folders
         destination = "/" + preferences.destination
+        hasLegacyCopies = preferences.receipts.values.contains {
+            $0.path.hasPrefix(destination + "/Photos/") || $0.path.hasPrefix(destination + "/Files/")
+        }
         lastCompleted = preferences.lastCompleted
         limitedPhotos = PHPhotoLibrary.authorizationStatus(for: .readWrite) == .limited
     }
 
     private func syncPass(_ client: DriveClient) async throws {
         try Task.checkCancellation()
-        var remote = Dictionary(try await client.list().map { ($0.path, $0) }, uniquingKeysWith: { _, last in last })
-        let root = "/" + preferences.destination
+        var remote = Dictionary(try await client.list(requireComplete: true).map { ($0.path, $0) }, uniquingKeysWith: { _, last in last })
+        try Task.checkCancellation()
+        let root = "/" + preferences.destination + "/iOS"
         var copied = 0
         var failures: [String] = []
         if preferences.photos {

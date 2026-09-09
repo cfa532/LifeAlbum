@@ -1,0 +1,191 @@
+# Household sync and WeChat adapter compatibility
+
+Date: 2026-09-09.
+Implementation branch: `codex/ios-sync-download`.
+WeChat design branch: `wechat-sync-plan`.
+
+The base model is compatible with multiple users on one household node and
+multiple devices for each user. Sync is an additive copy into the authenticated
+user's private drive. Each device supplies its own identity and grants its own
+source consent. It is not a shared household folder or a two-way filesystem
+mirror. This document records the integration contract and the remaining gaps;
+it does not claim the WeChat adapter is implemented or production-validated.
+
+## Review basis
+
+Reviewed the working draft `docs/LIFEDRIVE_WECHAT_SYNC.md` in the
+`wechat-sync-plan` checkout while its branch pointed at `60f2029`. The draft was
+untracked at review time, so `git show wechat-sync-plan:<path>` would not include
+it. Reviewed draft SHA-256:
+`94ed7fb2393bc85bb81515d3529bb936fe856d993bdc648c59e876eec1b3aa58`.
+The other branch's files were not edited or included in this branch.
+
+Its description of the sync base as uncommitted `storage_set_limit` work is
+stale: the base was committed as `60f2029` on `codex/ios-sync-download`.
+The common architecture is already described in the
+[household design](LIFEDRIVE_HOUSEHOLD_USERS.md) and
+[identity-service guide](../apps/lifedrive-identity/README.md).
+
+## Shared ownership and source contract
+
+| Scope | Rule |
+|---|---|
+| Node | Resolves the household's service; never identifies the user by itself. |
+| User + drive | The service derives authority and private drive from the signed, active device. A client cannot choose another user's drive. |
+| Device | Each enrollment has its own key, consent, local queue and checkpoint state. Other devices of that user can browse the saved copies. |
+| Source | Include `source_type`, optional `source_account_id`, and a persistent `source_instance_id` beneath the account/device scope. |
+| Item | Distinguish logical item identity and version from content checksum. A checksum alone does not identify its origin. |
+
+The full source scope is
+`(node_id, app_id, user_id, drive_mid, device_id, source_type, source_account_id?, source_instance_id)`.
+Do not fabricate a WeChat account ID. If the provider exposes none, keep it
+absent and explain that a user-selected folder may contain files from more than
+one WeChat account. Detecting account switches or proving complete chat coverage
+is not a capability of the existing folder adapter.
+
+The current iOS preference key already includes account, drive and device. Its
+photo receipts include asset/resource identity; folder receipts include a folder
+UUID and relative path. A WeChat adapter must extend that scope, not replace it
+with node-only, username-only, bookmark-byte or content-hash-only keys.
+
+Consent for Photos does not authorize WeChat. Selecting a folder does not enable
+a disabled source. Replacing account identity drains the old worker, dismisses
+old source controls, and rejects late permission/picker results. Removing a
+source stops new copies; it never removes node copies. Revoking a device stops
+all its sources after an already-running operation has finished.
+
+## Storage layout
+
+Treat the persisted device destination as opaque. Never reconstruct it from
+`UIDevice.current.name`, a username, a WeChat nickname, or a hardcoded new root.
+
+```text
+<authenticated user's private drive>/
+  <persisted device sync destination>/
+    iOS/
+      Photos/...
+      Files/<folder instance>/...
+    WeChat/<source instance>/...       # adapter integration target
+```
+
+Existing `Phone sync <id>` folders remain unchanged. New device destinations
+are derived from the account/enrollment scope; changing the display label does
+not change them. Settings identifies the user, this device, node and exact path.
+A second device creates its own destination within the same personal drive.
+Another household user has a different private drive entirely.
+
+The user approved the WeChat source-folder pattern and requested an `iOS`
+sibling. New Photos and selected-folder copies now use `<destination>/iOS`;
+the future WeChat adapter must use `<destination>/WeChat`, not nest under iOS.
+`AutoSync.destination` remains the shared device root and `iosDestination`
+is the displayed/consented iOS destination. Old receipts continue pointing at
+verified copies in the original `Photos`/`Files` locations, so upgrading does
+not move or duplicate existing backups. Missing or changed items land under
+`iOS`; settings explains when earlier copies remain in the old locations.
+
+The WeChat draft's `WeChat/<subfolders>` path needs a source-instance component
+before allowing multiple selections or replacement selections. A folder UUID
+must survive renewed bookmark bytes and explicit reauthorization of that same
+source. Removing it and adding a different source creates a new UUID. Do not
+merge two devices or two users merely because their bytes match.
+
+## Required corrections to the WeChat draft
+
+1. **Migrate preferences explicitly.** Swift's synthesized `Codable` decoder
+   does not fill absent nonoptional fields from property defaults. This branch
+   supplies an explicit decoder using `decodeIfPresent` for optional/additive
+   settings. Add WeChat coding keys and decode its consent as false when absent,
+   preserving the existing folder destination, receipts and consent. A schema
+   extension also needs an explicit downgrade policy; older encoders can drop
+   unknown fields. Do not describe adding two stored fields as migration-free.
+
+2. **Separate content deduplication from origin records.** A key of
+   `wechat:<instance>:<sha256>` alone collapses identical attachments from
+   different chats/paths and loses later origins. Retain logical source/path
+   records even when content bytes are reused. With the draft's no-sidecar
+   constraint, preserve separate filesystem entries and reuse a confirmed node
+   copy through `object_copy` where possible. Eliminating those entries while
+   retaining provenance would require a durable origin index and a separate
+   metadata design. A local-only receipt cannot preserve provenance after
+   reinstall. Do not promise exact physical storage savings without verifying
+   the node's content-addressing/chunking behavior.
+
+3. **Do not trust size alone for unchanged content.** Same-size edits exist.
+   Size and modification time can be an optimization hint, but without a
+   trustworthy provider revision they need periodic full verification and
+   explicit status about what has been verified. If modification times are
+   unreliable, hash the content; silently downgrading to size-only matching
+   must not count as a verified unchanged item. A move/relink is detected
+   after content verification, not inferred solely from the filename.
+
+4. **Use complete discovery for reconciliation.** The existing node listing
+   can be truncated at 10,000 entries. This branch refuses a known incomplete
+   listing for auto sync rather than interpreting missing entries as deleted.
+   Large-library support requires pagination or source-scoped complete listing
+   with explicit truncation handling. Content-derived names alone do not make
+   the current whole-drive scan scalable or provide a durable commit index.
+
+5. **Qualify the platform claims.** Whether the installed WeChat version exposes
+   a selectable Files folder, which files it exposes, and how it handles cache
+   clearing or relinking remain physical-device verification items. The app
+   can only copy what the user explicitly selects and the provider permits.
+   An empty enumeration proves no visible files, not a complete WeChat backup;
+   permission/provider failures must not be reported as an empty success.
+
+6. **Make source status independently actionable.** An adapter failure should
+   not suppress other enabled sources. Keep consent, last verification, blocked
+   permission and retry state per source. A global Wi-Fi policy and shared
+   sequential transfer worker are compatible; “per-source pause is later” must
+   not mean the initial WeChat source lacks its own working off control.
+
+## Household fixes on this branch
+
+Previously the identity service released its global state lock around the
+runtime call. Leither serializing individual commits does not serialize the
+full shared staging-tree edit, flush, commit and rollback sequence. Two devices
+writing one drive could therefore race. A phone-side queue cannot prevent this.
+
+The service now queues mutations and upload operations per drive. The global
+state lock is released while waiting and performing the runtime call, allowing
+other drives and immutable reads to proceed. Request authority is checked again
+after acquiring the drive queue. Duplicate chunks for one upload cannot both
+validate the same acknowledged offset in parallel. Upload records remain bound
+to user and device; pending admissions count toward the node's existing limit,
+and expiry cleanup skips an upload currently performing an operation.
+
+Device revocation, user suspension and recovery acquire the same affected-drive
+queue. Their acknowledgements follow previously running writes, and queued
+writes recheck access before proceeding. The runtime receives a snapshot of
+user authority fields rather than mutable journal state.
+
+These are shared transfer guarantees, not WeChat-specific server operations.
+The WeChat adapter can continue using `folder_create`, `object_copy` and
+`upload_*`; deploy the service fixes before relying on simultaneous device
+writes. Raw legacy/MApp writers bypassing the household service are outside this
+queue. The household service remains a single process and relies on the
+existing isolated-upstream security boundary.
+
+## Boundaries and verification
+
+- Photos/folder sync is foreground-only additive backup; WeChat remains a plan.
+- Cross-device merging, a central sync-source registry and durable commit
+  idempotency/change cursors are not implemented.
+- Upload resumption after a failed chunk remains future client work; current
+  uploads abort and retry rather than using `upload_status` to resume.
+- Quota is still repository-wide, not per user. Multiple libraries compete for
+  that capacity. The node operator is trusted with local storage; household
+  membership administration is not an application grant to another user's files.
+- One iOS app instance holds one active paired identity. Multiple devices for
+  that identity are supported; simultaneous multiple accounts in one app are
+  outside this implementation.
+- Compile/static checks cover the changed source. No multi-device concurrency,
+  revocation, migration or WeChat-provider runtime tests were run in this turn.
+  The earlier simulator video-download check does not validate these changes.
+- No service deployment, node restart, npm release or new simulator install is
+  part of this compatibility review.
+
+Before claiming whole-household readiness, verify with two users and two devices
+per user: concurrent folder/upload commits, identical filenames in separate
+sources, duplicate/retried chunks, access denial across users, revocation during
+an upload, account switching while a picker is open, settings migration with
+existing consent, bookmark reauthorization, and a truncated/large listing.

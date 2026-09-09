@@ -3,15 +3,24 @@ import UniformTypeIdentifiers
 
 struct AutoSyncView: View {
     @ObservedObject var sync: AutoSync
+    @EnvironmentObject private var model: AppModel
     let nodeID: String
     @State private var consent: Source?
     @State private var choosingFolders = false
     @State private var requestingPhotos = false
     @Environment(\.openURL) private var openURL
+    @Environment(\.dismiss) private var dismiss
+    @State private var consentScope: UUID?
+    @State private var folderScope: UUID?
 
     private enum Source: String, Identifiable {
         case photos, files
         var id: String { rawValue }
+    }
+
+    private var currentUserName: String {
+        guard let profile = model.profile, !profile.displayName.isEmpty else { return sync.userName }
+        return profile.displayName
     }
 
     var body: some View {
@@ -20,7 +29,7 @@ struct AutoSyncView: View {
                 Toggle("Sync photos and videos", isOn: Binding(
                     get: { sync.photosEnabled },
                     set: { enabled in
-                        if enabled { consent = .photos }
+                        if enabled { consentScope = sync.scopeID; consent = .photos }
                         else { Task { await sync.setPhotos(false) } }
                     }))
                     .disabled(requestingPhotos)
@@ -41,7 +50,7 @@ struct AutoSyncView: View {
                 Toggle("Sync selected folders", isOn: Binding(
                     get: { sync.filesEnabled },
                     set: { enabled in
-                        if enabled { consent = .files }
+                        if enabled { consentScope = sync.scopeID; consent = .files }
                         else { sync.setFiles(false) }
                     }))
                 ForEach(sync.folders) { folder in
@@ -55,7 +64,7 @@ struct AutoSyncView: View {
                         .accessibilityLabel("Stop syncing \(folder.name)")
                     }
                 }
-                Button("Choose folders…") { choosingFolders = true }
+                Button("Choose folders…") { folderScope = sync.scopeID; choosingFolders = true }
             } header: {
                 Text("Files")
             } footer: {
@@ -76,9 +85,15 @@ struct AutoSyncView: View {
             }
 
             Section("Destination") {
+                LabeledContent("User", value: currentUserName)
+                LabeledContent("This device", value: model.identity?.label ?? sync.deviceName)
                 LabeledContent("Node", value: nodeID).font(.footnote)
-                Text(sync.destination).font(.footnote).textSelection(.enabled)
-                Text("Copies stay in your private drive. Changed files get new versions; sync never deletes originals or existing node copies. Turning sync off stops pending work; a copy already reaching the node may finish.")
+                Text(sync.iosDestination).font(.footnote).textSelection(.enabled)
+                if sync.hasLegacyCopies {
+                    Text("Earlier backups stay in their original Photos and Files folders. New copies go into iOS.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                Text("Copies stay in your private drive and can be opened by your other paired devices. Each device has its own sync folder and consent. Changed files get new versions; sync never deletes originals or existing node copies. Turning sync off here affects only this device; a copy already reaching the node may finish.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
         }
@@ -87,6 +102,7 @@ struct AutoSyncView: View {
                             isPresented: Binding(get: { consent != nil }, set: { if !$0 { consent = nil } }),
                             titleVisibility: .visible, presenting: consent) { source in
             Button("Agree and enable") {
+                guard consentScope == sync.scopeID else { consent = nil; return }
                 consent = nil
                 if source == .photos {
                     requestingPhotos = true
@@ -96,16 +112,17 @@ struct AutoSyncView: View {
                     }
                 } else {
                     sync.setFiles(true)
-                    if sync.folders.isEmpty { choosingFolders = true }
+                    if sync.folders.isEmpty { folderScope = sync.scopeID; choosingFolders = true }
                 }
             }
             Button("Cancel", role: .cancel) { consent = nil }
         } message: { source in
             Text(source == .photos
-                 ? "Allow LifeDrive to automatically copy all existing and future photos and videos that you permit, with their original metadata, to node \(nodeID) in \(sync.destination). You can turn this off anytime."
-                 : "Allow LifeDrive to automatically copy existing, new and changed files from folders you select, including subfolders, to node \(nodeID) in \(sync.destination). You can remove folders or turn this off anytime.")
+                 ? "Allow LifeDrive to automatically copy all existing and future photos and videos that you permit, with their original metadata, to node \(nodeID) in \(sync.iosDestination). You can turn this off anytime."
+                 : "Allow LifeDrive to automatically copy existing, new and changed files from folders you select, including subfolders, to node \(nodeID) in \(sync.iosDestination). You can remove folders or turn this off anytime.")
         }
         .fileImporter(isPresented: $choosingFolders, allowedContentTypes: [.folder], allowsMultipleSelection: true) { result in
+            guard folderScope == sync.scopeID else { return }
             switch result {
             case .success(let urls): sync.addFolders(urls)
             case .failure(let error): sync.error = error.localizedDescription
@@ -114,5 +131,6 @@ struct AutoSyncView: View {
         .alert("Auto sync", isPresented: Binding(get: { sync.error != nil }, set: { if !$0 { sync.error = nil } })) {
             Button("OK", role: .cancel) { sync.error = nil }
         } message: { Text(sync.error ?? "") }
+        .onChange(of: sync.scopeID) { _, _ in dismiss() }
     }
 }

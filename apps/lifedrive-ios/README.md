@@ -89,6 +89,15 @@ biography data. Historical and later UI checks are distinguished in the
 
 ## Automatic copies to the node
 
+For multiple users and devices, and the WeChat adapter integration rules, see
+the [shared sync contract](../../docs/LIFEDRIVE_SYNC_COMPATIBILITY.md). The node
+hosts a separate private drive per user. That user's devices can browse all
+copies in the drive, but each device independently opts in and owns its sync
+destination and receipts. New destinations derive from enrollment identity;
+existing destinations remain unchanged. Device renames do not move backups.
+Settings identifies the current user, device and destination. Changing accounts
+drains previous work and invalidates open consent and picker results.
+
 Settings → Auto sync offers separate, initially disabled switches for photos and
 selected folders. Each requires **Agree and enable**, with the destination node,
 scope and metadata disclosure shown before enabling. Photo sync also requires
@@ -105,7 +114,11 @@ cancels pending work, including Photo Library downloads and chunked uploads. A
 commit already received by the node may still finish. Manual drive changes drain
 auto sync first, so the automatic worker does not race a user's tree mutations.
 
-Copies go into a dedicated `Phone sync <id>` folder in the user's private drive.
+New copies go into `Phone sync <id>/iOS` in the user's private drive, with
+`Photos` and `Files` beneath it. The planned `WeChat` directory is a sibling of
+`iOS` under that same device root. Existing receipts and old backup locations
+remain valid; upgrading does not move or duplicate those copies. Settings shows
+the iOS destination and explains when earlier copies remain outside it.
 Photo originals include video and Live Photo components; Photos adjustments are
 not exported as rendered edits. Selected folders retain their subfolder layout;
 hidden files, packages and symbolic links are skipped. Provider reads are
@@ -121,6 +134,11 @@ removes that state. Receipts are saved only after a confirmed upload or a matchi
 deterministic destination, allowing a retry after a lost completion response.
 Missing node copies are uploaded again. Failures remain in the status and retry
 after one minute; one failed folder does not suppress other folder sources.
+Auto sync pauses if the node reports a truncated listing: the current whole-drive
+scan needs pagination before it can handle libraries beyond the node's listing
+limit. It must not mistake an omitted item for a missing backup. Source-specific
+consent fields added later require explicit decoding defaults; the preferences
+decoder preserves existing settings when optional fields are absent.
 
 Validation: the iOS simulator target compiles. No tests or live photo/file uploads
 were run. Device verification is still needed for limited Photos selection,

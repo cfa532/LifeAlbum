@@ -161,8 +161,11 @@ actor DriveClient {
 
     // MARK: - Reading
 
-    func list() async throws -> [DriveObject] {
+    func list(requireComplete: Bool = false) async throws -> [DriveObject] {
         let record = try await run("drive_list")
+        if requireComplete && record["truncated"]?.boolValue == true {
+            throw HouseholdError("The node returned an incomplete file list. Auto sync needs a complete listing before it can safely continue.")
+        }
         return (record["objects"]?.listValue ?? []).compactMap(DriveObject.init)
     }
 

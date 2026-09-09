@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/hprose/hprose-golang/v3/rpc/core"
@@ -55,9 +56,13 @@ type lsLink struct {
 	Target string
 }
 type runtime struct {
-	cfg      config
-	rpc      leitherRPC
-	sessions map[string]session
+	cfg config
+	rpc leitherRPC
+	// Guards `sessions` alone. Requests no longer hold the service lock across
+	// a Leither call, so two of them can be logging in at the same time, and a
+	// Go map does not survive that.
+	sessionsMu sync.Mutex
+	sessions   map[string]session
 }
 
 func (rt *runtime) prepare() error {
@@ -126,14 +131,24 @@ type session struct {
 	expires time.Time
 }
 
+// forget drops a user's cached session, so the next call logs in afresh.
+func (rt *runtime) forget(u *user) {
+	rt.sessionsMu.Lock()
+	delete(rt.sessions, u.ID)
+	rt.sessionsMu.Unlock()
+}
+
 func (rt *runtime) login(u *user) (string, error) {
 	// Reuse the session until it actually expires. Signing a passport and
 	// logging in again costs two lpki subprocesses and a round trip, and the
 	// old code could only discover an expired session by spending a request to
 	// have it refused. Renew a little early so a call cannot cross the boundary
 	// between this check and Leither reading it.
-	if s := rt.sessions[u.ID]; s.sid != "" && time.Now().Before(s.expires) {
-		return s.sid, nil
+	rt.sessionsMu.Lock()
+	held := rt.sessions[u.ID]
+	rt.sessionsMu.Unlock()
+	if held.sid != "" && time.Now().Before(held.expires) {
+		return held.sid, nil
 	}
 	dir := filepath.Join(rt.cfg.StateDir, "authorities", u.ID)
 	if err := os.MkdirAll(dir, 0700); err != nil {
@@ -177,7 +192,9 @@ func (rt *runtime) login(u *user) (string, error) {
 		return "", errors.New("user authority changed; refusing replacement")
 	}
 	u.AuthorityUID = result.Uid
+	rt.sessionsMu.Lock()
 	rt.sessions[u.ID] = session{sid: result.Sid, expires: time.Now().Add(sessionLifetime)}
+	rt.sessionsMu.Unlock()
 	return result.Sid, nil
 }
 func (rt *runtime) provision(u *user) error {
@@ -326,7 +343,7 @@ func (rt *runtime) entry(u *user, entry string, values map[string]string, chunk 
 			// the reply below reports, says a session has gone bad.
 			return nil, fmt.Errorf("Leither %s timed out; retry to resume the pending operation", entry)
 		}
-		delete(rt.sessions, u.ID)
+		rt.forget(u)
 		return nil, fmt.Errorf("Leither %s unavailable; retry with a fresh request", entry)
 	}
 	env, ok := normalize(result).(map[string]any)
@@ -337,7 +354,7 @@ func (rt *runtime) entry(u *user, entry string, values map[string]string, chunk 
 		if e, ok := env["error"].(map[string]any); ok {
 			code := str(e, "code")
 			if strings.Contains(code, "auth") || strings.Contains(code, "permission") {
-				delete(rt.sessions, u.ID)
+				rt.forget(u)
 			}
 			return nil, errors.New(code)
 		}

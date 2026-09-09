@@ -55,10 +55,12 @@ func (rt *runtime) nativeRead(u *user, entry string, values map[string]string) (
 	// Only a session that came from the cache is worth a second attempt. One
 	// just minted that still fails is not a session problem, and retrying it
 	// would turn every genuinely missing file into two round trips.
+	rt.sessionsMu.Lock()
 	_, reused := rt.sessions[u.ID]
+	rt.sessionsMu.Unlock()
 	result, handled, err := rt.readOnce(u, entry, values)
 	if err != nil && handled && reused {
-		delete(rt.sessions, u.ID)
+		rt.forget(u)
 		result, handled, err = rt.readOnce(u, entry, values)
 	}
 	return result, handled, err

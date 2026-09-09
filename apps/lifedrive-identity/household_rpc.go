@@ -77,11 +77,16 @@ func (s *service) householdRPC() http.Handler {
 		if len(token) != 43 || offset < 0 {
 			return "", errors.New("invalid file request")
 		}
+		// The ticket is checked under the lock, the bytes are read without it.
+		// Every chunk of every file went through here holding the one lock the
+		// whole service shares, so reading a video was the service's way of
+		// stopping anything else from happening.
 		s.mu.Lock()
-		defer s.mu.Unlock()
 		ticket, ok := s.tickets[digest(token)]
 		user := s.state.Users[ticket.UserID]
-		if s.fatal || !ok || ticket.Expires < now() || user == nil || user.State != "active" || !active(user.Devices[ticket.DeviceID]) {
+		refused := s.fatal || !ok || ticket.Expires < now() || user == nil || user.State != "active" || !active(user.Devices[ticket.DeviceID])
+		s.mu.Unlock()
+		if refused {
 			return "", errors.New("file access refused or expired")
 		}
 		part, err := s.runtime.entry(user, "file_read", map[string]string{"path": ticket.Path, "start": fmt.Sprint(offset), "count": "524288"}, nil)

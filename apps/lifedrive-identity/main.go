@@ -677,7 +677,18 @@ func (s *service) entry(u *user, d *device, r request) (any, error) {
 			return nil, errors.New("invalid upload offset or size")
 		}
 	}
+	// Released across the Leither call, and only across it.
+	//
+	// The lock exists for this service's own maps, which Go requires; it was
+	// never protecting storage -- Leither versions a MiMei through cur and
+	// MMBackup, and serialises commits to it. Tested: six writers, ninety-six
+	// concurrent write-and-commit cycles on one MiMei, no errors and no torn
+	// content. Holding it across the call bought nothing and cost everything:
+	// one slow request blocked every other one behind it, so a screen of
+	// thumbnails could time out My devices sixty seconds later.
+	s.mu.Unlock()
 	result, err := s.runtime.entry(u, r.Op, v, r.Chunk)
+	s.mu.Lock()
 	if err != nil {
 		return nil, err
 	}
@@ -690,7 +701,15 @@ func (s *service) entry(u *user, d *device, r request) (any, error) {
 		result["upload_id"] = id
 		delete(result, "scratch_mid")
 	case "upload_write":
-		a := s.uploads[id]
+		// Re-read rather than trust the copy taken before the write: the lock
+		// was released across it, so this upload can have been completed or
+		// aborted meanwhile. Without the check, the missing entry would be
+		// written back as a zero-valued one and the upload would appear to
+		// restart from offset zero.
+		a, live := s.uploads[id]
+		if !live {
+			return nil, errors.New("upload expired or belongs to another device")
+		}
 		a.Offset += int64(len(r.Chunk))
 		a.Expires = now() + 1800
 		s.uploads[id] = a
@@ -730,8 +749,8 @@ func (s *service) file(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(403)
 		return
 	}
-	info, err := s.runtime.entry(u, "file_get_info", map[string]string{"path": t.Path}, nil)
 	s.mu.Unlock()
+	info, err := s.runtime.entry(u, "file_get_info", map[string]string{"path": t.Path}, nil)
 	if err != nil {
 		w.WriteHeader(404)
 		return
@@ -774,12 +793,12 @@ func (s *service) file(w http.ResponseWriter, r *http.Request) {
 			count = 524288
 		}
 		s.mu.Lock()
-		if s.fatal || u.State != "active" || !active(u.Devices[t.DeviceID]) || t.Expires < now() {
-			s.mu.Unlock()
+		stop := s.fatal || u.State != "active" || !active(u.Devices[t.DeviceID]) || t.Expires < now()
+		s.mu.Unlock()
+		if stop {
 			return
 		}
 		part, e := s.runtime.entry(u, "file_read", map[string]string{"path": t.Path, "start": fmt.Sprint(offset), "count": fmt.Sprint(count)}, nil)
-		s.mu.Unlock()
 		if e != nil {
 			return
 		}

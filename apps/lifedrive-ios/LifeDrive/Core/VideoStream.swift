@@ -42,6 +42,12 @@ final class VideoStream: Identifiable {
             loader = nil
             return
         }
+        // Whether AVFoundation could fetch this address by itself. A household
+        // file cannot be: its scheme is served by a URLProtocol on one of our
+        // own sessions, which AVFoundation does not use. Handing it that URL
+        // produces an asset that fails with "unsupported URL" and a player that
+        // shows nothing and says nothing.
+        let fetchable = remote.scheme == "http" || remote.scheme == "https"
         // Asked once, before anything is built on the answer, and kept in the
         // store so the loader does not ask again.
         let measured: Shape?
@@ -56,9 +62,23 @@ final class VideoStream: Identifiable {
         // this design exists for, a crash rather than a slow play. So a node
         // that will not do ranges gets the old behaviour, straight to AVPlayer
         // and uncached, rather than a worse one.
+        //
+        // That is only honest for an address AVFoundation can fetch. For a
+        // household file the loader is the only way bytes arrive at all, so it
+        // is attached even without a measurement: it measures again per
+        // request, so a probe that failed once is retried rather than becoming
+        // a player that shows nothing and reports nothing.
         guard let shape = measured, shape.rangesSupported else {
-            asset = AVURLAsset(url: remote)
-            loader = nil
+            if fetchable {
+                asset = AVURLAsset(url: remote)
+                loader = nil
+                return
+            }
+            let caching = CachingResourceLoader(remote: remote, store: store,
+                                                declaredType: object.mediaType)
+            asset = AVURLAsset(url: disguised)
+            asset.resourceLoader.setDelegate(caching, queue: caching.queue)
+            loader = caching
             return
         }
         await store.note(shape)

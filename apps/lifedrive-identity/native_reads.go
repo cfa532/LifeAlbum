@@ -44,6 +44,27 @@ func (rt *runtime) nativeRead(u *user, entry string, values map[string]string) (
 	default:
 		return nil, false, nil
 	}
+	// A cached session can be dead without anything having said so -- Leither
+	// forgets every session when it restarts, and these reads then fail with
+	// whatever the storage call reports rather than an authorization error.
+	// Going through RunMApp used to hide this: that path reads a code out of the
+	// reply and drops the session when it says auth. Native reads have no such
+	// reply to read, so a session Leither had already discarded kept being used
+	// until it aged out of the cache, and every read failed until then.
+	//
+	// Only a session that came from the cache is worth a second attempt. One
+	// just minted that still fails is not a session problem, and retrying it
+	// would turn every genuinely missing file into two round trips.
+	_, reused := rt.sessions[u.ID]
+	result, handled, err := rt.readOnce(u, entry, values)
+	if err != nil && handled && reused {
+		delete(rt.sessions, u.ID)
+		result, handled, err = rt.readOnce(u, entry, values)
+	}
+	return result, handled, err
+}
+
+func (rt *runtime) readOnce(u *user, entry string, values map[string]string) (map[string]any, bool, error) {
 	// Authority comes from the service's own state, never from the request: the
 	// caller cannot name a drive, a user or a session. The MApp's authorize()
 	// resolves the same values from c.household for household mode.

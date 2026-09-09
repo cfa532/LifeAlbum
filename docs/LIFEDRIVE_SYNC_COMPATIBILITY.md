@@ -14,11 +14,19 @@ or production-validated.
 
 ## Review basis
 
+`docs/LIFEDRIVE_WECHAT_SYNC.md` is the user-designated reference for the shared
+data structure. Read that design together with this integration contract when
+adding sources; do not create an independent social-app storage convention.
+The user's subsequent request for an `iOS` sibling determines the iOS grouping
+where the draft's older diagram differs.
+
 Reviewed the working draft `docs/LIFEDRIVE_WECHAT_SYNC.md` in the
 `wechat-sync-plan` checkout while its branch pointed at `60f2029`. The draft was
 untracked at review time, so `git show wechat-sync-plan:<path>` would not include
 it. Reviewed draft SHA-256:
-`94ed7fb2393bc85bb81515d3529bb936fe856d993bdc648c59e876eec1b3aa58`.
+`f7ac7c8a75315ab2f6453167d2e062337d4fb26aef96d1975e0f1a5fb57d5e5a`.
+This reread includes section 4.4's explicit source-tree contract and future
+`LINE` sibling, as well as section 4.6's household topology.
 The other branch's files were not edited or included in this branch.
 
 Its description of the sync base as uncommitted `storage_set_limit` work is
@@ -91,6 +99,20 @@ before allowing multiple selections or replacement selections. A folder UUID
 must survive renewed bookmark bytes and explicit reauthorization of that same
 source. Removing it and adding a different source creates a new UUID. Do not
 merge two devices or two users merely because their bytes match.
+
+### Mapping to the WeChat reference
+
+| Reference | Shared data-structure decision |
+|---|---|
+| Section 4.1: source identity | Retain `source_type`, optional account ID and persistent bookmark/source UUID within the existing user/device scope. |
+| Section 4.4: source-owned subtrees | Each app owns a sibling subtree. The requested `iOS` subtree groups Photos and selected folders; their `photo:` and `file:` receipt namespaces remain distinct. |
+| Section 4.4: filesystem archive | Preserve folders and content-suffixed filenames without introducing JSON sidecars. Keep separate origin entries when reusing identical content. |
+| Section 4.6: household topology | Keep each user's private drive and each device's root distinct; do not merge sources across devices automatically. |
+
+The corrections below are integration requirements against that reference,
+particularly its digest-only receipts and preference-migration assumption.
+They preserve the reference's source-owned filesystem layout while avoiding
+loss of origin records or existing consent state.
 
 ## Future LINE and other social-app sources
 

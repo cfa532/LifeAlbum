@@ -2,7 +2,7 @@
 
 Status at the end of the measured session: the identity service answered every
 allowlisted operation except `storage_set_limit` without re-entering Leither's
-interpreter. MiniPC runs that binary; the branch is `codex/household-users-mobile-setup`. See the
+interpreter. The native quota follow-up is now also deployed on MiniPC (see below); the branch is `codex/household-users-mobile-setup`. See the
 [household design](LIFEDRIVE_HOUSEHOLD_USERS.md) for the architecture and the
 [service notes](../apps/lifedrive-identity/README.md) for the rule this session
 established.
@@ -106,11 +106,63 @@ operator restart; the service does not restart Leither.
 The request dispatcher now rejects missing native handlers instead of falling
 back to `RunMApp`. Only the startup compatibility probe still calls `RunMApp`,
 before the service begins accepting requests. Go compilation and static review
-completed; no tests were run, and this follow-up has not been deployed to MiniPC.
+completed; no tests were run.
+
+The identity binary built from source commit `28e2827` was then deployed to
+MiniPC on 2026-09-09. Only `lifedrive-identity.service` was restarted. The new
+process is `2868413`, reports healthy, and its executable checksum matches the
+uploaded Linux amd64 build:
+
+```text
+cd5033e47337843ef662ed9356ae97f2a262f27a22fcd2ab3f0da6d484f34b7f
+```
+
+Leither's process remained `2774643`. The previous identity binary is preserved
+at `/mnt/tweet/tweet/lifedrive-identity/storage-limit-upgrade.6zaBwV/lifedrive-identity-linux-amd64.previous`.
+No quota was changed during deployment. The user subsequently confirmed that
+the storage limit updates, but reported the missing restart toast in the phone
+app. The iOS source now shows a six-second success toast instructing the user to
+restart Leither, and keeps the same instruction in the Settings footer. This
+requires an updated phone build. The server deployment was a direct staging-node
+binary update, not an npm release.
+
+## Follow-up: repository usage decoding
+
+The user reported that Settings showed zero used storage. A read-only native
+`RepoStat` call on MiniPC returned approximately 184.47 GB, with Hprose field
+names `repoSize`, `storageMax` and `numObjects`. The identity service looked for
+capitalized Go names and silently converted missing fields to zero. This also
+bypassed the below-usage quota check and hid a pending restart on settings reload.
+
+Both storage operations now share strict decoding of the native fields, accepting
+the wire names and the original Go names. Missing or malformed fields leave usage
+unavailable rather than inventing zero. Usage is Leither's repository-wide byte
+count, not a sum of visible LifeDrive files or total operating-system disk usage.
+
+The production storage-read path was queried against MiniPC without changing its
+quota and returned `used_bytes=184469910798`, `object_count=791607`,
+`storage_max=700GB`, `usage_available=true` and `restart_required=true`. The Linux
+binary was built and deployed, and only the identity service was restarted. Its
+running executable checksum is
+`8ee3a1d11e066c37080783c05646310529d7468da7065accd020e026886e3946`.
+The previous binary is preserved under
+`/mnt/tweet/tweet/lifedrive-identity/usage-fix.R2z4lP/`.
+No tests or quota mutations were run; live verification was read-only.
+
+## Follow-up: Settings editor interaction checks
+
+After the user authorized tests, both editors were exercised in the paired
+signed iPhone 17 simulator against MiniPC. The popovers were visibly clipped,
+including after a first anchoring correction when the software keyboard opened.
+Both editors now use a shared native modal-sheet presenter. Profile editing,
+quota −/+, large numeric entry, Save, Cancel, keyboard layout, server rejection,
+and success toasts were checked interactively. Original profile content and the
+700 GB quota were restored. See the [verification record](LIFEDRIVE_IOS_SETTINGS_VERIFICATION_2026-09-09.md)
+for individual results and the simulator-only deployment boundary.
 
 ## Remaining
 
-- Deploy and exercise the native `storage_set_limit` update on MiniPC.
+- Install the tested Settings editor build on the physical iPhone; live simulator interaction checks are complete.
 - Video covers render only from a fully cached file, so an unopened video keeps
   its icon. The agreed direction is a bounded fetch — enough for the header,
   index and one frame — with the poster generated on the device and the fetched

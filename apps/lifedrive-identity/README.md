@@ -50,8 +50,19 @@ MiMei RPC, which does not enter the interpreter:
 `storage_set_limit` now uses the native path in source. It retains the household
 administrator check, positive whole-GB and overflow validation, rejection below
 reported usage, and the restart-required response. It preserves unrelated config
-fields and never restarts Leither. This quota fix has been compiled and statically
-reviewed, but has not yet been deployed or exercised on MiniPC.
+fields and never restarts Leither. This quota fix was compiled from `28e2827`
+and deployed to MiniPC on 2026-09-09. The running binary checksum and service
+health were verified, and the user confirmed that the storage limit updates.
+Only the identity service was restarted; Leither kept its process. The missing
+iOS restart toast is fixed in source and requires an updated phone build.
+
+Storage usage is the native `RepoStat` total for Leither's repository, including
+other applications, rather than a sum of visible LifeDrive files. A follow-up
+fixed Hprose's lowercase field names being misread as zero. The shared decoder
+now drives displayed usage, the below-usage quota guard and pending-restart
+detection. It was deployed to MiniPC and a read-only query through the production
+storage handler reported about 184.47 GB used. Missing or malformed statistics
+are treated as unavailable.
 
 The request dispatcher rejects entries without a native handler instead of
 falling back to `RunMApp`. The only remaining `RunMApp` call is the startup

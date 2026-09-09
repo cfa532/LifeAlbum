@@ -24,15 +24,8 @@ func (rt *runtime) storageSetLimit(sid string, values map[string]string) (map[st
 		return nil, fmt.Errorf("lifedrive.storage.invalid_limit")
 	}
 	desiredBytes := gigabytes * decimalGigabyte
-	if stat, err := rt.rpc.RepoStat(sid); err == nil {
-		if usage, ok := normalize(stat).(map[string]any); ok {
-			// Parse as unsigned, matching Leither's RepoSize and avoiding signed
-			// overflow when comparing against the validated uint64 limit.
-			used, err := strconv.ParseUint(fmt.Sprint(usage["RepoSize"]), 10, 64)
-			if err == nil && desiredBytes < used {
-				return nil, fmt.Errorf("lifedrive.storage.limit_below_usage")
-			}
-		}
+	if stat := rt.readRepoStat(sid); stat != nil && desiredBytes < stat.RepoSize {
+		return nil, fmt.Errorf("lifedrive.storage.limit_below_usage")
 	}
 	configured := strconv.FormatUint(gigabytes, 10) + "GB"
 	if err := rt.writeStorageMax(configured); err != nil {
@@ -65,22 +58,53 @@ func (rt *runtime) storageStatus(sid, configured string, configuredBytes uint64,
 		"usage_available": false, "restart_required": restartRequired,
 		"data_distribution": "private-local", "published": false, "provider_advertised": false,
 	}
-	stat, err := rt.rpc.RepoStat(sid)
-	if err != nil {
-		// Usage is decoration; the configured maximum is the answer.
-		return result
-	}
-	values, ok := normalize(stat).(map[string]any)
-	if !ok {
-		return result
-	}
-	result["used_bytes"] = number(values["RepoSize"])
-	result["object_count"] = number(values["NumObjects"])
-	result["usage_available"] = true
-	if reported := number(values["StorageMax"]); reported > 0 && uint64(reported) != configuredBytes {
-		result["restart_required"] = true
+	if stat := rt.readRepoStat(sid); stat != nil {
+		result["used_bytes"] = stat.RepoSize
+		result["object_count"] = stat.NumObjects
+		result["usage_available"] = true
+		if stat.StorageMax > 0 && stat.StorageMax != configuredBytes {
+			result["restart_required"] = true
+		}
 	}
 	return result
+}
+
+type repositoryStats struct {
+	RepoSize   uint64
+	StorageMax uint64
+	NumObjects uint64
+}
+
+func (rt *runtime) readRepoStat(sid string) *repositoryStats {
+	value, err := rt.rpc.RepoStat(sid)
+	if err != nil {
+		return nil
+	}
+	values, ok := normalize(value).(map[string]any)
+	if !ok {
+		return nil
+	}
+	stat := &repositoryStats{}
+	for name, target := range map[string]*uint64{
+		"RepoSize": &stat.RepoSize, "StorageMax": &stat.StorageMax, "NumObjects": &stat.NumObjects,
+	} {
+		// Hprose lowercases the first letter of Go struct fields on the wire.
+		// Retain support for maps using the original Go field names as well.
+		raw, found := values[strings.ToLower(name[:1])+name[1:]]
+		if !found {
+			raw, found = values[name]
+		}
+		if !found {
+			return nil
+		}
+		amount, err := strconv.ParseUint(fmt.Sprint(raw), 10, 64)
+		if err != nil {
+			return nil
+		}
+		*target = amount
+	}
+	// Missing or invalid fields mean unavailable usage, never a fabricated zero.
+	return stat
 }
 
 const decimalGigabyte = uint64(1000 * 1000 * 1000)

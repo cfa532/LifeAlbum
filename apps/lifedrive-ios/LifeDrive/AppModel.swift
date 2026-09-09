@@ -46,11 +46,11 @@ final class AppModel: ObservableObject {
 
     private var toastTask: Task<Void, Never>?
 
-    func showToast(_ text: String) {
+    func showToast(_ text: String, duration: Duration = .seconds(3)) {
         toast = text
         toastTask?.cancel()
         toastTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(3))
+            try? await Task.sleep(for: duration)
             guard !Task.isCancelled else { return }
             self?.toast = nil
         }
@@ -531,14 +531,31 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func setStorageLimit(gb: Int) async {
-        guard let client else { return }
-        do { storage = try await client.setStorageLimit(gb: gb) } catch { report(error) }
+    /// Returns an error for the editor to show without dismissing the draft.
+    func setStorageLimit(gb: Int) async -> String? {
+        guard let client else { return "Connect to a node before changing its storage limit." }
+        do {
+            let saved = try await client.setStorageLimit(gb: gb)
+            storage = saved
+            showToast(saved.restartRequired
+                      ? "Storage limit saved. Restart Leither for it to take effect."
+                      : "Storage limit saved.", duration: .seconds(6))
+            return nil
+        } catch {
+            return phrase(error)
+        }
     }
 
-    func setProfile(displayName: String, bio: String) async {
-        guard let client else { return }
-        do { profile = try await client.setProfile(displayName: displayName, bio: bio) } catch { report(error) }
+    /// Returns an error for the editor to show without dismissing the draft.
+    func setProfile(displayName: String, bio: String) async -> String? {
+        guard let client else { return "Connect to a node before changing your profile." }
+        do {
+            profile = try await client.setProfile(displayName: displayName, bio: bio)
+            showToast("Profile saved.")
+            return nil
+        } catch {
+            return phrase(error)
+        }
     }
 
     // MARK: - Plumbing

@@ -32,7 +32,7 @@ The ordinary Go compiler may be used for syntax and type checking. Leither remai
 | `profile_avatar_upload` | Owner protected | Stream avatar bytes to a temporary file and convert the completed image to IPFS |
 | `profile_avatar_abort` | Owner protected | Close an abandoned avatar upload handle |
 | `drive_open` | Development protected | Resolve the deterministic File MiMei marked `lifeDrive` |
-| `drive_list` | Development protected | Walk the committed directory tree in `last` |
+| `drive_list` | Development protected | List a committed folder with `path` and `recursive=false`; recursive listing remains available |
 | `folder_create` | Development protected | Create a directory path in the drive's `cur` tree, flush it, and back it up |
 | `upload_begin` | Protected | Validate a destination path, authorize the owner, and open a temporary upload file |
 | `upload_write` | Protected | Write a negotiated binary chunk at an authoritative offset with `MFSetData` |

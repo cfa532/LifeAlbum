@@ -187,6 +187,10 @@ func (rt *runtime) driveList(sid string, u *user, values map[string]string) (map
 	if err != nil {
 		return nil, fmt.Errorf("lifedrive.drive.list_failed")
 	}
+	// Older clients expect a tree; folder browsers explicitly opt out.
+	recursive := values["recursive"] != "false"
+	foldersOnly := values["folders_only"] == "true"
+	truncated := false
 	objects := []map[string]any{}
 	pending := []string{root}
 	for len(pending) > 0 && len(objects) < maxItems {
@@ -196,28 +200,34 @@ func (rt *runtime) driveList(sid string, u *user, values map[string]string) (map
 		if listErr != nil {
 			// A missing subdirectory is skipped, but a missing root the caller
 			// explicitly asked for is the failure they need to hear about.
-			if directory == root && root != "/" {
+			if directory == root && (root != "/" || !recursive) {
 				return nil, fmt.Errorf("lifedrive.drive.list_failed")
 			}
+			truncated = true
 			continue
 		}
 		for _, link := range entries {
-			if len(objects) >= maxItems {
-				break
-			}
 			if link.Name == "" || (directory == "/" && reservedRootName(link.Name)) {
 				continue
 			}
+			isDirectory := link.Type == 1 || link.Type == 5
+			if foldersOnly && !isDirectory {
+				continue
+			}
+			if len(objects) >= maxItems {
+				truncated = true
+				break
+			}
 			path := joinPath(directory, link.Name)
 			objects = append(objects, objectFromLink(path, link))
-			if link.Type == 1 || link.Type == 5 {
+			if recursive && isDirectory {
 				pending = append(pending, path)
 			}
 		}
 	}
 	return map[string]any{
 		"drive_id": driveID, "drive_mid": u.DriveMID, "root_path": root, "storage_type": "file",
-		"storage_model": "direct-filesystem/v1", "objects": objects, "truncated": len(pending) > 0,
+		"storage_model": "direct-filesystem/v1", "objects": objects, "recursive": recursive, "truncated": truncated || len(pending) > 0,
 	}, nil
 }
 

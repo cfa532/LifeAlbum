@@ -34,6 +34,10 @@ func entryDriveList(c *ctx) (any, error) {
 	if err != nil {
 		return fail(c, "lifedrive.security.permission_denied", "error.security.permission_denied", false), nil
 	}
+	// Older clients expect a tree; folder browsers explicitly opt out.
+	recursive := c.str("recursive") != "false"
+	foldersOnly := c.str("folders_only") == "true"
+	truncated := false
 	objects := []map[string]any{}
 	pending := []string{root}
 	for len(pending) > 0 && len(objects) < maxItems {
@@ -41,28 +45,34 @@ func entryDriveList(c *ctx) (any, error) {
 		pending = pending[1:]
 		entries, listErr := c.api.FilesLs(access.sid, mimeiURL(access.driveMID, "last", directory))
 		if listErr != nil {
-			if directory == root && root != "/" {
+			if directory == root && (root != "/" || !recursive) {
 				return fail(c, "lifedrive.drive.list_failed", "error.drive.list_failed", true), nil
 			}
+			truncated = true
 			continue
 		}
 		for _, link := range entries {
-			if len(objects) >= maxItems {
-				break
-			}
 			if link.Name == "" || (directory == "/" && reservedRootName(link.Name)) {
 				continue
 			}
+			isDirectory := link.Type == 1 || link.Type == 5
+			if foldersOnly && !isDirectory {
+				continue
+			}
+			if len(objects) >= maxItems {
+				truncated = true
+				break
+			}
 			path := joinPath(directory, link.Name)
 			objects = append(objects, objectFromLink(path, link))
-			if link.Type == 1 || link.Type == 5 {
+			if recursive && isDirectory {
 				pending = append(pending, path)
 			}
 		}
 	}
 	return ok(c, map[string]any{
 		"drive_id": driveID, "drive_mid": access.driveMID, "root_path": root, "storage_type": "file",
-		"storage_model": "direct-filesystem/v1", "objects": objects, "truncated": len(pending) > 0,
+		"storage_model": "direct-filesystem/v1", "objects": objects, "recursive": recursive, "truncated": truncated || len(pending) > 0,
 	}), nil
 }
 

@@ -42,8 +42,15 @@ struct FilesView: View {
     @State private var previewing: URL?
     @State private var playing: VideoStream?
     @State private var showing: ShownImage?
+    @State private var searchText = ""
 
-    private var items: [DriveObject] { model.children(of: parentPath) }
+    private var searchQuery: String { searchText.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var isSearching: Bool { !searchQuery.isEmpty }
+    private var items: [DriveObject] {
+        isSearching
+            ? model.searchFiles(in: parentPath, matching: searchQuery)
+            : model.children(of: parentPath)
+    }
 
     var body: some View {
         presenting(
@@ -56,6 +63,9 @@ struct FilesView: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .refreshable { await model.refresh() }
                 .toolbar { toolbar }
+                .safeAreaInset(edge: .top, spacing: 0) { searchBar }
+                .onChange(of: searchQuery) { _, _ in endSelection() }
+                .onChange(of: items.map(\.id)) { _, ids in chosen.formIntersection(ids) }
                 // Its own bar rather than a bottomBar toolbar: Files and
                 // Settings already float there, and a toolbar in that placement
                 // is laid out around them -- the actions ended up behind the
@@ -66,7 +76,10 @@ struct FilesView: View {
 
     @ViewBuilder
     private var listing: some View {
-        if items.isEmpty && model.transfers.isEmpty {
+        if isSearching && items.isEmpty {
+            ContentUnavailableView("No matching files", systemImage: "magnifyingglass",
+                                   description: Text("Try another name. Search includes this folder and all subfolders."))
+        } else if items.isEmpty && model.transfers.isEmpty {
             ContentUnavailableView("Nothing here yet", systemImage: "tray",
                                    description: Text("Add files with the button above."))
         } else if gridView {
@@ -74,6 +87,40 @@ struct FilesView: View {
         } else {
             list
         }
+    }
+
+    private var searchBar: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField("Search files", text: $searchText)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .submitLabel(.search)
+                    .accessibilityLabel("Search files in this folder and subfolders")
+                if !searchText.isEmpty {
+                    Button { searchText = "" } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                    }
+                    .accessibilityLabel("Clear search")
+                }
+            }
+            .padding(10)
+            .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10))
+            Text(isSearching
+                 ? "\(items.count) matching file\(items.count == 1 ? "" : "s") · This folder and subfolders"
+                 : "This folder and subfolders")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(.bar)
+    }
+
+    private func searchLocation(for object: DriveObject) -> String {
+        guard object.parentPath != parentPath else { return "This folder" }
+        let prefix = parentPath == "/" ? "/" : parentPath + "/"
+        return String(object.parentPath.dropFirst(prefix.count))
     }
 
     /// Every dialog, importer and cover this screen can raise. Split off the
@@ -177,8 +224,6 @@ struct FilesView: View {
             Button { importing = true } label: { Image(systemName: "doc.badge.plus") }
 
             Menu {
-                Button { creatingFolder = true } label: { Label("New folder", systemImage: "folder.badge.plus") }
-                Divider()
                 Picker("Sort", selection: $model.sortOrder) {
                     ForEach(AppModel.SortOrder.allCases) { Text($0.rawValue).tag($0) }
                 }
@@ -190,12 +235,7 @@ struct FilesView: View {
                 }
                 Button { selecting = true } label: { Label("Select", systemImage: "checkmark.square") }
                     .disabled(items.isEmpty)
-                // Pulling the list down does this too, but a folder can change
-                // under you from another device with nothing on screen to say
-                // so, and a gesture nobody thinks to try is not a way to ask.
-                Button { Task { await model.refresh() } } label: {
-                    Label("Refresh", systemImage: "arrow.clockwise")
-                }
+                Button { creatingFolder = true } label: { Label("New folder", systemImage: "folder.badge.plus") }
                 if isRoot {
                     // Drive-wide rather than folder-wide, and all of it rare:
                     // asking for files, seeing what arrived, and signing a
@@ -233,7 +273,7 @@ struct FilesView: View {
 
     private var grid: some View {
         ScrollView {
-            transfers
+            if !isSearching { transfers }
             // Aligned to the top of the row, not centred in it. A card is as
             // tall as its name needs -- one line for a folder, two for a long
             // filename, plus a size line that a folder does not have -- and the
@@ -248,11 +288,12 @@ struct FilesView: View {
             .padding(.horizontal, 16)
             .padding(.bottom, 24)
         }
+        .scrollDismissesKeyboard(.interactively)
     }
 
     private var list: some View {
         List {
-            if !model.transfers.isEmpty {
+            if !isSearching && !model.transfers.isEmpty {
                 Section("Sending") { transferRows }
             }
             ForEach(items) { object in
@@ -260,6 +301,7 @@ struct FilesView: View {
             }
         }
         .listStyle(.plain)
+        .scrollDismissesKeyboard(.interactively)
     }
 
     @ViewBuilder
@@ -330,6 +372,12 @@ struct FilesView: View {
                 Text(ByteCountFormatter.string(fromByteCount: object.size, countStyle: .file))
                     .font(.caption2).foregroundStyle(.secondary)
             }
+            if isSearching {
+                Text(searchLocation(for: object))
+                    .font(.caption2).foregroundStyle(.secondary)
+                    .lineLimit(2).truncationMode(.middle)
+                    .multilineTextAlignment(.center)
+            }
         }
     }
 
@@ -371,6 +419,11 @@ struct FilesView: View {
                     if !object.isFolder {
                         Text(ByteCountFormatter.string(fromByteCount: object.size, countStyle: .file))
                             .font(.caption).foregroundStyle(.secondary)
+                    }
+                    if isSearching {
+                        Text(searchLocation(for: object))
+                            .font(.caption).foregroundStyle(.secondary)
+                            .lineLimit(1).truncationMode(.middle)
                     }
                 }
             Spacer()

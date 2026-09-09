@@ -274,7 +274,21 @@ final class AppModel: ObservableObject {
     /// place rather than a thing, so sorting it among files by size reads as
     /// noise.
     func children(of parentPath: String) -> [DriveObject] {
-        objects.filter { $0.parentPath == parentPath }.sorted { left, right in
+        sortedFiles(objects.filter { $0.parentPath == parentPath })
+    }
+
+    /// The drive listing includes every descendant, even in unopened folders.
+    /// Include the slash in the prefix so /Photos never matches /Photos-old.
+    func searchFiles(in parentPath: String, matching query: String) -> [DriveObject] {
+        let prefix = parentPath == "/" ? "/" : parentPath + "/"
+        return sortedFiles(objects.filter {
+            !$0.isFolder && $0.path.hasPrefix(prefix)
+                && $0.displayName.localizedStandardContains(query)
+        })
+    }
+
+    private func sortedFiles(_ files: [DriveObject]) -> [DriveObject] {
+        files.sorted { left, right in
             if left.isFolder != right.isFolder { return left.isFolder }
             switch sortOrder {
             case .name:

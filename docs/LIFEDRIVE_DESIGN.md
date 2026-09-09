@@ -89,7 +89,7 @@ Metadata, reads, mutations, and uploads use Hprose `RunMApp(entry, request, args
 Current direct-tree entries:
 
 - `drive_open`: resolve the deterministic File MiMei.
-- `drive_list`: walk committed directories and return path-derived objects.
+- `drive_list`: return path-derived objects from committed directories. File browsing sends `path` and `recursive=false` to list only immediate children; opening another folder issues a new request. Recursive listing remains the default for compatibility with older clients. Whole-drive web search explicitly requests `recursive=true` on demand; move destination discovery adds `folders_only=true` so file records are omitted. Both the MApp and native household service implement these options. Responses report `truncated` when the listing limit is reached or a recursive subdirectory cannot be read. Web pagination still divides the current folder's returned metadata locally; it does not page the storage RPC itself.
 - `folder_create`: create a directory path and back up.
 - `upload_begin`, `upload_write`, `upload_complete`, `upload_abort`: primary Leither-only upload path.
 - `file_get_info`: inspect a committed path.

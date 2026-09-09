@@ -470,9 +470,11 @@ export async function uploadProfileAvatar(file: File, profile: { displayName: st
   }
 }
 
-export async function listLeitherObjects() {
-  const result = await run<{ objects: RemoteObject[] }>("drive_list");
-  return Array.isArray(result.objects) ? result.objects : [];
+export async function listLeitherObjects(path = "/", options: { recursive?: boolean; foldersOnly?: boolean } = {}) {
+  const result = await run<{ objects: RemoteObject[]; truncated?: boolean }>("drive_list", {
+    path, recursive: String(options.recursive ?? false), folders_only: String(options.foldersOnly ?? false),
+  });
+  return { objects: Array.isArray(result.objects) ? result.objects : [], truncated: result.truncated === true };
 }
 
 export async function listLeitherTrash() {

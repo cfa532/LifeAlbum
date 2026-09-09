@@ -4,6 +4,7 @@ struct SettingsView: View {
     @EnvironmentObject private var model: AppModel
     @State private var editor: SettingsEditorDraft?
     @State private var confirmingForget = false
+    @State private var settingsLoading = true
 
     var body: some View {
         // Present from a stable container, not a Section or a recycled Form row.
@@ -28,7 +29,7 @@ struct SettingsView: View {
             .presentationDetents([.height(380), .large])
             .presentationDragIndicator(.visible)
         }
-        .task { await model.loadSettings() }
+        .task { await loadSettings() }
         .confirmationDialog("Forget this identity?", isPresented: $confirmingForget, titleVisibility: .visible) {
             Button("Forget", role: .destructive) { Task { await model.forgetIdentity() } }
             Button("Cancel", role: .cancel) {}
@@ -69,8 +70,10 @@ struct SettingsView: View {
                     .buttonStyle(.plain)
                     .accessibilityHint("Opens the username editor")
 
+                } else if settingsLoading {
+                    ProgressView("Loading")
                 } else {
-                    Button("Load username") { Task { await model.loadSettings() } }
+                    Button("Retry") { Task { await loadSettings() } }
                 }
 
                 if let storage = model.storage {
@@ -101,6 +104,12 @@ struct SettingsView: View {
                 Text(model.identity?.household == nil ? "The key is removed from this phone's Keychain. Your recovery file can pair it again." : "This removes the local key. To reconnect, use an invitation from another paired device. If none is available, contact the node operator.")
             }
         }
+    }
+
+    private func loadSettings() async {
+        settingsLoading = true
+        defer { settingsLoading = false }
+        await model.loadSettings()
     }
 
     private func editableRow(_ title: String, value: String) -> some View {

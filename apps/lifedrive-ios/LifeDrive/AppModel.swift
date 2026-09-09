@@ -25,6 +25,7 @@ final class AppModel: ObservableObject {
     /// household's members. Held here rather than in the screen that shows
     /// them: see `loadDevices()`.
     @Published private(set) var devices: [[String: HproseValue]] = []
+    @Published private(set) var devicesLoading = false
     @Published private(set) var pendingDevices: [[String: HproseValue]] = []
     @Published private(set) var members: [[String: HproseValue]] = []
     /// Bumped when media arrives, so visible rows can retry the local fallback
@@ -137,12 +138,14 @@ final class AppModel: ObservableObject {
     /// first, which is what the rebuilding would otherwise cause.
     func loadDevices() {
         guard devicesTask == nil, let client else { return }
+        devicesLoading = true
         let administrator = identity?.household?.administrator == true
         let expected = identity
         let revision = deviceNameRevision
         devicesTask = Task { [weak self] in
             defer {
                 self?.devicesTask = nil
+                self?.devicesLoading = false
                 if self?.deviceNameRevision != revision { self?.loadDevices() }
             }
             do {

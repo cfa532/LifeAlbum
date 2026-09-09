@@ -71,6 +71,9 @@ struct DevicesView: View {
                 }
             }
             Section("My devices") {
+                if model.devicesLoading && model.devices.isEmpty {
+                    ProgressView("Loading")
+                }
                 ForEach(model.devices.indices, id: \.self) { index in
                     let row = model.devices[index]
                     VStack(alignment: .leading, spacing: 5) {

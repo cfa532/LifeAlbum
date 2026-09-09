@@ -1,5 +1,10 @@
 # LifeDrive implementation record — 2026-09-08
 
+> Superseded in part by the [2026-09-09 record](LIFEDRIVE_SESSION_2026-09-09.md).
+> The interpreter deadlock diagnosed here for reads was found the next day to
+> affect writes, uploads and health as well, and the pending acceptance checks
+> below were overtaken by that work.
+
 This records the session's implemented changes and deployment status. The initial documentation handoff was left uncommitted as requested; the subsequent deployment request authorized release `0.7.21`, now published. MiniPC is the deployment target until instructed otherwise.
 
 ## Implemented behavior

@@ -20,6 +20,46 @@ See the [2026-09-08 implementation record](../../docs/LIFEDRIVE_SESSION_2026-09-
 
 The default transport follows `docs/LIFEDRIVE_REACHING_A_NODE.md`: the browser opens `http://drive.inoku.uk/?n=<node-id>` and the phone resolves the node through `NodeEndpoint`, preferring LAN addresses. The identity service listens only on `127.0.0.1:4811`. Public clients call the fixed `household_request` MApp entry through the node's existing Leither endpoint. The MApp uses `lapi.InitStubByUrl` to call the service directly over Hprose WebSocket at `ws://127.0.0.1:4811/ws3/`. The two data operations are `HouseholdRequest` and `HouseholdFile`; the former carries the existing encrypted envelope and the latter checks the temporary file ticket on every bounded chunk. Calls have a 60-second client timeout, requests and connections are bounded, and `HouseholdClose` releases the connection when the MApp finishes. Abandoned connections close after 90 seconds. No temporary request files or polling are used. No additional public port, household DNS name, certificate, or Tailscale membership is needed.
 
+## The service never calls back into the MApp
+
+This is the rule the whole request path depends on, and breaking it is not a
+slow path but a deadlock.
+
+Leither runs a published application's Go code in one `ixgo` interpreter. A
+public request arrives as the `household_request` MApp entry, which occupies
+that interpreter for as long as it waits on this service. If the service then
+asks Leither to run another MApp entry, that entry cannot start until the
+request waiting for it has finished, and neither ever does. It breaks only when
+the 60-second client timeout fires, and for that whole minute no other entry can
+run either -- so one stalled operation makes every unrelated screen look broken.
+
+Measured on MiniPC on 2026-09-09: three nested calls resolved at 10:12:19,
+10:12:33 and 10:12:50 and none of them began until 10:13:04.
+
+Every allowlisted operation is therefore served here, against Leither's native
+MiMei RPC, which does not enter the interpreter:
+
+| Served natively | Notes |
+|---|---|
+| `health` | Answered before the session and drive are resolved; needs neither |
+| `access_check`, `drive_open`, `drive_list`, `file_get_info`, `file_read`, `trash_list` | Reads |
+| `folder_create`, `object_move`, `object_copy`, `object_trash`, `trash_restore`, `object_purge` | Staged under `/lifedrive-work/<drive mid>`, committed with `FilesFlush` then `MFSetCid` |
+| `upload_begin`, `upload_write`, `upload_complete`, `upload_abort` | Staged in a scratch MiMei the user's authority creates |
+| `storage_get` | Reads Leither's datastore configuration beside the running service |
+
+`storage_set_limit` is the one operation still calling `RunMApp`, and it can
+still deadlock.
+
+`MMBackup` follows the scratch MiMei's commit, because `MFSetData` writes `cur`
+and only a backup makes `last` resolve. It must **not** follow the drive's
+commit: `MFSetCid` backs up internally, and a second backup snapshots the
+MiMei's own `cur` and overwrites the tree just set.
+
+The MApp keeps its own copies of these entries, which the browser still calls.
+The two implementations must agree on paths, limits, reserved names, rollback
+and error codes; the service's versions are deliberate ports rather than
+rewrites for that reason. Nothing enforces the agreement automatically.
+
 The Hprose service and MApp must be upgraded together from 0.7.19: the new service requires `household_rpc: 1` in application health and refuses an older cached MApp. An already running identity process must be restarted to load its new binary; Leither itself does not need a restart. The 0.7.19 installer uses the previous mailbox implementation; 0.7.20 replaces it with Hprose.
 
 The invitation carries an X25519 node public key. Every request uses a fresh ephemeral key, HKDF-SHA256 and AES-256-GCM; request and response keys are distinct and bound to the node ID and both public keys. The encrypted payload contains the existing Ed25519 device proof and nonce. Native users pin the key from their invitation. Addresses may change without changing this identity. Never put `transport.key` in the MApp or a public archive.

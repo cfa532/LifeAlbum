@@ -1,7 +1,7 @@
 # Multiple users and mobile-led node setup
 
-Status: the user confirmed successful iPhone setup on MiniPC on 2026-09-08 after the permission/provisioning fixes and MApp version `170` publication. The subsequent deployment published the QR/sharing MApp as version `172` and installed the updated iOS app. The identity service is restarted, the browser QR screen loads on the LAN, and npm `0.7.21` is published as `latest`. Interactive phone approval and sharing acceptance remain outstanding. See the [session implementation record](LIFEDRIVE_SESSION_2026-09-08.md) for delivered scope, completed deployment, and pending user acceptance, and the [service notes](../apps/lifedrive-identity/README.md) for implementation details.
-Date: 2026-09-08.
+Status: household setup, pairing, browsing, playback, folder and file mutations and uploads are working on MiniPC as of 2026-09-09, from both a paired iPhone and a second paired device. The identity service answers every allowlisted operation except `storage_set_limit` without re-entering Leither's interpreter; see the [2026-09-09 session record](LIFEDRIVE_SESSION_2026-09-09.md) for why that mattered and what it cost. Interactive browser pairing, invitation sharing and revocation during transfers remain unverified. See the [2026-09-08 record](LIFEDRIVE_SESSION_2026-09-08.md) for the deployment that preceded it, and the [service notes](../apps/lifedrive-identity/README.md) for implementation details.
+Date: 2026-09-08, revised 2026-09-09.
 Scope: multiple people on one node, mandatory initial mobile pairing, personal drives, user identity files, and management of each user's devices.
 
 ## 1. Product decision
@@ -74,6 +74,10 @@ On mobile-authorized user creation, the service creates a distinct Leither autho
 The service validates a device credential, resolves its active user membership, checks operation permissions, and performs only allowlisted operations under the corresponding user's Leither authority. This allows an authorized tablet or computer to remove the original phone while retaining stable drive ownership. A compromised device cannot use an old raw Leither author SID to bypass removal because author sessions never reach devices.
 
 The published Go MApp must not become a general privileged proxy. Clients cannot supply an authority UID, credential path, arbitrary root CID, author SID, or another user's MID as a way to select authority. The identity service derives these values from authenticated state. Prefer service-owned calls to Leither; any internal MApp bridge needs an authenticated local boundary and must not return privileged handles to clients.
+
+That preference turned out to be a requirement rather than a preference. Leither runs a published application in one `ixgo` interpreter, and a public request occupies it as the `household_request` entry for as long as it waits on the service. A service that answers by asking Leither to run another MApp entry therefore deadlocks against the request that is waiting for it, until a 60-second timeout releases both -- and during that minute no other entry can run, so one stalled operation makes unrelated screens fail. Every allowlisted operation is now served inside the service through native MiMei RPC, which does not enter the interpreter; `storage_set_limit` alone still calls back and still carries the fault. Measured and recorded in the [2026-09-09 session record](LIFEDRIVE_SESSION_2026-09-09.md).
+
+The cost is duplication: the MApp keeps its own copies of these entries for the browser, so two implementations must agree on paths, limits, reserved names, rollback and error codes, with nothing but care enforcing it.
 
 This deliberately adds a trusted local component: documented native delegation is insufficient to promise this behavior today, and the Go interpreter reference records unavailable cryptographic verification imports. Use a compiled service with standard cryptographic libraries, not handwritten verification in the MApp. Native Leither device delegation may later replace this adapter after its exact behavior is established.
 

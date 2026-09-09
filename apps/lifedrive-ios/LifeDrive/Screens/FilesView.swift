@@ -288,13 +288,15 @@ struct FilesView: View {
         // tap itself.
         ZStack(alignment: .topTrailing) {
             cardControl(for: object)
-            if selecting { box(for: object).padding(6) }
+            if selecting && !model.isChangingFile(object.path) { box(for: object).padding(6) }
         }
     }
 
     @ViewBuilder
     private func cardControl(for object: DriveObject) -> some View {
-        if selecting {
+        if model.isChangingFile(object.path) {
+            cardLabel(for: object).overlay(alignment: .bottomTrailing) { ProgressView().controlSize(.small) }
+        } else if selecting {
             // Not a button at all, rather than a disabled one: a disabled
             // control greys its own label, and the point is to leave the item
             // looking exactly as it does, only unresponsive.
@@ -336,13 +338,15 @@ struct FilesView: View {
     private func row(for object: DriveObject) -> some View {
         HStack(spacing: 12) {
             rowControl(for: object)
-            if selecting { box(for: object) }
+            if selecting && !model.isChangingFile(object.path) { box(for: object) }
         }
     }
 
     @ViewBuilder
     private func rowControl(for object: DriveObject) -> some View {
-        if selecting {
+        if model.isChangingFile(object.path) {
+            rowLabel(for: object).overlay(alignment: .trailing) { ProgressView().controlSize(.small) }
+        } else if selecting {
             rowLabel(for: object)
         } else if object.isFolder {
             NavigationLink {
@@ -389,11 +393,6 @@ struct FilesView: View {
     /// menu uses.
     @ViewBuilder
     private func actions(for object: DriveObject) -> some View {
-        if object.isFolder {
-            NavigationLink { FilesView(parentPath: object.path, title: object.displayName) } label: {
-                Label("Open", systemImage: "folder")
-            }
-        }
         if model.identity?.household == nil {
             Button { sharing = object } label: { Label("Share", systemImage: "link") }
         }

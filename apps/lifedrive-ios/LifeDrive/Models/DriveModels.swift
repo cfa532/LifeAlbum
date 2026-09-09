@@ -19,6 +19,19 @@ struct DriveObject: Identifiable, Hashable, Sendable, Codable {
     var id: String { trashPath ?? path }
     var isFolder: Bool { kind == "folder" }
 
+    /// Preserve media identity and metadata when previewing a path change.
+    init(relocating object: DriveObject, to path: String) {
+        self.path = path
+        displayName = (path as NSString).lastPathComponent
+        parentPath = (path as NSString).deletingLastPathComponent
+        kind = object.kind
+        mediaType = object.mediaType
+        size = object.size
+        contentID = object.contentID
+        originalPath = object.originalPath
+        trashPath = object.trashPath
+    }
+
     init?(_ value: HproseValue) {
         guard let record = value.mapValue, let path = record["path"]?.stringValue else { return nil }
         self.path = path

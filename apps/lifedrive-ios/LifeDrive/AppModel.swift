@@ -62,6 +62,22 @@ final class AppModel: ObservableObject {
 
     private(set) var client: DriveClient?
 
+    private struct FileChange {
+        var added: [DriveObject] = []
+        var removed: [DriveObject] = []
+        var removedRoots: Set<String> = []
+    }
+    private var fileChanges: [UUID: FileChange] = [:]
+    private var listingRevision = 0
+    private var refreshSequence = 0
+
+    func isChangingFile(_ path: String) -> Bool {
+        fileChanges.values.contains { change in
+            change.added.contains { path == $0.path || path.hasPrefix($0.path + "/") } ||
+            change.removedRoots.contains { path == $0 || path.hasPrefix($0 + "/") }
+        }
+    }
+
     // MARK: - Pairing
 
     func start() async {
@@ -159,6 +175,8 @@ final class AppModel: ObservableObject {
         DeviceIdentityStore.forget()
         client = nil
         identity = nil
+        fileChanges.removeAll()
+        listingRevision += 1
         objects = []; trashed = []; shares = []; pending = []; storage = nil; profile = nil
         stage = .unpaired
         message = "This phone no longer holds a LifeDrive identity."
@@ -191,13 +209,25 @@ final class AppModel: ObservableObject {
 
     func refresh() async {
         guard let client else { return }
+        let revision = listingRevision
+        refreshSequence += 1
+        let sequence = refreshSequence
         do {
             async let listing = client.list()
             async let deleted = client.listTrash()
-            objects = try await listing
-            if let nodeID = identity?.cacheIdentity { DriveListingCache.save(objects, nodeID: nodeID) }
-            trashed = (try? await deleted) ?? []
-            pending = (try? await client.pendingDeliveries()) ?? []
+            let listed = try await listing
+            // A read started before a write must not bring deleted rows back
+            // or erase a newly created folder. Pending edits also overlay reads
+            // started while their requests are still running.
+            guard revision == listingRevision, sequence == refreshSequence else { return }
+            objects = applyingFileChanges(to: listed)
+            if let nodeID = identity?.cacheIdentity { DriveListingCache.save(listed, nodeID: nodeID) }
+            let listedTrash = try? await deleted
+            guard revision == listingRevision, sequence == refreshSequence else { return }
+            if let listedTrash { trashed = listedTrash }
+            let deliveries = try? await client.pendingDeliveries()
+            guard revision == listingRevision, sequence == refreshSequence else { return }
+            if let deliveries { pending = deliveries }
         } catch {
             report(error)
         }
@@ -237,7 +267,8 @@ final class AppModel: ObservableObject {
     /// Every folder in the drive, for the pickers that move, copy, or aim an
     /// upload link at one.
     var folderPaths: [String] {
-        ["/"] + objects.filter(\.isFolder).map(\.path).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        ["/"] + objects.filter { $0.isFolder && !isChangingFile($0.path) }.map(\.path)
+            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
 
     func fileURL(for object: DriveObject) async -> URL? {
@@ -299,13 +330,43 @@ final class AppModel: ObservableObject {
     // MARK: - Writing
 
     func createFolder(named name: String, in parentPath: String) async {
-        // The created object comes back from the refresh that mutate runs, so
-        // the one returned here is deliberately dropped.
-        await mutate { _ = try await $0.createFolder(named: name, in: parentPath) }
+        guard let client else { return }
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard validFileName(name) else {
+            message = "That folder name cannot be used. Choose a shorter name without slashes or reserved names."
+            return
+        }
+        let path = (parentPath == "/" ? "" : parentPath) + "/" + name
+        guard !isChangingFile(path), !isChangingFile(parentPath) else {
+            message = "Wait for the current change to finish, then try again."
+            return
+        }
+        guard !objects.contains(where: { $0.path == path }) else {
+            message = "An item with that name already exists here."
+            return
+        }
+        guard let folder = DriveObject(.map([
+            "path": .string(path), "display_name": .string(name), "kind": .string("folder"),
+            "parent_path": .string(parentPath), "media_type": .string("inode/directory")
+        ])) else { return }
+        let change = beginFileChange(FileChange(added: [folder]))
+        busy = true
+        defer { busy = false }
+        do {
+            if let saved = try await client.createFolder(named: name, in: parentPath),
+               let index = objects.firstIndex(where: { $0.path == path }) {
+                objects[index] = saved
+            }
+            finishFileChange(change, succeeded: true)
+            await refresh()
+        } catch {
+            finishFileChange(change, succeeded: false)
+            report(error)
+        }
     }
 
     func rename(_ object: DriveObject, to name: String) async {
-        await mutate { try await $0.move(object.path, to: object.parentPath, named: name) }
+        await relocate([object], to: object.parentPath, named: name, copying: false, notifySuccess: false)
     }
 
     // MARK: - Several at once
@@ -318,31 +379,99 @@ final class AppModel: ObservableObject {
     /// several commits racing for one tree.
 
     func move(_ objects: [DriveObject], to parentPath: String) async {
-        await batch(objects, done: "moved") { try await $0.move($1.path, to: parentPath, named: $1.displayName) }
+        await relocate(objects, to: parentPath, copying: false, notifySuccess: false)
     }
 
     func copy(_ objects: [DriveObject], to parentPath: String) async {
-        await batch(objects, done: "copied") { try await $0.copy($1.path, to: parentPath, named: $1.displayName) }
+        await relocate(objects, to: parentPath, copying: true, notifySuccess: true)
+    }
+
+    /// Apply the complete subtree before sending requests, then settle each
+    /// selected root separately so a partial failure restores only that root.
+    private func relocate(_ selection: [DriveObject], to parentPath: String, named name: String? = nil,
+                          copying: Bool, notifySuccess: Bool = true) async {
+        guard client != nil, !selection.isEmpty else { return }
+        var planned: [(object: DriveObject, name: String, change: FileChange)] = []
+        var destinations: Set<String> = []
+        for object in selectedRoots(selection) {
+            let newName = (name ?? object.displayName).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard validFileName(newName) else {
+                message = "That name cannot be used. Choose a shorter name without slashes or reserved names."
+                return
+            }
+            let destination = (parentPath == "/" ? "" : parentPath) + "/" + newName
+            if !copying && destination == object.path { continue }
+            guard parentPath != object.path, !parentPath.hasPrefix(object.path + "/") else {
+                message = "A folder cannot be placed inside itself."
+                return
+            }
+            guard !isChangingFile(object.path), !isChangingFile(parentPath), !isChangingFile(destination),
+                  !fileChanges.values.contains(where: { change in
+                      change.added.contains { $0.path.hasPrefix(object.path + "/") } ||
+                      change.removedRoots.contains { $0.hasPrefix(object.path + "/") }
+                  }) else {
+                message = "Wait for the current change to finish, then try again."
+                return
+            }
+            guard !objects.contains(where: { $0.path == destination }), destinations.insert(destination).inserted else {
+                message = "An item with that name already exists in the destination folder."
+                return
+            }
+            let subtree = objects.filter { $0.path == object.path || $0.path.hasPrefix(object.path + "/") }
+            guard subtree.contains(where: { $0.path == object.path }) else {
+                message = "That item is no longer here. Refresh the folder and try again."
+                return
+            }
+            let added = subtree.map {
+                DriveObject(relocating: $0, to: destination + String($0.path.dropFirst(object.path.count)))
+            }
+            planned.append((object, newName, FileChange(added: added, removed: copying ? [] : subtree,
+                                                       removedRoots: copying ? [] : [object.path])))
+        }
+        let names = Dictionary(uniqueKeysWithValues: planned.map { ($0.object.path, $0.name) })
+        var changes: [String: UUID] = [:]
+        for item in planned { changes[item.object.path] = beginFileChange(item.change) }
+        await batch(planned.map(\.object), done: copying ? "copied" : "moved", notifySuccess: notifySuccess,
+                    settled: { object, succeeded in
+            if let change = changes[object.path] { self.finishFileChange(change, succeeded: succeeded) }
+        }) { client, object in
+            let newName = names[object.path] ?? object.displayName
+            if copying { try await client.copy(object.path, to: parentPath, named: newName) }
+            else { try await client.move(object.path, to: parentPath, named: newName) }
+        }
     }
 
     func trash(_ objects: [DriveObject]) async {
-        // The rows go at once, as a single trash does, folders taking their
-        // contents with them.
-        let doomed = Set(objects.map(\.path))
-        self.objects.removeAll { candidate in
-            doomed.contains(candidate.path) || doomed.contains { candidate.path.hasPrefix($0 + "/") }
+        guard client != nil else { return }
+        // Trashing a parent already trashes its descendants. Send each root
+        // once, and retain its own rollback even if the final refresh fails.
+        let roots = selectedRoots(objects)
+        guard !roots.contains(where: { object in
+            isChangingFile(object.path) || fileChanges.values.contains { change in
+                change.added.contains { $0.path.hasPrefix(object.path + "/") } ||
+                change.removedRoots.contains { $0.hasPrefix(object.path + "/") }
+            }
+        }) else {
+            message = "Wait for the current change to finish, then try again."
+            return
         }
-        await batch(objects, done: "moved to Trash") { try await $0.trash($1.path) }
+        var changes: [String: UUID] = [:]
+        for object in roots { changes[object.path] = beginTrash(object) }
+        await batch(roots, done: "moved to Trash", notifySuccess: false, settled: { object, succeeded in
+            if let change = changes[object.path] { self.finishFileChange(change, succeeded: succeeded) }
+        }) { try await $0.trash($1.path) }
     }
 
     /// Runs one change over a selection and says what actually landed.
     ///
-    /// No undo on the failing path, unlike the single-object `mutate`: the
-    /// refresh at the end is authoritative, so whatever did not happen comes
-    /// back in the listing on its own. What a batch does need is a count --
+    /// Optimistic callers settle each item separately, including rollback on
+    /// refusal; this must not depend on a second network call succeeding.
+    /// A batch also needs a count --
     /// half a selection succeeding is the case worth reporting, and a silent
     /// partial failure would leave someone believing the rest went too.
     private func batch(_ objects: [DriveObject], done verb: String,
+                       notifySuccess: Bool = true,
+                       settled: ((DriveObject, Bool) -> Void)? = nil,
                        _ body: @Sendable (DriveClient, DriveObject) async throws -> Void) async {
         guard let client, !objects.isEmpty else { return }
         busy = true
@@ -353,13 +482,15 @@ final class AppModel: ObservableObject {
             do {
                 try await body(client, object)
                 completed += 1
+                settled?(object, true)
             } catch {
+                settled?(object, false)
                 refusal = error
             }
         }
         await refresh()
         if completed == objects.count {
-            showToast("\(completed) item\(completed == 1 ? "" : "s") \(verb).")
+            if notifySuccess { showToast("\(completed) item\(completed == 1 ? "" : "s") \(verb).") }
         } else if completed == 0, let refusal {
             report(refusal)
         } else {
@@ -371,18 +502,14 @@ final class AppModel: ObservableObject {
     ///
     /// A trash is an RPC and a full re-list away from being visible, which on a
     /// household connection is long enough to read as nothing having happened
-    /// and to invite a second tap. The refresh that follows is what the listing
-    /// actually settles to either way; a refusal puts the object back and says
-    /// why, which is the one case the old order was buying and the reason the
-    /// previous listing is kept rather than the row rebuilt.
+    /// and to invite a second tap. A refusal restores just the affected rows
+    /// and explains why; a refresh confirms the resulting listing.
     ///
     /// A folder takes its contents with it. They are held flat in `objects`, so
     /// leaving them would keep the folder's children in the pickers that list
     /// every folder, pointing inside something no longer there.
     func trash(_ object: DriveObject) async {
-        let previous = objects
-        objects.removeAll { $0.path == object.path || $0.path.hasPrefix(object.path + "/") }
-        await mutate(revert: { self.objects = previous }) { try await $0.trash(object.path) }
+        await trash([object])
     }
 
     func restore(_ object: DriveObject) async {
@@ -559,6 +686,62 @@ final class AppModel: ObservableObject {
     }
 
     // MARK: - Plumbing
+
+    private func validFileName(_ name: String) -> Bool {
+        !name.isEmpty && name != "." && name != ".." && name.utf8.count <= 255 &&
+        ![".lifedrive-trash", ".lifedrive-pending"].contains(name) &&
+        !name.contains("/") && !name.contains("\\") && !name.contains("\0")
+    }
+
+    private func selectedRoots(_ selection: [DriveObject]) -> [DriveObject] {
+        var seen: Set<String> = []
+        return selection.filter { object in
+            seen.insert(object.path).inserted && !selection.contains { object.path.hasPrefix($0.path + "/") }
+        }
+    }
+
+    private func applyingFileChanges(to listing: [DriveObject]) -> [DriveObject] {
+        let changes = Array(fileChanges.values)
+        var result = listing
+        for change in changes {
+            for added in change.added where !result.contains(where: { $0.path == added.path }) {
+                result.append(added)
+            }
+        }
+        let removed = changes.reduce(into: Set<String>()) { $0.formUnion($1.removedRoots) }
+        result.removeAll { object in
+            removed.contains(object.path) || removed.contains { object.path.hasPrefix($0 + "/") }
+        }
+        return result
+    }
+
+    private func beginFileChange(_ change: FileChange) -> UUID {
+        let token = UUID()
+        fileChanges[token] = change
+        listingRevision += 1
+        objects = applyingFileChanges(to: objects)
+        return token
+    }
+
+    private func beginTrash(_ object: DriveObject) -> UUID {
+        let removed = objects.filter { $0.path == object.path || $0.path.hasPrefix(object.path + "/") }
+        return beginFileChange(FileChange(removed: removed, removedRoots: [object.path]))
+    }
+
+    private func finishFileChange(_ token: UUID, succeeded: Bool) {
+        guard let change = fileChanges.removeValue(forKey: token) else { return }
+        listingRevision += 1
+        if !succeeded {
+            let added = Set(change.added.map(\.path))
+            objects.removeAll { added.contains($0.path) }
+            // Restore only this request's rows, preserving other changes made
+            // while the node was answering.
+            for removed in change.removed where !objects.contains(where: { $0.path == removed.path }) {
+                objects.append(removed)
+            }
+        }
+        objects = applyingFileChanges(to: objects)
+    }
 
     /// Runs a change and re-lists after it.
     ///

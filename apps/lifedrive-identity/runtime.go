@@ -106,10 +106,20 @@ func (rt *runtime) command(args ...string) error {
 	return nil
 }
 
-// How long lpki signs the login passport for, in hours. The session Leither
-// returns lives no longer than this, so the two are one constant rather than a
-// literal in the command and an assumption in the cache.
-const passportHours = 1
+// lpki signppt counts in minutes, not hours -- its own help says so, and its
+// example uses 720 for twelve hours. One minute is ample: the passport is
+// presented once, immediately, to LoginWithPPT, and never stored.
+const passportMinutes = 1
+
+// How long to keep reusing the session that login returns.
+//
+// This is deliberately not derived from the passport window. The session
+// outlives it by a long way: minipc's log shows one sid serving requests over
+// 44 minutes, across gaps of 7 and 36, and changing only when the service
+// restarted. Leither does not publish the session lifetime, so this is a
+// conservative reuse window rather than a known expiry -- a session that dies
+// sooner is still caught by the authorization failure that purges it.
+const sessionLifetime = 55 * time.Minute
 
 type session struct {
 	sid     string
@@ -148,7 +158,7 @@ func (rt *runtime) login(u *user) (string, error) {
 	if err := os.Chmod(cert, 0600); err != nil {
 		return "", err
 	}
-	if err := rt.command("lpki", "signppt", "-c", cert, "-p", strconv.Itoa(passportHours), "-m", "CertFor=Self", "-o", ppt); err != nil {
+	if err := rt.command("lpki", "signppt", "-c", cert, "-p", strconv.Itoa(passportMinutes), "-m", "CertFor=Self", "-o", ppt); err != nil {
 		return "", err
 	}
 	defer os.Remove(ppt)
@@ -167,7 +177,7 @@ func (rt *runtime) login(u *user) (string, error) {
 		return "", errors.New("user authority changed; refusing replacement")
 	}
 	u.AuthorityUID = result.Uid
-	rt.sessions[u.ID] = session{sid: result.Sid, expires: time.Now().Add(passportHours*time.Hour - 5*time.Minute)}
+	rt.sessions[u.ID] = session{sid: result.Sid, expires: time.Now().Add(sessionLifetime)}
 	return result.Sid, nil
 }
 func (rt *runtime) provision(u *user) error {

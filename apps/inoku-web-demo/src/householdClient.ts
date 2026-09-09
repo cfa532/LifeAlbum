@@ -1,23 +1,105 @@
-// Browser keys live only in this page. Native devices keep their own keys.
+// Persist only this browser's approved session, never the phone's identity.
 import { sealHousehold } from "./householdTransport";
 import { ed25519 } from "@noble/curves/ed25519.js";
 import { useNode, nodeUrl, LIFEDRIVE_APP_ID } from "./leitherRuntime";
 import { runPublic } from "./leitherClient";
 export type HouseholdBinding = { user_id: string; device_id: string; node_id: string; endpoint: string; drive_mid: string; identity_mid: string; display_name: string; administrator: boolean; manage_devices: boolean };
 export type Invitation = { type: string; transport?: string; transport_key?: string; version: number; request_id: string; secret: string; node_id: string; endpoint: string; app_id: string; expires: number };
-type Saved = { privateKey: Uint8Array; publicKey: string; invitation: Invitation; binding?: HouseholdBinding };
+type Saved = { privateKey: Uint8Array; publicKey: string; invitation: Invitation; binding?: HouseholdBinding; expiresAt?: number };
 let saved: Saved | undefined;
+const sessionScope = `${LIFEDRIVE_APP_ID}:${new URLSearchParams(location.search).get("n") || location.origin}`;
+const sessionStore = "sessions";
+export class HouseholdSessionEnded extends Error {
+  constructor() { super("This browser’s session expired or was removed. Scan a new code with your phone to pair again."); }
+}
+
+async function sessionDatabase(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open("lifedrive-browser-sessions-v1", 1);
+    request.onupgradeneeded = () => request.result.createObjectStore(sessionStore);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(new Error("This browser could not open its saved session. Allow site storage to stay paired."));
+  });
+}
+
+// Compare the public key before updating/deleting so a late request in another
+// tab cannot overwrite a newer pairing or resurrect a forgotten session.
+async function storedSession(mode: "read" | "save" | "refresh" | "delete", value?: Saved): Promise<Saved | undefined> {
+  const database = await sessionDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = database.transaction(sessionStore, mode === "read" ? "readonly" : "readwrite");
+    const records = transaction.objectStore(sessionStore);
+    const request = records.get(sessionScope);
+    let result: Saved | undefined;
+    request.onsuccess = () => {
+      result = request.result as Saved | undefined;
+      if (mode === "save" && saved !== value) { transaction.abort(); return; }
+      if (mode === "save" || (mode === "refresh" && result?.publicKey === value?.publicKey)) {
+        // Concurrent responses may arrive out of order; never shorten expiry.
+        records.put({...value!, expiresAt: Math.max(value?.expiresAt ?? 0, result?.publicKey === value?.publicKey ? result?.expiresAt ?? 0 : 0)}, sessionScope);
+      } else if (mode === "delete" && (!value || result?.publicKey === value.publicKey)) records.delete(sessionScope);
+    };
+    transaction.oncomplete = () => { database.close(); resolve(result); };
+    transaction.onabort = transaction.onerror = () => { database.close(); reject(new Error("This browser could not save its session. Allow site storage to stay paired.")); };
+  });
+}
 function base64url(bytes: Uint8Array) { let binary="";for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(binary).replaceAll("+","-").replaceAll("/","_").replace(/=+$/,""); }
 export function householdNonce() { return base64url(crypto.getRandomValues(new Uint8Array(32))); }
-async function store(_value?: Saved) { /* No persistent browser device key. */ }
-export async function loadHousehold() { return saved?.binding; }
-export async function forgetHouseholdDevice() { saved?.privateKey.fill(0); saved=undefined; }
+async function store(value?: Saved) {
+  // A QR request is not an approved session. It stays in memory until approval.
+  if (value?.binding) {
+    if (!value.expiresAt) throw new Error("Update your node’s identity service to keep this browser paired for seven days of inactivity.");
+    await storedSession("save", value);
+  }
+}
+export async function loadHousehold() {
+  if (!saved) {
+    const record = await storedSession("read");
+    if (record) {
+      const node = new URLSearchParams(location.search).get("n");
+      const valid = record.binding && record.invitation?.app_id === LIFEDRIVE_APP_ID &&
+        (!node || record.invitation.node_id === node) && record.binding.node_id === record.invitation.node_id &&
+        record.privateKey instanceof Uint8Array && record.privateKey.length === 32 &&
+        base64url(ed25519.getPublicKey(record.privateKey)) === record.publicKey;
+      if (!valid || !Number.isFinite(record.expiresAt) || !record.expiresAt || record.expiresAt <= Date.now()) {
+        await storedSession("delete", record);
+        if (record.privateKey instanceof Uint8Array) record.privateKey.fill(0);
+        if (valid) throw new HouseholdSessionEnded();
+      } else saved = record;
+    }
+  }
+  return saved?.binding;
+}
+export async function forgetHouseholdDevice() {
+  const current = saved;
+  await storedSession("delete", current);
+  current?.privateKey.fill(0);
+  if (saved === current) saved = undefined;
+}
+
+async function acceptResponse<T>(current: Saved, result: {success?: boolean; data?: unknown; session_expires_at?: number; error?: {code?: string}}): Promise<T> {
+  if (saved !== current) throw new Error("This browser’s pairing changed. Please try again.");
+  if (result.success !== true) {
+    const code = result.error?.code || "The node refused this request.";
+    if (current.binding && (code === "device access revoked or not enrolled" || code === "browser access revoked")) {
+      if (saved === current) await forgetHouseholdDevice();
+      throw new HouseholdSessionEnded();
+    }
+    throw new Error(code);
+  }
+  if (typeof result.session_expires_at === "number" && result.session_expires_at > 0) {
+    current.expiresAt = Math.max(current.expiresAt ?? 0, result.session_expires_at * 1000);
+    if (current.binding) await storedSession("refresh", current);
+  }
+  return result.data as T;
+}
 
 export async function beginBrowserPairing(label: string) {
   const nodeID = new URLSearchParams(location.search).get("n");
   if (nodeID) await useNode(nodeID);
-  const info = await runPublic<{node_id:string;app_id:string;transport_key:string;browser_pairing:number}>("household_info");
+  const info = await runPublic<{node_id:string;app_id:string;transport_key:string;browser_pairing:number;browser_idle_seconds?:number}>("household_info");
   if (info.browser_pairing !== 1 || info.app_id !== LIFEDRIVE_APP_ID || (nodeID && info.node_id !== nodeID)) throw new Error("Update the node’s household service to enable browser pairing.");
+  if (info.browser_idle_seconds !== 7*24*60*60) throw new Error("Update your node’s identity service to keep this browser paired for seven days of inactivity.");
   label = label.trim();
   if (!label || label.length > 80 || new TextEncoder().encode(label).length > 240 || /[\r\n\0]/.test(label)) throw new Error("Enter a browser name of up to 80 characters.");
   await forgetHouseholdDevice();
@@ -36,12 +118,18 @@ export async function finishBrowserPairing() {
   if (!current || current.invitation.type !== "lifedrive-browser-pair") throw new Error("Show a new browser code.");
   const result = await householdCall<HouseholdBinding & {status?:string}>("devices.browser_status",{request_id:current.invitation.request_id});
   if (saved !== current) throw new Error("Browser code replaced.");
-  if (result.user_id) current.binding = result;
+  if (result.user_id) { current.binding = result; await store(current); }
   return result;
 }
 export async function householdCall<T = Record<string, unknown>>(op: string, values: Record<string, string> = {}, chunk?: Uint8Array): Promise<T> {
   const current = saved;
   if (!current) throw new Error("Pair this browser from your mobile app first.");
+  if (current.binding && current.expiresAt && current.expiresAt <= Date.now()) {
+    // Another tab may have used the same session while this tab was asleep.
+    const latest = await storedSession("read");
+    if (latest?.publicKey === current.publicKey && latest.expiresAt && latest.expiresAt > Date.now()) current.expiresAt = latest.expiresAt;
+    else { await forgetHouseholdDevice(); throw new HouseholdSessionEnded(); }
+  }
   const endpoint = new URL(current.invitation.endpoint);
   if (current.invitation.transport !== "leither" && (endpoint.protocol !== "https:" || endpoint.origin !== location.origin)) throw new Error("Open this household’s secure address before importing its invitation.");
   const body: Record<string, unknown> = { op, values, node_id: current.invitation.node_id, nonce: householdNonce(), time: Math.floor(Date.now() / 1000) };
@@ -55,14 +143,13 @@ export async function householdCall<T = Record<string, unknown>>(op: string, val
     await useNode(current.invitation.node_id);
     const sealed = sealHousehold(current.invitation.node_id,current.invitation.transport_key??"",{body:raw,device_key:current.publicKey,signature:base64url(signature)});
     const result=sealed.open(await runPublic<{nonce:string;data:string}>("household_request", {packet:sealed.packet}));
-    if(result.success!==true)throw new Error(result.error?.code||"The node refused this request.");
-    return result.data as T;
+    return acceptResponse<T>(current, result);
   }
   const response = await fetch(`${endpoint.origin}/v1/request`, { method: "POST", credentials: "omit", redirect: "error", cache: "no-store",
     headers: { "Content-Type": "application/json", "X-LifeDrive-Key": current.publicKey, "X-LifeDrive-Signature": base64url(new Uint8Array(signature)) }, body: raw });
   const result = await response.json();
-  if (!response.ok || result.success !== true) throw new Error(result.error?.code || "The household node could not complete this request.");
-  return result.data as T;
+  if (!response.ok) result.success = false;
+  return acceptResponse<T>(current, result);
 }
 export async function pairHousehold(text: string, label: string) {
   if (text.length > 65536) throw new Error("Invitation is too large.");

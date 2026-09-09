@@ -74,6 +74,18 @@ func randomID() string {
 }
 func digest(value string) string { b := sha256.Sum256([]byte(value)); return hex.EncodeToString(b[:]) }
 func now() int64                 { return time.Now().Unix() }
+
+const browserSessionIdleSeconds int64 = 7 * 24 * 60 * 60
+
+// Called only for a successful authenticated request, after access checks.
+// Expired or revoked devices must never be revived by a late response.
+func refreshBrowserSession(d *device) {
+	if d != nil && d.Platform == "browser" && active(d) {
+		d.LastSeen = now()
+		d.ExpiresAt = d.LastSeen + browserSessionIdleSeconds
+	}
+}
+
 func active(d *device) bool {
 	return d != nil && d.State == "active" && (d.ExpiresAt == 0 || d.ExpiresAt > now())
 }

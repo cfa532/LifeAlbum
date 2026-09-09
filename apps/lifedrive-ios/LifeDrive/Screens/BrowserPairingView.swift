@@ -112,7 +112,7 @@ private struct HouseholdBrowserScanner: View {
                         Button("Scan again") { self.failure = nil; code = nil }
                     } else if let code {
                         Text("Pair \(code.label)?").font(.headline)
-                        Text("Allow this browser to access your personal drive for up to eight hours.").multilineTextAlignment(.center)
+                        Text("Keep this browser paired until it has been inactive for seven days. You can remove its access from My devices at any time.").multilineTextAlignment(.center)
                         Button("Approve browser") { approve(code) }.buttonStyle(.borderedProminent)
                         Button("Cancel") { self.code = nil }
                     }

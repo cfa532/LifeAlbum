@@ -12,7 +12,7 @@ contract; dated deployment and failure history lives in the session records.
 - Separate Leither authority, private drive File MiMei, and identity File MiMei per person.
 - Signed, replay-protected device requests; no user-authority SID or Leither upload handle reaches a client.
 - User identity invitation files, approval codes, device lists, renaming, management permission, and revocation.
-- Temporary, per-tab browser keys with server-enforced eight-hour expiry; persistent native keys in iOS Keychain.
+- Browser sessions persist across restarts and expire after seven days without successful authenticated use; native keys remain in iOS Keychain. See [browser session storage and expiry](../../docs/LIFEDRIVE_QR_LOGIN.md#household-pairing-current-source).
 - Device-scoped uploads and expiring download tickets, checked again after every bounded file chunk.
 - Per-drive staging reconstructed from committed state, serialized mutations, and no fallback to a new empty drive when an existing drive cannot be read.
 - Older encrypted recovery APIs and formats remain for compatibility. Recovery export and secret entry are removed from the app; a dedicated node-operator repair command remains future work.

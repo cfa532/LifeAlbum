@@ -280,12 +280,21 @@ func (s *service) handle(w http.ResponseWriter, r *http.Request) {
 		failure(w, err)
 		return
 	}
+	// Only successful signed activity renews a browser session. Public health
+	// checks and merely leaving a tab open do not keep it alive.
+	sessionExpiresAt := int64(0)
+	if owner, device := s.findDevice(key); owner != nil && owner.State == "active" {
+		refreshBrowserSession(device)
+		if device.Platform == "browser" {
+			sessionExpiresAt = device.ExpiresAt
+		}
+	}
 	if err = s.save(); err != nil {
 		s.fatal = true
 		failure(w, errors.New("identity storage unavailable"))
 		return
 	}
-	reply(w, 200, map[string]any{"success": true, "data": result})
+	reply(w, 200, map[string]any{"success": true, "data": result, "session_expires_at": sessionExpiresAt})
 }
 func require(condition bool, message string) error {
 	if !condition {
@@ -578,7 +587,7 @@ func (s *service) manage(u *user, d *device, r request) (any, error) {
 		i.State = "active"
 		expires := int64(0)
 		if i.Platform == "browser" {
-			expires = now() + 8*60*60
+			expires = now() + browserSessionIdleSeconds
 		}
 		u.Devices[i.DeviceID] = &device{ExpiresAt: expires, ID: i.DeviceID, PublicKey: i.PublicKey, Label: i.Label, Platform: i.Platform, Manager: i.Platform != "browser", State: "active", AddedAt: now()}
 		s.audit(d.ID, i.DeviceID, r.Op)

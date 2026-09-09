@@ -25,7 +25,7 @@ func (s *service) householdRPC() http.Handler {
 	rpc.MaxRequestLength = 10 * 1024 * 1024
 	slots := make(chan struct{}, 8)
 	rpc.AddFunction(func() (string, error) {
-		value, err := json.Marshal(map[string]any{"node_id": s.cfg.NodeID, "app_id": s.cfg.AppID, "transport_key": base64.RawURLEncoding.EncodeToString(s.tunnelKey.PublicKey().Bytes()), "browser_pairing": 1})
+		value, err := json.Marshal(map[string]any{"node_id": s.cfg.NodeID, "app_id": s.cfg.AppID, "transport_key": base64.RawURLEncoding.EncodeToString(s.tunnelKey.PublicKey().Bytes()), "browser_pairing": 1, "browser_idle_seconds": browserSessionIdleSeconds})
 		return string(value), err
 	}, "HouseholdInfo")
 	// InitStubByUrl does not expose Client.Close. HouseholdClose releases each

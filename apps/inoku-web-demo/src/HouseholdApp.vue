@@ -1,19 +1,23 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, nextTick, ref } from "vue";
 import QRCode from "qrcode";
-import { householdNonce, beginBrowserPairing, finishBrowserPairing, forgetHouseholdDevice, householdCall, householdFile, loadHousehold, type HouseholdBinding } from "./householdClient";
+import { Camera, RefreshCw, ShieldCheck } from "lucide-vue-next";
+import { defaultBrowserName } from "./browserName";
+import { householdNonce, beginBrowserPairing, finishBrowserPairing, forgetHouseholdDevice, householdCall, householdFile, loadHousehold, HouseholdSessionEnded, type HouseholdBinding } from "./householdClient";
 
 type FileRow = {path:string;display_name:string;kind:string;plaintext_size:number;trash_path?:string};
 type Device = {id:string;label:string;platform:string;state:string;last_seen:number;manage_devices:boolean};
 type Pending = {request_id:string;label:string;verification_code:string};
-const binding=ref<HouseholdBinding>();const label=ref("My browser");const qrCanvas=ref<HTMLCanvasElement>();
+const binding=ref<HouseholdBinding>();const label=ref(defaultBrowserName());const qrCanvas=ref<HTMLCanvasElement>();
 const qrReady=ref(false);const pairingStatus=ref("");
+const restoring=ref(true),restoreAvailable=ref(false);
 let pairingGeneration=0,pollTimer:number|undefined;
 const error=ref("");const busy=ref(false);const tab=ref("files");const files=ref<FileRow[]>([]);const trash=ref<FileRow[]>([]);
 const devices=ref<Device[]>([]);const pending=ref<Pending[]>([]);const folder=ref("/");const newName=ref("");const selected=ref<FileRow>();
 const rename=ref("");const devicesName=ref("");const targetDevice=ref<Device>();const name=ref("");const bio=ref("");const progress=ref("");
 const children=computed(()=>files.value.filter(f=>f.path.slice(0,f.path.lastIndexOf("/"))===(folder.value==="/"?"":folder.value)));
-async function act(fn:()=>Promise<void>){busy.value=true;error.value="";try{await fn()}catch(e){error.value=e instanceof Error?e.message:"Request failed"}finally{busy.value=false}}
+function clearSessionView(){stopPairing();binding.value=undefined;files.value=[];trash.value=[];devices.value=[];pending.value=[];selected.value=undefined;targetDevice.value=undefined;folder.value="/";tab.value="files";name.value="";bio.value="";progress.value="";pairingStatus.value="";restoreAvailable.value=false}
+async function act(fn:()=>Promise<void>){busy.value=true;error.value="";try{await fn()}catch(e){if(e instanceof HouseholdSessionEnded)clearSessionView();error.value=e instanceof Error?e.message:"Request failed"}finally{busy.value=false}}
 async function refresh(){
   if(!binding.value)return;
   files.value=(await householdCall<{objects:FileRow[]}>("drive_list")).objects;
@@ -21,6 +25,7 @@ async function refresh(){
 async function adopt(value:HouseholdBinding){binding.value=value;name.value=value.display_name;await refresh()}
 function stopPairing(){pairingGeneration++;window.clearTimeout(pollTimer);qrReady.value=false}
 async function pair(){
+  if(busy.value)return;
   stopPairing();const generation=pairingGeneration;
   await act(async()=>{
     pairingStatus.value="Connecting to your node…";
@@ -53,7 +58,18 @@ async function show(value:string){tab.value=value;await act(async()=>{
 async function invite(op:string){await act(async()=>{const result=await householdCall(op);const url=URL.createObjectURL(new Blob([JSON.stringify(result,null,2)],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download="lifedrive-user.identity.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)})}
 async function approve(row:Pending){if(!confirm(`Does the new device show ${row.verification_code}?`))return;await act(async()=>{await householdCall("devices.approve",{request_id:row.request_id,verification_code:row.verification_code});pending.value=pending.value.filter(p=>p.request_id!==row.request_id);devices.value=(await householdCall<{devices:Device[]}>("devices.list")).devices})}
 async function revoke(row:Device){if(!confirm(`Remove access for ${row.label}? Downloaded copies remain on that device.`))return;await act(async()=>{await householdCall("devices.revoke",{device_id:row.id});if(row.id===binding.value?.device_id){await forget();return};row.state="revoked"})}
-async function forget(){stopPairing();await forgetHouseholdDevice();binding.value=undefined;files.value=[];devices.value=[];pending.value=[];await pair()}
+async function forget(){await forgetHouseholdDevice();clearSessionView();error.value="";label.value=defaultBrowserName()}
+async function restoreSession(){
+  restoring.value=true;
+  await act(async()=>{
+    const stored=await loadHousehold();
+    if(!stored){restoreAvailable.value=false;return}
+    restoreAvailable.value=true;
+    const current=await householdCall<HouseholdBinding>("identity.get");
+    await adopt(current);restoreAvailable.value=false;
+  });
+  restoring.value=false;
+}
 async function open(row:FileRow){if(row.kind==="folder"){folder.value=row.path;return};await act(async()=>{const url=await householdFile(row.path);const a=document.createElement("a");a.href=url;a.download=row.display_name;a.rel="noreferrer";a.click()})}
 async function createFolder(){await act(async()=>{await householdCall("folder_create",{name:newName.value,parent_path:folder.value});newName.value="";await refresh()})}
 async function upload(event:Event){const picked=Array.from((event.target as HTMLInputElement).files??[]);await act(async()=>{
@@ -68,24 +84,43 @@ async function move(){if(!selected.value)return;await act(async()=>{await househ
 async function remove(row:FileRow){await act(async()=>{await householdCall("object_trash",{path:row.path});await refresh()})}
 async function restore(row:FileRow){await act(async()=>{await householdCall("trash_restore",{trash_path:row.trash_path??"",destination_parent:"/",name:row.display_name});trash.value=trash.value.filter(f=>f!==row)})}
 async function purge(row:FileRow){if(!confirm(`Permanently delete ${row.display_name}?`))return;await act(async()=>{await householdCall("object_purge",{trash_path:row.trash_path??""});trash.value=trash.value.filter(f=>f!==row)})}
-onMounted(async()=>{const stored=await loadHousehold();if(stored){await act(async()=>{const current=await householdCall<HouseholdBinding>("identity.get");await adopt(current)})}else await pair()});
+onMounted(restoreSession);
 onUnmounted(stopPairing);
 </script>
 
 <template>
-  <main class="household-app">
+  <main v-if="!binding" class="owner-auth-shell household-pairing-shell">
+    <section class="owner-auth-card household-pairing-card" aria-labelledby="household-pairing-title">
+      <div class="owner-auth-brand"><span class="brand-mark" aria-hidden="true"><span class="brand-seed"></span></span><strong>Inoku</strong></div>
+      <div class="owner-auth-device">
+        <span class="owner-auth-shield" aria-hidden="true"><ShieldCheck :size="29"/></span>
+        <p class="eyebrow">YOUR LIFEDRIVE</p>
+        <h1 id="household-pairing-title">{{restoring?'Opening your LifeDrive':restoreAvailable?'Reconnect to your drive':'Scan with your phone'}}</h1>
+        <template v-if="restoring||restoreAvailable">
+          <p>{{restoring?'Checking this browser’s saved pairing with your node…':'Your saved pairing is still here. Reconnect when your node is available.'}}</p>
+          <p v-if="error" role="alert" class="owner-auth-error">{{error}}</p>
+          <button class="primary-button owner-auth-submit" :disabled="busy" @click="restoreSession"><RefreshCw :size="17" :class="{'preview-spinner':busy}"/>{{busy?'Connecting…':'Try reconnecting'}}</button>
+          <button v-if="!busy" class="owner-auth-secondary" @click="act(forget)">Pair this browser again</button>
+        </template>
+        <template v-else>
+        <p>Open LifeDrive on your phone and scan this code. Approve this browser to open your drive; your phone’s identity stays on the phone.</p>
+        <form @submit.prevent="pair">
+          <label class="field-label">This browser’s name<input v-model="label" maxlength="80" autocomplete="off" required :disabled="busy||qrReady"/></label>
+          <canvas v-show="qrReady" ref="qrCanvas" class="household-pairing-code" role="img" aria-label="Scan this pairing code with LifeDrive on your phone"></canvas>
+          <p v-if="error" role="alert" class="owner-auth-error">{{error}}</p>
+          <p v-else-if="pairingStatus" class="household-pairing-status" role="status"><RefreshCw v-if="busy" :size="15" class="preview-spinner"/>{{pairingStatus}}</p>
+          <button class="primary-button owner-auth-submit" type="submit" :disabled="busy||!label.trim()"><RefreshCw v-if="busy" :size="17" class="preview-spinner"/><Camera v-else :size="17"/>{{busy?'Preparing code…':qrReady?'Show a new code':'Show the code'}}</button>
+        </form>
+        <p class="household-pairing-help">On your phone: <strong>Settings → My devices → Pair a browser</strong></p>
+        </template>
+        <small>This browser stays paired when you close or reopen it. Access expires after seven days without use. You can remove it from My devices on your phone at any time.</small>
+      </div>
+    </section>
+  </main>
+  <main v-else class="household-app">
     <header><a href="?household=1" class="brand">inoku <span>LifeDrive</span></a><span v-if="binding">{{binding.display_name}}’s drive</span></header>
     <p v-if="error" role="alert" class="notice">{{error}}</p>
-    <section v-if="!binding" class="pair-card">
-      <p class="eyebrow">YOUR FILES, YOUR OWN SPACE</p><h1>Bring your drive to this device.</h1>
-      <p>Open <strong>Settings → My devices → Pair a browser</strong> on your phone. Scan this code and approve this browser.</p>
-      <label>This browser’s name<input v-model="label" maxlength="80" autocomplete="off" :disabled="busy||qrReady"></label>
-      <canvas v-show="qrReady" ref="qrCanvas" aria-label="Scan this pairing code with LifeDrive on your phone" style="max-width:100%;height:auto"></canvas>
-      <p role="status">{{pairingStatus}}</p>
-      <button :disabled="busy" @click="pair">{{busy?'Preparing code…':'Show a new code'}}</button>
-      <p class="muted">Node setup and invitations for new people are handled in the mobile app. This tab receives its own removable session, valid for up to eight hours. Closing or reloading the page requires pairing again.</p>
-    </section>
-    <div v-else class="workspace">
+    <div class="workspace">
       <nav aria-label="Drive navigation"><button v-for="item in ['files','trash','devices','profile']" :key="item" :aria-current="tab===item?'page':undefined" @click="show(item)">{{item==='devices'?'My devices':item}}</button></nav>
       <section v-if="tab==='files'">
         <div class="title-row"><h1>My files</h1><label class="file-button">Upload files<input type="file" multiple :disabled="busy" @change="upload"></label></div>
@@ -111,5 +146,13 @@ onUnmounted(stopPairing);
 </template>
 
 <style scoped>
-.household-app{max-width:1160px;margin:auto;padding:32px;color:#283c34;font:16px/1.6 system-ui;background:#f5f3ed;min-height:100vh}.household-app header,.title-row,.actions{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}.brand{font-size:30px;font-weight:750;color:inherit;text-decoration:none}.brand span{font-size:14px;font-weight:500;margin-left:12px}.pair-card{max-width:600px;margin:72px auto;background:#fffdf8;border:1px solid #dfdfd4;border-radius:24px;padding:36px}.eyebrow{font-size:11px;letter-spacing:.15em;color:#657f60}.household-app h1{font-size:32px;line-height:1.2;margin-bottom:24px}.household-app label{display:block;margin:16px 0}.household-app input,.household-app textarea{display:block;width:100%;box-sizing:border-box;border:1px solid #cbd1c6;border-radius:9px;background:#fffdf8;padding:11px;font:inherit}.household-app button,.file-button{cursor:pointer;border:1px solid #bbc9b9;border-radius:9px;background:#e2eadc;color:#283c34;padding:9px 15px;font:inherit}.household-app button:disabled{opacity:.5;cursor:wait}.household-app button:focus-visible,.household-app input:focus-visible,.household-app textarea:focus-visible{outline:3px solid #7f9e6f;outline-offset:2px}.file-button input{display:none}.notice{padding:16px;background:#fbe8dc;border-radius:12px}.muted,.empty{color:#637065}.approval{background:#eaf0e4;padding:20px;margin:18px 0;border-radius:12px;display:flex;flex-wrap:wrap;align-items:center;gap:20px}.approval strong{font-family:monospace;font-size:24px}.workspace{display:grid;grid-template-columns:170px 1fr;gap:36px;margin-top:48px}.workspace nav{display:flex;flex-direction:column;gap:8px}.workspace nav button{text-align:left;text-transform:capitalize;background:transparent;border-color:transparent}.workspace nav button[aria-current]{background:#e2eadc}.rows{list-style:none;padding:0}.rows li{display:flex;align-items:center;gap:16px;border-bottom:1px solid #dcdfd3;padding:16px 0}.rows li>:first-child{flex:1}.rows small{display:block;color:#637065}.file-name{text-align:left;background:transparent!important;border:none!important}.empty{padding:48px 0}.secondary{display:block;margin-top:32px}.household-app form{max-width:500px}@media(max-width:700px){.household-app{padding:20px}.pair-card{margin:30px auto;padding:24px}.workspace{grid-template-columns:1fr;gap:16px}.workspace nav{flex-direction:row;flex-wrap:wrap}.rows li{flex-wrap:wrap}.rows li>:first-child{flex-basis:100%}}
+.household-pairing-shell{padding:22px 20px;min-height:100svh}
+.household-pairing-card{padding:38px;border-radius:28px}
+.household-pairing-code{display:block;width:300px;max-width:100%;height:auto;margin:24px auto 0;border-radius:14px;background:#fff;box-shadow:0 1px 3px rgba(20,44,28,.16)}
+.household-pairing-status{display:flex;align-items:center;gap:8px;margin:16px 0 0;color:var(--muted);font-size:13px;line-height:1.5}
+.household-pairing-status svg{flex-shrink:0}
+.owner-auth-device > .household-pairing-help{margin:0 0 16px;color:#4e6d57;font-size:13px;text-align:center}
+.household-pairing-card .owner-auth-error{overflow-wrap:anywhere}
+@media(max-width:380px){.household-pairing-shell{padding:16px}.household-pairing-card{padding:28px 24px;border-radius:22px}}
+.household-app{max-width:1160px;margin:auto;padding:32px;color:#283c34;font:16px/1.6 system-ui;background:#f5f3ed;min-height:100vh}.household-app header,.title-row,.actions{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}.brand{font-size:30px;font-weight:750;color:inherit;text-decoration:none}.brand span{font-size:14px;font-weight:500;margin-left:12px}.household-app h1{font-size:32px;line-height:1.2;margin-bottom:24px}.household-app label{display:block;margin:16px 0}.household-app input,.household-app textarea{display:block;width:100%;box-sizing:border-box;border:1px solid #cbd1c6;border-radius:9px;background:#fffdf8;padding:11px;font:inherit}.household-app button,.file-button{cursor:pointer;border:1px solid #bbc9b9;border-radius:9px;background:#e2eadc;color:#283c34;padding:9px 15px;font:inherit}.household-app button:disabled{opacity:.5;cursor:wait}.household-app button:focus-visible,.household-app input:focus-visible,.household-app textarea:focus-visible{outline:3px solid #7f9e6f;outline-offset:2px}.file-button input{display:none}.notice{padding:16px;background:#fbe8dc;border-radius:12px}.muted,.empty{color:#637065}.approval{background:#eaf0e4;padding:20px;margin:18px 0;border-radius:12px;display:flex;flex-wrap:wrap;align-items:center;gap:20px}.approval strong{font-family:monospace;font-size:24px}.workspace{display:grid;grid-template-columns:170px 1fr;gap:36px;margin-top:48px}.workspace nav{display:flex;flex-direction:column;gap:8px}.workspace nav button{text-align:left;text-transform:capitalize;background:transparent;border-color:transparent}.workspace nav button[aria-current]{background:#e2eadc}.rows{list-style:none;padding:0}.rows li{display:flex;align-items:center;gap:16px;border-bottom:1px solid #dcdfd3;padding:16px 0}.rows li>:first-child{flex:1}.rows small{display:block;color:#637065}.file-name{text-align:left;background:transparent!important;border:none!important}.empty{padding:48px 0}.secondary{display:block;margin-top:32px}.household-app form{max-width:500px}@media(max-width:700px){.household-app{padding:20px}.workspace{grid-template-columns:1fr;gap:16px}.workspace nav{flex-direction:row;flex-wrap:wrap}.rows li{flex-wrap:wrap}.rows li>:first-child{flex-basis:100%}}
 </style>

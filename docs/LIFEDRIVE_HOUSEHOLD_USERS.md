@@ -136,9 +136,9 @@ Keep a tombstone and audit event so restoring an old identity snapshot cannot ac
 
 ## 9. Browser sign-in
 
-Retain **Scan with LifeDrive mobile**, but replace the current phone-UID passport handoff. Each browser login creates a distinct device/session record bound to a browser-generated ephemeral key and a one-time request. The approving device chooses its user and grants that browser access; the node issues a browser-scoped service session encrypted for the waiting browser.
+Retain **Scan with LifeDrive mobile**, but replace the current phone-UID passport handoff. Each browser login creates a distinct device/session record bound to a browser-generated session key and a one-time request. The approving device chooses its user and grants that browser access; the node issues a browser-scoped service session encrypted for the waiting browser.
 
-Browser sessions are independent of the approving phone and independently revocable. Temporary browsers expire and require a new scan; a trusted persistent browser requires explicit enrollment and protected local credential storage. Browser management privileges require an explicit promotion. The browser receives neither a phone-signed self passport nor a user-authority SID.
+Browser sessions are independent of the approving phone and independently revocable. Phone-approved browser sessions persist in origin-scoped browser storage across restarts and expire after seven days without successful authenticated use, after which a new scan is required. Browser management privileges require an explicit promotion. The browser receives neither a phone-signed self passport nor a user-authority SID.
 
 Old QR-login v1 remains available only on legacy installations. It cannot be advertised as individual browser revocation, and must be disabled after household mode becomes active. The existing public handoff MiMei must not reveal the new private user/device registry.
 

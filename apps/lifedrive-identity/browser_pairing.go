@@ -44,11 +44,45 @@ func (s *service) pairBrowser(u *user, d *device, v map[string]string) (any, err
 		return nil, errors.New("device or invitation limit reached")
 	}
 	deviceID := randomID()
-	u.Devices[deviceID] = &device{ID: deviceID, PublicKey: key, Label: v["label"], Platform: "browser", State: "active", AddedAt: now(), ExpiresAt: now() + 8*60*60}
-	s.state.Invitations[id] = &invitation{ID: id, Kind: "browser", UserID: u.ID, Issuer: d.ID, Expires: expires, PublicKey: key, Label: v["label"], Platform: "browser", DeviceID: deviceID, State: "active"}
+	deviceLabel := browserDeviceLabel(u, v["label"])
+	u.Devices[deviceID] = &device{ID: deviceID, PublicKey: key, Label: deviceLabel, Platform: "browser", State: "active", AddedAt: now(), ExpiresAt: now() + browserSessionIdleSeconds}
+	s.state.Invitations[id] = &invitation{ID: id, Kind: "browser", UserID: u.ID, Issuer: d.ID, Expires: expires, PublicKey: key, Label: deviceLabel, Platform: "browser", DeviceID: deviceID, State: "active"}
 	u.Revision++
 	s.audit(d.ID, deviceID, "devices.pair_browser")
 	return map[string]any{"updated": true}, s.syncUser(u)
+}
+
+// Browser storage is separate on each machine. Resolve generated-name counters
+// against the user's device list under the service lock, after checking the
+// signed original label. Include expired/revoked devices to avoid reusing names.
+func browserDeviceLabel(u *user, requested string) string {
+	cut := strings.LastIndexByte(requested, ' ')
+	if cut < 0 {
+		return requested
+	}
+	prefix := requested[:cut]
+	generated := false
+	for _, browser := range []string{"Edge", "Opera", "Samsung Internet", "Firefox", "Chrome", "Safari", "Chromium", "Browser"} {
+		for _, machine := range []string{"iPad", "iPhone", "Android phone", "Android tablet", "Chromebook", "Mac", "Windows PC", "Linux PC", "Computer"} {
+			if prefix == browser+" "+machine {
+				generated = true
+			}
+		}
+	}
+	sequence, err := strconv.ParseUint(requested[cut+1:], 10, 64)
+	if !generated || err != nil || sequence == 0 {
+		return requested
+	}
+	for _, existing := range u.Devices {
+		if !strings.HasPrefix(existing.Label, prefix+" ") {
+			continue
+		}
+		previous, err := strconv.ParseUint(strings.TrimPrefix(existing.Label, prefix+" "), 10, 64)
+		if err == nil && previous >= sequence && previous < ^uint64(0) {
+			sequence = previous + 1
+		}
+	}
+	return prefix + " " + strconv.FormatUint(sequence, 10)
 }
 
 func (s *service) browserStatus(key string, v map[string]string) (any, error) {

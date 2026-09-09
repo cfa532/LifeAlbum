@@ -22,6 +22,7 @@ private struct SyncPreferences: Codable {
     var destination = "Phone sync \(UUID().uuidString.prefix(8))"
     var receipts: [String: SyncReceipt] = [:]
     var lastCompleted: Date?
+    var sourceLastCompleted: [String: Date] = [:]
 
     init(destination: String = "Phone sync \(UUID().uuidString.prefix(8))") {
         self.destination = destination
@@ -31,7 +32,7 @@ private struct SyncPreferences: Codable {
     // New source settings must decode as disabled without discarding existing
     // consent, receipts or the destination when an older record is opened.
     private enum CodingKeys: String, CodingKey {
-        case photos, files, wifiOnly, folders, destination, receipts, lastCompleted
+        case photos, files, wifiOnly, folders, destination, receipts, lastCompleted, sourceLastCompleted
     }
 
     init(from decoder: Decoder) throws {
@@ -43,6 +44,15 @@ private struct SyncPreferences: Codable {
         destination = try values.decode(String.self, forKey: .destination)
         receipts = try values.decodeIfPresent([String: SyncReceipt].self, forKey: .receipts) ?? [:]
         lastCompleted = try values.decodeIfPresent(Date.self, forKey: .lastCompleted)
+        // The old global timestamp does not prove that each source completed.
+        sourceLastCompleted = try values.decodeIfPresent([String: Date].self, forKey: .sourceLastCompleted) ?? [:]
+    }
+
+    func isEnabled(_ source: SyncSource) -> Bool {
+        switch source {
+        case .photos: return photos
+        case .files: return files
+        }
     }
 }
 
@@ -57,8 +67,9 @@ final class AutoSync: ObservableObject {
     @Published private(set) var destination = ""
     @Published private(set) var hasLegacyCopies = false
     /// Each source owns a sibling beneath the shared per-device root.
-    var photosDestination: String { destination + "/Photos" }
-    var filesDestination: String { destination + "/Files" }
+    var photosDestination: String { sourceDestination(.photos) }
+    var filesDestination: String { sourceDestination(.files) }
+    @Published private(set) var sourceStates: [SyncSource: SyncSourceState] = [:]
     @Published private(set) var status = "Auto sync is off."
     @Published private(set) var lastCompleted: Date?
     @Published private(set) var isRunning = false
@@ -110,6 +121,7 @@ final class AutoSync: ObservableObject {
         // Labels can change and are not identities. Existing roots stay put;
         // new roots derive from enrollment identity, independently of labels.
         preferences = decoded ?? SyncPreferences(destination: "Phone sync " + String(syncDigest(Data(key.utf8)).prefix(16)))
+        sourceStates = [:]
         deviceName = identity.label
         let displayName = identity.household?.displayName ?? ""
         userName = displayName.isEmpty ? identity.uid : displayName
@@ -130,6 +142,7 @@ final class AutoSync: ObservableObject {
         guard scopeID == revision else { return }
         storageKey = nil
         preferences = SyncPreferences()
+        sourceStates = [:]
         error = nil
         deviceName = ""
         userName = ""
@@ -156,12 +169,14 @@ final class AutoSync: ObservableObject {
             limitedPhotos = authorization == .limited
         }
         preferences.photos = enabled
+        sourceStates[.photos] = SyncSourceState()
         save()
         restart()
     }
 
     func setFiles(_ enabled: Bool) {
         preferences.files = enabled
+        sourceStates[.files] = SyncSourceState()
         save()
         restart()
     }
@@ -197,12 +212,20 @@ final class AutoSync: ObservableObject {
 
     func removeFolder(_ id: UUID) {
         preferences.folders.removeAll { $0.id == id }
-        preferences.receipts = preferences.receipts.filter { !$0.key.hasPrefix("file:\(id):") }
+        preferences.receipts = preferences.receipts.filter { !$0.key.hasPrefix(SyncSource.files.receiptPrefix + "\(id):") }
         save()
         restart()
     }
 
     func syncNow() { restart() }
+
+    func sourceDestination(_ source: SyncSource) -> String {
+        source.destination(in: destination)
+    }
+
+    func sourceState(_ source: SyncSource) -> SyncSourceState {
+        sourceStates[source] ?? SyncSourceState()
+    }
 
     /// Drain auto sync before a user changes the drive tree.
     func beginUserWrite() async {
@@ -243,6 +266,11 @@ final class AutoSync: ObservableObject {
                 } catch {
                     if !Task.isCancelled {
                         self.status = "Sync paused: \(error.localizedDescription) Retrying in one minute."
+                        for source in SyncSource.allCases where self.preferences.isEnabled(source) {
+                            if source == .files && self.preferences.folders.isEmpty { continue }
+                            self.sourceStates[source, default: SyncSourceState()].isRunning = false
+                            self.sourceStates[source, default: SyncSourceState()].message = self.status
+                        }
                     }
                 }
                 self.isRunning = false
@@ -262,6 +290,21 @@ final class AutoSync: ObservableObject {
         else if !networkAllowed { status = "Waiting for a connection." }
         else if preferences.wifiOnly && !onWiFi { status = "Waiting for Wi-Fi without Low Data Mode." }
         else { status = "Checking for changes…" }
+        for source in SyncSource.allCases {
+            var state = sourceState(source)
+            state.isRunning = false
+            if !preferences.isEnabled(source) {
+                state.message = state.failure ?? "Sync is off."
+            } else if source == .files && preferences.folders.isEmpty {
+                state.message = "Choose a folder to sync."
+                state.failure = nil
+            } else if !canRun {
+                state.message = status
+            } else {
+                state.message = "Waiting to check for changes…"
+            }
+            sourceStates[source] = state
+        }
     }
 
     private func save() {
@@ -281,125 +324,194 @@ final class AutoSync: ObservableObject {
             $0.path.hasPrefix(destination + "/iOS/Photos/") || $0.path.hasPrefix(destination + "/iOS/Files/")
         }
         lastCompleted = preferences.lastCompleted
+        for source in SyncSource.allCases {
+            sourceStates[source, default: SyncSourceState()].lastCompleted = preferences.sourceLastCompleted[source.rawValue]
+        }
         limitedPhotos = PHPhotoLibrary.authorizationStatus(for: .readWrite) == .limited
+    }
+
+    private struct SourcePassResult {
+        var copied = 0
+        var failures: [String] = []
+    }
+
+    private func reportProgress(_ source: SyncSource, _ message: String) {
+        sourceStates[source, default: SyncSourceState()].message = message
+        status = "\(source.name): \(message)"
     }
 
     private func syncPass(_ client: DriveClient) async throws {
         try Task.checkCancellation()
+        for source in SyncSource.allCases where preferences.isEnabled(source) {
+            if source == .files && preferences.folders.isEmpty { continue }
+            sourceStates[source, default: SyncSourceState()].message = "Checking saved copies on the node…"
+        }
         var remote = Dictionary(try await client.list(requireComplete: true).map { ($0.path, $0) }, uniquingKeysWith: { _, last in last })
         try Task.checkCancellation()
-        let photoRoot = photosDestination
-        let fileRoot = filesDestination
         var copied = 0
         var failures: [String] = []
-        if preferences.photos {
-            let authorization = PHPhotoLibrary.authorizationStatus(for: .readWrite)
-            limitedPhotos = authorization == .limited
-            if authorization != .authorized && authorization != .limited {
-                preferences.photos = false
-                save()
-                failures.append("Photo access was removed. Enable photo sync again after allowing access.")
-            } else {
-                let assets = PHAsset.fetchAssets(with: nil)
-                for index in 0..<assets.count {
-                    try Task.checkCancellation()
-                    let asset = assets.object(at: index)
-                    if asset.mediaType != .image && asset.mediaType != .video { continue }
-                    // Save originals, including the video component of Live Photos.
-                    let resources = PHAssetResource.assetResources(for: asset).filter {
-                        [.photo, .video, .pairedVideo, .alternatePhoto].contains($0.type)
-                    }
-                    for (resourceIndex, resource) in resources.enumerated() {
-                        try Task.checkCancellation()
-                        let key = "photo:\(asset.localIdentifier):\(resource.type.rawValue):\(resourceIndex)"
-                        let revision = "\((asset.modificationDate ?? asset.creationDate ?? .distantPast).timeIntervalSince1970)"
-                        if let receipt = preferences.receipts[key], receipt.revision == revision,
-                           remote[receipt.path]?.isFolder == false { continue }
-                        status = "Syncing photo \(index + 1) of \(assets.count)…"
-                        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("lifedrive-sync-\(UUID())", isDirectory: true)
-                        do {
-                            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-                            defer { try? FileManager.default.removeItem(at: directory) }
-                            let original = directory.appendingPathComponent("source")
-                            try await SyncPhotoExport.write(resource, to: original)
-                            try Task.checkCancellation()
-                            // Permission may have been revoked while iCloud was downloading.
-                            guard PHAsset.fetchAssets(withLocalIdentifiers: [asset.localIdentifier], options: nil).count > 0 else {
-                                throw SyncFailure("Photo access changed. Check your photo selection.")
-                            }
-                            let digest = try await SyncDisk.digest(original)
-                            let filename = syncFilename(resource.originalFilename, suffix: syncDigest(Data(key.utf8)).prefix(12) + "-" + digest)
-                            let upload = directory.appendingPathComponent(filename)
-                            try FileManager.default.moveItem(at: original, to: upload)
-                            let path = try await send(upload, parent: photoRoot, client: client, remote: &remote)
-                            try Task.checkCancellation()
-                            preferences.receipts[key] = SyncReceipt(revision: revision, path: path)
-                            save()
-                            copied += 1
-                        } catch {
-                            try Task.checkCancellation()
-                            failures.append("A photo could not sync: \(error.localizedDescription)")
-                            break
-                        }
-                    }
-                    // Stop this source on a refusal instead of hammering the node for every asset.
-                    if !failures.isEmpty { break }
+        for source in SyncSource.allCases where preferences.isEnabled(source) {
+            try Task.checkCancellation()
+            // A source without authorized selections has not completed a scan.
+            if source == .files && preferences.folders.isEmpty { continue }
+            sourceStates[source, default: SyncSourceState()].isRunning = true
+            sourceStates[source, default: SyncSourceState()].failure = nil
+            reportProgress(source, "Checking for changes…")
+            let result: SourcePassResult
+            do {
+                switch source {
+                case .photos: result = try await syncPhotos(client, remote: &remote)
+                case .files: result = try await syncFiles(client, remote: &remote)
                 }
-            }
-        }
-        if preferences.files {
-            for folder in preferences.folders {
+            } catch {
                 try Task.checkCancellation()
-                do {
-                    var stale = false
-                    let url = try URL(resolvingBookmarkData: folder.bookmark, options: [.withoutUI],
-                                      relativeTo: nil, bookmarkDataIsStale: &stale)
-                    guard url.startAccessingSecurityScopedResource() else {
-                        throw SyncFailure("Choose this folder again to restore access.")
-                    }
-                    defer { url.stopAccessingSecurityScopedResource() }
-                    if stale {
-                        let renewed = try url.bookmarkData(options: [.minimalBookmark], includingResourceValuesForKeys: nil, relativeTo: nil)
-                        if let i = preferences.folders.firstIndex(where: { $0.id == folder.id }) {
-                            preferences.folders[i].bookmark = renewed
-                            save()
-                        }
-                    }
-                    let files = try await SyncDisk.files(in: url)
-                    for file in files {
-                        try Task.checkCancellation()
-                        let relative = String(file.path.dropFirst(url.path.count + 1))
-                        let key = "file:\(folder.id):\(relative)"
-                        status = "Syncing \(folder.name): \(file.lastPathComponent)…"
-                        let snapshot = try await SyncDisk.snapshot(file)
-                        defer { try? FileManager.default.removeItem(at: snapshot.directory) }
-                        try Task.checkCancellation()
-                        if let receipt = preferences.receipts[key], receipt.revision == snapshot.digest,
-                           remote[receipt.path]?.isFolder == false { continue }
-                        let parent = (relative as NSString).deletingLastPathComponent
-                        let source = syncFilename(folder.name, suffix: folder.id.uuidString)
-                        let target = fileRoot + "/" + source + (parent.isEmpty ? "" : "/" + parent)
-                        let path = try await send(snapshot.file, parent: target, client: client, remote: &remote)
-                        try Task.checkCancellation()
-                        preferences.receipts[key] = SyncReceipt(revision: snapshot.digest, path: path)
-                        save()
-                        copied += 1
-                    }
-                } catch {
-                    try Task.checkCancellation()
-                    failures.append("\(folder.name): \(error.localizedDescription)")
-                }
+                // Provider failures belong to this source. Other sources still run.
+                sourceStates[source, default: SyncSourceState()].isRunning = false
+                let message = error.localizedDescription
+                sourceStates[source, default: SyncSourceState()].failure = message
+                reportProgress(source, message + " Retrying in one minute.")
+                failures.append("\(source.name): \(message)")
+                continue
             }
+            try Task.checkCancellation()
+            copied += result.copied
+            sourceStates[source, default: SyncSourceState()].isRunning = false
+            if result.failures.isEmpty {
+                preferences.sourceLastCompleted[source.rawValue] = Date()
+                reportProgress(source, "Up to date.")
+            } else {
+                let message = result.failures.joined(separator: "\n")
+                sourceStates[source, default: SyncSourceState()].failure = message
+                reportProgress(source, message + " Retrying in one minute.")
+                failures.append("\(source.name): \(message)")
+            }
+            save()
         }
         try Task.checkCancellation()
         if failures.isEmpty {
-            preferences.lastCompleted = Date()
-            save()
-            status = "Up to date. Checking again in one minute."
+            // An enabled Files source awaiting selection is not up to date.
+            if preferences.files && preferences.folders.isEmpty {
+                status = "Choose a folder to start Files sync."
+            } else {
+                preferences.lastCompleted = Date()
+                save()
+                status = "Up to date. Checking again in one minute."
+            }
         } else {
             status = failures.joined(separator: "\n") + " Retrying in one minute."
         }
         if copied > 0 { await didUpload?() }
+    }
+
+    private func syncPhotos(_ client: DriveClient, remote: inout [String: DriveObject]) async throws -> SourcePassResult {
+        let photoRoot = sourceDestination(.photos)
+        var copied = 0
+        var failures: [String] = []
+        let authorization = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+        limitedPhotos = authorization == .limited
+        if authorization != .authorized && authorization != .limited {
+            preferences.photos = false
+            save()
+            failures.append("Photo access was removed. Enable photo sync again after allowing access.")
+        } else {
+            let assets = PHAsset.fetchAssets(with: nil)
+            for index in 0..<assets.count {
+                try Task.checkCancellation()
+                let asset = assets.object(at: index)
+                if asset.mediaType != .image && asset.mediaType != .video { continue }
+                // Save originals, including the video component of Live Photos.
+                let resources = PHAssetResource.assetResources(for: asset).filter {
+                    [.photo, .video, .pairedVideo, .alternatePhoto].contains($0.type)
+                }
+                for (resourceIndex, resource) in resources.enumerated() {
+                    try Task.checkCancellation()
+                    let key = SyncSource.photos.receiptPrefix + "\(asset.localIdentifier):\(resource.type.rawValue):\(resourceIndex)"
+                    let revision = "\((asset.modificationDate ?? asset.creationDate ?? .distantPast).timeIntervalSince1970)"
+                    if let receipt = preferences.receipts[key], receipt.revision == revision,
+                       remote[receipt.path]?.isFolder == false { continue }
+                    reportProgress(.photos, "Checking photo \(index + 1) of \(assets.count)…")
+                    let directory = FileManager.default.temporaryDirectory.appendingPathComponent("lifedrive-sync-\(UUID())", isDirectory: true)
+                    do {
+                        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                        defer { try? FileManager.default.removeItem(at: directory) }
+                        let original = directory.appendingPathComponent("source")
+                        try await SyncPhotoExport.write(resource, to: original)
+                        try Task.checkCancellation()
+                        // Permission may have been revoked while iCloud was downloading.
+                        guard PHAsset.fetchAssets(withLocalIdentifiers: [asset.localIdentifier], options: nil).count > 0 else {
+                            throw SyncFailure("Photo access changed. Check your photo selection.")
+                        }
+                        let digest = try await SyncDisk.digest(original)
+                        let filename = syncFilename(resource.originalFilename, suffix: syncDigest(Data(key.utf8)).prefix(12) + "-" + digest)
+                        let upload = directory.appendingPathComponent(filename)
+                        try FileManager.default.moveItem(at: original, to: upload)
+                        reportProgress(.photos, "Copying \(resource.originalFilename)…")
+                        let path = try await send(upload, parent: photoRoot, client: client, remote: &remote)
+                        try Task.checkCancellation()
+                        preferences.receipts[key] = SyncReceipt(revision: revision, path: path)
+                        save()
+                        copied += 1
+                    } catch {
+                        try Task.checkCancellation()
+                        failures.append("A photo could not sync: \(error.localizedDescription)")
+                        break
+                    }
+                }
+                // Stop this source on a refusal instead of hammering the node for every asset.
+                if !failures.isEmpty { break }
+            }
+        }
+        return SourcePassResult(copied: copied, failures: failures)
+    }
+
+    private func syncFiles(_ client: DriveClient, remote: inout [String: DriveObject]) async throws -> SourcePassResult {
+        let fileRoot = sourceDestination(.files)
+        var copied = 0
+        var failures: [String] = []
+        for folder in preferences.folders {
+            try Task.checkCancellation()
+            do {
+                var stale = false
+                let url = try URL(resolvingBookmarkData: folder.bookmark, options: [.withoutUI],
+                                  relativeTo: nil, bookmarkDataIsStale: &stale)
+                guard url.startAccessingSecurityScopedResource() else {
+                    throw SyncFailure("Choose this folder again to restore access.")
+                }
+                defer { url.stopAccessingSecurityScopedResource() }
+                if stale {
+                    let renewed = try url.bookmarkData(options: [.minimalBookmark], includingResourceValuesForKeys: nil, relativeTo: nil)
+                    if let i = preferences.folders.firstIndex(where: { $0.id == folder.id }) {
+                        preferences.folders[i].bookmark = renewed
+                        save()
+                    }
+                }
+                let files = try await SyncDisk.files(in: url)
+                for file in files {
+                    try Task.checkCancellation()
+                    let relative = String(file.path.dropFirst(url.path.count + 1))
+                    let key = SyncSource.files.receiptPrefix + "\(folder.id):\(relative)"
+                    reportProgress(.files, "Checking \(folder.name): \(file.lastPathComponent)…")
+                    let snapshot = try await SyncDisk.snapshot(file)
+                    defer { try? FileManager.default.removeItem(at: snapshot.directory) }
+                    try Task.checkCancellation()
+                    if let receipt = preferences.receipts[key], receipt.revision == snapshot.digest,
+                       remote[receipt.path]?.isFolder == false { continue }
+                    let parent = (relative as NSString).deletingLastPathComponent
+                    let source = syncFilename(folder.name, suffix: folder.id.uuidString)
+                    let target = fileRoot + "/" + source + (parent.isEmpty ? "" : "/" + parent)
+                    reportProgress(.files, "Copying \(folder.name): \(file.lastPathComponent)…")
+                    let path = try await send(snapshot.file, parent: target, client: client, remote: &remote)
+                    try Task.checkCancellation()
+                    preferences.receipts[key] = SyncReceipt(revision: snapshot.digest, path: path)
+                    save()
+                    copied += 1
+                }
+            } catch {
+                try Task.checkCancellation()
+                failures.append("\(folder.name): \(error.localizedDescription)")
+            }
+        }
+        return SourcePassResult(copied: copied, failures: failures)
     }
 
     private func send(_ file: URL, parent: String, client: DriveClient,

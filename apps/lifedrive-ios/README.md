@@ -136,13 +136,29 @@ Consent, folder bookmarks, successful-copy receipts and destination are scoped
 to the node, application, user, drive and device identity. Forgetting the identity
 removes that state. Receipts are saved only after a confirmed upload or a matching
 deterministic destination, allowing a retry after a lost completion response.
-Missing node copies are uploaded again. Failures remain in the status and retry
-after one minute; one failed folder does not suppress other folder sources.
+Missing node copies are uploaded again. Photos and Files each show their own
+progress, errors and last completed scan. Their separate handlers share the
+transfer worker; a Photos failure does not suppress Files, and a failed folder
+does not suppress other selected folders. Failures retry after one minute.
+An enabled Files source without a folder selection is shown as awaiting
+selection and is never marked as having completed a scan.
 Auto sync pauses if the node reports a truncated listing: the current whole-drive
 scan needs pagination before it can handle libraries beyond the node's listing
 limit. It must not mistake an omitted item for a missing backup. Source-specific
 consent fields added later require explicit decoding defaults; the preferences
 decoder preserves existing settings when optional fields are absent.
+
+`Core/SyncSource.swift` defines stable source identifiers, directory names,
+receipt prefixes and UI state for implemented integrations. `sourceLastCompleted`
+adds independent scan timestamps to the existing scoped preferences. Upgrades
+retain the original consent fields, bookmarks, receipt keys and stored paths;
+the old global completion time is not copied into either source's timestamp.
+An older app can still read these preferences, but its encoder can discard the
+new scan timestamps. Progress and error messages are session state and reset
+when the active identity changes or the app relaunches; receipts and completion
+times persist. Future social adapters must add their own consent and discovery
+handler using the same source and transfer contract; they are not implemented
+by this change.
 
 Validation: the iOS simulator target compiles. No tests or live photo/file uploads
 were run. Device verification is still needed for limited Photos selection,

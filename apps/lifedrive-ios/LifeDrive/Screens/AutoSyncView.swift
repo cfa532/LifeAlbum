@@ -5,18 +5,13 @@ struct AutoSyncView: View {
     @ObservedObject var sync: AutoSync
     @EnvironmentObject private var model: AppModel
     let nodeID: String
-    @State private var consent: Source?
+    @State private var consent: SyncSource?
     @State private var choosingFolders = false
     @State private var requestingPhotos = false
     @Environment(\.openURL) private var openURL
     @Environment(\.dismiss) private var dismiss
     @State private var consentScope: UUID?
     @State private var folderScope: UUID?
-
-    private enum Source: String, Identifiable {
-        case photos, files
-        var id: String { rawValue }
-    }
 
     private var currentUserName: String {
         guard let profile = model.profile, !profile.displayName.isEmpty else { return sync.userName }
@@ -40,6 +35,7 @@ struct AutoSyncView: View {
                 Button("Photo access in iPhone Settings") {
                     if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
                 }
+                sourceStatus(.photos)
             } header: {
                 Text("Photos")
             } footer: {
@@ -65,6 +61,7 @@ struct AutoSyncView: View {
                     }
                 }
                 Button("Choose folders…") { folderScope = sync.scopeID; choosingFolders = true }
+                sourceStatus(.files)
             } header: {
                 Text("Files")
             } footer: {
@@ -75,9 +72,6 @@ struct AutoSyncView: View {
                 Toggle("Wi-Fi only", isOn: Binding(get: { sync.wifiOnly }, set: { sync.setWiFiOnly($0) }))
                 Text(sync.status).font(.callout)
                 if sync.isRunning { ProgressView() }
-                if let date = sync.lastCompleted {
-                    LabeledContent("Last completed") { Text(date, style: .relative) }
-                }
                 Button("Sync now") { sync.syncNow() }
                     .disabled(!sync.photosEnabled && !sync.filesEnabled)
             } footer: {
@@ -88,10 +82,10 @@ struct AutoSyncView: View {
                 LabeledContent("User", value: currentUserName)
                 LabeledContent("This device", value: model.identity?.label ?? sync.deviceName)
                 LabeledContent("Node", value: nodeID).font(.footnote)
-                LabeledContent("Photos", value: sync.photosDestination)
-                    .font(.footnote).textSelection(.enabled)
-                LabeledContent("Files", value: sync.filesDestination)
-                    .font(.footnote).textSelection(.enabled)
+                ForEach(SyncSource.allCases) { source in
+                    LabeledContent(source.name, value: sync.sourceDestination(source))
+                        .font(.footnote).textSelection(.enabled)
+                }
                 if sync.hasLegacyCopies {
                     Text("Earlier backups in iOS stay there. New copies go into the separate Photos and Files folders shown above.")
                         .font(.footnote).foregroundStyle(.secondary)
@@ -135,5 +129,20 @@ struct AutoSyncView: View {
             Button("OK", role: .cancel) { sync.error = nil }
         } message: { Text(sync.error ?? "") }
         .onChange(of: sync.scopeID) { _, _ in dismiss() }
+    }
+
+    @ViewBuilder
+    private func sourceStatus(_ source: SyncSource) -> some View {
+        let state = sync.sourceState(source)
+        HStack {
+            if state.isRunning { ProgressView() }
+            Text(state.message)
+                .font(.footnote)
+                .foregroundStyle(state.failure == nil ? Color.secondary : Color.orange)
+        }
+        if let date = state.lastCompleted {
+            LabeledContent("Last completed") { Text(date, style: .relative) }
+                .font(.footnote)
+        }
     }
 }

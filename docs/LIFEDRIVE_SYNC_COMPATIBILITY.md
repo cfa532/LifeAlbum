@@ -139,10 +139,30 @@ provider must not prevent other enabled sources from progressing. Removing a
 source stops future copies while preserving its node files. Retain separate
 origins when identical content appears in different apps.
 
-This is the extension contract, not a completed generic adapter framework. The
-current client implements Photos and selected folders. Introduce shared adapter
-interfaces as social sources are implemented, and expose controls only for
-working integrations rather than adding placeholder switches now.
+The client now defines implemented sources in `Core/SyncSource.swift`, with
+stable IDs, directory names and receipt prefixes independent of display labels.
+`AutoSync` dispatches separate Photos and Files handlers through the shared
+transfer worker and tracks each source's progress, failure and successful scan
+independently. `AutoSyncView` uses that same source type for consent selection,
+destination rows and per-source status. Future adapters must extend source
+definitions, explicit consent decoding and discovery dispatch together; adding
+a directory name alone does not implement an integration.
+
+The existing `photos`/`files` consent fields and receipt keys remain unchanged.
+`sourceLastCompleted` adds a dictionary keyed by source ID to the same scoped
+preferences; an absent dictionary decodes empty. A successful Photos scan
+advances its timestamp even if Files fails, and vice versa. A canceled or failed
+scan does not advance its timestamp. No per-source timestamp is inferred from
+the old global value, and Files awaiting selection is not marked complete.
+An older binary can still decode the record but can drop this additive
+dictionary when saving; after upgrading again, source dates remain unknown
+until verified by a completed scan. Runtime progress and errors are currently
+session state, cleared on identity change or relaunch. Durable provider-specific
+recovery state remains work for the social adapters.
+
+This is a shared client source model, not a completed generic adapter framework
+or node-side source registry. Expose controls only for working integrations;
+WeChat, LINE and other social adapters remain future work.
 
 ## Required corrections to the WeChat draft
 

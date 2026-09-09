@@ -97,7 +97,14 @@ final class CachingResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unc
     private lazy var session = HouseholdStore.transport(for: remote)
     /// One round trip per chunk, so a request for the rest of a film does not
     /// become one enormous response that cannot be handed over progressively.
-    private static let chunk: Int64 = 1 << 20
+    ///
+    /// Eight megabytes rather than one. The node now serves a whole span in a
+    /// single request, where it used to answer in fixed 512KB pieces, so the
+    /// span asked for is what decides the cost: at one megabyte the new route
+    /// saved nothing, because the request for the bytes was outnumbered by the
+    /// requests around it. Still bounded, which is what the paragraph above is
+    /// about -- the whole film is still never one response.
+    private static let chunk: Int64 = 8 << 20
 
     private var served: [ObjectIdentifier: Task<Void, Never>] = [:]
 

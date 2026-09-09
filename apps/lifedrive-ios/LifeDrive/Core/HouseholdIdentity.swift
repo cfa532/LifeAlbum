@@ -372,6 +372,34 @@ private struct HouseholdEnvelope {
 }
 
 
+/// How big a file is and what it is, remembered for a moment.
+///
+/// AVPlayer asks for a file in spans, and every span was asking the node the
+/// same two questions first. That doubled the cost of a read: one request to
+/// learn a size that had not changed since the span before it, then the request
+/// for the bytes. A player working through a video sent dozens of them.
+///
+/// Kept briefly rather than indefinitely, because the key is a path and a path
+/// can be given new contents. Long enough for the burst of spans that make up
+/// one read, short enough that a replaced file is not described by its
+/// predecessor for any length of time.
+actor FileShapeCache {
+    static let shared = FileShapeCache()
+    private var known: [String: (shape: [String: HproseValue], at: Date)] = [:]
+    private static let lifetime: TimeInterval = 30
+
+    func shape(of path: String, from broker: HouseholdClient) async throws -> [String: HproseValue] {
+        let key = HouseholdStore.cacheKey(path)
+        if let held = known[key], Date().timeIntervalSince(held.at) < Self.lifetime { return held.shape }
+        let shape = try await broker.call("file_get_info", ["path": path])
+        known[key] = (shape, Date())
+        if known.count > 64 {
+            known = known.filter { Date().timeIntervalSince($0.value.at) < Self.lifetime }
+        }
+        return shape
+    }
+}
+
 /// Adapts authenticated, bounded file reads to the existing cache and AVPlayer
 /// loader. A fresh proof accompanies every range; no five-minute bearer URL is
 /// kept for a long video, and revocation is checked between chunks.
@@ -389,7 +417,7 @@ final class HouseholdFileProtocol: URLProtocol, @unchecked Sendable {
                       parts.queryItems?.first(where: { $0.name == "user" })?.value == credential.userID,
                       let path = parts.queryItems?.first(where: { $0.name == "path" })?.value else { throw HouseholdError("This file belongs to another identity.") }
                 let broker = HouseholdClient(credential)
-                let info = try await broker.call("file_get_info", ["path": path])
+                let info = try await FileShapeCache.shared.shape(of: path, from: broker)
                 guard let size = info["plaintext_size"]?.intValue, size >= 0 else { throw HouseholdError("Invalid file size.") }
                 var start: Int64 = 0, end = size - 1, status = 200
                 if let range = request.value(forHTTPHeaderField: "Range") {

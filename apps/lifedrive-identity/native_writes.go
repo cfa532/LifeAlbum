@@ -30,10 +30,10 @@ import (
 // These are ports, not rewrites. The browser still calls the MApp's copies, so
 // the two have to agree on paths, ordering, error codes and rollback.
 
-func (rt *runtime) nativeWrite(u *user, entry string, values map[string]string) (map[string]any, bool, error) {
+func (rt *runtime) nativeWrite(u *user, entry string, values map[string]string, chunk []byte) (map[string]any, bool, error) {
 	switch entry {
 	case "folder_create", "object_move", "object_copy", "object_trash", "trash_restore", "object_purge",
-		"storage_get":
+		"storage_get", "upload_begin", "upload_write", "upload_complete", "upload_abort":
 	default:
 		return nil, false, nil
 	}
@@ -46,20 +46,23 @@ func (rt *runtime) nativeWrite(u *user, entry string, values map[string]string) 
 	rt.sessionsMu.Lock()
 	_, reused := rt.sessions[u.ID]
 	rt.sessionsMu.Unlock()
-	result, handled, err := rt.writeOnce(u, entry, values)
+	result, handled, err := rt.writeOnce(u, entry, values, chunk)
 	if err != nil && handled && reused {
 		rt.forget(u)
-		result, handled, err = rt.writeOnce(u, entry, values)
+		result, handled, err = rt.writeOnce(u, entry, values, chunk)
 	}
 	return result, handled, err
 }
 
-func (rt *runtime) writeOnce(u *user, entry string, values map[string]string) (map[string]any, bool, error) {
+func (rt *runtime) writeOnce(u *user, entry string, values map[string]string, chunk []byte) (map[string]any, bool, error) {
 	sid, err := rt.login(u)
 	if err != nil {
 		return nil, true, err
 	}
 	switch entry {
+	case "upload_begin", "upload_write", "upload_complete", "upload_abort":
+		result, err := rt.uploadEntry(sid, u, entry, values, chunk)
+		return result, true, err
 	case "storage_get":
 		result, err := rt.storageGet(sid)
 		return result, true, err

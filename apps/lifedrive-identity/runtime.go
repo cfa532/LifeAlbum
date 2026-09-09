@@ -52,6 +52,7 @@ type leitherRPC struct {
 	FilesFlush func(string, string) (string, error)
 	MFSetCid   func(string, string, string) (string, error)
 	RepoStat   func(string) (any, error)
+	MMDelVers  func(string, string, ...string) (any, error)
 }
 
 // Leither's lapi.LsLink, redeclared because this service does not import the
@@ -326,7 +327,7 @@ func (rt *runtime) entry(u *user, entry string, values map[string]string, chunk 
 	// Writes too. Leaving these on RunMApp is what kept the interpreter
 	// deadlocking after the reads were moved: the request holding it was waiting
 	// for a call that needed it.
-	if result, handled, err := rt.nativeWrite(u, entry, values); handled {
+	if result, handled, err := rt.nativeWrite(u, entry, values, chunk); handled {
 		return result, err
 	}
 	sid, err := rt.login(u)

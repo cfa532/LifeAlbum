@@ -88,9 +88,12 @@ struct AutoSyncView: View {
                 LabeledContent("User", value: currentUserName)
                 LabeledContent("This device", value: model.identity?.label ?? sync.deviceName)
                 LabeledContent("Node", value: nodeID).font(.footnote)
-                Text(sync.iosDestination).font(.footnote).textSelection(.enabled)
+                LabeledContent("Photos", value: sync.photosDestination)
+                    .font(.footnote).textSelection(.enabled)
+                LabeledContent("Files", value: sync.filesDestination)
+                    .font(.footnote).textSelection(.enabled)
                 if sync.hasLegacyCopies {
-                    Text("Earlier backups stay in their original Photos and Files folders. New copies go into iOS.")
+                    Text("Earlier backups in iOS stay there. New copies go into the separate Photos and Files folders shown above.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 Text("Copies stay in your private drive and can be opened by your other paired devices. Each device has its own sync folder and consent. Changed files get new versions; sync never deletes originals or existing node copies. Turning sync off here affects only this device; a copy already reaching the node may finish.")
@@ -118,8 +121,8 @@ struct AutoSyncView: View {
             Button("Cancel", role: .cancel) { consent = nil }
         } message: { source in
             Text(source == .photos
-                 ? "Allow LifeDrive to automatically copy all existing and future photos and videos that you permit, with their original metadata, to node \(nodeID) in \(sync.iosDestination). You can turn this off anytime."
-                 : "Allow LifeDrive to automatically copy existing, new and changed files from folders you select, including subfolders, to node \(nodeID) in \(sync.iosDestination). You can remove folders or turn this off anytime.")
+                 ? "Allow LifeDrive to automatically copy all existing and future photos and videos that you permit, with their original metadata, to node \(nodeID) in \(sync.photosDestination). You can turn this off anytime."
+                 : "Allow LifeDrive to automatically copy existing, new and changed files from folders you select, including subfolders, to node \(nodeID) in \(sync.filesDestination). You can remove folders or turn this off anytime.")
         }
         .fileImporter(isPresented: $choosingFolders, allowedContentTypes: [.folder], allowsMultipleSelection: true) { result in
             guard folderScope == sync.scopeID else { return }

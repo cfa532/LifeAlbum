@@ -56,8 +56,9 @@ final class AutoSync: ObservableObject {
     @Published private(set) var folders: [SyncFolder] = []
     @Published private(set) var destination = ""
     @Published private(set) var hasLegacyCopies = false
-    /// Keep the shared per-device root available for sibling source adapters.
-    var iosDestination: String { destination + "/iOS" }
+    /// Each source owns a sibling beneath the shared per-device root.
+    var photosDestination: String { destination + "/Photos" }
+    var filesDestination: String { destination + "/Files" }
     @Published private(set) var status = "Auto sync is off."
     @Published private(set) var lastCompleted: Date?
     @Published private(set) var isRunning = false
@@ -277,7 +278,7 @@ final class AutoSync: ObservableObject {
         folders = preferences.folders
         destination = "/" + preferences.destination
         hasLegacyCopies = preferences.receipts.values.contains {
-            $0.path.hasPrefix(destination + "/Photos/") || $0.path.hasPrefix(destination + "/Files/")
+            $0.path.hasPrefix(destination + "/iOS/Photos/") || $0.path.hasPrefix(destination + "/iOS/Files/")
         }
         lastCompleted = preferences.lastCompleted
         limitedPhotos = PHPhotoLibrary.authorizationStatus(for: .readWrite) == .limited
@@ -287,7 +288,8 @@ final class AutoSync: ObservableObject {
         try Task.checkCancellation()
         var remote = Dictionary(try await client.list(requireComplete: true).map { ($0.path, $0) }, uniquingKeysWith: { _, last in last })
         try Task.checkCancellation()
-        let root = "/" + preferences.destination + "/iOS"
+        let photoRoot = photosDestination
+        let fileRoot = filesDestination
         var copied = 0
         var failures: [String] = []
         if preferences.photos {
@@ -329,7 +331,7 @@ final class AutoSync: ObservableObject {
                             let filename = syncFilename(resource.originalFilename, suffix: syncDigest(Data(key.utf8)).prefix(12) + "-" + digest)
                             let upload = directory.appendingPathComponent(filename)
                             try FileManager.default.moveItem(at: original, to: upload)
-                            let path = try await send(upload, parent: root + "/Photos", client: client, remote: &remote)
+                            let path = try await send(upload, parent: photoRoot, client: client, remote: &remote)
                             try Task.checkCancellation()
                             preferences.receipts[key] = SyncReceipt(revision: revision, path: path)
                             save()
@@ -376,7 +378,7 @@ final class AutoSync: ObservableObject {
                            remote[receipt.path]?.isFolder == false { continue }
                         let parent = (relative as NSString).deletingLastPathComponent
                         let source = syncFilename(folder.name, suffix: folder.id.uuidString)
-                        let target = root + "/Files/" + source + (parent.isEmpty ? "" : "/" + parent)
+                        let target = fileRoot + "/" + source + (parent.isEmpty ? "" : "/" + parent)
                         let path = try await send(snapshot.file, parent: target, client: client, remote: &remote)
                         try Task.checkCancellation()
                         preferences.receipts[key] = SyncReceipt(revision: snapshot.digest, path: path)

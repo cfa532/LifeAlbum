@@ -17,8 +17,8 @@ or production-validated.
 `docs/LIFEDRIVE_WECHAT_SYNC.md` is the user-designated reference for the shared
 data structure. Read that design together with this integration contract when
 adding sources; do not create an independent social-app storage convention.
-The user's subsequent request for an `iOS` sibling determines the iOS grouping
-where the draft's older diagram differs.
+The user clarified that iOS Photos and Files are separate app-level sources,
+each a sibling of WeChat, LINE and future sources, matching section 4.4.
 
 Reviewed the working draft `docs/LIFEDRIVE_WECHAT_SYNC.md` in the
 `wechat-sync-plan` checkout while its branch pointed at `60f2029`. The draft was
@@ -71,9 +71,8 @@ Treat the persisted device destination as opaque. Never reconstruct it from
 ```text
 <authenticated user's private drive>/
   <persisted device sync destination>/
-    iOS/
-      Photos/...
-      Files/<folder instance>/...
+    Photos/...
+    Files/<folder instance>/...
     WeChat/<source instance>/...       # adapter integration target
     LINE/<source instance>/...         # future adapter
     <Other app>/<source instance>/...  # future adapters
@@ -85,14 +84,16 @@ not change them. Settings identifies the user, this device, node and exact path.
 A second device creates its own destination within the same personal drive.
 Another household user has a different private drive entirely.
 
-The user approved the WeChat source-folder pattern and requested an `iOS`
-sibling. New Photos and selected-folder copies now use `<destination>/iOS`;
-the future WeChat adapter must use `<destination>/WeChat`, not nest under iOS.
-`AutoSync.destination` remains the shared device root and `iosDestination`
-is the displayed/consented iOS destination. Old receipts continue pointing at
-verified copies in the original `Photos`/`Files` locations, so upgrading does
-not move or duplicate existing backups. Missing or changed items land under
-`iOS`; settings explains when earlier copies remain in the old locations.
+Photos and Files each own a top-level source directory, just like WeChat and
+LINE. There is no shared `iOS` parent for new copies. `AutoSync.destination`
+remains the shared device root; `photosDestination` and `filesDestination`
+are the separately displayed and consented paths. The existing `photos` and
+`files` consent fields and `photo:` and `file:` receipt namespaces stay separate.
+Old receipts continue pointing at verified copies in either the original
+`Photos`/`Files` locations or the intermediate `iOS/Photos` and `iOS/Files`
+locations, so upgrading does not move or duplicate existing backups. Missing
+or changed items land in the top-level source directory; settings explains
+when earlier copies remain under `iOS`.
 
 The WeChat draft's `WeChat/<subfolders>` path needs a source-instance component
 before allowing multiple selections or replacement selections. A folder UUID
@@ -105,7 +106,7 @@ merge two devices or two users merely because their bytes match.
 | Reference | Shared data-structure decision |
 |---|---|
 | Section 4.1: source identity | Retain `source_type`, optional account ID and persistent bookmark/source UUID within the existing user/device scope. |
-| Section 4.4: source-owned subtrees | Each app owns a sibling subtree. The requested `iOS` subtree groups Photos and selected folders; their `photo:` and `file:` receipt namespaces remain distinct. |
+| Section 4.4: source-owned subtrees | Photos, Files, WeChat and LINE each own a sibling subtree. Photos and Files retain distinct `photo:` and `file:` receipt namespaces and independent consent. |
 | Section 4.4: filesystem archive | Preserve folders and content-suffixed filenames without introducing JSON sidecars. Keep separate origin entries when reusing identical content. |
 | Section 4.6: household topology | Keep each user's private drive and each device's root distinct; do not merge sources across devices automatically. |
 

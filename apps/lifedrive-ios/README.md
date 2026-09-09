@@ -114,13 +114,15 @@ cancels pending work, including Photo Library downloads and chunked uploads. A
 commit already received by the node may still finish. Manual drive changes drain
 auto sync first, so the automatic worker does not race a user's tree mutations.
 
-New copies go into `Phone sync <id>/iOS` in the user's private drive, with
-`Photos` and `Files` beneath it. Planned `WeChat`, `LINE` and other social-app
-directories are siblings of `iOS` under that same device root. Each future
-source requires its own consent and saved progress; these adapters are not yet
-implemented. Existing receipts and old backup locations
-remain valid; upgrading does not move or duplicate those copies. Settings shows
-the iOS destination and explains when earlier copies remain outside it.
+New copies go into separate `Phone sync <id>/Photos` and
+`Phone sync <id>/Files` directories in the user's private drive. Photos and
+Files are independent sources alongside planned `WeChat`, `LINE` and other
+social-app directories under that same device root. Each future source requires
+its own consent and saved progress; these adapters are not yet implemented.
+Existing receipts and old backup locations, including earlier `iOS/Photos` and
+`iOS/Files` copies, remain valid; upgrading does not move or duplicate them.
+Settings and consent show the source-specific destination and explain when
+earlier copies remain under `iOS`.
 Photo originals include video and Live Photo components; Photos adjustments are
 not exported as rendered edits. Selected folders retain their subfolder layout;
 hidden files, packages and symbolic links are skipped. Provider reads are

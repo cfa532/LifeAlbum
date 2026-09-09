@@ -1,8 +1,8 @@
 # Session record, 2026-09-09
 
-Status: the identity service now answers every allowlisted operation except
-`storage_set_limit` without re-entering Leither's interpreter. MiniPC runs the
-matching binary; the branch is `codex/household-users-mobile-setup`. See the
+Status at the end of the measured session: the identity service answered every
+allowlisted operation except `storage_set_limit` without re-entering Leither's
+interpreter. MiniPC runs that binary; the branch is `codex/household-users-mobile-setup`. See the
 [household design](LIFEDRIVE_HOUSEHOLD_USERS.md) for the architecture and the
 [service notes](../apps/lifedrive-identity/README.md) for the rule this session
 established.
@@ -94,9 +94,23 @@ checked at all — each was found only after the user reported the symptom again
 The remaining caller should be read out of the allowlist in `main.go` and
 compared against what `native_reads.go` and `native_writes.go` handle.
 
+## Follow-up: native quota update
+
+The source now ports `storage_set_limit` to the identity service's native path:
+positive whole-GB validation with overflow protection, rejection below reported
+repository usage, and atomic replacement of `Datastore.StorageMax` with unrelated
+configuration preserved. Household administrator authorization remains in the
+service dispatcher. The response reports that applying the quota requires an
+operator restart; the service does not restart Leither.
+
+The request dispatcher now rejects missing native handlers instead of falling
+back to `RunMApp`. Only the startup compatibility probe still calls `RunMApp`,
+before the service begins accepting requests. Go compilation and static review
+completed; no tests were run, and this follow-up has not been deployed to MiniPC.
+
 ## Remaining
 
-- `storage_set_limit` still calls `RunMApp` and still carries the deadlock.
+- Deploy and exercise the native `storage_set_limit` update on MiniPC.
 - Video covers render only from a fully cached file, so an unopened video keeps
   its icon. The agreed direction is a bounded fetch — enough for the header,
   index and one frame — with the poster generated on the device and the fetched

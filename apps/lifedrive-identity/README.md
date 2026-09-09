@@ -45,10 +45,18 @@ MiMei RPC, which does not enter the interpreter:
 | `access_check`, `drive_open`, `drive_list`, `file_get_info`, `file_read`, `trash_list` | Reads |
 | `folder_create`, `object_move`, `object_copy`, `object_trash`, `trash_restore`, `object_purge` | Staged under `/lifedrive-work/<drive mid>`, committed with `FilesFlush` then `MFSetCid` |
 | `upload_begin`, `upload_write`, `upload_complete`, `upload_abort` | Staged in a scratch MiMei the user's authority creates |
-| `storage_get` | Reads Leither's datastore configuration beside the running service |
+| `storage_get`, `storage_set_limit` | Reads or atomically updates Leither's datastore configuration; usage comes from native `RepoStat` |
 
-`storage_set_limit` is the one operation still calling `RunMApp`, and it can
-still deadlock.
+`storage_set_limit` now uses the native path in source. It retains the household
+administrator check, positive whole-GB and overflow validation, rejection below
+reported usage, and the restart-required response. It preserves unrelated config
+fields and never restarts Leither. This quota fix has been compiled and statically
+reviewed, but has not yet been deployed or exercised on MiniPC.
+
+The request dispatcher rejects entries without a native handler instead of
+falling back to `RunMApp`. The only remaining `RunMApp` call is the startup
+compatibility probe, before the service accepts requests; it is not nested
+inside a waiting `household_request`.
 
 `MMBackup` follows the scratch MiMei's commit, because `MFSetData` writes `cur`
 and only a backup makes `last` resolve. It must **not** follow the drive's

@@ -1,11 +1,7 @@
 package main
 
 import (
-	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
-	"strconv"
 	"strings"
 )
 
@@ -33,7 +29,7 @@ import (
 func (rt *runtime) nativeWrite(u *user, entry string, values map[string]string, chunk []byte) (map[string]any, bool, error) {
 	switch entry {
 	case "folder_create", "object_move", "object_copy", "object_trash", "trash_restore", "object_purge",
-		"storage_get", "upload_begin", "upload_write", "upload_complete", "upload_abort":
+		"storage_get", "storage_set_limit", "upload_begin", "upload_write", "upload_complete", "upload_abort":
 	default:
 		return nil, false, nil
 	}
@@ -65,6 +61,9 @@ func (rt *runtime) writeOnce(u *user, entry string, values map[string]string, ch
 		return result, true, err
 	case "storage_get":
 		result, err := rt.storageGet(sid)
+		return result, true, err
+	case "storage_set_limit":
+		result, err := rt.storageSetLimit(sid, values)
 		return result, true, err
 	case "folder_create":
 		result, err := rt.folderCreate(sid, u, values)
@@ -342,91 +341,6 @@ func (rt *runtime) objectPurge(sid string, u *user, values map[string]string) (m
 	return map[string]any{
 		"drive_mid": u.DriveMID, "version": version, "trash_path": trashPath, "purged": true,
 	}, nil
-}
-
-// Settings asks for this the moment it opens, and it is the reason the device
-// list looked broken: it was the one remaining entry on the path to My devices
-// that still went back through the interpreter, so it deadlocked for its full
-// timeout and everything behind it -- devices.list included -- waited.
-//
-// Nothing here needs the MApp. The configured maximum is a file beside the
-// running Leither service, and usage is a native call.
-func (rt *runtime) storageGet(sid string) (map[string]any, error) {
-	configured, configuredBytes, err := rt.storageMax()
-	if err != nil {
-		return nil, fmt.Errorf("lifedrive.storage.configuration_unavailable")
-	}
-	result := map[string]any{
-		"storage_max": configured, "storage_max_bytes": configuredBytes,
-		"storage_max_gb":  configuredBytes / decimalGigabyte,
-		"usage_available": false, "restart_required": false,
-		"data_distribution": "private-local", "published": false, "provider_advertised": false,
-	}
-	stat, err := rt.rpc.RepoStat(sid)
-	if err != nil {
-		// Usage is decoration; the configured maximum is the answer.
-		return result, nil
-	}
-	values, ok := normalize(stat).(map[string]any)
-	if !ok {
-		return result, nil
-	}
-	result["used_bytes"] = number(values["RepoSize"])
-	result["object_count"] = number(values["NumObjects"])
-	result["usage_available"] = true
-	if reported := number(values["StorageMax"]); reported > 0 && uint64(reported) != configuredBytes {
-		result["restart_required"] = true
-	}
-	return result, nil
-}
-
-const decimalGigabyte = uint64(1000 * 1000 * 1000)
-
-// storageMax reads Leither's own datastore configuration, which sits beside the
-// service this one was installed next to.
-func (rt *runtime) storageMax() (string, uint64, error) {
-	data, err := os.ReadFile(filepath.Join(rt.cfg.LeitherRoot, "ds", "config"))
-	if err != nil {
-		return "", 0, err
-	}
-	var config struct {
-		Datastore struct {
-			StorageMax string `json:"StorageMax"`
-		} `json:"Datastore"`
-	}
-	if err := json.Unmarshal(data, &config); err != nil {
-		return "", 0, err
-	}
-	configured := strings.TrimSpace(config.Datastore.StorageMax)
-	amount, err := parseStorageSize(configured)
-	if err != nil {
-		return "", 0, err
-	}
-	return configured, amount, nil
-}
-
-func parseStorageSize(value string) (uint64, error) {
-	upper := strings.ToUpper(strings.TrimSpace(value))
-	units := []struct {
-		suffix string
-		factor uint64
-	}{
-		{"TIB", 1024 * 1024 * 1024 * 1024}, {"GIB", 1024 * 1024 * 1024},
-		{"MIB", 1024 * 1024}, {"KIB", 1024}, {"TB", 1000 * 1000 * 1000 * 1000},
-		{"GB", decimalGigabyte}, {"MB", 1000 * 1000}, {"KB", 1000}, {"B", 1},
-	}
-	for _, unit := range units {
-		if !strings.HasSuffix(upper, unit.suffix) {
-			continue
-		}
-		number := strings.TrimSpace(strings.TrimSuffix(upper, unit.suffix))
-		amount, err := strconv.ParseUint(number, 10, 64)
-		if err != nil || amount == 0 || amount > ^uint64(0)/unit.factor {
-			return 0, fmt.Errorf("invalid Leither StorageMax value")
-		}
-		return amount * unit.factor, nil
-	}
-	return 0, fmt.Errorf("unsupported Leither StorageMax unit")
 }
 
 func cleanName(value string) string {

@@ -23,9 +23,8 @@ import (
 // file_read is the one that matters: HouseholdFileProtocol fetches 512KB at a
 // time, so playing one video was hundreds of nested interpreter entries.
 //
-// Writes deliberately stay on RunMApp. Their commit path (MFSetCid/MMBackup,
-// staging, no transaction across MiMeis) is where the risk lives, and they are
-// rare next to listings and byte ranges.
+// Writes are also served natively; see native_writes.go, native_uploads.go
+// and native_storage.go for their commit and configuration paths.
 //
 // These reimplement the MApp's read entries, which the browser still calls, so
 // the two must agree. They are ports rather than rewrites for that reason: same
@@ -38,9 +37,8 @@ const (
 )
 
 // nativeRead answers an entry from storage directly. The bool reports whether
-// this entry is served here at all; false means the caller falls through to
-// RunMApp, which is still the path for every write, for drive_open (it
-// initializes a root) and for storage_get (it reads node configuration).
+// this entry is served here at all; false lets the caller try nativeWrite.
+// Entries without a native handler are rejected without entering the MApp.
 func (rt *runtime) nativeRead(u *user, entry string, values map[string]string) (map[string]any, bool, error) {
 	switch entry {
 	case "health", "access_check", "drive_open", "drive_list", "file_get_info", "file_read", "trash_list":
@@ -89,9 +87,8 @@ func (rt *runtime) readOnce(u *user, entry string, values map[string]string) (ma
 	case "access_check":
 		return rt.accessCheck(u, values), true, nil
 	case "drive_open":
-		// Provisioning still opens through the MApp. That is the one case where
-		// ensureDriveRoot writes -- FilesFlush then MFSetCid to give a new MiMei
-		// its first committed root -- and it runs once in a user's life.
+		// Provisioning creates the first committed root before activating the
+		// user. Ordinary requests cannot initialize an inactive user's drive.
 		if u.State != "active" {
 			return nil, false, nil
 		}

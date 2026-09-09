@@ -73,8 +73,12 @@ type runtime struct {
 	// Go map does not survive that.
 	sessionsMu sync.Mutex
 	sessions   map[string]session
+	storageMu  sync.Mutex
 }
 
+// prepare runs before the service accepts requests, so its compatibility
+// probe does not nest inside a household_request. Request handlers must never
+// use RunMApp.
 func (rt *runtime) prepare() error {
 	check := func() bool {
 		value, err := rt.rpc.RunMApp("health", map[string]string{"aid": rt.cfg.AppID, "ver": rt.appVersion(), "entry": "health"}, []any{})
@@ -330,57 +334,10 @@ func (rt *runtime) entry(u *user, entry string, values map[string]string, chunk 
 	if result, handled, err := rt.nativeWrite(u, entry, values, chunk); handled {
 		return result, err
 	}
-	sid, err := rt.login(u)
-	if err != nil {
-		return nil, err
-	}
-	req := map[string]string{}
-	for k, v := range values {
-		req[k] = v
-	}
-	req["aid"] = rt.cfg.AppID
-	req["ver"] = rt.appVersion()
-	req["api_version"] = "v1"
-	req["sid"] = sid
-	req["entry"] = entry
-	args := []any{}
-	if len(chunk) > 0 {
-		args = append(args, chunk)
-	}
-	result, err := rt.rpc.RunMApp(entry, req, args)
-	if err != nil {
-		if core.IsTimeoutError(err) {
-			// A timeout means the interpreter was busy -- this call is queued
-			// behind the household_request that is waiting for it -- so the
-			// entry never ran and this session is untouched. Dropping it threw
-			// away a login that is still valid for the hour it was signed for,
-			// and made the retry pay a fresh signppt and LoginWithPPT on the
-			// one path already struggling. Only an authorization failure, which
-			// the reply below reports, says a session has gone bad.
-			return nil, fmt.Errorf("Leither %s timed out; retry to resume the pending operation", entry)
-		}
-		rt.forget(u)
-		return nil, fmt.Errorf("Leither %s unavailable; retry with a fresh request", entry)
-	}
-	env, ok := normalize(result).(map[string]any)
-	if !ok {
-		return nil, errors.New("invalid Leither response")
-	}
-	if env["success"] != true {
-		if e, ok := env["error"].(map[string]any); ok {
-			code := str(e, "code")
-			if strings.Contains(code, "auth") || strings.Contains(code, "permission") {
-				rt.forget(u)
-			}
-			return nil, errors.New(code)
-		}
-		return nil, errors.New("Leither rejected operation")
-	}
-	data, ok := env["data"].(map[string]any)
-	if !ok {
-		return nil, errors.New("invalid Leither data")
-	}
-	return data, nil
+	// Never fall back to RunMApp here: household_request is holding the
+	// interpreter while it waits for this response. Unknown entries must fail
+	// immediately, including any future allowlist addition without a handler.
+	return nil, fmt.Errorf("operation %s is not available in household mode", entry)
 }
 func (rt *runtime) abort(u *user, a upload) {
 	_, _ = rt.entry(u, "upload_abort", map[string]string{"upload_id": a.Handle, "scratch_mid": a.Scratch}, nil)

@@ -62,5 +62,7 @@ and Files have opt-in additive backup and a Synced browser in the development
 app. See the [simulator record](LIFEDRIVE_SYNC_BROWSER_SIMULATOR_2026-09-10.md) for
 verified scenarios and remaining multi-device acceptance. Social-app adapters
 remain future work. The MApp and native service have no automatic implementation
-parity check. The private release workflow token remains unconfigured; repair it
-for the next automated release.
+parity check. Release authentication was repaired on September 10: the dedicated
+repository-scoped token is configured and the GitHub Actions credential check
+passed. See the [release runbook](LIFEDRIVE_NPM_INSTALLER_RELEASE.md#31-source-repository-token)
+for permissions, expiration, and rotation verification.

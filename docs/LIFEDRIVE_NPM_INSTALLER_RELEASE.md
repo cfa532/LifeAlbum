@@ -78,6 +78,10 @@ rotate the secret before it expires. The dedicated `LifeDrive installer release`
 token created on September 10, 2026 expires on **September 10, 2027**. Do not reuse
 a developer's broad GitHub CLI login credential as the release secret.
 
+The initial credential-only verification passed in [run 34435184333](https://github.com/cfa532/LifeAlbum/actions/runs/34435184333)
+on September 10, 2026: API authentication, public clone, and Git push dry run
+succeeded, and packaging was skipped.
+
 After setting or rotating the secret, run the credential-only workflow:
 
 ```bash
@@ -288,7 +292,7 @@ Create or update the public GitHub release and upload the same standalone assets
 
 Symptom: synchronization fails immediately and the log shows that `GH_TOKEN` is empty.
 
-Action: create or repair the `LifeAlbum` secret `LIFEDRIVE_RELEASE_TOKEN`, confirm its access to `cfa532/lifedrive-installer`, and rerun the failed job or dispatch the workflow with the existing tag.
+Action: create or repair the `LifeAlbum` secret `LIFEDRIVE_RELEASE_TOKEN`, then run the credential-only check from Section 3.1. Resume the release only if it has not already been completed through the fallback. Do not rerun an old publishing workflow against an already published version just to check authentication.
 
 ### Public repository updated but npm version is missing
 

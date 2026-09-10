@@ -67,7 +67,33 @@ Create a `LifeAlbum` Actions secret named `LIFEDRIVE_RELEASE_TOKEN`. It must aut
 - Create a GitHub release.
 - Upload or replace the installer release assets.
 
-Use a dedicated, least-privilege GitHub token. For a fine-grained token, grant the public installer repository read/write access to contents and workflows. An empty or expired secret causes the source workflow to stop at “Synchronize the public installer repository”; the source repository's default workflow token cannot write to another repository.
+Use a dedicated, least-privilege GitHub token. For a fine-grained token, grant the public installer repository read/write access to contents and workflows. The source repository's default workflow token cannot write to another repository. The workflow now checks for this secret and verifies authenticated Git push access before building, with a clear failure when the credential is missing or invalid.
+
+Create the token under the `cfa532` account with access to **only**
+`lifedrive-installer`, **Contents: Read and write**, and **Workflows: Read and
+write** (Metadata read access is automatic). Store its value directly in the
+private repository's Actions secret; never put it in a command argument, log,
+source file, or release asset. Record its expiration date here after setup and
+rotate the secret before it expires. The dedicated `LifeDrive installer release`
+token created on September 10, 2026 expires on **September 10, 2027**. Do not reuse
+a developer's broad GitHub CLI login credential as the release secret.
+
+After setting or rotating the secret, run the credential-only workflow:
+
+```bash
+gh workflow run lifedrive-release.yml --repo cfa532/LifeAlbum \
+  --ref main -f verify_credentials=true
+```
+
+This checks authentication and negotiates an authenticated Git push with
+`--dry-run`; it changes no refs or releases and skips all packaging. It does not
+exercise workflow-file updates or release-asset uploads. The next new-version
+release verifies those operations. `gh auth setup-git` is required on the runner
+so Git uses the same dedicated token as GitHub CLI.
+
+For an actual manual release, supply `release_tag`; checkout uses that exact tag
+rather than the workflow dispatch branch. Do not rerun an already published
+release merely to verify a token, since old workflows can replace its assets.
 
 ### 3.2 npm trusted publishing
 

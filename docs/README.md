@@ -43,6 +43,7 @@ and dated verification records. Current status and historical evidence are index
 These retain the behavior and results observed at each stage. An old process ID,
 About/profile test or installation statement is not the current deployment status.
 
+- [September 10 release verification](LIFEDRIVE_RELEASE_2026-09-10.md) — Published 0.7.22 installer, refreshed hosted web app, MiniPC deployment, and remaining cache/workflow caveats.
 - [September 9 session](LIFEDRIVE_SESSION_2026-09-09.md) — Native operations, quota/usage, file operations and Settings follow-ups.
 - [September 9 Settings verification](LIFEDRIVE_IOS_SETTINGS_VERIFICATION_2026-09-09.md) — Original editor failures and later label/device-name changes, with tested boundaries.
 - [September 9 video-poster verification](LIFEDRIVE_VIDEO_POSTERS_2026-09-09.md) — Shared cache, byte counts and format fixtures.

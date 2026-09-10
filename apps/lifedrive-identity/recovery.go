@@ -66,6 +66,13 @@ func (s *service) restore(key string, v map[string]string) (any, error) {
 		return nil, errors.New("invalid recovery backup")
 	}
 	u := s.state.Users[file.UserID]
+	if u != nil {
+		unlock := s.lockDrive(u.DriveMID)
+		defer unlock()
+	}
+	if s.fatal {
+		return nil, errors.New("identity state unavailable")
+	}
 	if u == nil || u.State != "active" || s.state.RecoveryHashes[u.ID] != digest(v["recovery_secret"]) {
 		return nil, errors.New("recovery secret expired or incorrect")
 	}

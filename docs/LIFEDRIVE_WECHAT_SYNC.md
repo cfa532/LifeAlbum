@@ -1,8 +1,9 @@
 # WeChat storage sync to a LifeDrive node
 
-Status: sync mechanism implemented in the iOS engine (`Core/AutoSync.swift`)
-on `wechat-sync-plan`; the Settings UI is deliberately unchanged and device
-verification is pending.
+Status: implemented in the iOS engine on `wechat-sync-plan`, merged with
+`codex/ios-sync-download` and revised to the compatibility review's
+corrections. The Synced tab lists WeChat archives; the Settings toggle and
+folder picker are deliberately unwired, and device verification is pending.
 Date: 2026-09-09, revised 2026-09-10.
 Scope: copying the WeChat storage a user can expose on iPhone into that user's
 personal drive on their LifeDrive node, as a third auto-sync source beside
@@ -81,11 +82,15 @@ today. That path works but is wrong for WeChat over time:
 | `source_account_id` | none — iOS exposes no account identifier; never fabricate one |
 | `source_instance_id` | the bookmark's UUID |
 
-Receipts are keyed `wechat:<instance>:<content sha256>`. The digest, not the
-path, is the item identity, so a file that reappears under a new name or folder
-is recognized and skipped. This is the dedup rule the service notes ask for:
-checksums deduplicate retransmission while the preserved destination tree keeps
-the separate source records.
+Receipts are keyed `wechat:<instance>:<relative path>` — one per origin —
+because the [compatibility review](LIFEDRIVE_SYNC_COMPATIBILITY.md) rejected
+digest-only keys: identical attachments from different chats or paths must
+keep separate origin records. A per-pass digest index maps each content hash
+to one confirmed node copy; identical bytes appearing at a new origin reuse
+that copy server-side through `object_copy` rather than re-transferring, and
+only genuinely new content uploads. The index derives from receipts at the
+start of each pass, so it — like all local provenance — does not survive a
+reinstall, which the review accepts as a documented limit.
 
 ### 4.2 Selection and consent
 
@@ -118,14 +123,21 @@ stat fast path so a multi-gigabyte WeChat library is not fully re-hashed every
 minute:
 
 1. First sight of a path: stage, hash, upload if new content.
-2. Known path with unchanged size and modification date: skip without reading.
-3. Changed stats: hash again; matching digest receipt means re-link, not
-   re-upload.
+2. Known path with unchanged size and modification date, content verified
+   within the re-verification window, and the node copy still present: skip
+   without reading.
+3. Otherwise: hash again. A matching digest at the same path is a verified
+   unchanged file; a digest already known at another path reuses that
+   confirmed node copy through `object_copy`.
 
-If device verification shows the file provider reports unstable modification
-dates, degrade to size-only matching with a periodic full rehash rather than
-dropping the fast path. One failed WeChat pass reports per-source status and
-does not suppress photos or other folder sources.
+Size and modification date are an optimization hint, not proof. Every file is
+re-hashed within seven days of its last content verification, so a same-size
+edit cannot hide indefinitely, and a successful pass reports what it actually
+verified: "Up to date." only after a full content pass, and "No changes
+detected by size and date. Full content check … ago." when stats skipped the
+reading. A provider file with no modification date is always hashed. One
+failed WeChat pass reports per-source status and does not suppress photos or
+other folder sources.
 
 ### 4.4 Destination layout and the source-tree contract
 
@@ -233,8 +245,11 @@ action on the user's own devices.
 
 All inside `apps/lifedrive-ios`; no server, service or web changes.
 
-1. Extend `SyncPreferences` with `wechat` and `wechatFolder` (Codable defaults
-   keep the existing v1 storage key decodable; no migration).
+1. Extend `SyncPreferences` with `wechat`, `wechatFolder`, `wechatStats` and
+   `wechatLastFullCheck`. The decoder uses `decodeIfPresent` for every field
+   so an older record keeps its destination and receipts; the downgrade is
+   also explicit — an older build that re-saves the record drops the unknown
+   fields, and WeChat consent decodes as disabled again after that downgrade.
 2. Add the `wechat` branch to `syncPass` in `Core/AutoSync.swift`: stat fast
    path, digest-keyed receipts, `WeChat/` destination, per-source isolation.
 3. Deferred by direction: the Settings UI section, consent wording and status

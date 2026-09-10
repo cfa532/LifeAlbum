@@ -97,8 +97,8 @@ struct FilesView: View {
                 .onChange(of: searchQuery) { _, _ in endSelection() }
                 .onChange(of: items.map(\.id)) { _, ids in chosen.formIntersection(ids) }
                 .task(id: contentSearchRequest) { await searchFileContents(contentSearchRequest) }
-                // Its own bar rather than a bottomBar toolbar: Files and
-                // Settings already float there, and a toolbar in that placement
+                // Its own bar rather than a bottomBar toolbar: the main tabs
+                // already float there, and a toolbar in that placement
                 // is laid out around them -- the actions ended up behind the
                 // tab pill. A safe-area inset sits above it.
                 .safeAreaInset(edge: .bottom) { selectionBar }

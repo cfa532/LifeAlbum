@@ -1,6 +1,6 @@
 # LifeDrive implementation and staging status
 
-Last verified: 2026-09-09. This page separates the current development build from
+Last verified: 2026-09-10. This page separates the current development build from
 the published installer and older session snapshots. See the
 [documentation index](README.md) for architecture, runbooks and historical evidence.
 
@@ -8,23 +8,18 @@ the published installer and older session snapshots. See the
 
 | Component | Last verified state |
 |---|---|
-| Published installer baseline | `@inoku/lifedrive` 0.7.21; see [September 8 release verification](LIFEDRIVE_SESSION_2026-09-08.md#completed-release-verification) |
-| MiniPC MApp | Published version `172`, reporting LifeDrive 0.7.21; unchanged by the September 9 binary/UI follow-ups |
-| MiniPC identity service | Development build with native quota handling, corrected usage, shared video posters and device self-renaming |
+| Published installer baseline | `@inoku/lifedrive` 0.7.22; npm `latest` verified; see [September 10 release verification](LIFEDRIVE_RELEASE_2026-09-10.md) |
+| MiniPC MApp | Published version `176`; explicit health and static assets report 0.7.22; interpreted `last` health cache refresh remains outstanding |
+| MiniPC identity service | Matching 0.7.22 release binary installed and service health verified |
 | iOS development app | Signed build installed in the paired iPhone 17 simulator |
 | Physical iPhone | Earlier pairing build installed; latest Settings, file-operation and poster changes were not installed there in this session |
 
-September 9 changes are not a new public installer release. Replacing the
-identity binary restarted only `lifedrive-identity.service`; Leither was not
-restarted. Follow the [release runbook](LIFEDRIVE_NPM_INSTALLER_RELEASE.md) when
-publishing a user-installable upgrade.
-
-Final MiniPC identity binary SHA-256:
-`4f4c271fa2fc88045df770d979ffc1465cee1035060b56e86c7de053fa28eb45`.
-The previous binary is retained under
-`/mnt/tweet/tweet/lifedrive-identity/device-name-upgrade.7DxrlY/previous`.
-Observed identity-service PID: `2947410`; unchanged Leither PID: `2774643`.
-These are verification snapshots, not permanent process identifiers.
+The September 10 release includes the earlier development changes and refreshed
+web app. The [hosted demo](https://inoku-lifedrive-demo.jackbmw.chatgpt.site) was
+published separately from the installable npm upgrade. Only the identity service
+was restarted; Leither was left running. Binary hashes, rollback location, cache
+caveat, and publication evidence are in the
+[release record](LIFEDRIVE_RELEASE_2026-09-10.md).
 
 ## Implemented behavior
 
@@ -62,7 +57,10 @@ from broader Phase I targets.
 | Optimistic file operations | Signed build/static review; user accepted the behavior | No dedicated automated regression suite; broader failure/concurrency coverage remains |
 
 Acceptance remains for browser approval, invitation sharing, revocation during
-transfers, multi-user isolation and interrupted enrollment/recovery. Automatic
-background sync and social-app adapters are future work. The MApp and native
-service have no automatic implementation-parity check. The private release workflow
-token was last recorded as unconfigured; verify or repair it for the next release.
+transfers, multi-user isolation and interrupted enrollment/recovery. iOS Photos
+and Files have opt-in additive backup and a Synced browser in the development
+app. See the [simulator record](LIFEDRIVE_SYNC_BROWSER_SIMULATOR_2026-09-10.md) for
+verified scenarios and remaining multi-device acceptance. Social-app adapters
+remain future work. The MApp and native service have no automatic implementation
+parity check. The private release workflow token remains unconfigured; repair it
+for the next automated release.

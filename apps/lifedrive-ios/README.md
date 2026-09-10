@@ -9,8 +9,9 @@ enabled through the household service.
 
 See [current implementation and staging status](../../docs/LIFEDRIVE_STATUS.md)
 for deployment and verification boundaries, and [browser pairing](../../docs/LIFEDRIVE_QR_LOGIN.md)
-for the household browser flow. The latest development build is installed in the
-paired simulator; an earlier physical-iPhone installation does not include it.
+for the household browser flow. The Synced browser build from `05c0a73` is
+installed in the paired iPhone 17 simulator; see its
+[verification record](../../docs/LIFEDRIVE_SYNC_BROWSER_SIMULATOR_2026-09-10.md).
 
 ## Files
 
@@ -29,8 +30,8 @@ destination chooser. Downloads show progress and can be cancelled before Photos
 starts committing the save. Success appears only after Photos or Files confirms
 it, and failures stay visible with a retry action. Exports preserve filenames and
 use a separate temporary copy so preview-cache eviction cannot delete a large
-video during saving. Folder downloads are not offered. The current build is installed in the paired
-iPhone 17 simulator. On 2026-09-09, its Photos library confirmed that LifeDrive
+video during saving. Folder downloads are not offered. The Download feature build
+was installed in the paired iPhone 17 simulator. On 2026-09-09, its Photos library confirmed that LifeDrive
 imported `4041_raw.mov` (11,077,253 bytes) through Download. Photo and regular-file
 saves, cancellation and denial paths still need end-to-end verification; no
 physical-iPhone validation has been performed.
@@ -64,6 +65,35 @@ downloading the video is unnecessary. A complete local video can supply a fallba
 on older nodes. Source and local cover caches are scoped to the paired identity.
 See the [poster record](../../docs/LIFEDRIVE_VIDEO_POSTERS_2026-09-09.md).
 
+## Synced
+
+The bottom navigation is **Files · Synced · Settings**. The middle Synced tab
+opens an app list, with Photos, Files and WeChat always present. Each entry opens its
+backup folders across the current user's devices; opening a folder uses the
+existing Files browser, including previews, search and Download. Browsing does
+not enable sync or request Photos/folder access. A toolbar link opens Auto sync
+settings when the user wants to configure copies from this phone.
+
+Entries come from the current private-drive listing, including cached copies
+when offline, rather than this phone's consent or local receipts. Pull to
+refresh requests the node's current listing. The browser recognizes source
+folders under `Phone sync <id>` roots plus this phone's saved destination, and
+includes older `iOS/Photos` and `iOS/Files` backups. This device appears first;
+other device roots retain their folder names because there is no shared device
+label registry for these archives. WeChat is a registered source with its own
+entry; further sibling directories such as LINE appear automatically, without
+claiming that their sync adapters are implemented. Empty Photos/Files entries
+explain how to begin syncing.
+
+Navigation resets when the sync identity scope changes. The browser uses the
+same listing limits as Files; it is not a separate complete archive index.
+Manually renamed roots outside the recognized convention can still be browsed
+through Files. Simulator verification covered the middle tab, live Photos
+backups and photo preview, back navigation, and the empty Files entry. Seven
+in-memory discovery checks also passed inside the simulator. Populated Files
+and actual multi-device browsing remain unverified; see the
+[verification record](../../docs/LIFEDRIVE_SYNC_BROWSER_SIMULATOR_2026-09-10.md).
+
 ## Settings
 
 | Section | Rows |
@@ -89,6 +119,15 @@ biography data. Historical and later UI checks are distinguished in the
 
 ## Automatic copies to the node
 
+For multiple users and devices, and future social-app adapter integration rules, see
+the [shared sync contract](../../docs/LIFEDRIVE_SYNC_COMPATIBILITY.md). The node
+hosts a separate private drive per user. That user's devices can browse all
+copies in the drive, but each device independently opts in and owns its sync
+destination and receipts. New destinations derive from enrollment identity;
+existing destinations remain unchanged. Device renames do not move backups.
+Settings identifies the current user, device and destination. Changing accounts
+drains previous work and invalidates open consent and picker results.
+
 Settings → Auto sync offers separate, initially disabled switches for photos and
 selected folders. Each requires **Agree and enable**, with the destination node,
 scope and metadata disclosure shown before enabling. Photo sync also requires
@@ -105,7 +144,15 @@ cancels pending work, including Photo Library downloads and chunked uploads. A
 commit already received by the node may still finish. Manual drive changes drain
 auto sync first, so the automatic worker does not race a user's tree mutations.
 
-Copies go into a dedicated `Phone sync <id>` folder in the user's private drive.
+New copies go into separate `Phone sync <id>/Photos` and
+`Phone sync <id>/Files` directories in the user's private drive. Photos,
+Files and WeChat are implemented sources; `LINE` and other social-app
+directories under that same device root appear in Synced when present but
+have no adapter yet. Each source requires its own consent and saved progress.
+Existing receipts and old backup locations, including earlier `iOS/Photos` and
+`iOS/Files` copies, remain valid; upgrading does not move or duplicate them.
+Settings and consent show the source-specific destination and explain when
+earlier copies remain under `iOS`.
 Photo originals include video and Live Photo components; Photos adjustments are
 not exported as rendered edits. Selected folders retain their subfolder layout;
 hidden files, packages and symbolic links are skipped. Provider reads are
@@ -119,8 +166,46 @@ Consent, folder bookmarks, successful-copy receipts and destination are scoped
 to the node, application, user, drive and device identity. Forgetting the identity
 removes that state. Receipts are saved only after a confirmed upload or a matching
 deterministic destination, allowing a retry after a lost completion response.
-Missing node copies are uploaded again. Failures remain in the status and retry
-after one minute; one failed folder does not suppress other folder sources.
+Missing node copies are uploaded again. Photos and Files each show their own
+progress, errors and last completed scan. Their separate handlers share the
+transfer worker; a Photos failure does not suppress Files, and a failed folder
+does not suppress other selected folders. Failures retry after one minute.
+An enabled Files source without a folder selection is shown as awaiting
+selection and is never marked as having completed a scan.
+Auto sync pauses if the node reports a truncated listing: the current whole-drive
+scan needs pagination before it can handle libraries beyond the node's listing
+limit. It must not mistake an omitted item for a missing backup. Source-specific
+consent fields added later require explicit decoding defaults; the preferences
+decoder preserves existing settings when optional fields are absent.
+
+WeChat is the first social-app source, implemented in the sync engine with the
+[shared contract](../../docs/LIFEDRIVE_SYNC_COMPATIBILITY.md) and the
+[WeChat design](../../docs/LIFEDRIVE_WECHAT_SYNC.md). It copies the files
+WeChat has downloaded and exposes in the Files app — never messages, voice
+notes or conversation structure — into `Phone sync <id>/WeChat/`, preserving
+WeChat's folder and file names. Receipts are per origin path; a per-pass
+digest index reuses a confirmed node copy server-side through `object_copy`
+when identical bytes appear at a new origin, so re-links and duplicate
+attachments across chats keep separate entries without re-transfer. Size and
+modification date skip unchanged files for at most seven days, after which
+content is hashed again; a successful pass says whether it verified content
+or only matched stats. Its Settings toggle and folder picker are not wired
+in this build — the engine exposes `setWechat`, `setWechatFolder` and
+`removeWechatFolder` — and the Synced tab lists WeChat archives from any of
+the user's devices regardless of this phone's consent. Nothing is verified
+on a physical device yet; see the design's verification boundary.
+
+`Core/SyncSource.swift` defines stable source identifiers, directory names,
+receipt prefixes and UI state for implemented integrations. `sourceLastCompleted`
+adds independent scan timestamps to the existing scoped preferences. Upgrades
+retain the original consent fields, bookmarks, receipt keys and stored paths;
+the old global completion time is not copied into either source's timestamp.
+An older app can still read these preferences, but its encoder can discard the
+new scan timestamps. Progress and error messages are session state and reset
+when the active identity changes or the app relaunches; receipts and completion
+times persist. Future social adapters must add their own consent and discovery
+handler using the same source and transfer contract; they are not implemented
+by this change.
 
 Validation: the iOS simulator target compiles. No tests or live photo/file uploads
 were run. Device verification is still needed for limited Photos selection,

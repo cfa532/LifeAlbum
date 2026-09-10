@@ -10,12 +10,6 @@ struct RootView: View {
             case .checking:
                 ProgressView("Opening your LifeDrive…")
             case .unpaired, .ready:
-                // Two destinations, not five. Sharing is done from the item you
-                // are sharing, so a tab for it was a place to look rather than a
-                // thing to do; what is waiting, the links, the trash and the
-                // scanner all live in the files menu, where the web client keeps
-                // their equivalents.
-                //
                 // An unpaired phone gets these same tabs rather than a locked
                 // setup screen. They are empty until it is paired -- every model
                 // call returns early without a client -- but someone deciding
@@ -25,6 +19,8 @@ struct RootView: View {
                 TabView {
                     NavigationStack { FilesView(parentPath: "/", title: "Files", isRoot: true) }
                         .tabItem { Label("Files", systemImage: "folder") }
+                    SyncedAppsView(sync: model.autoSync)
+                        .tabItem { Label("Synced", systemImage: "square.stack.3d.up") }
                     NavigationStack { SettingsView() }
                         .tabItem { Label("Settings", systemImage: "gearshape") }
                 }

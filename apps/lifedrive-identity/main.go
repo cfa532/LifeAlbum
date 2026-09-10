@@ -45,15 +45,18 @@ type config struct {
 	IsolatedUpstream bool `json:"isolated_upstream"`
 }
 type service struct {
-	tunnelKey   *ecdh.PrivateKey
-	mu          sync.Mutex
-	cfg         config
-	state       *state
-	runtime     *runtime
-	fingerprint string
-	uploads     map[string]upload
-	tickets     map[string]ticket
-	fatal       bool
+	tunnelKey        *ecdh.PrivateKey
+	mu               sync.Mutex
+	cfg              config
+	state            *state
+	runtime          *runtime
+	fingerprint      string
+	uploads          map[string]upload
+	tickets          map[string]ticket
+	fatal            bool
+	driveLocks       map[string]*sync.Mutex
+	uploadBusy       map[string]bool
+	uploadAdmissions int
 }
 type request struct {
 	Op     string            `json:"op"`
@@ -429,6 +432,13 @@ func (s *service) dispatch(key string, r request) (any, error) {
 			return nil, errors.New("manage your account from another administrator")
 		}
 		if r.Op == "household.suspend" {
+			unlock := s.lockDrive(target.DriveMID)
+			defer unlock()
+			if s.fatal || u.State != "active" || !active(d) || !u.Admin || !d.Manager {
+				return nil, errors.New("household administrator required")
+			}
+		}
+		if r.Op == "household.suspend" {
 			target.State = "suspended"
 		} else {
 			if target.State != "active" {
@@ -569,6 +579,13 @@ func (s *service) deviceByID(id string) (*user, *device) {
 	return nil, nil
 }
 func (s *service) manage(u *user, d *device, r request) (any, error) {
+	if r.Op == "devices.revoke" {
+		unlock := s.lockDrive(u.DriveMID)
+		defer unlock()
+		if s.fatal || u.State != "active" || !active(d) {
+			return nil, errors.New("device access revoked or not enrolled")
+		}
+	}
 	// Naming this device does not confer authority over any other enrollment.
 	selfRename := r.Op == "devices.rename" && r.Values["device_id"] == d.ID
 	if !d.Manager && !selfRename {
@@ -645,13 +662,47 @@ func (s *service) manage(u *user, d *device, r request) (any, error) {
 	return map[string]any{"updated": true}, s.syncUser(u)
 }
 
-// A single lock serializes authorization, runtime calls and revocation. A
-// revocation acknowledgement therefore follows any earlier commit and rejects
-// every later chunk/commit. No device receives a Leither resource handle.
+// Caller holds s.mu. Wait for this drive without holding the node-wide state
+// lock. Every caller must recheck authority after waiting. Different users'
+// drives and immutable reads remain independent of this queue.
+func (s *service) lockDrive(mid string) func() {
+	if s.driveLocks == nil {
+		s.driveLocks = map[string]*sync.Mutex{}
+	}
+	gate := s.driveLocks[mid]
+	if gate == nil {
+		gate = &sync.Mutex{}
+		s.driveLocks[mid] = gate
+	}
+	s.mu.Unlock()
+	gate.Lock()
+	s.mu.Lock()
+	return gate.Unlock
+}
+
+func serialDriveOperation(op string) bool {
+	switch op {
+	case "folder_create", "object_move", "object_copy", "object_trash", "trash_restore", "object_purge",
+		"upload_begin", "upload_write", "upload_complete", "upload_abort":
+		return true
+	}
+	return false
+}
+
+// Authorization and upload bookkeeping use s.mu; each drive has its own queue
+// across the full staged-tree edit/flush/commit (and rollback). Serializing only
+// the final MiMei commit cannot protect a shared staging tree from lost edits.
 func (s *service) entry(u *user, d *device, r request) (any, error) {
 	allowed := map[string]bool{"health": true, "access_check": true, "drive_open": true, "drive_list": true, "file_get_info": true, "file_read": true, "video_poster": true, "folder_create": true, "object_move": true, "object_copy": true, "object_trash": true, "trash_list": true, "trash_restore": true, "object_purge": true, "upload_begin": true, "upload_write": true, "upload_complete": true, "upload_abort": true, "storage_get": true, "storage_set_limit": true}
 	if !allowed[r.Op] {
 		return nil, fmt.Errorf("operation %s is not available in household mode", r.Op)
+	}
+	if serialDriveOperation(r.Op) {
+		unlock := s.lockDrive(u.DriveMID)
+		defer unlock()
+		if s.fatal || u.State != "active" || !active(d) {
+			return nil, errors.New("device access revoked or not enrolled")
+		}
 	}
 	v := map[string]string{}
 	for k, value := range r.Values {
@@ -664,16 +715,18 @@ func (s *service) entry(u *user, d *device, r request) (any, error) {
 	id := v["upload_id"]
 	if r.Op == "upload_begin" {
 		for expiredID, a := range s.uploads {
-			if a.Expires < now() {
+			if a.Expires < now() && !s.uploadBusy[expiredID] {
 				if owner := s.state.Users[a.UserID]; owner != nil {
 					s.runtime.abort(owner, a)
 				}
 				delete(s.uploads, expiredID)
 			}
 		}
-		if len(s.uploads) >= 64 {
+		if len(s.uploads)+s.uploadAdmissions >= 64 {
 			return nil, errors.New("too many active uploads")
 		}
+		s.uploadAdmissions++
+		defer func() { s.uploadAdmissions-- }()
 		v["upload_token"] = randomID()
 	}
 	if strings.HasPrefix(r.Op, "upload_") && r.Op != "upload_begin" {
@@ -688,18 +741,18 @@ func (s *service) entry(u *user, d *device, r request) (any, error) {
 		if r.Op == "upload_write" && (v["offset"] != fmt.Sprint(a.Offset) || len(r.Chunk) == 0 || a.Offset+int64(len(r.Chunk)) > a.Size) {
 			return nil, errors.New("invalid upload offset or size")
 		}
+		if s.uploadBusy == nil {
+			s.uploadBusy = map[string]bool{}
+		}
+		s.uploadBusy[id] = true
+		defer func() { delete(s.uploadBusy, id) }()
 	}
-	// Released across the Leither call, and only across it.
-	//
-	// The lock exists for this service's own maps, which Go requires; it was
-	// never protecting storage -- Leither versions a MiMei through cur and
-	// MMBackup, and serialises commits to it. Tested: six writers, ninety-six
-	// concurrent write-and-commit cycles on one MiMei, no errors and no torn
-	// content. Holding it across the call bought nothing and cost everything:
-	// one slow request blocked every other one behind it, so a screen of
-	// thumbnails could time out My devices sixty seconds later.
+	// Runtime calls receive immutable authority fields, not mutable journal
+	// state. The per-drive gate stays held while other users can use the node.
+	owner := *u
+	owner.Devices = nil
 	s.mu.Unlock()
-	result, err := s.runtime.entry(u, r.Op, v, r.Chunk)
+	result, err := s.runtime.entry(&owner, r.Op, v, r.Chunk)
 	s.mu.Lock()
 	if err != nil {
 		return nil, err

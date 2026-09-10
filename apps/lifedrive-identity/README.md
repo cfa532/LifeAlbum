@@ -102,6 +102,11 @@ The optional private `app_version` configuration is for staging an explicit publ
 
 ## Future iOS, Android, and social-app sync
 
+The current iOS foreground backup and the `wechat-sync-plan` draft are reconciled
+in the [household sync compatibility contract](../../docs/LIFEDRIVE_SYNC_COMPATIBILITY.md).
+That record distinguishes implemented coordination from remaining adapter,
+large-library, migration and device-verification work.
+
 Sync belongs to the persistent native device identity, never the temporary browser credential. Scope its queue/checkpoints to `(node_id, user_id, drive_mid, device_id)` so changing accounts cannot upload to the previous person's drive. Native credentials have no browser-style expiry; revocation remains effective on every request. Household Keychain items use `AfterFirstUnlockThisDeviceOnly` so future background sync can sign while the phone is locked after its first unlock following a reboot; they do not migrate through an iCloud Keychain backup.
 
 The existing opaque upload records survive identity-service restarts. `upload_status` returns the owning device's acknowledged offset, size and expiry without exposing Leither handles. Successful chunks renew the thirty-minute inactivity window. A client that loses a response should query status before deciding which chunk to resend. The current foreground uploader still aborts on failure: the persistent background queue and resume behavior are future iOS work.
@@ -125,7 +130,7 @@ The archive is not automatically a restorable backup of the originating social a
 
 `state.json` is the protected local authorization journal, including monotonically advancing user revisions, revoked-device records, used nonces, and recovery-secret digests. `authorities/<user-id>/` holds Leither keys and certificates. `uploads.json` keeps device ownership of resource handles across identity-service restarts. The process takes an exclusive OS file lock, fsyncs atomic replacements, and stops serving mutations after a local persistence failure. Back up this protected directory together with the MiMeis; never copy it into an application or public release.
 
-The identity MiMei mirrors each user's identity/device state. Authorization is taken from the current protected journal, not from a user-selected historical MiMei snapshot. A failed mirror does not restore revoked access. Device-manager/profile changes retry synchronization on later management operations. This is a single service with a global serialization lock, not a multi-process/high-throughput write coordinator.
+The identity MiMei mirrors each user's identity/device state. Authorization is taken from the current protected journal, not from a user-selected historical MiMei snapshot. A failed mirror does not restore revoked access. Device-manager/profile changes retry synchronization on later management operations. A global lock protects journal and upload bookkeeping; per-drive queues protect staged-tree mutations and uploads while releasing the global lock across runtime calls. Revocation, suspension and recovery use the affected drive's queue and queued mutations recheck authorization. This is a single service, not a multi-process write coordinator. These queue changes require deploying the updated identity-service binary; they have only been compile-checked.
 
 An upload retains an opaque service ID; clients cannot supply a Leither handle, scratch MID, or target belonging to another device. Unfinished uploads expire after thirty minutes; the next upload admission cleans expired scratch objects. A restarted Leither may invalidate its old handles, in which case the transfer must restart. Revocation removes tickets and attempts scratch cleanup. Revocation acknowledgments follow prior serialized operations; subsequent requests cannot commit under that device.
 

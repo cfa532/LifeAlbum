@@ -12,7 +12,12 @@ the published installer and older session snapshots. See the
 | MiniPC MApp | Published version `176`; explicit health and static assets report 0.7.22; interpreted `last` health cache refresh remains outstanding |
 | MiniPC identity service | Matching 0.7.22 release binary installed and service health verified |
 | iOS development app | Signed build installed in the paired iPhone 17 simulator |
-| Physical iPhone | Earlier pairing build installed; latest Settings, file-operation and poster changes were not installed there in this session |
+| Storage areas | Separate private Files and Backups containers implemented; installed on MiniPC and cPhone, including File Provider; web update published and live bundle hash verified; node privacy/readback verified; no automated suite run. See [record](LIFEDRIVE_STORAGE_AREAS.md). |
+| Empty Trash | Added independently to Files Trash and Backup Trash on iPhone and web, with confirmation and partial-failure reporting. Installed on cPhone at 21:42 Taipei on 2026-09-10; live web bundle verified. No trash was cleared during deployment. |
+| Backup chronology | Photos by oldest capture date; Files by oldest modification date across all selected folders. Latest confirmed source dates shown in Auto sync and Synced. Signed build passed and installed on cPhone at 21:47 Taipei on 2026-09-10; interactive ordering check pending. |
+| WeChat removal | Dedicated source and UI removed; signed build compiled and installed on cPhone on 2026-09-10 at 17:53 Taipei; [discovery record](LIFEDRIVE_WECHAT_SYNC.md) |
+| iOS Files integration candidate | Installed on cPhone and MiniPC; user confirmed Files browsing; synthetic upload, replacement and download verified byte-for-byte; WeChat rejects both folders and the LifeDrive root (`所选位置不正确`); see [implementation boundary](LIFEDRIVE_IOS_FILES_PROVIDER.md) |
+| Physical iPhone | Updated app and Files extension installed on cPhone (iPhone 13), preserving the existing pairing |
 
 The September 10 release includes the earlier development changes and refreshed
 web app. The [hosted demo](https://inoku-lifedrive-demo.jackbmw.chatgpt.site) was
@@ -60,7 +65,10 @@ Acceptance remains for browser approval, invitation sharing, revocation during
 transfers, multi-user isolation and interrupted enrollment/recovery. iOS Photos
 and Files have opt-in additive backup and a Synced browser in the development
 app. See the [simulator record](LIFEDRIVE_SYNC_BROWSER_SIMULATOR_2026-09-10.md) for
-verified scenarios and remaining multi-device acceptance. Social-app adapters
-remain future work. The MApp and native service have no automatic implementation
+verified scenarios and remaining multi-device acceptance. The WeChat-specific adapter has been removed after its backup flow rejected
+LifeDrive and explicitly required storage connected to the phone's charging
+port; see the [closed discovery record](LIFEDRIVE_WECHAT_SYNC.md). The general
+Files provider remains available for reads, new files/folders and version-checked
+updates, with synthetic upload, overwrite and download verified on cPhone. The MApp and native service have no automatic implementation
 parity check. The private release workflow token remains unconfigured; repair it
 for the next automated release.

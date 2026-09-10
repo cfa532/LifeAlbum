@@ -17,6 +17,7 @@ xcrun --sdk iphonesimulator swiftc \
   apps/lifedrive-ios/LifeDrive/Core/Hprose.swift \
   apps/lifedrive-ios/LifeDrive/Models/DriveModels.swift \
   apps/lifedrive-ios/LifeDrive/Core/SyncSource.swift \
+  apps/lifedrive-ios/Shared/DriveAreas.swift \
   apps/lifedrive-ios/LifeDrive/Models/SyncArchives.swift \
   apps/lifedrive-ios/Tests/SyncArchivesChecks.swift \
   -o "$LIFEDRIVE_CHECK_WORK/checks"

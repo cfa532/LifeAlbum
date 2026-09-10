@@ -40,7 +40,7 @@ actor TextPeek {
     }
 
     func snippet(for object: DriveObject, at url: URL) async -> String? {
-        let key = HouseholdStore.cacheKey(object.contentID.isEmpty ? object.path : object.contentID)
+        let key = HouseholdStore.cacheKey(object.storageKey)
         if let kept = kept[key] { return kept }
         if failed.contains(key) { return nil }
         if let stored = try? String(contentsOf: diskRoot.appendingPathComponent(key), encoding: .utf8) {

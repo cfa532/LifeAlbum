@@ -5,6 +5,9 @@ import Foundation
 /// the server invents, so a move changes what an object is called and nothing
 /// has to be reconciled afterwards.
 struct DriveObject: Identifiable, Hashable, Sendable, Codable {
+    var storageArea: String?
+    var isBackup: Bool { storageArea == "backups" }
+    var storageKey: String { (storageArea ?? "files") + ":" + (contentID.isEmpty ? path : contentID) }
     let path: String
     let displayName: String
     let kind: String
@@ -16,11 +19,12 @@ struct DriveObject: Identifiable, Hashable, Sendable, Codable {
     let originalPath: String?
     let trashPath: String?
 
-    var id: String { trashPath ?? path }
+    var id: String { (storageArea ?? "files") + ":" + (trashPath ?? path) }
     var isFolder: Bool { kind == "folder" }
 
     /// Preserve media identity and metadata when previewing a path change.
     init(relocating object: DriveObject, to path: String) {
+        storageArea = object.storageArea
         self.path = path
         displayName = (path as NSString).lastPathComponent
         parentPath = (path as NSString).deletingLastPathComponent

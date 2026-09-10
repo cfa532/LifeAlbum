@@ -124,9 +124,11 @@ func (rt *runtime) readOnce(u *user, entry string, values map[string]string) (ma
 // application.
 func (rt *runtime) health() map[string]any {
 	return map[string]any{
-		"server_version": rt.installedVersion(),
-		"node_id":        rt.cfg.NodeID,
-		"status":         "ok",
+		"server_version":       rt.installedVersion(),
+		"node_id":              rt.cfg.NodeID,
+		"status":               "ok",
+		"file_provider_writes": 1,
+		"storage_areas":        1,
 	}
 }
 

@@ -50,8 +50,10 @@ There is a concrete permission contradiction: `access_entries.go` and the QR des
 flowchart TD
     N[Household node] --> A[User A identity MiMei]
     N --> B[User B identity MiMei]
-    A --> AD[User A drive MiMei]
-    B --> BD[User B drive MiMei]
+    A --> AD[User A Files MiMei]
+    A --> AB[User A Backups MiMei]
+    B --> BD[User B Files MiMei]
+    B --> BB[User B Backups MiMei]
     A --> AP[Phone A: device credential]
     A --> AT[Tablet A: device credential]
     A --> AB[Browser A: device session]
@@ -65,6 +67,7 @@ flowchart TD
 | `authority_uid` | Separate Leither key identity for that user; authors the user's drive and identity MiMeis. |
 | `identity_mid` | Stable File-type MiMei containing the user's identity and device records. |
 | `drive_mid` | Stable File-type MiMei containing that user's ordinary file tree. |
+| `backup_mid` | Distinct private File-type MiMei containing device/source backups and their own trash. |
 | `device_id` / `device_uid` | One enrollment and its own key identity. Removing it affects that device only. |
 
 Do not make a phone's daily device key the permanent MiMei author. Otherwise removing that phone cannot reliably remove its author authority. Do not copy a shared user private key onto every device: those copies would be indistinguishable and independently revoking them would be impossible.
@@ -95,7 +98,7 @@ The node operator remains trusted with locally stored plaintext and per-user key
 2. The block contains `type=lifedrive-node-setup`, version, node ID, application ID, endpoint hints, a pinned service public-key fingerprint, claim ID, expiry, and a random single-use claim secret. It contains no host or publisher private key.
 3. On mobile, **Settings → Set up users → Paste node identity** validates the format and establishes an encrypted authenticated connection pinned to the setup identity. Reading a public `health.node_id` response is insufficient proof against an active network attacker.
 4. The phone generates its own device key in platform-protected storage and proves possession. The user provides their display name and device name. No Internet account or public username is required.
-5. The service atomically reserves the claim for that device, creates the user authority, creates a personal drive File MiMei and a separate identity File MiMei, enrolls the mobile as a device manager, and records the first household administrator.
+5. The service atomically reserves the claim for that device, creates the user authority, creates separate personal Files, Backups and identity File MiMeis, enrolls the mobile as a device manager, and records the first household administrator.
 6. It commits and reads back the initial identity and drive state. Only then does it activate membership, consume the claim, and mark the node ready.
 7. The mobile stores its user binding and opens the personal drive. **My devices** contains **Pair a browser**, **Pair another device**, and, for a node administrator, **Invite another user**. The account list is labeled **People on this node**.
 
@@ -108,7 +111,7 @@ Unused setup invitations expire after ten minutes and can be regenerated locally
 1. A node administrator selects **My devices → Invite another user** from their paired mobile. The person can live anywhere that can reach the node.
 2. The node issues a short-lived, single-use invitation scoped to creating one ordinary member, bound to this node and administrator.
 3. The other person opens their mobile app, pastes or scans the invitation, names their profile, and proves their new device key.
-4. The node creates that person's authority, identity MiMei, and drive MiMei using the same resumable enrollment process.
+4. The node creates that person's authority, identity MiMei, Files MiMei and Backups MiMei using the same resumable enrollment process.
 5. Their phone opens their own empty drive. Joining never copies the administrator's device identity or grants access to the administrator's files.
 
 The administrator can list members, invite, suspend membership, and transfer administration to another member. Suspension blocks the member's access to this node; it does not delete files or transfer ownership. Destructive removal and data retention are separate actions. Prevent removal of the last administrator until a replacement is active. Names are labels; duplicate names do not merge people.
@@ -149,9 +152,10 @@ All authoritative application records remain File-type MiMeis. No file catalog o
 | Record | Suggested fields / responsibility |
 |---|---|
 | Household control File MiMei | node ID, setup status, membership user IDs and identity MIDs, administrator roles, revision; service-controlled |
-| User identity File MiMei | schema, user ID, authority UID, node memberships, drive MID, profile, device records, audit events, revision |
+| User identity File MiMei | schema, user ID, authority UID, node memberships, Files and Backups MIDs, profile, device records, audit events, revision |
 | Device record | device ID, verified public key/UID, label, platform, permissions, enrollment approver, state, created/last-seen/revoked timestamps |
-| Personal drive File MiMei | Existing ordinary file tree, trash and existing per-drive metadata |
+| Personal Files File MiMei | Ordinary file tree, Files trash and per-drive metadata |
+| Personal Backups File MiMei | Device/source backup trees and separate backup trash |
 | Protected local state | User keys, hashed session/claim credentials, pending operations, revocation high-water marks; backed up separately and never published |
 
 New users receive namespaced deterministic creation marks under their own authority, such as `identity:<user_id>` and `drive:<user_id>`, with distinct extensions `lifedrive.user-identity/v1` and `lifedrive.user-drive/v1`, File type `1`, and a runtime-verified private creation policy. Store the returned MIDs; never recreate a missing drive merely because an open failed. Maintain explicit MiMei references for retention where supported; do not assume JSON references alone retain child objects.
@@ -214,8 +218,28 @@ The original dedicated HTTPS deployment described above is superseded for defaul
 
 Future iOS and Android photo/file synchronization uses the user's existing personal drive and independent native device key. Service upload state is resumable by its owning device, but source mapping, commit idempotency, background queues and change cursors are still required before implementing sync. See the service notes for the concrete contract and current limitations.
 
-Future source adapters also cover user-authorized WeChat, LINE, Messenger, and other social-app content. Each adapter uses the same user drive and device authority while maintaining separate source-account/item identities, checkpoints, metadata, attachment relationships, and capability declarations. Export/import and incremental backup are distinct from bidirectional sync or app restoration. Do not assume access to another app's private storage. See the service notes for source isolation, deduplication, deletion policies, and per-source controls. No Android or social-app sync implementation is included yet.
+Future source adapters may cover user-authorized LINE, Messenger, and other social-app content when access is verified. WeChat is excluded after device verification; see the [closed discovery record](LIFEDRIVE_WECHAT_SYNC.md). Each adapter uses the same user drive and device authority while maintaining separate source-account/item identities, checkpoints, metadata, attachment relationships, and capability declarations. Export/import and incremental backup are distinct from bidirectional sync or app restoration. Do not assume access to another app's private storage. See the service notes for source isolation, deduplication, deletion policies, and per-source controls. No Android or social-app sync implementation is included yet.
 
 ## Pairing UI follow-up
 
 The two actions in My devices are **Pair a browser** and **Pair another device**. Browser pairing offers a copyable/shareable HTTP node URL and a native QR scanner. Opening that URL generates the browser's signed, expiring QR; phone approval assigns the browser's independent key to the user's existing drive and the browser completes automatically. Invitation files for other devices open the share sheet immediately, with AirDrop, compatible messaging apps, and Save to Files as destinations. Recovery export is removed from the app; access recovery is directed to the node operator. See the service notes for protocol details, build verification, and the remaining interactive acceptance checks.
+
+## Separate Files and Backups containers (2026-09-10)
+
+The native service persists `backup_mid` alongside `drive_mid` in the protected
+account journal and identity MiMei. The backup creation mark is `backups:<user_id>`
+with extension `lifedrive.user-backups/v1`; it has the same user authority and
+verified private rights, but a different container and commit history.
+Existing accounts receive it at startup, before serving requests. New accounts
+receive both containers during enrollment. No existing contents are migrated.
+
+`storage_area` accepts only `files` (the default) or `backups`. IDs are resolved
+server-side. Uploads, upload status, cleanup and file tickets retain the area.
+The account's original drive gate serializes writes across both areas and is
+also used by device revocation/account suspension. `backup_copy_to_files` copies
+from the caller's committed backup tree into Files, refuses overwrites and
+verifies the committed content hash; it never removes the backup source.
+
+MiMei roots and histories are separate, not hardware failure domains. Limits
+remain node-wide. Independent area quotas and retention controls are future
+work. See [implementation and deployment](LIFEDRIVE_STORAGE_AREAS.md).

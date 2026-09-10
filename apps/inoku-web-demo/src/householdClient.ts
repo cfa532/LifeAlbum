@@ -173,8 +173,8 @@ export async function finishHouseholdBinding() {
   if (result.user_id) { saved.binding = result; await store(saved); }
   return result;
 }
-export async function householdFile(path: string) {
-  const result = await householdCall<{url?:string;ticket?:string}>("file.ticket", {path});
+export async function householdFile(path: string, area: "files" | "backups" = "files") {
+  const result = await householdCall<{url?:string;ticket?:string}>("file.ticket", {path, storage_area: area});
   if(result.url)return result.url;
   if(!result.ticket)throw new Error("No file ticket returned");
   const query=new URLSearchParams({aid:LIFEDRIVE_APP_ID,ver:"last",entry:"household_file",ticket:result.ticket});

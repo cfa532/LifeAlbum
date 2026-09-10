@@ -32,7 +32,7 @@ and dated verification records. Current status and historical evidence are index
 ## Specialized designs
 
 - [QR login and browser pairing](LIFEDRIVE_QR_LOGIN.md)
-- [WeChat storage sync](LIFEDRIVE_WECHAT_SYNC.md) — Plan for copying WeChat-exposed files from iPhone into the personal drive as an auto-sync source.
+- [WeChat integration discovery](LIFEDRIVE_WECHAT_SYNC.md) — Closed: physical-storage requirement and rejected LifeDrive locations; WeChat-specific feature removed.
 - [Pending deliveries](LIFEDRIVE_PENDING_DELIVERIES.md)
 - [Account and Tweet binding](LIFEDRIVE_ACCOUNT_AND_TWEET_BINDING.md)
 - [Universal application and HTTPS](LIFEDRIVE_UNIVERSAL_APP_AND_HTTPS.md)
@@ -84,3 +84,5 @@ exact API schemas, model selection and legal structures still require validation
 这些文档记录已经形成共识的方向和第一阶段产品合约。定价、时间安排、安全审查、精确 API Schema、模型选型和法律结构仍需在正式承诺前完成验证。
 
 New detailed design documents are maintained in English unless a Chinese translation is requested. Existing Chinese partner translations may therefore lag later technical decisions; the English detailed documents are authoritative.
+
+- [Files and Backups storage separation](LIFEDRIVE_STORAGE_AREAS.md) — separate private containers, client routing and test deployment.

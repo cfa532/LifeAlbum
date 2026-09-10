@@ -56,6 +56,14 @@ func (rt *runtime) writeOnce(u *user, entry string, values map[string]string, ch
 		return nil, true, err
 	}
 	switch entry {
+	case "folder_create", "object_move", "object_copy", "object_trash", "trash_restore", "object_purge", "upload_complete":
+		// A failed/ambiguous earlier mutation must never contaminate a later
+		// commit. The service holds the drive gate across this reconstruction.
+		if err := rt.resetUploadStage(sid, u); err != nil {
+			return nil, true, fmt.Errorf("lifedrive.drive.staging_unavailable")
+		}
+	}
+	switch entry {
 	case "upload_begin", "upload_write", "upload_complete", "upload_abort":
 		result, err := rt.uploadEntry(sid, u, entry, values, chunk)
 		return result, true, err
@@ -193,10 +201,14 @@ func (rt *runtime) moveOrCopy(sid string, u *user, values map[string]string, cop
 		return map[string]any{"source_path": source, "destination_path": destination, "changed": false}, nil
 	}
 	// Moving a folder inside itself would detach the subtree from the drive.
-	if destinationParent == source || strings.HasPrefix(destinationParent, source+"/") {
+	if values["source_mid"] == "" && (destinationParent == source || strings.HasPrefix(destinationParent, source+"/")) {
 		return nil, fmt.Errorf("lifedrive.folder.cycle")
 	}
 	sourceWork, destinationWork := workPath(u, source), workPath(u, destination)
+	// source_mid is injected only by the authenticated service, never a client.
+	if copying && values["source_mid"] != "" {
+		sourceWork = mimeiURL(values["source_mid"], "last", source)
+	}
 	if _, err := rt.rpc.FilesStat(sid, sourceWork); err != nil {
 		return nil, fmt.Errorf("%s", failure)
 	}
@@ -224,6 +236,13 @@ func (rt *runtime) moveOrCopy(sid string, u *user, values map[string]string, cop
 			}
 		})
 		return nil, fmt.Errorf("%s", failure)
+	}
+	if copying {
+		from, sourceErr := rt.rpc.FilesStat(sid, sourceWork)
+		to, destinationErr := rt.rpc.FilesStat(sid, mimeiURL(u.DriveMID, "last", destination))
+		if sourceErr != nil || destinationErr != nil || statHash(from) == "" || statHash(from) != statHash(to) {
+			return nil, fmt.Errorf("lifedrive.object.copy_verification_failed")
+		}
 	}
 	data := map[string]any{
 		"drive_mid": u.DriveMID, "version": version, "source_path": source, "destination_path": destination,
@@ -390,4 +409,12 @@ func normalizeTrashPath(value string) (string, string, error) {
 		return "", "", fmt.Errorf("invalid trash path")
 	}
 	return "/" + strings.Join(parts, "/"), original, nil
+}
+
+func statHash(value any) string {
+	fields, _ := normalize(value).(map[string]any)
+	if hash := str(fields, "hash"); hash != "" {
+		return hash
+	}
+	return str(fields, "Hash")
 }

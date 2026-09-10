@@ -5,15 +5,13 @@ import Foundation
 enum SyncSource: String, CaseIterable, Identifiable {
     case photos
     case files
-    case wechat
 
     var id: String { rawValue }
 
     var name: String {
         switch self {
         case .photos: return "Photos"
-        case .files: return "Files"
-        case .wechat: return "WeChat"
+        case .files: return "iOS Files"
         }
     }
 
@@ -22,7 +20,6 @@ enum SyncSource: String, CaseIterable, Identifiable {
         switch self {
         case .photos: return "Photos"
         case .files: return "Files"
-        case .wechat: return "WeChat"
         }
     }
 
@@ -30,7 +27,6 @@ enum SyncSource: String, CaseIterable, Identifiable {
         switch self {
         case .photos: return "photo:"
         case .files: return "file:"
-        case .wechat: return "wechat:"
         }
     }
 
@@ -44,4 +40,6 @@ struct SyncSourceState {
     var isRunning = false
     var failure: String?
     var lastCompleted: Date?
+    /// Source date of the newest item confirmed during the current/latest scan.
+    var latestBackedUpDate: Date?
 }

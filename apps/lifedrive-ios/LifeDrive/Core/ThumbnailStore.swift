@@ -31,7 +31,7 @@ actor ThumbnailStore {
     private var waitingForNode: Set<String> = []
 
     private func cacheKey(for object: DriveObject) -> String {
-        let identity = object.contentID.isEmpty ? object.path : object.contentID
+        let identity = object.storageKey
         // Upgrade old device-only covers once, so every device converges on
         // the node's shared frame. Image cache entries remain unchanged.
         return HouseholdStore.cacheKey(object.kind == "video" ? "shared-video-v1:" + identity : identity)

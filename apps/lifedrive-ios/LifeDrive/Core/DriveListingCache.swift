@@ -14,7 +14,7 @@ import Foundation
 enum DriveListingCache {
     private static let root: URL = {
         let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-        let root = base.appendingPathComponent("lifedrive-listings", isDirectory: true)
+        let root = base.appendingPathComponent("lifedrive-files-listings-v2", isDirectory: true)
         try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         return root
     }()

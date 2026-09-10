@@ -83,13 +83,19 @@ func (s *service) householdRPC() http.Handler {
 		// stopping anything else from happening.
 		s.mu.Lock()
 		ticket, ok := s.tickets[digest(token)]
-		user := s.state.Users[ticket.UserID]
-		refused := s.fatal || !ok || ticket.Expires < now() || user == nil || user.State != "active" || !active(user.Devices[ticket.DeviceID])
+		account := s.state.Users[ticket.UserID]
+		refused := s.fatal || !ok || ticket.Expires < now() || account == nil || account.State != "active" || !active(account.Devices[ticket.DeviceID])
+		var owner *user
+		if !refused {
+			var err error
+			owner, err = storageUser(account, ticket.Area)
+			refused = err != nil
+		}
 		s.mu.Unlock()
 		if refused {
 			return "", errors.New("file access refused or expired")
 		}
-		part, err := s.runtime.entry(user, "file_read", map[string]string{"path": ticket.Path, "start": fmt.Sprint(offset), "count": "524288"}, nil)
+		part, err := s.runtime.entry(owner, "file_read", map[string]string{"path": ticket.Path, "start": fmt.Sprint(offset), "count": "524288"}, nil)
 		if err != nil {
 			return "", err
 		}

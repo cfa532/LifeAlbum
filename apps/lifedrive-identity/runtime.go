@@ -247,7 +247,7 @@ func (rt *runtime) provision(u *user) error {
 	if err = rt.route(u, true); err != nil {
 		return err
 	}
-	_, err = rt.entry(u, "drive_open", nil, nil)
+	err = rt.initializeContainer(sid, u)
 	if err != nil {
 		return err
 	}
@@ -262,6 +262,9 @@ func (rt *runtime) provision(u *user) error {
 	_ = rt.rpc.MMClose(handle)
 	if err != nil {
 		return errors.New("private drive readback failed")
+	}
+	if err := rt.provisionBackups(u); err != nil {
+		return err
 	}
 	return rt.route(u, false)
 }
@@ -279,7 +282,7 @@ func (rt *runtime) route(u *user, initializing bool) error {
 	if !ok {
 		return errors.New("invalid household routes")
 	}
-	users[u.AuthorityUID] = map[string]any{"user_id": u.ID, "drive_mid": u.DriveMID, "identity_mid": u.IdentityMID, "private_right": rt.cfg.PrivateRight, "initializing": initializing}
+	users[u.AuthorityUID] = map[string]any{"user_id": u.ID, "drive_mid": u.DriveMID, "backup_mid": u.BackupMID, "identity_mid": u.IdentityMID, "private_right": rt.cfg.PrivateRight, "initializing": initializing}
 	return atomicJSON(path, routes)
 }
 func (rt *runtime) identity(u *user) error {
@@ -342,7 +345,11 @@ func (rt *runtime) entry(u *user, entry string, values map[string]string, chunk 
 	return nil, fmt.Errorf("operation %s is not available in household mode", entry)
 }
 func (rt *runtime) abort(u *user, a upload) {
-	_, _ = rt.entry(u, "upload_abort", map[string]string{"upload_id": a.Handle, "scratch_mid": a.Scratch}, nil)
+	owner, err := storageUser(u, a.Area)
+	if err != nil {
+		return
+	}
+	_, _ = rt.entry(owner, "upload_abort", map[string]string{"upload_id": a.Handle, "scratch_mid": a.Scratch}, nil)
 }
 func normalize(v any) any {
 	switch x := v.(type) {

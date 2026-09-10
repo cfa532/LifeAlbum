@@ -14,30 +14,17 @@ private struct SyncReceipt: Codable {
     let path: String
 }
 
-/// Change detection stays per path, while the digest tells identical content
-/// apart from a changed file at the same path.
-private struct WeChatFileState: Codable {
-    let size: Int
-    let modified: Date?
-    let digest: String
-    /// The stat fast path is a hint, not proof; each file is re-hashed after
-    /// this long since its last content verification.
-    let verified: Date
-}
-
 private struct SyncPreferences: Codable {
+    var separateStorage = false
     var photos = false
     var files = false
-    var wechat = false
     var wifiOnly = true
     var folders: [SyncFolder] = []
-    var wechatFolder: SyncFolder?
     var receipts: [String: SyncReceipt] = [:]
-    var wechatStats: [String: WeChatFileState] = [:]
-    var wechatLastFullCheck: Date?
     var destination = "Phone sync \(UUID().uuidString.prefix(8))"
     var lastCompleted: Date?
     var sourceLastCompleted: [String: Date] = [:]
+    var sourceLatestBackedUp: [String: Date] = [:]
 
     init(destination: String = "Phone sync \(UUID().uuidString.prefix(8))") {
         self.destination = destination
@@ -46,28 +33,26 @@ private struct SyncPreferences: Codable {
     // Synthesized Codable does not use property defaults for absent keys.
     // New source settings must decode as disabled without discarding existing
     // consent, receipts or the destination when an older record is opened.
-    // An older build that re-saves this record drops fields it does not know;
-    // WeChat consent then decodes as disabled again after another upgrade.
+    // Retired source keys are ignored and disappear on the next save, while
+    // Photos/Files consent, bookmarks and receipts keep their original scope.
     private enum CodingKeys: String, CodingKey {
-        case photos, files, wechat, wifiOnly, folders, wechatFolder
-        case receipts, wechatStats, wechatLastFullCheck, destination
-        case lastCompleted, sourceLastCompleted
+        case separateStorage, photos, files, wifiOnly, folders
+        case receipts, destination
+        case lastCompleted, sourceLastCompleted, sourceLatestBackedUp
     }
 
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
+        separateStorage = try values.decodeIfPresent(Bool.self, forKey: .separateStorage) ?? false
         photos = try values.decodeIfPresent(Bool.self, forKey: .photos) ?? false
         files = try values.decodeIfPresent(Bool.self, forKey: .files) ?? false
-        wechat = try values.decodeIfPresent(Bool.self, forKey: .wechat) ?? false
         wifiOnly = try values.decodeIfPresent(Bool.self, forKey: .wifiOnly) ?? true
         folders = try values.decodeIfPresent([SyncFolder].self, forKey: .folders) ?? []
-        wechatFolder = try values.decodeIfPresent(SyncFolder.self, forKey: .wechatFolder)
         receipts = try values.decodeIfPresent([String: SyncReceipt].self, forKey: .receipts) ?? [:]
-        wechatStats = try values.decodeIfPresent([String: WeChatFileState].self, forKey: .wechatStats) ?? [:]
-        wechatLastFullCheck = try values.decodeIfPresent(Date.self, forKey: .wechatLastFullCheck)
         destination = try values.decode(String.self, forKey: .destination)
         lastCompleted = try values.decodeIfPresent(Date.self, forKey: .lastCompleted)
         // The old global timestamp does not prove that each source completed.
+        sourceLatestBackedUp = try values.decodeIfPresent([String: Date].self, forKey: .sourceLatestBackedUp) ?? [:]
         sourceLastCompleted = try values.decodeIfPresent([String: Date].self, forKey: .sourceLastCompleted) ?? [:]
     }
 
@@ -75,7 +60,6 @@ private struct SyncPreferences: Codable {
         switch source {
         case .photos: return photos
         case .files: return files
-        case .wechat: return wechat
         }
     }
 }
@@ -86,7 +70,6 @@ private struct SyncPreferences: Codable {
 final class AutoSync: ObservableObject {
     @Published private(set) var photosEnabled = false
     @Published private(set) var filesEnabled = false
-    @Published private(set) var wechatEnabled = false
     @Published private(set) var wifiOnly = true
     @Published private(set) var folders: [SyncFolder] = []
     @Published private(set) var destination = ""
@@ -94,7 +77,6 @@ final class AutoSync: ObservableObject {
     /// Each source owns a sibling beneath the shared per-device root.
     var photosDestination: String { sourceDestination(.photos) }
     var filesDestination: String { sourceDestination(.files) }
-    var wechatDestination: String { sourceDestination(.wechat) }
     @Published private(set) var sourceStates: [SyncSource: SyncSourceState] = [:]
     @Published private(set) var status = "Auto sync is off."
     @Published private(set) var lastCompleted: Date?
@@ -115,6 +97,10 @@ final class AutoSync: ObservableObject {
     private var userWrites = 0
     private let monitor = NWPathMonitor()
     var didUpload: (() async -> Void)?
+    /// Publish the committed tree and each confirmed addition immediately.
+    /// A Photos pass can take hours or be cancelled before it finishes.
+    var didReadBackups: (([DriveObject]) -> Void)?
+    var didStoreBackup: ((DriveObject) -> Void)?
 
     init() {
         monitor.pathUpdateHandler = { [weak self] path in
@@ -147,6 +133,13 @@ final class AutoSync: ObservableObject {
         // Labels can change and are not identities. Existing roots stay put;
         // new roots derive from enrollment identity, independently of labels.
         preferences = decoded ?? SyncPreferences(destination: "Phone sync " + String(syncDigest(Data(key.utf8)).prefix(16)))
+        if !preferences.separateStorage {
+            preferences.receipts = [:]
+            preferences.lastCompleted = nil
+            preferences.sourceLastCompleted = [:]
+            preferences.sourceLatestBackedUp = [:]
+            preferences.separateStorage = true
+        }
         sourceStates = [:]
         deviceName = identity.label
         let displayName = identity.household?.displayName ?? ""
@@ -207,82 +200,25 @@ final class AutoSync: ObservableObject {
         restart()
     }
 
-    func setWechat(_ enabled: Bool) {
-        preferences.wechat = enabled
-        sourceStates[.wechat] = SyncSourceState()
-        save()
-        restart()
-    }
-
-    func setWechatFolder(_ urls: [URL]) {
-        guard storageKey != nil else { return }
-        guard let url = urls.first else { return }
-        do {
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            guard try url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true else {
-                error = "Choose the WeChat folder shown in the Files app under On My iPhone."
-                return
-            }
-            let bookmark = try url.bookmarkData(options: [.minimalBookmark], includingResourceValuesForKeys: nil, relativeTo: nil)
-            let renewed = SyncFolder(id: UUID(), name: url.lastPathComponent, bookmark: bookmark)
-            let oldPrefix = SyncSource.wechat.receiptPrefix
-            if let previous = preferences.wechatFolder {
-                var unusedStale = false
-                let saved = try? URL(resolvingBookmarkData: previous.bookmark, options: [.withoutUI],
-                                     relativeTo: nil, bookmarkDataIsStale: &unusedStale)
-                if saved?.standardizedFileURL == url.standardizedFileURL {
-                    // The same folder re-picked keeps its receipts under the new
-                    // instance id; relative paths still match, so nothing re-hashes.
-                    let newPrefix = SyncSource.wechat.receiptPrefix + "\(renewed.id.uuidString):"
-                    let previousPrefix = oldPrefix + "\(previous.id.uuidString):"
-                    var migrated: [String: SyncReceipt] = [:]
-                    for (key, value) in preferences.receipts {
-                        if key.hasPrefix(previousPrefix) {
-                            migrated[newPrefix + key.dropFirst(previousPrefix.count)] = value
-                        } else {
-                            migrated[key] = value
-                        }
-                    }
-                    preferences.receipts = migrated
-                } else {
-                    // A different folder drops old receipts; deterministic content
-                    // names let the node's existing copies confirm each file again
-                    // without re-uploading, but nothing is assumed about layout.
-                    preferences.receipts = preferences.receipts.filter { !$0.key.hasPrefix(oldPrefix) }
-                    preferences.wechatStats = [:]
-                    preferences.wechatLastFullCheck = nil
-                }
-            }
-            preferences.wechatFolder = renewed
-            save()
-            restart()
-        } catch { self.error = "Could not save WeChat folder access: \(error.localizedDescription)" }
-    }
-
-    func removeWechatFolder() {
-        guard let folder = preferences.wechatFolder else { return }
-        let prefix = SyncSource.wechat.receiptPrefix + "\(folder.id.uuidString):"
-        preferences.receipts = preferences.receipts.filter { !$0.key.hasPrefix(prefix) }
-        preferences.wechatStats = [:]
-        preferences.wechatLastFullCheck = nil
-        preferences.wechatFolder = nil
-        save()
-        restart()
-    }
-
     func setWiFiOnly(_ value: Bool) {
         preferences.wifiOnly = value
         save()
         restart()
     }
 
-    func addFolders(_ urls: [URL]) {
+    func addFolders(_ urls: [URL]) async {
         guard storageKey != nil else { return }
+        let expectedScope = scopeID
         do {
             for url in urls {
                 let scoped = url.startAccessingSecurityScopedResource()
                 defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                let ownDrive = await FilesIntegration.owns(url)
+                guard expectedScope == scopeID else { return }
+                guard !ownDrive else {
+                    error = "Choose a folder outside LifeDrive. Syncing the node back into itself would create repeated copies."
+                    continue
+                }
                 guard try url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true else { continue }
                 let duplicate = preferences.folders.contains { folder in
                     var stale = false
@@ -332,8 +268,7 @@ final class AutoSync: ObservableObject {
     private var canRun: Bool {
         active && client != nil && userWrites == 0 && networkAllowed &&
             (!preferences.wifiOnly || onWiFi) &&
-            (preferences.photos || (preferences.files && !preferences.folders.isEmpty)
-                || (preferences.wechat && preferences.wechatFolder != nil))
+            (preferences.photos || (preferences.files && !preferences.folders.isEmpty))
     }
 
     private func restart() {
@@ -359,7 +294,6 @@ final class AutoSync: ObservableObject {
                         self.status = "Sync paused: \(error.localizedDescription) Retrying in one minute."
                         for source in SyncSource.allCases where self.preferences.isEnabled(source) {
                             if source == .files && self.preferences.folders.isEmpty { continue }
-                            if source == .wechat && self.preferences.wechatFolder == nil { continue }
                             self.sourceStates[source, default: SyncSourceState()].isRunning = false
                             self.sourceStates[source, default: SyncSourceState()].message = self.status
                         }
@@ -375,13 +309,9 @@ final class AutoSync: ObservableObject {
     }
 
     private func updateIdleStatus() {
-        let wechatSelected = preferences.wechat && preferences.wechatFolder != nil
-        if !preferences.photos && !preferences.files && !preferences.wechat { status = "Auto sync is off." }
-        else if preferences.files && preferences.folders.isEmpty && !preferences.photos && !wechatSelected {
+        if !preferences.photos && !preferences.files { status = "Auto sync is off." }
+        else if preferences.files && preferences.folders.isEmpty && !preferences.photos {
             status = "Choose a folder to sync."
-        } else if preferences.wechat && preferences.wechatFolder == nil
-            && !preferences.photos && !(preferences.files && !preferences.folders.isEmpty) {
-            status = "Choose the WeChat folder to sync."
         } else if !active { status = "Sync resumes when LifeDrive is open." }
         else if userWrites > 0 { status = "Waiting for your file changes to finish." }
         else if !networkAllowed { status = "Waiting for a connection." }
@@ -394,9 +324,6 @@ final class AutoSync: ObservableObject {
                 state.message = state.failure ?? "Sync is off."
             } else if source == .files && preferences.folders.isEmpty {
                 state.message = "Choose a folder to sync."
-                state.failure = nil
-            } else if source == .wechat && preferences.wechatFolder == nil {
-                state.message = "Choose the WeChat folder to sync."
                 state.failure = nil
             } else if !canRun {
                 state.message = status
@@ -417,7 +344,6 @@ final class AutoSync: ObservableObject {
     private func publish() {
         photosEnabled = preferences.photos
         filesEnabled = preferences.files
-        wechatEnabled = preferences.wechat
         wifiOnly = preferences.wifiOnly
         folders = preferences.folders
         destination = "/" + preferences.destination
@@ -427,6 +353,7 @@ final class AutoSync: ObservableObject {
         lastCompleted = preferences.lastCompleted
         for source in SyncSource.allCases {
             sourceStates[source, default: SyncSourceState()].lastCompleted = preferences.sourceLastCompleted[source.rawValue]
+            sourceStates[source, default: SyncSourceState()].latestBackedUpDate = preferences.sourceLatestBackedUp[source.rawValue]
         }
         limitedPhotos = PHPhotoLibrary.authorizationStatus(for: .readWrite) == .limited
     }
@@ -434,9 +361,6 @@ final class AutoSync: ObservableObject {
     private struct SourcePassResult {
         var copied = 0
         var failures: [String] = []
-        /// Replaces the generic "Up to date." when a source must qualify what
-        /// its successful scan actually verified.
-        var summary: String?
     }
 
     private func reportProgress(_ source: SyncSource, _ message: String) {
@@ -448,27 +372,28 @@ final class AutoSync: ObservableObject {
         try Task.checkCancellation()
         for source in SyncSource.allCases where preferences.isEnabled(source) {
             if source == .files && preferences.folders.isEmpty { continue }
-            if source == .wechat && preferences.wechatFolder == nil { continue }
             sourceStates[source, default: SyncSourceState()].message = "Checking saved copies on the node…"
         }
-        var remote = Dictionary(try await client.list(requireComplete: true).map { ($0.path, $0) }, uniquingKeysWith: { _, last in last })
+        let listed = try await client.list(requireComplete: true)
         try Task.checkCancellation()
+        didReadBackups?(listed)
+        var remote = Dictionary(listed.map { ($0.path, $0) }, uniquingKeysWith: { _, last in last })
         var copied = 0
         var failures: [String] = []
         for source in SyncSource.allCases where preferences.isEnabled(source) {
             try Task.checkCancellation()
             // A source without authorized selections has not completed a scan.
             if source == .files && preferences.folders.isEmpty { continue }
-            if source == .wechat && preferences.wechatFolder == nil { continue }
             sourceStates[source, default: SyncSourceState()].isRunning = true
             sourceStates[source, default: SyncSourceState()].failure = nil
-            reportProgress(source, "Checking for changes…")
+            preferences.sourceLatestBackedUp[source.rawValue] = nil
+            save()
+            reportProgress(source, "Checking oldest items first…")
             let result: SourcePassResult
             do {
                 switch source {
                 case .photos: result = try await syncPhotos(client, remote: &remote)
                 case .files: result = try await syncFiles(client, remote: &remote)
-                case .wechat: result = try await syncWechat(client, remote: &remote)
                 }
             } catch {
                 try Task.checkCancellation()
@@ -485,7 +410,7 @@ final class AutoSync: ObservableObject {
             sourceStates[source, default: SyncSourceState()].isRunning = false
             if result.failures.isEmpty {
                 preferences.sourceLastCompleted[source.rawValue] = Date()
-                reportProgress(source, result.summary ?? "Up to date.")
+                reportProgress(source, "Up to date.")
             } else {
                 let message = result.failures.joined(separator: "\n")
                 sourceStates[source, default: SyncSourceState()].failure = message
@@ -499,8 +424,6 @@ final class AutoSync: ObservableObject {
             // An enabled source awaiting selection is not up to date.
             if preferences.files && preferences.folders.isEmpty {
                 status = "Choose a folder to start Files sync."
-            } else if preferences.wechat && preferences.wechatFolder == nil {
-                status = "Choose the WeChat folder to start WeChat sync."
             } else {
                 preferences.lastCompleted = Date()
                 save()
@@ -510,6 +433,13 @@ final class AutoSync: ObservableObject {
             status = failures.joined(separator: "\n") + " Retrying in one minute."
         }
         if copied > 0 { await didUpload?() }
+    }
+
+    private func recordBackedUp(_ source: SyncSource, date: Date?) {
+        guard let date else { return }
+        if let latest = preferences.sourceLatestBackedUp[source.rawValue], latest >= date { return }
+        preferences.sourceLatestBackedUp[source.rawValue] = date
+        save()
     }
 
     private func syncPhotos(_ client: DriveClient, remote: inout [String: DriveObject]) async throws -> SourcePassResult {
@@ -523,10 +453,15 @@ final class AutoSync: ObservableObject {
             save()
             failures.append("Photo access was removed. Enable photo sync again after allowing access.")
         } else {
-            let assets = PHAsset.fetchAssets(with: nil)
-            for index in 0..<assets.count {
+            let fetched = PHAsset.fetchAssets(with: nil)
+            // Photo age means when it was taken, not when an edit was made.
+            let assets = (0..<fetched.count).map { fetched.object(at: $0) }.sorted {
+                let left = $0.creationDate ?? $0.modificationDate ?? .distantPast
+                let right = $1.creationDate ?? $1.modificationDate ?? .distantPast
+                return left == right ? $0.localIdentifier < $1.localIdentifier : left < right
+            }
+            for (index, asset) in assets.enumerated() {
                 try Task.checkCancellation()
-                let asset = assets.object(at: index)
                 if asset.mediaType != .image && asset.mediaType != .video { continue }
                 // Save originals, including the video component of Live Photos.
                 let resources = PHAssetResource.assetResources(for: asset).filter {
@@ -568,175 +503,97 @@ final class AutoSync: ObservableObject {
                 }
                 // Stop this source on a refusal instead of hammering the node for every asset.
                 if !failures.isEmpty { break }
+                // All resources (including Live Photo video) must be confirmed.
+                if !resources.isEmpty { recordBackedUp(.photos, date: asset.creationDate ?? asset.modificationDate) }
             }
         }
         return SourcePassResult(copied: copied, failures: failures)
     }
 
     private func syncFiles(_ client: DriveClient, remote: inout [String: DriveObject]) async throws -> SourcePassResult {
+        struct PendingFile {
+            let folder: SyncFolder
+            let root: URL
+            let file: URL
+            let date: Date?
+        }
         let fileRoot = sourceDestination(.files)
         var copied = 0
         var failures: [String] = []
+        var opened: [URL] = []
+        defer { for url in opened { url.stopAccessingSecurityScopedResource() } }
+        var pending: [PendingFile] = []
+        // Inventory every selected folder before copying, so dates determine
+        // order across folders as well as within each folder.
         for folder in preferences.folders {
             try Task.checkCancellation()
             do {
                 var stale = false
-                let url = try URL(resolvingBookmarkData: folder.bookmark, options: [.withoutUI],
-                                  relativeTo: nil, bookmarkDataIsStale: &stale)
-                guard url.startAccessingSecurityScopedResource() else {
+                let root = try URL(resolvingBookmarkData: folder.bookmark, options: [.withoutUI],
+                                   relativeTo: nil, bookmarkDataIsStale: &stale)
+                guard root.startAccessingSecurityScopedResource() else {
                     throw SyncFailure("Choose this folder again to restore access.")
                 }
-                defer { url.stopAccessingSecurityScopedResource() }
+                opened.append(root)
                 if stale {
-                    let renewed = try url.bookmarkData(options: [.minimalBookmark], includingResourceValuesForKeys: nil, relativeTo: nil)
+                    let renewed = try root.bookmarkData(options: [.minimalBookmark], includingResourceValuesForKeys: nil, relativeTo: nil)
                     if let i = preferences.folders.firstIndex(where: { $0.id == folder.id }) {
                         preferences.folders[i].bookmark = renewed
                         save()
                     }
                 }
-                let files = try await SyncDisk.files(in: url)
-                for file in files {
-                    try Task.checkCancellation()
-                    let relative = String(file.path.dropFirst(url.path.count + 1))
-                    let key = SyncSource.files.receiptPrefix + "\(folder.id):\(relative)"
-                    reportProgress(.files, "Checking \(folder.name): \(file.lastPathComponent)…")
-                    let snapshot = try await SyncDisk.snapshot(file)
-                    defer { try? FileManager.default.removeItem(at: snapshot.directory) }
-                    try Task.checkCancellation()
-                    if let receipt = preferences.receipts[key], receipt.revision == snapshot.digest,
-                       remote[receipt.path]?.isFolder == false { continue }
-                    let parent = (relative as NSString).deletingLastPathComponent
-                    let source = syncFilename(folder.name, suffix: folder.id.uuidString)
-                    let target = fileRoot + "/" + source + (parent.isEmpty ? "" : "/" + parent)
-                    reportProgress(.files, "Copying \(folder.name): \(file.lastPathComponent)…")
-                    let path = try await send(snapshot.file, parent: target, client: client, remote: &remote)
-                    try Task.checkCancellation()
-                    preferences.receipts[key] = SyncReceipt(revision: snapshot.digest, path: path)
-                    save()
-                    copied += 1
+                reportProgress(.files, "Finding oldest files in \(folder.name)…")
+                for entry in try await SyncDisk.datedFiles(in: root) {
+                    pending.append(PendingFile(folder: folder, root: root, file: entry.url, date: entry.date))
                 }
             } catch {
                 try Task.checkCancellation()
-                failures.append("\(folder.name): \(error.localizedDescription)")
+                // An unreadable folder may contain the oldest items. Do not
+                // silently skip it and report progress through newer dates.
+                return SourcePassResult(failures: ["\(folder.name): \(error.localizedDescription)"])
             }
         }
-        return SourcePassResult(copied: copied, failures: failures)
-    }
-
-    /// Size and modification date are an optimization hint. Each file is
-    /// hashed again within this window of its last content verification, so a
-    /// same-size edit or a silent provider change cannot hide forever.
-    private static let wechatReverifyInterval: TimeInterval = 7 * 24 * 60 * 60
-
-    private func syncWechat(_ client: DriveClient, remote: inout [String: DriveObject]) async throws -> SourcePassResult {
-        guard let folder = preferences.wechatFolder else {
-            return SourcePassResult(copied: 0, failures: ["Choose the WeChat folder to sync."])
+        pending.sort {
+            let left = $0.date ?? .distantPast, right = $1.date ?? .distantPast
+            if left != right { return left < right }
+            if $0.folder.id != $1.folder.id { return $0.folder.id.uuidString < $1.folder.id.uuidString }
+            return $0.file.path < $1.file.path
         }
-        let wechatRoot = sourceDestination(.wechat)
-        let prefix = SyncSource.wechat.receiptPrefix + "\(folder.id.uuidString):"
-        // Receipts are per path so origins stay separate; this index maps a
-        // digest to one confirmed node copy for reuse without re-transfer.
-        var digestIndex: [String: String] = [:]
-        for (key, receipt) in preferences.receipts where key.hasPrefix(prefix) {
-            digestIndex[receipt.revision] = receipt.path
-        }
-        var copied = 0
-        var failures: [String] = []
-        var statSkips = 0
-        do {
-            var stale = false
-            let url = try URL(resolvingBookmarkData: folder.bookmark, options: [.withoutUI],
-                              relativeTo: nil, bookmarkDataIsStale: &stale)
-            guard url.startAccessingSecurityScopedResource() else {
-                throw SyncFailure("Choose the WeChat folder again to restore access.")
-            }
-            defer { url.stopAccessingSecurityScopedResource() }
-            if stale {
-                let renewed = try url.bookmarkData(options: [.minimalBookmark], includingResourceValuesForKeys: nil, relativeTo: nil)
-                if preferences.wechatFolder?.id == folder.id {
-                    preferences.wechatFolder?.bookmark = renewed
-                    save()
-                }
-            }
-            let files = try await SyncDisk.files(in: url)
-            for file in files {
-                try Task.checkCancellation()
-                let relative = String(file.path.dropFirst(url.path.count + 1))
-                let stat = try await SyncDisk.stat(file)
-                let key = prefix + relative
-                // Fast path: unchanged size and date, content verified within
-                // the re-verification window, and the node copy still present.
-                if let known = preferences.wechatStats[relative],
-                   let knownDate = known.modified, let fileDate = stat.modified,
-                   knownDate == fileDate, known.size == stat.size,
-                   Date().timeIntervalSince(known.verified) < Self.wechatReverifyInterval,
-                   let receipt = preferences.receipts[key],
-                   remote[receipt.path]?.isFolder == false {
-                    statSkips += 1
-                    continue
-                }
-                reportProgress(.wechat, "Checking \(file.lastPathComponent)…")
+        for entry in pending {
+            try Task.checkCancellation()
+            let folder = entry.folder, file = entry.file
+            do {
+                let relative = String(file.path.dropFirst(entry.root.path.count + 1))
+                let key = SyncSource.files.receiptPrefix + "\(folder.id):\(relative)"
+                reportProgress(.files, "Checking \(folder.name): \(file.lastPathComponent)…")
                 let snapshot = try await SyncDisk.snapshot(file)
                 defer { try? FileManager.default.removeItem(at: snapshot.directory) }
                 try Task.checkCancellation()
-                let remember: (String) -> Void = { path in
-                    self.preferences.receipts[key] = SyncReceipt(revision: snapshot.digest, path: path)
-                    self.preferences.wechatStats[relative] = WeChatFileState(
-                        size: stat.size, modified: stat.modified,
-                        digest: snapshot.digest, verified: Date())
-                    self.save()
+                guard snapshot.sourceDate == entry.date else {
+                    throw SyncFailure("This file changed while preparing the backup. The next scan will check the oldest files again.")
                 }
                 if let receipt = preferences.receipts[key], receipt.revision == snapshot.digest,
                    remote[receipt.path]?.isFolder == false {
-                    remember(receipt.path) // Content verified again; nothing new.
+                    recordBackedUp(.files, date: entry.date)
                     continue
                 }
                 let parent = (relative as NSString).deletingLastPathComponent
-                let target = wechatRoot + (parent.isEmpty ? "" : "/" + parent)
-                let path = target + "/" + snapshot.file.lastPathComponent
-                if let existing = remote[path], !existing.isFolder {
-                    // A re-link back to a name used before: the deterministic
-                    // content name already has its node copy.
-                    remember(path)
-                } else if let sourcePath = digestIndex[snapshot.digest],
-                          remote[sourcePath]?.isFolder == false, sourcePath != path {
-                    // Identical bytes at a new origin reuse the confirmed node
-                    // copy server-side; the separate entry preserves the origin.
-                    reportProgress(.wechat, "Copying \(file.lastPathComponent)…")
-                    try await client.copy(sourcePath, to: target, named: snapshot.file.lastPathComponent)
-                    remote[path] = DriveObject(.map([
-                        "path": .string(path), "kind": .string("file"), "parent_path": .string(target)
-                    ]))!
-                    remember(path)
-                    copied += 1
-                } else {
-                    reportProgress(.wechat, "Copying \(file.lastPathComponent)…")
-                    let stored = try await send(snapshot.file, parent: target, client: client, remote: &remote)
-                    try Task.checkCancellation()
-                    digestIndex[snapshot.digest] = stored
-                    remember(stored)
-                    copied += 1
-                }
-            }
-        } catch {
-            try Task.checkCancellation()
-            failures.append("WeChat: \(error.localizedDescription)")
-        }
-        if statSkips == 0, failures.isEmpty {
-            preferences.wechatLastFullCheck = Date()
-        }
-        var summary: String?
-        if failures.isEmpty, statSkips > 0 {
-            if let fullCheck = preferences.wechatLastFullCheck {
-                let age = Date().timeIntervalSince(fullCheck)
-                let hours = Int(age / 3600)
-                let described = hours < 1 ? "less than an hour" : (hours < 48 ? "\(hours) hours" : "\(hours / 24) days")
-                summary = "No changes detected by size and date. Full content check \(described) ago."
-            } else {
-                summary = "No changes detected by size and date."
+                let source = syncFilename(folder.name, suffix: folder.id.uuidString)
+                let target = fileRoot + "/" + source + (parent.isEmpty ? "" : "/" + parent)
+                reportProgress(.files, "Copying \(folder.name): \(file.lastPathComponent)…")
+                let path = try await send(snapshot.file, parent: target, client: client, remote: &remote)
+                try Task.checkCancellation()
+                preferences.receipts[key] = SyncReceipt(revision: snapshot.digest, path: path)
+                save()
+                recordBackedUp(.files, date: entry.date)
+                copied += 1
+            } catch {
+                try Task.checkCancellation()
+                failures.append("\(folder.name): \(error.localizedDescription)")
+                break
             }
         }
-        return SourcePassResult(copied: copied, failures: failures, summary: summary)
+        return SourcePassResult(copied: copied, failures: failures)
     }
 
     private func send(_ file: URL, parent: String, client: DriveClient,
@@ -754,6 +611,7 @@ final class AutoSync: ObservableObject {
                     throw SyncFailure("The node did not confirm the sync folder.")
                 }
                 remote[current] = created
+                didStoreBackup?(created)
             }
         }
         let path = parent + "/" + file.lastPathComponent
@@ -765,6 +623,7 @@ final class AutoSync: ObservableObject {
         guard let stored = try await client.upload(file, into: parent, kind: driveKind(for: file.lastPathComponent), progress: { _ in }),
               stored.path == path else { throw SyncFailure("The node did not confirm the uploaded file.") }
         remote[path] = stored
+        didStoreBackup?(stored)
         return path
     }
 }
@@ -868,6 +727,7 @@ private actor SyncDisk {
         let directory: URL
         let file: URL
         let digest: String
+        let sourceDate: Date?
     }
 
     static func clearAbandonedSnapshots() async {
@@ -884,42 +744,35 @@ private actor SyncDisk {
         }
     }
 
-    static func files(in root: URL) async throws -> [URL] {
+    struct DatedFile: Sendable {
+        let url: URL
+        let date: Date?
+    }
+
+    static func datedFiles(in root: URL) async throws -> [DatedFile] {
         try await run {
             var failure: Error?
             guard let entries = FileManager.default.enumerator(at: root,
-                includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey],
+                includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey, .contentModificationDateKey, .creationDateKey],
                 options: [.skipsHiddenFiles, .skipsPackageDescendants], errorHandler: { _, error in
                     failure = error
                     return false
                 }) else { throw SyncFailure("This folder could not be read. Choose it again.") }
-            var files: [URL] = []
+            var files: [DatedFile] = []
             for case let url as URL in entries {
                 try Task.checkCancellation()
-                let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+                let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .contentModificationDateKey, .creationDateKey])
                 if values.isSymbolicLink == true { entries.skipDescendants(); continue }
-                if values.isRegularFile == true { files.append(url) }
+                if values.isRegularFile == true {
+                    files.append(DatedFile(url: url, date: values.contentModificationDate ?? values.creationDate))
+                }
             }
             if let failure { throw failure }
-            return files.sorted { $0.path < $1.path }
+            return files
         }
     }
 
     static func digest(_ url: URL) async throws -> String { try await run { try hash(url) } }
-
-    /// A nil modification date never matches, so undated provider files are
-    /// hashed rather than skipped.
-    struct FileStat: Sendable {
-        let size: Int
-        let modified: Date?
-    }
-
-    static func stat(_ url: URL) async throws -> FileStat {
-        try await run {
-            let values = try url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
-            return FileStat(size: values.fileSize ?? 0, modified: values.contentModificationDate)
-        }
-    }
 
     static func snapshot(_ url: URL) async throws -> Snapshot {
         try await run {
@@ -929,12 +782,15 @@ private actor SyncDisk {
                 let copy = directory.appendingPathComponent("source")
                 var coordinatorError: NSError?
                 var copyError: Error?
+                var sourceDate: Date?
                 NSFileCoordinator().coordinate(readingItemAt: url, options: [.withoutChanges], error: &coordinatorError) { source in
                     do {
                         try Task.checkCancellation()
-                        guard try source.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink != true else {
+                        let metadata = try source.resourceValues(forKeys: [.isSymbolicLinkKey, .contentModificationDateKey, .creationDateKey])
+                        guard metadata.isSymbolicLink != true else {
                             throw SyncFailure("Symbolic links are not synced.")
                         }
+                        sourceDate = metadata.contentModificationDate ?? metadata.creationDate
                         try FileManager.default.copyItem(at: source, to: copy)
                     } catch { copyError = error }
                 }
@@ -943,7 +799,7 @@ private actor SyncDisk {
                 let digest = try hash(copy)
                 let named = directory.appendingPathComponent(syncFilename(url.lastPathComponent, suffix: digest))
                 try FileManager.default.moveItem(at: copy, to: named)
-                return Snapshot(directory: directory, file: named, digest: digest)
+                return Snapshot(directory: directory, file: named, digest: digest, sourceDate: sourceDate)
             } catch {
                 try? FileManager.default.removeItem(at: directory)
                 throw error

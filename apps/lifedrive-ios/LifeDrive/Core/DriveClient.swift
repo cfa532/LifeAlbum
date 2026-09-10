@@ -14,6 +14,7 @@ actor DriveClient {
     private let endpoint: NodeEndpoint
     private let nodeID: String
     private let household: HouseholdClient?
+    private let storageArea: String
     /// The drive's MiMei id, which every `/mm/` read is addressed by.
     ///
     /// Remembered across launches for the same reason the listing is: it names
@@ -30,19 +31,21 @@ actor DriveClient {
         }
     }
 
-    init(identity: DeviceIdentity) {
-        nodeID = identity.cacheIdentity
+    init(identity: DeviceIdentity, backups: Bool = false) {
+        storageArea = backups ? "backups" : "files"
+        let cacheID = identity.cacheIdentity + (backups ? ".backups" : ".files")
+        nodeID = cacheID
         household = identity.household.map(HouseholdClient.init)
         endpoint = NodeEndpoint(nodeID: identity.nodeID)
         session = LeitherSession(endpoint: endpoint)
-        driveMID = identity.household?.driveMID ?? UserDefaults.standard.string(forKey: Self.midKey(identity.cacheIdentity)) ?? ""
+        driveMID = backups ? "" : (identity.household?.driveMID ?? UserDefaults.standard.string(forKey: Self.midKey(cacheID)) ?? "")
     }
 
     private static func midKey(_ nodeID: String) -> String { "lifedrive.drive-mid.\(nodeID)" }
 
     /// Forgets the drive this phone was reading, when the identity goes.
     static func forgetDrive(nodeID: String) {
-        UserDefaults.standard.removeObject(forKey: midKey(nodeID))
+        for suffix in ["", ".files", ".backups"] { UserDefaults.standard.removeObject(forKey: midKey(nodeID + suffix)) }
     }
 
     // MARK: - Calls
@@ -112,8 +115,13 @@ actor DriveClient {
                          timeout: TimeInterval) async throws -> [String: HproseValue] {
         if let household {
             let chunk: Data? = arguments.first.flatMap { if case .bytes(let data) = $0 { return data }; return nil }
-            return try await household.call(entry, values, chunk: chunk)
+            var scoped = values
+            scoped["storage_area"] = storageArea
+            let result = try await household.call(entry, scoped, chunk: chunk)
+            guard !(storageArea == "backups" || ["drive_open", "drive_list", "access_check", "trash_list", "upload_begin", "upload_complete"].contains(entry)) || result["storage_area"]?.stringValue == storageArea else { throw HouseholdError("Update your LifeDrive node to use separate Files and backup storage.") }
+            return result
         }
+        guard storageArea == "files" else { throw HouseholdError("Pair a household node to use separate backup storage.") }
         let sid = try await session.sessionID()
         guard let node = await endpoint.current() else { throw LifeDriveError.node("lifedrive.node.unresolved") }
         var request = values
@@ -161,24 +169,34 @@ actor DriveClient {
 
     // MARK: - Reading
 
+    private func tagged(_ value: HproseValue) -> DriveObject? {
+        guard var object = DriveObject(value) else { return nil }
+        object.storageArea = storageArea
+        return object
+    }
+
+    func copyBackupToFiles(_ path: String, to parent: String, named name: String) async throws {
+        _ = try await run("backup_copy_to_files", ["source_path": path, "destination_parent": parent, "name": name])
+    }
+
     func list(requireComplete: Bool = false) async throws -> [DriveObject] {
         let record = try await run("drive_list")
         if requireComplete && record["truncated"]?.boolValue == true {
             throw HouseholdError("The node returned an incomplete file list. Auto sync needs a complete listing before it can safely continue.")
         }
-        return (record["objects"]?.listValue ?? []).compactMap(DriveObject.init)
+        return (record["objects"]?.listValue ?? []).compactMap { tagged($0) }
     }
 
     func listTrash() async throws -> [DriveObject] {
         let record = try await run("trash_list")
-        return (record["objects"]?.listValue ?? []).compactMap(DriveObject.init)
+        return (record["objects"]?.listValue ?? []).compactMap { tagged($0) }
     }
 
     /// Shared, authenticated poster. A pending reply queues work on the node;
     /// this request never downloads the video or waits for a decoder.
     func videoPoster(for object: DriveObject) async throws -> (data: Data?, retryAfter: Double, pending: Bool) {
-        guard let household, !object.contentID.isEmpty else { return (nil, 300, false) }
-        let reply = try await household.call("video_poster", ["path": object.path, "content_id": object.contentID])
+        guard household != nil, !object.contentID.isEmpty else { return (nil, 300, false) }
+        let reply = try await run("video_poster", ["path": object.path, "content_id": object.contentID])
         guard reply["status"]?.stringValue == "ready" else {
             return (nil, min(300, max(3, Double(reply["retry_after"]?.intValue ?? 30))),
                     reply["status"]?.stringValue == "pending")
@@ -206,7 +224,7 @@ actor DriveClient {
     /// stays gated.
     func fileURL(for path: String, version: String = "last") async -> URL? {
         if let household {
-            return try? await household.fileURL(path)
+            return try? await household.fileURL(path, area: storageArea)
         }
         guard !driveMID.isEmpty, let node = await endpoint.current() else { return nil }
         let encoded = path.split(separator: "/").map {
@@ -217,9 +235,17 @@ actor DriveClient {
 
     // MARK: - Writing
 
+    /// Bounded reads for the Files extension, tied to this client's credential.
+    func readRange(_ path: String, offset: Int64, count: Int64) async throws -> Data {
+        guard let household, offset >= 0, count > 0, count <= 1 << 20 else {
+            throw HouseholdError("This file cannot be read through Files.")
+        }
+        return try await household.fileRange(path, start: offset, count: count, area: storageArea)
+    }
+
     func createFolder(named name: String, in parentPath: String) async throws -> DriveObject? {
         let record = try await run("folder_create", ["name": name, "parent_path": parentPath])
-        return (record["object"].flatMap(DriveObject.init))
+        return (record["object"].flatMap { tagged($0) })
     }
 
     func move(_ path: String, to parent: String, named name: String) async throws {
@@ -247,8 +273,11 @@ actor DriveClient {
     /// uploads at once cannot share one, and a transfer that fails releases the
     /// node's temp file rather than leaving it open.
     func upload(_ fileURL: URL, into parentPath: String, kind: String,
+                replacingContentID: String? = nil,
+                validateAccess: @Sendable () throws -> Void = {},
                 progress: @Sendable (Double) -> Void) async throws -> DriveObject? {
         try Task.checkCancellation()
+        try validateAccess()
         let handle = try FileHandle(forReadingFrom: fileURL)
         defer { try? handle.close() }
         let size = Int64((try? FileManager.default.attributesOfItem(atPath: fileURL.path)[.size] as? Int) ?? 0)
@@ -268,6 +297,7 @@ actor DriveClient {
         do {
             while offset < size {
                 try Task.checkCancellation()
+                try validateAccess()
                 try handle.seek(toOffset: UInt64(offset))
                 let chunk = try handle.read(upToCount: chunkSize) ?? Data()
                 if chunk.isEmpty { break }
@@ -284,12 +314,14 @@ actor DriveClient {
                 progress(Double(offset) / Double(max(1, size)))
             }
             try Task.checkCancellation()
+            try validateAccess()
             let completed = try await run("upload_complete", [
                 "upload_id": uploadID, "scratch_mid": scratchMID, "target_path": targetPath,
                 "size": String(size), "mime_type": mediaType(for: name), "kind": kind,
+                "expected_content_id": replacingContentID ?? "",
             ], timeout: 600)
             progress(1)
-            return completed["object"].flatMap(DriveObject.init)
+            return completed["object"].flatMap { tagged($0) }
         } catch {
             // A cancelled URLSession task cannot send its own abort. Drain an
             // independent cleanup before sign-out or the next upload proceeds.

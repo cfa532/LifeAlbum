@@ -25,7 +25,6 @@ struct SyncAppEntry: Identifiable {
         switch source {
         case .photos: return "photo.on.rectangle"
         case .files: return "folder"
-        case .wechat: return "bubble.left.and.bubble.right.fill"
         case nil: return "square.stack.3d.up"
         }
     }
@@ -37,12 +36,8 @@ enum SyncArchives {
         // Older enrollments have no shared device-to-folder registry. Discover
         // their documented top-level namespace; preserve this phone's opaque
         // saved destination even when it differs from that convention.
-        var deviceRoots = Set(folders.filter {
-            $0.parentPath == "/" && ($0.path as NSString).lastPathComponent.hasPrefix("Phone sync ")
-        }.map(\.path))
-        if !currentDeviceRoot.isEmpty && currentDeviceRoot != "/" {
-            deviceRoots.insert(currentDeviceRoot)
-        }
+        var deviceRoots = Set(folders.filter { $0.parentPath == "/" }.map(\.path))
+        if currentDeviceRoot.hasPrefix("/"), currentDeviceRoot != "/" { deviceRoots.insert(currentDeviceRoot) }
         let builtInDirectories = SyncSource.allCases.map(\.directoryName)
         var grouped = Dictionary(uniqueKeysWithValues: builtInDirectories.map { ($0, [SyncAppArchive]()) })
         for folder in folders {

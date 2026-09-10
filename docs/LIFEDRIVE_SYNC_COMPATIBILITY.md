@@ -1,5 +1,11 @@
 # Household sync and social-app adapter compatibility
 
+> Historical compatibility review. The WeChat adapter was removed on 2026-09-10
+> after physical-device verification. WeChat implementation targets and section
+> references below are superseded by the [closed discovery record](LIFEDRIVE_WECHAT_SYNC.md).
+> The shared Photos/Files identity, consent and transfer rules remain applicable.
+
+
 Date: 2026-09-09.
 Implementation branch: `codex/ios-sync-download`.
 WeChat design branch: `wechat-sync-plan`.

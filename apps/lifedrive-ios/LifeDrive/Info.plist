@@ -18,6 +18,8 @@
 	<string>0.1.0</string>
 	<key>CFBundleVersion</key>
 	<string>1</string>
+	<key>LifeDriveFilesKeychainGroup</key>
+	<string>$(AppIdentifierPrefix)uk.inoku.lifedrive.files</string>
 	<key>NSCameraUsageDescription</key>
 	<string>LifeDrive uses the camera to scan the sign-in code a browser shows, so you can open LifeDrive there without moving your key.</string>
 	<key>NSPhotoLibraryUsageDescription</key>

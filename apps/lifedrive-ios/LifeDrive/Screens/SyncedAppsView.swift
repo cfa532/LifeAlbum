@@ -5,7 +5,7 @@ struct SyncedAppsView: View {
     @ObservedObject var sync: AutoSync
 
     private var apps: [SyncAppEntry] {
-        SyncArchives.apps(in: model.objects, currentDeviceRoot: sync.destination)
+        SyncArchives.apps(in: model.backupObjects, currentDeviceRoot: sync.destination)
     }
 
     var body: some View {
@@ -40,6 +40,11 @@ struct SyncedAppsView: View {
             .refreshable { await model.refresh() }
             .task { await model.refresh() }
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    NavigationLink { TrashView(backups: true) } label: {
+                        Label("Backup Trash", systemImage: "trash")
+                    }
+                }
                 if let identity = model.identity {
                     ToolbarItem(placement: .topBarTrailing) {
                         NavigationLink {
@@ -62,12 +67,18 @@ private struct SyncAppBackupsView: View {
     @EnvironmentObject private var model: AppModel
 
     private var app: SyncAppEntry {
-        SyncArchives.apps(in: model.objects, currentDeviceRoot: sync.destination)
+        SyncArchives.apps(in: model.backupObjects, currentDeviceRoot: sync.destination)
             .first { $0.directory == directory } ?? SyncAppEntry(directory: directory, archives: [])
     }
 
     var body: some View {
         List {
+            if let source = app.source {
+                Section("This device") {
+                    BackupDateLabel(source: source, state: sync.sourceState(source))
+                    Text(sync.sourceState(source).message).font(.footnote).foregroundStyle(.secondary)
+                }
+            }
             if app.archives.isEmpty {
                 ContentUnavailableView {
                     Label("No \(app.name) backups listed", systemImage: app.systemImage)
@@ -79,7 +90,7 @@ private struct SyncAppBackupsView: View {
                 Section {
                     ForEach(app.archives) { archive in
                         NavigationLink {
-                            FilesView(parentPath: archive.path, title: app.name)
+                            FilesView(parentPath: archive.path, title: app.name, area: .backup(archive.path))
                         } label: {
                             Label {
                                 VStack(alignment: .leading, spacing: 4) {
@@ -100,5 +111,6 @@ private struct SyncAppBackupsView: View {
         .navigationTitle(app.name)
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await model.refresh() }
+        .task { await model.refresh() }
     }
 }

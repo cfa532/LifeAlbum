@@ -18,6 +18,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var stage: Stage = .checking
     @Published private(set) var identity: DeviceIdentity?
     @Published private(set) var objects: [DriveObject] = []
+    @Published private(set) var backupObjects: [DriveObject] = []
+    @Published private(set) var backupTrash: [DriveObject] = []
     @Published private(set) var trashed: [DriveObject] = []
     @Published private(set) var shares: [ShareRecord] = []
     @Published private(set) var pending: [PendingDelivery] = []
@@ -63,6 +65,9 @@ final class AppModel: ObservableObject {
     @Published private(set) var transfers: [String: Double] = [:]
 
     private(set) var client: DriveClient?
+    private var backupClient: DriveClient?
+    private func client(for object: DriveObject) -> DriveClient? { object.isBackup ? backupClient : client }
+    private func listing(in area: DriveArea) -> [DriveObject] { area.isFiles ? objects : backupObjects }
     let autoSync = AutoSync()
 
     private struct FileChange {
@@ -74,8 +79,9 @@ final class AppModel: ObservableObject {
     private var listingRevision = 0
     private var refreshSequence = 0
 
-    func isChangingFile(_ path: String) -> Bool {
-        fileChanges.values.contains { change in
+    func isChangingFile(_ path: String, area: DriveArea = .files) -> Bool {
+        guard area.isFiles else { return false }
+        return fileChanges.values.contains { change in
             change.added.contains { path == $0.path || path.hasPrefix($0.path + "/") } ||
             change.removedRoots.contains { path == $0 || path.hasPrefix($0 + "/") }
         }
@@ -94,12 +100,20 @@ final class AppModel: ObservableObject {
         // to be told what it already knew.
         objects = DriveListingCache.load(nodeID: stored.cacheIdentity)
         await adopt(stored)
+#if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--files-integration-check") {
+            await FilesIntegrationCheck.run(identity: stored)
+        }
+#endif
     }
 
     func pair(with data: Data, displayName: String = "", deviceLabel: String = "My iPhone", recoverySecret: String = "") async {
         busy = true
         defer { busy = false; pairingCode = nil }
         do {
+            if let previous = identity?.household {
+                try await FilesIntegration.shared.setEnabled(false, credential: previous)
+            }
             let raw = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
             let installed: DeviceIdentity
             if (raw?["type"] as? String) != "lifedrive-device-identity" {
@@ -120,7 +134,7 @@ final class AppModel: ObservableObject {
     func mediaArrived() { mediaGeneration += 1 }
 
     func videoPoster(for object: DriveObject) async -> UIImage? {
-        await ThumbnailStore.shared.thumbnail(for: object, at: nil, client: client)
+        await ThumbnailStore.shared.thumbnail(for: object, at: nil, client: client(for: object))
     }
 
     /// Loads My devices, in a task this model owns.
@@ -196,6 +210,10 @@ final class AppModel: ObservableObject {
     }
 
     func forgetIdentity() async {
+        if let credential = identity?.household {
+            do { try await FilesIntegration.shared.setEnabled(false, credential: credential) }
+            catch { report(error); return }
+        }
         await autoSync.forget()
         await client?.signOut()
         if let nodeID = identity?.cacheIdentity {
@@ -204,6 +222,8 @@ final class AppModel: ObservableObject {
         }
         DeviceIdentityStore.forget()
         client = nil
+        backupClient = nil
+        backupObjects = []; backupTrash = []
         identity = nil
         fileChanges.removeAll()
         listingRevision += 1
@@ -219,7 +239,22 @@ final class AppModel: ObservableObject {
         let drive = DriveClient(identity: stored)
         client = drive
         autoSync.didUpload = { [weak self] in await self?.refresh() }
-        await autoSync.configure(identity: stored, client: drive)
+        let backups = DriveClient(identity: stored, backups: true)
+        backupClient = backups
+        await autoSync.configure(identity: stored, client: backups)
+        autoSync.didReadBackups = { [weak self] listed in
+            guard let self, self.sameDevice(as: stored) else { return }
+            self.listingRevision += 1
+            self.backupObjects = listed
+        }
+        autoSync.didStoreBackup = { [weak self] object in
+            guard let self, self.sameDevice(as: stored), object.isBackup else { return }
+            // Invalidate reads begun before this commit so they cannot erase
+            // the new row. This does not wait for a full-library sync to finish.
+            self.listingRevision += 1
+            self.backupObjects.removeAll { $0.path == object.path }
+            self.backupObjects.append(object)
+        }
         // Only a phone with nothing cached waits. Everyone else is already
         // looking at their files while the calls below run behind them.
         stage = objects.isEmpty ? .checking : .ready
@@ -256,9 +291,21 @@ final class AppModel: ObservableObject {
             guard revision == listingRevision, sequence == refreshSequence else { return }
             objects = applyingFileChanges(to: listed)
             if let nodeID = identity?.cacheIdentity { DriveListingCache.save(listed, nodeID: nodeID) }
+            if let credential = identity?.household {
+                await FilesIntegration.shared.signalChanges(for: credential)
+            }
             let listedTrash = try? await deleted
             guard revision == listingRevision, sequence == refreshSequence else { return }
             if let listedTrash { trashed = listedTrash }
+            if let backupClient {
+                async let backupListing = backupClient.list()
+                async let backupDeleted = backupClient.listTrash()
+                let backups = try await backupListing
+                let deletedBackups = try await backupDeleted
+                guard revision == listingRevision, sequence == refreshSequence else { return }
+                backupObjects = backups
+                backupTrash = deletedBackups
+            }
             let deliveries = try? await client.pendingDeliveries()
             guard revision == listingRevision, sequence == refreshSequence else { return }
             if let deliveries { pending = deliveries }
@@ -280,20 +327,20 @@ final class AppModel: ObservableObject {
     /// Folders first in every order, as the web client lists them: a folder is a
     /// place rather than a thing, so sorting it among files by size reads as
     /// noise.
-    func children(of parentPath: String) -> [DriveObject] {
-        sortedFiles(objects.filter { $0.parentPath == parentPath })
+    func children(of parentPath: String, area: DriveArea = .files) -> [DriveObject] {
+        return sortedFiles(listing(in: area).filter { $0.parentPath == parentPath && area.contains($0.path) })
     }
 
     /// The drive listing includes every descendant, even in unopened folders.
     /// Include the slash in the prefix so /Photos never matches /Photos-old.
-    func files(in parentPath: String) -> [DriveObject] {
+    func files(in parentPath: String, area: DriveArea = .files) -> [DriveObject] {
         let prefix = parentPath == "/" ? "/" : parentPath + "/"
-        return objects.filter { !$0.isFolder && $0.path.hasPrefix(prefix) }
+        return listing(in: area).filter { !$0.isFolder && $0.path.hasPrefix(prefix) && area.contains($0.path) }
     }
 
-    func searchFiles(in parentPath: String, matching query: String,
+    func searchFiles(in parentPath: String, matching query: String, area: DriveArea = .files,
                      contentMatches: Set<DriveObject> = []) -> [DriveObject] {
-        sortedFiles(files(in: parentPath).filter {
+        sortedFiles(files(in: parentPath, area: area).filter {
             $0.displayName.localizedStandardContains(query) || contentMatches.contains($0)
         })
     }
@@ -334,13 +381,21 @@ final class AppModel: ObservableObject {
 
     /// Every folder in the drive, for the pickers that move, copy, or aim an
     /// upload link at one.
-    var folderPaths: [String] {
-        ["/"] + objects.filter { $0.isFolder && !isChangingFile($0.path) }.map(\.path)
-            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    var folderPaths: [String] { folderPaths(in: .files) }
+
+    func folderPaths(in area: DriveArea) -> [String] {
+        let root: String
+        switch area {
+        case .files: root = "/"
+        case .backup(let path): root = path
+        }
+        return [root] + listing(in: area).filter {
+            $0.isFolder && $0.path != root && !isChangingFile($0.path, area: area) && area.contains($0.path)
+        }.map(\.path).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
 
     func fileURL(for object: DriveObject) async -> URL? {
-        await client?.fileURL(for: object.path)
+        await client(for: object)?.fileURL(for: object.path)
     }
 
     /// Where to draw a cover from: the copy on this phone when there is one,
@@ -379,7 +434,7 @@ final class AppModel: ObservableObject {
 
     /// A stable export copy, independent of preview-cache eviction.
     func downloadCopy(of object: DriveObject) async throws -> DownloadedFile {
-        guard let client, let expected = identity, !object.isFolder else {
+        guard let client = client(for: object), let expected = identity, !object.isFolder else {
             throw HouseholdError("Connect to your node before downloading a file.")
         }
         let copy = try await FileCache.shared.downloadCopy(of: object, client: client)
@@ -472,6 +527,17 @@ final class AppModel: ObservableObject {
     private func relocate(_ selection: [DriveObject], to parentPath: String, named name: String? = nil,
                           copying: Bool, notifySuccess: Bool = true) async {
         guard client != nil, !selection.isEmpty else { return }
+        if selection.contains(where: \.isBackup) {
+            guard selection.allSatisfy(\.isBackup) else { message = "Select items from one storage area."; return }
+            await batch(selectedRoots(selection), done: copying ? "copied to Files" : "moved", notifySuccess: notifySuccess) { [client] backup, object in
+                let newName = (name ?? object.displayName).trimmingCharacters(in: .whitespacesAndNewlines)
+                if copying {
+                    guard let client else { throw CancellationError() }
+                    try await client.copyBackupToFiles(object.path, to: parentPath, named: newName)
+                } else { try await backup.move(object.path, to: parentPath, named: newName) }
+            }
+            return
+        }
         var planned: [(object: DriveObject, name: String, change: FileChange)] = []
         var destinations: Set<String> = []
         for object in selectedRoots(selection) {
@@ -524,6 +590,11 @@ final class AppModel: ObservableObject {
 
     func trash(_ objects: [DriveObject]) async {
         guard client != nil else { return }
+        if objects.contains(where: \.isBackup) {
+            guard objects.allSatisfy(\.isBackup) else { message = "Select items from one storage area."; return }
+            await batch(selectedRoots(objects), done: "moved to backup trash") { try await $0.trash($1.path) }
+            return
+        }
         // Trashing a parent already trashes its descendants. Send each root
         // once, and retain its own rollback even if the final refresh fails.
         let roots = selectedRoots(objects)
@@ -554,16 +625,18 @@ final class AppModel: ObservableObject {
                        notifySuccess: Bool = true,
                        settled: ((DriveObject, Bool) -> Void)? = nil,
                        _ body: @Sendable (DriveClient, DriveObject) async throws -> Void) async {
-        guard let client, !objects.isEmpty else { return }
+        guard client != nil, !objects.isEmpty else { return }
         await autoSync.beginUserWrite()
         defer { autoSync.endUserWrite() }
         busy = true
         defer { busy = false }
+        listingRevision += 1
         var completed = 0
         var refusal: Error?
         for object in objects {
             do {
-                try await body(client, object)
+                guard let scopedClient = self.client(for: object) else { throw CancellationError() }
+                try await body(scopedClient, object)
                 completed += 1
                 settled?(object, true)
             } catch {
@@ -571,6 +644,7 @@ final class AppModel: ObservableObject {
                 refusal = error
             }
         }
+        listingRevision += 1
         await refresh()
         if completed == objects.count {
             if notifySuccess { showToast("\(completed) item\(completed == 1 ? "" : "s") \(verb).") }
@@ -599,15 +673,59 @@ final class AppModel: ObservableObject {
         guard let trashPath = object.trashPath else { return }
         let original = object.originalPath ?? object.path
         let parent = (original as NSString).deletingLastPathComponent
-        await mutate { try await $0.restore(trashPath, to: parent.isEmpty ? "/" : parent, named: object.displayName) }
+        await mutate(backups: object.isBackup) { try await $0.restore(trashPath, to: parent.isEmpty ? "/" : parent, named: object.displayName) }
     }
 
     /// Emptying one thing out of the trash, on the same terms as trashing it.
     func purge(_ object: DriveObject) async {
         guard let trashPath = object.trashPath else { return }
+        if object.isBackup {
+            await mutate(backups: true) { try await $0.purge(trashPath) }
+            return
+        }
         let previous = trashed
         trashed.removeAll { $0.id == object.id }
         await mutate(revert: { self.trashed = previous }) { try await $0.purge(trashPath) }
+    }
+
+    /// Delete only the items covered by the confirmation, from one container.
+    /// Items trashed afterwards are not part of this snapshot.
+    func emptyTrash(_ confirmed: [DriveObject], backups: Bool) async {
+        guard !busy, let expected = identity,
+              let scopedClient = backups ? backupClient : client,
+              !confirmed.isEmpty,
+              confirmed.allSatisfy({ $0.isBackup == backups && $0.trashPath != nil }) else { return }
+        busy = true
+        defer { busy = false }
+        await autoSync.beginUserWrite()
+        defer { autoSync.endUserWrite() }
+        listingRevision += 1
+        var completed = 0
+        var failure: Error?
+        for object in confirmed {
+            guard sameDevice(as: expected), !Task.isCancelled else { break }
+            do {
+                try await scopedClient.purge(object.trashPath!)
+                completed += 1
+                guard sameDevice(as: expected) else { return }
+                listingRevision += 1
+                if backups { backupTrash.removeAll { $0.id == object.id } }
+                else { trashed.removeAll { $0.id == object.id } }
+            } catch {
+                failure = error
+                if Self.wasCancelled(error) { break }
+            }
+        }
+        guard sameDevice(as: expected) else { return }
+        listingRevision += 1
+        await refresh()
+        guard sameDevice(as: expected) else { return }
+        if completed == confirmed.count {
+            showToast("Deleted \(completed) item\(completed == 1 ? "" : "s") from \(backups ? "Backup Trash" : "Files Trash").")
+        } else {
+            message = "Deleted \(completed) of \(confirmed.count) items. The remaining items were not confirmed deleted."
+                + (failure.map { " " + phrase($0) } ?? "")
+        }
     }
 
     /// Uploads the files a picker handed over, one at a time.
@@ -913,15 +1031,17 @@ final class AppModel: ObservableObject {
     /// runs only on the failing path, because the refresh is what corrects the
     /// listing when the call succeeds -- including a cancelled call, which
     /// report stays quiet about but which did not delete anything either.
-    private func mutate(revert: (() -> Void)? = nil,
+    private func mutate(backups: Bool = false, revert: (() -> Void)? = nil,
                         _ body: @Sendable (DriveClient) async throws -> Void) async {
-        guard let client else { return }
+        guard let client = backups ? backupClient : client else { return }
         await autoSync.beginUserWrite()
         defer { autoSync.endUserWrite() }
         busy = true
         defer { busy = false }
         do {
+            listingRevision += 1
             try await body(client)
+            listingRevision += 1
             await refresh()
         } catch {
             revert?()

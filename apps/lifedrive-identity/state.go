@@ -29,6 +29,7 @@ type user struct {
 	Name         string             `json:"display_name"`
 	Bio          string             `json:"bio"`
 	AuthorityUID string             `json:"authority_uid"`
+	BackupMID    string             `json:"backup_mid"`
 	DriveMID     string             `json:"drive_mid"`
 	IdentityMID  string             `json:"identity_mid"`
 	Admin        bool               `json:"administrator"`

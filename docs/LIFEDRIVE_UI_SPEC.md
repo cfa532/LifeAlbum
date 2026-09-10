@@ -401,6 +401,10 @@ Search states distinguish:
 
 - Navigation: My devices in household mode, Set up users in legacy mode.
 - This phone: Device name, Node, LifeDrive.
+- Auto sync: independent Photos and Files consent; each source
+  has help, progress and a destination. The Wi-Fi policy is shared by Auto sync.
+- Files integration (household only): opt-in LifeDrive location in the system
+  Files picker, with version-checked file updates. Its transfers are independent of Auto sync's Wi-Fi policy.
 - Storage: Username, Used when statistics are available, Limit.
 - Local identity: Forget this identity with confirmation.
 
@@ -578,3 +582,63 @@ Do not use the same icon for local save and replica protection.
 - iOS contains no SwiftUI dependency in Phase I UI.
 - Web, iOS, and Android use equivalent terms and state meanings.
 - Large folders and transfers do not block interaction.
+
+## Files and backup areas (implemented 2026-09-10)
+
+**Files is standalone user storage.** Manual uploads, including photos, belong
+in the user's ordinary Files container. Automatic Photos and selected iOS Files
+copies go to a separate private Backups container, grouped by device and source.
+The containers have distinct MiMei IDs, working trees, committed versions and
+trash. They may share the node's physical disk and content-addressed blocks.
+This does not provide protection against losing that disk.
+
+- **Files:** ordinary folders/files, search, upload destinations and Files Trash.
+  The iOS system Files provider exposes only this container. No folder-name
+  heuristic or reserved `Phone sync` namespace is used to hide backups.
+- **Synced → Photos / iOS Files → device:** backup archives. Browsing and search
+  stay in the selected archive; Backup Trash is separate. Manual add/import
+  and request-files controls are absent inside archives.
+- **Copy to Files:** explicitly copies a backup file or folder into ordinary
+  storage. The source remains in Backups. The node refuses destination
+  collisions and verifies the copied content hash after committing Files.
+- **Web:** Files and Backups have separate navigation, with separate trash.
+  Backup files can be downloaded or copied into My files.
+
+Every storage request carries `storage_area=files|backups`. The service resolves
+the actual container from the authenticated user's record; clients cannot
+supply a container MID. Upload sessions and read tickets bind their area.
+Mutations across both containers share the account's serialization gate, so
+revocation waits for outstanding writes and cross-area copies cannot race them.
+Each container still commits independently; no multi-container transaction is
+assumed. Storage limits remain node-wide; separate area quotas and retention
+controls are not implemented.
+
+Existing account/device identities remain valid. Upgrading provisions a backup
+container without migrating existing contents. On the testing node, the old
+`Phone sync` test root was explicitly removed from ordinary Files. The iPhone
+preserves source consent and selected folder bookmarks, discards old completion
+receipts once, and repopulates the new backup container when auto sync runs.
+Older clients must be upgraded to route their backups correctly.
+
+Validation: native Linux service, signed iOS app/extension and production Vue
+bundle compile successfully. The test node reports distinct containers and
+private backup readback passed. No automated test suite was run for this change.
+See [storage separation record](LIFEDRIVE_STORAGE_AREAS.md) for deployment status.
+
+### Empty Trash
+
+Files Trash and Backup Trash each expose **Empty Trash**, disabled when empty
+or busy. A destructive confirmation names the area and number of selected
+entries and explains that folder contents are included. Show progress, remove
+confirmed deletions, and report partial completion when any item fails. Do not
+claim all items were deleted after a partial failure. Emptying one area's trash
+must never send purge requests to the other container.
+
+### Backup chronology
+
+Backups run oldest first: Photos by date taken, iOS Files by last modification
+across all selected folders. Show each source's newest confirmed source date in
+Auto sync and its source backup browser, separately from **Last completed**.
+Label progress as a source date; do not present upload time as the age of the
+content or imply an entire date range is complete after a partial failure.
+Undated items are processed first and never assigned fabricated dates.

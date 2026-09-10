@@ -141,9 +141,7 @@ actor FileCache {
     private func location(for object: DriveObject) -> URL {
         // A file with no content id has nothing stable to key on, so it gets a
         // per-path slot rather than being shared with anything else.
-        let key = object.contentID.isEmpty
-            ? String(object.path.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }.map(Character.init))
-            : object.contentID
+        let key = object.storageKey
         return root.appendingPathComponent(HouseholdStore.cacheKey(key), isDirectory: true)
             .appendingPathComponent(object.displayName)
     }

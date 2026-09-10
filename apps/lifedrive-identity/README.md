@@ -102,10 +102,10 @@ The optional private `app_version` configuration is for staging an explicit publ
 
 ## Future iOS, Android, and social-app sync
 
-The current iOS foreground backup and the `wechat-sync-plan` draft are reconciled
-in the [household sync compatibility contract](../../docs/LIFEDRIVE_SYNC_COMPATIBILITY.md).
-That record distinguishes implemented coordination from remaining adapter,
-large-library, migration and device-verification work.
+The [household sync compatibility contract](../../docs/LIFEDRIVE_SYNC_COMPATIBILITY.md)
+records shared identity and transfer requirements for iOS foreground backup.
+Its historical WeChat implementation targets are retired; large-library,
+migration and device-verification work for Photos/Files remains applicable.
 
 Sync belongs to the persistent native device identity, never the temporary browser credential. Scope its queue/checkpoints to `(node_id, user_id, drive_mid, device_id)` so changing accounts cannot upload to the previous person's drive. Native credentials have no browser-style expiry; revocation remains effective on every request. Household Keychain items use `AfterFirstUnlockThisDeviceOnly` so future background sync can sign while the phone is locked after its first unlock following a reboot; they do not migrate through an iCloud Keychain backup.
 
@@ -115,7 +115,7 @@ Before implementing automatic sync, add stable source identifiers (Photos asset/
 
 The same server contract applies to Android: an independent persistent device key, the same personal drive, resumable uploads, revocation, and account-scoped checkpoints. Android should keep its native credential in its platform keystore and implement its own background scheduling and permission handling; it must not reuse the browser session or copy another phone's key.
 
-Treat photo libraries, selected files/folders, WeChat, LINE, Messenger, and future integrations as separate **sync sources** feeding this shared transfer contract. A source adapter discovers authorized content, supplies stable item identifiers and versions, and describes its available operations. The server should not depend on a particular mobile OS or social app.
+Treat photo libraries, selected files/folders, LINE, Messenger, and future integrations as separate **sync sources** feeding this shared transfer contract. A source adapter discovers authorized content, supplies stable item identifiers and versions, and describes its available operations. The server should not depend on a particular mobile OS or social app.
 
 - Extend queue/checkpoint scope with `(source_type, source_account_id, source_instance_id)`. Keep two accounts in the same app and two phones' copies distinct until an explicit reconciliation rule matches them. Local app identifiers are not assumed to be globally unique.
 - Record origin, original name/path, source item ID, modification version, capture/message timestamps where available, content checksum, and relationships between an item and its attachments. Preserve original exports with enough metadata to interpret them; do not flatten conversation context into an unlabeled media folder.
@@ -202,3 +202,22 @@ the node, not a new MiMei revision or a user-visible drive folder. Copying a dri
 to another node regenerates its posters there. Missing FFmpeg, unsupported codecs
 or exhausted budgets leave an icon; iOS can still use a fully cached local video
 as a fallback. Consult the current-status page for release availability.
+
+WeChat-specific integration was removed after device verification. See the
+[closed discovery record](../../docs/LIFEDRIVE_WECHAT_SYNC.md); the generic
+transfer API and iOS Files provider remain supported.
+
+## Separate storage areas
+
+Authenticated storage operations accept `storage_area=files|backups`, defaulting
+to ordinary Files. The service derives `drive_mid` or `backup_mid` from the user
+journal; client-provided IDs cannot change this authority. New and existing
+accounts receive distinct private backup containers. Provisioning verifies both
+rights and committed-root readability before serving the area.
+
+Upload handles and download tickets retain their area, including revocation
+cleanup. Both areas share the account's write gate, with separate staging roots
+and commits. `backup_copy_to_files` performs an explicit copy from committed
+Backups into Files, checks collisions and verifies the copied content hash.
+The source is retained. No automatic data migration is included; node-wide
+storage limits are unchanged. See [storage record](../../docs/LIFEDRIVE_STORAGE_AREAS.md).

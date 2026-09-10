@@ -103,16 +103,46 @@ func (rt *runtime) uploadComplete(sid string, u *user, values map[string]string)
 	if actual != declared {
 		return nil, fmt.Errorf("lifedrive.upload.size_mismatch")
 	}
+	expected := values["expected_content_id"]
+	if expected != "" {
+		// Every household mutation holds the service's per-drive gate. Rebuild
+		// private staging from last, then compare the expected immutable content
+		// before changing anything. Readers see last until the single CID commit.
+		if err := rt.resetUploadStage(sid, u); err != nil {
+			return nil, fmt.Errorf("lifedrive.upload.complete_failed")
+		}
+		links, err := rt.rpc.FilesLs(sid, mimeiURL(u.DriveMID, "last", parentPath(target)))
+		if err != nil {
+			return nil, fmt.Errorf("lifedrive.upload.version_conflict")
+		}
+		matched := false
+		for _, link := range links {
+			if link.Name == baseName(target) && link.Type != 1 && link.Type != 5 && link.Hash == expected {
+				matched = true
+			}
+		}
+		if !matched {
+			return nil, fmt.Errorf("lifedrive.upload.version_conflict")
+		}
+		// On failure (including an ambiguous commit response), reconstruct from
+		// the actual committed root, never delete or restore a published path.
+		defer func() { _ = rt.resetUploadStage(sid, u) }()
+	}
 	if _, err := rt.ensureDirectory(sid, workPath(u, parentPath(target))); err != nil {
 		return nil, fmt.Errorf("lifedrive.upload.complete_failed")
 	}
 	targetWork := workPath(u, target)
-	if _, err := rt.rpc.FilesStat(sid, targetWork); err == nil {
+	if _, err := rt.rpc.FilesStat(sid, targetWork); err == nil && expected == "" {
 		return nil, fmt.Errorf("lifedrive.file.already_exists")
 	}
 	_ = rt.rpc.MMClose(handle)
 	if _, err := rt.rpc.MMBackup(sid, scratch, "upload", "delref=false"); err != nil {
 		return nil, fmt.Errorf("lifedrive.upload.complete_failed")
+	}
+	if expected != "" {
+		if err := rt.rpc.FilesRm(sid, targetWork, false, false); err != nil {
+			return nil, fmt.Errorf("lifedrive.upload.complete_failed")
+		}
 	}
 	if err := rt.rpc.FilesCopy(sid, mimeiURL(scratch, "last", "/"), targetWork, false); err != nil {
 		return nil, fmt.Errorf("lifedrive.upload.complete_failed")
@@ -120,7 +150,11 @@ func (rt *runtime) uploadComplete(sid string, u *user, values map[string]string)
 	contentID := ""
 	if stat, err := rt.rpc.FilesStat(sid, targetWork); err == nil {
 		if fields, ok := normalize(stat).(map[string]any); ok {
-			contentID = str(fields, "Hash")
+			// FilesStat uses lower-case JSON keys; FilesLs uses typed Hash.
+			contentID = str(fields, "hash")
+			if contentID == "" {
+				contentID = str(fields, "Hash")
+			}
 		}
 	}
 	rootCID, err := rt.rpc.FilesFlush(sid, workRoot(u))
@@ -164,6 +198,20 @@ func (rt *runtime) uploadComplete(sid string, u *user, values map[string]string)
 			"created_at": nil, "modified_at": nil,
 		},
 	}, nil
+}
+
+// Only the unpublished working tree is replaced. Caller holds the drive gate.
+func (rt *runtime) resetUploadStage(sid string, u *user) error {
+	committed := mimeiURL(u.DriveMID, "last", "/")
+	if _, err := rt.rpc.FilesStat(sid, committed); err != nil {
+		return err
+	}
+	if _, err := rt.rpc.FilesStat(sid, workRoot(u)); err == nil {
+		if err := rt.rpc.FilesRm(sid, workRoot(u), true, false); err != nil {
+			return err
+		}
+	}
+	return rt.rpc.FilesCopy(sid, committed, workRoot(u), false)
 }
 
 func (rt *runtime) uploadAbort(sid string, values map[string]string) (map[string]any, error) {

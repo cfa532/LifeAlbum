@@ -12,6 +12,12 @@ struct AutoSyncView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var consentScope: UUID?
     @State private var folderScope: UUID?
+    @State private var help: HelpSection?
+
+    private enum HelpSection: String, Identifiable {
+        case photos, files
+        var id: String { rawValue }
+    }
 
     private var currentUserName: String {
         guard let profile = model.profile, !profile.displayName.isEmpty else { return sync.userName }
@@ -37,9 +43,7 @@ struct AutoSyncView: View {
                 }
                 sourceStatus(.photos)
             } header: {
-                Text("Photos")
-            } footer: {
-                Text("Copies existing and future allowed photos and videos, including iCloud originals and Live Photo videos. Original media may include location metadata.")
+                sectionHeader("Photos", help: .photos)
             }
 
             Section {
@@ -63,19 +67,18 @@ struct AutoSyncView: View {
                 Button("Choose folders…") { folderScope = sync.scopeID; choosingFolders = true }
                 sourceStatus(.files)
             } header: {
-                Text("Files")
-            } footer: {
-                Text("Includes files in selected folders and their subfolders. Hidden items, packages and symbolic links are skipped. Your phone does not grant access to every app’s files.")
+                sectionHeader("iOS Files", help: .files)
             }
+
 
             Section {
                 Toggle("Wi-Fi only", isOn: Binding(get: { sync.wifiOnly }, set: { sync.setWiFiOnly($0) }))
                 Text(sync.status).font(.callout)
                 if sync.isRunning { ProgressView() }
                 Button("Sync now") { sync.syncNow() }
-                    .disabled(!sync.photosEnabled && !sync.filesEnabled && !sync.wechatEnabled)
+                    .disabled(!sync.photosEnabled && !sync.filesEnabled)
             } footer: {
-                Text("Sync checks every minute while LifeDrive is open and resumes when you return. Turning off Wi-Fi only allows cellular data. Cloud providers may need time to download originals.")
+                Text("Photos are copied by date taken; files by last modified date, oldest first across your selected folders. Items without a date are checked first. Sync checks every minute while LifeDrive is open and resumes when you return. Turning off Wi-Fi only allows cellular data. Cloud providers may need time to download originals.")
             }
 
             Section("Destination") {
@@ -95,39 +98,40 @@ struct AutoSyncView: View {
             }
         }
         .navigationTitle("Auto sync")
-        .confirmationDialog(consent == .photos ? "Enable photo sync?" : "Enable folder sync?",
+        .confirmationDialog(consentTitleText,
                             isPresented: Binding(get: { consent != nil }, set: { if !$0 { consent = nil } }),
                             titleVisibility: .visible, presenting: consent) { source in
             Button("Agree and enable") {
                 guard consentScope == sync.scopeID else { consent = nil; return }
                 consent = nil
-                if source == .photos {
-                    requestingPhotos = true
-                    Task {
-                        await sync.setPhotos(true)
-                        requestingPhotos = false
-                    }
-                } else {
-                    sync.setFiles(true)
-                    if sync.folders.isEmpty { folderScope = sync.scopeID; choosingFolders = true }
-                }
+                enable(source)
             }
             Button("Cancel", role: .cancel) { consent = nil }
         } message: { source in
-            Text(source == .photos
-                 ? "Allow LifeDrive to automatically copy all existing and future photos and videos that you permit, with their original metadata, to node \(nodeID) in \(sync.photosDestination). You can turn this off anytime."
-                 : "Allow LifeDrive to automatically copy existing, new and changed files from folders you select, including subfolders, to node \(nodeID) in \(sync.filesDestination). You can remove folders or turn this off anytime.")
+            Text(consentMessage(source))
         }
         .fileImporter(isPresented: $choosingFolders, allowedContentTypes: [.folder], allowsMultipleSelection: true) { result in
             guard folderScope == sync.scopeID else { return }
             switch result {
-            case .success(let urls): sync.addFolders(urls)
+            case .success(let urls):
+                let expectedScope = folderScope
+                Task {
+                    guard expectedScope == sync.scopeID else { return }
+                    await sync.addFolders(urls)
+                }
             case .failure(let error): sync.error = error.localizedDescription
             }
         }
         .alert("Auto sync", isPresented: Binding(get: { sync.error != nil }, set: { if !$0 { sync.error = nil } })) {
             Button("OK", role: .cancel) { sync.error = nil }
         } message: { Text(sync.error ?? "") }
+        .alert(help.map(helpTitle) ?? "",
+               isPresented: Binding(get: { help != nil }, set: { if !$0 { help = nil } }),
+               presenting: help) { _ in
+            Button("OK", role: .cancel) {}
+        } message: { section in
+            Text(helpText(section))
+        }
         .onChange(of: sync.scopeID) { _, _ in dismiss() }
     }
 
@@ -140,9 +144,93 @@ struct AutoSyncView: View {
                 .font(.footnote)
                 .foregroundStyle(state.failure == nil ? Color.secondary : Color.orange)
         }
+        BackupDateLabel(source: source, state: state)
         if let date = state.lastCompleted {
             LabeledContent("Last completed") { Text(date, style: .relative) }
                 .font(.footnote)
+        }
+    }
+
+    private func sectionHeader(_ title: String, help section: HelpSection) -> some View {
+        HStack(spacing: 6) {
+            Text(title)
+            Button {
+                help = section
+            } label: {
+                Image(systemName: "questionmark.circle")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            .accessibilityLabel("About \(title)")
+        }
+    }
+
+    private func helpTitle(_ section: HelpSection) -> String {
+        switch section {
+        case .photos: return "Photos"
+        case .files: return "iOS Files"
+        }
+    }
+
+    private func helpText(_ section: HelpSection) -> String {
+        switch section {
+        case .photos:
+            return "Copies existing and future allowed photos and videos, including iCloud originals and Live Photo videos. Original media may include location metadata."
+        case .files:
+            return "Includes files in selected folders and their subfolders. Hidden items, packages and symbolic links are skipped. Your phone does not grant access to every app’s files."
+        }
+    }
+
+    private var consentTitleText: String {
+        guard let source = consent else { return "" }
+        return consentTitle(source)
+    }
+
+    private func enable(_ source: SyncSource) {
+        switch source {
+        case .photos:
+            requestingPhotos = true
+            Task {
+                await sync.setPhotos(true)
+                requestingPhotos = false
+            }
+        case .files:
+            sync.setFiles(true)
+            if sync.folders.isEmpty { folderScope = sync.scopeID; choosingFolders = true }
+        }
+    }
+
+    private func consentTitle(_ source: SyncSource) -> String {
+        switch source {
+        case .photos: return "Enable photo sync?"
+        case .files: return "Enable folder sync?"
+        }
+    }
+
+    private func consentMessage(_ source: SyncSource) -> String {
+        switch source {
+        case .photos:
+            return "Allow LifeDrive to automatically copy all existing and future photos and videos that you permit, with their original metadata, to node \(nodeID) in \(sync.photosDestination). You can turn this off anytime."
+        case .files:
+            return "Allow LifeDrive to automatically copy existing, new and changed files from folders you select, including subfolders, to node \(nodeID) in \(sync.filesDestination). You can remove folders or turn this off anytime."
+        }
+    }
+}
+
+/// These are source dates, separate from the wall-clock time a scan completed.
+struct BackupDateLabel: View {
+    let source: SyncSource
+    let state: SyncSourceState
+
+    var body: some View {
+        if let date = state.latestBackedUpDate {
+            LabeledContent(source == .photos ? "Latest photo backed up" : "Latest file date backed up") {
+                Text(date.formatted(date: .abbreviated, time: .shortened))
+            }
+            .font(.footnote)
+        } else {
+            Text("Oldest first · No dated items confirmed in this scan yet")
+                .font(.footnote).foregroundStyle(.secondary)
         }
     }
 }

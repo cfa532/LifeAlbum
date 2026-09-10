@@ -164,14 +164,14 @@ actor HouseholdClient {
         return result.mapValues(Self.value)
     }
 
-    func fileURL(_ path: String) async throws -> URL? {
+    func fileURL(_ path: String, area: String = "files") async throws -> URL? {
         if credential.transportMode == "leither" {
             var url = URLComponents(); url.scheme = "lifedrive-household"; url.host = "file"
             url.queryItems = [URLQueryItem(name: "node", value: credential.nodeID), URLQueryItem(name: "user", value: credential.userID),
-                              URLQueryItem(name: "path", value: path)]
+                              URLQueryItem(name: "path", value: path), URLQueryItem(name: "storage_area", value: area)]
             return url.url
         }
-        let result = try await call("file.ticket", ["path": path])
+        let result = try await call("file.ticket", ["path": path, "storage_area": area])
         if let url = result["url"]?.stringValue { return URL(string: url) }
         guard let token = result["ticket"]?.stringValue, let node = await resolver.current(),
               var url = URLComponents(string: node.absoluteString + "/entry") else { return nil }
@@ -193,8 +193,8 @@ actor HouseholdClient {
     /// The ticket stays inside this call. It is minted per span and never
     /// reaches AVPlayer, so there is still no five-minute bearer URL held open
     /// for a long video, and the node still authorizes every span.
-    func fileRange(_ path: String, start: Int64, count: Int64) async throws -> Data {
-        let issued = try await call("file.ticket", ["path": path])
+    func fileRange(_ path: String, start: Int64, count: Int64, area: String = "files") async throws -> Data {
+        let issued = try await call("file.ticket", ["path": path, "storage_area": area])
         guard let token = issued["ticket"]?.stringValue, let node = await resolver.current(),
               var components = URLComponents(string: node.absoluteString + "/entry") else {
             throw HouseholdError("Your node could not be reached.")
@@ -388,10 +388,10 @@ actor FileShapeCache {
     private var known: [String: (shape: [String: HproseValue], at: Date)] = [:]
     private static let lifetime: TimeInterval = 30
 
-    func shape(of path: String, from broker: HouseholdClient) async throws -> [String: HproseValue] {
-        let key = HouseholdStore.cacheKey(path)
+    func shape(of path: String, from broker: HouseholdClient, area: String) async throws -> [String: HproseValue] {
+        let key = HouseholdStore.cacheKey(area + ":" + path)
         if let held = known[key], Date().timeIntervalSince(held.at) < Self.lifetime { return held.shape }
-        let shape = try await broker.call("file_get_info", ["path": path])
+        let shape = try await broker.call("file_get_info", ["path": path, "storage_area": area])
         known[key] = (shape, Date())
         if known.count > 64 {
             known = known.filter { Date().timeIntervalSince($0.value.at) < Self.lifetime }
@@ -416,8 +416,10 @@ final class HouseholdFileProtocol: URLProtocol, @unchecked Sendable {
                       parts.queryItems?.first(where: { $0.name == "node" })?.value == credential.nodeID,
                       parts.queryItems?.first(where: { $0.name == "user" })?.value == credential.userID,
                       let path = parts.queryItems?.first(where: { $0.name == "path" })?.value else { throw HouseholdError("This file belongs to another identity.") }
+                let area = parts.queryItems?.first(where: { $0.name == "storage_area" })?.value ?? "files"
+                guard area == "files" || area == "backups" else { throw HouseholdError("Unknown storage area.") }
                 let broker = HouseholdClient(credential)
-                let info = try await FileShapeCache.shared.shape(of: path, from: broker)
+                let info = try await FileShapeCache.shared.shape(of: path, from: broker, area: area)
                 guard let size = info["plaintext_size"]?.intValue, size >= 0 else { throw HouseholdError("Invalid file size.") }
                 var start: Int64 = 0, end = size - 1, status = 200
                 if let range = request.value(forHTTPHeaderField: "Range") {
@@ -436,7 +438,7 @@ final class HouseholdFileProtocol: URLProtocol, @unchecked Sendable {
                 client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
                 if request.httpMethod != "HEAD", end >= start {
                     try Task.checkCancellation()
-                    let bytes = try await broker.fileRange(path, start: start, count: end-start+1)
+                    let bytes = try await broker.fileRange(path, start: start, count: end-start+1, area: area)
                     try Task.checkCancellation(); client?.urlProtocol(self, didLoad: bytes)
                 }
                 client?.urlProtocolDidFinishLoading(self)

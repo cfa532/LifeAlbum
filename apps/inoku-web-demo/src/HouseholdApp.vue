@@ -6,7 +6,7 @@ import { Camera, RefreshCw, ShieldCheck } from "lucide-vue-next";
 import { defaultBrowserName } from "./browserName";
 import { householdNonce, beginBrowserPairing, finishBrowserPairing, forgetHouseholdDevice, householdCall, householdFile, loadHousehold, HouseholdSessionEnded, type HouseholdBinding } from "./householdClient";
 
-type FileRow = {path:string;display_name:string;kind:string;plaintext_size:number;trash_path?:string};
+type FileRow = {path:string;display_name:string;kind:string;plaintext_size:number;original_path?:string;trash_path?:string};
 type Device = {id:string;label:string;platform:string;state:string;last_seen:number;manage_devices:boolean};
 type Pending = {request_id:string;label:string;verification_code:string};
 const binding=ref<HouseholdBinding>();const label=ref(defaultBrowserName());const qrCanvas=ref<HTMLCanvasElement>();
@@ -18,6 +18,7 @@ const devices=ref<Device[]>([]);const pending=ref<Pending[]>([]);const folder=re
 const rename=ref("");const devicesName=ref("");const targetDevice=ref<Device>();const name=ref("");const bio=ref("");const progress=ref("");
 const listing=ref(false), filePage=ref(1), filePageSize=ref(50);
 let listingGeneration=0;
+const storageArea=computed<"files"|"backups">(()=>tab.value==="backups"||tab.value==="backup trash"?"backups":"files");
 const children=computed(()=>files.value.filter(f=>f.path.slice(0,f.path.lastIndexOf("/"))===(folder.value==="/"?"":folder.value)));
 const pageCount=computed(()=>Math.max(1,Math.ceil(children.value.length/filePageSize.value)));
 const visiblePage=computed(()=>Math.min(filePage.value,pageCount.value));
@@ -28,11 +29,12 @@ function clearSessionView(){listingGeneration++;listing.value=false;stopPairing(
 async function act(fn:()=>Promise<void>){busy.value=true;error.value="";try{await fn()}catch(e){if(e instanceof HouseholdSessionEnded)clearSessionView();error.value=e instanceof Error?e.message:"Request failed"}finally{busy.value=false}}
 async function refresh(){
   if(!binding.value)return;
-  const path=folder.value,generation=++listingGeneration;
+  const path=folder.value,area=storageArea.value,generation=++listingGeneration;
   listing.value=true;
   try{
-    const result=await householdCall<{objects:FileRow[];truncated?:boolean}>("drive_list",{path,recursive:"false"});
-    if(generation!==listingGeneration||folder.value!==path)return;
+    const result=await householdCall<{objects:FileRow[];truncated?:boolean;storage_area?:string}>("drive_list",{path,recursive:"false",storage_area:area});
+    if(generation!==listingGeneration||folder.value!==path||storageArea.value!==area)return;
+    if(result.storage_area!==area)throw new Error("Update your node to use separate Files and backup storage.");
     files.value=result.objects.filter(file=>(file.path.slice(0,file.path.lastIndexOf("/"))||"/")===path);
     if(result.truncated)error.value="This folder listing is incomplete because the node’s listing limit was reached.";
   }finally{if(generation===listingGeneration)listing.value=false}
@@ -64,9 +66,9 @@ async function pair(){
     pollTimer=window.setTimeout(poll,3000);
   });
 }
-async function show(value:string){tab.value=value;await act(async()=>{
-  if(value==="files")await refresh();
-  if(value==="trash")trash.value=(await householdCall<{objects:FileRow[]}>("trash_list")).objects;
+async function show(value:string){if(busy.value)return;listingGeneration++;folder.value="/";files.value=[];trash.value=[];selected.value=undefined;tab.value=value;await act(async()=>{
+  if(value==="files"||value==="backups")await refresh();
+  if(value==="trash"||value==="backup trash")trash.value=(await householdCall<{objects:FileRow[]}>("trash_list",{storage_area:storageArea.value})).objects;
   if(value==="devices"){const result=await householdCall<{devices:Device[];pending:Pending[]}>("devices.list");devices.value=result.devices;pending.value=result.pending}
   if(value==="profile"){const result=await householdCall<{profile:{display_name:string;bio:string}}>("profile_get");name.value=result.profile.display_name;bio.value=result.profile.bio}
 })}
@@ -89,7 +91,7 @@ async function openFolder(path:string){
   if(busy.value)return;
   await act(async()=>{folder.value=path;files.value=[];selected.value=undefined;await refresh()});
 }
-async function open(row:FileRow){if(row.kind==="folder"){await openFolder(row.path);return};await act(async()=>{const url=await householdFile(row.path);const a=document.createElement("a");a.href=url;a.download=row.display_name;a.rel="noreferrer";a.click()})}
+async function open(row:FileRow){if(row.kind==="folder"){await openFolder(row.path);return};await act(async()=>{const url=await householdFile(row.path,storageArea.value);const a=document.createElement("a");a.href=url;a.download=row.display_name;a.rel="noreferrer";a.click()})}
 async function createFolder(){await act(async()=>{await householdCall("folder_create",{name:newName.value,parent_path:folder.value});newName.value="";await refresh()})}
 async function upload(event:Event){const picked=Array.from((event.target as HTMLInputElement).files??[]);await act(async()=>{
   for(const file of picked){
@@ -99,10 +101,30 @@ async function upload(event:Event){const picked=Array.from((event.target as HTML
     }catch(e){try{await householdCall("upload_abort",{upload_id:begin.upload_id})}catch{}throw e}
   }progress.value="";await refresh();
 })}
-async function move(){if(!selected.value)return;await act(async()=>{await householdCall("object_move",{source_path:selected.value!.path,destination_parent:folder.value,name:rename.value});selected.value=undefined;await refresh()})}
-async function remove(row:FileRow){await act(async()=>{await householdCall("object_trash",{path:row.path});await refresh()})}
-async function restore(row:FileRow){await act(async()=>{await householdCall("trash_restore",{trash_path:row.trash_path??"",destination_parent:"/",name:row.display_name});trash.value=trash.value.filter(f=>f!==row)})}
-async function purge(row:FileRow){if(!confirm(`Permanently delete ${row.display_name}?`))return;await act(async()=>{await householdCall("object_purge",{trash_path:row.trash_path??""});trash.value=trash.value.filter(f=>f!==row)})}
+async function move(){if(!selected.value)return;await act(async()=>{await householdCall("object_move",{source_path:selected.value!.path,destination_parent:folder.value,name:rename.value,storage_area:storageArea.value});selected.value=undefined;await refresh()})}
+async function remove(row:FileRow){await act(async()=>{await householdCall("object_trash",{path:row.path,storage_area:storageArea.value});await refresh()})}
+async function copyToFiles(row:FileRow){await act(async()=>{await householdCall("backup_copy_to_files",{source_path:row.path,destination_parent:"/",name:row.display_name});progress.value=`${row.display_name} copied to My files.`})}
+async function restore(row:FileRow){await act(async()=>{await householdCall("trash_restore",{trash_path:row.trash_path??"",destination_parent:(row.original_path??row.path).slice(0,(row.original_path??row.path).lastIndexOf("/"))||"/",name:row.display_name,storage_area:storageArea.value});trash.value=trash.value.filter(f=>f!==row)})}
+async function emptyTrash(){
+  if(busy.value||!trash.value.length)return;
+  const area=storageArea.value, snapshot=[...trash.value], title=area==="backups"?"Backup trash":"Files trash";
+  if(!confirm(`Empty ${title}? Delete ${snapshot.length} items and everything inside their folders? You cannot restore them from Trash afterwards.`))return;
+  await act(async()=>{
+    let deleted=0;let lastFailure="";
+    for(const row of snapshot){
+      try{
+        if(!row.trash_path)throw new Error("The item has no trash location. Refresh and try again.");
+        await householdCall("object_purge",{trash_path:row.trash_path,storage_area:area});
+        deleted++;trash.value=trash.value.filter(item=>item!==row);
+      }catch(e){
+        if(e instanceof HouseholdSessionEnded)throw e;
+        lastFailure=e instanceof Error?e.message:"The node did not confirm deletion.";
+      }
+    }
+    if(deleted!==snapshot.length)throw new Error(`Deleted ${deleted} of ${snapshot.length} items. The remaining items were not confirmed deleted. ${lastFailure}`);
+  });
+}
+async function purge(row:FileRow){if(!confirm(`Permanently delete ${row.display_name}?`))return;await act(async()=>{await householdCall("object_purge",{trash_path:row.trash_path??"",storage_area:storageArea.value});trash.value=trash.value.filter(f=>f!==row)})}
 onMounted(restoreSession);
 onUnmounted(stopPairing);
 </script>
@@ -140,16 +162,16 @@ onUnmounted(stopPairing);
     <header><a href="?household=1" class="brand">inoku <span>LifeDrive</span></a><span v-if="binding">{{binding.display_name}}’s drive</span></header>
     <p v-if="error" role="alert" class="notice">{{error}}</p>
     <div class="workspace">
-      <nav aria-label="Drive navigation"><button v-for="item in ['files','trash','devices','profile']" :key="item" :aria-current="tab===item?'page':undefined" @click="show(item)">{{item==='devices'?'My devices':item}}</button></nav>
-      <section v-if="tab==='files'">
-        <div class="title-row"><h1>My files</h1><label class="file-button">Upload files<input type="file" multiple :disabled="busy" @change="upload"></label></div>
-        <div class="actions"><button v-if="folder!=='/'" :disabled="busy" @click="openFolder(folder.slice(0,folder.lastIndexOf('/'))||'/')">← Up</button><span>{{folder}}</span><input v-model="newName" placeholder="New folder name"><button :disabled="busy||!newName" @click="createFolder">Create folder</button></div>
-        <p v-if="progress" role="status">{{progress}}</p><p v-if="listing" class="empty" role="status">Loading this folder…</p><p v-else-if="!children.length&&!error" class="empty">Your space is ready. Add a file or create a folder.</p>
+      <nav aria-label="Drive navigation"><button v-for="item in ['files','backups','trash','backup trash','devices','profile']" :key="item" :aria-current="tab===item?'page':undefined" @click="show(item)">{{item==='devices'?'My devices':item}}</button></nav>
+      <section v-if="tab==='files'||tab==='backups'">
+        <div class="title-row"><h1>{{storageArea==='backups'?'Backups':'My files'}}</h1><label v-if="storageArea==='files'" class="file-button">Upload files<input type="file" multiple :disabled="busy" @change="upload"></label></div>
+        <div class="actions"><button v-if="folder!=='/'" :disabled="busy" @click="openFolder(folder.slice(0,folder.lastIndexOf('/'))||'/')">← Up</button><span>{{folder}}</span><template v-if="storageArea==='files'"><input v-model="newName" placeholder="New folder name"><button :disabled="busy||!newName" @click="createFolder">Create folder</button></template></div>
+        <p v-if="progress" role="status">{{progress}}</p><p v-if="listing" class="empty" role="status">Loading this folder…</p><p v-else-if="!children.length&&!error" class="empty">{{storageArea==='backups'?'No backups here yet. Enable Photos or iOS Files in the phone’s Auto sync settings.':'Your space is ready. Add a file or create a folder.'}}</p>
         <FilePagination v-if="children.length>25" :page="visiblePage" :page-size="filePageSize" :total="children.length" @page="filePage=$event" @page-size="filePageSize=$event"/>
-        <ul class="rows"><li v-for="file in pageChildren" :key="file.path"><button class="file-name" :disabled="busy" @click="open(file)">{{file.kind==='folder'?'▣':'▤'}} {{file.display_name}}</button><span>{{file.kind==='folder'?'Folder':new Intl.NumberFormat().format(file.plaintext_size)+' bytes'}}</span><button @click="selected=file;rename=file.display_name">Rename</button><button @click="remove(file)">Trash</button></li></ul>
+        <ul class="rows"><li v-for="file in pageChildren" :key="file.path"><button class="file-name" :disabled="busy" @click="open(file)">{{file.kind==='folder'?'▣':'▤'}} {{file.display_name}}</button><span>{{file.kind==='folder'?'Folder':new Intl.NumberFormat().format(file.plaintext_size)+' bytes'}}</span><button v-if="storageArea==='files'" :disabled="busy" @click="selected=file;rename=file.display_name">Rename</button><button v-else :disabled="busy" @click="copyToFiles(file)">Copy to My files</button><button :disabled="busy" @click="remove(file)">Trash</button></li></ul>
         <form v-if="selected" @submit.prevent="move"><label>Rename {{selected.display_name}}<input v-model="rename"></label><button :disabled="busy">Save</button><button type="button" @click="selected=undefined">Cancel</button></form>
       </section>
-      <section v-if="tab==='trash'"><h1>Trash</h1><p v-if="!trash.length" class="empty">Nothing in Trash.</p><ul class="rows"><li v-for="file in trash" :key="file.trash_path"><span>{{file.display_name}}</span><button @click="restore(file)">Restore</button><button @click="purge(file)">Delete permanently</button></li></ul></section>
+      <section v-if="tab==='trash'||tab==='backup trash'"><div class="title-row"><h1>{{storageArea==='backups'?'Backup trash':'Files trash'}}</h1><button :disabled="busy||!trash.length" @click="emptyTrash">{{busy?'Working…':'Empty Trash'}}</button></div><p v-if="!trash.length" class="empty">Nothing in Trash.</p><ul class="rows"><li v-for="file in trash" :key="file.trash_path"><span>{{file.display_name}}</span><button :disabled="busy" @click="restore(file)">Restore</button><button :disabled="busy" @click="purge(file)">Delete permanently</button></li></ul></section>
       <section v-if="tab==='devices'">
         <div class="title-row"><h1>My devices</h1><button :disabled="busy||!binding.manage_devices" @click="invite('devices.invite')">Add device</button></div>
         <p>Each device has its own identity. Removing one leaves your other devices connected.</p>

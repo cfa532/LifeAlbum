@@ -68,10 +68,12 @@ type request struct {
 }
 type upload struct {
 	UserID, DeviceID, Handle, Scratch, Target, Kind string
+	Area                                            string
 	Size, Offset, Expires                           int64
 }
 type ticket struct {
 	UserID, DeviceID, Path string
+	Area                   string
 	Expires                int64
 }
 
@@ -154,6 +156,19 @@ func start(path string, issue bool) error {
 	s.runtime = newRuntime(cfg)
 	if err := s.runtime.prepare(); err != nil {
 		return err
+	}
+	// Add a distinct private backup container to existing accounts. Never move
+	// files or reset identity material as part of a software upgrade.
+	for _, u := range st.Users {
+		if u.State == "active" && u.BackupMID == "" {
+			if err := s.runtime.provisionBackups(u); err != nil {
+				return err
+			}
+			u.Revision++
+			if err := s.syncUser(u); err != nil {
+				return err
+			}
+		}
 	}
 	if stored, err := os.ReadFile(filepath.Join(cfg.StateDir, "uploads.json")); err == nil {
 		if json.Unmarshal(stored, &s.uploads) != nil {
@@ -319,7 +334,7 @@ func (s *service) invite(kind, uid, issuer string) map[string]any {
 	return map[string]any{"type": map[string]string{"setup": "lifedrive-node-setup", "member": "lifedrive-household-invite", "device": "lifedrive-user-identity"}[kind], "version": 1, "node_id": s.cfg.NodeID, "app_id": s.cfg.AppID, "endpoint": s.cfg.PublicURL, "certificate_sha256": s.fingerprint, "transport": s.cfg.Transport, "transport_key": base64.RawURLEncoding.EncodeToString(s.tunnelKey.PublicKey().Bytes()), "browser_url": "http://drive.inoku.uk/?n=" + s.cfg.NodeID, "request_id": id, "secret": secret, "expires": inv.Expires, "user_id": uid, "identity_mid": identityMID}
 }
 func (s *service) binding(u *user, d *device) map[string]any {
-	return map[string]any{"user_id": u.ID, "device_id": d.ID, "display_name": u.Name, "label": d.Label, "node_id": s.cfg.NodeID, "app_id": s.cfg.AppID, "drive_mid": u.DriveMID, "identity_mid": u.IdentityMID, "endpoint": s.cfg.PublicURL, "certificate_sha256": s.fingerprint, "transport": s.cfg.Transport, "transport_key": base64.RawURLEncoding.EncodeToString(s.tunnelKey.PublicKey().Bytes()), "browser_url": "http://drive.inoku.uk/?n=" + s.cfg.NodeID, "administrator": u.Admin, "manage_devices": d.Manager}
+	return map[string]any{"user_id": u.ID, "device_id": d.ID, "display_name": u.Name, "label": d.Label, "node_id": s.cfg.NodeID, "app_id": s.cfg.AppID, "drive_mid": u.DriveMID, "backup_mid": u.BackupMID, "identity_mid": u.IdentityMID, "endpoint": s.cfg.PublicURL, "certificate_sha256": s.fingerprint, "transport": s.cfg.Transport, "transport_key": base64.RawURLEncoding.EncodeToString(s.tunnelKey.PublicKey().Bytes()), "browser_url": "http://drive.inoku.uk/?n=" + s.cfg.NodeID, "administrator": u.Admin, "manage_devices": d.Manager}
 }
 func (s *service) dispatch(key string, r request) (any, error) {
 	v := r.Values
@@ -351,8 +366,12 @@ func (s *service) dispatch(key string, r request) (any, error) {
 	case "identity.get":
 		return s.binding(u, d), nil
 	case "upload_status":
+		area, err := storageArea(v["storage_area"])
+		if err != nil {
+			return nil, err
+		}
 		a, ok := s.uploads[v["upload_id"]]
-		if !ok || a.UserID != u.ID || a.DeviceID != d.ID || a.Expires < now() {
+		if !ok || a.UserID != u.ID || a.DeviceID != d.ID || a.Area != area || a.Expires < now() {
 			return nil, errors.New("upload expired or belongs to another device")
 		}
 		return map[string]any{"upload_id": v["upload_id"], "next_offset": a.Offset, "size": a.Size, "expires": a.Expires}, nil
@@ -462,7 +481,14 @@ func (s *service) dispatch(key string, r request) (any, error) {
 			return nil, errors.New("too many open files")
 		}
 		token := randomID()
-		s.tickets[digest(token)] = ticket{u.ID, d.ID, v["path"], now() + 300}
+		area, err := storageArea(v["storage_area"])
+		if err != nil {
+			return nil, err
+		}
+		if _, err = storageUser(u, area); err != nil {
+			return nil, err
+		}
+		s.tickets[digest(token)] = ticket{UserID: u.ID, DeviceID: d.ID, Path: v["path"], Area: area, Expires: now() + 300}
 		if s.cfg.Transport == "leither" {
 			return map[string]any{"ticket": token, "expires": now() + 300}, nil
 		}
@@ -682,7 +708,7 @@ func (s *service) lockDrive(mid string) func() {
 
 func serialDriveOperation(op string) bool {
 	switch op {
-	case "folder_create", "object_move", "object_copy", "object_trash", "trash_restore", "object_purge",
+	case "backup_copy_to_files", "folder_create", "object_move", "object_copy", "object_trash", "trash_restore", "object_purge",
 		"upload_begin", "upload_write", "upload_complete", "upload_abort":
 		return true
 	}
@@ -693,9 +719,20 @@ func serialDriveOperation(op string) bool {
 // across the full staged-tree edit/flush/commit (and rollback). Serializing only
 // the final MiMei commit cannot protect a shared staging tree from lost edits.
 func (s *service) entry(u *user, d *device, r request) (any, error) {
-	allowed := map[string]bool{"health": true, "access_check": true, "drive_open": true, "drive_list": true, "file_get_info": true, "file_read": true, "video_poster": true, "folder_create": true, "object_move": true, "object_copy": true, "object_trash": true, "trash_list": true, "trash_restore": true, "object_purge": true, "upload_begin": true, "upload_write": true, "upload_complete": true, "upload_abort": true, "storage_get": true, "storage_set_limit": true}
+	allowed := map[string]bool{"health": true, "access_check": true, "drive_open": true, "drive_list": true, "file_get_info": true, "file_read": true, "video_poster": true, "folder_create": true, "object_move": true, "object_copy": true, "backup_copy_to_files": true, "object_trash": true, "trash_list": true, "trash_restore": true, "object_purge": true, "upload_begin": true, "upload_write": true, "upload_complete": true, "upload_abort": true, "storage_get": true, "storage_set_limit": true}
 	if !allowed[r.Op] {
 		return nil, fmt.Errorf("operation %s is not available in household mode", r.Op)
+	}
+	area, err := storageArea(r.Values["storage_area"])
+	if err != nil {
+		return nil, err
+	}
+	if r.Op == "backup_copy_to_files" && area != "files" {
+		return nil, errors.New("copy destination must be Files")
+	}
+	owner, err := storageUser(u, area)
+	if err != nil {
+		return nil, err
 	}
 	if serialDriveOperation(r.Op) {
 		unlock := s.lockDrive(u.DriveMID)
@@ -707,7 +744,7 @@ func (s *service) entry(u *user, d *device, r request) (any, error) {
 	v := map[string]string{}
 	for k, value := range r.Values {
 		switch k {
-		case "sid", "owner_sid", "aid", "ver", "drive_mid", "user_id", "identity_mid", "scratch_mid", "target_path", "household_user":
+		case "sid", "owner_sid", "aid", "ver", "drive_mid", "user_id", "identity_mid", "scratch_mid", "target_path", "household_user", "backup_mid", "source_mid", "storage_area":
 			continue
 		}
 		v[k] = value
@@ -731,7 +768,7 @@ func (s *service) entry(u *user, d *device, r request) (any, error) {
 	}
 	if strings.HasPrefix(r.Op, "upload_") && r.Op != "upload_begin" {
 		a, ok := s.uploads[id]
-		if !ok || a.UserID != u.ID || a.DeviceID != d.ID || a.Expires < now() {
+		if !ok || a.UserID != u.ID || a.DeviceID != d.ID || a.Area != area || a.Expires < now() {
 			return nil, errors.New("upload expired or belongs to another device")
 		}
 		v["upload_id"] = a.Handle
@@ -749,10 +786,16 @@ func (s *service) entry(u *user, d *device, r request) (any, error) {
 	}
 	// Runtime calls receive immutable authority fields, not mutable journal
 	// state. The per-drive gate stays held while other users can use the node.
-	owner := *u
-	owner.Devices = nil
+	op := r.Op
+	if op == "backup_copy_to_files" {
+		if u.BackupMID == "" {
+			return nil, errors.New("backup container unavailable")
+		}
+		v["source_mid"] = u.BackupMID
+		op = "object_copy"
+	}
 	s.mu.Unlock()
-	result, err := s.runtime.entry(&owner, r.Op, v, r.Chunk)
+	result, err := s.runtime.entry(owner, op, v, r.Chunk)
 	s.mu.Lock()
 	if err != nil {
 		return nil, err
@@ -762,7 +805,7 @@ func (s *service) entry(u *user, d *device, r request) (any, error) {
 		size := int64(-1)
 		_, _ = fmt.Sscan(v["size"], &size)
 		id = randomID()
-		s.uploads[id] = upload{u.ID, d.ID, str(result, "upload_id"), str(result, "scratch_mid"), str(result, "target_path"), "file", size, 0, now() + 1800}
+		s.uploads[id] = upload{UserID: u.ID, DeviceID: d.ID, Handle: str(result, "upload_id"), Scratch: str(result, "scratch_mid"), Target: str(result, "target_path"), Kind: "file", Area: area, Size: size, Expires: now() + 1800}
 		result["upload_id"] = id
 		delete(result, "scratch_mid")
 	case "upload_write":
@@ -783,6 +826,7 @@ func (s *service) entry(u *user, d *device, r request) (any, error) {
 		delete(s.uploads, id)
 		result["upload_id"] = id
 	}
+	result["storage_area"] = area
 	return result, nil
 }
 
@@ -814,8 +858,13 @@ func (s *service) file(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(403)
 		return
 	}
+	owner, scopeErr := storageUser(u, t.Area)
 	s.mu.Unlock()
-	info, err := s.runtime.entry(u, "file_get_info", map[string]string{"path": t.Path}, nil)
+	if scopeErr != nil {
+		w.WriteHeader(403)
+		return
+	}
+	info, err := s.runtime.entry(owner, "file_get_info", map[string]string{"path": t.Path}, nil)
 	if err != nil {
 		w.WriteHeader(404)
 		return
@@ -863,7 +912,7 @@ func (s *service) file(w http.ResponseWriter, r *http.Request) {
 		if stop {
 			return
 		}
-		part, e := s.runtime.entry(u, "file_read", map[string]string{"path": t.Path, "start": fmt.Sprint(offset), "count": fmt.Sprint(count)}, nil)
+		part, e := s.runtime.entry(owner, "file_read", map[string]string{"path": t.Path, "start": fmt.Sprint(offset), "count": fmt.Sprint(count)}, nil)
 		if e != nil {
 			return
 		}

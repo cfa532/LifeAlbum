@@ -21,6 +21,7 @@ struct FilesView: View {
     /// The root carries the things that belong to the drive rather than to a
     /// folder: what is waiting, the links, the scanner, the trash.
     var isRoot = false
+    var area: DriveArea = .files
 
     @EnvironmentObject private var model: AppModel
     @AppStorage("lifedrive.files.grid") private var gridView = true
@@ -66,7 +67,7 @@ struct FilesView: View {
             revision: searchRevision,
             query: isSearching && searchContents ? searchQuery : "",
             identity: model.identity?.cacheIdentity ?? "",
-            files: isSearching && searchContents ? model.files(in: parentPath).filter {
+            files: isSearching && searchContents ? model.files(in: parentPath, area: area).filter {
                 FileContentSearch.supports($0) && !$0.displayName.localizedStandardContains(searchQuery)
             } : [])
     }
@@ -75,9 +76,9 @@ struct FilesView: View {
     private var isSearching: Bool { !searchQuery.isEmpty }
     private var items: [DriveObject] {
         isSearching
-            ? model.searchFiles(in: parentPath, matching: searchQuery,
+            ? model.searchFiles(in: parentPath, matching: searchQuery, area: area,
                                 contentMatches: searchContents ? contentMatches : [])
-            : model.children(of: parentPath)
+            : model.children(of: parentPath, area: area)
     }
 
     var body: some View {
@@ -116,9 +117,9 @@ struct FilesView: View {
                                        systemImage: "magnifyingglass",
                                        description: Text("Try other keywords. Search includes this folder and all subfolders."))
             }
-        } else if items.isEmpty && model.transfers.isEmpty {
+        } else if items.isEmpty && (!area.isFiles || model.transfers.isEmpty) {
             ContentUnavailableView("Nothing here yet", systemImage: "tray",
-                                   description: Text("Add files with the button above."))
+                                   description: Text(area.isFiles ? "Add files with the button above." : "No backed-up files are listed in this folder."))
         } else if gridView {
             grid
         } else {
@@ -235,7 +236,7 @@ struct FilesView: View {
                 NavigationStack { ShareComposerView(object: nil, destination: destination.path) }
             }
             .sheet(item: relocation) { move in
-                NavigationStack { FolderPickerView(move: move) }
+                NavigationStack { FolderPickerView(move: move, area: move.copy ? .files : area) }
             }
             .quickLookPreview($previewing)
             // Video gets a player rather than a preview, so it streams instead
@@ -296,10 +297,12 @@ struct FilesView: View {
             // come from different pickers on a phone, and putting a picture on
             // the drive is the common case -- it should not be two taps behind
             // a menu.
-            PhotosPicker(selection: $picking, matching: .any(of: [.images, .videos])) {
-                Image(systemName: "photo.badge.plus")
+            if area.isFiles {
+                PhotosPicker(selection: $picking, matching: .any(of: [.images, .videos])) {
+                    Image(systemName: "photo.badge.plus")
+                }
+                Button { importing = true } label: { Image(systemName: "doc.badge.plus") }
             }
-            Button { importing = true } label: { Image(systemName: "doc.badge.plus") }
 
             Menu {
                 Button {
@@ -321,7 +324,9 @@ struct FilesView: View {
                 Button { selecting = true } label: { Label("Select", systemImage: "checkmark.square") }
                     .disabled(items.isEmpty)
                 Divider()
-                Button { creatingFolder = true } label: { Label("New folder", systemImage: "folder.badge.plus") }
+                if area.isFiles {
+                    Button { creatingFolder = true } label: { Label("New folder", systemImage: "folder.badge.plus") }
+                }
                 if isRoot {
                     // Drive-wide rather than folder-wide, and all of it rare:
                     // asking for files, seeing what arrived, and signing a
@@ -358,7 +363,7 @@ struct FilesView: View {
 
     private var grid: some View {
         ScrollView {
-            if !isSearching { transfers }
+            if area.isFiles && !isSearching { transfers }
             // Aligned to the top of the row, not centred in it. A card is as
             // tall as its name needs -- one line for a folder, two for a long
             // filename, plus a size line that a folder does not have -- and the
@@ -378,7 +383,7 @@ struct FilesView: View {
 
     private var list: some View {
         List {
-            if !isSearching && !model.transfers.isEmpty {
+            if area.isFiles && !isSearching && !model.transfers.isEmpty {
                 Section("Sending") { transferRows }
             }
             ForEach(items) { object in
@@ -414,13 +419,13 @@ struct FilesView: View {
         // tap itself.
         ZStack(alignment: .topTrailing) {
             cardControl(for: object)
-            if selecting && !model.isChangingFile(object.path) { box(for: object).padding(6) }
+            if selecting && !model.isChangingFile(object.path, area: area) { box(for: object).padding(6) }
         }
     }
 
     @ViewBuilder
     private func cardControl(for object: DriveObject) -> some View {
-        if model.isChangingFile(object.path) {
+        if model.isChangingFile(object.path, area: area) {
             cardLabel(for: object).overlay(alignment: .bottomTrailing) { ProgressView().controlSize(.small) }
         } else if selecting {
             // Not a button at all, rather than a disabled one: a disabled
@@ -432,7 +437,7 @@ struct FilesView: View {
             // different controls -- collapsing both into one button is what
             // stopped folders opening at all.
             NavigationLink {
-                FilesView(parentPath: object.path, title: object.displayName)
+                FilesView(parentPath: object.path, title: object.displayName, area: area)
             } label: {
                 cardLabel(for: object)
             }
@@ -470,19 +475,19 @@ struct FilesView: View {
     private func row(for object: DriveObject) -> some View {
         HStack(spacing: 12) {
             rowControl(for: object)
-            if selecting && !model.isChangingFile(object.path) { box(for: object) }
+            if selecting && !model.isChangingFile(object.path, area: area) { box(for: object) }
         }
     }
 
     @ViewBuilder
     private func rowControl(for object: DriveObject) -> some View {
-        if model.isChangingFile(object.path) {
+        if model.isChangingFile(object.path, area: area) {
             rowLabel(for: object).overlay(alignment: .trailing) { ProgressView().controlSize(.small) }
         } else if selecting {
             rowLabel(for: object)
         } else if object.isFolder {
             NavigationLink {
-                FilesView(parentPath: object.path, title: object.displayName)
+                FilesView(parentPath: object.path, title: object.displayName, area: area)
             } label: {
                 rowLabel(for: object)
             }
@@ -534,12 +539,12 @@ struct FilesView: View {
             Button { downloading = object } label: {
                 Label("Download", systemImage: "arrow.down.to.line")
             }
-            .disabled(model.isChangingFile(object.path))
+            .disabled(model.isChangingFile(object.path, area: area))
         }
         if model.identity?.household == nil {
             Button { sharing = object } label: { Label("Share", systemImage: "link") }
         }
-        if object.isFolder && model.identity?.household == nil {
+        if area.isFiles && object.isFolder && model.identity?.household == nil {
             Button { requestingInto = object.path } label: {
                 Label("Request files here", systemImage: "tray.and.arrow.down")
             }
@@ -548,7 +553,7 @@ struct FilesView: View {
             Label("Rename", systemImage: "pencil")
         }
         Button { relocating = ([object], false) } label: { Label("Move", systemImage: "folder") }
-        Button { relocating = ([object], true) } label: { Label("Copy", systemImage: "doc.on.doc") }
+        Button { relocating = ([object], true) } label: { Label(area.isFiles ? "Copy" : "Copy to Files", systemImage: "doc.on.doc") }
         Divider()
         Button(role: .destructive) { Task { await model.trash(object) } } label: {
             Label("Move to Trash", systemImage: "trash")
@@ -796,6 +801,7 @@ struct Relocation: Identifiable {
 /// a phone has no room for a tree and the paths already read as one.
 struct FolderPickerView: View {
     let move: Relocation
+    var area: DriveArea = .files
 
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
@@ -805,8 +811,8 @@ struct FolderPickerView: View {
     /// folder cannot be put into itself. The web client excludes the same set
     /// from its batch destinations.
     private var destinations: [String] {
-        let moving = move.objects.filter(\.isFolder).map(\.path)
-        return model.folderPaths.filter { candidate in
+        let moving = move.objects.filter { $0.isFolder && !(move.copy && $0.isBackup) }.map(\.path)
+        return model.folderPaths(in: area).filter { candidate in
             !moving.contains { candidate == $0 || candidate.hasPrefix($0 + "/") }
         }
     }
@@ -825,7 +831,10 @@ struct FolderPickerView: View {
                 Text("\(move.copy ? "Copy" : "Move") \(move.subject) to")
             }
         }
-        .navigationTitle(move.copy ? "Copy" : "Move")
+        .onAppear {
+            if case .backup(let root) = area { destination = root }
+        }
+        .navigationTitle(move.copy ? "Copy to Files" : "Move")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -847,11 +856,21 @@ struct FolderPickerView: View {
 }
 
 struct TrashView: View {
+    var backups = false
     @EnvironmentObject private var model: AppModel
+    @State private var confirmingEmpty = false
+    @State private var confirmedItems: [DriveObject] = []
+    @State private var emptying = false
+
+    private var title: String { backups ? "Backup Trash" : "Files Trash" }
+
+    private var items: [DriveObject] {
+        backups ? model.backupTrash : model.trashed
+    }
 
     var body: some View {
         List {
-            ForEach(model.trashed) { object in
+            ForEach(items) { object in
                 HStack {
                     Text(object.displayName)
                     Spacer()
@@ -866,12 +885,40 @@ struct TrashView: View {
                     }.tint(.green)
                 }
             }
-            if model.trashed.isEmpty {
+            if items.isEmpty {
                 ContentUnavailableView("Trash is empty", systemImage: "trash")
             }
         }
-        .navigationTitle("Trash")
+        .disabled(model.busy)
+        .navigationTitle(title)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                if emptying {
+                    ProgressView().accessibilityLabel("Emptying \(title)")
+                } else {
+                    Button("Empty Trash", role: .destructive) {
+                        confirmedItems = items
+                        confirmingEmpty = true
+                    }
+                    .disabled(items.isEmpty || model.busy)
+                }
+            }
+        }
+        .confirmationDialog("Empty \(title)?", isPresented: $confirmingEmpty, titleVisibility: .visible) {
+            Button("Delete \(confirmedItems.count) item\(confirmedItems.count == 1 ? "" : "s")", role: .destructive) {
+                let snapshot = confirmedItems
+                emptying = true
+                Task {
+                    await model.emptyTrash(snapshot, backups: backups)
+                    emptying = false
+                }
+            }
+            Button("Cancel", role: .cancel) { confirmedItems = [] }
+        } message: {
+            Text("These items and everything inside their folders will be deleted from \(title). You cannot restore them from Trash afterwards.")
+        }
         .refreshable { await model.refresh() }
+        .task { await model.refresh() }
     }
 }
 

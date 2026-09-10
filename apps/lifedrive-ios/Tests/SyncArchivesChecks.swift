@@ -18,7 +18,7 @@ enum SyncArchivesChecks {
 
     static func main() {
         let empty = SyncArchives.apps(in: [], currentDeviceRoot: "")
-        require(empty.map(\.name) == ["Photos", "Files", "WeChat"], "Built-in entries must remain visible before first sync")
+        require(empty.map(\.name) == ["Photos", "iOS Files"], "Built-in entries must remain visible before first sync")
         require(empty.allSatisfy { $0.archives.isEmpty }, "Browsing must not invent backup folders")
         print("PASS: empty entries without invented archives")
 
@@ -49,13 +49,13 @@ enum SyncArchivesChecks {
         require(!apps.contains { $0.directory == "iOS" }, "The old iOS parent is not a separate app")
         print("PASS: legacy backups grouped with their own source")
 
-        require(apps.map(\.name) == ["Photos", "Files", "WeChat", "Future App", "LINE"],
+        require(apps.map(\.name) == ["Photos", "iOS Files", "Future App", "LINE", "WeChat"],
                 "Implemented sources rank before undiscovered app folders")
         require(apps.first { $0.directory == "WeChat" }?.archives.map(\.path) == [other + "/WeChat"],
-                "WeChat archives must be discovered like other sources")
+                "Retired source archives remain discoverable as ordinary folders")
         require(apps.first { $0.directory == "LINE" }?.archives.map(\.path) == [other + "/LINE"],
                 "Nested folder names must not become apps")
-        require(SyncSource.allCases.map(\.rawValue) == ["photos", "files", "wechat"],
+        require(SyncSource.allCases.map(\.rawValue) == ["photos", "files"],
                 "Only implemented adapters belong in the source registry")
         print("PASS: future apps discovered without enabling adapters")
 

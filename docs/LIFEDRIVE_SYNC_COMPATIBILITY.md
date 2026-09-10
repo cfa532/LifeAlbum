@@ -242,6 +242,12 @@ existing isolated-upstream security boundary.
 
 ## Boundaries and verification
 
+- The middle Synced tab browses source directories in the current user's drive
+  independently of local consent and receipts. It includes other device roots
+  following `Phone sync <id>`, this device's saved root, and legacy iOS source
+  folders. Future app directories are browsable when present without enabling
+  an unimplemented adapter. Renamed roots outside that convention remain
+  accessible in Files; no node-side source registry is implied.
 - Photos/folder sync is foreground-only additive backup; WeChat remains a plan,
   and LINE and other social-app adapters are future work.
 - Cross-device merging, a central sync-source registry and durable commit

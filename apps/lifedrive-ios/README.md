@@ -9,8 +9,8 @@ enabled through the household service.
 
 See [current implementation and staging status](../../docs/LIFEDRIVE_STATUS.md)
 for deployment and verification boundaries, and [browser pairing](../../docs/LIFEDRIVE_QR_LOGIN.md)
-for the household browser flow. The latest development build is installed in the
-paired simulator; an earlier physical-iPhone installation does not include it.
+for the household browser flow. The earlier Download feature build was installed
+in the paired simulator; newer sync changes have only been compiled locally.
 
 ## Files
 
@@ -29,8 +29,8 @@ destination chooser. Downloads show progress and can be cancelled before Photos
 starts committing the save. Success appears only after Photos or Files confirms
 it, and failures stay visible with a retry action. Exports preserve filenames and
 use a separate temporary copy so preview-cache eviction cannot delete a large
-video during saving. Folder downloads are not offered. The current build is installed in the paired
-iPhone 17 simulator. On 2026-09-09, its Photos library confirmed that LifeDrive
+video during saving. Folder downloads are not offered. The Download feature build
+was installed in the paired iPhone 17 simulator. On 2026-09-09, its Photos library confirmed that LifeDrive
 imported `4041_raw.mov` (11,077,253 bytes) through Download. Photo and regular-file
 saves, cancellation and denial paths still need end-to-end verification; no
 physical-iPhone validation has been performed.
@@ -63,6 +63,31 @@ rows and backoff for failed jobs. Only a small JPEG reaches the phone; opening o
 downloading the video is unnecessary. A complete local video can supply a fallback
 on older nodes. Source and local cover caches are scoped to the paired identity.
 See the [poster record](../../docs/LIFEDRIVE_VIDEO_POSTERS_2026-09-09.md).
+
+## Synced
+
+The bottom navigation is **Files · Synced · Settings**. The middle Synced tab
+opens an app list, with Photos and Files always present. Each entry opens its
+backup folders across the current user's devices; opening a folder uses the
+existing Files browser, including previews, search and Download. Browsing does
+not enable sync or request Photos/folder access. A toolbar link opens Auto sync
+settings when the user wants to configure copies from this phone.
+
+Entries come from the current private-drive listing, including cached copies
+when offline, rather than this phone's consent or local receipts. Pull to
+refresh requests the node's current listing. The browser recognizes source
+folders under `Phone sync <id>` roots plus this phone's saved destination, and
+includes older `iOS/Photos` and `iOS/Files` backups. This device appears first;
+other device roots retain their folder names because there is no shared device
+label registry for these archives. Existing sibling directories such as WeChat
+or LINE appear automatically, without claiming that their sync adapters are
+implemented. Empty Photos/Files entries explain how to begin syncing.
+
+Navigation resets when the sync identity scope changes. The browser uses the
+same listing limits as Files; it is not a separate complete archive index.
+Manually renamed roots outside the recognized convention can still be browsed
+through Files. This tab has been compiled for the simulator; interactive
+navigation and multi-device browsing have not been tested.
 
 ## Settings
 

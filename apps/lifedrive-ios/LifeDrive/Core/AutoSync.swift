@@ -14,14 +14,48 @@ private struct SyncReceipt: Codable {
     let path: String
 }
 
+/// WeChat identity is the content digest, so change detection stays per path.
+private struct WeChatFileState: Codable {
+    let size: Int
+    let modified: Date?
+    let digest: String
+}
+
 private struct SyncPreferences: Codable {
     var photos = false
     var files = false
+    var wechat = false
     var wifiOnly = true
     var folders: [SyncFolder] = []
-    var destination = "Phone sync \(UUID().uuidString.prefix(8))"
+    var wechatFolder: SyncFolder?
     var receipts: [String: SyncReceipt] = [:]
+    var wechatStats: [String: WeChatFileState] = [:]
+    var destination = "Phone sync \(UUID().uuidString.prefix(8))"
     var lastCompleted: Date?
+
+    /// Every field decodes with its default so preferences written by an
+    /// older build keep their destination and receipts.
+    init() {}
+
+    private enum CodingKeys: String, CodingKey {
+        case photos, files, wechat, wifiOnly, folders, wechatFolder
+        case receipts, wechatStats, destination, lastCompleted
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        photos = try container.decodeIfPresent(Bool.self, forKey: .photos) ?? false
+        files = try container.decodeIfPresent(Bool.self, forKey: .files) ?? false
+        wechat = try container.decodeIfPresent(Bool.self, forKey: .wechat) ?? false
+        wifiOnly = try container.decodeIfPresent(Bool.self, forKey: .wifiOnly) ?? true
+        folders = try container.decodeIfPresent([SyncFolder].self, forKey: .folders) ?? []
+        wechatFolder = try container.decodeIfPresent(SyncFolder.self, forKey: .wechatFolder)
+        receipts = try container.decodeIfPresent([String: SyncReceipt].self, forKey: .receipts) ?? [:]
+        wechatStats = try container.decodeIfPresent([String: WeChatFileState].self, forKey: .wechatStats) ?? [:]
+        destination = try container.decodeIfPresent(String.self, forKey: .destination)
+            ?? "Phone sync \(UUID().uuidString.prefix(8))"
+        lastCompleted = try container.decodeIfPresent(Date.self, forKey: .lastCompleted)
+    }
 }
 
 /// Consent, bookmarks and receipts belong to this exact account, app and device.
@@ -30,8 +64,10 @@ private struct SyncPreferences: Codable {
 final class AutoSync: ObservableObject {
     @Published private(set) var photosEnabled = false
     @Published private(set) var filesEnabled = false
+    @Published private(set) var wechatEnabled = false
     @Published private(set) var wifiOnly = true
     @Published private(set) var folders: [SyncFolder] = []
+    @Published private(set) var wechatFolder: SyncFolder?
     @Published private(set) var destination = ""
     @Published private(set) var status = "Auto sync is off."
     @Published private(set) var lastCompleted: Date?
@@ -118,6 +154,56 @@ final class AutoSync: ObservableObject {
         restart()
     }
 
+    func setWechat(_ enabled: Bool) {
+        preferences.wechat = enabled
+        save()
+        restart()
+    }
+
+    func setWechatFolder(_ urls: [URL]) {
+        guard storageKey != nil else { return }
+        guard let url = urls.first else { return }
+        do {
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            guard try url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true else {
+                error = "Choose the WeChat folder shown in the Files app under On My iPhone."
+                return
+            }
+            let bookmark = try url.bookmarkData(options: [.minimalBookmark], includingResourceValuesForKeys: nil, relativeTo: nil)
+            // Re-picking the same logical source must not orphan its digest
+            // receipts: identical content would re-upload under new keys.
+            let renewed = SyncFolder(id: UUID(), name: url.lastPathComponent, bookmark: bookmark)
+            if let previous = preferences.wechatFolder {
+                let oldPrefix = "wechat:\(previous.id.uuidString):"
+                let newPrefix = "wechat:\(renewed.id.uuidString):"
+                var migrated: [String: SyncReceipt] = [:]
+                for (key, value) in preferences.receipts {
+                    if key.hasPrefix(oldPrefix) {
+                        migrated[newPrefix + key.dropFirst(oldPrefix.count)] = value
+                    } else {
+                        migrated[key] = value
+                    }
+                }
+                preferences.receipts = migrated
+            }
+            preferences.wechatFolder = renewed
+            preferences.wechatStats = [:] // Relative paths start from the new root.
+            save()
+            restart()
+        } catch { self.error = "Could not save WeChat folder access: \(error.localizedDescription)" }
+    }
+
+    func removeWechatFolder() {
+        guard let folder = preferences.wechatFolder else { return }
+        let prefix = "wechat:\(folder.id.uuidString):"
+        preferences.receipts = preferences.receipts.filter { !$0.key.hasPrefix(prefix) }
+        preferences.wechatStats = [:]
+        preferences.wechatFolder = nil
+        save()
+        restart()
+    }
+
     func setWiFiOnly(_ value: Bool) {
         preferences.wifiOnly = value
         save()
@@ -171,7 +257,8 @@ final class AutoSync: ObservableObject {
     private var canRun: Bool {
         active && client != nil && userWrites == 0 && networkAllowed &&
             (!preferences.wifiOnly || onWiFi) &&
-            (preferences.photos || (preferences.files && !preferences.folders.isEmpty))
+            (preferences.photos || (preferences.files && !preferences.folders.isEmpty)
+                || (preferences.wechat && preferences.wechatFolder != nil))
     }
 
     private func restart() {
@@ -207,9 +294,16 @@ final class AutoSync: ObservableObject {
     }
 
     private func updateIdleStatus() {
-        if !preferences.photos && !preferences.files { status = "Auto sync is off." }
-        else if preferences.files && preferences.folders.isEmpty && !preferences.photos { status = "Choose a folder to sync." }
-        else if !active { status = "Sync resumes when LifeDrive is open." }
+        let photoWork = preferences.photos
+        let fileWork = preferences.files && !preferences.folders.isEmpty
+        let wechatWork = preferences.wechat && preferences.wechatFolder != nil
+        if !preferences.photos && !preferences.files && !preferences.wechat {
+            status = "Auto sync is off."
+        } else if preferences.files && preferences.folders.isEmpty && !photoWork && !wechatWork {
+            status = "Choose a folder to sync."
+        } else if preferences.wechat && preferences.wechatFolder == nil && !photoWork && !fileWork {
+            status = "Choose the WeChat folder to sync."
+        } else if !active { status = "Sync resumes when LifeDrive is open." }
         else if userWrites > 0 { status = "Waiting for your file changes to finish." }
         else if !networkAllowed { status = "Waiting for a connection." }
         else if preferences.wifiOnly && !onWiFi { status = "Waiting for Wi-Fi without Low Data Mode." }
@@ -226,8 +320,10 @@ final class AutoSync: ObservableObject {
     private func publish() {
         photosEnabled = preferences.photos
         filesEnabled = preferences.files
+        wechatEnabled = preferences.wechat
         wifiOnly = preferences.wifiOnly
         folders = preferences.folders
+        wechatFolder = preferences.wechatFolder
         destination = "/" + preferences.destination
         lastCompleted = preferences.lastCompleted
         limitedPhotos = PHPhotoLibrary.authorizationStatus(for: .readWrite) == .limited
@@ -336,6 +432,61 @@ final class AutoSync: ObservableObject {
                     try Task.checkCancellation()
                     failures.append("\(folder.name): \(error.localizedDescription)")
                 }
+            }
+        }
+        if preferences.wechat, let folder = preferences.wechatFolder {
+            try Task.checkCancellation()
+            do {
+                var stale = false
+                let url = try URL(resolvingBookmarkData: folder.bookmark, options: [.withoutUI],
+                                  relativeTo: nil, bookmarkDataIsStale: &stale)
+                guard url.startAccessingSecurityScopedResource() else {
+                    throw SyncFailure("Choose the WeChat folder again to restore access.")
+                }
+                defer { url.stopAccessingSecurityScopedResource() }
+                if stale {
+                    let renewed = try url.bookmarkData(options: [.minimalBookmark], includingResourceValuesForKeys: nil, relativeTo: nil)
+                    if preferences.wechatFolder?.id == folder.id {
+                        preferences.wechatFolder?.bookmark = renewed
+                        save()
+                    }
+                }
+                let files = try await SyncDisk.files(in: url)
+                for file in files {
+                    try Task.checkCancellation()
+                    let relative = String(file.path.dropFirst(url.path.count + 1))
+                    let stat = try await SyncDisk.stat(file)
+                    // Fast path: unchanged size and date, and the recorded
+                    // digest still has its node copy. No reading, no hashing.
+                    if let known = preferences.wechatStats[relative],
+                       let knownDate = known.modified, let fileDate = stat.modified,
+                       knownDate == fileDate, known.size == stat.size,
+                       let receipt = preferences.receipts["wechat:\(folder.id):\(known.digest)"],
+                       remote[receipt.path]?.isFolder == false { continue }
+                    status = "Syncing WeChat: \(file.lastPathComponent)…"
+                    let snapshot = try await SyncDisk.snapshot(file)
+                    defer { try? FileManager.default.removeItem(at: snapshot.directory) }
+                    try Task.checkCancellation()
+                    // Identity is the digest: WeChat re-linking the same bytes
+                    // under a new name or path is a re-link, not an upload.
+                    let key = "wechat:\(folder.id):\(snapshot.digest)"
+                    if let receipt = preferences.receipts[key], remote[receipt.path]?.isFolder == false {
+                        preferences.wechatStats[relative] = WeChatFileState(size: stat.size, modified: stat.modified, digest: snapshot.digest)
+                        save()
+                        continue
+                    }
+                    let parent = (relative as NSString).deletingLastPathComponent
+                    let target = root + "/WeChat" + (parent.isEmpty ? "" : "/" + parent)
+                    let path = try await send(snapshot.file, parent: target, client: client, remote: &remote)
+                    try Task.checkCancellation()
+                    preferences.receipts[key] = SyncReceipt(revision: snapshot.digest, path: path)
+                    preferences.wechatStats[relative] = WeChatFileState(size: stat.size, modified: stat.modified, digest: snapshot.digest)
+                    save()
+                    copied += 1
+                }
+            } catch {
+                try Task.checkCancellation()
+                failures.append("WeChat: \(error.localizedDescription)")
             }
         }
         try Task.checkCancellation()
@@ -516,6 +667,20 @@ private actor SyncDisk {
     }
 
     static func digest(_ url: URL) async throws -> String { try await run { try hash(url) } }
+
+    /// A nil modification date never matches, so undated provider files are
+    /// hashed rather than skipped.
+    struct FileStat: Sendable {
+        let size: Int
+        let modified: Date?
+    }
+
+    static func stat(_ url: URL) async throws -> FileStat {
+        try await run {
+            let values = try url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
+            return FileStat(size: values.fileSize ?? 0, modified: values.contentModificationDate)
+        }
+    }
 
     static func snapshot(_ url: URL) async throws -> Snapshot {
         try await run {

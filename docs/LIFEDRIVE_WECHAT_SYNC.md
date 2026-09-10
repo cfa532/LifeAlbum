@@ -1,7 +1,9 @@
 # WeChat storage sync to a LifeDrive node
 
-Status: plan. Not implemented.
-Date: 2026-09-09.
+Status: sync mechanism implemented in the iOS engine (`Core/AutoSync.swift`)
+on `wechat-sync-plan`; the Settings UI is deliberately unchanged and device
+verification is pending.
+Date: 2026-09-09, revised 2026-09-10.
 Scope: copying the WeChat storage a user can expose on iPhone into that user's
 personal drive on their LifeDrive node, as a third auto-sync source beside
 photos and selected folders.
@@ -235,8 +237,10 @@ All inside `apps/lifedrive-ios`; no server, service or web changes.
    keep the existing v1 storage key decodable; no migration).
 2. Add the `wechat` branch to `syncPass` in `Core/AutoSync.swift`: stat fast
    path, digest-keyed receipts, `WeChat/` destination, per-source isolation.
-3. Add the WeChat section, consent wording and status row in
-   `Screens/AutoSyncView.swift`; keep the Wi-Fi policy global.
+3. Deferred by direction: the Settings UI section, consent wording and status
+   row in `Screens/AutoSyncView.swift` are intentionally not changed. The
+   engine exposes `setWechat`, `setWechatFolder` and `removeWechatFolder` on
+   `AutoSync` as the integration points for whoever wires the UI.
 4. Update `apps/lifedrive-ios/README.md`, the UI specification and the status
    page with the new source and its verification boundary.
 5. Static validation: the documented simulator `xcodebuild` build. No tests,

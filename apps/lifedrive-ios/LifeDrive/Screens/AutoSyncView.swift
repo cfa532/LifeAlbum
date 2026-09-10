@@ -74,11 +74,12 @@ struct AutoSyncView: View {
             Section {
                 Toggle("Wi-Fi only", isOn: Binding(get: { sync.wifiOnly }, set: { sync.setWiFiOnly($0) }))
                 Text(sync.status).font(.callout)
+                Text(sync.backgroundStatus).font(.footnote).foregroundStyle(.secondary)
                 if sync.isRunning { ProgressView() }
                 Button("Sync now") { sync.syncNow() }
                     .disabled(!sync.photosEnabled && !sync.filesEnabled)
             } footer: {
-                Text("Photos are copied by date taken; files by last modified date, oldest first across your selected folders. Items without a date are checked first. Sync checks every minute while LifeDrive is open and resumes when you return. Turning off Wi-Fi only allows cellular data. Cloud providers may need time to download originals.")
+                Text("Photos are copied by date taken; files by last modified date, oldest first across your selected folders. Items without a date are checked first. On iOS 26 or later, enabling backup or tapping Sync now requests background execution for this backup pass. Once allowed, copying continues with the screen locked or another app open, with progress shown by iOS. iOS may delay or stop the job; force-quitting LifeDrive stops it. Unfinished uploads resume from the node's confirmed bytes, unless 30 minutes without progress have expired. Automatic minute-by-minute checks run while LifeDrive is open. Turning off Wi-Fi only allows cellular data. Some source providers require the phone to be unlocked to prepare originals.")
             }
 
             Section("Destination") {

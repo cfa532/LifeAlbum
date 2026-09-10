@@ -470,7 +470,13 @@ func (s *service) dispatch(key string, r request) (any, error) {
 		return map[string]any{"updated": true}, s.syncUser(target)
 	case "file.ticket":
 		if !validPath(v["path"]) {
-			return nil, errors.New("invalid file path")
+			// Permit read tickets for one canonical trash item in this user's
+			// selected container. Staging paths and arbitrary hidden roots stay
+			// inaccessible; mutation path validation is unchanged.
+			trash, _, err := normalizeTrashPath(v["path"])
+			if err != nil || trash != v["path"] {
+				return nil, errors.New("invalid file path")
+			}
 		}
 		for id, t := range s.tickets {
 			if t.Expires < now() {

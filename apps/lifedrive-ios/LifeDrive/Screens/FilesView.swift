@@ -195,11 +195,12 @@ struct FilesView: View {
     private func presenting<Base: View>(_ base: Base) -> some View {
         base
             .fullScreenCover(isPresented: $enteringSearch) {
-                FileSearchDialog(keywords: $searchDraft, includeContents: $includeContents) {
+                FileSearchDialog(keywords: $searchDraft, includeContents: $includeContents,
+                                 allowsContentSearch: area.isFiles) {
                     endSelection()
                     contentMatches = []
                     contentSkipped = 0
-                    searchContents = includeContents
+                    searchContents = area.isFiles && includeContents
                     searchText = searchDraft.trimmingCharacters(in: .whitespacesAndNewlines)
                     searchRevision = UUID()
                 }
@@ -451,24 +452,7 @@ struct FilesView: View {
     }
 
     private func cardLabel(for object: DriveObject) -> some View {
-        VStack(spacing: 6) {
-                FileCover(object: object, size: 104)
-                Text(object.displayName)
-                    .font(.caption)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: .infinity)
-            if !object.isFolder {
-                Text(ByteCountFormatter.string(fromByteCount: object.size, countStyle: .file))
-                    .font(.caption2).foregroundStyle(.secondary)
-            }
-            if isSearching {
-                Text(searchLocation(for: object))
-                    .font(.caption2).foregroundStyle(.secondary)
-                    .lineLimit(2).truncationMode(.middle)
-                    .multilineTextAlignment(.center)
-            }
-        }
+        FileItemLabel(object: object, grid: true, location: isSearching ? searchLocation(for: object) : nil)
     }
 
     @ViewBuilder
@@ -502,23 +486,7 @@ struct FilesView: View {
     }
 
     private func rowLabel(for object: DriveObject) -> some View {
-        HStack(spacing: 12) {
-                FileCover(object: object, size: 38)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(object.displayName).lineLimit(1)
-                    if !object.isFolder {
-                        Text(ByteCountFormatter.string(fromByteCount: object.size, countStyle: .file))
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    if isSearching {
-                        Text(searchLocation(for: object))
-                            .font(.caption).foregroundStyle(.secondary)
-                            .lineLimit(1).truncationMode(.middle)
-                    }
-                }
-            Spacer()
-        }
-        .contentShape(Rectangle())
+        FileItemLabel(object: object, grid: false, location: isSearching ? searchLocation(for: object) : nil)
     }
 
     @ViewBuilder
@@ -861,6 +829,7 @@ struct TrashView: View {
     @State private var confirmingEmpty = false
     @State private var confirmedItems: [DriveObject] = []
     @State private var emptying = false
+    @AppStorage("lifedrive.files.grid") private var gridView = true
 
     private var title: String { backups ? "Backup Trash" : "Files Trash" }
 
@@ -869,29 +838,44 @@ struct TrashView: View {
     }
 
     var body: some View {
-        List {
-            ForEach(items) { object in
-                HStack {
-                    Text(object.displayName)
-                    Spacer()
-                    Text(object.originalPath ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                }
-                .swipeActions(edge: .trailing) {
-                    Button(role: .destructive) { Task { await model.purge(object) } } label: {
-                        Label("Delete for good", systemImage: "trash.slash")
-                    }
-                    Button { Task { await model.restore(object) } } label: {
-                        Label("Restore", systemImage: "arrow.uturn.backward")
-                    }.tint(.green)
-                }
-            }
+        Group {
             if items.isEmpty {
                 ContentUnavailableView("Trash is empty", systemImage: "trash")
+            } else if gridView {
+                ScrollView {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 14, alignment: .top)], spacing: 16) {
+                        ForEach(items) { object in
+                            FileItemLabel(object: object, grid: true, location: object.originalPath)
+                                .contextMenu { actions(for: object) }
+                                .accessibilityElement(children: .combine)
+                                .accessibilityAction(named: "Restore") { Task { await model.restore(object) } }
+                                .accessibilityAction(named: "Delete for good") { Task { await model.purge(object) } }
+                                .disabled(model.isChangingFile(object.path, area: backups ? .backup("/") : .files))
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 24)
+                }
+            } else {
+                List {
+                    ForEach(items) { object in
+                        FileItemLabel(object: object, grid: false, location: object.originalPath)
+                            .contextMenu { actions(for: object) }
+                            .swipeActions(edge: .trailing) { actions(for: object) }
+                            .disabled(model.isChangingFile(object.path, area: backups ? .backup("/") : .files))
+                    }
+                }
+                .listStyle(.plain)
             }
         }
         .disabled(model.busy)
         .navigationTitle(title)
         .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { gridView.toggle() } label: {
+                    Label(gridView ? "List view" : "Grid view", systemImage: gridView ? "list.bullet" : "square.grid.2x2")
+                }
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 if emptying {
                     ProgressView().accessibilityLabel("Emptying \(title)")
@@ -920,6 +904,53 @@ struct TrashView: View {
         .refreshable { await model.refresh() }
         .task { await model.refresh() }
     }
+
+    @ViewBuilder
+    private func actions(for object: DriveObject) -> some View {
+        Button(role: .destructive) { Task { await model.purge(object) } } label: {
+            Label("Delete for good", systemImage: "trash.slash")
+        }
+        Button { Task { await model.restore(object) } } label: {
+            Label("Restore", systemImage: "arrow.uturn.backward")
+        }.tint(.green)
+    }
+}
+
+/// Regular folders and both trash areas share the same covers, typography,
+/// dimensions and size labels. The surrounding view supplies its own actions.
+private struct FileItemLabel: View {
+    let object: DriveObject
+    let grid: Bool
+    var location: String?
+
+    var body: some View {
+        if grid {
+            VStack(spacing: 6) {
+                FileCover(object: object, size: 104)
+                Text(object.displayName).font(.caption).lineLimit(2)
+                    .multilineTextAlignment(.center).frame(maxWidth: .infinity)
+                if !object.isFolder { Text(size).font(.caption2).foregroundStyle(.secondary) }
+                if let location {
+                    Text(location).font(.caption2).foregroundStyle(.secondary)
+                        .lineLimit(2).truncationMode(.middle).multilineTextAlignment(.center)
+                }
+            }
+        } else {
+            HStack(spacing: 12) {
+                FileCover(object: object, size: 38)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(object.displayName).lineLimit(1)
+                    if !object.isFolder { Text(size).font(.caption).foregroundStyle(.secondary) }
+                    if let location {
+                        Text(location).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    }
+                }
+                Spacer()
+            }.contentShape(Rectangle())
+        }
+    }
+
+    private var size: String { ByteCountFormatter.string(fromByteCount: object.size, countStyle: .file) }
 }
 
 /// The picture of a file, or the icon standing in for one.
@@ -934,13 +965,17 @@ struct FileCover: View {
 
     @EnvironmentObject private var model: AppModel
     @State private var cover: UIImage?
+    @State private var loadedKey: String?
     /// The opening lines of a text file, which is what a text file has instead
     /// of a picture. Only at card size: six lines in a 38pt row would be a grey
     /// smudge, and the icon says more.
     @State private var peek: String?
 
     private var canHaveCover: Bool { object.kind == "image" || object.kind == "video" }
-    private var canPeek: Bool { size > 60 && TextPeek.reads(object) }
+    private var canPeek: Bool { !object.isBackup && size > 60 && TextPeek.reads(object) }
+    private var changing: Bool {
+        model.isChangingFile(object.originalPath ?? object.path, area: object.isBackup ? .backup("/") : .files)
+    }
 
     var body: some View {
         ZStack {
@@ -975,8 +1010,20 @@ struct FileCover: View {
         // Keyed on the cache generation as well as the object, so a video whose
         // bytes have just arrived is asked for its cover again instead of
         // keeping the film icon until the app is next launched.
-        .task(id: "\(object.contentID):\(model.mediaGeneration)") {
+        .task(id: "\(object.storageKey):\(object.readPath):\(model.mediaGeneration):\(changing)") {
+            if loadedKey != object.storageKey {
+                cover = nil
+                peek = nil
+                loadedKey = object.storageKey
+            }
             guard canHaveCover || canPeek, cover == nil, peek == nil else { return }
+            if canHaveCover, let cached = await ThumbnailStore.shared.readyCover(for: object) {
+                cover = cached
+                return
+            }
+            // A pending rename/trash entry may not yet exist on the node.
+            // Retry when it settles instead of caching a premature read error.
+            guard !changing else { return }
             if object.kind == "video" {
                 // Poll only while visible. The store backs off failed jobs;
                 // leaving the folder cancels both requests and these waits.

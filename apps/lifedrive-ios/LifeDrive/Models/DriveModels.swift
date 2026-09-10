@@ -7,7 +7,8 @@ import Foundation
 struct DriveObject: Identifiable, Hashable, Sendable, Codable {
     var storageArea: String?
     var isBackup: Bool { storageArea == "backups" }
-    var storageKey: String { (storageArea ?? "files") + ":" + (contentID.isEmpty ? path : contentID) }
+    var storageKey: String { (storageArea ?? "files") + ":" + (contentID.isEmpty ? readPath : contentID) }
+    var readPath: String { trashPath ?? path }
     let path: String
     let displayName: String
     let kind: String
@@ -23,7 +24,7 @@ struct DriveObject: Identifiable, Hashable, Sendable, Codable {
     var isFolder: Bool { kind == "folder" }
 
     /// Preserve media identity and metadata when previewing a path change.
-    init(relocating object: DriveObject, to path: String) {
+    init(relocating object: DriveObject, to path: String, clearTrash: Bool = false) {
         storageArea = object.storageArea
         self.path = path
         displayName = (path as NSString).lastPathComponent
@@ -32,8 +33,23 @@ struct DriveObject: Identifiable, Hashable, Sendable, Codable {
         mediaType = object.mediaType
         size = object.size
         contentID = object.contentID
-        originalPath = object.originalPath
-        trashPath = object.trashPath
+        originalPath = clearTrash ? nil : object.originalPath
+        trashPath = clearTrash ? nil : object.trashPath
+    }
+
+    /// Match the node's canonical trash key while its mutation is pending.
+    init(trashing object: DriveObject) {
+        storageArea = object.storageArea
+        path = object.path
+        displayName = object.displayName
+        parentPath = "/"
+        kind = object.kind
+        mediaType = object.mediaType
+        size = object.size
+        contentID = object.contentID
+        originalPath = object.path
+        let safe = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.!~*'()")
+        trashPath = "/.lifedrive-trash/" + (object.path.addingPercentEncoding(withAllowedCharacters: safe) ?? "")
     }
 
     init?(_ value: HproseValue) {

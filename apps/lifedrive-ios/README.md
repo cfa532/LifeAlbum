@@ -338,3 +338,39 @@ source date confirmed during the current/latest scan, separate from when the
 scan completed. A Live Photo advances the date only after all its original
 resources are confirmed. Failed copies do not advance progress. Dates are saved
 locally per account/device/source and rebuilt during each scan.
+
+Backups show confirmed upload percentage and byte counts, then a separate final
+save stage. On iOS 26 or later, enabling backup, choosing backup folders or
+tapping **Sync now** requests a user-initiated `BGContinuedProcessingTask` for
+one finite backup pass. Once iOS grants it, the worker continues when the screen
+locks or another app opens. The system progress interface receives checked-item
+and confirmed-byte progress, including the final node commit. Routine foreground
+polling does not create continuous background jobs. Older iOS versions retain
+foreground backup with resumable uploads.
+
+iOS controls scheduling and can expire the task; cancelling the system progress
+UI also stops the worker without immediate resubmission. Force-quitting stops
+execution. Tap **Sync now** to resume after an interruption. Checkpoints preserve
+the node's confirmed offset; unfinished uploads expire after 30 minutes without
+progress and then start again. Source providers may require unlocking before
+originals can be prepared. Backup bytes travel directly from the phone to its
+node. No additional background GPU entitlement or node update is needed.
+
+## Backup edits and Trash
+
+Backup-folder rename, move, Copy to Files and deletion update immediately, with
+per-item rollback on refusal and pending changes preserved over refreshes.
+Restore and permanent deletion also update immediately in either Trash area.
+Files Trash and Backup Trash share the regular Files grid/list layout, covers,
+names and size labels, with original paths and Restore/Delete actions. Trash
+previews require the matching native service: they read the actual trashed
+object and use its content ID, including if its old filename has been reused.
+
+Backup folders and Backup Trash browse metadata, cached thumbnails, small node
+video posters, or file-type icons. They never fetch original images to generate
+thumbnails or read text files for card previews. Backup search uses filenames
+only. An image already opened on the phone can supply a local thumbnail; other
+images retain their icon until a preview is available. Original content is
+fetched on explicit open/play or download. Previously opened preview-cache
+copies are retained under the existing cache policy. The complete backups
+remain stored on the node.

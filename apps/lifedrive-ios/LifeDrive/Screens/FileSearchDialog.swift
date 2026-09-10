@@ -4,6 +4,7 @@ import SwiftUI
 struct FileSearchDialog: View {
     @Binding var keywords: String
     @Binding var includeContents: Bool
+    var allowsContentSearch = true
     let onSearch: () -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -26,9 +27,14 @@ struct FileSearchDialog: View {
                         .submitLabel(.search)
                         .onSubmit { if canSearch { submit() } }
                         .accessibilityLabel("Search keywords")
-                    Toggle("Search file contents", isOn: $includeContents)
-                        .toggleStyle(SearchCheckboxStyle())
-                        .font(.subheadline)
+                    if allowsContentSearch {
+                        Toggle("Search file contents", isOn: $includeContents)
+                            .toggleStyle(SearchCheckboxStyle())
+                            .font(.subheadline)
+                    } else {
+                        Text("Search backup filenames")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    }
                 }
                 .padding(20)
                 Divider()

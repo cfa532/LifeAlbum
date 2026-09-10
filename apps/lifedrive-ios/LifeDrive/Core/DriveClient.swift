@@ -1,6 +1,15 @@
 import CryptoKit
 import Foundation
 
+/// A resumable handle is scoped to the enrolled device and storage area by the
+/// node. Callers must also match the immutable local content and target path.
+struct UploadCheckpoint: Codable, Sendable {
+    let uploadID: String
+    let scratchMID: String
+    let targetPath: String
+    let size: Int64
+}
+
 /// Every LifeDrive entry the app calls, in one place.
 ///
 /// It mirrors `apps/inoku-web-demo/src/leitherClient.ts` deliberately: the two
@@ -196,7 +205,7 @@ actor DriveClient {
     /// this request never downloads the video or waits for a decoder.
     func videoPoster(for object: DriveObject) async throws -> (data: Data?, retryAfter: Double, pending: Bool) {
         guard household != nil, !object.contentID.isEmpty else { return (nil, 300, false) }
-        let reply = try await run("video_poster", ["path": object.path, "content_id": object.contentID])
+        let reply = try await run("video_poster", ["path": object.readPath, "content_id": object.contentID])
         guard reply["status"]?.stringValue == "ready" else {
             return (nil, min(300, max(3, Double(reply["retry_after"]?.intValue ?? 30))),
                     reply["status"]?.stringValue == "pending")
@@ -270,11 +279,14 @@ actor DriveClient {
 
     /// Uploads one file in chunks, growing or shrinking them by how fast the
     /// last one went. The staging MiMei is marked with a fresh token so two
-    /// uploads at once cannot share one, and a transfer that fails releases the
-    /// node's temp file rather than leaving it open.
+    /// uploads at once cannot share one. Manual uploads abort on failure;
+    /// backups can persist a checkpoint and resume a device-bound handle.
     func upload(_ fileURL: URL, into parentPath: String, kind: String,
                 replacingContentID: String? = nil,
                 validateAccess: @Sendable () throws -> Void = {},
+                resuming: UploadCheckpoint? = nil,
+                checkpoint: (@Sendable (UploadCheckpoint?) async -> Void)? = nil,
+                confirmedProgress: (@Sendable (Int64, Int64) async -> Void)? = nil,
                 progress: @Sendable (Double) -> Void) async throws -> DriveObject? {
         try Task.checkCancellation()
         try validateAccess()
@@ -282,19 +294,53 @@ actor DriveClient {
         defer { try? handle.close() }
         let size = Int64((try? FileManager.default.attributesOfItem(atPath: fileURL.path)[.size] as? Int) ?? 0)
         let name = fileURL.lastPathComponent
-        let begun = try await run("upload_begin", [
-            "parent_path": parentPath, "name": name, "size": String(size), "upload_token": freshToken(),
-        ])
+        let expectedPath = (parentPath == "/" ? "" : parentPath) + "/" + name
+        var resumedOffset: Int64 = 0
+        var held: UploadCheckpoint?
+        if let resuming, let household, checkpoint != nil,
+           resuming.targetPath == expectedPath, resuming.size == size {
+            do {
+                // Ask the node rather than trust a locally saved offset: the
+                // last write may have arrived even when its reply was lost.
+                let status = try await household.call("upload_status", [
+                    "upload_id": resuming.uploadID, "storage_area": storageArea,
+                ])
+                guard status["size"]?.intValue == size,
+                      let offset = status["next_offset"]?.intValue, offset >= 0, offset <= size else {
+                    throw HouseholdError("The node returned invalid upload progress.")
+                }
+                resumedOffset = offset
+                held = resuming
+            } catch let error as HouseholdError where error.message == "upload expired or belongs to another device" {
+                await checkpoint?(nil)
+            }
+        }
+        let begun: [String: HproseValue]
+        if let held {
+            begun = ["upload_id": .string(held.uploadID), "scratch_mid": .string(held.scratchMID),
+                     "target_path": .string(held.targetPath)]
+        } else {
+            begun = try await run("upload_begin", [
+                "parent_path": parentPath, "name": name, "size": String(size), "upload_token": freshToken(),
+            ])
+        }
         guard let uploadID = begun["upload_id"]?.stringValue else {
             throw LifeDriveError.node("lifedrive.upload.begin_failed")
         }
         let scratchMID = begun["scratch_mid"]?.stringValue ?? ""
         let targetPath = begun["target_path"]?.stringValue ?? ""
+        if household != nil {
+            // Persist before the first chunk, including if cancellation raced
+            // the successful begin reply. No authority secrets are saved here.
+            await checkpoint?(UploadCheckpoint(uploadID: uploadID, scratchMID: scratchMID,
+                                                targetPath: expectedPath, size: size))
+        }
         let minimum = Int(begun["min_chunk_size"]?.intValue ?? 262_144)
         let maximum = Int(begun["max_chunk_size"]?.intValue ?? 4 << 20)
         var chunkSize = max(minimum, min(maximum, Int(begun["chunk_size"]?.intValue ?? 1 << 20)))
-        var offset: Int64 = 0
+        var offset = resumedOffset
         do {
+            await confirmedProgress?(offset, size)
             while offset < size {
                 try Task.checkCancellation()
                 try validateAccess()
@@ -312,6 +358,7 @@ actor DriveClient {
                 if chunk.count == chunkSize && elapsed < 0.5 { chunkSize = min(maximum, chunkSize * 2) }
                 else if elapsed > 3 { chunkSize = max(minimum, chunkSize / 2) }
                 progress(Double(offset) / Double(max(1, size)))
+                await confirmedProgress?(offset, size)
             }
             try Task.checkCancellation()
             try validateAccess()
@@ -320,9 +367,14 @@ actor DriveClient {
                 "size": String(size), "mime_type": mediaType(for: name), "kind": kind,
                 "expected_content_id": replacingContentID ?? "",
             ], timeout: 600)
+            await checkpoint?(nil)
             progress(1)
             return completed["object"].flatMap { tagged($0) }
         } catch {
+            // Backups retain their device-bound handle across suspension and
+            // network failures. The next pass reconciles the confirmed offset;
+            // unused handles expire on the node. Manual uploads still abort.
+            if household != nil && checkpoint != nil { throw error }
             // A cancelled URLSession task cannot send its own abort. Drain an
             // independent cleanup before sign-out or the next upload proceeds.
             await Task.detached(priority: .utility) { [self] in

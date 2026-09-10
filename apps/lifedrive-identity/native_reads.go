@@ -323,6 +323,7 @@ func (rt *runtime) trashList(sid string, u *user) (map[string]any, error) {
 			"trash_path": trashRoot + "/" + link.Name, "kind": kind, "display_name": name,
 			"parent_id": "root", "parent_path": "root", "media_type": mediaTypeOf(name, kind),
 			"plaintext_size": size, "created_at": nil, "modified_at": nil,
+			"content_id": link.Hash,
 		})
 	}
 	return map[string]any{"objects": objects, "drive_mid": u.DriveMID}, nil
@@ -333,6 +334,12 @@ func objectPath(values map[string]string) (string, error) {
 	value := values["path"]
 	if value == "" {
 		value = values["object_id"]
+	}
+	// Only immutable read operations use this helper. Trash previews address
+	// the actual trashed object, never a new file occupying its original name.
+	if strings.HasPrefix(value, trashRoot+"/") {
+		path, _, err := normalizeTrashPath(value)
+		return path, err
 	}
 	return normalizeObjectPath(value)
 }

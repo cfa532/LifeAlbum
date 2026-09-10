@@ -71,19 +71,22 @@ final class AppModel: ObservableObject {
     let autoSync = AutoSync()
 
     private struct FileChange {
+        var backups = false
         var added: [DriveObject] = []
         var removed: [DriveObject] = []
         var removedRoots: Set<String> = []
+        var lockedRoots: Set<String> = []
+        var trashAdded: [DriveObject] = []
+        var trashRemoved: [DriveObject] = []
     }
     private var fileChanges: [UUID: FileChange] = [:]
     private var listingRevision = 0
     private var refreshSequence = 0
 
     func isChangingFile(_ path: String, area: DriveArea = .files) -> Bool {
-        guard area.isFiles else { return false }
-        return fileChanges.values.contains { change in
+        return fileChanges.values.filter { $0.backups == !area.isFiles }.contains { change in
             change.added.contains { path == $0.path || path.hasPrefix($0.path + "/") } ||
-            change.removedRoots.contains { path == $0 || path.hasPrefix($0 + "/") }
+            change.removedRoots.union(change.lockedRoots).contains { path == $0 || path.hasPrefix($0 + "/") }
         }
     }
 
@@ -245,7 +248,7 @@ final class AppModel: ObservableObject {
         autoSync.didReadBackups = { [weak self] listed in
             guard let self, self.sameDevice(as: stored) else { return }
             self.listingRevision += 1
-            self.backupObjects = listed
+            self.backupObjects = self.applyingFileChanges(to: listed, backups: true)
         }
         autoSync.didStoreBackup = { [weak self] object in
             guard let self, self.sameDevice(as: stored), object.isBackup else { return }
@@ -254,6 +257,7 @@ final class AppModel: ObservableObject {
             self.listingRevision += 1
             self.backupObjects.removeAll { $0.path == object.path }
             self.backupObjects.append(object)
+            self.backupObjects = self.applyingFileChanges(to: self.backupObjects, backups: true)
         }
         // Only a phone with nothing cached waits. Everyone else is already
         // looking at their files while the calls below run behind them.
@@ -296,15 +300,15 @@ final class AppModel: ObservableObject {
             }
             let listedTrash = try? await deleted
             guard revision == listingRevision, sequence == refreshSequence else { return }
-            if let listedTrash { trashed = listedTrash }
+            if let listedTrash { trashed = applyingTrashChanges(to: listedTrash, backups: false) }
             if let backupClient {
                 async let backupListing = backupClient.list()
                 async let backupDeleted = backupClient.listTrash()
                 let backups = try await backupListing
                 let deletedBackups = try await backupDeleted
                 guard revision == listingRevision, sequence == refreshSequence else { return }
-                backupObjects = backups
-                backupTrash = deletedBackups
+                backupObjects = applyingFileChanges(to: backups, backups: true)
+                backupTrash = applyingTrashChanges(to: deletedBackups, backups: true)
             }
             let deliveries = try? await client.pendingDeliveries()
             guard revision == listingRevision, sequence == refreshSequence else { return }
@@ -348,7 +352,7 @@ final class AppModel: ObservableObject {
     /// Search failures are summarized by the search UI, not shown as a separate
     /// preview-error alert for every unavailable file.
     func fileContentMatches(_ object: DriveObject, query: String) async throws -> Bool? {
-        guard object.size <= FileContentSearch.maximumBytes else { return nil }
+        guard !object.isBackup, object.size <= FileContentSearch.maximumBytes else { return nil }
         let local: URL
         if let cached = await FileCache.shared.completedCopy(of: object) {
             local = cached
@@ -395,14 +399,15 @@ final class AppModel: ObservableObject {
     }
 
     func fileURL(for object: DriveObject) async -> URL? {
-        await client(for: object)?.fileURL(for: object.path)
+        await client(for: object)?.fileURL(for: object.readPath)
     }
 
     /// Where to draw a cover from: the copy on this phone when there is one,
-    /// and the node otherwise. A file that was just uploaded, or has already
-    /// been previewed, has nothing to fetch.
+    /// and the node otherwise for ordinary Files only. Backup covers must not
+    /// fetch an original; they may reuse a copy explicitly opened on this phone.
     func coverURL(for object: DriveObject) async -> URL? {
         if let local = await FileCache.shared.completedCopy(of: object) { return local }
+        guard !object.isBackup else { return nil }
         return await fileURL(for: object)
     }
 
@@ -527,17 +532,14 @@ final class AppModel: ObservableObject {
     private func relocate(_ selection: [DriveObject], to parentPath: String, named name: String? = nil,
                           copying: Bool, notifySuccess: Bool = true) async {
         guard client != nil, !selection.isEmpty else { return }
-        if selection.contains(where: \.isBackup) {
-            guard selection.allSatisfy(\.isBackup) else { message = "Select items from one storage area."; return }
-            await batch(selectedRoots(selection), done: copying ? "copied to Files" : "moved", notifySuccess: notifySuccess) { [client] backup, object in
-                let newName = (name ?? object.displayName).trimmingCharacters(in: .whitespacesAndNewlines)
-                if copying {
-                    guard let client else { throw CancellationError() }
-                    try await client.copyBackupToFiles(object.path, to: parentPath, named: newName)
-                } else { try await backup.move(object.path, to: parentPath, named: newName) }
-            }
-            return
-        }
+        let sourceBackups = selection[0].isBackup
+        guard selection.allSatisfy({ $0.isBackup == sourceBackups }) else { message = "Select items from one storage area."; return }
+        let targetBackups = sourceBackups && !copying
+        let sourceArea: DriveArea = sourceBackups ? .backup("/") : .files
+        let targetArea: DriveArea = targetBackups ? .backup("/") : .files
+        let sourceListing = listing(in: sourceArea)
+        let targetListing = listing(in: targetArea)
+        let filesClient = client
         var planned: [(object: DriveObject, name: String, change: FileChange)] = []
         var destinations: Set<String> = []
         for object in selectedRoots(selection) {
@@ -548,60 +550,71 @@ final class AppModel: ObservableObject {
             }
             let destination = (parentPath == "/" ? "" : parentPath) + "/" + newName
             if !copying && destination == object.path { continue }
-            guard parentPath != object.path, !parentPath.hasPrefix(object.path + "/") else {
+            guard sourceBackups != targetBackups || (parentPath != object.path && !parentPath.hasPrefix(object.path + "/")) else {
                 message = "A folder cannot be placed inside itself."
                 return
             }
-            guard !isChangingFile(object.path), !isChangingFile(parentPath), !isChangingFile(destination),
-                  !fileChanges.values.contains(where: { change in
+            guard !isChangingFile(object.path, area: sourceArea), !isChangingFile(parentPath, area: targetArea), !isChangingFile(destination, area: targetArea),
+                  !fileChanges.values.filter({ $0.backups == sourceBackups }).contains(where: { change in
                       change.added.contains { $0.path.hasPrefix(object.path + "/") } ||
-                      change.removedRoots.contains { $0.hasPrefix(object.path + "/") }
+                      change.removedRoots.union(change.lockedRoots).contains { $0.hasPrefix(object.path + "/") }
                   }) else {
                 message = "Wait for the current change to finish, then try again."
                 return
             }
-            guard !objects.contains(where: { $0.path == destination }), destinations.insert(destination).inserted else {
+            guard !targetListing.contains(where: { $0.path == destination }), destinations.insert(destination).inserted else {
                 message = "An item with that name already exists in the destination folder."
                 return
             }
-            let subtree = objects.filter { $0.path == object.path || $0.path.hasPrefix(object.path + "/") }
+            let subtree = sourceListing.filter { $0.path == object.path || $0.path.hasPrefix(object.path + "/") }
             guard subtree.contains(where: { $0.path == object.path }) else {
                 message = "That item is no longer here. Refresh the folder and try again."
                 return
             }
             let added = subtree.map {
-                DriveObject(relocating: $0, to: destination + String($0.path.dropFirst(object.path.count)))
+                var moved = DriveObject(relocating: $0, to: destination + String($0.path.dropFirst(object.path.count)))
+                moved.storageArea = targetBackups ? "backups" : "files"
+                return moved
             }
-            planned.append((object, newName, FileChange(added: added, removed: copying ? [] : subtree,
+            planned.append((object, newName, FileChange(backups: targetBackups, added: added, removed: copying ? [] : subtree,
                                                        removedRoots: copying ? [] : [object.path])))
         }
         let names = Dictionary(uniqueKeysWithValues: planned.map { ($0.object.path, $0.name) })
         var changes: [String: UUID] = [:]
+        var sourceChanges: [String: UUID] = [:]
         for item in planned { changes[item.object.path] = beginFileChange(item.change) }
-        await batch(planned.map(\.object), done: copying ? "copied" : "moved", notifySuccess: notifySuccess,
+        if copying {
+            for item in planned {
+                sourceChanges[item.object.path] = beginFileChange(FileChange(backups: sourceBackups, lockedRoots: [item.object.path]))
+            }
+        }
+        await batch(planned.map(\.object), done: copying ? (sourceBackups ? "copied to Files" : "copied") : "moved", notifySuccess: notifySuccess,
                     settled: { object, succeeded in
             if let change = changes[object.path] { self.finishFileChange(change, succeeded: succeeded) }
+            if let change = sourceChanges[object.path] { self.finishFileChange(change, succeeded: succeeded) }
         }) { client, object in
             let newName = names[object.path] ?? object.displayName
-            if copying { try await client.copy(object.path, to: parentPath, named: newName) }
+            if copying && sourceBackups {
+                guard let filesClient else { throw CancellationError() }
+                try await filesClient.copyBackupToFiles(object.path, to: parentPath, named: newName)
+            } else if copying { try await client.copy(object.path, to: parentPath, named: newName) }
             else { try await client.move(object.path, to: parentPath, named: newName) }
         }
     }
 
     func trash(_ objects: [DriveObject]) async {
         guard client != nil else { return }
-        if objects.contains(where: \.isBackup) {
-            guard objects.allSatisfy(\.isBackup) else { message = "Select items from one storage area."; return }
-            await batch(selectedRoots(objects), done: "moved to backup trash") { try await $0.trash($1.path) }
-            return
-        }
+        guard let first = objects.first else { return }
+        let backups = first.isBackup
+        guard objects.allSatisfy({ $0.isBackup == backups }) else { message = "Select items from one storage area."; return }
+        let area: DriveArea = backups ? .backup("/") : .files
         // Trashing a parent already trashes its descendants. Send each root
         // once, and retain its own rollback even if the final refresh fails.
         let roots = selectedRoots(objects)
         guard !roots.contains(where: { object in
-            isChangingFile(object.path) || fileChanges.values.contains { change in
+            isChangingFile(object.path, area: area) || fileChanges.values.filter({ $0.backups == backups }).contains { change in
                 change.added.contains { $0.path.hasPrefix(object.path + "/") } ||
-                change.removedRoots.contains { $0.hasPrefix(object.path + "/") }
+                change.removedRoots.union(change.lockedRoots).contains { $0.hasPrefix(object.path + "/") }
             }
         }) else {
             message = "Wait for the current change to finish, then try again."
@@ -625,27 +638,32 @@ final class AppModel: ObservableObject {
                        notifySuccess: Bool = true,
                        settled: ((DriveObject, Bool) -> Void)? = nil,
                        _ body: @Sendable (DriveClient, DriveObject) async throws -> Void) async {
-        guard client != nil, !objects.isEmpty else { return }
+        guard client != nil, !objects.isEmpty, let expected = identity else { return }
         await autoSync.beginUserWrite()
         defer { autoSync.endUserWrite() }
+        guard sameDevice(as: expected) else { return }
         busy = true
         defer { busy = false }
         listingRevision += 1
         var completed = 0
         var refusal: Error?
         for object in objects {
+            guard sameDevice(as: expected) else { return }
             do {
                 guard let scopedClient = self.client(for: object) else { throw CancellationError() }
                 try await body(scopedClient, object)
+                guard sameDevice(as: expected) else { return }
                 completed += 1
                 settled?(object, true)
             } catch {
+                guard sameDevice(as: expected) else { return }
                 settled?(object, false)
                 refusal = error
             }
         }
         listingRevision += 1
         await refresh()
+        guard sameDevice(as: expected) else { return }
         if completed == objects.count {
             if notifySuccess { showToast("\(completed) item\(completed == 1 ? "" : "s") \(verb).") }
         } else if completed == 0, let refusal {
@@ -673,19 +691,25 @@ final class AppModel: ObservableObject {
         guard let trashPath = object.trashPath else { return }
         let original = object.originalPath ?? object.path
         let parent = (original as NSString).deletingLastPathComponent
-        await mutate(backups: object.isBackup) { try await $0.restore(trashPath, to: parent.isEmpty ? "/" : parent, named: object.displayName) }
+        let area: DriveArea = object.isBackup ? .backup("/") : .files
+        guard !isChangingFile(original, area: area), !listing(in: area).contains(where: { $0.path == original }) else {
+            message = "An item already exists or is changing at the original location."
+            return
+        }
+        let restored = DriveObject(relocating: object, to: original, clearTrash: true)
+        let change = beginFileChange(FileChange(backups: object.isBackup, added: [restored], trashRemoved: [object]))
+        await batch([object], done: "restored", settled: { _, succeeded in
+            self.finishFileChange(change, succeeded: succeeded)
+        }) { client, _ in try await client.restore(trashPath, to: parent.isEmpty ? "/" : parent, named: object.displayName) }
     }
 
     /// Emptying one thing out of the trash, on the same terms as trashing it.
     func purge(_ object: DriveObject) async {
         guard let trashPath = object.trashPath else { return }
-        if object.isBackup {
-            await mutate(backups: true) { try await $0.purge(trashPath) }
-            return
-        }
-        let previous = trashed
-        trashed.removeAll { $0.id == object.id }
-        await mutate(revert: { self.trashed = previous }) { try await $0.purge(trashPath) }
+        let change = beginFileChange(FileChange(backups: object.isBackup, trashRemoved: [object]))
+        await batch([object], done: "deleted", notifySuccess: false, settled: { _, succeeded in
+            self.finishFileChange(change, succeeded: succeeded)
+        }) { client, _ in try await client.purge(trashPath) }
     }
 
     /// Delete only the items covered by the confirmation, from one container.
@@ -982,8 +1006,8 @@ final class AppModel: ObservableObject {
         }
     }
 
-    private func applyingFileChanges(to listing: [DriveObject]) -> [DriveObject] {
-        let changes = Array(fileChanges.values)
+    private func applyingFileChanges(to listing: [DriveObject], backups: Bool = false) -> [DriveObject] {
+        let changes = fileChanges.values.filter { $0.backups == backups }
         var result = listing
         for change in changes {
             for added in change.added where !result.contains(where: { $0.path == added.path }) {
@@ -1001,28 +1025,59 @@ final class AppModel: ObservableObject {
         let token = UUID()
         fileChanges[token] = change
         listingRevision += 1
-        objects = applyingFileChanges(to: objects)
+        applyPendingChanges(backups: change.backups)
         return token
     }
 
     private func beginTrash(_ object: DriveObject) -> UUID {
-        let removed = objects.filter { $0.path == object.path || $0.path.hasPrefix(object.path + "/") }
-        return beginFileChange(FileChange(removed: removed, removedRoots: [object.path]))
+        let listed = object.isBackup ? backupObjects : objects
+        let removed = listed.filter { $0.path == object.path || $0.path.hasPrefix(object.path + "/") }
+        let deleted = object.isBackup ? backupTrash : trashed
+        let pending = DriveObject(trashing: object)
+        return beginFileChange(FileChange(backups: object.isBackup, removed: removed, removedRoots: [object.path],
+                                          trashAdded: deleted.contains(where: { $0.id == pending.id }) ? [] : [pending]))
     }
 
     private func finishFileChange(_ token: UUID, succeeded: Bool) {
         guard let change = fileChanges.removeValue(forKey: token) else { return }
         listingRevision += 1
+        var listed = change.backups ? backupObjects : objects
+        var deleted = change.backups ? backupTrash : trashed
         if !succeeded {
             let added = Set(change.added.map(\.path))
-            objects.removeAll { added.contains($0.path) }
+            listed.removeAll { added.contains($0.path) }
             // Restore only this request's rows, preserving other changes made
             // while the node was answering.
-            for removed in change.removed where !objects.contains(where: { $0.path == removed.path }) {
-                objects.append(removed)
+            for removed in change.removed where !listed.contains(where: { $0.path == removed.path }) {
+                listed.append(removed)
             }
+            let trashAdded = Set(change.trashAdded.map(\.id))
+            deleted.removeAll { trashAdded.contains($0.id) }
+            for removed in change.trashRemoved where !deleted.contains(where: { $0.id == removed.id }) { deleted.append(removed) }
         }
-        objects = applyingFileChanges(to: objects)
+        if change.backups { backupObjects = listed; backupTrash = deleted }
+        else { objects = listed; trashed = deleted }
+        applyPendingChanges(backups: change.backups)
+    }
+
+    private func applyingTrashChanges(to listing: [DriveObject], backups: Bool) -> [DriveObject] {
+        let changes = fileChanges.values.filter { $0.backups == backups }
+        let removed = Set(changes.flatMap { $0.trashRemoved.map(\.id) })
+        var result = listing.filter { !removed.contains($0.id) }
+        for added in changes.flatMap(\.trashAdded) where !result.contains(where: { $0.id == added.id }) {
+            result.append(added)
+        }
+        return result
+    }
+
+    private func applyPendingChanges(backups: Bool) {
+        if backups {
+            backupObjects = applyingFileChanges(to: backupObjects, backups: true)
+            backupTrash = applyingTrashChanges(to: backupTrash, backups: true)
+        } else {
+            objects = applyingFileChanges(to: objects)
+            trashed = applyingTrashChanges(to: trashed, backups: false)
+        }
     }
 
     /// Runs a change and re-lists after it.

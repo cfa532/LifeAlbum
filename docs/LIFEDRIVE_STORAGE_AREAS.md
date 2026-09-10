@@ -162,3 +162,148 @@ signed app/extension build and static whitespace checks passed; no automated
 tests were run. Interactive validation of ordering is still pending.
 
 Installed on cPhone at 21:47 Taipei on 2026-09-10.
+
+## Interrupted backup uploads (2026-09-10)
+
+During the slow-backup investigation, cPhone had Photos enabled and iOS Files
+disabled. Its cached endpoint was the node's public address, not a gateway.
+The phone prepares an original locally (downloading from its source provider
+when necessary), hashes it, then sends encrypted chunks directly to the node.
+Bootstrap entry pages discover addresses; they do not carry backup payloads.
+The native identity service writes to Leither on that same node.
+
+The node was not CPU-, disk-space-, or I/O-bound in the observation. A 132,097,872
+byte video reached an offset of 35,651,584 bytes, then its upload disappeared
+without a committed file. The user confirmed that screen locking caused apparent
+restarts. Static review established why: scene inactivity cancelled the worker,
+and `DriveClient.upload` unconditionally aborted its staged upload on cancellation.
+The generic "Copying" message hid the acknowledged byte count.
+
+Backups now persist one interrupted-upload checkpoint per source in the existing
+account/app/device-scoped preferences. A target filename includes the content
+digest; only the same target and size can resume. The worker reacquires source
+access and prepares/hashes the source again, then queries the node's authenticated
+`upload_status` for the actual offset, including bytes whose reply was lost.
+Suspension or transport errors retain the handle; successful completion clears
+it. A committed file discovered after a lost completion reply also clears its
+matching checkpoint. Manual uploads keep their existing abort behavior.
+
+The existing node binds handles to user, enrolled device, and storage area and
+expires them after 30 minutes without successful writes. Expired handles start
+afresh; resumption is not indefinite. Changed source content starts a separate
+upload rather than combining revisions. At most two checkpoints are retained
+locally; abandoned node handles remain subject to the existing expiry cleanup.
+
+Foreground backup now prevents automatic screen locking. Manual locking or
+leaving LifeDrive still pauses work. Status distinguishes source preparation,
+connecting, confirmed upload percentage/bytes, and final node commit. No
+background-execution guarantee or throughput increase is claimed. Photos still
+precede iOS Files within a pass, and files are sent sequentially. No node update
+is needed. Signed iPhone build and static checks passed; no tests were run.
+Interactive lock/resume verification remains pending.
+
+Installed the signed app and File Provider extension on cPhone at 22:11 Taipei
+on 2026-09-10. Existing settings and backup receipts were preserved.
+
+## Continuing a backup in the background (2026-09-10)
+
+The user subsequently requested continued transfer while LifeDrive is in the
+background. cPhone reports iOS 26.6.1, which supports Apple's
+[`BGContinuedProcessingTask`](https://developer.apple.com/documentation/BackgroundTasks/performing-long-running-tasks-on-ios-and-ipados)
+for foreground user-initiated work that continues with background CPU and network
+access. This supersedes the foreground-only lifecycle described above.
+
+Enabling a source, selecting backup folders or tapping **Sync now** submits a
+uniquely registered, queued continuous task. Ordinary periodic scans never
+submit one. The app requests the `processing` background mode and allowlists its
+task identifier prefix; it requests no GPU or unrelated background capability.
+Until iOS grants the request, backgrounding still saves and pauses the worker.
+The launch handler resumes a waiting worker or adopts the running pass. Once
+granted, scene inactivity no longer cancels it. The same encrypted direct-node
+protocol and storage-area authorization remain in use.
+
+Each grant ends after one scan of the enabled sources, rather than keeping the
+one-minute polling loop running in the background. Checked items and acknowledged
+upload bytes advance system progress; the remaining fraction of each item is
+reserved for its node commit. Progress is monotonic within a grant and no fake
+heartbeat is reported while waiting on a source or network. Expiration or system
+UI cancellation cancels the worker, preserves its upload checkpoint, and requires
+another user action to restart. Sign-out, identity changes and disabling all
+sources cancel the grant and any queued request. Completion and failure release
+the grant. The app reports request rejection instead of claiming background
+support was granted.
+
+This does not promise unlimited or scheduled unattended execution. iOS can delay
+or terminate the job, and force-quitting ends it. Providers can still refuse
+locked-device reads. The node's 30-minute unfinished-upload expiry is unchanged.
+On iOS below 26, the app keeps the foreground/resumable behavior and explains that
+limit. Static plist validation, whitespace checks and the signed app/extension
+build passed. No tests were run; actual background/lock continuation still needs
+on-device verification. No server update or installer release is required.
+
+Installed the signed update and File Provider extension on cPhone at 22:33
+Taipei on 2026-09-10. Tap **Sync now** in Auto sync to request the first
+background pass with this build; app launch alone does not submit a user-started
+continuous task.
+
+## Immediate backup edits and shared Trash presentation (2026-09-10)
+
+The iPhone now uses storage-area-scoped optimistic changes for both ordinary
+Files and backup folders. Rename/move updates the selected subtree immediately;
+Copy to Files adds its preview in Files while preserving the backup source.
+Deletion removes the subtree immediately and adds a matching Trash entry.
+Restore and permanent deletion update their rows immediately. Each selected
+root settles independently, with failure restoring only its own rows. Source
+locks prevent changes to a copy still in progress. Refreshes and incremental
+backup listings apply pending changes and invalidate older reads, so a stale
+response cannot undo the visible edit. Batch results are checked against the
+enrollment that started them.
+
+Files Trash and Backup Trash now share the regular folder card/row label and
+FileCover implementation, including grid/list preference, cover dimensions,
+thumbnails, typography, names and file sizes. Original paths remain secondary
+context; Restore, Delete for good and Empty Trash retain their existing scope.
+Pending entries reuse cached covers but defer uncached reads until the mutation
+settles, avoiding a premature missing-file failure cached as a missing preview.
+
+The native Trash listing now returns content IDs. File reads, metadata, video
+posters and read tickets accept a validated canonical Trash item in the caller's
+own Files or Backups container. The iPhone reads `trash_path`, never the original
+path, so reusing the original name cannot show the replacement file's contents.
+Private staging/pending roots remain denied, and mutation path validation is
+unchanged. This is read access to trashed objects, not public sharing.
+
+The signed app/extension and Linux identity-service builds passed, together with
+static whitespace checks. No tests were run and no user files were deleted or
+restored for verification. MiniPC's updated identity service is active and its
+health endpoint responds; Leither was not restarted. Native binary SHA-256:
+`5cd2d99fe117342fc50a3c12d707fbfea798053c333112f05ff4bfaf3c4ac2c5`.
+Rollback binary: `lifedrive-identity/trash-preview-rollback.pbiqg9` on MiniPC.
+Interactive appearance and refusal/rollback verification remain pending.
+
+Installed the signed app and File Provider extension on cPhone at 22:46 Taipei
+on 2026-09-10, preserving pairing and backup preferences.
+
+## Lightweight backup browsing (2026-09-10)
+
+Backup folders and Backup Trash on iPhone now load listing metadata, cached
+small thumbnails and bounded node video posters (JPEG payload at most 128 KB).
+Items without a preview show their file-type icon. Previously, image covers
+could download an original of up to 20 MB to downsample it on the phone. Backup
+cover URLs now resolve only to an existing local copy, and the thumbnail store
+independently refuses remote original-image URLs for backup objects. Local
+images are downsampled directly with ImageIO. Backup text cards use icons.
+
+Backup searches use filenames only; the content-search option is hidden and
+the model refuses content searches for backup objects, so an ordinary Files
+search preference cannot cause backup originals to download. Explicit open,
+play and download remain available. Previously opened originals retain the
+existing preview-cache policy; this change does not delete them or change the
+complete backup data stored on the node. Ordinary Files behavior is preserved.
+
+Signed app and File Provider build and static whitespace checks passed. No tests
+were run. Interactive network/download verification remains pending. This is
+an iPhone change; no node update or public installer release is needed.
+
+Installed the signed app and File Provider extension on cPhone at 22:53 Taipei
+on 2026-09-10, preserving pairing and backup preferences.

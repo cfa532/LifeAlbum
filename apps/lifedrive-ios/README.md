@@ -9,8 +9,9 @@ enabled through the household service.
 
 See [current implementation and staging status](../../docs/LIFEDRIVE_STATUS.md)
 for deployment and verification boundaries, and [browser pairing](../../docs/LIFEDRIVE_QR_LOGIN.md)
-for the household browser flow. The earlier Download feature build was installed
-in the paired simulator; newer sync changes have only been compiled locally.
+for the household browser flow. The Synced browser build from `05c0a73` is
+installed in the paired iPhone 17 simulator; see its
+[verification record](../../docs/LIFEDRIVE_SYNC_BROWSER_SIMULATOR_2026-09-10.md).
 
 ## Files
 
@@ -86,8 +87,11 @@ implemented. Empty Photos/Files entries explain how to begin syncing.
 Navigation resets when the sync identity scope changes. The browser uses the
 same listing limits as Files; it is not a separate complete archive index.
 Manually renamed roots outside the recognized convention can still be browsed
-through Files. This tab has been compiled for the simulator; interactive
-navigation and multi-device browsing have not been tested.
+through Files. Simulator verification covered the middle tab, live Photos
+backups and photo preview, back navigation, and the empty Files entry. Seven
+in-memory discovery checks also passed inside the simulator. Populated Files
+and actual multi-device browsing remain unverified; see the
+[verification record](../../docs/LIFEDRIVE_SYNC_BROWSER_SIMULATOR_2026-09-10.md).
 
 ## Settings
 

@@ -338,6 +338,11 @@ actor DriveClient {
         let minimum = Int(begun["min_chunk_size"]?.intValue ?? 262_144)
         let maximum = Int(begun["max_chunk_size"]?.intValue ?? 4 << 20)
         var chunkSize = max(minimum, min(maximum, Int(begun["chunk_size"]?.intValue ?? 1 << 20)))
+        // A small photo fits in the node's existing request limit. Avoid a
+        // fresh round trip for each 1 MB when one bounded request is enough.
+        if household != nil, size > 0, size <= Int64(maximum) {
+            chunkSize = max(minimum, Int(size))
+        }
         var offset = resumedOffset
         do {
             await confirmedProgress?(offset, size)
@@ -362,11 +367,21 @@ actor DriveClient {
             }
             try Task.checkCancellation()
             try validateAccess()
-            let completed = try await run("upload_complete", [
-                "upload_id": uploadID, "scratch_mid": scratchMID, "target_path": targetPath,
-                "size": String(size), "mime_type": mediaType(for: name), "kind": kind,
-                "expected_content_id": replacingContentID ?? "",
-            ], timeout: 600)
+            var completed: [String: HproseValue]
+            var finalizeDelay = 0.25
+            repeat {
+                try Task.checkCancellation()
+                try validateAccess()
+                completed = try await run("upload_complete", [
+                    "upload_id": uploadID, "scratch_mid": scratchMID, "target_path": targetPath,
+                    "size": String(size), "mime_type": mediaType(for: name), "kind": kind,
+                    "expected_content_id": replacingContentID ?? "", "defer_finalize": "1",
+                ], timeout: 600)
+                if completed["state"]?.stringValue == "finalizing" {
+                    try await Task.sleep(for: .seconds(finalizeDelay))
+                    finalizeDelay = min(2, finalizeDelay * 2)
+                }
+            } while completed["state"]?.stringValue == "finalizing"
             await checkpoint?(nil)
             progress(1)
             return completed["object"].flatMap { tagged($0) }

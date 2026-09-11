@@ -71,6 +71,16 @@ type upload struct {
 	Area                                            string
 	Size, Offset, Expires                           int64
 }
+
+// Backups must survive an overnight suspension. Keep the existing short idle
+// window for ordinary uploads and the global admission limit for both areas.
+func uploadIdleSeconds(area string) int64 {
+	if area == "backups" {
+		return 7 * 24 * 60 * 60
+	}
+	return 30 * 60
+}
+
 type ticket struct {
 	UserID, DeviceID, Path string
 	Area                   string
@@ -811,7 +821,8 @@ func (s *service) entry(u *user, d *device, r request) (any, error) {
 		size := int64(-1)
 		_, _ = fmt.Sscan(v["size"], &size)
 		id = randomID()
-		s.uploads[id] = upload{UserID: u.ID, DeviceID: d.ID, Handle: str(result, "upload_id"), Scratch: str(result, "scratch_mid"), Target: str(result, "target_path"), Kind: "file", Area: area, Size: size, Expires: now() + 1800}
+		s.uploads[id] = upload{UserID: u.ID, DeviceID: d.ID, Handle: str(result, "upload_id"), Scratch: str(result, "scratch_mid"), Target: str(result, "target_path"), Kind: "file", Area: area, Size: size, Expires: now() + uploadIdleSeconds(area)}
+		result["expires_in_seconds"] = uploadIdleSeconds(area)
 		result["upload_id"] = id
 		delete(result, "scratch_mid")
 	case "upload_write":
@@ -825,11 +836,13 @@ func (s *service) entry(u *user, d *device, r request) (any, error) {
 			return nil, errors.New("upload expired or belongs to another device")
 		}
 		a.Offset += int64(len(r.Chunk))
-		a.Expires = now() + 1800
+		a.Expires = now() + uploadIdleSeconds(a.Area)
 		s.uploads[id] = a
 		result["upload_id"] = id
 	case "upload_complete", "upload_abort":
-		delete(s.uploads, id)
+		if str(result, "state") != "finalizing" {
+			delete(s.uploads, id)
+		}
 		result["upload_id"] = id
 	}
 	result["storage_area"] = area

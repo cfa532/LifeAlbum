@@ -2,7 +2,7 @@ import Foundation
 
 /// Only implemented integrations belong here. Identity and receipt namespaces
 /// stay stable even if a source's display name changes.
-enum SyncSource: String, CaseIterable, Identifiable {
+enum SyncSource: String, CaseIterable, Identifiable, Sendable {
     case photos
     case files
 
@@ -40,6 +40,8 @@ struct SyncSourceState {
     var isRunning = false
     var failure: String?
     var lastCompleted: Date?
-    /// Source date of the newest item confirmed during the current/latest scan.
+    /// Persisted successful-copy receipts, retained across interrupted scans.
+    var savedCopies = 0
+    /// Source date of the newest item confirmed, retained across interruptions.
     var latestBackedUpDate: Date?
 }

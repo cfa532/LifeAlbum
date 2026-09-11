@@ -16,6 +16,9 @@ the published installer and older session snapshots. See the
 | Empty Trash | Added independently to Files Trash and Backup Trash on iPhone and web, with confirmation and partial-failure reporting. Installed on cPhone at 21:42 Taipei on 2026-09-10; live web bundle verified. No trash was cleared during deployment. |
 | Backup chronology | Photos by oldest capture date; Files by oldest modification date across all selected folders. Latest confirmed source dates shown in Auto sync and Synced. Signed build passed and installed on cPhone at 21:47 Taipei on 2026-09-10; interactive ordering check pending. |
 | Background backup | iOS 26 continuous background execution for a user-started backup pass, system progress and resumable upload checkpoints. Signed build/static checks passed; installed on cPhone at 22:33 Taipei on 2026-09-10. Tap Sync now to request background execution; actual lock/background continuation verification pending. See [record](LIFEDRIVE_STORAGE_AREAS.md#continuing-a-backup-in-the-background-2026-09-10). |
+| Overnight backup update | September 11 candidate runs Photos and Files independently, retains completed-copy indicators, and keeps unfinished backup uploads for seven days on the node. Signed app and native builds passed; installed on cPhone and MiniPC. Overnight verification pending. See [record](LIFEDRIVE_STORAGE_AREAS.md#overnight-upload-retention-and-independent-sources-2026-09-11). |
+| Final saving and Settings | Recovered the stuck 490 MB video: node reached 143 photo resources plus 11 Files backups. Installed short finalization polling, closed-handle recovery, independent Settings reads and visible Sync now controls. Builds/static checks passed; further interactive/overnight observation pending. See [record](LIFEDRIVE_STORAGE_AREAS.md#short-finalization-requests-settings-and-visible-controls). |
+| Small-photo latency | Installed one-request uploads up to the node's 4 MiB chunk limit, faster initial status checks and deferred working-tree preparation on cPhone/MiniPC. Builds/static checks passed; overall speed improvement not yet quantified. See [timing observations](LIFEDRIVE_STORAGE_AREAS.md#small-photo-latency-2026-09-11). |
 | Backup edits and Trash | Storage-area-scoped optimistic changes and per-item rollback; shared Files/Trash grid/list labels and covers. Native service supports authenticated reads of actual Trash items; MiniPC health and binary verified. Signed iPhone build passed; interactive verification pending. See [record](LIFEDRIVE_STORAGE_AREAS.md#immediate-backup-edits-and-shared-trash-presentation-2026-09-10). |
 | Lightweight backup browsing | iPhone backup folders and Backup Trash use metadata, cached/local thumbnails, small video posters or icons. No original downloads for covers, text cards or searches; backup search is filenames only. Signed build and static checks passed; interactive transfer verification pending. See [record](LIFEDRIVE_STORAGE_AREAS.md#lightweight-backup-browsing-2026-09-10). |
 | WeChat removal | Dedicated source and UI removed; signed build compiled and installed on cPhone on 2026-09-10 at 17:53 Taipei; [discovery record](LIFEDRIVE_WECHAT_SYNC.md) |
@@ -75,3 +78,16 @@ Files provider remains available for reads, new files/folders and version-checke
 updates, with synthetic upload, overwrite and download verified on cPhone. The MApp and native service have no automatic implementation
 parity check. The private release workflow token remains unconfigured; repair it
 for the next automated release.
+
+## 2026-09-11 — Connection races and page caches
+
+The iPhone uses its cached node IP immediately while fresh discovery races IPs
+in batches of four. The winner is used for subsequent requests. Settings and My
+devices restore identity-scoped display metadata across launches and refresh when
+opened. Cached values remain visible if refresh fails. Pending approval codes
+and credentials are not written into this cache. Signed build and static review
+are the validation scope; network-transition behavior still needs observation on
+the phone. No tests were run.
+
+Installed the signed iPhone update on cPhone at 10:36 Taipei. No node-service
+update was needed for these client-side changes.

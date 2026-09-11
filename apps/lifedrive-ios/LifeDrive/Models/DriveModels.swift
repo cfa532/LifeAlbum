@@ -104,7 +104,7 @@ struct ShareRecord: Identifiable, Hashable, Sendable {
     }
 }
 
-struct StorageSettings: Sendable {
+struct StorageSettings: Codable, Sendable {
     let maxBytes: Int64
     let maxGB: Int64
     let usedBytes: Int64
@@ -122,7 +122,7 @@ struct StorageSettings: Sendable {
     }
 }
 
-struct OwnerProfile: Sendable {
+struct OwnerProfile: Codable, Sendable {
     let displayName: String
     let bio: String
     let avatarCID: String

@@ -307,3 +307,161 @@ an iPhone change; no node update or public installer release is needed.
 
 Installed the signed app and File Provider extension on cPhone at 22:53 Taipei
 on 2026-09-10, preserving pairing and backup preferences.
+
+## Background completion lifecycle correction (2026-09-11)
+
+The user reported an intermittent system backup-failure warning immediately
+after switching apps. Static review found that `finish(success:)` cancelled
+the scheduler request even for an already granted task before reporting its
+result. It now completes granted tasks directly and cancels only queued
+requests. A request-local completion result also survives delayed handler
+delivery: a foreground pass that already succeeded is no longer reported as
+failed by that stale callback. Actual failures and expiration still report
+failure; unfinished backups are never marked successful to hide a warning.
+
+Network path notifications now preserve a running worker when the new path
+still meets the network preference, avoiding unnecessary cancellation and
+rescanning. Loss of connectivity or a disallowed network still pauses work.
+These are confirmed code defects, but the specific warning's cause has not
+been established from device diagnostics. On-device background transition
+verification remains pending; no tests were run.
+
+Signed app/extension build and static whitespace checks passed. Installed on
+cPhone at 09:41 Taipei on 2026-09-11. No node change was needed.
+
+## Overnight upload retention and independent sources (2026-09-11)
+
+The user reported an overnight interruption at 80%, a morning restart at 0%,
+and Files never starting. Read-only inspection found 142 photo resources
+(321,608,180 bytes) in Backups and 142 matching successful-copy receipts on
+cPhone. Both sources were enabled with one selected Files folder, but there
+were no Files receipts. An unfinished Photos video was 490,401,158 bytes, with
+233,832,448 bytes acknowledged at observation. Completed backups had not vanished.
+The exact overnight interruption and which progress indicator showed 80% were
+not captured; the UI's upload percentage described the current file.
+
+Two implementation limits were confirmed: all Photos ran before any Files, and
+unfinished uploads expired after 30 minutes without writes. The native service
+now retains backup uploads for seven days without successful writes. Ordinary
+Files uploads retain 30 minutes. Device/user/storage-area binding, the global
+64-upload admission cap, expiry cleanup and successful-completion cleanup stay
+in force. New backup uploads and their subsequent writes receive the longer
+expiry; already-expired staging is not recovered or revived by this update.
+This is retained upload state, not a promise that iOS will run all night or that
+staging survives a Leither data loss/restart.
+
+Each enabled source now has one independent worker, with sequential oldest-first
+processing inside it. They share a prepared device root but keep separate
+listing snapshots, upload checkpoints and progress ranges. Source errors do not
+cancel the other source. Structured cancellation drains both workers before
+configuration changes or user file mutations proceed. The background grant ends
+after both sources settle; it is successful only if both enabled sources finish.
+
+The source UI retains successful-copy receipt counts and the latest confirmed
+date across scans. Upload percentages explicitly say Current file. Listing and
+receipt checks skip completed Photos; Files still snapshots/hashes to detect
+changes. Aggregate system progress combines the independent source ranges and
+can restart for a new pass; it is not a durable percentage of the whole library.
+
+Signed iPhone/extension and Linux native-service builds passed; static whitespace
+checks passed. No tests were run. Installed on cPhone at 09:53 Taipei and updated
+MiniPC's native service without restarting Leither. Binary SHA-256:
+`fca5806bf4ae0f0c1fc13b70f09418697a72f20b855110a92d2b37c9c182d693`.
+Rollback: `lifedrive-identity/overnight-rollback.BuU5it`. Actual overnight
+continuation and simultaneous source progress still need on-device observation.
+
+Post-install read-only node observation found 145 backup files, still 142 photo
+resources: three Files backups had now committed. Another pending backup upload
+had a seven-day expiry, confirming the new retention policy was active. cPhone
+was locked and refused an explicit foreground launch; foreground UI verification
+remains pending. This observation does not verify an overnight background run.
+
+### Final-save retry blocker
+
+The user's screenshot then showed `lifedrive.upload.complete_failed`. Further
+read-only diagnostics confirmed the large video's journal had all 490,401,158
+bytes acknowledged, but `MFGetSize` on its recorded handle failed. The native
+completion path closes that handle before `MMBackup` and tree publication; a
+failure after closing left retries permanently reusing the invalid handle.
+
+Completion now reopens only the journal-authorized scratch MiMei's `cur` when
+the old handle cannot be read, then validates its actual size against the
+declared size before committing. It does not bypass identity/area validation,
+accept short files, delete staged bytes or overwrite an existing target. The
+`MMBackup` RPC alone now has a three-minute deadline instead of the ordinary
+45-second RPC deadline, within the service's five-minute HTTP response window.
+The initial save failure's precise cause is unknown; the invalid retry handle
+was directly observed. The larger deadline addresses another potential failure
+point for large videos rather than proving that the first attempt timed out.
+
+The Linux build/static checks passed and the corrected native service was
+installed, with health and matching SHA-256 verified:
+`e474e45137219e3846ffc4cac2723f6a48dcff41646f8219974fb1d32fd6914f`.
+Rollback: `lifedrive-identity/commit-retry-rollback.9AIZfd`. No tests were run.
+
+After the user retried, the node showed 143 photo resources and 11 Files backups,
+844,255,375 bytes total: the previously stuck 490,401,158-byte video had committed.
+The user confirmed Files was Up to date. The phone nevertheless showed a
+transport timeout for Photos and still had 142 receipts; its 60-second household
+request deadline had elapsed before the final-save reply. The next scan can
+recover that committed path without uploading it again.
+
+### Short finalization requests, Settings and visible controls
+
+Updated iOS uploads opt into `defer_finalize=1`. The native service starts one
+scratch-finalization job and returns `state=finalizing`; the phone checks every
+three seconds, preserving its checkpoint until an actual committed object is
+returned. Pending checks bypass storage opens and staging resets, so they do not
+wait on the job's storage lock or hold Leither's interpreter entry open. Only
+MMBackup runs outside the drive gate; publication still reconstructs the latest
+working tree under that gate and rechecks request authority. Scratch jobs are
+removed on completion or abort, and abort defers scratch deletion until a running
+job ends. Job failures surface instead of silently restarting forever. Older
+clients that do not opt in retain the synchronous response contract.
+
+The user also reported Settings sticking and recovering after reopening.
+Settings loads now belong to AppModel rather than a cancellable view task;
+profile, storage and device-name reads run independently and publish only for
+the requesting identity. A paired app shows its tabs immediately even when its
+listing cache is empty, rather than blocking all screens behind drive_open.
+This removes confirmed UI dependencies; the exact timing of the reported
+Settings stall was not captured. Sync now is now in the top bar of Auto sync
+and the Photos/Files source screens after the user reported that the existing
+button below the fold was not available on the Photos screen.
+
+The combined signed app/extension and Linux service builds passed static checks.
+Installed on cPhone and MiniPC at 10:11–10:12 Taipei. Native binary SHA-256:
+`1ccbc2cb3cb3bce1403686e212cd8e73e38b894d39aecaa7d7e1910d1c73c7c4`.
+Rollback: `lifedrive-identity/async-finalize-rollback.yC1fMu`. No tests were run;
+interactive Settings, the new controls and another overnight run remain to be
+observed. Leither was not restarted; no public installer release was published.
+
+## Small-photo latency (2026-09-11)
+
+The user reported slow syncing of photos only a few megabytes in size. The node
+already had all 3,762,926 bytes of the current photo at observation, so its
+remaining wait was after upload. Slow-phase diagnostics (phase names and elapsed
+milliseconds only, without filenames, handles, identities or content) recorded
+scratch finalization at 568 ms and 3,492 ms, and completion requests at 682 ms,
+1,010 ms and 4,683 ms. These are live observations, not a controlled benchmark
+or a measurement of the phone's preparation/network time.
+
+The app now sends a file that fits the advertised maximum chunk size in one
+request (currently up to 4 MiB), instead of starting it at 1 MiB. Large uploads
+retain their adaptive chunks and acknowledged-offset resume. Finalization
+polling starts after 250 ms and backs off to at most two seconds, replacing the
+fixed three-second sleep. Neither change bypasses the node's request-size limits
+or treats an unfinished save as complete.
+
+The service now starts deferred scratch finalization before rebuilding the
+drive's working tree. That tree is rebuilt only once finalization is ready and
+publication can proceed, under the existing drive gate. The early phase checks
+the actual staged byte count and server-owned scratch identity; final publication
+still revalidates size and preserves conflict/commit checks. Pending checks
+continue to avoid storage operations entirely.
+
+Signed iPhone/extension and Linux service builds plus static whitespace checks
+passed. Installed on cPhone and MiniPC at 10:21–10:22 Taipei; native SHA-256:
+`3d8a2753ddce8f6269148b1fd593975e25e029cd5e404bfa24df7e8065f79dd1`.
+Rollback: `lifedrive-identity/small-photo-rollback.a5qHia`. No tests were run;
+end-to-end speed improvement has not yet been quantified.

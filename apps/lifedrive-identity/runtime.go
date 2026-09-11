@@ -71,11 +71,13 @@ type runtime struct {
 	// Guards `sessions` alone. Requests no longer hold the service lock across
 	// a Leither call, so two of them can be logging in at the same time, and a
 	// Go map does not survive that.
-	sessionsMu  sync.Mutex
-	sessions    map[string]session
-	storageMu   sync.Mutex
-	postersOnce sync.Once
-	posters     *posterCache
+	sessionsMu      sync.Mutex
+	sessions        map[string]session
+	storageMu       sync.Mutex
+	uploadBackupsMu sync.Mutex
+	uploadBackups   map[string]*uploadBackupJob
+	postersOnce     sync.Once
+	posters         *posterCache
 }
 
 // prepare runs before the service accepts requests, so its compatibility
@@ -112,6 +114,16 @@ func newRuntime(cfg config) *runtime {
 	client.Timeout = 45 * time.Second
 	rt := &runtime{cfg: cfg, sessions: map[string]session{}}
 	client.UseService(&rt.rpc)
+	// Finalizing a large staged video can outlast ordinary metadata/chunk RPCs.
+	// Give only MMBackup a longer deadline, within the HTTP server's five-minute
+	// response window; do not slow failure detection for other operations.
+	commitClient := core.NewClient(strings.TrimRight(cfg.Upstream, "/") + "/webapi/")
+	commitClient.Timeout = 3 * time.Minute
+	var commitRPC struct {
+		MMBackup func(string, string, string, ...string) (string, error)
+	}
+	commitClient.UseService(&commitRPC)
+	rt.rpc.MMBackup = commitRPC.MMBackup
 	return rt
 }
 func (rt *runtime) command(args ...string) error {

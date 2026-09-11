@@ -5,36 +5,46 @@ actor NodeEndpoint {
     private let nodeID: String
     private var resolved: URL?
     private var resolving: Task<URL?, Never>?
+    private var resolutionID: UUID?
 
     init(nodeID: String) {
         self.nodeID = nodeID
         let cached = UserDefaults.standard.string(forKey: Self.cacheKey(nodeID)).flatMap(URL.init(string:))
-        // Drop addresses saved by builds that routed through the old gateway.
-        if let cached, cached.host != "gw.inoku.uk" {
-            resolved = cached
-        } else {
-            UserDefaults.standard.removeObject(forKey: Self.cacheKey(nodeID))
-        }
+        if let cached, cached.host != "gw.inoku.uk" { resolved = cached }
     }
 
     private static func cacheKey(_ nodeID: String) -> String { "lifedrive.node-endpoint.\(nodeID)" }
 
     func current() async -> URL? {
         guard !Task.isCancelled else { return nil }
+        // Use the last address immediately, but always start or join a fresh
+        // discovery race. The winner replaces it for subsequent requests.
+        if resolving == nil {
+            let request = UUID()
+            resolutionID = request
+            resolving = Task {
+                let endpoint = await firstResponding(await bootstrapAddresses())
+                finishResolution(endpoint, request: request)
+                return endpoint
+            }
+        }
         if let resolved { return resolved }
-        if let resolving { return await resolving.value }
-        let task = Task { await firstResponding(await bootstrapAddresses()) }
-        resolving = task
-        let endpoint = await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
-        resolving = nil
+        let endpoint = await resolving?.value
+        return Task.isCancelled ? nil : endpoint
+    }
+
+    private func finishResolution(_ endpoint: URL?, request: UUID) {
+        guard resolutionID == request else { return }
         if let endpoint {
             resolved = endpoint
             UserDefaults.standard.set(endpoint.absoluteString, forKey: Self.cacheKey(nodeID))
         }
-        return endpoint
+        resolving = nil
+        resolutionID = nil
     }
 
     func retire() {
+        // Let an already-running race replace the failed cached route.
         resolved = nil
         UserDefaults.standard.removeObject(forKey: Self.cacheKey(nodeID))
     }
@@ -253,9 +263,11 @@ actor NodeEndpoint {
     /// back.
     static func routable(_ advertised: [String]) -> [URL] {
         var lan: [URL] = [], wide: [URL] = []
+        var seen = Set<String>()
         for address in advertised {
             guard let url = URL(string: "http://\(address.trimmingCharacters(in: .whitespaces))"),
-                  let host = url.host, !host.isEmpty else { continue }
+                  let host = url.host, !host.isEmpty,
+                  seen.insert(url.absoluteString).inserted else { continue }
             switch kind(of: host) {
             case .unusable: continue
             case .local: lan.append(url)
@@ -283,22 +295,22 @@ actor NodeEndpoint {
     /// The identity check is not optional: 192.168.1.5 exists on every network,
     /// so away from home it may not fail but answer, from a different machine.
     ///
-    /// Two at a time, as Tweet-iOS probes providers, to avoid stampeding a small
-    /// node -- its other path uses four, but that one aims at large access nodes.
+    /// Race four distinct addresses at a time. Only try the next batch when
+    /// every candidate in the previous batch failed the identity check.
     private func firstResponding(_ candidates: [URL]) async -> URL? {
-        for pair in stride(from: 0, to: candidates.count, by: 2).map({
-            Array(candidates[$0..<min($0 + 2, candidates.count)])
+        for batch in stride(from: 0, to: candidates.count, by: 4).map({
+            Array(candidates[$0..<min($0 + 4, candidates.count)])
         }) {
             guard !Task.isCancelled else { return nil }
-            if let winner = await race(pair) { return winner }
+            if let winner = await race(batch) { return winner }
         }
         return nil
     }
 
-    private func race(_ pair: [URL]) async -> URL? {
+    private func race(_ batch: [URL]) async -> URL? {
         await withTaskGroup(of: URL?.self) { group in
             let expected = nodeID
-            for candidate in pair {
+            for candidate in batch {
                 group.addTask {
                     let identity = try? await HproseClient(endpoint: candidate, timeout: 4)
                         .invoke("GetVar", [.string(""), .string("hostid")])

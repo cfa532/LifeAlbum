@@ -110,6 +110,12 @@ private struct SyncAppBackupsView: View {
         }
         .navigationTitle(app.name)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Sync now") { sync.syncNow() }
+                    .disabled(!sync.photosEnabled && !sync.filesEnabled)
+            }
+        }
         .refreshable { await model.refresh() }
         .task { await model.refresh() }
     }

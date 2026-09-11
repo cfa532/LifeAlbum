@@ -43,7 +43,7 @@ func (rt *runtime) nativeWrite(u *user, entry string, values map[string]string, 
 	_, reused := rt.sessions[u.ID]
 	rt.sessionsMu.Unlock()
 	result, handled, err := rt.writeOnce(u, entry, values, chunk)
-	if err != nil && handled && reused {
+	if err != nil && handled && reused && err != errUploadFinalization {
 		rt.forget(u)
 		result, handled, err = rt.writeOnce(u, entry, values, chunk)
 	}
@@ -51,9 +51,18 @@ func (rt *runtime) nativeWrite(u *user, entry string, values map[string]string, 
 }
 
 func (rt *runtime) writeOnce(u *user, entry string, values map[string]string, chunk []byte) (map[string]any, bool, error) {
+	// Polling must not open/reset a MiMei while its background finalization
+	// holds a storage lock. Authority and scratch identity were checked upstream.
+	if entry == "upload_complete" && values["defer_finalize"] == "1" && rt.uploadBackupPending(values["scratch_mid"]) {
+		return map[string]any{"state": "finalizing"}, true, nil
+	}
 	sid, err := rt.login(u)
 	if err != nil {
 		return nil, true, err
+	}
+	if entry == "upload_complete" && values["defer_finalize"] == "1" && !rt.uploadBackupReady(values["scratch_mid"]) {
+		result, err := rt.startDeferredUpload(sid, values)
+		return result, true, err
 	}
 	switch entry {
 	case "folder_create", "object_move", "object_copy", "object_trash", "trash_restore", "object_purge", "upload_complete":

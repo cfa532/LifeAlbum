@@ -1,6 +1,20 @@
 package main
 
-import "fmt"
+import (
+	"fmt"
+	"log"
+	"time"
+)
+
+// Slow-phase diagnostics contain no file names, handles, identities or content.
+func uploadPhase(name string) func() {
+	started := time.Now()
+	return func() {
+		if elapsed := time.Since(started); elapsed >= 250*time.Millisecond {
+			log.Printf("LifeDrive upload phase=%s duration_ms=%d", name, elapsed.Milliseconds())
+		}
+	}
+}
 
 // Uploads, served without re-entering the interpreter.
 //
@@ -25,6 +39,110 @@ const (
 	uploadMaxChunkSize     = 4 * 1024 * 1024
 )
 
+type uploadBackupJob struct {
+	done chan struct{}
+	err  error
+}
+
+var errUploadFinalization = fmt.Errorf("lifedrive.upload.finalize_failed")
+
+func (rt *runtime) uploadBackupPending(scratch string) bool {
+	rt.uploadBackupsMu.Lock()
+	defer rt.uploadBackupsMu.Unlock()
+	if job := rt.uploadBackups[scratch]; job != nil {
+		select {
+		case <-job.done:
+			return false
+		default:
+			return true
+		}
+	}
+	return false
+}
+
+func (rt *runtime) uploadBackupReady(scratch string) bool {
+	rt.uploadBackupsMu.Lock()
+	defer rt.uploadBackupsMu.Unlock()
+	if job := rt.uploadBackups[scratch]; job != nil {
+		select {
+		case <-job.done:
+			return true
+		default:
+			return false
+		}
+	}
+	return false
+}
+
+// Starting immutable scratch finalization does not edit the drive tree. Avoid
+// resetting/copying that tree until the job is ready to publish its result.
+func (rt *runtime) startDeferredUpload(sid string, values map[string]string) (map[string]any, error) {
+	scratch := values["scratch_mid"]
+	handle := values["upload_id"]
+	declared := parseInt64(values["size"], -1)
+	if !validMID(scratch) || handle == "" || declared < 0 {
+		return nil, fmt.Errorf("lifedrive.request.invalid_completion")
+	}
+	actual, err := rt.rpc.MFGetSize(handle)
+	if err != nil {
+		handle, err = rt.rpc.MMOpen(sid, scratch, "cur")
+		if err != nil || handle == "" {
+			return nil, fmt.Errorf("lifedrive.upload.complete_failed")
+		}
+		defer func() { _ = rt.rpc.MMClose(handle) }()
+		actual, err = rt.rpc.MFGetSize(handle)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("lifedrive.upload.complete_failed")
+	}
+	if actual != declared {
+		return nil, fmt.Errorf("lifedrive.upload.size_mismatch")
+	}
+	_ = rt.rpc.MMClose(handle)
+	if _, err := rt.prepareUploadBackup(sid, scratch); err != nil {
+		return nil, errUploadFinalization
+	}
+	return map[string]any{"state": "finalizing"}, nil
+}
+
+// Clients that support polling need not hold Leither's interpreter entry open
+// while a large immutable upload is finalized. Only the server-owned scratch
+// object is changed here; publication still happens under the drive gate.
+func (rt *runtime) prepareUploadBackup(sid, scratch string) (bool, error) {
+	rt.uploadBackupsMu.Lock()
+	defer rt.uploadBackupsMu.Unlock()
+	if rt.uploadBackups == nil {
+		rt.uploadBackups = map[string]*uploadBackupJob{}
+	}
+	if job := rt.uploadBackups[scratch]; job != nil {
+		select {
+		case <-job.done:
+			if job.err != nil {
+				delete(rt.uploadBackups, scratch)
+			}
+			return false, job.err
+		default:
+			return true, nil
+		}
+	}
+	job := &uploadBackupJob{done: make(chan struct{})}
+	rt.uploadBackups[scratch] = job
+	go func() {
+		defer uploadPhase("scratch_finalize")()
+		_, job.err = rt.rpc.MMBackup(sid, scratch, "upload", "delref=false")
+		close(job.done)
+	}()
+	return true, nil
+}
+
+func (rt *runtime) removeUploadBackup(scratch string) *uploadBackupJob {
+	rt.uploadBackupsMu.Lock()
+	defer rt.uploadBackupsMu.Unlock()
+	job := rt.uploadBackups[scratch]
+	delete(rt.uploadBackups, scratch)
+	return job
+}
+
 func (rt *runtime) uploadEntry(sid string, u *user, entry string, values map[string]string, chunk []byte) (map[string]any, error) {
 	switch entry {
 	case "upload_begin":
@@ -40,6 +158,7 @@ func (rt *runtime) uploadEntry(sid string, u *user, entry string, values map[str
 }
 
 func (rt *runtime) uploadBegin(sid string, u *user, values map[string]string) (map[string]any, error) {
+	defer uploadPhase("begin")()
 	name := cleanName(values["name"])
 	size := parseInt64(values["size"], -1)
 	// The token marks the staging MiMei, which is what stops two uploads running
@@ -69,6 +188,7 @@ func (rt *runtime) uploadBegin(sid string, u *user, values map[string]string) (m
 }
 
 func (rt *runtime) uploadWrite(values map[string]string, chunk []byte) (map[string]any, error) {
+	defer uploadPhase("write")()
 	handle := values["upload_id"]
 	offset := parseInt64(values["offset"], -1)
 	if handle == "" || offset < 0 || len(chunk) == 0 || len(chunk) > uploadMaxChunkSize {
@@ -84,6 +204,7 @@ func (rt *runtime) uploadWrite(values map[string]string, chunk []byte) (map[stri
 }
 
 func (rt *runtime) uploadComplete(sid string, u *user, values map[string]string) (map[string]any, error) {
+	defer uploadPhase("complete_request")()
 	handle := values["upload_id"]
 	declared := parseInt64(values["size"], -1)
 	scratch := values["scratch_mid"]
@@ -96,7 +217,19 @@ func (rt *runtime) uploadComplete(sid string, u *user, values map[string]string)
 	}
 	actual, err := rt.rpc.MFGetSize(handle)
 	if err != nil {
-		return nil, fmt.Errorf("lifedrive.upload.complete_failed")
+		// A previous completion closes the write handle before MMBackup and
+		// publication. If either fails, the journal still holds that closed
+		// handle. Reopen only its server-owned scratch object so retries can
+		// finish without retransmitting a fully received video.
+		handle, err = rt.rpc.MMOpen(sid, scratch, "cur")
+		if err != nil || handle == "" {
+			return nil, fmt.Errorf("lifedrive.upload.complete_failed")
+		}
+		defer func() { _ = rt.rpc.MMClose(handle) }()
+		actual, err = rt.rpc.MFGetSize(handle)
+		if err != nil {
+			return nil, fmt.Errorf("lifedrive.upload.complete_failed")
+		}
 	}
 	// What arrived has to be what was promised before any of it reaches the
 	// drive, or a truncated transfer commits as a whole file.
@@ -136,8 +269,18 @@ func (rt *runtime) uploadComplete(sid string, u *user, values map[string]string)
 		return nil, fmt.Errorf("lifedrive.file.already_exists")
 	}
 	_ = rt.rpc.MMClose(handle)
-	if _, err := rt.rpc.MMBackup(sid, scratch, "upload", "delref=false"); err != nil {
-		return nil, fmt.Errorf("lifedrive.upload.complete_failed")
+	if values["defer_finalize"] == "1" {
+		pending, err := rt.prepareUploadBackup(sid, scratch)
+		if err != nil {
+			return nil, errUploadFinalization
+		}
+		if pending {
+			return map[string]any{"state": "finalizing"}, nil
+		}
+	} else {
+		if _, err := rt.rpc.MMBackup(sid, scratch, "upload", "delref=false"); err != nil {
+			return nil, fmt.Errorf("lifedrive.upload.complete_failed")
+		}
 	}
 	if expected != "" {
 		if err := rt.rpc.FilesRm(sid, targetWork, false, false); err != nil {
@@ -173,11 +316,14 @@ func (rt *runtime) uploadComplete(sid string, u *user, values map[string]string)
 	}
 	// The copy in the drive is content addressed, so releasing the staging
 	// version leaves it intact and reclaims the duplicate reference.
+	cleanupFinished := uploadPhase("scratch_cleanup")
 	if _, err := rt.rpc.MMDelVers(sid, scratch); err != nil {
 		// An unreleased staging object costs space, not correctness, and the
 		// file is already committed.
 		_ = err
 	}
+	cleanupFinished()
+	rt.removeUploadBackup(scratch)
 	mediaType := values["mime_type"]
 	if mediaType == "" || len(mediaType) > 128 {
 		mediaType = mediaTypeOf(target, kindOf(target, false, values["kind"]))
@@ -202,6 +348,7 @@ func (rt *runtime) uploadComplete(sid string, u *user, values map[string]string)
 
 // Only the unpublished working tree is replaced. Caller holds the drive gate.
 func (rt *runtime) resetUploadStage(sid string, u *user) error {
+	defer uploadPhase("tree_reset")()
 	committed := mimeiURL(u.DriveMID, "last", "/")
 	if _, err := rt.rpc.FilesStat(sid, committed); err != nil {
 		return err
@@ -219,7 +366,13 @@ func (rt *runtime) uploadAbort(sid string, values map[string]string) (map[string
 	_ = rt.rpc.MMClose(handle)
 	// An abandoned upload would otherwise leave its staging MiMei behind.
 	if scratch := values["scratch_mid"]; validMID(scratch) {
-		_, _ = rt.rpc.MMDelVers(sid, scratch)
+		if job := rt.removeUploadBackup(scratch); job != nil {
+			// Revocation/abort cannot race deletion against an in-flight backup.
+			// It never publishes this job's result into the user's drive.
+			go func() { <-job.done; _, _ = rt.rpc.MMDelVers(sid, scratch) }()
+		} else {
+			_, _ = rt.rpc.MMDelVers(sid, scratch)
+		}
 	}
 	return map[string]any{"upload_id": handle, "state": "aborted"}, nil
 }

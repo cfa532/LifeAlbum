@@ -34,8 +34,12 @@ final class AppModel: ObservableObject {
     /// as well as fetching the node's shared poster.
     @Published private(set) var mediaGeneration = 0
     private var devicesTask: Task<Void, Never>?
+    private var devicesRequestID: UUID?
     private var deviceNameRevision = 0
     private var renamingDevices: Set<String> = []
+    private var settingsTask: Task<Void, Never>?
+    private var settingsRequestID: UUID?
+    @Published private(set) var settingsLoading = false
     @Published private(set) var storage: StorageSettings?
     @Published private(set) var profile: OwnerProfile?
     @Published private(set) var serverVersion = ""
@@ -156,19 +160,24 @@ final class AppModel: ObservableObject {
     /// first, which is what the rebuilding would otherwise cause.
     func loadDevices() {
         guard devicesTask == nil, let client else { return }
+        let request = UUID()
+        devicesRequestID = request
         devicesLoading = true
         let administrator = identity?.household?.administrator == true
         let expected = identity
         let revision = deviceNameRevision
         devicesTask = Task { [weak self] in
             defer {
-                self?.devicesTask = nil
-                self?.devicesLoading = false
-                if self?.deviceNameRevision != revision { self?.loadDevices() }
+                if self?.devicesRequestID == request {
+                    self?.devicesTask = nil
+                    self?.devicesLoading = false
+                    if self?.deviceNameRevision != revision { self?.loadDevices() }
+                }
             }
             do {
                 let listing = try await client.householdCall("devices.list")
-                guard let self, self.sameDevice(as: expected), self.deviceNameRevision == revision,
+                guard let self, !Task.isCancelled, self.devicesRequestID == request,
+                      self.sameDevice(as: expected), self.deviceNameRevision == revision,
                       self.renamingDevices.isEmpty else { return }
                 self.devices = (listing["devices"]?.listValue ?? []).compactMap(\.mapValue)
                     .sorted { ($0["added_at"]?.intValue ?? 0) < ($1["added_at"]?.intValue ?? 0) }
@@ -179,11 +188,16 @@ final class AppModel: ObservableObject {
                     try self.synchronizeDeviceName(name, expected: expected)
                 }
                 self.pendingDevices = (listing["pending"]?.listValue ?? []).compactMap(\.mapValue)
+                self.saveNodeInfo()
                 guard administrator else { return }
                 let household = try await client.householdCall("household.members")
-                guard self.sameDevice(as: expected) else { return }
+                guard !Task.isCancelled, self.devicesRequestID == request,
+                      self.sameDevice(as: expected) else { return }
                 self.members = (household["members"]?.listValue ?? []).compactMap(\.mapValue)
+                self.saveNodeInfo()
             } catch {
+                guard !Task.isCancelled, self?.devicesRequestID == request,
+                      self?.sameDevice(as: expected) == true else { return }
                 self?.report(error)
             }
         }
@@ -213,6 +227,7 @@ final class AppModel: ObservableObject {
     }
 
     func forgetIdentity() async {
+        cancelSettingsLoad()
         if let credential = identity?.household {
             do { try await FilesIntegration.shared.setEnabled(false, credential: credential) }
             catch { report(error); return }
@@ -223,6 +238,9 @@ final class AppModel: ObservableObject {
             DriveListingCache.forget(nodeID: nodeID)
             DriveClient.forgetDrive(nodeID: nodeID)
         }
+        if let identity { NodeInfoCache.forget(identity) }
+        cancelDevicesLoad()
+        devices = []; pendingDevices = []; members = []; serverVersion = ""
         DeviceIdentityStore.forget()
         client = nil
         backupClient = nil
@@ -238,7 +256,17 @@ final class AppModel: ObservableObject {
     }
 
     private func adopt(_ stored: DeviceIdentity) async {
+        cancelSettingsLoad()
+        cancelDevicesLoad()
         identity = stored
+        let cached = NodeInfoCache.load(for: stored)
+        storage = cached.storage
+        profile = cached.profile
+        serverVersion = cached.version
+        devices = cached.devices.map { $0.mapValues(HproseValue.string) }
+        members = stored.household?.administrator == true
+            ? cached.members.map { $0.mapValues(HproseValue.string) } : []
+        pendingDevices = []
         let drive = DriveClient(identity: stored)
         client = drive
         autoSync.didUpload = { [weak self] in await self?.refresh() }
@@ -259,9 +287,9 @@ final class AppModel: ObservableObject {
             self.backupObjects.append(object)
             self.backupObjects = self.applyingFileChanges(to: self.backupObjects, backups: true)
         }
-        // Only a phone with nothing cached waits. Everyone else is already
-        // looking at their files while the calls below run behind them.
-        stage = objects.isEmpty ? .checking : .ready
+        // A paired phone can use its tabs even with an empty listing cache.
+        // Network access checks must not hold Settings behind the startup screen.
+        stage = .ready
         do {
             try await drive.openDrive()
             stage = .ready
@@ -269,7 +297,10 @@ final class AppModel: ObservableObject {
             // Off the critical path: the version is for the settings screen and
             // is no reason to hold the whole app on a spinner for another round
             // trip, which on a slow connection is what it was doing.
-            serverVersion = (try? await drive.health().version) ?? ""
+            if let version = try? await drive.health().version, sameDevice(as: stored) {
+                serverVersion = version
+                saveNodeInfo()
+            }
         } catch {
             // A phone that cannot reach its node is not an unpaired phone. The
             // identity stays; the screen says what failed and offers a retry.
@@ -875,33 +906,102 @@ final class AppModel: ObservableObject {
 
     // MARK: - Settings
 
-    func loadSettings() async {
-        guard let client else { return }
-        let expected = identity
+    private func cancelDevicesLoad() {
+        devicesRequestID = nil
+        devicesTask?.cancel()
+        devicesTask = nil
+        devicesLoading = false
+    }
+
+    private func saveNodeInfo() {
+        guard let identity else { return }
+        var snapshot = NodeInfoSnapshot()
+        snapshot.storage = storage
+        snapshot.profile = profile
+        snapshot.version = serverVersion
+        // A concurrent Settings refresh must not persist an unconfirmed rename.
+        snapshot.devices = renamingDevices.isEmpty
+            ? NodeInfoSnapshot.displayRows(devices) : NodeInfoCache.load(for: identity).devices
+        snapshot.members = NodeInfoSnapshot.displayRows(members)
+        NodeInfoCache.save(snapshot, for: identity)
+    }
+
+    private enum SettingsPart: CaseIterable, Sendable { case storage, profile, deviceName, version }
+
+    /// Own the load independently of SwiftUI rebuilding or removing Settings.
+    /// Each result becomes visible as it arrives; storage cannot hold up profile.
+    func loadSettings() {
+        guard settingsTask == nil, let client, let expected = identity else { return }
+        let request = UUID()
         let revision = deviceNameRevision
-        do {
-            storage = try? await client.storage()
-            profile = try await client.profile()
-            if let expected, let credential = expected.household {
-                let binding = try await client.householdCall("identity.get")
-                if sameDevice(as: expected), deviceNameRevision == revision,
-                   !renamingDevices.contains(credential.deviceID),
-                   binding["device_id"]?.stringValue == expected.household?.deviceID,
-                   let name = binding["label"]?.stringValue {
-                    try synchronizeDeviceName(name, expected: expected)
+        settingsRequestID = request
+        settingsLoading = true
+        settingsTask = Task { [weak self] in
+            guard let self else { return }
+            await withTaskGroup(of: Void.self) { group in
+                for part in SettingsPart.allCases {
+                    group.addTask { @MainActor in
+                        await self.loadSettingsPart(part, client: client, expected: expected,
+                                                    request: request, revision: revision)
+                    }
                 }
             }
+            guard self.settingsRequestID == request else { return }
+            self.settingsTask = nil
+            self.settingsLoading = false
+        }
+    }
+
+    private func cancelSettingsLoad() {
+        settingsRequestID = nil
+        settingsTask?.cancel()
+        settingsTask = nil
+        settingsLoading = false
+    }
+
+    private func loadSettingsPart(_ part: SettingsPart, client: DriveClient,
+                                  expected: DeviceIdentity, request: UUID, revision: Int) async {
+        func stillCurrent() -> Bool {
+            !Task.isCancelled && settingsRequestID == request && sameDevice(as: expected)
+        }
+        do {
+            switch part {
+            case .version:
+                let value = try await client.health().version
+                guard stillCurrent() else { return }
+                serverVersion = value
+            case .storage:
+                let value = try await client.storage()
+                guard stillCurrent() else { return }
+                storage = value
+            case .profile:
+                let value = try await client.profile()
+                guard stillCurrent() else { return }
+                profile = value
+            case .deviceName:
+                guard let credential = expected.household else { return }
+                let binding = try await client.householdCall("identity.get")
+                guard stillCurrent(), deviceNameRevision == revision,
+                      !renamingDevices.contains(credential.deviceID),
+                      binding["device_id"]?.stringValue == credential.deviceID,
+                      let name = binding["label"]?.stringValue else { return }
+                try synchronizeDeviceName(name, expected: expected)
+            }
+            saveNodeInfo()
         } catch {
+            guard stillCurrent() else { return }
             report(error)
         }
     }
 
     /// Returns an error for the editor to show without dismissing the draft.
     func setStorageLimit(gb: Int) async -> String? {
-        guard let client else { return "Connect to a node before changing its storage limit." }
+        guard let client, let expected = identity else { return "Connect to a node before changing its storage limit." }
         do {
             let saved = try await client.setStorageLimit(gb: gb)
+            guard sameDevice(as: expected) else { return nil }
             storage = saved
+            saveNodeInfo()
             showToast(saved.restartRequired
                       ? "Storage limit saved. Restart Leither for it to take effect."
                       : "Storage limit saved.", duration: .seconds(6))
@@ -913,9 +1013,12 @@ final class AppModel: ObservableObject {
 
     /// Returns an error for the editor to show without dismissing the draft.
     func setProfile(displayName: String, bio: String) async -> String? {
-        guard let client else { return "Connect to a node before changing your username." }
+        guard let client, let expected = identity else { return "Connect to a node before changing your username." }
         do {
-            profile = try await client.setProfile(displayName: displayName, bio: bio)
+            let saved = try await client.setProfile(displayName: displayName, bio: bio)
+            guard sameDevice(as: expected) else { return nil }
+            profile = saved
+            saveNodeInfo()
             showToast("Username saved.")
             return nil
         } catch {

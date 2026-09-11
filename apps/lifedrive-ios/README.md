@@ -334,10 +334,15 @@ for the remaining phone-approval and invitation-sharing checks.
 Photos sync oldest capture dates first. iOS Files sync oldest modification dates
 first across all selected folders, with creation dates as fallback. Undated
 items are checked first. Source sections in Auto sync and Synced show the latest
-source date confirmed during the current/latest scan, separate from when the
-scan completed. A Live Photo advances the date only after all its original
+source date confirmed across scans, separate from when the scan completed.
+A Live Photo advances the date only after all its original
 resources are confirmed. Failed copies do not advance progress. Dates are saved
-locally per account/device/source and rebuilt during each scan.
+locally per account/device/source and retained across interrupted scans.
+Photos and Files run as independent workers, each sequential and oldest first,
+so a long video or unavailable source does not prevent the other from starting.
+Saved-copy receipt counts remain visible separately from the current file's
+upload percentage. A new scan checks receipts against the node listing and
+skips completed copies; Files still hashes source files to detect changes.
 
 Backups show confirmed upload percentage and byte counts, then a separate final
 save stage. On iOS 26 or later, enabling backup, choosing backup folders or
@@ -351,10 +356,25 @@ foreground backup with resumable uploads.
 iOS controls scheduling and can expire the task; cancelling the system progress
 UI also stops the worker without immediate resubmission. Force-quitting stops
 execution. Tap **Sync now** to resume after an interruption. Checkpoints preserve
-the node's confirmed offset; unfinished uploads expire after 30 minutes without
-progress and then start again. Source providers may require unlocking before
+the node's confirmed offset. The September 11 native-service update retains
+unfinished backup uploads for seven days without writes; ordinary Files uploads
+retain their 30-minute expiry. Expired or lost staging cannot be recovered.
+Source providers may require unlocking before
 originals can be prepared. Backup bytes travel directly from the phone to its
-node. No additional background GPU entitlement or node update is needed.
+node. The seven-day retention requires the matching native-service update.
+No additional background GPU entitlement is needed.
+
+Final saving uses short status requests on the matching native service: the
+node finalizes the staged upload while the phone polls until publication is
+confirmed. Interrupted final-save retries reopen the authorized staging object
+and verify its size, avoiding a resend merely because its old handle was closed.
+Sync now is available in the top bar of Auto sync and Photos/Files source screens.
+Settings reads run independently in a model-owned task; opening the tabs does
+not wait for the node's initial access check, even with an empty listing cache.
+
+Small files that fit the node's advertised chunk limit (currently 4 MiB) use one
+upload request. Final-save status checks start at 250 ms and back off to two
+seconds; the node delays rebuilding the working tree until publication is ready.
 
 ## Backup edits and Trash
 
@@ -374,3 +394,23 @@ images retain their icon until a preview is available. Original content is
 fetched on explicit open/play or download. Previously opened preview-cache
 copies are retained under the existing cache policy. The complete backups
 remain stored on the node.
+
+### Route refresh and cached node information (2026-09-11)
+
+Each node-address request starts or joins fresh discovery. While it runs, the
+last known IP is usable immediately. Discovery retrieves the node's advertised
+IPs through Leither `GetVar("", "ips", nodeID)` and races distinct addresses in
+batches of four, validating the returned node identity. A successful winner
+replaces the cache for subsequent requests; an in-flight upload is not restarted
+just because a different address wins. A failed discovery preserves the previous
+address until a transport failure retires it. Concurrent callers of the same
+resolver share discovery, and cancelling one screen does not cancel that race.
+
+Settings restores saved storage, profile and server-version information; My
+devices restores its display rows and, for administrators, member rows. These
+metadata snapshots live in the protected caches directory, scoped to the user,
+drive and enrolled device. Opening either page refreshes its information without
+clearing existing values first. Successful edits update the cache, stale results
+from another pairing are ignored, and forgetting the identity removes its cache.
+Pending approval codes and credentials are excluded. These caches are display
+information only; the node still authorizes every management operation.

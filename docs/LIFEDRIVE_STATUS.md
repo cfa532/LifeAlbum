@@ -76,8 +76,10 @@ LifeDrive and explicitly required storage connected to the phone's charging
 port; see the [closed discovery record](LIFEDRIVE_WECHAT_SYNC.md). The general
 Files provider remains available for reads, new files/folders and version-checked
 updates, with synthetic upload, overwrite and download verified on cPhone. The MApp and native service have no automatic implementation
-parity check. The private release workflow token remains unconfigured; repair it
-for the next automated release.
+parity check. Release authentication was repaired on September 10: the dedicated
+repository-scoped token is configured and the GitHub Actions credential check
+passed. See the [release runbook](LIFEDRIVE_NPM_INSTALLER_RELEASE.md#31-source-repository-token)
+for permissions, expiration, and rotation verification.
 
 ## 2026-09-11 — Connection races and page caches
 

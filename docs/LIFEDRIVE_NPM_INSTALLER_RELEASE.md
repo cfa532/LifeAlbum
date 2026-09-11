@@ -67,7 +67,37 @@ Create a `LifeAlbum` Actions secret named `LIFEDRIVE_RELEASE_TOKEN`. It must aut
 - Create a GitHub release.
 - Upload or replace the installer release assets.
 
-Use a dedicated, least-privilege GitHub token. For a fine-grained token, grant the public installer repository read/write access to contents and workflows. An empty or expired secret causes the source workflow to stop at “Synchronize the public installer repository”; the source repository's default workflow token cannot write to another repository.
+Use a dedicated, least-privilege GitHub token. For a fine-grained token, grant the public installer repository read/write access to contents and workflows. The source repository's default workflow token cannot write to another repository. The workflow now checks for this secret and verifies authenticated Git push access before building, with a clear failure when the credential is missing or invalid.
+
+Create the token under the `cfa532` account with access to **only**
+`lifedrive-installer`, **Contents: Read and write**, and **Workflows: Read and
+write** (Metadata read access is automatic). Store its value directly in the
+private repository's Actions secret; never put it in a command argument, log,
+source file, or release asset. Record its expiration date here after setup and
+rotate the secret before it expires. The dedicated `LifeDrive installer release`
+token created on September 10, 2026 expires on **September 10, 2027**. Do not reuse
+a developer's broad GitHub CLI login credential as the release secret.
+
+The initial credential-only verification passed in [run 34435184333](https://github.com/cfa532/LifeAlbum/actions/runs/34435184333)
+on September 10, 2026: API authentication, public clone, and Git push dry run
+succeeded, and packaging was skipped.
+
+After setting or rotating the secret, run the credential-only workflow:
+
+```bash
+gh workflow run lifedrive-release.yml --repo cfa532/LifeAlbum \
+  --ref main -f verify_credentials=true
+```
+
+This checks authentication and negotiates an authenticated Git push with
+`--dry-run`; it changes no refs or releases and skips all packaging. It does not
+exercise workflow-file updates or release-asset uploads. The next new-version
+release verifies those operations. `gh auth setup-git` is required on the runner
+so Git uses the same dedicated token as GitHub CLI.
+
+For an actual manual release, supply `release_tag`; checkout uses that exact tag
+rather than the workflow dispatch branch. Do not rerun an already published
+release merely to verify a token, since old workflows can replace its assets.
 
 ### 3.2 npm trusted publishing
 
@@ -262,7 +292,7 @@ Create or update the public GitHub release and upload the same standalone assets
 
 Symptom: synchronization fails immediately and the log shows that `GH_TOKEN` is empty.
 
-Action: create or repair the `LifeAlbum` secret `LIFEDRIVE_RELEASE_TOKEN`, confirm its access to `cfa532/lifedrive-installer`, and rerun the failed job or dispatch the workflow with the existing tag.
+Action: create or repair the `LifeAlbum` secret `LIFEDRIVE_RELEASE_TOKEN`, then run the credential-only check from Section 3.1. Resume the release only if it has not already been completed through the fallback. Do not rerun an old publishing workflow against an already published version just to check authentication.
 
 ### Public repository updated but npm version is missing
 

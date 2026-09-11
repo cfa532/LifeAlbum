@@ -32,4 +32,25 @@ The release contains the refreshed browser pairing screen, saved browser session
 
 The Go server build, identity-service cross-builds for Linux/macOS amd64/arm64, full hosted web build, and separate LifeDrive Vue build passed. Archive paths were inspected against the release allowlist; checksums passed locally and on MiniPC. No test suites were run during this release. Earlier requested iOS simulator verification is recorded separately.
 
-[Private release workflow 34433908292](https://github.com/cfa532/LifeAlbum/actions/runs/34433908292) built successfully but failed public synchronization with an empty `GH_TOKEN`. The existing `LIFEDRIVE_RELEASE_TOKEN` configuration still needs repair. The documented fallback published assets from the exact tagged source and used the public repository's successful OIDC workflow; npm was not published from the developer machine.
+[Private release workflow 34433908292](https://github.com/cfa532/LifeAlbum/actions/runs/34433908292) built successfully but failed public synchronization with an empty `GH_TOKEN`. At publication time, `LIFEDRIVE_RELEASE_TOKEN` was still missing; it was repaired in the follow-up below. The documented fallback published assets from the exact tagged source and used the public repository's successful OIDC workflow; npm was not published from the developer machine.
+
+## Release authentication repaired
+
+On September 10, the dedicated fine-grained `LifeDrive installer release` token
+was created and stored directly as the private repository's encrypted
+`LIFEDRIVE_RELEASE_TOKEN` Actions secret. It permits Contents and Workflows write
+access only to `cfa532/lifedrive-installer`, with automatic Metadata read access,
+no account permissions, and expiration on September 10, 2027. The broad local
+GitHub CLI login credential was not reused.
+
+Workflow commit `f6e85f95f8445466099c6bd46782accd4b752462` adds an early credential
+check, explicit Git credential-helper setup, and a credential-only dispatch mode.
+Manual release builds now check out the requested tag and record its actual source
+commit in release notes. Workflow static validation with actionlint passed.
+
+[GitHub Actions run 34435184333](https://github.com/cfa532/LifeAlbum/actions/runs/34435184333)
+passed API authentication as `cfa532`, cloned the public repository, and completed
+an authenticated `git push --dry-run`. Packaging was skipped; no public refs,
+assets, or npm versions were changed by this verification. Workflow-file updates
+and release-asset uploads with this credential remain for the next new-version
+release to exercise.

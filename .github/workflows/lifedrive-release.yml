@@ -8,17 +8,56 @@ on:
     inputs:
       release_tag:
         description: Public installer release tag, for example lifedrive-v0.5.0
-        required: true
+        required: false
+      verify_credentials:
+        description: Check release authentication without building or publishing
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
+  credentials:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify public installer authentication
+        env:
+          GH_TOKEN: ${{ secrets.LIFEDRIVE_RELEASE_TOKEN }}
+          GH_PROMPT_DISABLED: "1"
+          GIT_TERMINAL_PROMPT: "0"
+          RELEASE_REPOSITORY: cfa532/lifedrive-installer
+          VERIFY_ONLY: ${{ inputs.verify_credentials }}
+          DISPATCH_TAG: ${{ inputs.release_tag }}
+          REF_TAG: ${{ github.ref_name }}
+        run: |
+          if [[ -z "$GH_TOKEN" ]]; then
+            echo "::error::Missing LIFEDRIVE_RELEASE_TOKEN. Add the LifeAlbum Actions secret with Contents and Workflows write access to cfa532/lifedrive-installer."
+            exit 1
+          fi
+          if [[ "$VERIFY_ONLY" != "true" ]]; then
+            RELEASE_TAG="${DISPATCH_TAG:-$REF_TAG}"
+            if [[ ! "$RELEASE_TAG" =~ ^lifedrive-v[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.-]+)?$ ]]; then
+              echo "::error::A valid lifedrive-v release tag is required."
+              exit 1
+            fi
+          fi
+          gh api user --jq '"Authenticated release user: " + .login'
+          gh auth setup-git --hostname github.com
+          gh repo clone "$RELEASE_REPOSITORY" public-access-check -- --depth=1 --branch main
+          git -C public-access-check push --dry-run origin HEAD:main
+          echo "Release credential and Git push authentication verified; no refs or releases changed."
+
   package:
+    needs: credentials
+    if: ${{ !inputs.verify_credentials }}
     runs-on: ubuntu-latest
     steps:
       - name: Check out source
         uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release_tag || github.ref }}
+          persist-credentials: false
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -83,6 +122,7 @@ jobs:
             echo "Invalid LifeDrive release tag: $RELEASE_TAG" >&2
             exit 1
           fi
+          gh auth setup-git --hostname github.com
           gh repo clone "$RELEASE_REPOSITORY" public-installer
           mkdir -p public-installer/bin public-installer/dist public-installer/.github/workflows
           cp apps/lifedrive-server/PUBLIC_RELEASE_README.md public-installer/README.md
@@ -107,9 +147,10 @@ jobs:
           REF_TAG: ${{ github.ref_name }}
         run: |
           RELEASE_TAG="${DISPATCH_TAG:-$REF_TAG}"
+          SOURCE_SHA="$(git rev-parse HEAD)"
           gh release view "$RELEASE_TAG" --repo "$RELEASE_REPOSITORY" >/dev/null 2>&1 || \
             gh release create "$RELEASE_TAG" --repo "$RELEASE_REPOSITORY" --title "$RELEASE_TAG" \
-              --notes "LifeDrive installer assets built from private source revision $GITHUB_SHA."
+              --notes "LifeDrive installer assets built from private source revision $SOURCE_SHA."
           gh release upload "$RELEASE_TAG" --repo "$RELEASE_REPOSITORY" \
             lifedrive-install.sh \
             lifedrive-bundle.tar.gz \

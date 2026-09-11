@@ -54,7 +54,9 @@ offer the existing HTTP browser client, with the sender node ID and `#share=`
 token retained. Landing pages have no analytics and do not cache share links.
 
 The domain routes and association file were deployed and verified on 2026-09-11.
-The iOS app and node adapters are source changes: distribute a newly signed app
-with the Associated Domains capability and deploy the updated identity service
-for household saves, or the updated MApp for legacy Files imports. No npm
-installer release or node publication is implied by deploying the link worker.
+The iOS app is installed on cPhone, and the matching identity service and MApp
+are deployed on MiniPC. The public installer is `@inoku/lifedrive@0.7.23`;
+the static browser fallback is also updated. The separate domain publication
+does not itself update an installed app or node. See the
+[deployment receipt](LIFEDRIVE_RELEASE_2026-09-11.md), including MiniPC's outstanding
+`last` interpreter-cache limitation and the absence of interactive pin tests.

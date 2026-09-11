@@ -1,6 +1,6 @@
 # LifeDrive implementation and staging status
 
-Last verified: 2026-09-10. This page separates the current development build from
+Last verified: 2026-09-11. This page separates the current development build from
 the published installer and older session snapshots. See the
 [documentation index](README.md) for architecture, runbooks and historical evidence.
 
@@ -8,7 +8,8 @@ the published installer and older session snapshots. See the
 
 | Component | Last verified state |
 |---|---|
-| Published installer baseline | `@inoku/lifedrive` 0.7.22; npm `latest` verified; see [September 10 release verification](LIFEDRIVE_RELEASE_2026-09-10.md) |
+| Published installer baseline | `@inoku/lifedrive` 0.7.23; npm `latest` and both workflows verified; see [September 11 deployment](LIFEDRIVE_RELEASE_2026-09-11.md) |
+| Shared-file deployment | `inoku.uk` routes live; app installed on cPhone; native pin adapter installed on MiniPC; browser fallback updated. MiMei version 182 reports 0.7.23; interpreted `last` health remains cached at 0.7.22. See the deployment receipt for this limitation. |
 | MiniPC MApp | Published version `176`; explicit health and static assets report 0.7.22; interpreted `last` health cache refresh remains outstanding |
 | MiniPC identity service | Matching 0.7.22 release binary installed and service health verified |
 | iOS development app | Signed build installed in the paired iPhone 17 simulator |

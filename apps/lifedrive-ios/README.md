@@ -4,8 +4,10 @@ The phone client, and the sibling of `apps/inoku-web-demo`. It browses and manag
 the user's drive, keeps its independent device key in Keychain, and approves
 browser pairing by scanning a QR code. Household browsers use their own temporary
 keys and HTTP-compatible signing libraries; they do not receive the phone's key.
-Public sharing and anonymous delivery remain legacy-mode features and are not
-enabled through the household service.
+Household files with IPFS CIDs can be shared through `inoku.uk`; recipients pin
+them on their paired node and then use the existing Files menu to download to
+iPhone. Token-controlled public sharing and anonymous delivery remain legacy-mode
+features. See [shared links](../../docs/LIFEDRIVE_SHARED_LINKS.md).
 
 See [current implementation and staging status](../../docs/LIFEDRIVE_STATUS.md)
 for deployment and verification boundaries, and [browser pairing](../../docs/LIFEDRIVE_QR_LOGIN.md)

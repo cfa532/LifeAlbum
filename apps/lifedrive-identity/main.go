@@ -724,7 +724,7 @@ func (s *service) lockDrive(mid string) func() {
 
 func serialDriveOperation(op string) bool {
 	switch op {
-	case "backup_copy_to_files", "folder_create", "object_move", "object_copy", "object_trash", "trash_restore", "object_purge",
+	case "ipfs_pin", "backup_copy_to_files", "folder_create", "object_move", "object_copy", "object_trash", "trash_restore", "object_purge",
 		"upload_begin", "upload_write", "upload_complete", "upload_abort":
 		return true
 	}
@@ -736,6 +736,7 @@ func serialDriveOperation(op string) bool {
 // the final MiMei commit cannot protect a shared staging tree from lost edits.
 func (s *service) entry(u *user, d *device, r request) (any, error) {
 	allowed := map[string]bool{"health": true, "access_check": true, "drive_open": true, "drive_list": true, "file_get_info": true, "file_read": true, "video_poster": true, "folder_create": true, "object_move": true, "object_copy": true, "backup_copy_to_files": true, "object_trash": true, "trash_list": true, "trash_restore": true, "object_purge": true, "upload_begin": true, "upload_write": true, "upload_complete": true, "upload_abort": true, "storage_get": true, "storage_set_limit": true}
+	allowed["ipfs_pin"] = true
 	if !allowed[r.Op] {
 		return nil, fmt.Errorf("operation %s is not available in household mode", r.Op)
 	}
@@ -745,6 +746,9 @@ func (s *service) entry(u *user, d *device, r request) (any, error) {
 	}
 	if r.Op == "backup_copy_to_files" && area != "files" {
 		return nil, errors.New("copy destination must be Files")
+	}
+	if r.Op == "ipfs_pin" && area != "files" {
+		return nil, errors.New("shared files must be saved in Files")
 	}
 	owner, err := storageUser(u, area)
 	if err != nil {

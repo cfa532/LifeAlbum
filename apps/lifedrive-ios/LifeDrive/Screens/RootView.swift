@@ -3,6 +3,7 @@ import SwiftUI
 struct RootView: View {
     @EnvironmentObject private var model: AppModel
     @State private var settingUp = false
+    @State private var presentedSharedFile: SharedFileLink?
 
     var body: some View {
         Group {
@@ -30,8 +31,26 @@ struct RootView: View {
         // that phone is for, but it is a sheet rather than the only screen:
         // swipe it away to look around, and Settings -> Set up users brings it
         // back. Driven by the stage so a completed pairing closes it.
-        .sheet(isPresented: $settingUp) { PairingView().alert(model) }
-        .onChange(of: model.stage) { _, stage in settingUp = stage == .unpaired }
+        .sheet(isPresented: $settingUp, onDismiss: {
+            presentedSharedFile = model.sharedFileLink
+        }) { PairingView().alert(model) }
+        .fullScreenCover(item: $presentedSharedFile, onDismiss: {
+            model.sharedFileLink = nil
+        }) { link in
+            SharedFileView(link: link).id(link.id).environmentObject(model)
+        }
+        .onChange(of: model.sharedFileLink) { _, link in
+            if settingUp && link != nil {
+                // Wait for setup to finish dismissing before presenting a
+                // recipient view. SwiftUI cannot present both at once.
+                settingUp = false
+            } else {
+                presentedSharedFile = link
+            }
+        }
+        .onChange(of: model.stage) { _, stage in
+            settingUp = stage == .unpaired && model.sharedFileLink == nil
+        }
         // One place to surface whatever the node last refused, so no screen has
         // to carry its own error banner. The sheet carries its own copy and this
         // one stands down while it is up: an alert attached behind a sheet never

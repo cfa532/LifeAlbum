@@ -45,6 +45,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var serverVersion = ""
     @Published var busy = false
     @Published var message: String?
+    @Published var sharedFileLink: SharedFileLink?
     /// The match code a device manager has to confirm, set only while this
     /// device is waiting in the approval queue.
     @Published private(set) var pairingCode: String?
@@ -863,6 +864,9 @@ final class AppModel: ObservableObject {
     }
 
     func shareLink(for share: ShareRecord) async -> String {
+        if !share.isUploadLink, let nodeID = identity?.nodeID {
+            return SharedFileLink.shareURL(token: share.token, nodeID: nodeID).absoluteString
+        }
         guard let node = await client?.nodeURL() else { return "" }
         return "\(node.absoluteString)/#\(share.isUploadLink ? "send" : "share")=\(share.token)"
     }

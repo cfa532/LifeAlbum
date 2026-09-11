@@ -53,6 +53,7 @@ type leitherRPC struct {
 	MFSetCid   func(string, string, string) (string, error)
 	RepoStat   func(string) (any, error)
 	MMDelVers  func(string, string, ...string) (any, error)
+	IpfsPinAdd func(string, bool, string) error
 }
 
 // Leither's lapi.LsLink, redeclared because this service does not import the
@@ -339,6 +340,9 @@ func (rt *runtime) identity(u *user) error {
 	return nil
 }
 func (rt *runtime) entry(u *user, entry string, values map[string]string, chunk []byte) (map[string]any, error) {
+	if entry == "ipfs_pin" {
+		return rt.pinSharedFile(u, values)
+	}
 	// Reads are answered from storage directly. Going through RunMApp meant
 	// asking for the interpreter that the household_request waiting on this
 	// call is already holding.

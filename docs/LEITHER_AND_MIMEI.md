@@ -137,6 +137,32 @@ temporary file -> MFTemp2Files(node path)
 
 This workflow is useful for large uploads and whole-tree assembly. It does not turn `/appDrive` or any other node path into the MiMei identity: the stable identity remains `mid`, and committed readers open a MiMei version.
 
+#### Retaining a received IPFS file
+
+The Leither repository's `lapi/lapi.go` pin interface and `Install.md` entry for
+V0.18.36 document `IpfsPinAdd(sid string, r bool, ps string) error`. The path is
+one string, not a variadic argument list. LifeDrive calls
+`IpfsPinAdd(recipientSID, true, "/ipfs/" + cid)` on the recipient's paired node.
+Recursive pinning retains the complete DAG. The phone does not download and
+re-upload the original to save it on that node.
+
+A CID already present in a received link needs no sender lookup. For a share
+token, resolve the sender's password/expiry gate first; then use `content_id`
+or `FilesStat("", "mm://<share-mid>:last/<name>").Hash`. Do not substitute the
+private drive MID or send the recipient's session to the sender.
+
+To make a pinned item available to LifeDrive's existing Files context menu,
+attach `/ipfs/<cid>` to the recipient's Files tree with `FilesCopy`, flush the
+tree, and commit with `MFSetCid`. This adds a reference to existing content, not
+a second upload. Verify the committed `last` reference before reporting that
+the item was saved in Files. An attachment failure can leave a valid pin;
+report that partial result and allow a retry. Do not unpin it during rollback,
+because other users or files on the same node may retain that CID.
+
+This pin adapter was compiled against the documented RPC signature; live-node
+pin permissions and availability still require deployment verification. See
+[LifeDrive shared links](LIFEDRIVE_SHARED_LINKS.md) for the link and client contract.
+
 ### 5.3 File Operations
 
 The installed CLI exposes the main file lifecycle through the `mimei` and `files` command families:

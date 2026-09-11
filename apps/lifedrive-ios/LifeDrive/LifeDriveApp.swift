@@ -10,6 +10,14 @@ struct LifeDriveApp: App {
             RootView()
                 .environmentObject(model)
                 .task { await model.start() }
+                .onOpenURL { url in
+                    if let link = SharedFileLink(url: url) { model.sharedFileLink = link }
+                }
+                .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
+                    if let url = activity.webpageURL, let link = SharedFileLink(url: url) {
+                        model.sharedFileLink = link
+                    }
+                }
                 .onChange(of: scenePhase, initial: true) { _, phase in
                     model.autoSync.setActive(phase == .active)
                     UIApplication.shared.isIdleTimerDisabled = phase == .active && model.autoSync.isRunning

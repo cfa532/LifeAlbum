@@ -658,6 +658,8 @@ function avatarUrl(cid?:string){return cid?`${LEITHER_NODE_URL}/ipfs/${cid}`:""}
 // distinct-browser count, then returns the locator the page reads over /mm/.
 function formatShareExpiry(value:string){const parsed=Date.parse(value);return Number.isFinite(parsed)?new Date(parsed).toLocaleString():value}
 function shareLinkFor(token:string){
+  const node=nodeId.value||ownerDevice.value?.nodeId||linkedNodeId();
+  if(!demoMode&&isNodeId(node))return `https://inoku.uk/share/${encodeURIComponent(token)}?n=${encodeURIComponent(node)}`;
   // Rewrite ver to "last": the owner's current browsing version must not be
   // pinned into a link someone else opens later. It is rewritten rather than
   // dropped because the node's /entry rejects a request with no ver at all

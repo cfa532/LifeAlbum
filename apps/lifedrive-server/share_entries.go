@@ -619,8 +619,15 @@ func entryShareOpen(c *ctx) (any, error) {
 		if record.Kind == "upload" && shareExhausted(record) {
 			return fail(c, "lifedrive.share.exhausted", "error.share.exhausted", false), nil
 		}
+		cid := ""
+		if record.Kind != "upload" {
+			if stat, err := c.api.FilesStat("", mimeiURL(record.MID, "last", "/"+baseName(record.Path))); err == nil {
+				cid = stat.Hash
+			}
+		}
 		return ok(c, map[string]any{
 			"share": shareView(record), "share_mid": record.MID, "name": baseName(record.Path),
+			"content_id": cid,
 		}), nil
 	}
 	return fail(c, "lifedrive.share.not_found", "error.share.not_found", false), nil

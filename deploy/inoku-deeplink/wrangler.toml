@@ -1,0 +1,12 @@
+name = "inoku-deeplink"
+main = "worker.js"
+compatibility_date = "2026-09-01"
+workers_dev = false
+
+# Only link routes are claimed; the existing inoku.uk website stays in place.
+routes = [
+  { pattern = "inoku.uk/.well-known/apple-app-site-association", zone_name = "inoku.uk" },
+  { pattern = "inoku.uk/apple-app-site-association", zone_name = "inoku.uk" },
+  { pattern = "inoku.uk/share/*", zone_name = "inoku.uk" },
+  { pattern = "inoku.uk/ipfs/*", zone_name = "inoku.uk" }
+]

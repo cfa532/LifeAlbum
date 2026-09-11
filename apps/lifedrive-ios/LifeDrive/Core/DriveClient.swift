@@ -427,6 +427,35 @@ actor DriveClient {
         _ = try await run("share_revoke", ["token": token])
     }
 
+    /// A bounded bare CID, never an arbitrary IPFS/MFS path. Leither validates
+    /// its multihash before pinning. Accept CIDv0 and base32/base58btc CIDv1.
+    static func validSharedCID(_ cid: String) -> Bool {
+        let base58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+        if cid.hasPrefix("Qm") { return cid.count == 46 && cid.allSatisfy { base58.contains($0) } }
+        if cid.hasPrefix("b") { return (10...128).contains(cid.count) && cid.dropFirst().allSatisfy { "abcdefghijklmnopqrstuvwxyz234567".contains($0) } }
+        if cid.hasPrefix("z") { return (10...128).contains(cid.count) && cid.dropFirst().allSatisfy { base58.contains($0) } }
+        return false
+    }
+
+    /// Retain immutable blocks on the recipient's node. No phone upload is involved.
+    func pinSharedCID(_ cid: String, name: String) async throws {
+        guard Self.validSharedCID(cid) else { throw HouseholdError("Invalid IPFS CID.") }
+        if let household {
+            let result = try await household.call("ipfs_pin", ["cid": cid, "name": name])
+            guard result["pinned"]?.boolValue == true else {
+                throw HouseholdError("The node did not confirm that this file was pinned.")
+            }
+        } else {
+            let sid = try await session.sessionID()
+            guard let node = await endpoint.current() else { throw LifeDriveError.node("lifedrive.node.unresolved") }
+            _ = try await HproseClient(endpoint: node).invoke("IpfsPinAdd", [
+                .string(sid), .bool(true), .string("/ipfs/" + cid),
+            ])
+            do { _ = try await run("ipfs_import", ["cid": cid, "name": name]) }
+            catch { throw HouseholdError("The CID was pinned, but could not be added to Files. Update your node or choose another name, then retry. \(error.localizedDescription)") }
+        }
+    }
+
     /// The digest the node compares. It is SHA-256 of "<token>:<password>",
     /// computed here because the MApp's interpreter has no crypto/sha256 -- the
     /// node never sees the password. Salting with the share's own token means

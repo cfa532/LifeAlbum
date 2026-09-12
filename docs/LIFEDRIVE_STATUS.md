@@ -1,6 +1,6 @@
 # LifeDrive implementation and staging status
 
-Last verified: 2026-09-11. This page separates the current development build from
+Last verified: 2026-09-12. This page separates the current development build from
 the published installer and older session snapshots. See the
 [documentation index](README.md) for architecture, runbooks and historical evidence.
 
@@ -8,11 +8,12 @@ the published installer and older session snapshots. See the
 
 | Component | Last verified state |
 |---|---|
-| Published installer baseline | `@inoku/lifedrive` 0.7.23; npm `latest` and both workflows verified; see [September 11 deployment](LIFEDRIVE_RELEASE_2026-09-11.md) |
-| Shared-file deployment | `inoku.uk` routes live; app installed on cPhone; native pin adapter installed on MiniPC; browser fallback updated. MiMei version 182 reports 0.7.23; interpreted `last` health remains cached at 0.7.22. See the deployment receipt for this limitation. |
-| MiniPC MApp | Published version `176`; explicit health and static assets report 0.7.22; interpreted `last` health cache refresh remains outstanding |
-| MiniPC identity service | Matching 0.7.22 release binary installed and service health verified |
-| iOS development app | Signed build installed in the paired iPhone 17 simulator |
+| Published installer baseline | `@inoku/lifedrive` 0.7.24; npm `latest`, assets and both workflows verified; see [September 12 deployment](LIFEDRIVE_RELEASE_2026-09-12.md) |
+| Shared-file deployment | `inoku.uk` routes and browser fallback deployed September 11; retained in 0.7.24. See [September 11 record](LIFEDRIVE_RELEASE_2026-09-11.md). |
+| MiniPC MApp | Published version `184`; explicit health and static assets report 0.7.24; interpreted `last` health displays cached 0.7.23 |
+| MiniPC identity service | Matching 0.7.24 public-release binary installed and service health verified |
+| iOS development app | Signed app and Files extension installed on cPhone; builds and signature verification passed |
+| Durable backup ingress and previews | Installed on MiniPC/cPhone: private node upload queue, independent IPFS conversion, quiet retries, local preview generation and bounded remote reads with nearby prefetch. Runtime backup, speed and cross-device preview observation remain pending. See [release record](LIFEDRIVE_RELEASE_2026-09-12.md). |
 | Storage areas | Separate private Files and Backups containers implemented; installed on MiniPC and cPhone, including File Provider; web update published and live bundle hash verified; node privacy/readback verified; no automated suite run. See [record](LIFEDRIVE_STORAGE_AREAS.md). |
 | Empty Trash | Added independently to Files Trash and Backup Trash on iPhone and web, with confirmation and partial-failure reporting. Installed on cPhone at 21:42 Taipei on 2026-09-10; live web bundle verified. No trash was cleared during deployment. |
 | Backup chronology | Photos by oldest capture date; Files by oldest modification date across all selected folders. Latest confirmed source dates shown in Auto sync and Synced. Signed build passed and installed on cPhone at 21:47 Taipei on 2026-09-10; interactive ordering check pending. |
@@ -26,12 +27,12 @@ the published installer and older session snapshots. See the
 | iOS Files integration candidate | Installed on cPhone and MiniPC; user confirmed Files browsing; synthetic upload, replacement and download verified byte-for-byte; WeChat rejects both folders and the LifeDrive root (`所选位置不正确`); see [implementation boundary](LIFEDRIVE_IOS_FILES_PROVIDER.md) |
 | Physical iPhone | Updated app and Files extension installed on cPhone (iPhone 13), preserving the existing pairing |
 
-The September 10 release includes the earlier development changes and refreshed
-web app. The [hosted demo](https://inoku-lifedrive-demo.jackbmw.chatgpt.site) was
-published separately from the installable npm upgrade. Only the identity service
-was restarted; Leither was left running. Binary hashes, rollback location, cache
-caveat, and publication evidence are in the
-[release record](LIFEDRIVE_RELEASE_2026-09-10.md).
+The September 12 release includes durable node ingress and client previews.
+The [hosted demo](https://inoku-lifedrive-demo.jackbmw.chatgpt.site) is separate
+from the installable npm upgrade and was not republished. Only the identity
+service was restarted; Leither was left running. Binary hashes, rollback
+location, cache caveat, and publication evidence are in the
+[release record](LIFEDRIVE_RELEASE_2026-09-12.md).
 
 ## Implemented behavior
 

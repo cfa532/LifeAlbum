@@ -141,8 +141,14 @@ final class AppModel: ObservableObject {
 
     func mediaArrived() { mediaGeneration += 1 }
 
-    func videoPoster(for object: DriveObject) async -> UIImage? {
-        await ThumbnailStore.shared.thumbnail(for: object, at: nil, client: client(for: object))
+    func videoPoster(for object: DriveObject) async -> UIImage? { await previewThumbnail(for: object) }
+
+    func previewThumbnail(for object: DriveObject, prefetch: Bool = false) async -> UIImage? {
+        if let cached = await ThumbnailStore.shared.readyCover(for: object) { return cached }
+        if let assetID = autoSync.localPhotoIdentifier(for: object),
+           let image = await ThumbnailStore.shared.photoLibraryThumbnail(for: object, assetID: assetID) { return image }
+        let local = await FileCache.shared.completedCopy(of: object)
+        return await ThumbnailStore.shared.thumbnail(for: object, at: local, client: client(for: object), prefetch: prefetch)
     }
 
     /// Loads My devices, in a task this model owns.
@@ -435,11 +441,10 @@ final class AppModel: ObservableObject {
     }
 
     /// Where to draw a cover from: the copy on this phone when there is one,
-    /// and the node otherwise for ordinary Files only. Backup covers must not
-    /// fetch an original; they may reuse a copy explicitly opened on this phone.
+    /// and the node otherwise. ThumbnailStore removes any original fetched
+    /// solely to generate a cover.
     func coverURL(for object: DriveObject) async -> URL? {
         if let local = await FileCache.shared.completedCopy(of: object) { return local }
-        guard !object.isBackup else { return nil }
         return await fileURL(for: object)
     }
 
@@ -805,7 +810,11 @@ final class AppModel: ObservableObject {
                 // While the picked file is still readable -- a photo from the
                 // library is a temporary copy the caller deletes on the way out.
                 if let stored {
-                    await FileCache.shared.adopt(url, as: stored)
+                    if ["image", "video"].contains(stored.previewKind) {
+                        await ThumbnailStore.shared.enqueueLocalPreview(for: stored, source: url)
+                    } else {
+                        await FileCache.shared.adopt(url, as: stored)
+                    }
                     // The node already described what it committed, so the row
                     // does not have to wait behind a three-call refresh to
                     // exist. The refresh after the loop is what the listing

@@ -24,6 +24,7 @@ actor DriveClient {
     private let nodeID: String
     private let household: HouseholdClient?
     private let storageArea: String
+    private(set) var stagesBackupsOnNode = false
     /// The drive's MiMei id, which every `/mm/` read is addressed by.
     ///
     /// Remembered across launches for the same reason the listing is: it names
@@ -190,6 +191,7 @@ actor DriveClient {
 
     func list(requireComplete: Bool = false) async throws -> [DriveObject] {
         let record = try await run("drive_list")
+        stagesBackupsOnNode = storageArea == "backups" && record["node_staging"]?.intValue == 1
         if requireComplete && record["truncated"]?.boolValue == true {
             throw HouseholdError("The node returned an incomplete file list. Auto sync needs a complete listing before it can safely continue.")
         }
@@ -246,10 +248,25 @@ actor DriveClient {
 
     /// Bounded reads for the Files extension, tied to this client's credential.
     func readRange(_ path: String, offset: Int64, count: Int64) async throws -> Data {
-        guard let household, offset >= 0, count > 0, count <= 1 << 20 else {
+        guard offset >= 0, count > 0, count <= 1 << 20 else {
             throw HouseholdError("This file cannot be read through Files.")
         }
-        return try await household.fileRange(path, start: offset, count: count, area: storageArea)
+        if let household { return try await household.fileRange(path, start: offset, count: count, area: storageArea) }
+        let result = try await run("file_read", ["path": path, "start": String(offset), "count": String(min(count, 524_288))])
+        guard case .bytes(let bytes) = result["bytes"] else { throw HouseholdError("The node could not read this file range.") }
+        return bytes
+    }
+
+    /// Signed, bounded RPC reads avoid a full-body HTTP download if an
+    /// intermediary ignores Range. The node caps this endpoint at 512 KiB.
+    func readPreviewRange(_ path: String, offset: Int64, count: Int64) async throws -> Data {
+        guard offset >= 0, count > 0, count <= 524_288 else { throw HouseholdError("Invalid preview range.") }
+        let result = try await run("file_read", ["path": path, "start": String(offset), "count": String(count)])
+        let bytes: Data?
+        if case .bytes(let data) = result["bytes"] { bytes = data }
+        else { bytes = result["bytes"]?.stringValue.flatMap { Data(base64Encoded: $0) } }
+        guard let bytes, bytes.count <= Int(count) else { throw HouseholdError("Invalid preview response.") }
+        return bytes
     }
 
     func createFolder(named name: String, in parentPath: String) async throws -> DriveObject? {
@@ -290,6 +307,9 @@ actor DriveClient {
                 progress: @Sendable (Double) -> Void) async throws -> DriveObject? {
         try Task.checkCancellation()
         try validateAccess()
+        if storageArea == "backups" && !stagesBackupsOnNode {
+            throw HouseholdError("Update your LifeDrive node to enable upload-first backups.")
+        }
         let handle = try FileHandle(forReadingFrom: fileURL)
         defer { try? handle.close() }
         let size = Int64((try? FileManager.default.attributesOfItem(atPath: fileURL.path)[.size] as? Int) ?? 0)
@@ -309,8 +329,14 @@ actor DriveClient {
                       let offset = status["next_offset"]?.intValue, offset >= 0, offset <= size else {
                     throw HouseholdError("The node returned invalid upload progress.")
                 }
-                resumedOffset = offset
-                held = resuming
+                if storageArea != "backups" || status["node_staging"]?.boolValue == true {
+                    resumedOffset = offset
+                    held = resuming
+                } else {
+                    // Legacy MiMei handles cannot become fast disk transfers.
+                    // Leave their cleanup to node expiry, off the upload path.
+                    await checkpoint?(nil)
+                }
             } catch let error as HouseholdError where error.message == "upload expired or belongs to another device" {
                 await checkpoint?(nil)
             }
@@ -322,6 +348,7 @@ actor DriveClient {
         } else {
             begun = try await run("upload_begin", [
                 "parent_path": parentPath, "name": name, "size": String(size), "upload_token": freshToken(),
+                "node_staging": storageArea == "backups" ? "1" : "0",
             ])
         }
         guard let uploadID = begun["upload_id"]?.stringValue else {
@@ -337,13 +364,14 @@ actor DriveClient {
         }
         let minimum = Int(begun["min_chunk_size"]?.intValue ?? 262_144)
         let maximum = Int(begun["max_chunk_size"]?.intValue ?? 4 << 20)
-        var chunkSize = max(minimum, min(maximum, Int(begun["chunk_size"]?.intValue ?? 1 << 20)))
+        var chunkSize = stagesBackupsOnNode ? maximum : max(minimum, min(maximum, Int(begun["chunk_size"]?.intValue ?? 1 << 20)))
         // A small photo fits in the node's existing request limit. Avoid a
         // fresh round trip for each 1 MB when one bounded request is enough.
         if household != nil, size > 0, size <= Int64(maximum) {
             chunkSize = max(minimum, Int(size))
         }
-        var offset = resumedOffset
+        var offset = max(resumedOffset, begun["next_offset"]?.intValue ?? 0)
+        guard offset >= 0, offset <= size else { throw LifeDriveError.node("lifedrive.upload.invalid_offset") }
         do {
             await confirmedProgress?(offset, size)
             while offset < size {
@@ -353,8 +381,11 @@ actor DriveClient {
                 let chunk = try handle.read(upToCount: chunkSize) ?? Data()
                 if chunk.isEmpty { break }
                 let startedAt = Date()
-                let written = try await run("upload_write", ["upload_id": uploadID, "offset": String(offset)],
-                                            arguments: [.bytes(chunk)], timeout: 600)
+                let finalChunk = stagesBackupsOnNode && offset + Int64(chunk.count) == size
+                let written = try await run("upload_write", [
+                    "upload_id": uploadID, "offset": String(offset),
+                    "finish_upload": finalChunk ? "1" : "0", "kind": kind,
+                ], arguments: [.bytes(chunk)], timeout: 600)
                 guard let next = written["next_offset"]?.intValue, next > offset, next <= size else {
                     throw LifeDriveError.node("lifedrive.upload.invalid_offset")
                 }
@@ -364,6 +395,12 @@ actor DriveClient {
                 else if elapsed > 3 { chunkSize = max(minimum, chunkSize / 2) }
                 progress(Double(offset) / Double(max(1, size)))
                 await confirmedProgress?(offset, size)
+                if finalChunk, ["staged", "committed"].contains(written["storage_state"]?.stringValue ?? ""),
+                   let object = written["object"].flatMap({ tagged($0) }), object.path == expectedPath {
+                    await checkpoint?(nil)
+                    progress(1)
+                    return object
+                }
             }
             try Task.checkCancellation()
             try validateAccess()

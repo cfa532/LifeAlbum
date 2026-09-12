@@ -211,7 +211,7 @@ func (rt *runtime) uploadComplete(sid string, u *user, values map[string]string)
 	if handle == "" || declared < 0 || !validMID(scratch) {
 		return nil, fmt.Errorf("lifedrive.request.invalid_completion")
 	}
-	target, err := normalizeObjectPath(values["target_path"])
+	_, err := normalizeObjectPath(values["target_path"])
 	if err != nil {
 		return nil, fmt.Errorf("lifedrive.upload.complete_failed")
 	}
@@ -236,6 +236,17 @@ func (rt *runtime) uploadComplete(sid string, u *user, values map[string]string)
 	if actual != declared {
 		return nil, fmt.Errorf("lifedrive.upload.size_mismatch")
 	}
+	return rt.publishUpload(sid, u, values, actual, false)
+}
+
+// Both the legacy transfer and the durable node queue publish through this
+// commit boundary. Only the node worker can supply an already finalized file.
+func (rt *runtime) publishUpload(sid string, u *user, values map[string]string, actual int64, finalized bool) (map[string]any, error) {
+	target, err := normalizeObjectPath(values["target_path"])
+	if err != nil {
+		return nil, fmt.Errorf("lifedrive.upload.complete_failed")
+	}
+	scratch, handle := values["scratch_mid"], values["upload_id"]
 	expected := values["expected_content_id"]
 	if expected != "" {
 		// Every household mutation holds the service's per-drive gate. Rebuild
@@ -268,18 +279,20 @@ func (rt *runtime) uploadComplete(sid string, u *user, values map[string]string)
 	if _, err := rt.rpc.FilesStat(sid, targetWork); err == nil && expected == "" {
 		return nil, fmt.Errorf("lifedrive.file.already_exists")
 	}
-	_ = rt.rpc.MMClose(handle)
-	if values["defer_finalize"] == "1" {
-		pending, err := rt.prepareUploadBackup(sid, scratch)
-		if err != nil {
-			return nil, errUploadFinalization
-		}
-		if pending {
-			return map[string]any{"state": "finalizing"}, nil
-		}
-	} else {
-		if _, err := rt.rpc.MMBackup(sid, scratch, "upload", "delref=false"); err != nil {
-			return nil, fmt.Errorf("lifedrive.upload.complete_failed")
+	if !finalized {
+		_ = rt.rpc.MMClose(handle)
+		if values["defer_finalize"] == "1" {
+			pending, err := rt.prepareUploadBackup(sid, scratch)
+			if err != nil {
+				return nil, errUploadFinalization
+			}
+			if pending {
+				return map[string]any{"state": "finalizing"}, nil
+			}
+		} else {
+			if _, err := rt.rpc.MMBackup(sid, scratch, "upload", "delref=false"); err != nil {
+				return nil, fmt.Errorf("lifedrive.upload.complete_failed")
+			}
 		}
 	}
 	if expected != "" {
@@ -329,12 +342,9 @@ func (rt *runtime) uploadComplete(sid string, u *user, values map[string]string)
 		mediaType = mediaTypeOf(target, kindOf(target, false, values["kind"]))
 	}
 	name := baseName(target)
-	if kindOf(name, false, values["kind"]) == "video" {
-		// Prepare the shared derivative without delaying upload completion.
-		// Only immutable authority fields cross into the background task.
-		owner := user{DriveMID: u.DriveMID}
-		go func() { _, _ = rt.videoPoster(sid, &owner, map[string]string{"path": target}) }()
-	}
+	// Clients derive previews from their local originals. Older clients can
+	// still request video_poster on demand; do not decode every uploaded movie.
+
 	return map[string]any{
 		"drive_mid": u.DriveMID, "version": version, "storage_state": "committed",
 		"object": map[string]any{

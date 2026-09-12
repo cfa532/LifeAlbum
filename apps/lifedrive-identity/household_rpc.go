@@ -95,7 +95,7 @@ func (s *service) householdRPC() http.Handler {
 		if refused {
 			return "", errors.New("file access refused or expired")
 		}
-		part, err := s.runtime.entry(owner, "file_read", map[string]string{"path": ticket.Path, "start": fmt.Sprint(offset), "count": "524288"}, nil)
+		part, err := s.readStoredFile(owner, ticket.UserID, ticket.Area, "file_read", map[string]string{"path": ticket.Path, "start": fmt.Sprint(offset), "count": "524288"})
 		if err != nil {
 			return "", err
 		}

@@ -129,6 +129,7 @@ func (rt *runtime) health() map[string]any {
 		"status":               "ok",
 		"file_provider_writes": 1,
 		"storage_areas":        1,
+		"node_staging":         1,
 	}
 }
 

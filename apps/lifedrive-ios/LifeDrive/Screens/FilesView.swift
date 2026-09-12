@@ -27,6 +27,36 @@ struct FilesView: View {
     @AppStorage("lifedrive.files.grid") private var gridView = true
     @AppStorage("lifedrive.files.searchContents") private var includeContents = false
 
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var visiblePreviewIDs: Set<String> = []
+
+    private struct PreviewPrefetchRequest: Hashable {
+        let identity: String
+        let objects: [DriveObject]
+    }
+
+    private var previewPrefetchRequest: PreviewPrefetchRequest {
+        PreviewPrefetchRequest(identity: model.identity?.cacheIdentity ?? "", objects: nearbyPreviewObjects)
+    }
+
+    private var nearbyPreviewObjects: [DriveObject] {
+        guard scenePhase == .active else { return [] }
+        let ordered = items
+        let visible = ordered.indices.filter { visiblePreviewIDs.contains(ordered[$0].id) }
+        var nearby = Set<Int>()
+        for index in visible {
+            for neighbor in max(0, index - 4)...min(ordered.count - 1, index + 4) {
+                if !visiblePreviewIDs.contains(ordered[neighbor].id),
+                   ["image", "video"].contains(ordered[neighbor].previewKind) { nearby.insert(neighbor) }
+            }
+        }
+        return nearby.sorted { left, right in
+            let leftDistance = visible.map { abs($0 - left) }.min() ?? 0
+            let rightDistance = visible.map { abs($0 - right) }.min() ?? 0
+            return leftDistance == rightDistance ? left < right : leftDistance < rightDistance
+        }.prefix(8).map { ordered[$0] }
+    }
+
     @State private var creatingFolder = false
     @State private var folderName = ""
     @State private var importing = false
@@ -98,6 +128,16 @@ struct FilesView: View {
                 .onChange(of: searchQuery) { _, _ in endSelection() }
                 .onChange(of: items.map(\.id)) { _, ids in chosen.formIntersection(ids) }
                 .task(id: contentSearchRequest) { await searchFileContents(contentSearchRequest) }
+                .task(id: previewPrefetchRequest) {
+                    // Debounce scrolling; old work is cancelled as the nearby
+                    // window, sorting, folder, or app visibility changes.
+                    do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
+                    for object in nearbyPreviewObjects {
+                        guard !Task.isCancelled else { return }
+                        _ = await model.previewThumbnail(for: object, prefetch: true)
+                    }
+                }
+                .onDisappear { visiblePreviewIDs = [] }
                 // Its own bar rather than a bottomBar toolbar: the main tabs
                 // already float there, and a toolbar in that placement
                 // is laid out around them -- the actions ended up behind the
@@ -374,6 +414,8 @@ struct FilesView: View {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 14, alignment: .top)], spacing: 16) {
                 ForEach(items) { object in
                     card(for: object)
+                        .onAppear { visiblePreviewIDs.insert(object.id) }
+                        .onDisappear { visiblePreviewIDs.remove(object.id) }
                 }
             }
             .padding(.horizontal, 16)
@@ -389,6 +431,8 @@ struct FilesView: View {
             }
             ForEach(items) { object in
                 row(for: object)
+                    .onAppear { visiblePreviewIDs.insert(object.id) }
+                    .onDisappear { visiblePreviewIDs.remove(object.id) }
             }
         }
         .listStyle(.plain)
@@ -964,6 +1008,7 @@ struct FileCover: View {
     var size: CGFloat = 38
 
     @EnvironmentObject private var model: AppModel
+    @Environment(\.scenePhase) private var scenePhase
     @State private var cover: UIImage?
     @State private var loadedKey: String?
     /// The opening lines of a text file, which is what a text file has instead
@@ -971,7 +1016,7 @@ struct FileCover: View {
     /// smudge, and the icon says more.
     @State private var peek: String?
 
-    private var canHaveCover: Bool { object.kind == "image" || object.kind == "video" }
+    private var canHaveCover: Bool { object.previewKind == "image" || object.previewKind == "video" }
     private var canPeek: Bool { !object.isBackup && size > 60 && TextPeek.reads(object) }
     private var changing: Bool {
         model.isChangingFile(object.originalPath ?? object.path, area: object.isBackup ? .backup("/") : .files)
@@ -983,7 +1028,7 @@ struct FileCover: View {
                 Image(uiImage: cover)
                     .resizable()
                     .scaledToFill()
-                if object.kind == "video" {
+                if object.previewKind == "video" {
                     Image(systemName: "play.circle.fill")
                         .font(.system(size: size * 0.28))
                         .foregroundStyle(.white)
@@ -1010,7 +1055,7 @@ struct FileCover: View {
         // Keyed on the cache generation as well as the object, so a video whose
         // bytes have just arrived is asked for its cover again instead of
         // keeping the film icon until the app is next launched.
-        .task(id: "\(object.storageKey):\(object.readPath):\(model.mediaGeneration):\(changing)") {
+        .task(id: "\(object.storageKey):\(object.readPath):\(model.mediaGeneration):\(changing):\(scenePhase)") {
             if loadedKey != object.storageKey {
                 cover = nil
                 peek = nil
@@ -1023,27 +1068,21 @@ struct FileCover: View {
             }
             // A pending rename/trash entry may not yet exist on the node.
             // Retry when it settles instead of caching a premature read error.
-            guard !changing else { return }
-            if object.kind == "video" {
-                // Poll only while visible. The store backs off failed jobs;
-                // leaving the folder cancels both requests and these waits.
+            guard !changing, scenePhase == .active else { return }
+            if canHaveCover {
+                // Also notices a local/background or nearby preview finishing.
                 while !Task.isCancelled {
-                    if let image = await model.videoPoster(for: object) { cover = image; return }
+                    if let image = await model.previewThumbnail(for: object) { cover = image; return }
                     do { try await Task.sleep(for: .seconds(3)) } catch { return }
                 }
-                return
-            }
-            guard let url = await model.coverURL(for: object) else { return }
-            if canHaveCover {
-                cover = await ThumbnailStore.shared.thumbnail(for: object, at: url)
-            } else {
+            } else if let url = await model.coverURL(for: object) {
                 peek = await TextPeek.shared.snippet(for: object, at: url)
             }
         }
     }
 
     private var icon: String {
-        switch object.kind {
+        switch object.previewKind {
         case "folder": return "folder.fill"
         case "image": return "photo"
         case "video": return "film"

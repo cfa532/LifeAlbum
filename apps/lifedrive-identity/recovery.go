@@ -122,7 +122,7 @@ func (s *service) restore(key string, v map[string]string) (any, error) {
 	}
 	for id, a := range s.uploads {
 		if a.UserID == u.ID {
-			s.runtime.abort(u, a)
+			s.discardUpload(id, u, a)
 			delete(s.uploads, id)
 		}
 	}

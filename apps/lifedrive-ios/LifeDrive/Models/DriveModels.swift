@@ -1,4 +1,5 @@
 import Foundation
+import UniformTypeIdentifiers
 
 /// One object in the drive, as `drive_list` and the mutation entries report it.
 /// The path is the identity: LifeDrive addresses objects by path, not by an id
@@ -22,6 +23,30 @@ struct DriveObject: Identifiable, Hashable, Sendable, Codable {
 
     var id: String { (storageArea ?? "files") + ":" + (trashPath ?? path) }
     var isFolder: Bool { kind == "folder" }
+    var previewKind: String {
+        if isFolder { return "folder" }
+        let type = UTType(mimeType: mediaType) ?? UTType(filenameExtension: (displayName as NSString).pathExtension)
+        if mediaType.hasPrefix("image/") || type?.conforms(to: .image) == true { return "image" }
+        if mediaType.hasPrefix("video/") || type?.conforms(to: .movie) == true { return "video" }
+        let inferred = driveKind(for: displayName)
+        return ["image", "video"].contains(inferred) ? inferred : kind
+    }
+
+    /// Accepted ingress establishes folders before the node commits the tree.
+    var backupAncestorFolders: [DriveObject] {
+        guard isBackup else { return [] }
+        var path = ""
+        return parentPath.split(separator: "/").compactMap { part in
+            let parent = path.isEmpty ? "/" : path
+            path += "/" + part
+            guard var folder = DriveObject(.map([
+                "path": .string(path), "display_name": .string(String(part)),
+                "parent_path": .string(parent), "kind": .string("folder"),
+            ])) else { return nil }
+            folder.storageArea = storageArea
+            return folder
+        }
+    }
 
     /// Preserve media identity and metadata when previewing a path change.
     init(relocating object: DriveObject, to path: String, clearTrash: Bool = false) {

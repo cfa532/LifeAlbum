@@ -1,9 +1,9 @@
 import BackgroundTasks
 import Foundation
 
-/// One user-started backup pass. This is a real iOS execution grant, not an
-/// indefinite timer or a background-mode workaround. iOS may expire it and the
-/// user may cancel its system progress UI; both must stop the worker.
+/// One user-started transfer session with durable checkpoints. iOS can expire
+/// it or the user can cancel it; both stop the worker. A gracefully checkpointed
+/// session is separate from whether every source item has been backed up.
 @MainActor
 final class BackupBackgroundExecution {
     /// Retained by a request's handler if delivery races queued cancellation.
@@ -37,13 +37,11 @@ final class BackupBackgroundExecution {
         let registered = BGTaskScheduler.shared.register(forTaskWithIdentifier: id, using: .main) { [weak self] task in
             Task { @MainActor in
                 guard let self, self.identifier == id else {
-                    // The foreground pass may have finished before delivery.
-                    // Preserve its actual result instead of inventing a failure.
-                    task.setTaskCompleted(success: completion.success ?? false)
+                    Self.completeSession(task, uploadedAll: completion.success == true)
                     return
                 }
                 guard let continued = task as? BGContinuedProcessingTask else {
-                    task.setTaskCompleted(success: false)
+                    Self.completeSession(task, uploadedAll: false)
                     return
                 }
                 self.task = continued
@@ -64,7 +62,7 @@ final class BackupBackgroundExecution {
         guard registered else {
             identifier = nil
             self.completion = nil
-            return "Background backup could not start. Keep LifeDrive open and tap Sync now to retry."
+            return "Backup will continue while LifeDrive is open."
         }
         let request = BGContinuedProcessingTaskRequest(identifier: id, title: "LifeDrive backup",
                                                        subtitle: latestMessage)
@@ -75,7 +73,7 @@ final class BackupBackgroundExecution {
         } catch {
             identifier = nil
             self.completion = nil
-            return "iOS could not allow background backup. Keep LifeDrive open and tap Sync now to retry."
+            return "Backup will continue while LifeDrive is open."
         }
     }
 
@@ -104,9 +102,21 @@ final class BackupBackgroundExecution {
         if finished == nil, let requestedIdentifier {
             BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: requestedIdentifier)
         }
-        if #available(iOS 26.0, *), let continued = finished as? BGContinuedProcessingTask, success {
-            continued.progress.completedUnitCount = continued.progress.totalUnitCount
+        if let finished { Self.completeSession(finished, uploadedAll: success) }
+    }
+
+    private static func completeSession(_ task: BGTask, uploadedAll: Bool) {
+        if #available(iOS 26.0, *), let continued = task as? BGContinuedProcessingTask {
+            if uploadedAll {
+                continued.progress.completedUnitCount = continued.progress.totalUnitCount
+            } else {
+                continued.updateTitle("LifeDrive progress saved", subtitle: "Remaining files will resume later.")
+            }
         }
-        finished?.setTaskCompleted(success: success)
+        // The session has either transferred its files or saved its resume
+        // state. End that work normally so iOS does not post a failure alert.
+        // AutoSync alone records whether the backup itself is up to date;
+        // pausing here never marks a file received or a source completed.
+        task.setTaskCompleted(success: true)
     }
 }

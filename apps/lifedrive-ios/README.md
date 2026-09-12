@@ -61,11 +61,57 @@ or paired identity also cancels stale work. The result summary appears only
 while a search is active; there is no permanent search field.
 New folder is in the same menu section as Trash; pull down to refresh.
 
-Video covers use the node's shared poster cache, with requests tied to visible
-rows and backoff for failed jobs. Only a small JPEG reaches the phone; opening or
-downloading the video is unnecessary. A complete local video can supply a fallback
-on older nodes. Source and local cover caches are scoped to the paired identity.
-See the [poster record](../../docs/LIFEDRIVE_VIDEO_POSTERS_2026-09-09.md).
+Photo and video covers identify media by MIME type and filename. The client
+prefers local originals and Photos-library thumbnails (without iCloud downloads).
+Backup snapshots are hard-linked into a temporary, bounded eight-item queue;
+one utility-priority decoder generates previews alongside uploads. The uploader
+does not wait for decoding. The link is removed after decoding and abandoned
+links are cleaned on launch. Only the small JPEG preview is retained. Manual
+uploads and previously downloaded files can also supply local previews.
+
+While browsing, visible rows have priority. The current sorted/search result
+window prefetches up to eight neighboring media files within four items of a
+visible row, after a 300 ms scroll debounce. Leaving the screen, changing the
+window or account, and app backgrounding cancel speculative work. Two remote
+requests can run together, and remote preview reads yield to backup transfers.
+
+Remote previews use authenticated bounded RPC reads, never an original download.
+Images try an embedded thumbnail first, then complete image data within a
+2 MiB visible-item budget; speculative neighbors receive 512 KiB. Videos use an
+AVFoundation resource loader with the same total byte budgets and an eight-second
+generation deadline, fetching the header/sample ranges the decoder requests.
+Formats needing more data keep their icon until a local preview becomes available.
+This revision has compiler/static validation, not live device/media validation.
+Cover work never deletes Photos-library originals, selected source files or
+explicitly downloaded files.
+
+## Node-first backup ingestion
+
+Backup uploads request `node_staging=1`. Updated household nodes durably write
+chunks into private local storage and acknowledge completion after both the
+whole file and its receipt are saved. A restart-safe node worker imports accepted
+files into IPFS and commits them to the backup container without phone polling.
+Accepted files appear in backup listings and can be read while conversion is
+pending. The node keeps ingress originals until the committed copy is verified.
+Backup sync requires a node advertising this ingestion capability; it does not
+fall back to waiting for IPFS on older nodes.
+
+The transfer path starts with up to 4 MiB per request, adapts to the connection,
+and accepts the file in the final chunk response. Folder creation is deferred
+to the node; accepted-file receipts establish browsable parent folders in the
+meantime. Photos computes its existing content digest during export, avoiding a
+second full-file read before upload. Background completion skips broad metadata
+refreshes. The node waits for 15 seconds without ingress before new conversion
+work, and yields between import chunks if transfers resume.
+
+Background failures retain diagnostic state and resume checkpoints, but visible
+status stays neutral. Transient failures retry while the iOS grant is active.
+Ending a session with saved progress uses a normal system-task completion and a
+“LifeDrive progress saved” title; it does not mark unfinished source items backed
+up. iOS can still suspend execution or the user can force-quit the app.
+
+These changes have build/static validation only; live node and physical-iPhone
+behavior have not been verified for this revision.
 
 ## Files and backups are separate
 
@@ -159,10 +205,10 @@ bookmarks. Removing a folder stops future work for that source.
 
 The app checks on returning to the foreground and every minute while open. Wi-Fi
 without Low Data Mode is required by default; the user can allow cellular data.
-There is no background scheduler in this implementation. Leaving the foreground,
-disabling a source, losing the permitted network, or forgetting the identity
-cancels pending work, including Photo Library downloads and chunked uploads. A
-commit already received by the node may still finish. Manual drive changes drain
+A user-started background grant can continue a pass after leaving the foreground.
+Disabling a source, losing the permitted network, or forgetting the identity
+cancels current client work, including Photo Library downloads and chunked
+uploads. Files already accepted by the node can finish processing independently. Manual drive changes drain
 auto sync first, so the automatic worker does not race a user's tree mutations.
 
 New copies go into separate `Phone sync <id>/Photos` and
@@ -351,7 +397,7 @@ save stage. On iOS 26 or later, enabling backup, choosing backup folders or
 tapping **Sync now** requests a user-initiated `BGContinuedProcessingTask` for
 one finite backup pass. Once iOS grants it, the worker continues when the screen
 locks or another app opens. The system progress interface receives checked-item
-and confirmed-byte progress, including the final node commit. Routine foreground
+and confirmed-byte progress, including durable receipt on updated nodes. Routine foreground
 polling does not create continuous background jobs. Older iOS versions retain
 foreground backup with resumable uploads.
 
@@ -388,14 +434,12 @@ names and size labels, with original paths and Restore/Delete actions. Trash
 previews require the matching native service: they read the actual trashed
 object and use its content ID, including if its old filename has been reused.
 
-Backup folders and Backup Trash browse metadata, cached thumbnails, small node
-video posters, or file-type icons. They never fetch original images to generate
-thumbnails or read text files for card previews. Backup search uses filenames
-only. An image already opened on the phone can supply a local thumbnail; other
-images retain their icon until a preview is available. Original content is
-fetched on explicit open/play or download. Previously opened preview-cache
-copies are retained under the existing cache policy. The complete backups
-remain stored on the node.
+Backup folders and Backup Trash show photo/video covers generated from local
+copies or bounded remote reads. Only generated thumbnails are retained for cover
+requests; temporary local links and remote byte buffers are discarded.
+Text files retain their type icons and backup search uses filenames only.
+Explicitly opened/downloaded files keep their existing cache policy. The complete
+backups remain on the node.
 
 ### Route refresh and cached node information (2026-09-11)
 

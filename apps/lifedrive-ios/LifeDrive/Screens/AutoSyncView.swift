@@ -79,7 +79,7 @@ struct AutoSyncView: View {
                 Button("Sync now") { sync.syncNow() }
                     .disabled(!sync.photosEnabled && !sync.filesEnabled)
             } footer: {
-                Text("Photos and Files run independently, each oldest first. Photos use date taken; files use last modified date across your selected folders. Items without a date are checked first. On iOS 26 or later, enabling backup or tapping Sync now requests background execution for this backup pass. Once allowed, copying continues with the screen locked or another app open, with progress shown by iOS. iOS may delay or stop the job; force-quitting LifeDrive stops it. The updated node retains unfinished backup uploads for seven days without progress, so overnight pauses can resume from confirmed bytes. Already completed files are skipped. Automatic minute-by-minute checks run while LifeDrive is open. Turning off Wi-Fi only allows cellular data. Some source providers require the phone to be unlocked to prepare originals.")
+                Text("Photos and Files run independently, each oldest first. Photos use date taken; files use last modified date across your selected folders. Items without a date are checked first. On iOS 26 or later, enabling backup or tapping Sync now requests background execution for this backup pass. Once allowed, copying continues with the screen locked or another app open, with progress shown by iOS. iOS may delay or stop the job; force-quitting LifeDrive stops it. The updated node retains unfinished backup uploads for seven days without progress, so overnight pauses can resume from confirmed bytes. Files are first saved on your node, which finishes IPFS processing independently. Already received files are skipped. Automatic minute-by-minute checks run while LifeDrive is open. Turning off Wi-Fi only allows cellular data. Some source providers require the phone to be unlocked to prepare originals.")
             }
 
             Section("Destination") {
@@ -149,7 +149,7 @@ struct AutoSyncView: View {
             if state.isRunning { ProgressView() }
             Text(state.message)
                 .font(.footnote)
-                .foregroundStyle(state.failure == nil ? Color.secondary : Color.orange)
+                .foregroundStyle(Color.secondary)
         }
         BackupDateLabel(source: source, state: state)
         Text("Saved progress: \(state.savedCopies) file\(state.savedCopies == 1 ? "" : "s"). Upload percentages refer to the current file.")

@@ -221,3 +221,45 @@ and commits. `backup_copy_to_files` performs an explicit copy from committed
 Backups into Files, checks collisions and verifies the copied content hash.
 The source is retained. No automatic data migration is included; node-wide
 storage limits are unchanged. See [storage record](../../docs/LIFEDRIVE_STORAGE_AREAS.md).
+
+## Durable backup ingress
+
+Clients opt backup transfers into `node_staging=1` on `upload_begin`. The service
+writes each chunk to a mode-0600 file below its private `state_dir/incoming`,
+fsyncs it, then persists the acknowledged offset in `uploads.json`. Completion
+acknowledges `storage_state=staged` only after all declared bytes and the accepted
+receipt are durable. The journal remains bound to the account, device and storage
+area. Unfinished transfers expire after seven idle days; accepted originals do
+not expire while IPFS conversion is pending.
+
+A single worker resumes accepted jobs after service startup and retries conversion
+without client polling. It uses the existing per-drive mutation gate, verifies
+imported size, records the immutable CID before publication, and reconciles a
+lost commit reply against `last`. The local original is deleted only after the
+committed copy is verified and the completed receipt is saved. Completed receipts
+remain for seven days to recover a lost client reply. Incomplete transfers retain
+the existing 64-transfer admission limit; accepted conversions have a separate
+10,000-item backlog bound. Node storage exhaustion pauses ingestion without
+acknowledging missing bytes.
+
+Listings and authorized range reads include accepted local files during
+conversion. Moving, copying or deleting their source path (or an enclosing
+folder) waits until conversion has finished. Revocation/recovery use the drive
+gate and remove the corresponding private ingress files. Existing non-opt-in
+uploads retain their previous behavior. Publishing these changes requires an
+updated identity-service binary as well as the iOS app.
+
+Ingress has priority over conversion. `drive_list` advertises `node_staging=1`;
+accepted receipts supply virtual ancestor folders before IPFS publication. The
+final `upload_write` can set `finish_upload=1` to atomically persist its offset
+and acceptance, returning the same object receipt as `upload_complete` without
+another round trip. Conversion waits for 15 seconds without ingress before
+starting and checks again between import chunks and before finalization. An
+already running Leither finalization is allowed to finish; disk ingestion never
+waits for its drive gate. The phone does not create folders or decode thumbnails
+in the upload loop.
+
+New clients generate covers from their local media or bounded `file_read`
+requests while browsing. Upload completion no longer eagerly starts video poster
+decoding on the node. The existing `video_poster` API remains available on demand
+for older clients.

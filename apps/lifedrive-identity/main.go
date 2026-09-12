@@ -57,6 +57,7 @@ type service struct {
 	driveLocks       map[string]*sync.Mutex
 	uploadBusy       map[string]bool
 	uploadAdmissions int
+	lastIngress      time.Time
 }
 type request struct {
 	Op     string            `json:"op"`
@@ -70,6 +71,8 @@ type upload struct {
 	UserID, DeviceID, Handle, Scratch, Target, Kind string
 	Area                                            string
 	Size, Offset, Expires                           int64
+	Local, Accepted, Complete                       bool
+	MediaType, ImportedCID                          string
 }
 
 // Backups must survive an overnight suspension. Keep the existing short idle
@@ -198,6 +201,7 @@ func start(path string, issue bool) error {
 		}
 		return json.NewEncoder(os.Stdout).Encode(result)
 	}
+	go s.processStagedUploads()
 	mux := http.NewServeMux()
 	if cfg.Transport == "leither" {
 		mux.Handle("/ws3/", s.householdRPC())
@@ -381,10 +385,10 @@ func (s *service) dispatch(key string, r request) (any, error) {
 			return nil, err
 		}
 		a, ok := s.uploads[v["upload_id"]]
-		if !ok || a.UserID != u.ID || a.DeviceID != d.ID || a.Area != area || a.Expires < now() {
+		if !ok || a.UserID != u.ID || a.DeviceID != d.ID || a.Area != area || (!a.Accepted && a.Expires < now()) {
 			return nil, errors.New("upload expired or belongs to another device")
 		}
-		return map[string]any{"upload_id": v["upload_id"], "next_offset": a.Offset, "size": a.Size, "expires": a.Expires}, nil
+		return map[string]any{"upload_id": v["upload_id"], "next_offset": a.Offset, "size": a.Size, "expires": a.Expires, "node_staging": a.Local}, nil
 	case "recovery.export":
 		if !d.Manager {
 			return nil, errors.New("device manager permission required")
@@ -693,7 +697,7 @@ func (s *service) manage(u *user, d *device, r request) (any, error) {
 			}
 			for id, a := range s.uploads {
 				if a.DeviceID == target.ID {
-					s.runtime.abort(u, a)
+					s.discardUpload(id, u, a)
 					delete(s.uploads, id)
 				}
 			}
@@ -754,12 +758,26 @@ func (s *service) entry(u *user, d *device, r request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if result, handled, err := s.stagedRead(u.ID, area, r.Op, r.Values); handled {
+		if result != nil {
+			result["storage_area"] = area
+		}
+		return result, err
+	}
+	// Local ingestion is independent of the drive/IPFS mutation gate.
+	if (r.Op == "upload_begin" && area == "backups" && r.Values["node_staging"] == "1") ||
+		(strings.HasPrefix(r.Op, "upload_") && s.uploads[r.Values["upload_id"]].Local) {
+		return s.stagedUpload(u, d, area, r)
+	}
 	if serialDriveOperation(r.Op) {
 		unlock := s.lockDrive(u.DriveMID)
 		defer unlock()
 		if s.fatal || u.State != "active" || !active(d) {
 			return nil, errors.New("device access revoked or not enrolled")
 		}
+	}
+	if s.stagedMutationPending(u.ID, area, r) {
+		return nil, errors.New("This backup is being prepared on your node. Try again shortly.")
 	}
 	v := map[string]string{}
 	for k, value := range r.Values {
@@ -772,14 +790,14 @@ func (s *service) entry(u *user, d *device, r request) (any, error) {
 	id := v["upload_id"]
 	if r.Op == "upload_begin" {
 		for expiredID, a := range s.uploads {
-			if a.Expires < now() && !s.uploadBusy[expiredID] {
+			if !a.Accepted && a.Expires < now() && !s.uploadBusy[expiredID] {
 				if owner := s.state.Users[a.UserID]; owner != nil {
-					s.runtime.abort(owner, a)
+					s.discardUpload(expiredID, owner, a)
 				}
 				delete(s.uploads, expiredID)
 			}
 		}
-		if len(s.uploads)+s.uploadAdmissions >= 64 {
+		if s.activeUploadCount()+s.uploadAdmissions >= 64 {
 			return nil, errors.New("too many active uploads")
 		}
 		s.uploadAdmissions++
@@ -788,7 +806,7 @@ func (s *service) entry(u *user, d *device, r request) (any, error) {
 	}
 	if strings.HasPrefix(r.Op, "upload_") && r.Op != "upload_begin" {
 		a, ok := s.uploads[id]
-		if !ok || a.UserID != u.ID || a.DeviceID != d.ID || a.Area != area || a.Expires < now() {
+		if !ok || a.UserID != u.ID || a.DeviceID != d.ID || a.Area != area || (!a.Accepted && a.Expires < now()) {
 			return nil, errors.New("upload expired or belongs to another device")
 		}
 		v["upload_id"] = a.Handle
@@ -817,6 +835,14 @@ func (s *service) entry(u *user, d *device, r request) (any, error) {
 	s.mu.Unlock()
 	result, err := s.runtime.entry(owner, op, v, r.Chunk)
 	s.mu.Lock()
+	if err != nil && r.Op == "drive_list" {
+		if root, e := normalizeDirectory(r.Values["path"]); e == nil && s.hasStagedDirectory(u.ID, area, root) {
+			// Show the queued subtree while marking the committed read as
+			// incomplete, rather than treating a transient node failure as empty.
+			result = map[string]any{"root_path": root, "objects": []map[string]any{}, "truncated": true}
+			err = nil
+		}
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -848,6 +874,10 @@ func (s *service) entry(u *user, d *device, r request) (any, error) {
 			delete(s.uploads, id)
 		}
 		result["upload_id"] = id
+	}
+	if r.Op == "drive_list" {
+		s.includeStagedUploads(result, u.ID, area, r.Values)
+		result["node_staging"] = 1
 	}
 	result["storage_area"] = area
 	return result, nil
@@ -887,7 +917,7 @@ func (s *service) file(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(403)
 		return
 	}
-	info, err := s.runtime.entry(owner, "file_get_info", map[string]string{"path": t.Path}, nil)
+	info, err := s.readStoredFile(owner, t.UserID, t.Area, "file_get_info", map[string]string{"path": t.Path})
 	if err != nil {
 		w.WriteHeader(404)
 		return
@@ -935,7 +965,7 @@ func (s *service) file(w http.ResponseWriter, r *http.Request) {
 		if stop {
 			return
 		}
-		part, e := s.runtime.entry(owner, "file_read", map[string]string{"path": t.Path, "start": fmt.Sprint(offset), "count": fmt.Sprint(count)}, nil)
+		part, e := s.readStoredFile(owner, t.UserID, t.Area, "file_read", map[string]string{"path": t.Path, "start": fmt.Sprint(offset), "count": fmt.Sprint(count)})
 		if e != nil {
 			return
 		}

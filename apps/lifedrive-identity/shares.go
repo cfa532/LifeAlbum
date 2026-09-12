@@ -1,0 +1,353 @@
+package main
+
+import (
+	"crypto/subtle"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Only the private identity journal holds ownership, password digests and
+// viewer receipts. Public responses expose one isolated published snapshot.
+type managedShare struct {
+	Token        string          `json:"token"`
+	UserID       string          `json:"user_id"`
+	Area         string          `json:"storage_area"`
+	Path         string          `json:"path"`
+	Kind         string          `json:"kind"`
+	CreatedAt    string          `json:"created_at"`
+	ExpiresAt    string          `json:"expires_at"`
+	MaxViewers   int             `json:"max_viewers"`
+	PasswordHash string          `json:"password_hash,omitempty"`
+	Viewers      map[string]bool `json:"viewers,omitempty"`
+	MID          string          `json:"mid,omitempty"`
+	Version      string          `json:"version,omitempty"`
+	CID          string          `json:"cid,omitempty"`
+	Revoked      bool            `json:"revoked,omitempty"`
+}
+
+func shareToken(value string) bool {
+	if len(value) < 22 || len(value) > 64 {
+		return false
+	}
+	for _, c := range value {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_') {
+			return false
+		}
+	}
+	return true
+}
+func shareDigest(value string) bool {
+	decoded, err := hex.DecodeString(value)
+	return err == nil && len(decoded) == 32 && value == strings.ToLower(value)
+}
+func (r *managedShare) expired() bool {
+	expiry, err := time.Parse(time.RFC3339, r.ExpiresAt)
+	return err != nil || !time.Now().Before(expiry)
+}
+func (r *managedShare) view() map[string]any {
+	return map[string]any{"token": r.Token, "path": r.Path, "kind": r.Kind,
+		"created_at": r.CreatedAt, "expires_at": r.ExpiresAt, "max_viewers": r.MaxViewers,
+		"viewers_used": len(r.Viewers), "password_protected": r.PasswordHash != "",
+		"max_bytes": 0, "exhausted": len(r.Viewers) >= r.MaxViewers}
+}
+
+// Called with s.mu held. The drive gate protects publication against file
+// mutations and concurrent share operations; Leither calls release s.mu.
+func (s *service) shareEntry(u *user, d *device, request request) (map[string]any, error) {
+	unlock := s.lockDrive(u.DriveMID)
+	defer unlock()
+	if s.fatal || u.State != "active" || !active(d) {
+		return nil, errors.New("device access revoked or not enrolled")
+	}
+	if s.state.Shares == nil {
+		s.state.Shares = map[string]*managedShare{}
+	}
+	if request.Op == "share_list" {
+		records := []*managedShare{}
+		for _, r := range s.state.Shares {
+			if r.UserID == u.ID && !r.Revoked && !r.expired() && r.CID != "" {
+				records = append(records, r)
+			}
+		}
+		sort.Slice(records, func(i, j int) bool { return records[i].CreatedAt > records[j].CreatedAt })
+		views := []map[string]any{}
+		for _, r := range records {
+			views = append(views, r.view())
+		}
+		return map[string]any{"shares": views}, nil
+	}
+	token := request.Values["token"]
+	if !shareToken(token) {
+		return nil, errors.New("lifedrive.share.invalid_token")
+	}
+	if request.Op == "share_revoke" {
+		record := s.state.Shares[token]
+		if record == nil || record.UserID != u.ID {
+			return nil, errors.New("lifedrive.share.not_found")
+		}
+		// Deny resolution durably before deleting published content. Failed
+		// deletion remains in the journal for the cleanup worker to retry.
+		record.Revoked = true
+		if err := s.save(); err != nil {
+			return nil, err
+		}
+		if err := s.removeShare(u, record); err != nil {
+			return nil, err
+		}
+		return map[string]any{"token": token, "revoked": true}, nil
+	}
+	values := request.Values
+	area, err := storageArea(values["storage_area"])
+	if err != nil {
+		return nil, err
+	}
+	owner, err := storageUser(u, area)
+	if err != nil {
+		return nil, err
+	}
+	path, err := normalizeObjectPath(values["path"])
+	if err != nil {
+		return nil, errors.New("lifedrive.share.invalid_path")
+	}
+	if s.stagedMutationPending(u.ID, area, request) {
+		return nil, errors.New("This backup is still being prepared on your node. Try sharing it shortly.")
+	}
+	kind := values["kind"]
+	if kind != "file" && kind != "folder" {
+		return nil, errors.New("Only file and folder sharing is available in household mode.")
+	}
+	expires, err := time.Parse(time.RFC3339, values["expires_at"])
+	if err != nil || !expires.After(time.Now()) {
+		return nil, errors.New("lifedrive.share.invalid_expiry")
+	}
+	limit, err := strconv.Atoi(values["max_viewers"])
+	if err != nil || limit < 1 || limit > 10000 {
+		return nil, errors.New("lifedrive.share.invalid_limit")
+	}
+	password := values["password_hash"]
+	if password != "" && !shareDigest(password) {
+		return nil, errors.New("lifedrive.share.invalid_password")
+	}
+	if _, exists := s.state.Shares[token]; exists {
+		return nil, errors.New("lifedrive.share.invalid_token")
+	}
+	count := 0
+	for _, r := range s.state.Shares {
+		if r.UserID == u.ID {
+			count++
+		}
+	}
+	if count >= 500 {
+		return nil, errors.New("lifedrive.share.too_many")
+	}
+	record := &managedShare{Token: token, UserID: u.ID, Area: area, Path: path, Kind: kind,
+		CreatedAt: time.Now().UTC().Format(time.RFC3339), ExpiresAt: expires.UTC().Format(time.RFC3339),
+		MaxViewers: limit, PasswordHash: password, Viewers: map[string]bool{}}
+	// Reserve before publication so an interrupted request can be cleaned up.
+	s.state.Shares[token] = record
+	if err := s.save(); err != nil {
+		return nil, err
+	}
+	snapshot := *record
+	s.mu.Unlock()
+	mid, version, cid, err := s.runtime.publishManagedShare(owner, snapshot)
+	s.mu.Lock()
+	record.MID, record.Version, record.CID = mid, version, cid
+	if err != nil || s.fatal || u.State != "active" || !active(d) {
+		record.Revoked = true
+		if saveErr := s.save(); saveErr != nil {
+			return nil, saveErr
+		}
+		if err == nil {
+			err = errors.New("device access revoked or not enrolled")
+		}
+		return nil, err
+	}
+	if err := s.save(); err != nil {
+		return nil, err
+	}
+	return map[string]any{"share": record.view()}, nil
+}
+
+func shareStage(r managedShare) string { return "/lifedrive-shares/" + r.Token }
+
+// Same isolated File MiMei layout as the web server's publishShare. Only the
+// selected committed file/folder is copied; never the user's drive container.
+func (rt *runtime) publishManagedShare(u *user, r managedShare) (mid, version, cid string, err error) {
+	sid, err := rt.login(u)
+	if err != nil {
+		return "", "", "", err
+	}
+	source := mimeiURL(u.DriveMID, "last", r.Path)
+	stat, err := rt.rpc.FilesStat(sid, source)
+	if err != nil || !validSharedCID(statHash(stat)) {
+		return "", "", "", errors.New("lifedrive.share.invalid_path")
+	}
+	// Derive the kind from the parent's real listing, rather than trusting the
+	// caller's label. Pending backups without committed contents cannot share.
+	entries, err := rt.rpc.FilesLs(sid, mimeiURL(u.DriveMID, "last", parentPath(r.Path)))
+	if err != nil {
+		return "", "", "", err
+	}
+	found := false
+	for _, item := range entries {
+		if item.Name == baseName(r.Path) {
+			found = (item.Type == 1 || item.Type == 5) == (r.Kind == "folder")
+			break
+		}
+	}
+	if !found {
+		return "", "", "", errors.New("lifedrive.share.invalid_path")
+	}
+	// This right is the existing web share's public read policy, applied only
+	// to this explicitly published copy. Private drive rights are untouched.
+	mid, err = rt.rpc.MMCreate(sid, rt.cfg.AppID, "lifedrive.share-content/v1", r.Token, byte(1), uint64(0x07276704))
+	if err != nil {
+		return mid, "", "", err
+	}
+	stage := shareStage(r)
+	if err = rt.rpc.FilesMkdir(sid, stage, true); err != nil {
+		return mid, "", "", err
+	}
+	if err = rt.rpc.FilesCopy(sid, source, stage+"/"+baseName(r.Path), false); err != nil {
+		return mid, "", "", err
+	}
+	tree, err := rt.rpc.FilesFlush(sid, stage)
+	if err != nil {
+		return mid, "", "", err
+	}
+	version, err = rt.rpc.MFSetCid(sid, mid, tree)
+	if err != nil {
+		return mid, version, "", err
+	}
+	published, err := rt.rpc.FilesStat("", mimeiURL(mid, "last", "/"+baseName(r.Path)))
+	if err != nil || statHash(published) != statHash(stat) {
+		return mid, version, "", errors.New("Could not verify the published share.")
+	}
+	return mid, version, statHash(stat), nil
+}
+
+// Public resolution does not call RunMApp or read the private drive. Password
+// and expiry checks precede the viewer receipt, and receipts survive restarts.
+func (s *service) openManagedShare(token, viewer, password string) (map[string]any, error) {
+	if s.fatal {
+		return nil, errors.New("share storage unavailable")
+	}
+	if !shareToken(token) || !shareToken(viewer) || password != "" && !shareDigest(password) {
+		return nil, errors.New("lifedrive.share.invalid_token")
+	}
+	r := s.state.Shares[token]
+	if r == nil || r.Revoked || r.CID == "" {
+		return nil, errors.New("lifedrive.share.not_found")
+	}
+	owner := s.state.Users[r.UserID]
+	if owner == nil || owner.State != "active" {
+		return nil, errors.New("lifedrive.share.not_found")
+	}
+	if r.expired() {
+		return nil, errors.New("lifedrive.share.expired")
+	}
+	if r.PasswordHash != "" {
+		if password == "" {
+			return nil, errors.New("lifedrive.share.password_required")
+		}
+		if subtle.ConstantTimeCompare([]byte(password), []byte(r.PasswordHash)) != 1 {
+			return nil, errors.New("lifedrive.share.password_invalid")
+		}
+	}
+	if r.Viewers == nil {
+		r.Viewers = map[string]bool{}
+	}
+	receipt := digest(viewer)
+	if !r.Viewers[receipt] {
+		if len(r.Viewers) >= r.MaxViewers {
+			return nil, errors.New("lifedrive.share.exhausted")
+		}
+		r.Viewers[receipt] = true
+		if err := s.save(); err != nil {
+			return nil, err
+		}
+	}
+	view := r.view()
+	view["path"] = "/" + baseName(r.Path)
+	return map[string]any{"share": view, "share_mid": r.MID, "name": baseName(r.Path), "content_id": r.CID}, nil
+}
+
+// s.mu and the owner's drive gate are held by the caller. Repeatable cleanup
+// also handles interrupted publication using the token's deterministic MiMei.
+func (s *service) removeShare(u *user, r *managedShare) error {
+	owner, err := storageUser(u, r.Area)
+	if err != nil {
+		return err
+	}
+	snapshot := *r
+	s.mu.Unlock()
+	err = s.runtime.removeManagedShare(owner, snapshot)
+	s.mu.Lock()
+	if err != nil {
+		return fmt.Errorf("The link is disabled, but published-copy cleanup will retry: %w", err)
+	}
+	delete(s.state.Shares, r.Token)
+	return s.save()
+}
+func (rt *runtime) removeManagedShare(u *user, r managedShare) error {
+	sid, err := rt.login(u)
+	if err != nil {
+		return err
+	}
+	mid := r.MID
+	if mid == "" {
+		mid, err = rt.rpc.MMCreate(sid, rt.cfg.AppID, "lifedrive.share-content/v1", r.Token, byte(1), uint64(0x07276704))
+		if err != nil {
+			return err
+		}
+	}
+	// Delete all versions of the single-use share container, including an
+	// ambiguous MFSetCid result interrupted before its version was journaled.
+	if _, err = rt.rpc.MMDelVers(sid, mid); err != nil {
+		return err
+	}
+	if _, err = rt.rpc.FilesStat(sid, shareStage(r)); err == nil {
+		if err = rt.rpc.FilesRm(sid, shareStage(r), true, true); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+func (s *service) expireShares() {
+	for {
+		s.mu.Lock()
+		tokens := []string{}
+		for token, r := range s.state.Shares {
+			if r.Revoked || r.expired() || r.CID == "" {
+				tokens = append(tokens, token)
+			}
+		}
+		for _, token := range tokens {
+			r := s.state.Shares[token]
+			if s.fatal || r == nil {
+				continue
+			}
+			u := s.state.Users[r.UserID]
+			if u == nil {
+				continue
+			}
+			unlock := s.lockDrive(u.DriveMID)
+			r = s.state.Shares[token]
+			if !s.fatal && r != nil && (r.Revoked || r.expired() || r.CID == "") {
+				r.Revoked = true
+				if s.save() == nil {
+					_ = s.removeShare(u, r)
+				}
+			}
+			unlock()
+		}
+		s.mu.Unlock()
+		time.Sleep(time.Minute)
+	}
+}

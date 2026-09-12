@@ -28,6 +28,22 @@ func (s *service) householdRPC() http.Handler {
 		value, err := json.Marshal(map[string]any{"node_id": s.cfg.NodeID, "app_id": s.cfg.AppID, "transport_key": base64.RawURLEncoding.EncodeToString(s.tunnelKey.PublicKey().Bytes()), "browser_pairing": 1, "browser_idle_seconds": browserSessionIdleSeconds})
 		return string(value), err
 	}, "HouseholdInfo")
+	rpc.AddFunction(func(token, viewer, passwordHash string) (string, error) {
+		select {
+		case slots <- struct{}{}:
+		default:
+			return "", errors.New("household service busy")
+		}
+		defer func() { <-slots }()
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		result, err := s.openManagedShare(token, viewer, passwordHash)
+		if err != nil {
+			result = map[string]any{"share_error": err.Error()}
+		}
+		data, err := json.Marshal(result)
+		return string(data), err
+	}, "HouseholdShareOpen")
 	// InitStubByUrl does not expose Client.Close. HouseholdClose releases each
 	// completed MApp call. Abandoned connections close after 90 seconds of
 	// inactivity, while active file chunks reuse the same connection.

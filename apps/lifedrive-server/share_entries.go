@@ -20,7 +20,7 @@ const (
 	shareSchemaVersion        = 1
 	maxShareBytes             = 262144
 	maxShares                 = 500
-	maxShareViewers           = 1000
+	maxShareViewers           = 10000
 	sharePasswordDigestLength = 64
 	maxUploadLinkBytes        = int64(2) << 30
 )
@@ -569,6 +569,9 @@ func entryShareRevoke(c *ctx) (any, error) {
 func entryShareOpen(c *ctx) (any, error) {
 	if failure := versionFailure(c); failure != nil {
 		return failure, nil
+	}
+	if householdActive() {
+		return entryHouseholdShareOpen(c)
 	}
 	token := c.str("token")
 	viewer := c.str("viewer")

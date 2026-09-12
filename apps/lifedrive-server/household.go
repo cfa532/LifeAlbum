@@ -38,7 +38,7 @@ func prepareHousehold(c *ctx) error {
 	}
 	// The HTML and non-sensitive discovery remain available on the loopback
 	// upstream. Legacy QR and public-share entries are not household auth paths.
-	if c.entry == "" || c.entry == "health" || c.entry == "node_ips" || c.entry == "household_request" || c.entry == "household_file" || c.entry == "household_info" {
+	if c.entry == "" || c.entry == "health" || c.entry == "node_ips" || c.entry == "household_request" || c.entry == "household_file" || c.entry == "household_info" || c.entry == "share_open" {
 		return nil
 	}
 	sid := c.str("sid")

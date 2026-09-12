@@ -20,7 +20,7 @@ struct SharingView: View {
 
     var body: some View {
         List {
-            waiting
+            if model.identity?.household == nil { waiting }
             links
         }
         .navigationTitle("Sharing")
@@ -122,14 +122,16 @@ struct SharingView: View {
 
     @ViewBuilder
     private var links: some View {
-        Section {
-            Button {
-                composingUploadLink = true
-            } label: {
-                Label("Ask someone to send you files", systemImage: "tray.and.arrow.down")
+        if model.identity?.household == nil {
+            Section {
+                Button {
+                    composingUploadLink = true
+                } label: {
+                    Label("Ask someone to send you files", systemImage: "tray.and.arrow.down")
+                }
+            } footer: {
+                Text("An upload link lets someone with no LifeDrive account put files in one folder. It always needs a password, because it is a way in.")
             }
-        } footer: {
-            Text("An upload link lets someone with no LifeDrive account put files in one folder. It always needs a password, because it is a way in.")
         }
 
         Section("Links you shared") {

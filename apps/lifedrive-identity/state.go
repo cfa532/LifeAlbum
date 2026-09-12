@@ -57,13 +57,14 @@ type event struct {
 	Action string `json:"action"`
 }
 type state struct {
-	RecoveryHashes map[string]string      `json:"recovery_hashes"`
-	Version        int                    `json:"version"`
-	NodeID         string                 `json:"node_id"`
-	Users          map[string]*user       `json:"users"`
-	Invitations    map[string]*invitation `json:"invitations"`
-	Nonces         map[string]int64       `json:"nonces"`
-	Events         []event                `json:"events"`
+	Shares         map[string]*managedShare `json:"shares,omitempty"`
+	RecoveryHashes map[string]string        `json:"recovery_hashes"`
+	Version        int                      `json:"version"`
+	NodeID         string                   `json:"node_id"`
+	Users          map[string]*user         `json:"users"`
+	Invitations    map[string]*invitation   `json:"invitations"`
+	Nonces         map[string]int64         `json:"nonces"`
+	Events         []event                  `json:"events"`
 }
 
 func randomID() string {
@@ -143,6 +144,22 @@ func loadState(path, node string) (*state, error) {
 	for id, u := range s.Users {
 		if u == nil || u.ID != id || u.Devices == nil {
 			return nil, errors.New("invalid user state")
+		}
+	}
+	for token, share := range s.Shares {
+		if share == nil || token != share.Token || !shareToken(token) || s.Users[share.UserID] == nil {
+			return nil, errors.New("invalid share state")
+		}
+		if _, err := storageArea(share.Area); err != nil {
+			return nil, errors.New("invalid share storage area")
+		}
+		if _, err := normalizeObjectPath(share.Path); err != nil {
+			return nil, errors.New("invalid share path")
+		}
+		if !oneOf(share.Kind, "file", "folder") || share.MaxViewers < 1 || share.MaxViewers > 10000 ||
+			(share.PasswordHash != "" && !shareDigest(share.PasswordHash)) ||
+			(share.CID != "" && (!validSharedCID(share.CID) || share.MID == "")) {
+			return nil, errors.New("invalid share settings")
 		}
 	}
 	return s, nil

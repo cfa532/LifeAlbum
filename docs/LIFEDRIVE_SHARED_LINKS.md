@@ -13,7 +13,7 @@ the recipient's paired node without contacting the provider named by `n`.
 Leither must still be able to retrieve the blocks from some provider. Without
 `name`, the CID is the default filename; the recipient can edit it before saving.
 
-Existing token-based share:
+Managed file or folder share:
 
 ```text
 https://inoku.uk/share/<token>?n=<sender-node-id>
@@ -36,10 +36,13 @@ reports that the CID was pinned and offers retry through the same save action.
 The screen does not download to the iPhone. After saving, the existing Files
 context menu handles that operation. Files refreshes after a confirmed save.
 
-Household users share items with known IPFS CIDs directly from the Share screen.
-These links do not promise a password, expiry, or revocation: anyone with the
-CID can retain a copy. Legacy token sharing keeps its existing controls.
-Household token-share registries and anonymous upload links remain unavailable.
+Starting with 0.7.25, household users create managed token links from the iOS
+Share screen, matching the web client's expiry, optional password, and limit
+settings. The matching identity service persists the registry and viewer
+receipts, and the MApp delegates public token resolution to it. The app and
+both node components must be updated together. Old direct CID links remain
+readable; existing copies cannot be recalled. Household anonymous upload links
+remain unavailable.
 
 ## Domain configuration
 

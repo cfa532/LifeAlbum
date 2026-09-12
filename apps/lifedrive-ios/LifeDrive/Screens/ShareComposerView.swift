@@ -1,94 +1,156 @@
 import SwiftUI
 
-/// Publishing one link. `object` nil means an upload link, which names a
-/// destination folder rather than something to publish.
+/// The same managed-link settings and confirmation as the web client.
 struct ShareComposerView: View {
     let object: DriveObject?
-    /// The folder an upload link should fill. Passed in, because the request
-    /// starts from a folder -- "Request files here" -- rather than from a
-    /// picker the person has to find the folder in again.
     var destination: String?
 
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
-
-    @State private var days = 7
-    @State private var maxUses = 20
+    @State private var expires = Date().addingTimeInterval(7 * 24 * 60 * 60)
+    @State private var maxUses = 10
+    @State private var passwordEnabled = false
     @State private var password = ""
     @State private var chosenDestination = "/"
-    @State private var sizeLimitMB = 512
+    @State private var sizeLimitMB = 100
+    @State private var publishing = false
+    @State private var created: ShareRecord?
+    @State private var createdURL: URL?
+    @State private var failure: String?
+    @State private var copiedLink = false
+    @State private var copiedPassword = false
 
     private var isUploadLink: Bool { object == nil }
-    private var directIPFSLink: URL? {
-        guard model.identity?.household != nil, let nodeID = model.identity?.nodeID,
-              let object, SharedFileLink.validCID(object.contentID) else { return nil }
-        return SharedFileLink.ipfsURL(cid: object.contentID, name: object.displayName, nodeID: nodeID)
+    private var needsPassword: Bool { isUploadLink || passwordEnabled }
+    private var settingsValid: Bool {
+        expires > Date() && (1...10000).contains(maxUses) &&
+        (!needsPassword || (4...64).contains(password.utf16.count)) &&
+        (!isUploadLink || (1...2048).contains(sizeLimitMB))
     }
 
     var body: some View {
         Form {
-            if let link = directIPFSLink {
+            if let created, let createdURL {
                 Section {
-                    Text(object?.displayName ?? "Shared file")
-                    ShareLink(item: link) { Label("Share file link", systemImage: "square.and.arrow.up") }
-                    Text(link.absoluteString).font(.footnote).textSelection(.enabled)
-                } footer: {
-                    Text("Recipients save this file by pinning its CID on their node. Anyone with the link can retain a copy; a direct IPFS link has no password or expiry.")
+                    Label("Share link created", systemImage: "checkmark.circle.fill")
+                    Text(object?.displayName ?? chosenDestination)
+                    Text("Expires \(expires.formatted()) · \(created.maxViewers) \(isUploadLink ? "files" : "downloads")")
+                        .font(.footnote).foregroundStyle(.secondary)
                 }
-            } else {
-                if let object {
-                    Section("Sharing") {
-                        Text(object.path).font(.footnote).foregroundStyle(.secondary)
-                    }
-                } else {
-                    Section("Files land in") {
-                        Picker("Folder", selection: $chosenDestination) {
-                            ForEach(model.folderPaths, id: \.self) { path in
-                                Text(path == "/" ? "Drive root" : path).tag(path)
-                            }
+                if needsPassword {
+                    Section("Password") {
+                        Text(password).textSelection(.enabled)
+                        Button(copiedPassword ? "Copied" : "Copy password") {
+                            UIPasteboard.general.string = password
+                            copiedPassword = true
                         }
                     }
-                    Section("Largest single file") {
-                        Stepper("\(sizeLimitMB) MB", value: $sizeLimitMB, in: 1...2048, step: 64)
-                    }
-                }
-
-                Section("Expires in") {
-                    Stepper("\(days) day\(days == 1 ? "" : "s")", value: $days, in: 1...90)
-                }
-                Section(isUploadLink ? "Files it will accept" : "Times it can be opened") {
-                    Stepper("\(maxUses)", value: $maxUses, in: 1...1000)
                 }
                 Section {
-                    SecureField(isUploadLink ? "Password (required)" : "Password (optional)", text: $password)
+                    Text(createdURL.absoluteString).font(.footnote).textSelection(.enabled)
+                    Button(copiedLink ? "Copied" : "Copy link") {
+                        UIPasteboard.general.string = createdURL.absoluteString
+                        copiedLink = true
+                    }
+                    ShareLink(item: createdURL) { Label("Share link", systemImage: "square.and.arrow.up") }
+                } header: {
+                    Text("Share link")
                 } footer: {
-                    Text(isUploadLink
-                         ? "The password is hashed on this phone; the node never sees it."
-                         : "A password gates resolving the link. Anyone given the resolved address can still read the item until you revoke the link.")
+                    Text("Anyone with the link\(needsPassword ? " and password" : "") can open it until its expiry or opening limit. Copies already saved cannot be recalled.")
+                }
+            } else {
+                settings.disabled(publishing)
+                if let failure { Section { Text(failure).foregroundStyle(.red) } }
+                Section {
+                    Button {
+                        Task { await publish() }
+                    } label: {
+                        if publishing { ProgressView("Creating share link…") }
+                        else { Text("Create share link") }
+                    }
+                    .disabled(publishing || !settingsValid || model.client == nil)
                 }
             }
         }
         .navigationTitle(isUploadLink ? "Request files" : "Share")
-        .onAppear { if let destination { chosenDestination = destination } }
+        .onAppear {
+            if let destination { chosenDestination = destination }
+            if isUploadLink && password.isEmpty { maxUses = 5; generatePassword() }
+        }
+        .interactiveDismissDisabled(publishing)
         .toolbar {
-            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-            ToolbarItem(placement: .confirmationAction) {
-                if directIPFSLink != nil {
-                    Button("Done") { dismiss() }
-                } else {
-                    Button("Publish") {
-                        let kind = object.map { $0.isFolder ? "folder" : "file" } ?? "upload"
-                        let path = object?.path ?? chosenDestination
-                        let bytes = isUploadLink ? Int64(sizeLimitMB) * 1_048_576 : 0
-                        Task {
-                            await model.createShare(path: path, kind: kind, days: days,
-                                                    maxViewers: maxUses, password: password, maxBytes: bytes)
-                            dismiss()
-                        }
-                    }
-                    .disabled(model.busy || (isUploadLink && password.isEmpty))
-                }
+            ToolbarItem(placement: .cancellationAction) {
+                Button(created == nil ? "Cancel" : "Done") { dismiss() }.disabled(publishing)
             }
         }
+    }
+
+    private var settings: some View {
+        Group {
+            if let object {
+                Section("Sharing") {
+                    Label(object.displayName, systemImage: object.isFolder ? "folder" : "doc")
+                }
+            } else {
+                Section("Files land in") {
+                    Picker("Folder", selection: $chosenDestination) {
+                        ForEach(model.folderPaths, id: \.self) { path in
+                            Text(path == "/" ? "Drive root" : path).tag(path)
+                        }
+                    }
+                    TextField("Maximum file size (MB)", value: $sizeLimitMB, format: .number)
+                        .keyboardType(.numberPad)
+                }
+            }
+            Section {
+                DatePicker("Expiry date", selection: $expires, in: Date()..., displayedComponents: [.date, .hourAndMinute])
+                LabeledContent(isUploadLink ? "File limit" : "Download limit") {
+                    TextField("1–10000", value: $maxUses, format: .number)
+                        .keyboardType(.numberPad).multilineTextAlignment(.trailing)
+                }
+            }
+            Section {
+                if !isUploadLink {
+                    Toggle("Require a password", isOn: $passwordEnabled)
+                        .onChange(of: passwordEnabled) { _, enabled in
+                            if enabled && password.isEmpty { generatePassword() }
+                        }
+                }
+                if needsPassword {
+                    TextField("Password (4–64 characters)", text: $password)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    Button("Generate password", systemImage: "arrow.clockwise") { generatePassword() }
+                }
+            } footer: {
+                Text("Passwords are case-sensitive. The password and expiry control opening the link; copies already saved cannot be recalled.")
+            }
+        }
+    }
+
+    private func generatePassword() {
+        let upper = Array("ABCDEFGHJKLMNPQRSTUVWXYZ")
+        let lower = Array("abcdefghijkmnopqrstuvwxyz")
+        let digits = Array("23456789")
+        let all = upper + lower + digits
+        var characters = [upper.randomElement()!, lower.randomElement()!, digits.randomElement()!]
+        while characters.count < 6 { characters.append(all.randomElement()!) }
+        password = String(characters.shuffled())
+    }
+
+    private func publish() async {
+        guard !publishing && settingsValid else { return }
+        publishing = true; failure = nil
+        defer { publishing = false }
+        do {
+            let record = try await model.createShare(object: object, path: object?.path ?? chosenDestination,
+                kind: object.map { $0.isFolder ? "folder" : "file" } ?? "upload", expires: expires,
+                maxViewers: maxUses, password: needsPassword ? password : "",
+                maxBytes: isUploadLink ? Int64(sizeLimitMB) * 1_048_576 : 0)
+            guard let url = URL(string: await model.shareLink(for: record)) else {
+                throw HouseholdError("The link was created. Open Sharing to copy it once your node reconnects.")
+            }
+            createdURL = url
+            created = record
+        } catch { failure = error.localizedDescription }
     }
 }

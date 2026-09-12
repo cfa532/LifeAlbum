@@ -202,6 +202,7 @@ func start(path string, issue bool) error {
 		return json.NewEncoder(os.Stdout).Encode(result)
 	}
 	go s.processStagedUploads()
+	go s.expireShares()
 	mux := http.NewServeMux()
 	if cfg.Transport == "leither" {
 		mux.Handle("/ws3/", s.householdRPC())
@@ -739,6 +740,17 @@ func serialDriveOperation(op string) bool {
 // across the full staged-tree edit/flush/commit (and rollback). Serializing only
 // the final MiMei commit cannot protect a shared staging tree from lost edits.
 func (s *service) entry(u *user, d *device, r request) (any, error) {
+	if r.Op == "share_create" || r.Op == "share_list" || r.Op == "share_revoke" {
+		area, err := storageArea(r.Values["storage_area"])
+		if err != nil {
+			return nil, err
+		}
+		result, err := s.shareEntry(u, d, r)
+		if result != nil {
+			result["storage_area"] = area
+		}
+		return result, err
+	}
 	allowed := map[string]bool{"health": true, "access_check": true, "drive_open": true, "drive_list": true, "file_get_info": true, "file_read": true, "video_poster": true, "folder_create": true, "object_move": true, "object_copy": true, "backup_copy_to_files": true, "object_trash": true, "trash_list": true, "trash_restore": true, "object_purge": true, "upload_begin": true, "upload_write": true, "upload_complete": true, "upload_abort": true, "storage_get": true, "storage_set_limit": true}
 	allowed["ipfs_pin"] = true
 	if !allowed[r.Op] {

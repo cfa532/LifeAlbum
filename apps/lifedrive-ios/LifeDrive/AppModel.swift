@@ -929,22 +929,33 @@ final class AppModel: ObservableObject {
 
     func loadShares() async {
         guard let client else { return }
-        do { shares = try await client.shares() } catch { report(error) }
+        let expected = identity
+        do {
+            let loaded = try await client.shares()
+            guard expected == identity else { return }
+            shares = loaded
+        } catch {
+            if expected == identity { report(error) }
+        }
     }
 
-    func createShare(path: String, kind: String, days: Int, maxViewers: Int,
-                     password: String, maxBytes: Int64) async {
-        guard let client else { return }
-        busy = true
-        defer { busy = false }
-        do {
-            let expires = Calendar.current.date(byAdding: .day, value: days, to: Date()) ?? Date()
-            _ = try await client.createShare(path: path, kind: kind, expires: expires,
-                                             maxViewers: maxViewers, password: password, maxBytes: maxBytes)
-            shares = try await client.shares()
-        } catch {
-            report(error)
+    func createShare(object: DriveObject?, path: String, kind: String, expires: Date,
+                     maxViewers: Int, password: String, maxBytes: Int64) async throws -> ShareRecord {
+        let shareClient: DriveClient?
+        if let object { shareClient = client(for: object) }
+        else { shareClient = client }
+        guard let scopedClient = shareClient else {
+            throw HouseholdError("Connect to your node before creating a share link.")
         }
+        let expected = identity
+        guard let created = try await scopedClient.createShare(path: path, kind: kind, expires: expires,
+            maxViewers: maxViewers, password: password, maxBytes: maxBytes) else {
+            throw HouseholdError("The node did not confirm that the share link was created.")
+        }
+        guard expected == identity else { throw CancellationError() }
+        shares.removeAll { $0.token == created.token }
+        shares.insert(created, at: 0)
+        return created
     }
 
     func revokeShare(_ share: ShareRecord) async {

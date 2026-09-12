@@ -263,3 +263,35 @@ New clients generate covers from their local media or bounded `file_read`
 requests while browsing. Upload completion no longer eagerly starts video poster
 decoding on the node. The existing `video_poster` API remains available on demand
 for older clients.
+
+## Managed file and folder sharing
+
+The iOS context menu uses the web client's managed `/share/<token>?n=<node-ID>`
+flow, with a date/time expiry (default seven days), an opening limit (default
+10, range 1–10000), and an optional case-sensitive password (4–64 characters).
+The confirmation screen offers copy/share actions and preserves errors without
+dismissing the settings. Direct `/ipfs/<CID>` links remain readable for backward
+compatibility but are no longer the iOS Share composer's output.
+
+Signed household `share_create`, `share_list`, and `share_revoke` operations are
+served natively. Each share publishes only the selected committed file/folder
+into its own File MiMei; Files and Backups keep their separate source authority.
+Pending backups must finish before they can be shared. The private identity
+journal persists ownership, the token-salted password digest, and distinct
+viewer receipts. Public `share_open` delegates to `HouseholdShareOpen` without
+re-entering the interpreter, checks password/expiry/opening limits, and returns
+only the isolated share locator and CID. As in the existing viewer-token
+protocol, repeated opens by the same viewer do not consume another slot; the
+limit is not a count of transferred file bytes or individual people.
+
+Expiry stops token resolution immediately. A cleanup worker removes expired,
+revoked, or interrupted published copies and retries failed deletions every
+minute. Revocation is persisted before deleting the published version. These
+controls cannot recall previously downloaded or pinned copies, and a resolved
+CID or content locator does not require re-entering the share password.
+
+This change requires the updated iOS app, identity service, and LifeDrive MApp
+together. The browser recipient uses the existing shared-link page. Household
+upload/request-files links are still separate, unsupported operations and are
+not exposed by the household Sharing screen. No deployment or live-node
+verification is implied by a local build.

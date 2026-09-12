@@ -2,6 +2,7 @@ import AVKit
 import PhotosUI
 import QuickLook
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 /// Browsing, reading and writing the drive.
@@ -48,10 +49,9 @@ struct FilesView: View {
     @State private var downloading: DriveObject?
     @State private var requestingInto: String?
     @State private var relocating: (objects: [DriveObject], copy: Bool)?
-    /// Set by a long press, which is also what opens an item's own menu: the
-    /// press that asks what can be done to one thing is the press that offers
-    /// to do it to several.
+    /// Selection starts from the toolbar; holding an item opens its menu.
     @State private var selecting = false
+    @State private var openingFolder: DriveObject?
     @State private var chosen: Set<String> = []
     @State private var previewing: URL?
     @State private var playing: VideoStream?
@@ -216,6 +216,9 @@ struct FilesView: View {
     /// all of them.
     private func presenting<Base: View>(_ base: Base) -> some View {
         base
+            .navigationDestination(item: $openingFolder) { folder in
+                FilesView(parentPath: folder.path, title: folder.displayName, area: area)
+            }
             .fullScreenCover(isPresented: $enteringSearch) {
                 FileSearchDialog(keywords: $searchDraft, includeContents: $includeContents,
                                  allowsContentSearch: area.isFiles) {
@@ -356,10 +359,8 @@ struct FilesView: View {
                     // browser in happen a handful of times in the life of an
                     // install. Hence down here, and hence one entry for the two
                     // halves of the same thing -- see SharingView.
-                    if model.identity?.household == nil {
-                        NavigationLink { SharingView() } label: {
-                            Label(model.pending.isEmpty ? "Sharing" : "Sharing (\(model.pending.count) waiting)", systemImage: "person.2")
-                        }
+                    NavigationLink { SharingView() } label: {
+                        Label(model.pending.isEmpty ? "Sharing" : "Sharing (\(model.pending.count) waiting)", systemImage: "person.2")
                     }
                     NavigationLink { TrashView() } label: { Label("Trash", systemImage: "trash") }
                     // Legacy installs sign a browser in from here. A household
@@ -459,21 +460,8 @@ struct FilesView: View {
             // control greys its own label, and the point is to leave the item
             // looking exactly as it does, only unresponsive.
             cardLabel(for: object)
-        } else if object.isFolder {
-            // A folder pushes; a file previews. Two different things, so two
-            // different controls -- collapsing both into one button is what
-            // stopped folders opening at all.
-            NavigationLink {
-                FilesView(parentPath: object.path, title: object.displayName, area: area)
-            } label: {
-                cardLabel(for: object)
-            }
-            .buttonStyle(.plain)
-            .contextMenu { actions(for: object) }
         } else {
-            Button { open(object) } label: { cardLabel(for: object) }
-                .buttonStyle(.plain)
-                .contextMenu { actions(for: object) }
+            itemControl(for: object, grid: true)
         }
     }
 
@@ -495,19 +483,33 @@ struct FilesView: View {
             rowLabel(for: object).overlay(alignment: .trailing) { ProgressView().controlSize(.small) }
         } else if selecting {
             rowLabel(for: object)
-        } else if object.isFolder {
-            NavigationLink {
-                FilesView(parentPath: object.path, title: object.displayName, area: area)
-            } label: {
-                rowLabel(for: object)
-            }
-            .contextMenu { actions(for: object) }
-            .swipeActions(edge: .trailing) { rowSwipeActions(for: object) }
         } else {
-            Button { open(object) } label: { rowLabel(for: object) }
-                .buttonStyle(.plain)
-                .contextMenu { actions(for: object) }
+            itemControl(for: object, grid: false)
                 .swipeActions(edge: .trailing) { rowSwipeActions(for: object) }
+        }
+    }
+
+    /// The label can refresh its thumbnail without replacing the native
+    /// control that owns the current touch and long-press menu interaction.
+    private func itemControl(for object: DriveObject, grid: Bool) -> some View {
+        HStack(spacing: 12) {
+            FileItemLabel(object: object, grid: grid, location: isSearching ? searchLocation(for: object) : nil)
+            if !grid && object.isFolder {
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .contentShape(Rectangle())
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .overlay {
+            FileItemPressSurface(itemID: object.id, name: object.displayName,
+                                 isFolder: object.isFolder, actions: itemActions(for: object)) {
+                guard !selecting, !model.isChangingFile(object.path, area: area) else { return }
+                if object.isFolder { openingFolder = object }
+                else { open(object) }
+            }
         }
     }
 
@@ -520,38 +522,36 @@ struct FilesView: View {
         Button(role: .destructive) { Task { await model.trash(object) } } label: {
             Label("Delete", systemImage: "trash")
         }
-        if model.identity?.household == nil {
-            Button { sharing = object } label: { Label("Share", systemImage: "link") }.tint(.blue)
-        }
+        Button { sharing = object } label: { Label("Share", systemImage: "link") }.tint(.blue)
     }
 
-    /// Everything you can do to one item, in the order the web client's item
-    /// menu uses.
-    @ViewBuilder
-    private func actions(for object: DriveObject) -> some View {
+    /// Both layouts use this one action list, including the managed Share flow.
+    private func itemActions(for object: DriveObject) -> [FileItemMenuAction] {
+        var actions: [FileItemMenuAction] = []
         if !object.isFolder {
-            Button { downloading = object } label: {
-                Label("Download", systemImage: "arrow.down.to.line")
-            }
-            .disabled(model.isChangingFile(object.path, area: area))
+            actions.append(FileItemMenuAction(id: "download", title: "Download", icon: "arrow.down.to.line") {
+                downloading = object
+            })
         }
-        if model.identity?.household == nil {
-            Button { sharing = object } label: { Label("Share", systemImage: "link") }
-        }
+        actions.append(FileItemMenuAction(id: "share", title: "Share", icon: "link") { sharing = object })
         if area.isFiles && object.isFolder && model.identity?.household == nil {
-            Button { requestingInto = object.path } label: {
-                Label("Request files here", systemImage: "tray.and.arrow.down")
-            }
+            actions.append(FileItemMenuAction(id: "request", title: "Request files here", icon: "tray.and.arrow.down") {
+                requestingInto = object.path
+            })
         }
-        Button { renaming = object; newName = object.displayName } label: {
-            Label("Rename", systemImage: "pencil")
-        }
-        Button { relocating = ([object], false) } label: { Label("Move", systemImage: "folder") }
-        Button { relocating = ([object], true) } label: { Label(area.isFiles ? "Copy" : "Copy to Files", systemImage: "doc.on.doc") }
-        Divider()
-        Button(role: .destructive) { Task { await model.trash(object) } } label: {
-            Label("Move to Trash", systemImage: "trash")
-        }
+        actions.append(FileItemMenuAction(id: "rename", title: "Rename", icon: "pencil") {
+            renaming = object; newName = object.displayName
+        })
+        actions.append(FileItemMenuAction(id: "move", title: "Move", icon: "folder") {
+            relocating = ([object], false)
+        })
+        actions.append(FileItemMenuAction(id: "copy", title: area.isFiles ? "Copy" : "Copy to Files", icon: "doc.on.doc") {
+            relocating = ([object], true)
+        })
+        actions.append(FileItemMenuAction(id: "trash", title: "Move to Trash", icon: "trash", destructive: true) {
+            Task { await model.trash(object) }
+        })
+        return actions
     }
 
     // MARK: - Choosing several
@@ -640,6 +640,77 @@ struct FilesView: View {
                 previewing = await model.localCopy(of: object)
             }
         }
+    }
+}
+
+/// UIKit owns tap-versus-hold arbitration on the complete item rectangle.
+/// There is no competing SwiftUI Button/NavigationLink or tap recognizer.
+private struct FileItemMenuAction {
+    let id: String
+    let title: String
+    let icon: String
+    var destructive = false
+    let perform: () -> Void
+
+    var signature: String { "\(id):\(title):\(icon):\(destructive)" }
+}
+
+private struct FileItemPressSurface: UIViewRepresentable {
+    let itemID: String
+    let name: String
+    let isFolder: Bool
+    let actions: [FileItemMenuAction]
+    let open: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> UIButton {
+        let button = UIButton(type: .custom)
+        button.backgroundColor = .clear
+        button.showsMenuAsPrimaryAction = false
+        button.addTarget(context.coordinator, action: #selector(Coordinator.activate), for: .primaryActionTriggered)
+        return button
+    }
+
+    func updateUIView(_ button: UIButton, context: Context) {
+        let coordinator = context.coordinator
+        coordinator.open = open
+        coordinator.actions = actions
+        button.accessibilityLabel = name
+        button.accessibilityHint = isFolder ? "Opens folder. Touch and hold for actions." : "Opens preview. Touch and hold for actions."
+        button.accessibilityIdentifier = "file-item-" + itemID
+        button.accessibilityCustomActions = actions.map { item in
+            UIAccessibilityCustomAction(name: item.title) { [weak coordinator] _ in
+                coordinator?.perform(item.id)
+                return true
+            }
+        }
+        // Progress and thumbnail updates must not replace an active menu.
+        let signature = [itemID] + actions.map(\.signature)
+        guard coordinator.menuSignature != signature else { return }
+        coordinator.menuSignature = signature
+        let menuItems = actions.map { item in
+            UIAction(title: item.title, image: UIImage(systemName: item.icon),
+                     attributes: item.destructive ? .destructive : []) { [weak coordinator] _ in
+                coordinator?.perform(item.id)
+            }
+        }
+        let regular = zip(actions, menuItems).filter { !$0.0.destructive }.map { $0.1 }
+        let destructive = zip(actions, menuItems).filter { $0.0.destructive }.map { $0.1 }
+        button.menu = UIMenu(children: [
+            UIMenu(options: .displayInline, children: regular),
+            UIMenu(options: .displayInline, children: destructive),
+        ])
+    }
+
+    @MainActor
+    final class Coordinator: NSObject {
+        var open: (() -> Void)?
+        var actions: [FileItemMenuAction] = []
+        var menuSignature: [String] = []
+
+        @objc func activate() { open?() }
+        func perform(_ id: String) { actions.first { $0.id == id }?.perform() }
     }
 }
 
@@ -962,6 +1033,8 @@ private struct FileItemLabel: View {
                         .lineLimit(2, reservesSpace: true).truncationMode(.middle).multilineTextAlignment(.center)
                 }
             }
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
         } else {
             HStack(spacing: 12) {
                 FileCover(object: object, size: 38)

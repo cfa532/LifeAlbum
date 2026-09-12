@@ -539,7 +539,7 @@ func (s *service) discardUpload(id string, u *user, a upload) {
 
 func (s *service) stagedMutationPending(uid, area string, r request) bool {
 	switch r.Op {
-	case "object_move", "object_copy", "object_trash", "object_purge":
+	case "object_move", "object_copy", "object_trash", "object_purge", "share_create":
 	default:
 		return false
 	}

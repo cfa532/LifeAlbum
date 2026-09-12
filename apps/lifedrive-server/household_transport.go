@@ -11,10 +11,11 @@ import (
 // The endpoint is fixed to this node. The helper supplies Leither's Hprose
 // transport without importing network packages into the interpreter.
 type householdStub struct {
-	HouseholdInfo    func() (string, error)              `timeout:"5000"`
-	HouseholdClose   func() error                        `timeout:"1000"`
-	HouseholdRequest func(string) (string, error)        `timeout:"60000"`
-	HouseholdFile    func(string, int64) (string, error) `timeout:"60000"`
+	HouseholdShareOpen func(string, string, string) (string, error) `timeout:"60000"`
+	HouseholdInfo      func() (string, error)                       `timeout:"5000"`
+	HouseholdClose     func() error                                 `timeout:"1000"`
+	HouseholdRequest   func(string) (string, error)                 `timeout:"60000"`
+	HouseholdFile      func(string, int64) (string, error)          `timeout:"60000"`
 }
 
 func entryHouseholdInfo(c *ctx) (any, error) {
@@ -141,4 +142,29 @@ func requestedRange(value string) (start, count int64, ranged bool, err error) {
 		return 0, 0, false, fmt.Errorf("invalid range")
 	}
 	return start, end - start + 1, true, nil
+}
+
+// Resolve only a managed share token. No visitor-supplied authority or path is
+// forwarded, and the private drive never appears in the response.
+func entryHouseholdShareOpen(c *ctx) (any, error) {
+	token, viewer, password := c.str("token"), c.str("viewer"), c.str("password_hash")
+	if !validToken(token) || !validToken(viewer) || (password != "" && !validPasswordDigest(password)) {
+		return fail(c, "lifedrive.share.invalid_token", "error.share.invalid_token", false), nil
+	}
+	rpc := householdClient()
+	defer rpc.HouseholdClose()
+	raw, err := rpc.HouseholdShareOpen(token, viewer, password)
+	value, err := householdResponse(raw, err)
+	if err != nil {
+		return fail(c, "lifedrive.share.open_failed", "error.share.open_failed", true), nil
+	}
+	if code, _ := value["share_error"].(string); code != "" {
+		switch code {
+		case "lifedrive.share.invalid_token", "lifedrive.share.not_found", "lifedrive.share.expired", "lifedrive.share.password_required", "lifedrive.share.password_invalid", "lifedrive.share.exhausted":
+			return fail(c, code, "error.share."+strings.TrimPrefix(code, "lifedrive.share."), false), nil
+		default:
+			return fail(c, "lifedrive.share.open_failed", "error.share.open_failed", true), nil
+		}
+	}
+	return ok(c, value), nil
 }

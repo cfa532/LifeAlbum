@@ -68,3 +68,36 @@ This correction changes the iOS client and its diagnostics. The verified npm
 release remains 0.7.24; no node binary or published installer was replaced.
 Physical-device UI acceptance, other codecs/large-video budgets, and an actual
 concurrent backup throughput measurement remain outside this test run.
+
+
+## Photos grid scrolling correction — September 12, 11:10 Taipei
+
+The user subsequently reported severe jumping while scrolling Photos backups.
+Static review found that every card's visibility callback mutated state owned
+by the entire Files screen. That invalidated the folder view, repeatedly
+filtered/sorted its listing and rebuilt its prefetch request. Variable filename
+and folder/file label heights also gave the lazy grid inconsistent row estimates.
+These are identified sources of avoidable work, not a measured CPU attribution.
+
+- Visibility now updates a non-observable scheduler. It indexes the listing
+  once per snapshot change, waits 300 ms for visibility to settle, and selects
+  at most eight nearby media files without invalidating the parent view.
+- The grid/list use one ordered snapshot per body evaluation. Grid cards reserve
+  two filename lines and one size line, including folders, so lazy row heights
+  stay consistent. Search-location labels reserve their two lines as well.
+- Uncached visible previews wait 150 ms; leaving the viewport cancels that work.
+  Cached covers remain immediately available.
+- Cached JPEGs and ImageIO derivatives decode pixels before returning from the
+  thumbnail actor/background decoder, preserving orientation and the 160-pixel
+  limit instead of deferring decoding to display on the main thread.
+
+Signed simulator and cPhone builds and signature verification passed. The real
+paired-node preview check again passed all 21 cases, with six applicable
+image/reference comparisons and no failures. Simulator UI inspection confirmed
+Files/Photos navigation and populated covers. The final build was installed on
+cPhone at 11:10 Taipei; the simulator was relaunched without diagnostic arguments.
+
+Automated simulator drag/scroll input did not move the viewport reliably. The
+five-second pre-change sample captured an idle main thread, not active scrolling.
+No before/after frame-rate or CPU improvement is claimed, and physical swipe
+smoothness remains unverified. No node release or remote files were changed.

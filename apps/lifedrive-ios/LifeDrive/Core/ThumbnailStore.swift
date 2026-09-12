@@ -103,7 +103,14 @@ actor ThumbnailStore {
         let key = cacheKey(for: object)
         if let cached = cache.object(forKey: key as NSString) { return cached }
         guard let data = try? Data(contentsOf: diskRoot.appendingPathComponent(key)),
-              let stored = UIImage(data: data) else { return nil }
+              let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let pixels = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: Self.pixelSize,
+                kCGImageSourceShouldCacheImmediately: true,
+              ] as CFDictionary) else { return nil }
+        let stored = UIImage(cgImage: pixels)
         cache.setObject(stored, forKey: key as NSString)
         return stored
     }
@@ -192,6 +199,7 @@ actor ThumbnailStore {
                    let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                     kCGImageSourceCreateThumbnailFromImageAlways: true,
                     kCGImageSourceThumbnailMaxPixelSize: Self.pixelSize,
+                    kCGImageSourceShouldCacheImmediately: true,
                    ] as CFDictionary) {
                     // EXIF thumbnail pixels use the parent image orientation.
                     let parentSource = CGImageSourceCreateWithData(prefix as CFData, nil)
@@ -221,6 +229,7 @@ actor ThumbnailStore {
                 kCGImageSourceCreateThumbnailFromImageIfAbsent: true,
                 kCGImageSourceCreateThumbnailWithTransform: true,
                 kCGImageSourceThumbnailMaxPixelSize: Self.pixelSize,
+                kCGImageSourceShouldCacheImmediately: true,
             ]
             if let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) {
                 return UIImage(cgImage: image)

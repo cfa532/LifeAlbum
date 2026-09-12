@@ -26,6 +26,7 @@ the published installer and older session snapshots. See the
 | Lightweight backup browsing | iPhone backup folders and Backup Trash use metadata, cached/local thumbnails, small video posters or icons. No original downloads for covers, text cards or searches; backup search is filenames only. Signed build and static checks passed; interactive transfer verification pending. See [record](LIFEDRIVE_STORAGE_AREAS.md#lightweight-backup-browsing-2026-09-10). |
 | WeChat removal | Dedicated source and UI removed; signed build compiled and installed on cPhone on 2026-09-10 at 17:53 Taipei; [discovery record](LIFEDRIVE_WECHAT_SYNC.md) |
 | iOS Files integration candidate | Installed on cPhone and MiniPC; user confirmed Files browsing; synthetic upload, replacement and download verified byte-for-byte; WeChat rejects both folders and the LifeDrive root (`所选位置不正确`); see [implementation boundary](LIFEDRIVE_IOS_FILES_PROVIDER.md) |
+| Photos grid scrolling | Removed per-card parent-view invalidations, stabilized card heights, and decoded cached covers off the display path. Signed builds and 21 media checks passed; installed cPhone September 12 at 11:10 Taipei. Physical swipe smoothness remains unverified. See [record](LIFEDRIVE_PREVIEW_FIX_2026-09-12.md#photos-grid-scrolling-correction--september-12-1110-taipei). |
 | Physical iPhone | Updated app and Files extension installed on cPhone (iPhone 13), preserving the existing pairing |
 
 The September 12 release includes durable node ingress and client previews.

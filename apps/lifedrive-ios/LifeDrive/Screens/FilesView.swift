@@ -28,33 +28,14 @@ struct FilesView: View {
     @AppStorage("lifedrive.files.searchContents") private var includeContents = false
 
     @Environment(\.scenePhase) private var scenePhase
-    @State private var visiblePreviewIDs: Set<String> = []
+    // Visibility changes belong to the scheduler, not SwiftUI state: changing
+    // parent state for every entering/leaving card re-sorts and lays out the grid.
+    @State private var previewPrefetch = NearbyPreviewScheduler()
 
-    private struct PreviewPrefetchRequest: Hashable {
+    private struct PreviewPrefetchRequest: Equatable {
         let identity: String
         let objects: [DriveObject]
-    }
-
-    private var previewPrefetchRequest: PreviewPrefetchRequest {
-        PreviewPrefetchRequest(identity: model.identity?.cacheIdentity ?? "", objects: nearbyPreviewObjects)
-    }
-
-    private var nearbyPreviewObjects: [DriveObject] {
-        guard scenePhase == .active else { return [] }
-        let ordered = items
-        let visible = ordered.indices.filter { visiblePreviewIDs.contains(ordered[$0].id) }
-        var nearby = Set<Int>()
-        for index in visible {
-            for neighbor in max(0, index - 4)...min(ordered.count - 1, index + 4) {
-                if !visiblePreviewIDs.contains(ordered[neighbor].id),
-                   ["image", "video"].contains(ordered[neighbor].previewKind) { nearby.insert(neighbor) }
-            }
-        }
-        return nearby.sorted { left, right in
-            let leftDistance = visible.map { abs($0 - left) }.min() ?? 0
-            let rightDistance = visible.map { abs($0 - right) }.min() ?? 0
-            return leftDistance == rightDistance ? left < right : leftDistance < rightDistance
-        }.prefix(8).map { ordered[$0] }
+        let active: Bool
     }
 
     @State private var creatingFolder = false
@@ -112,8 +93,11 @@ struct FilesView: View {
     }
 
     var body: some View {
-        presenting(
-            listing
+        let ordered = items
+        let prefetchRequest = PreviewPrefetchRequest(identity: model.identity?.cacheIdentity ?? "",
+                                                     objects: ordered, active: scenePhase == .active)
+        return presenting(
+            listing(ordered)
                 .navigationTitle(title)
                 // The same compact heading in every folder. A large title at
                 // the root is a second layout for the same screen: the header
@@ -126,18 +110,16 @@ struct FilesView: View {
                     if isSearching { searchSummary }
                 }
                 .onChange(of: searchQuery) { _, _ in endSelection() }
-                .onChange(of: items.map(\.id)) { _, ids in chosen.formIntersection(ids) }
+                .onChange(of: ordered.map(\.id)) { _, ids in chosen.formIntersection(ids) }
                 .task(id: contentSearchRequest) { await searchFileContents(contentSearchRequest) }
-                .task(id: previewPrefetchRequest) {
-                    // Debounce scrolling; old work is cancelled as the nearby
-                    // window, sorting, folder, or app visibility changes.
-                    do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
-                    for object in nearbyPreviewObjects {
-                        guard !Task.isCancelled else { return }
-                        _ = await model.previewThumbnail(for: object, prefetch: true)
+                .onChange(of: prefetchRequest, initial: true) { _, request in
+                    previewPrefetch.update(objects: request.objects, identity: request.identity,
+                                           active: request.active) { [weak model] object in
+                        _ = await model?.previewThumbnail(for: object, prefetch: true)
                     }
                 }
-                .onDisappear { visiblePreviewIDs = [] }
+                .onAppear { previewPrefetch.resume() }
+                .onDisappear { previewPrefetch.stop() }
                 // Its own bar rather than a bottomBar toolbar: the main tabs
                 // already float there, and a toolbar in that placement
                 // is laid out around them -- the actions ended up behind the
@@ -147,7 +129,7 @@ struct FilesView: View {
     }
 
     @ViewBuilder
-    private var listing: some View {
+    private func listing(_ items: [DriveObject]) -> some View {
         if isSearching && items.isEmpty {
             if contentSearchBusy {
                 ProgressView("Searching file contents…")
@@ -161,9 +143,9 @@ struct FilesView: View {
             ContentUnavailableView("Nothing here yet", systemImage: "tray",
                                    description: Text(area.isFiles ? "Add files with the button above." : "No backed-up files are listed in this folder."))
         } else if gridView {
-            grid
+            grid(items)
         } else {
-            list
+            list(items)
         }
     }
 
@@ -402,23 +384,18 @@ struct FilesView: View {
 
     // MARK: - The two ways to show a folder
 
-    private var grid: some View {
+    private func grid(_ items: [DriveObject]) -> some View {
         ScrollView {
             if area.isFiles && !isSearching { transfers }
-            // Aligned to the top of the row, not centred in it. A card is as
-            // tall as its name needs -- one line for a folder, two for a long
-            // filename, plus a size line that a folder does not have -- and the
-            // default centres each one in the row, so covers of different cards
-            // start at different heights. Visible all along in the covers
-            // themselves; obvious once a checkbox sat on each.
+            // Every card reserves the same text rows, keeping lazy row-height
+            // estimates stable as different filename lengths enter the viewport.
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 14, alignment: .top)], spacing: 16) {
                 ForEach(items) { object in
                     card(for: object)
                         .onPreviewVisibilityChange { visible in
-                            if visible { visiblePreviewIDs.insert(object.id) }
-                            else { visiblePreviewIDs.remove(object.id) }
+                            previewPrefetch.setVisible(object.id, visible)
                         }
-                        .onDisappear { visiblePreviewIDs.remove(object.id) }
+                        .onDisappear { previewPrefetch.setVisible(object.id, false) }
                 }
             }
             .padding(.horizontal, 16)
@@ -427,7 +404,7 @@ struct FilesView: View {
         .scrollDismissesKeyboard(.interactively)
     }
 
-    private var list: some View {
+    private func list(_ items: [DriveObject]) -> some View {
         List {
             if area.isFiles && !isSearching && !model.transfers.isEmpty {
                 Section("Sending") { transferRows }
@@ -435,10 +412,9 @@ struct FilesView: View {
             ForEach(items) { object in
                 row(for: object)
                     .onPreviewVisibilityChange { visible in
-                        if visible { visiblePreviewIDs.insert(object.id) }
-                        else { visiblePreviewIDs.remove(object.id) }
+                        previewPrefetch.setVisible(object.id, visible)
                     }
-                    .onDisappear { visiblePreviewIDs.remove(object.id) }
+                    .onDisappear { previewPrefetch.setVisible(object.id, false) }
             }
         }
         .listStyle(.plain)
@@ -977,12 +953,13 @@ private struct FileItemLabel: View {
         if grid {
             VStack(spacing: 6) {
                 FileCover(object: object, size: 104)
-                Text(object.displayName).font(.caption).lineLimit(2)
+                Text(object.displayName).font(.caption).lineLimit(2, reservesSpace: true)
                     .multilineTextAlignment(.center).frame(maxWidth: .infinity)
-                if !object.isFolder { Text(size).font(.caption2).foregroundStyle(.secondary) }
+                Text(object.isFolder ? " " : size).font(.caption2).foregroundStyle(.secondary)
+                    .lineLimit(1, reservesSpace: true)
                 if let location {
                     Text(location).font(.caption2).foregroundStyle(.secondary)
-                        .lineLimit(2).truncationMode(.middle).multilineTextAlignment(.center)
+                        .lineLimit(2, reservesSpace: true).truncationMode(.middle).multilineTextAlignment(.center)
                 }
             }
         } else {
@@ -1077,6 +1054,8 @@ struct FileCover: View {
             // A pending rename/trash entry may not yet exist on the node.
             // Retry when it settles instead of caching a premature read error.
             guard !changing, scenePhase == .active, isVisible else { return }
+            // Do not start uncached work for cards flashed past during a flick.
+            do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
             if canHaveCover {
                 // Also notices a local/background or nearby preview finishing.
                 while !Task.isCancelled {
@@ -1108,6 +1087,70 @@ private extension View {
             onScrollVisibilityChange(threshold: 0.01, action)
         } else {
             onAppear { action(true) }.onDisappear { action(false) }
+        }
+    }
+}
+
+/// A non-observable scheduler: scroll callbacks never invalidate FilesView.
+/// Build the index once per listing change, and choose neighbors only after
+/// the viewport has settled. Cancellation also stops outstanding remote reads.
+@MainActor
+private final class NearbyPreviewScheduler {
+    private var objects: [DriveObject] = []
+    private var indices: [String: Int] = [:]
+    private var visible: Set<String> = []
+    private var identity = ""
+    private var active = true
+    private var appeared = true
+    private var load: ((DriveObject) async -> Void)?
+    private var task: Task<Void, Never>?
+
+    func update(objects: [DriveObject], identity: String, active: Bool,
+                load: @escaping (DriveObject) async -> Void) {
+        if !self.identity.isEmpty, self.identity != identity { visible.removeAll() }
+        self.identity = identity
+        self.objects = objects
+        indices = Dictionary(objects.enumerated().map { ($0.element.id, $0.offset) },
+                             uniquingKeysWith: { first, _ in first })
+        visible.formIntersection(indices.keys)
+        self.active = active
+        self.load = load
+        schedule()
+    }
+
+    func setVisible(_ id: String, _ isVisible: Bool) {
+        let changed = isVisible ? visible.insert(id).inserted : visible.remove(id) != nil
+        if changed { schedule() }
+    }
+
+    func resume() { appeared = true; schedule() }
+    func stop() { appeared = false; task?.cancel(); task = nil }
+
+    private func schedule() {
+        task?.cancel()
+        task = nil
+        guard active, appeared, !visible.isEmpty else { return }
+        task = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
+            guard let self, let load = self.load else { return }
+            let positions = self.visible.compactMap { self.indices[$0] }
+            var distances: [Int: Int] = [:]
+            for position in positions {
+                for offset in -4...4 where offset != 0 {
+                    let index = position + offset
+                    guard self.objects.indices.contains(index),
+                          !self.visible.contains(self.objects[index].id) else { continue }
+                    distances[index] = min(distances[index] ?? Int.max, abs(offset))
+                }
+            }
+            let neighbors = distances.keys.sorted {
+                distances[$0] == distances[$1] ? $0 < $1 : distances[$0]! < distances[$1]!
+            }.filter { ["image", "video"].contains(self.objects[$0].previewKind) }
+                .prefix(8).map { self.objects[$0] }
+            for object in neighbors {
+                guard !Task.isCancelled else { return }
+                await load(object)
+            }
         }
     }
 }

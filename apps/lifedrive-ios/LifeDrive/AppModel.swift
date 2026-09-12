@@ -45,6 +45,10 @@ final class AppModel: ObservableObject {
     @Published private(set) var serverVersion = ""
     @Published var busy = false
     @Published var message: String?
+    @Published private(set) var refreshIssue: String?
+    private var foregroundRefresh: Task<Void, Never>?
+    private var isForeground = false
+    private var hasStarted = false
     @Published var sharedFileLink: SharedFileLink?
     /// The match code a device manager has to confirm, set only while this
     /// device is waiting in the approval queue.
@@ -98,6 +102,8 @@ final class AppModel: ObservableObject {
     // MARK: - Pairing
 
     func start() async {
+        guard !hasStarted else { return }
+        hasStarted = true
         guard let stored = DeviceIdentityStore.current() else {
             stage = .unpaired
             return
@@ -266,6 +272,9 @@ final class AppModel: ObservableObject {
         backupClient = nil
         backupObjects = []; backupTrash = []
         identity = nil
+        foregroundRefresh?.cancel()
+        refreshSequence += 1
+        refreshIssue = nil
         fileChanges.removeAll()
         listingRevision += 1
         deviceNameRevision += 1
@@ -276,6 +285,9 @@ final class AppModel: ObservableObject {
     }
 
     private func adopt(_ stored: DeviceIdentity) async {
+        foregroundRefresh?.cancel()
+        refreshSequence += 1
+        refreshIssue = nil
         cancelSettingsLoad()
         cancelDevicesLoad()
         identity = stored
@@ -289,7 +301,7 @@ final class AppModel: ObservableObject {
         pendingDevices = []
         let drive = DriveClient(identity: stored)
         client = drive
-        autoSync.didUpload = { [weak self] in await self?.refresh() }
+        autoSync.didUpload = { [weak self] in await self?.refresh(automatically: true) }
         let backups = DriveClient(identity: stored, backups: true)
         backupClient = backups
         await autoSync.configure(identity: stored, client: backups)
@@ -312,8 +324,9 @@ final class AppModel: ObservableObject {
         stage = .ready
         do {
             try await drive.openDrive()
+            guard !Task.isCancelled, sameDevice(as: stored) else { return }
             stage = .ready
-            await refresh()
+            await refresh(automatically: true)
             // Off the critical path: the version is for the settings screen and
             // is no reason to hold the whole app on a spinner for another round
             // trip, which on a slow connection is what it was doing.
@@ -324,49 +337,118 @@ final class AppModel: ObservableObject {
         } catch {
             // A phone that cannot reach its node is not an unpaired phone. The
             // identity stays; the screen says what failed and offers a retry.
+            guard !Task.isCancelled, sameDevice(as: stored) else { return }
             stage = .ready
-            report(error)
+            reportRefresh(error, automatically: true)
+            if isForeground && Self.isConnectionFailure(error) { scheduleForegroundRefresh() }
         }
     }
 
     // MARK: - Reading
 
-    func refresh() async {
+    /// Resume reads after the phone has had a moment to restore its connection.
+    /// Inactive also occurs for alerts and system sheets; only background ends
+    /// this work, so presenting an alert cannot start a refresh loop.
+    func setForegroundActive(_ active: Bool) {
+        guard isForeground != active else { return }
+        isForeground = active
+        foregroundRefresh?.cancel()
+        refreshSequence += 1
+        if active { scheduleForegroundRefresh() }
+    }
+
+    private func scheduleForegroundRefresh() {
+        guard client != nil else { return }
+        foregroundRefresh?.cancel()
+        foregroundRefresh = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(1)) } catch { return }
+            guard let self, self.isForeground else { return }
+            await self.refresh(automatically: true)
+        }
+    }
+
+    func refresh(automatically: Bool = false) async {
         guard let client else { return }
+        if !automatically { foregroundRefresh?.cancel() }
         let revision = listingRevision
+        let expected = identity
         refreshSequence += 1
         let sequence = refreshSequence
-        do {
-            async let listing = client.list()
-            async let deleted = client.listTrash()
-            let listed = try await listing
-            // A read started before a write must not bring deleted rows back
-            // or erase a newly created folder. Pending edits also overlay reads
-            // started while their requests are still running.
-            guard revision == listingRevision, sequence == refreshSequence else { return }
-            objects = applyingFileChanges(to: listed)
-            if let nodeID = identity?.cacheIdentity { DriveListingCache.save(listed, nodeID: nodeID) }
-            if let credential = identity?.household {
-                await FilesIntegration.shared.signalChanges(for: credential)
+        func isCurrent() -> Bool {
+            !Task.isCancelled && revision == listingRevision && sequence == refreshSequence && sameDevice(as: expected)
+        }
+        // Only this read operation is retried. A timed-out write may already
+        // have committed on the node and must not be replayed here.
+        for attempt in 0..<2 {
+            guard isCurrent() else { return }
+            do {
+                async let listing = client.list()
+                async let deleted = client.listTrash()
+                let listed = try await listing
+                // A read started before a write must not bring deleted rows back
+                // or erase a newly created folder. Pending edits also overlay reads
+                // started while their requests are still running.
+                guard isCurrent() else { return }
+                objects = applyingFileChanges(to: listed)
+                if let nodeID = identity?.cacheIdentity { DriveListingCache.save(listed, nodeID: nodeID) }
+                if let credential = identity?.household {
+                    await FilesIntegration.shared.signalChanges(for: credential)
+                }
+                let listedTrash = try? await deleted
+                guard isCurrent() else { return }
+                if let listedTrash { trashed = applyingTrashChanges(to: listedTrash, backups: false) }
+                if let backupClient {
+                    async let backupListing = backupClient.list()
+                    async let backupDeleted = backupClient.listTrash()
+                    let backups = try await backupListing
+                    let deletedBackups = try await backupDeleted
+                    guard isCurrent() else { return }
+                    backupObjects = applyingFileChanges(to: backups, backups: true)
+                    backupTrash = applyingTrashChanges(to: deletedBackups, backups: true)
+                }
+                let deliveries = try? await client.pendingDeliveries()
+                guard isCurrent() else { return }
+                if let deliveries { pending = deliveries }
+                refreshIssue = nil
+                return
+            } catch {
+                guard isCurrent(), !Self.wasCancelled(error) else { return }
+                if attempt == 0 && Self.isConnectionFailure(error) {
+                    do { try await Task.sleep(for: .seconds(2)) } catch { return }
+                    continue
+                }
+                reportRefresh(error, automatically: automatically)
+                return
             }
-            let listedTrash = try? await deleted
-            guard revision == listingRevision, sequence == refreshSequence else { return }
-            if let listedTrash { trashed = applyingTrashChanges(to: listedTrash, backups: false) }
-            if let backupClient {
-                async let backupListing = backupClient.list()
-                async let backupDeleted = backupClient.listTrash()
-                let backups = try await backupListing
-                let deletedBackups = try await backupDeleted
-                guard revision == listingRevision, sequence == refreshSequence else { return }
-                backupObjects = applyingFileChanges(to: backups, backups: true)
-                backupTrash = applyingTrashChanges(to: deletedBackups, backups: true)
-            }
-            let deliveries = try? await client.pendingDeliveries()
-            guard revision == listingRevision, sequence == refreshSequence else { return }
-            if let deliveries { pending = deliveries }
-        } catch {
+        }
+    }
+
+    private func reportRefresh(_ error: Error, automatically: Bool) {
+        guard !Task.isCancelled, !Self.wasCancelled(error) else { return }
+        if automatically && Self.isConnectionFailure(error) {
+            refreshIssue = "Couldn’t refresh LifeDrive. Showing saved files. Pull to refresh to try again."
+        } else {
             report(error)
         }
+    }
+
+    private static func isConnectionFailure(_ error: Error) -> Bool {
+        if let error = error as? HouseholdError { return error.isConnectionFailure }
+        if let error = error as? LifeDriveError {
+            return ["lifedrive.device.offline", "lifedrive.node.unresolved", "lifedrive.node.unreachable"].contains(error.code)
+        }
+        if let error = error as? HproseError {
+            switch error {
+            case .offline, .transport: return true
+            default: return false
+            }
+        }
+        if let error = error as? URLError {
+            return [.timedOut, .networkConnectionLost, .notConnectedToInternet,
+                    .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed,
+                    .dataNotAllowed, .internationalRoamingOff].contains(error.code)
+        }
+        return false
     }
 
     /// The same choices the web client offers in its files toolbar.

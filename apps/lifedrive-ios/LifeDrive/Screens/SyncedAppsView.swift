@@ -38,7 +38,7 @@ struct SyncedAppsView: View {
             .navigationTitle("Synced")
             .navigationBarTitleDisplayMode(.inline)
             .refreshable { await model.refresh() }
-            .task { await model.refresh() }
+            .task { await model.refresh(automatically: true) }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     NavigationLink { TrashView(backups: true) } label: {
@@ -117,6 +117,6 @@ private struct SyncAppBackupsView: View {
             }
         }
         .refreshable { await model.refresh() }
-        .task { await model.refresh() }
+        .task { await model.refresh(automatically: true) }
     }
 }

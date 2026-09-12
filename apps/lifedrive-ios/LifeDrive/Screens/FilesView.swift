@@ -928,7 +928,7 @@ struct TrashView: View {
             Text("These items and everything inside their folders will be deleted from \(title). You cannot restore them from Trash afterwards.")
         }
         .refreshable { await model.refresh() }
-        .task { await model.refresh() }
+        .task { await model.refresh(automatically: true) }
     }
 
     @ViewBuilder

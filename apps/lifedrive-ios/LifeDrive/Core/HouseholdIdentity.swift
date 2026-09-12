@@ -65,7 +65,11 @@ enum HouseholdStore {
 
 struct HouseholdError: LocalizedError {
     let message: String
-    init(_ message: String) { self.message = message }
+    let isConnectionFailure: Bool
+    init(_ message: String, isConnectionFailure: Bool = false) {
+        self.message = message
+        self.isConnectionFailure = isConnectionFailure
+    }
     var errorDescription: String? { message }
 }
 
@@ -122,7 +126,7 @@ actor HouseholdClient {
                 // could not be reached" on My devices every time it opened,
                 // while a pull to refresh, which nothing cancels, worked.
                 try Task.checkCancellation()
-                throw HouseholdError("Your node could not be reached.")
+                throw HouseholdError("Your node could not be reached.", isConnectionFailure: true)
             }
             do {
                 guard let serverKey = credential.transportKey else { throw HouseholdError("Missing node transport key.") }
@@ -140,13 +144,15 @@ actor HouseholdClient {
             } catch is CancellationError {
                 throw CancellationError()
             } catch HproseError.transport(let message) {
+                try Task.checkCancellation()
                 let identity = try? await HproseClient(endpoint: node, timeout: 4)
                     .invoke("GetVar", [.string(""), .string("hostid")])
+                try Task.checkCancellation()
                 if identity?.stringValue == credential.nodeID {
-                    throw HouseholdError("Your node is reachable, but LifeDrive did not respond. Try again shortly.")
+                    throw HouseholdError("Your node is reachable, but LifeDrive did not respond. Try again shortly.", isConnectionFailure: true)
                 }
                 await resolver.retire()
-                throw HouseholdError("Your LifeDrive did not respond. Check that the node is reachable and try again. \(message)")
+                throw HouseholdError("Your LifeDrive did not respond. Check that the node is reachable and try again. \(message)", isConnectionFailure: true)
             }
         }
         guard let url = URL(string: credential.endpoint + "/v1/request"), url.scheme == "https" else { throw HouseholdError("A secure node address is required.") }

@@ -19,6 +19,8 @@ struct LifeDriveApp: App {
                     }
                 }
                 .onChange(of: scenePhase, initial: true) { _, phase in
+                    if phase == .active { model.setForegroundActive(true) }
+                    else if phase == .background { model.setForegroundActive(false) }
                     model.autoSync.setActive(phase == .active)
                     UIApplication.shared.isIdleTimerDisabled = phase == .active && model.autoSync.isRunning
                 }

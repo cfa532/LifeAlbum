@@ -2,6 +2,7 @@
 
 ## User workflow preferences
 
+- Work on the current branch unless the user explicitly asks otherwise. Do not create or switch branches by default.
 - Do not ask the user to review design documents, specifications, or implementation plans. After the user approves a direction or asks to proceed, continue through implementation and static review, then summarize the result.
 - Do not run tests unless the user explicitly asks. Static checks, compilers, and production builds are allowed when needed to validate a release.
 - Preserve unrelated user changes in a dirty worktree. Never discard or overwrite them to prepare a release.

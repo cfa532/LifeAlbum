@@ -73,15 +73,22 @@ While browsing, visible rows have priority. The current sorted/search result
 window prefetches up to eight neighboring media files within four items of a
 visible row, after a 300 ms scroll debounce. Leaving the screen, changing the
 window or account, and app backgrounding cancel speculative work. Two remote
-requests can run together, and remote preview reads yield to backup transfers.
+requests can run together, with at most one video so images have a slot. During
+backup, one visible preview can run; speculative work waits. iOS 18+ uses actual
+scroll visibility, rather than treating every materialized lazy row as visible.
 
-Remote previews use authenticated bounded RPC reads, never an original download.
-Images try an embedded thumbnail first, then complete image data within a
-2 MiB visible-item budget; speculative neighbors receive 512 KiB. Videos use an
-AVFoundation resource loader with the same total byte budgets and an eight-second
-generation deadline, fetching the header/sample ranges the decoder requests.
-Formats needing more data keep their icon until a local preview becomes available.
-This revision has compiler/static validation, not live device/media validation.
+Remote previews use authenticated RPC ranges of at most 512 KiB. Images first
+extract a complete EXIF thumbnail when present. A visible image without one is
+read into a temporary file, decoded at thumbnail size, and removed on completion,
+failure or cancellation. This fixes the 0.7.24 two-megabyte cutoff and partial
+ImageIO decodes being cached as blank/incomplete previews. The v3 cache namespace
+regenerates those older derivatives. Speculative neighbors remain capped at
+512 KiB. Videos use an AVFoundation resource loader with a 2 MiB visible budget,
+512 KiB speculative budget and an eight-second deadline; no whole-video fallback.
+September 12 simulator validation covered 21 media checks, eight comparisons
+against complete images, preview requests with the backup flag active, malformed
+EXIF inputs, and temporary-file cleanup. See the
+[verification record](../../docs/LIFEDRIVE_PREVIEW_FIX_2026-09-12.md).
 Cover work never deletes Photos-library originals, selected source files or
 explicitly downloaded files.
 

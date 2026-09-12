@@ -27,3 +27,29 @@ xcrun simctl spawn booted "$LIFEDRIVE_CHECK_WORK/checks"
 If several simulators are booted, replace `booted` with the target device UUID.
 Success prints `All 7 sync archive checks passed.` and exits with status 0.
 A failed assertion exits unsuccessfully and identifies the unmet condition.
+
+## Preview regression checks
+
+`EmbeddedImagePreviewChecks.swift` compiles alongside
+`LifeDrive/Core/EmbeddedImagePreview.swift` with the same simulator SDK/target
+flags above. Run its executable with `simctl spawn` on the paired simulator.
+It checks both TIFF byte orders, every truncated prefix, invalid offsets,
+non-EXIF images, and 1,024 deterministic malformed inputs.
+
+A Debug app launched with `--preview-checks` runs `PreviewChecks` against the
+existing paired account. It creates no node files or folders. It uses a separate
+empty thumbnail cache, reads existing images/videos in Files and Backups, and
+writes `Documents/preview-checks.json` with byte counts, timings, cache results,
+and pixel comparisons for selected PNGs and larger JPEGs. Temporary derivative
+cache files are removed when the check finishes. Reads for reference comparisons
+are counted separately from the preview itself. Some checks mark the preview
+store as transferring to verify the foreground request is not blocked; this is
+a scheduling check, not an actual concurrent upload benchmark.
+
+`--cleanup-files-checks` is separate and mutates only recoverable Trash: it finds
+old root-level diagnostic names, verifies that each is empty or contains only
+the exact synthetic bytes produced by `FilesIntegrationCheck`, then moves those
+folders to Trash. User-added or changed contents are skipped. A Trash name
+collision preserves both copies using a unique cleanup name. Results are written
+to `Documents/files-check-cleanup.json`. Normal launch runs neither diagnostic.
+Future successful Files integration checks clean up their own generated folder.

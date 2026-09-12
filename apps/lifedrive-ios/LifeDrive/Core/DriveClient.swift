@@ -25,6 +25,9 @@ actor DriveClient {
     private let household: HouseholdClient?
     private let storageArea: String
     private(set) var stagesBackupsOnNode = false
+#if DEBUG
+    private(set) var previewReadBytes: Int = 0
+#endif
     /// The drive's MiMei id, which every `/mm/` read is addressed by.
     ///
     /// Remembered across launches for the same reason the listing is: it names
@@ -266,6 +269,9 @@ actor DriveClient {
         if case .bytes(let data) = result["bytes"] { bytes = data }
         else { bytes = result["bytes"]?.stringValue.flatMap { Data(base64Encoded: $0) } }
         guard let bytes, bytes.count <= Int(count) else { throw HouseholdError("Invalid preview response.") }
+#if DEBUG
+        previewReadBytes += bytes.count
+#endif
         return bytes
     }
 

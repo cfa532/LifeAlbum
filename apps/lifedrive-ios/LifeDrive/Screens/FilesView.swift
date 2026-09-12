@@ -414,7 +414,10 @@ struct FilesView: View {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 14, alignment: .top)], spacing: 16) {
                 ForEach(items) { object in
                     card(for: object)
-                        .onAppear { visiblePreviewIDs.insert(object.id) }
+                        .onPreviewVisibilityChange { visible in
+                            if visible { visiblePreviewIDs.insert(object.id) }
+                            else { visiblePreviewIDs.remove(object.id) }
+                        }
                         .onDisappear { visiblePreviewIDs.remove(object.id) }
                 }
             }
@@ -431,7 +434,10 @@ struct FilesView: View {
             }
             ForEach(items) { object in
                 row(for: object)
-                    .onAppear { visiblePreviewIDs.insert(object.id) }
+                    .onPreviewVisibilityChange { visible in
+                        if visible { visiblePreviewIDs.insert(object.id) }
+                        else { visiblePreviewIDs.remove(object.id) }
+                    }
                     .onDisappear { visiblePreviewIDs.remove(object.id) }
             }
         }
@@ -1011,6 +1017,7 @@ struct FileCover: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var cover: UIImage?
     @State private var loadedKey: String?
+    @State private var isVisible = false
     /// The opening lines of a text file, which is what a text file has instead
     /// of a picture. Only at card size: six lines in a 38pt row would be a grey
     /// smudge, and the icon says more.
@@ -1055,7 +1062,8 @@ struct FileCover: View {
         // Keyed on the cache generation as well as the object, so a video whose
         // bytes have just arrived is asked for its cover again instead of
         // keeping the film icon until the app is next launched.
-        .task(id: "\(object.storageKey):\(object.readPath):\(model.mediaGeneration):\(changing):\(scenePhase)") {
+        .onPreviewVisibilityChange { isVisible = $0 }
+        .task(id: "\(object.storageKey):\(object.readPath):\(model.mediaGeneration):\(changing):\(scenePhase):\(isVisible)") {
             if loadedKey != object.storageKey {
                 cover = nil
                 peek = nil
@@ -1068,7 +1076,7 @@ struct FileCover: View {
             }
             // A pending rename/trash entry may not yet exist on the node.
             // Retry when it settles instead of caching a premature read error.
-            guard !changing, scenePhase == .active else { return }
+            guard !changing, scenePhase == .active, isVisible else { return }
             if canHaveCover {
                 // Also notices a local/background or nearby preview finishing.
                 while !Task.isCancelled {
@@ -1089,6 +1097,17 @@ struct FileCover: View {
         case "audio": return "waveform"
         case "pdf": return "doc.richtext"
         default: return "doc"
+        }
+    }
+}
+
+private extension View {
+    @ViewBuilder
+    func onPreviewVisibilityChange(_ action: @escaping (Bool) -> Void) -> some View {
+        if #available(iOS 18.0, *) {
+            onScrollVisibilityChange(threshold: 0.01, action)
+        } else {
+            onAppear { action(true) }.onDisappear { action(false) }
         }
     }
 }

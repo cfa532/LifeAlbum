@@ -6,6 +6,58 @@ import UIKit
 /// Explicitly invoked device diagnostic; never runs during a normal launch.
 /// Uses only synthetic files in a uniquely named folder and reports no keys.
 enum FilesIntegrationCheck {
+    /// Recoverable cleanup of old successful diagnostics, after matching every
+    /// descendant and every byte. A same-named folder with user content stays.
+    static func cleanupVerifiedFixtures(identity: DeviceIdentity) async {
+        let drive = DriveClient(identity: identity)
+        let report = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("files-check-cleanup.json")
+        var removed: [String] = [], skipped: [String] = []
+        try? Data("{\"status\":\"running\"}".utf8).write(to: report, options: .atomic)
+        do {
+            let objects = try await drive.list(requireComplete: true)
+            let prefix = "LifeDrive Files check "
+            let folders = objects.filter {
+                let suffix = $0.displayName.dropFirst(prefix.count)
+                return $0.isFolder && $0.parentPath == "/" && $0.displayName.hasPrefix(prefix) &&
+                    suffix.count == 8 && suffix.allSatisfy { "0123456789ABCDEF".contains($0) }
+            }
+            let first = Data((0..<(256 * 1024)).map { UInt8($0 % 251) })
+            let second = Data((0..<(512 * 1024)).map { UInt8(($0 + 17) % 253) })
+            for folder in folders {
+                let files = objects.filter { $0.path.hasPrefix(folder.path + "/") }
+                var verified = files.count <= 2
+                for file in files {
+                    guard !file.isFolder, file.parentPath == folder.path,
+                          ["transfer-check.bin", "node-readback.bin"].contains(file.displayName),
+                          file.size == first.count || file.size == second.count else { verified = false; break }
+                    let data = try await drive.readRange(file.path, offset: 0, count: file.size)
+                    if file.displayName == "node-readback.bin" {
+                        verified = verified && data == first
+                    } else { verified = verified && (data == first || data == second) }
+                }
+                guard verified else { skipped.append(folder.displayName); continue }
+                do { try await drive.trash(folder.path) }
+                catch {
+                    guard error.localizedDescription.contains("trash.already_contains_path") else { throw error }
+                    // A prior failed diagnostic can exist both in Files and
+                    // Trash. Preserve both recoverable copies with a new name.
+                    let name = folder.displayName + " (cleanup " + String(UUID().uuidString.prefix(8)) + ")"
+                    try await drive.move(folder.path, to: "/", named: name)
+                    try await drive.trash("/" + name)
+                }
+                removed.append(folder.displayName)
+            }
+            let remaining = try await drive.list(requireComplete: true)
+            let absent = removed.allSatisfy { name in !remaining.contains { $0.parentPath == "/" && $0.displayName == name } }
+            let result: [String: Any] = ["movedToTrash": removed, "skipped": skipped, "verifiedAbsent": absent]
+            try JSONSerialization.data(withJSONObject: result, options: [.prettyPrinted, .sortedKeys]).write(to: report, options: .atomic)
+        } catch {
+            let result: [String: Any] = ["movedToTrash": removed, "skipped": skipped, "error": error.localizedDescription]
+            try? JSONSerialization.data(withJSONObject: result, options: [.prettyPrinted, .sortedKeys]).write(to: report, options: .atomic)
+        }
+    }
+
     @MainActor static func run(identity: DeviceIdentity) async {
         let idleTimerWasDisabled = UIApplication.shared.isIdleTimerDisabled
         UIApplication.shared.isIdleTimerDisabled = true
@@ -73,6 +125,9 @@ enum FilesIntegrationCheck {
             let received = try await readWhenEnumerated(providerURL)
             guard received == first else { throw HouseholdError("Download through Files did not match the original bytes.") }
             steps.append("Node-created file downloaded through Files and verified byte-for-byte")
+            try await drive.trash("/" + folderName)
+            try await manager.signalEnumerator(for: .rootContainer)
+            steps.append("Moved this diagnostic's generated folder to recoverable Trash")
             record("passed")
         } catch { record("failed", error.localizedDescription) }
     }

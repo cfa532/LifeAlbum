@@ -107,6 +107,19 @@ final class AppModel: ObservableObject {
         // spinner through a sign-in, an access check, drive_open and a listing
         // to be told what it already knew.
         objects = DriveListingCache.load(nodeID: stored.cacheIdentity)
+#if DEBUG
+        // Own the diagnostic task independently of startup-view cancellation
+        // and File Provider's background enumeration refresh.
+        Task {
+            if ProcessInfo.processInfo.arguments.contains("--cleanup-files-checks") {
+                await FilesIntegrationCheck.cleanupVerifiedFixtures(identity: stored)
+                await refresh()
+            }
+            if ProcessInfo.processInfo.arguments.contains("--preview-checks") {
+                await PreviewChecks.run(identity: stored)
+            }
+        }
+#endif
         await adopt(stored)
 #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("--files-integration-check") {

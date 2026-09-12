@@ -10,15 +10,11 @@ actor ThumbnailStore {
     static let shared = ThumbnailStore()
     private static let pixelSize: CGFloat = 160
     private let cache = NSCache<NSString, UIImage>()
-    private let diskRoot: URL = {
-        let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-        let root = base.appendingPathComponent("lifedrive-covers", isDirectory: true)
-        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        return root
-    }()
+    private let diskRoot: URL
     private var loading: Set<String> = []
     private var retries: [String: Date] = [:]
     private var activeDownloads = 0
+    private var activeVideos = 0
     private var visibleRequests = 0
     private var transfersActive = false
     private struct LocalJob: Sendable {
@@ -78,12 +74,16 @@ actor ThumbnailStore {
     }
 
     func setTransfersActive(_ active: Bool) { transfersActive = active }
-    func remotePreviewsAllowed() -> Bool { !transfersActive }
+    func remotePreviewsAllowed(prefetch: Bool = false) -> Bool { !prefetch || !transfersActive }
 
-    private init() {
+    init(directory: URL? = nil) {
+        diskRoot = directory ?? FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("lifedrive-covers", isDirectory: true)
+        try? FileManager.default.createDirectory(at: diskRoot, withIntermediateDirectories: true)
         cache.countLimit = 256
         // A force-quit skips defer. Only this store owns these directories,
         // and no preview task exists yet when the singleton is initialized.
+        guard directory == nil else { return }
         let root = FileManager.default.temporaryDirectory
         for url in (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
             where url.lastPathComponent.hasPrefix("lifedrive-preview-") {
@@ -95,7 +95,8 @@ actor ThumbnailStore {
         // Backup filenames include a source/content digest. Keep their covers
         // through the transition from a node receipt to an IPFS content ID.
         let identity = object.isBackup ? "backups:" + object.readPath : object.storageKey
-        return HouseholdStore.cacheKey("media-preview-v2:" + identity)
+        // v2 could persist ImageIO's incomplete-prefix output as a thumbnail.
+        return HouseholdStore.cacheKey("media-preview-v3:" + identity)
     }
 
     func readyCover(for object: DriveObject) -> UIImage? {
@@ -132,62 +133,81 @@ actor ThumbnailStore {
         if let url, url.isFileURL {
             image = await Self.preview(at: url, kind: object.previewKind)
         } else {
-            // Visible rows go ahead of speculative neighbors. Uploads own
-            // the connection; local decoding can still run alongside them.
+            // Keep one foreground preview lane available during uploads.
+            // Only speculative neighbors wait for the backup pass to finish.
             if !prefetch { visibleRequests += 1 }
             defer { if !prefetch { visibleRequests -= 1 } }
-            while activeDownloads >= 2 || transfersActive || (prefetch && visibleRequests > 0) {
+            let isVideo = object.previewKind == "video"
+            while activeDownloads >= (transfersActive ? 1 : 2) || (isVideo && activeVideos >= 1) || (prefetch && (transfersActive || visibleRequests > 0)) {
                 do { try await Task.sleep(for: .milliseconds(100)) } catch { return nil }
             }
             if let cached = readyCover(for: object) { return cached }
             guard !Task.isCancelled, let client else { return nil }
             activeDownloads += 1
-            defer { activeDownloads -= 1 }
+            if isVideo { activeVideos += 1 }
+            defer { activeDownloads -= 1; if isVideo { activeVideos -= 1 } }
             if object.previewKind == "image" {
-                image = await partialImage(of: object, client: client, byteLimit: prefetch ? 512 * 1024 : 2 * 1024 * 1024)
+                image = await remoteImage(of: object, client: client, prefetch: prefetch)
             } else {
-                image = await Self.partialVideo(of: object, client: client, byteLimit: prefetch ? 512 * 1024 : 2 * 1024 * 1024)
+                image = await Self.partialVideo(of: object, client: client, byteLimit: prefetch ? 512 * 1024 : 2 * 1024 * 1024, prefetch: prefetch)
             }
         }
         guard let image, !Task.isCancelled else {
-            if !Task.isCancelled && !transfersActive && !prefetch { retries[key] = Date().addingTimeInterval(60) }
+            if !Task.isCancelled && !prefetch { retries[key] = Date().addingTimeInterval(60) }
             return nil
         }
         save(image, key: key)
         return image
     }
 
-    private func partialImage(of object: DriveObject, client: DriveClient, byteLimit: Int) async -> UIImage? {
+    private func remoteImage(of object: DriveObject, client: DriveClient, prefetch: Bool) async -> UIImage? {
         guard object.size > 0 else { return nil }
-        let source = CGImageSourceCreateIncremental(nil)
-        var bytes = Data()
-        let limit = min(object.size, Int64(byteLimit))
-        while Int64(bytes.count) < limit && !Task.isCancelled && !transfersActive {
-            let count = min(Int64(128 * 1024), limit - Int64(bytes.count))
-            guard let part = try? await client.readPreviewRange(object.readPath, offset: Int64(bytes.count), count: count),
+        // A JPEG/PNG/HEIC is not guaranteed to contain an embedded thumbnail.
+        // For visible photos, finish a temporary original when necessary, then
+        // decode a small derivative and remove it. Never populate FileCache.
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("lifedrive-preview-\(UUID())", isDirectory: true)
+        let file = directory.appendingPathComponent("image")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        do { try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true) }
+        catch { return nil }
+        guard FileManager.default.createFile(atPath: file.path, contents: nil),
+              let handle = try? FileHandle(forWritingTo: file) else { return nil }
+        defer { try? handle.close() }
+        var prefix = Data()
+        var offset: Int64 = 0
+        let limit = prefetch ? min(object.size, 512 * 1024) : object.size
+        while offset < limit && !Task.isCancelled && (!prefetch || !transfersActive) {
+            // A small first request finds embedded previews quickly. Larger
+            // subsequent ranges avoid a signed round trip for every 128 KiB.
+            let count = min(offset == 0 ? 32 * 1024 : 512 * 1024, limit - offset)
+            guard let part = try? await client.readPreviewRange(object.readPath, offset: offset, count: count),
                   !part.isEmpty, part.count <= Int(count) else { return nil }
-            bytes.append(part)
-            CGImageSourceUpdateData(source, bytes as CFData, Int64(bytes.count) == object.size)
-            var options: [CFString: Any] = [
-                kCGImageSourceCreateThumbnailFromImageIfAbsent: false,
-                kCGImageSourceCreateThumbnailWithTransform: true,
-                kCGImageSourceThumbnailMaxPixelSize: Self.pixelSize,
-            ]
-            // Prefer an embedded preview. Do not cache a partially decoded
-            // original with blank rows as if it were a complete thumbnail.
-            if let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) { return UIImage(cgImage: image) }
-            if CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete {
-                options[kCGImageSourceCreateThumbnailFromImageIfAbsent] = true
-                if let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) { return UIImage(cgImage: image) }
+            do { try handle.write(contentsOf: part) } catch { return nil }
+            offset += Int64(part.count)
+            if prefix.count < 1024 * 1024 {
+                prefix.append(part)
+                if let embedded = EmbeddedImagePreview.jpeg(in: prefix),
+                   let source = CGImageSourceCreateWithData(embedded as CFData, nil),
+                   CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete,
+                   let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                    kCGImageSourceCreateThumbnailFromImageAlways: true,
+                    kCGImageSourceThumbnailMaxPixelSize: Self.pixelSize,
+                   ] as CFDictionary) {
+                    // EXIF thumbnail pixels use the parent image orientation.
+                    let parentSource = CGImageSourceCreateWithData(prefix as CFData, nil)
+                    let properties = parentSource.flatMap { CGImageSourceCopyPropertiesAtIndex($0, 0, nil) as? [CFString: Any] }
+                    let orientation = (properties?[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1
+                    let orientations: [UIImage.Orientation] = [.up, .upMirrored, .down, .downMirrored, .leftMirrored, .right, .rightMirrored, .left]
+                    return UIImage(cgImage: image, scale: 1, orientation: orientations[max(1, min(8, orientation)) - 1])
+                }
             }
         }
-        // Some formats need more than a prefix. Keep the icon rather than
-        // silently turning a cover request into a full original download.
-        return nil
+        guard offset == object.size, !Task.isCancelled else { return nil }
+        return await Self.preview(at: file, kind: "image")
     }
 
-    private nonisolated static func partialVideo(of object: DriveObject, client: DriveClient, byteLimit: Int) async -> UIImage? {
-        let loader = PreviewResourceLoader(object: object, client: client, byteLimit: byteLimit)
+    private nonisolated static func partialVideo(of object: DriveObject, client: DriveClient, byteLimit: Int, prefetch: Bool) async -> UIImage? {
+        let loader = PreviewResourceLoader(object: object, client: client, byteLimit: byteLimit, prefetch: prefetch)
         let asset = AVURLAsset(url: URL(string: "lifedrive-preview://media/" + UUID().uuidString)!)
         asset.resourceLoader.setDelegate(loader, queue: loader.queue)
         defer { loader.cancel() }
@@ -235,13 +255,16 @@ actor ThumbnailStore {
 private actor PreviewRangeBudget {
     let client: DriveClient
     let object: DriveObject
+    let prefetch: Bool
     private var remaining: Int
 
-    init(object: DriveObject, client: DriveClient, byteLimit: Int) { self.object = object; self.client = client; remaining = byteLimit }
+    init(object: DriveObject, client: DriveClient, byteLimit: Int, prefetch: Bool) {
+        self.object = object; self.client = client; remaining = byteLimit; self.prefetch = prefetch
+    }
 
     func read(offset: Int64, count: Int) async throws -> Data {
         try Task.checkCancellation()
-        guard await ThumbnailStore.shared.remotePreviewsAllowed() else { throw CancellationError() }
+        guard await ThumbnailStore.shared.remotePreviewsAllowed(prefetch: prefetch) else { throw CancellationError() }
         guard offset >= 0, offset < object.size, remaining > 0 else { throw CancellationError() }
         let length = min(count, remaining, 256 * 1024, Int(min(object.size - offset, Int64(Int.max))))
         guard length > 0 else { throw CancellationError() }
@@ -259,9 +282,9 @@ private final class PreviewResourceLoader: NSObject, AVAssetResourceLoaderDelega
     private var work: [ObjectIdentifier: Task<Void, Never>] = [:]
     private var cancelled = false
 
-    init(object: DriveObject, client: DriveClient, byteLimit: Int) {
+    init(object: DriveObject, client: DriveClient, byteLimit: Int, prefetch: Bool) {
         self.object = object
-        budget = PreviewRangeBudget(object: object, client: client, byteLimit: byteLimit)
+        budget = PreviewRangeBudget(object: object, client: client, byteLimit: byteLimit, prefetch: prefetch)
     }
 
     func resourceLoader(_ resourceLoader: AVAssetResourceLoader, shouldWaitForLoadingOfRequestedResource request: AVAssetResourceLoadingRequest) -> Bool {

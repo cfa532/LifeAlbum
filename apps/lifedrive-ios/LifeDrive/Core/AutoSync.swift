@@ -99,6 +99,11 @@ final class AutoSync: ObservableObject {
     private var active = false
     private var networkAllowed = false
     private var onWiFi = false
+    /// Set by Sync now and cleared when that pass finishes. A tap is an explicit
+    /// request to back up on the current connection, so it lifts Wi-Fi only
+    /// (and its Low Data Mode check) for that one pass; automatic checks keep
+    /// the setting.
+    private var userRequestedPass = false
     private var userWrites = 0
     private let background = BackupBackgroundExecution()
     private var backgroundStopped = false
@@ -286,13 +291,14 @@ final class AutoSync: ObservableObject {
     }
 
     func syncNow() {
+        userRequestedPass = true
         requestBackgroundBackup()
         restart()
     }
 
     private func requestBackgroundBackup() {
         backgroundStopped = false
-        guard active, client != nil,
+        guard active, client != nil, networkAllowed,
               preferences.photos || (preferences.files && !preferences.folders.isEmpty) else { return }
         backgroundStatus = background.request()
     }
@@ -332,7 +338,7 @@ final class AutoSync: ObservableObject {
 
     private var canRun: Bool {
         (active || background.isGranted) && !backgroundStopped && client != nil && userWrites == 0 && networkAllowed &&
-            (!preferences.wifiOnly || onWiFi) &&
+            (!preferences.wifiOnly || onWiFi || userRequestedPass) &&
             (preferences.photos || (preferences.files && !preferences.folders.isEmpty))
     }
 
@@ -370,6 +376,7 @@ final class AutoSync: ObservableObject {
                         }
                     }
                 }
+                if !Task.isCancelled { self.userRequestedPass = false }
                 await ThumbnailStore.shared.setTransfersActive(false)
                 self.isRunning = false
                 if !self.active && !self.background.isGranted { break }
@@ -391,7 +398,7 @@ final class AutoSync: ObservableObject {
         }
         else if userWrites > 0 { status = "Waiting for your file changes to finish." }
         else if !networkAllowed { status = "Waiting for a connection." }
-        else if preferences.wifiOnly && !onWiFi { status = "Waiting for Wi-Fi without Low Data Mode." }
+        else if preferences.wifiOnly && !onWiFi && !userRequestedPass { status = "Waiting for Wi-Fi without Low Data Mode." }
         else { status = "Checking for changes…" }
         for source in SyncSource.allCases {
             var state = sourceState(source)

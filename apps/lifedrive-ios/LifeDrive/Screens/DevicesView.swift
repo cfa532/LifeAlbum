@@ -135,7 +135,15 @@ struct DevicesView: View {
             }
         }
         .navigationTitle("My devices")
-        .onAppear { model.loadDevices() }
+        // The device waiting to be approved polls every few seconds, so this
+        // side does too: a request that arrives while this screen is already
+        // open appeared only after a pull, and nothing told the person to pull.
+        .task {
+            while !Task.isCancelled {
+                model.loadDevices()
+                do { try await Task.sleep(for: .seconds(4)) } catch { return }
+            }
+        }
         .refreshable { model.loadDevices() }
         .alert("Rename device", isPresented: $renaming) {
             TextField("Device name", text: $newName)

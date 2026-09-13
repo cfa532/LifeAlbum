@@ -78,7 +78,6 @@ final class AutoSync: ObservableObject {
     @Published private(set) var wifiOnly = true
     @Published private(set) var folders: [SyncFolder] = []
     @Published private(set) var destination = ""
-    @Published private(set) var hasLegacyCopies = false
     /// Each source owns a sibling beneath the shared per-device root.
     var photosDestination: String { sourceDestination(.photos) }
     var filesDestination: String { sourceDestination(.files) }
@@ -424,9 +423,6 @@ final class AutoSync: ObservableObject {
         wifiOnly = preferences.wifiOnly
         folders = preferences.folders
         destination = "/" + preferences.destination
-        hasLegacyCopies = preferences.receipts.values.contains {
-            $0.path.hasPrefix(destination + "/iOS/Photos/") || $0.path.hasPrefix(destination + "/iOS/Files/")
-        }
         lastCompleted = preferences.lastCompleted
         for source in SyncSource.allCases {
             sourceStates[source, default: SyncSourceState()].savedCopies = preferences.receipts.keys.filter { $0.hasPrefix(source.receiptPrefix) }.count

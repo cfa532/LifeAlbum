@@ -33,6 +33,10 @@ struct SettingsView: View {
         .confirmationDialog("Forget this identity?", isPresented: $confirmingForget, titleVisibility: .visible) {
             Button("Forget", role: .destructive) { Task { await model.forgetIdentity() } }
             Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(model.identity?.household == nil
+                 ? "The key is removed from this phone's Keychain. Your recovery file can pair it again."
+                 : "To reconnect you will need an invitation from another paired device, or the node operator.")
         }
     }
 
@@ -56,7 +60,9 @@ struct SettingsView: View {
                     LabeledContent("Device name", value: "—")
                 }
                 LabeledContent("Node", value: model.identity?.nodeID ?? "—")
-                    .font(.footnote)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .textSelection(.enabled)
                 LabeledContent("LifeDrive", value: model.serverVersion.isEmpty ? "—" : model.serverVersion)
             }
 
@@ -101,18 +107,16 @@ struct SettingsView: View {
                     .accessibilityLabel("Storage limit, \(storage.maxGB) gigabytes")
                     .accessibilityHint("Opens the storage limit editor")
                 }
+                if model.storage?.restartRequired == true {
+                    Label("Restart Leither to apply the new limit", systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.orange)
+                }
             } header: {
                 Text("Storage")
-            } footer: {
-                if model.storage?.restartRequired == true {
-                    Text("Restart Leither for the saved storage limit to take effect.")
-                }
             }
 
             Section {
                 Button("Forget this identity", role: .destructive) { confirmingForget = true }
-            } footer: {
-                Text(model.identity?.household == nil ? "The key is removed from this phone's Keychain. Your recovery file can pair it again." : "This removes the local key. To reconnect, use an invitation from another paired device. If none is available, contact the node operator.")
             }
         }
     }

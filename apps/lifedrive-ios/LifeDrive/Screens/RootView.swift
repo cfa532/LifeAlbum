@@ -57,17 +57,6 @@ struct RootView: View {
         // appears, and a refused invitation is the one message that must be
         // read on the screen that caused it.
         .alert(model, while: !settingUp)
-        .safeAreaInset(edge: .top, spacing: 0) {
-            if model.stage == .ready, let issue = model.refreshIssue {
-                Text(issue)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal)
-                    .padding(.vertical, 8)
-                    .background(.regularMaterial)
-            }
-        }
         // A toast, for things that finished and got out of the way.
         .overlay(alignment: .bottom) {
             if let toast = model.toast {

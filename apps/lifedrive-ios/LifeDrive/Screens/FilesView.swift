@@ -52,6 +52,9 @@ struct FilesView: View {
     /// Selection starts from the toolbar; holding an item opens its menu.
     @State private var selecting = false
     @State private var openingFolder: DriveObject?
+    /// The file whose bytes are being fetched for a preview, so the item it was
+    /// tapped on can say so instead of the screen sitting still.
+    @State private var openingFile: String?
     @State private var chosen: Set<String> = []
     @State private var previewing: URL?
     @State private var playing: VideoStream?
@@ -453,7 +456,7 @@ struct FilesView: View {
 
     @ViewBuilder
     private func cardControl(for object: DriveObject) -> some View {
-        if model.isChangingFile(object.path, area: area) {
+        if model.isChangingFile(object.path, area: area) || openingFile == object.path {
             cardLabel(for: object).overlay(alignment: .bottomTrailing) { ProgressView().controlSize(.small) }
         } else if selecting {
             // Not a button at all, rather than a disabled one: a disabled
@@ -479,7 +482,7 @@ struct FilesView: View {
 
     @ViewBuilder
     private func rowControl(for object: DriveObject) -> some View {
-        if model.isChangingFile(object.path, area: area) {
+        if model.isChangingFile(object.path, area: area) || openingFile == object.path {
             rowLabel(for: object).overlay(alignment: .trailing) { ProgressView().controlSize(.small) }
         } else if selecting {
             rowLabel(for: object)
@@ -533,7 +536,6 @@ struct FilesView: View {
                 downloading = object
             })
         }
-        actions.append(FileItemMenuAction(id: "share", title: "Share", icon: "link") { sharing = object })
         if area.isFiles && object.isFolder && model.identity?.household == nil {
             actions.append(FileItemMenuAction(id: "request", title: "Request files here", icon: "tray.and.arrow.down") {
                 requestingInto = object.path
@@ -626,6 +628,8 @@ struct FilesView: View {
 
     private func open(_ object: DriveObject) {
         Task {
+            openingFile = object.path
+            defer { if openingFile == object.path { openingFile = nil } }
             if object.kind == "video" {
                 playing = await model.videoStream(for: object)
             } else if object.kind == "image" {
@@ -652,7 +656,6 @@ private struct FileItemMenuAction {
     var destructive = false
     let perform: () -> Void
 
-    var signature: String { "\(id):\(title):\(icon):\(destructive)" }
 }
 
 private struct FileItemPressSurface: UIViewRepresentable {
@@ -664,18 +667,22 @@ private struct FileItemPressSurface: UIViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
-    func makeUIView(context: Context) -> UIButton {
-        let button = UIButton(type: .custom)
+    func makeUIView(context: Context) -> FileItemPressButton {
+        let button = FileItemPressButton(type: .custom)
         button.backgroundColor = .clear
-        button.showsMenuAsPrimaryAction = false
         button.addTarget(context.coordinator, action: #selector(Coordinator.activate), for: .primaryActionTriggered)
+        let hold = UILongPressGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.hold))
+        hold.minimumPressDuration = 0.45
+        hold.cancelsTouchesInView = true
+        button.addGestureRecognizer(hold)
         return button
     }
 
-    func updateUIView(_ button: UIButton, context: Context) {
+    func updateUIView(_ button: FileItemPressButton, context: Context) {
         let coordinator = context.coordinator
         coordinator.open = open
         coordinator.actions = actions
+        coordinator.name = name
         button.accessibilityLabel = name
         button.accessibilityHint = isFolder ? "Opens folder. Touch and hold for actions." : "Opens preview. Touch and hold for actions."
         button.accessibilityIdentifier = "file-item-" + itemID
@@ -685,33 +692,231 @@ private struct FileItemPressSurface: UIViewRepresentable {
                 return true
             }
         }
-        // Progress and thumbnail updates must not replace an active menu.
-        let signature = [itemID] + actions.map(\.signature)
-        guard coordinator.menuSignature != signature else { return }
-        coordinator.menuSignature = signature
-        let menuItems = actions.map { item in
-            UIAction(title: item.title, image: UIImage(systemName: item.icon),
-                     attributes: item.destructive ? .destructive : []) { [weak coordinator] _ in
-                coordinator?.perform(item.id)
-            }
-        }
-        let regular = zip(actions, menuItems).filter { !$0.0.destructive }.map { $0.1 }
-        let destructive = zip(actions, menuItems).filter { $0.0.destructive }.map { $0.1 }
-        button.menu = UIMenu(children: [
-            UIMenu(options: .displayInline, children: regular),
-            UIMenu(options: .displayInline, children: destructive),
-        ])
     }
 
     @MainActor
     final class Coordinator: NSObject {
         var open: (() -> Void)?
         var actions: [FileItemMenuAction] = []
-        var menuSignature: [String] = []
+        var name = ""
 
-        @objc func activate() { open?() }
+        @objc func activate(_ button: FileItemPressButton) {
+            guard !button.didHold else { return }
+            open?()
+        }
+
+        /// The hold that opens the list is the same touch that can choose from
+        /// it: slide onto an action and lift, the way a system menu behaves.
+        /// Lifting anywhere else leaves the list up to be tapped.
+        @objc func hold(_ gesture: UILongPressGestureRecognizer) {
+            guard let button = gesture.view as? FileItemPressButton else { return }
+            switch gesture.state {
+            case .began:
+                guard let window = button.window else { return }
+                button.didHold = true
+                button.isHighlighted = false
+                let menu = FileItemActionList(source: button, name: name, actions: actions)
+                button.actionList = menu
+                window.addSubview(menu)
+                menu.frame = window.bounds
+                menu.layoutIfNeeded()
+                menu.appear()
+                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                UIAccessibility.post(notification: .screenChanged, argument: menu.firstAction)
+            case .changed:
+                button.actionList?.highlightAction(at: gesture.location(in: button.actionList))
+            case .ended:
+                button.actionList?.chooseHighlightedAction()
+            case .cancelled, .failed:
+                button.actionList?.highlightAction(at: nil)
+            default:
+                break
+            }
+        }
+
         func perform(_ id: String) { actions.first { $0.id == id }?.perform() }
     }
+}
+
+private final class FileItemPressButton: UIButton {
+    var didHold = false
+    weak var actionList: FileItemActionList?
+
+    override func beginTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
+        didHold = false
+        return super.beginTracking(touch, with: event)
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window == nil { actionList?.dismiss() }
+    }
+}
+
+/// A solid action list added directly to the window. No context-menu
+/// interaction, preview snapshot, or blur material: it is drawn, placed and
+/// dismissed here, so a SwiftUI refresh underneath cannot take it away.
+private final class FileItemActionList: UIControl {
+    private weak var source: UIView?
+    private let scroll = UIScrollView()
+    private let stack = UIStackView()
+    private var actionButtons: [UIButton] = []
+    private var pressedAction: UIButton?
+    private var laidOut = false
+    private var leaving = false
+    private let selectionFeedback = UISelectionFeedbackGenerator()
+    var firstAction: UIView? { actionButtons.first }
+
+    init(source: UIView, name: String, actions: [FileItemMenuAction]) {
+        self.source = source
+        super.init(frame: .zero)
+        autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        backgroundColor = UIColor.black.withAlphaComponent(0.16)
+        accessibilityViewIsModal = true
+        accessibilityIdentifier = "file-actions"
+        addTarget(self, action: #selector(dismiss), for: .touchUpInside)
+
+        scroll.backgroundColor = .secondarySystemGroupedBackground
+        scroll.layer.cornerRadius = 13
+        scroll.layer.cornerCurve = .continuous
+        // The shadow carries the edge in light mode and disappears in dark,
+        // where the list would otherwise merge into a black page.
+        scroll.layer.borderWidth = 1 / UIScreen.main.scale
+        scroll.layer.borderColor = UIColor.separator.cgColor
+        scroll.layer.shadowColor = UIColor.black.cgColor
+        scroll.layer.shadowOpacity = 0.22
+        scroll.layer.shadowRadius = 16
+        scroll.layer.shadowOffset = CGSize(width: 0, height: 6)
+        scroll.alwaysBounceVertical = false
+        addSubview(scroll)
+        stack.axis = .vertical
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        scroll.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor),
+            stack.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor),
+            stack.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor),
+            stack.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor),
+        ])
+        // Which item the actions belong to. The list covers the row it came
+        // from, so without the name there is nothing on screen saying so.
+        stack.addArrangedSubview(header(name))
+        stack.addArrangedSubview(separator())
+        for (index, item) in actions.enumerated() {
+            if index > 0 { stack.addArrangedSubview(separator()) }
+            let button = UIButton(type: .system)
+            var configuration = UIButton.Configuration.plain()
+            configuration.title = item.title
+            configuration.image = UIImage(systemName: item.icon)
+            configuration.imagePadding = 12
+            configuration.contentInsets = NSDirectionalEdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16)
+            configuration.baseForegroundColor = item.destructive ? .systemRed : .label
+            button.configuration = configuration
+            button.contentHorizontalAlignment = .leading
+            button.accessibilityIdentifier = "file-action-" + item.id
+            button.heightAnchor.constraint(greaterThanOrEqualToConstant: 48).isActive = true
+            button.addAction(UIAction { [weak self] _ in
+                self?.dismiss()
+                item.perform()
+            }, for: .primaryActionTriggered)
+            actionButtons.append(button)
+            stack.addArrangedSubview(button)
+        }
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    private func header(_ name: String) -> UIView {
+        let label = UILabel()
+        label.text = name
+        label.font = .preferredFont(forTextStyle: .footnote)
+        label.adjustsFontForContentSizeCategory = true
+        label.textColor = .secondaryLabel
+        label.numberOfLines = 2
+        label.isAccessibilityElement = false
+        let holder = UIView()
+        holder.addSubview(label)
+        label.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            label.leadingAnchor.constraint(equalTo: holder.leadingAnchor, constant: 16),
+            label.trailingAnchor.constraint(equalTo: holder.trailingAnchor, constant: -16),
+            label.topAnchor.constraint(equalTo: holder.topAnchor, constant: 10),
+            label.bottomAnchor.constraint(equalTo: holder.bottomAnchor, constant: -10),
+        ])
+        return holder
+    }
+
+    private func separator() -> UIView {
+        let line = UIView()
+        line.backgroundColor = .separator
+        line.heightAnchor.constraint(equalToConstant: 1 / UIScreen.main.scale).isActive = true
+        return line
+    }
+
+    /// Grows out of the item rather than appearing whole, so the list reads as
+    /// belonging to what was held.
+    func appear() {
+        alpha = 0
+        scroll.transform = CGAffineTransform(scaleX: 0.94, y: 0.94)
+        UIView.animate(withDuration: 0.18, delay: 0, options: [.curveEaseOut]) {
+            self.alpha = 1
+            self.scroll.transform = .identity
+        }
+        selectionFeedback.prepare()
+    }
+
+    /// The finger that opened the list is still down: mark what it is over.
+    func highlightAction(at point: CGPoint?) {
+        let target = point.flatMap { location in
+            actionButtons.first { $0.convert($0.bounds, to: self).contains(location) }
+        }
+        guard target !== pressedAction else { return }
+        pressedAction?.backgroundColor = .clear
+        target?.backgroundColor = .systemFill
+        pressedAction = target
+        if target != nil { selectionFeedback.selectionChanged() }
+    }
+
+    /// Lifting over an action takes it. Lifting anywhere else leaves the list
+    /// standing, to be tapped.
+    func chooseHighlightedAction() {
+        guard let pressedAction else { return }
+        pressedAction.sendActions(for: .primaryActionTriggered)
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard let source, source.window === window else { dismiss(); return }
+        let safe = bounds.inset(by: safeAreaInsets).insetBy(dx: 12, dy: 12)
+        let anchor = source.convert(source.bounds, to: self)
+        let width = min(300, safe.width)
+        let contentHeight = stack.systemLayoutSizeFitting(
+            CGSize(width: width, height: UIView.layoutFittingCompressedSize.height),
+            withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel).height
+        let height = min(contentHeight, safe.height)
+        let below = anchor.maxY + 6
+        let y = below + height <= safe.maxY ? below : anchor.minY - height - 6
+        let frame = CGRect(x: min(max(anchor.minX, safe.minX), safe.maxX - width),
+                           y: min(max(y, safe.minY), safe.maxY - height), width: width, height: height)
+        // The appearance animation drives the transform; setting the frame
+        // while it runs would fight it.
+        guard !laidOut else { scroll.bounds.size = frame.size; scroll.center = CGPoint(x: frame.midX, y: frame.midY); return }
+        laidOut = true
+        scroll.frame = frame
+    }
+
+    @objc func dismiss() {
+        guard !leaving else { return }
+        leaving = true
+        isUserInteractionEnabled = false
+        UIView.animate(withDuration: 0.14, animations: { self.alpha = 0 }) { _ in
+            self.removeFromSuperview()
+        }
+        UIAccessibility.post(notification: .screenChanged, argument: source)
+    }
+
+    override func accessibilityPerformEscape() -> Bool { dismiss(); return true }
 }
 
 /// A picture, and the cover to stand in for it until it is decoded.

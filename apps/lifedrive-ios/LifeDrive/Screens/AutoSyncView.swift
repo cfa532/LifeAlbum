@@ -35,8 +35,8 @@ struct AutoSyncView: View {
                     }))
                     .disabled(requestingPhotos)
                 if sync.limitedPhotos {
-                    Text("Only photos and videos allowed by your iPhone photo selection can sync.")
-                        .font(.footnote).foregroundStyle(.secondary)
+                    Label("Only selected photos can sync", systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.orange)
                 }
                 Button("Photo access in iPhone Settings") {
                     if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
@@ -73,29 +73,27 @@ struct AutoSyncView: View {
 
             Section {
                 Toggle("Wi-Fi only", isOn: Binding(get: { sync.wifiOnly }, set: { sync.setWiFiOnly($0) }))
-                Text(sync.status).font(.callout)
-                Text(sync.backgroundStatus).font(.footnote).foregroundStyle(.secondary)
-                if sync.isRunning { ProgressView() }
-                Button("Sync now") { sync.syncNow() }
-                    .disabled(!sync.photosEnabled && !sync.filesEnabled)
-            } footer: {
-                Text("Photos and Files run independently, each oldest first. Photos use date taken; files use last modified date across your selected folders. Items without a date are checked first. On iOS 26 or later, enabling backup or tapping Sync now requests background execution for this backup pass. Once allowed, copying continues with the screen locked or another app open, with progress shown by iOS. iOS may delay or stop the job; force-quitting LifeDrive stops it. The updated node retains unfinished backup uploads for seven days without progress, so overnight pauses can resume from confirmed bytes. Files are first saved on your node, which finishes IPFS processing independently. Already received files are skipped. Automatic minute-by-minute checks run while LifeDrive is open. Turning off Wi-Fi only allows cellular data. Some source providers require the phone to be unlocked to prepare originals.")
+                HStack {
+                    Text(sync.status)
+                    Spacer()
+                    if sync.isRunning { ProgressView() }
+                }
+                // Background advice only means something once there is a
+                // backup to run; with both sources off, Sync now is disabled.
+                if sync.photosEnabled || sync.filesEnabled {
+                    Text(sync.backgroundStatus).foregroundStyle(.secondary)
+                }
             }
 
             Section("Destination") {
                 LabeledContent("User", value: currentUserName)
                 LabeledContent("This device", value: model.identity?.label ?? sync.deviceName)
-                LabeledContent("Node", value: nodeID).font(.footnote)
+                LabeledContent("Node", value: nodeID)
+                    .lineLimit(1).truncationMode(.middle).textSelection(.enabled)
                 ForEach(SyncSource.allCases) { source in
                     LabeledContent(source.name, value: sync.sourceDestination(source))
-                        .font(.footnote).textSelection(.enabled)
+                        .lineLimit(1).truncationMode(.middle).textSelection(.enabled)
                 }
-                if sync.hasLegacyCopies {
-                    Text("Earlier backups in iOS stay there. New copies go into the separate Photos and Files folders shown above.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
-                Text("Copies stay in your private drive and can be opened by your other paired devices. Each device has its own sync folder and consent. Changed files get new versions; sync never deletes originals or existing node copies. Turning sync off here affects only this device; a copy already reaching the node may finish.")
-                    .font(.footnote).foregroundStyle(.secondary)
             }
         }
         .navigationTitle("Auto sync")
@@ -145,18 +143,16 @@ struct AutoSyncView: View {
     @ViewBuilder
     private func sourceStatus(_ source: SyncSource) -> some View {
         let state = sync.sourceState(source)
-        HStack {
-            if state.isRunning { ProgressView() }
-            Text(state.message)
-                .font(.footnote)
-                .foregroundStyle(Color.secondary)
+        LabeledContent("Status") {
+            HStack {
+                if state.isRunning { ProgressView() }
+                Text(state.message)
+            }
         }
         BackupDateLabel(source: source, state: state)
-        Text("Saved progress: \(state.savedCopies) file\(state.savedCopies == 1 ? "" : "s"). Upload percentages refer to the current file.")
-            .font(.footnote).foregroundStyle(.secondary)
+        LabeledContent("Saved", value: "\(state.savedCopies)")
         if let date = state.lastCompleted {
             LabeledContent("Last completed") { Text(date, style: .relative) }
-                .font(.footnote)
         }
     }
 
@@ -219,9 +215,9 @@ struct AutoSyncView: View {
     private func consentMessage(_ source: SyncSource) -> String {
         switch source {
         case .photos:
-            return "Allow LifeDrive to automatically copy all existing and future photos and videos that you permit, with their original metadata, to node \(nodeID) in \(sync.photosDestination). You can turn this off anytime."
+            return "Allow LifeDrive to automatically copy all existing and future photos and videos that you permit, with their original metadata, to node \(nodeID) in \(sync.photosDestination). Sync never deletes originals. You can turn this off anytime."
         case .files:
-            return "Allow LifeDrive to automatically copy existing, new and changed files from folders you select, including subfolders, to node \(nodeID) in \(sync.filesDestination). You can remove folders or turn this off anytime."
+            return "Allow LifeDrive to automatically copy existing, new and changed files from folders you select, including subfolders, to node \(nodeID) in \(sync.filesDestination). Sync never deletes originals. You can remove folders or turn this off anytime."
         }
     }
 }
@@ -232,14 +228,14 @@ struct BackupDateLabel: View {
     let state: SyncSourceState
 
     var body: some View {
-        if let date = state.latestBackedUpDate {
-            LabeledContent(source == .photos ? "Latest photo backed up" : "Latest file date backed up") {
+        // A row at the same size as every other row: this is the one fact a
+        // person opens this screen to read, not a caption under it.
+        LabeledContent(source == .photos ? "Latest photo backed up" : "Latest file backed up") {
+            if let date = state.latestBackedUpDate {
                 Text(date.formatted(date: .abbreviated, time: .shortened))
+            } else {
+                Text("Nothing yet").foregroundStyle(.secondary)
             }
-            .font(.footnote)
-        } else {
-            Text("Oldest first · No dated items confirmed in this scan yet")
-                .font(.footnote).foregroundStyle(.secondary)
         }
     }
 }

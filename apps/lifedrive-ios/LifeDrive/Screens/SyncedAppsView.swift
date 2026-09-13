@@ -8,31 +8,38 @@ struct SyncedAppsView: View {
         SyncArchives.apps(in: model.backupObjects, currentDeviceRoot: sync.destination)
     }
 
+    private var appList: some View {
+        List {
+            ForEach(apps) { app in
+                NavigationLink {
+                    SyncAppBackupsView(directory: app.directory, sync: sync)
+                } label: {
+                    Label {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(app.name)
+                            Text(app.archives.isEmpty ? "No backups listed" : "\(app.archives.count) backup folder\(app.archives.count == 1 ? "" : "s")")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
+                    } icon: {
+                        Image(systemName: app.systemImage).foregroundStyle(Color.accentColor)
+                    }
+                    .padding(.vertical, 4)
+                }
+            }
+        }
+    }
+
     var body: some View {
         NavigationStack {
-            List {
-                Section {
-                    ForEach(apps) { app in
-                        NavigationLink {
-                            SyncAppBackupsView(directory: app.directory, sync: sync)
-                        } label: {
-                            Label {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(app.name)
-                                    Text(app.archives.isEmpty ? "No backups listed" : "\(app.archives.count) backup folder\(app.archives.count == 1 ? "" : "s")")
-                                        .font(.footnote).foregroundStyle(.secondary)
-                                }
-                            } icon: {
-                                Image(systemName: app.systemImage).foregroundStyle(Color.accentColor)
-                            }
-                            .padding(.vertical, 4)
-                        }
-                        .disabled(model.identity == nil)
+            Group {
+                if model.identity == nil {
+                    ContentUnavailableView {
+                        Label("Not connected", systemImage: "externaldrive.badge.xmark")
+                    } description: {
+                        Text("Connect to your node to browse your synced files.")
                     }
-                } footer: {
-                    Text(model.identity == nil
-                         ? "Connect to your node in Settings to browse your synced files."
-                         : "Browse copies saved to your private drive by your devices. Backups remain available when sync is off.")
+                } else {
+                    appList
                 }
             }
             .navigationTitle("Synced")
@@ -76,7 +83,7 @@ private struct SyncAppBackupsView: View {
             if let source = app.source {
                 Section("This device") {
                     BackupDateLabel(source: source, state: sync.sourceState(source))
-                    Text(sync.sourceState(source).message).font(.footnote).foregroundStyle(.secondary)
+                    LabeledContent("Status", value: sync.sourceState(source).message)
                 }
             }
             if app.archives.isEmpty {
@@ -103,8 +110,6 @@ private struct SyncAppBackupsView: View {
                             }
                         }
                     }
-                } footer: {
-                    Text("Each device keeps its own backup folder. Open a folder to browse, search or download its files.")
                 }
             }
         }

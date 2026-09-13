@@ -45,7 +45,6 @@ final class AppModel: ObservableObject {
     @Published private(set) var serverVersion = ""
     @Published var busy = false
     @Published var message: String?
-    @Published private(set) var refreshIssue: String?
     private var foregroundRefresh: Task<Void, Never>?
     private var isForeground = false
     private var hasStarted = false
@@ -274,7 +273,6 @@ final class AppModel: ObservableObject {
         identity = nil
         foregroundRefresh?.cancel()
         refreshSequence += 1
-        refreshIssue = nil
         fileChanges.removeAll()
         listingRevision += 1
         deviceNameRevision += 1
@@ -287,7 +285,6 @@ final class AppModel: ObservableObject {
     private func adopt(_ stored: DeviceIdentity) async {
         foregroundRefresh?.cancel()
         refreshSequence += 1
-        refreshIssue = nil
         cancelSettingsLoad()
         cancelDevicesLoad()
         identity = stored
@@ -409,7 +406,6 @@ final class AppModel: ObservableObject {
                 let deliveries = try? await client.pendingDeliveries()
                 guard isCurrent() else { return }
                 if let deliveries { pending = deliveries }
-                refreshIssue = nil
                 return
             } catch {
                 guard isCurrent(), !Self.wasCancelled(error) else { return }
@@ -426,7 +422,10 @@ final class AppModel: ObservableObject {
     private func reportRefresh(_ error: Error, automatically: Bool) {
         guard !Task.isCancelled, !Self.wasCancelled(error) else { return }
         if automatically && Self.isConnectionFailure(error) {
-            refreshIssue = "Couldn’t refresh LifeDrive. Showing saved files. Pull to refresh to try again."
+            // A failed background refresh leaves the saved listing on screen and
+            // says so once, rather than holding a banner over every screen for
+            // as long as the node stays unreachable.
+            showToast("Couldn’t refresh. Showing saved files.")
         } else {
             report(error)
         }

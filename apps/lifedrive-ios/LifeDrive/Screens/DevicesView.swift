@@ -41,6 +41,9 @@ struct DevicesView: View {
     @State private var invitationAttachment: InvitationAttachment?
     @State private var invitationTask: Task<Void, Never>?
     @State private var preparingInvitation = false
+    /// When this screen last issued a device invitation. The list is polled
+    /// only while that invitation can still bring an approval request.
+    @State private var invitedAt: Date?
     @State private var working = false
     @State private var selectedID = ""
     @State private var newName = ""
@@ -135,16 +138,21 @@ struct DevicesView: View {
             }
         }
         .navigationTitle("My devices")
-        // The device waiting to be approved polls every few seconds, so this
-        // side does too: a request that arrives while this screen is already
-        // open appeared only after a pull, and nothing told the person to pull.
-        .task {
-            while !Task.isCancelled {
-                model.loadDevices()
+        .onAppear { model.loadDevices() }
+        .refreshable { model.loadDevices() }
+        // After inviting a device, watch for its approval request, which
+        // otherwise appeared only after a pull nobody knew to do. Polling is
+        // bounded by the node's ten-minute invitation window and stops once a
+        // request is showing: every call is a full round trip to the node, and
+        // polling for as long as the screen was open kept a phone on mobile
+        // data reconnecting every few seconds.
+        .task(id: invitedAt) {
+            guard let invitedAt else { return }
+            while model.pendingDevices.isEmpty, Date() < invitedAt.addingTimeInterval(600) {
                 do { try await Task.sleep(for: .seconds(4)) } catch { return }
+                model.loadDevices()
             }
         }
-        .refreshable { model.loadDevices() }
         .alert("Rename device", isPresented: $renaming) {
             TextField("Device name", text: $newName)
             Button("Save") { perform("devices.rename", ["device_id": selectedID, "label": newName]) }
@@ -184,6 +192,7 @@ struct DevicesView: View {
                 }
                 let data = try JSONSerialization.data(withJSONObject: json, options: [.prettyPrinted, .sortedKeys])
                 invitationAttachment = try InvitationAttachment(data: data)
+                if op == "devices.invite" { invitedAt = Date() }
             } catch is CancellationError {
                 // Cancellation leaves the current identity intact.
             } catch { self.error = error.localizedDescription }

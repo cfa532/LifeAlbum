@@ -47,6 +47,10 @@ final class AppModel: ObservableObject {
     @Published var message: String?
     private var foregroundRefresh: Task<Void, Never>?
     private var isForeground = false
+    /// Files picked for upload and not yet confirmed, for this identity. See
+    /// PendingUploads.swift.
+    private var uploadQueue: [PendingUpload] = []
+    private var uploadWorker: Task<Void, Never>?
     private var hasStarted = false
     @Published var sharedFileLink: SharedFileLink?
     /// The match code a device manager has to confirm, set only while this
@@ -126,6 +130,7 @@ final class AppModel: ObservableObject {
         }
 #endif
         await adopt(stored)
+        resumeUploads()
 #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("--files-integration-check") {
             await FilesIntegrationCheck.run(identity: stored)
@@ -258,6 +263,9 @@ final class AppModel: ObservableObject {
             catch { report(error); return }
         }
         await autoSync.forget()
+        uploadWorker?.cancel()
+        uploadQueue = []
+        if let scope = identity?.cacheIdentity { PendingUploads.forget(scope: scope) }
         await client?.signOut()
         if let nodeID = identity?.cacheIdentity {
             DriveListingCache.forget(nodeID: nodeID)
@@ -288,6 +296,7 @@ final class AppModel: ObservableObject {
         cancelSettingsLoad()
         cancelDevicesLoad()
         identity = stored
+        uploadQueue = PendingUploads.load(scope: stored.cacheIdentity)
         let cached = NodeInfoCache.load(for: stored)
         storage = cached.storage
         profile = cached.profile
@@ -351,7 +360,21 @@ final class AppModel: ObservableObject {
         isForeground = active
         foregroundRefresh?.cancel()
         refreshSequence += 1
-        if active { scheduleForegroundRefresh() }
+        if active {
+            scheduleForegroundRefresh()
+            resumeUploads()
+        }
+    }
+
+    /// Continues uploads an interruption stopped. A worker still unwinding from
+    /// that interruption finishes first, so the retry starts a fresh pass.
+    private func resumeUploads() {
+        guard !uploadQueue.isEmpty else { return }
+        let unwinding = uploadWorker
+        Task { [weak self] in
+            await unwinding?.value
+            await self?.runUploads()
+        }
     }
 
     private func scheduleForegroundRefresh() {
@@ -889,25 +912,73 @@ final class AppModel: ObservableObject {
     /// commits the drive tree per file, so sending three at once would have
     /// three commits racing for the same tree.
     func upload(_ urls: [URL], into parentPath: String) async {
-        guard let client else { return }
-        await autoSync.beginUserWrite()
-        defer { autoSync.endUserWrite() }
+        guard let scope = identity?.cacheIdentity, client != nil else { return }
+        // Staged before anything is sent, while the picked file is readable: a
+        // photo from the library is a temporary copy the caller deletes on the
+        // way out, and a Files pick closes its security scope.
         for url in urls {
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            let name = url.lastPathComponent
-            transfers[name] = 0
             do {
-                let stored = try await client.upload(url, into: parentPath, kind: driveKind(for: name)) { fraction in
-                    Task { @MainActor [weak self] in self?.transfers[name] = fraction }
-                }
-                // While the picked file is still readable -- a photo from the
-                // library is a temporary copy the caller deletes on the way out.
+                uploadQueue.append(try PendingUploads.stage(url, into: parentPath,
+                                                            kind: driveKind(for: url.lastPathComponent), scope: scope))
+            } catch {
+                report(error)
+            }
+        }
+        PendingUploads.save(uploadQueue, scope: scope)
+        await runUploads()
+    }
+
+    /// One worker at a time. A caller arriving while it runs waits for it; the
+    /// worker reads the queue as it goes, so the new files are sent too.
+    private func runUploads() async {
+        if let uploadWorker {
+            await uploadWorker.value
+            return
+        }
+        let worker = Task { [weak self] in
+            guard let self else { return }
+            await self.drainUploads()
+        }
+        uploadWorker = worker
+        await worker.value
+        uploadWorker = nil
+    }
+
+    /// Sends queued files one at a time.
+    ///
+    /// Sequential on purpose: the node stages each upload into its own MiMei and
+    /// commits the drive tree per file, so sending three at once would have
+    /// three commits racing for the same tree.
+    private func drainUploads() async {
+        guard let client, let scope = identity?.cacheIdentity, !uploadQueue.isEmpty else { return }
+        await autoSync.beginUserWrite()
+        defer { autoSync.endUserWrite() }
+        var committed = false
+        while let job = uploadQueue.first, !Task.isCancelled, scope == identity?.cacheIdentity {
+            let file = PendingUploads.stagedFile(job, scope: scope)
+            guard FileManager.default.fileExists(atPath: file.path) else {
+                finishUpload(job, scope: scope)
+                continue
+            }
+            let name = job.name
+            transfers[name] = 0
+            defer { transfers[name] = nil }
+            do {
+                let stored = try await client.upload(
+                    file, into: job.parentPath, kind: job.kind, resuming: job.checkpoint,
+                    checkpoint: { [weak self] checkpoint in
+                        await self?.saveUploadCheckpoint(checkpoint, for: job.id, scope: scope)
+                    },
+                    progress: { fraction in
+                        Task { @MainActor [weak self] in self?.transfers[name] = fraction }
+                    })
                 if let stored {
                     if ["image", "video"].contains(stored.previewKind) {
-                        await ThumbnailStore.shared.enqueueLocalPreview(for: stored, source: url)
+                        await ThumbnailStore.shared.enqueueLocalPreview(for: stored, source: file)
                     } else {
-                        await FileCache.shared.adopt(url, as: stored)
+                        await FileCache.shared.adopt(file, as: stored)
                     }
                     // The node already described what it committed, so the row
                     // does not have to wait behind a three-call refresh to
@@ -915,13 +986,32 @@ final class AppModel: ObservableObject {
                     // settles to; this is just what it shows meanwhile.
                     objects.removeAll { $0.path == stored.path }
                     objects.append(stored)
+                    committed = true
                 }
+                finishUpload(job, scope: scope)
             } catch {
+                if Self.isConnectionFailure(error) || Self.wasCancelled(error) || !isForeground {
+                    // Interrupted, not refused: the job and its checkpoint stay,
+                    // and the upload continues when the app is back in front.
+                    break
+                }
                 report(error)
+                finishUpload(job, scope: scope)
             }
-            transfers[name] = nil
         }
-        await refresh()
+        if committed { await refresh() }
+    }
+
+    private func saveUploadCheckpoint(_ checkpoint: UploadCheckpoint?, for id: UUID, scope: String) {
+        guard scope == identity?.cacheIdentity, let index = uploadQueue.firstIndex(where: { $0.id == id }) else { return }
+        uploadQueue[index].checkpoint = checkpoint
+        PendingUploads.save(uploadQueue, scope: scope)
+    }
+
+    private func finishUpload(_ job: PendingUpload, scope: String) {
+        uploadQueue.removeAll { $0.id == job.id }
+        PendingUploads.save(uploadQueue, scope: scope)
+        PendingUploads.discard(job, scope: scope)
     }
 
     // MARK: - Sharing

@@ -122,18 +122,33 @@ struct SharingView: View {
 
     @ViewBuilder
     private var links: some View {
+        // Request links are ways for others to send files in, so they sit with
+        // the button that makes them, not among the links to your files.
         Section {
             Button {
                 composingUploadLink = true
             } label: {
                 Label("Ask someone to send you files", systemImage: "tray.and.arrow.down")
             }
+            ForEach(model.shares.filter(\.isUploadLink)) { share in
+                shareRow(share)
+            }
         } footer: {
-            Text("An upload link lets someone with no LifeDrive account put files in one folder. It always needs a password, because it is a way in.")
+            Text("A request link lets someone with no LifeDrive account send files into one folder. It always needs a password. What they send waits above until you keep it.")
         }
 
         Section("Links you shared") {
-            ForEach(model.shares) { share in
+            ForEach(model.shares.filter { !$0.isUploadLink }) { share in
+                shareRow(share)
+            }
+            if !model.shares.contains(where: { !$0.isUploadLink }) {
+                Text("No links yet. Swipe or long-press a file to share it.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func shareRow(_ share: ShareRecord) -> some View {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
                         Image(systemName: share.isUploadLink ? "tray.and.arrow.down" : "link")
@@ -167,12 +182,6 @@ struct SharingView: View {
                         Label("Revoke", systemImage: "xmark.circle")
                     }
                 }
-            }
-            if model.shares.isEmpty {
-                Text("No links yet. Swipe or long-press a file to share it.")
-                    .font(.footnote).foregroundStyle(.secondary)
-            }
-        }
     }
 
     private func caption(for delivery: PendingDelivery) -> String {

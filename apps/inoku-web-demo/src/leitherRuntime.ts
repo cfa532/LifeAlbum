@@ -287,10 +287,14 @@ async function findNode(nodeId: string): Promise<string> {
     for (const candidate of routable(advertised)) {
       if (await respondsAsNode(candidate, nodeId)) {
         localStorage.setItem(remembered(nodeId), candidate);
-        return candidate;
+        // A seed only knows the addresses the DHT carries, which are the node's
+        // public ones -- lifedrive.inoku.uk answers minipc with no LAN address at
+        // all. Taking that answer as final sent a browser sitting next to its
+        // node out through the router's hairpin: measured 36 s for a 4 MB upload
+        // chunk against 0.22 s on the LAN address. The node itself lists its LAN
+        // addresses, so ask it, exactly as a remembered address is re-checked.
+        return preferHouseholdRoute(candidate, nodeId);
       }
-      // Left as it is: routable() already puts household addresses first, so
-      // reaching a wide one here means the local ones did not answer.
     }
   }
   return "";

@@ -71,8 +71,10 @@ struct SettingsView: View {
                     NavigationLink("Auto sync") {
                         AutoSyncView(sync: model.autoSync, nodeID: identity.nodeID)
                     }
-                    // Also in the Files root's "…" menu, where it was too hard to find.
-                    NavigationLink("Sharing") { SharingView() }
+                    // Where links are managed and files sent over them approved.
+                    NavigationLink { SharingView() } label: {
+                        LabeledContent("Sharing", value: model.pending.isEmpty ? "" : "\(model.pending.count) to approve")
+                    }
                 }
             }
 

@@ -95,6 +95,15 @@ struct FilesView: View {
             : model.children(of: parentPath, area: area)
     }
 
+    /// The folder this screen shows, as listed in its parent, so the "…" menu
+    /// can share it. The root has no such record.
+    private var currentFolder: DriveObject? {
+        guard !isRoot, parentPath != "/" else { return nil }
+        let parent = (parentPath as NSString).deletingLastPathComponent
+        return model.children(of: parent.isEmpty ? "/" : parent, area: area)
+            .first { $0.path == parentPath && $0.isFolder }
+    }
+
     var body: some View {
         let ordered = items
         let prefetchRequest = PreviewPrefetchRequest(identity: model.identity?.cacheIdentity ?? "",
@@ -356,15 +365,14 @@ struct FilesView: View {
                 if area.isFiles {
                     Button { creatingFolder = true } label: { Label("New folder", systemImage: "folder.badge.plus") }
                 }
+                if let folder = currentFolder {
+                    // Shares the folder this screen shows, as the item menu
+                    // shares one inside it.
+                    Button { sharing = folder } label: { Label("Share", systemImage: "link") }
+                }
                 if isRoot {
-                    // Drive-wide rather than folder-wide, and all of it rare:
-                    // asking for files, seeing what arrived, and signing a
-                    // browser in happen a handful of times in the life of an
-                    // install. Hence down here, and hence one entry for the two
-                    // halves of the same thing -- see SharingView.
-                    NavigationLink { SharingView() } label: {
-                        Label(model.pending.isEmpty ? "Sharing" : "Sharing (\(model.pending.count) to approve)", systemImage: "person.2")
-                    }
+                    // Rare, drive-wide destinations. Managing links and what
+                    // arrived over them lives in Settings -> Sharing.
                     NavigationLink { TrashView() } label: { Label("Trash", systemImage: "trash") }
                     // Legacy installs sign a browser in from here. A household
                     // does it from Settings -> My devices, beside the rest of
@@ -377,11 +385,6 @@ struct FilesView: View {
                 }
             } label: {
                 Image(systemName: "ellipsis.circle")
-                    .overlay(alignment: .topTrailing) {
-                        if isRoot && !model.pending.isEmpty {
-                            Circle().fill(.red).frame(width: 8, height: 8).offset(x: 3, y: -2)
-                        }
-                    }
             }
         }
     }
@@ -536,6 +539,10 @@ struct FilesView: View {
                 downloading = object
             })
         }
+        // The same composer the swipe action opens: a link to this file or folder.
+        actions.append(FileItemMenuAction(id: "share", title: "Share", icon: "link") {
+            sharing = object
+        })
         if area.isFiles && object.isFolder {
             actions.append(FileItemMenuAction(id: "request", title: "Request files here", icon: "tray.and.arrow.down") {
                 requestingInto = object.path
@@ -601,6 +608,14 @@ struct FilesView: View {
                     .foregroundStyle(.secondary)
                 Spacer()
                 Group {
+                    // A link covers one file or folder, so Share needs exactly one.
+                    Button {
+                        let object = selected.first
+                        endSelection()
+                        sharing = object
+                    } label: { Image(systemName: "link") }
+                        .disabled(chosen.count != 1)
+                        .accessibilityLabel("Share")
                     Button { relocating = (selected, false) } label: { Image(systemName: "folder") }
                     Button { relocating = (selected, true) } label: { Image(systemName: "doc.on.doc") }
                     Button(role: .destructive) {

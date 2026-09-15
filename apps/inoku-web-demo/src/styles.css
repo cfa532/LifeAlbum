@@ -1581,6 +1581,14 @@ h1 {
   grid-template-columns: 40px minmax(0, 1fr) auto;
 }
 
+/* The link itself, selectable, under a shared link's title. */
+.share-link-text {
+  overflow-wrap: anywhere;
+  color: var(--muted);
+  font-size: 12px;
+  user-select: all;
+}
+
 /* A whole backup row opens its folder. */
 .synced-archive-row {
   width: 100%;

@@ -1156,7 +1156,7 @@ async function loadShares(){
 // root is just "/". Say what the link is and where it leads.
 function shareTitle(share:ShareRecordRemote){
   const name=share.path==="/"?"Files":share.path.slice(share.path.lastIndexOf("/")+1);
-  return share.kind==="upload"?`Upload link to ${name}`:name;
+  return share.kind==="upload"?`Request files to ${name}`:name;
 }
 async function copyShareLink(share:ShareRecordRemote){const link=shareLinkFor(share.token);try{await navigator.clipboard.writeText(link);notify("Link copied to clipboard.")}catch{notify(`Copy the link manually: ${link}`,8000)}}
 async function revokeShare(share:ShareRecordRemote){
@@ -1408,7 +1408,7 @@ onMounted(()=>{
           </div>
           <div class="panel transfer-panel">
             <div class="panel-heading"><h2>Links you shared</h2><span>{{sharesLoading?'Loading…':`${sharedLinks.length} active`}}</span></div>
-            <article v-for="share in sharedLinks" :key="share.token" class="transfer-row compact"><span class="transfer-type"><Link2 :size="22"/></span><div class="transfer-main"><strong>{{shareTitle(share)}}</strong><span>{{share.viewers_used}} of {{share.max_viewers}} {{share.kind==='upload'?'files':'opens'}} · expires {{share.expires_at.slice(0,10)}}{{share.password_protected?' · password':''}}{{share.exhausted?' · used up':''}}</span></div><button class="text-button" @click="copyShareLink(share)"><Copy :size="16"/>Copy link</button><button class="danger-text-button" @click="revokeShare(share)">Revoke</button></article>
+            <article v-for="share in sharedLinks" :key="share.token" class="transfer-row compact"><span class="transfer-type"><Link2 :size="22"/></span><div class="transfer-main"><strong>{{shareTitle(share)}}</strong><code class="share-link-text">{{shareLinkFor(share.token)}}</code><span>{{share.viewers_used}} of {{share.max_viewers}} {{share.kind==='upload'?'files':'opens'}} · expires {{share.expires_at.slice(0,10)}}{{share.password_protected?' · password':''}}{{share.exhausted?' · used up':''}}</span></div><button class="text-button" @click="copyShareLink(share)"><Copy :size="16"/>Copy link</button><button class="danger-text-button" @click="revokeShare(share)">Revoke</button></article>
             <div v-if="!sharedLinks.length&&!sharesLoading" class="empty-state compact-empty"><p>No links yet. Open a file’s menu and choose Share.</p></div>
           </div>
         </section>

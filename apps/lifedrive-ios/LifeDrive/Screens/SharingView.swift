@@ -143,6 +143,12 @@ struct SharingView: View {
                             Text("Used up").font(.caption2).foregroundStyle(.orange)
                         }
                     }
+                    if let nodeID = model.identity?.nodeID {
+                        // The link itself, as Copy link puts it on the pasteboard.
+                        Text(SharedFileLink.shareURL(token: share.token, nodeID: nodeID).absoluteString)
+                            .font(.caption.monospaced()).foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                    }
                     Text(detail(for: share)).font(.caption).foregroundStyle(.secondary)
                     Button {
                         Task {
@@ -182,7 +188,7 @@ struct SharingView: View {
     /// drive root is just "/". Say what the link is and where it leads.
     private func title(for share: ShareRecord) -> String {
         let name = share.path == "/" ? "Files" : (share.path as NSString).lastPathComponent
-        return share.isUploadLink ? "Upload link to \(name)" : name
+        return share.isUploadLink ? "Request files to \(name)" : name
     }
 
     private func detail(for share: ShareRecord) -> String {

@@ -88,6 +88,8 @@ final class AutoSync: ObservableObject {
     @Published private(set) var backgroundStatus = "Tap Sync now to allow this backup to continue in the background."
     @Published private(set) var limitedPhotos = false
     @Published private(set) var deviceName = ""
+    /// The device folder last recorded on the node for this enrollment.
+    private var reportedRoot = ""
     @Published private(set) var userName = ""
     @Published private(set) var scopeID = UUID()
     @Published var error: String?
@@ -179,6 +181,7 @@ final class AutoSync: ObservableObject {
             preferences.separateStorage = true
         }
         sourceStates = [:]
+        reportedRoot = ""
         deviceName = identity.label
         let displayName = identity.household?.displayName ?? ""
         userName = displayName.isEmpty ? identity.uid : displayName
@@ -494,6 +497,15 @@ final class AutoSync: ObservableObject {
         var remote = Dictionary(listed.map { ($0.path, $0) }, uniquingKeysWith: { _, last in last })
         // Prepare the shared device root before either source writes below it.
         try await ensureBackupFolder(destination, client: client, remote: &remote)
+        // Tell the node which folder is this device's, so other devices can put
+        // a name on it. A node without the operation leaves the folder unnamed;
+        // that is no reason to stop a backup, and the next pass tries again.
+        if reportedRoot != destination {
+            do {
+                _ = try await client.householdCall("devices.set_sync_root", ["path": destination])
+                reportedRoot = destination
+            } catch {}
+        }
         let initialRemote = remote
         var copied = 0
         var failures: [String] = []

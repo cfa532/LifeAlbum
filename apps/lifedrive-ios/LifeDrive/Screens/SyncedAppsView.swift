@@ -116,8 +116,9 @@ private struct SyncAppBackupsView: View {
                         } label: {
                             Label {
                                 VStack(alignment: .leading, spacing: 4) {
-                                    Text(archive.deviceRoot == sync.destination ? "This device" : (archive.deviceRoot as NSString).lastPathComponent)
-                                    Text(archive.isLegacy ? "Earlier backup · iOS/\(app.name)" : app.name)
+                                    Text(deviceName(archive.deviceRoot))
+                                    Text(archive.deviceRoot == sync.destination ? "This device" :
+                                            archive.isLegacy ? "Earlier backup · iOS/\(app.name)" : app.name)
                                         .font(.footnote).foregroundStyle(.secondary)
                                 }
                             } icon: {
@@ -137,6 +138,20 @@ private struct SyncAppBackupsView: View {
             }
         }
         .refreshable { await model.refresh() }
-        .task { await model.refresh(automatically: true) }
+        .task {
+            model.loadDevices()
+            await model.refresh(automatically: true)
+        }
+    }
+
+    /// A folder is named by the device that reported it as its sync folder;
+    /// one no device has claimed keeps its folder name.
+    private func deviceName(_ root: String) -> String {
+        if root == sync.destination, let name = model.identity?.label, !name.isEmpty { return name }
+        if let row = model.devices.first(where: { $0["sync_root"]?.stringValue == root }),
+           let name = row["label"]?.stringValue, !name.isEmpty {
+            return name
+        }
+        return (root as NSString).lastPathComponent
     }
 }

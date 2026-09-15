@@ -379,6 +379,19 @@ func (s *service) dispatch(key string, r request) (any, error) {
 	switch r.Op {
 	case "devices.pair_browser":
 		return s.pairBrowser(u, d, v)
+	case "devices.set_sync_root":
+		// A device names only its own folder: one top-level directory.
+		root, err := normalizeDirectory(v["path"])
+		if err != nil || root == "/" || strings.Count(root, "/") != 1 {
+			return nil, errors.New("invalid sync folder")
+		}
+		if d.SyncRoot != root {
+			d.SyncRoot = root
+			if err := s.save(); err != nil {
+				return nil, err
+			}
+		}
+		return map[string]any{"sync_root": root}, nil
 	case "identity.get":
 		return s.binding(u, d), nil
 	case "upload_status":

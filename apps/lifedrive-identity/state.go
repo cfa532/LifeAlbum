@@ -23,6 +23,9 @@ type device struct {
 	AddedAt   int64  `json:"added_at"`
 	LastSeen  int64  `json:"last_seen"`
 	RevokedAt int64  `json:"revoked_at,omitempty"`
+	// The top-level backup folder this phone's auto sync writes to, reported by
+	// the phone itself, so the Synced page can name the device behind a folder.
+	SyncRoot string `json:"sync_root,omitempty"`
 }
 type user struct {
 	ID   string `json:"user_id"`

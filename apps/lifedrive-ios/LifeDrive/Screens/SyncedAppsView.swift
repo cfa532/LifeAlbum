@@ -81,9 +81,24 @@ private struct SyncAppBackupsView: View {
     var body: some View {
         List {
             if let source = app.source {
-                Section("This device") {
+                Section {
                     BackupDateLabel(source: source, state: sync.sourceState(source))
                     LabeledContent("Status", value: sync.sourceState(source).message)
+                } header: {
+                    // Where the backup is looked at, rather than in its settings.
+                    // While a pass runs, the shared status carries whichever
+                    // source reported last ("iOS Files: …" on the Photos page),
+                    // so it shows only once both are done; the Status row below
+                    // is this source's own progress.
+                    HStack(spacing: 8) {
+                        if sync.isRunning {
+                            Text("Syncing…")
+                            ProgressView()
+                        } else {
+                            Text(sync.status)
+                        }
+                    }
+                    .textCase(nil)
                 }
             }
             if app.archives.isEmpty {

@@ -75,11 +75,6 @@ struct AutoSyncView: View {
 
             Section {
                 Toggle("Wi-Fi only", isOn: Binding(get: { sync.wifiOnly }, set: { sync.setWiFiOnly($0) }))
-                HStack {
-                    Text(sync.status)
-                    Spacer()
-                    if sync.isRunning { ProgressView() }
-                }
                 // Adds LifeDrive as a location in Apple's Files app. A stopped
                 // background backup still shows in the status line above.
                 if let credential = model.identity?.household {

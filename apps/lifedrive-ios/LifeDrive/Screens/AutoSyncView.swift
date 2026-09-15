@@ -111,6 +111,7 @@ struct AutoSyncView: View {
             }
         }
         .navigationTitle("Auto sync")
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Sync now") { sync.syncNow() }

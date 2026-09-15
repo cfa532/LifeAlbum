@@ -767,11 +767,12 @@ private final class FileItemPressButton: UIButton {
     }
 }
 
-/// A solid action list added directly to the window. No context-menu
-/// interaction, preview snapshot, or blur material: it is drawn, placed and
-/// dismissed here, so a SwiftUI refresh underneath cannot take it away.
+/// An action list added directly to the window rather than a context-menu
+/// interaction: it is drawn, placed and dismissed here, so a SwiftUI refresh
+/// underneath cannot take it away. It is dressed like a system menu.
 private final class FileItemActionList: UIControl {
     private weak var source: UIView?
+    private let shadow = UIView()
     private let scroll = UIScrollView()
     private let stack = UIStackView()
     private var actionButtons: [UIButton] = []
@@ -785,23 +786,34 @@ private final class FileItemActionList: UIControl {
         self.source = source
         super.init(frame: .zero)
         autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        backgroundColor = UIColor.black.withAlphaComponent(0.16)
+        // A light dim, as behind a system menu: the page stays readable.
+        backgroundColor = UIColor.black.withAlphaComponent(0.08)
         accessibilityViewIsModal = true
         accessibilityIdentifier = "file-actions"
         addTarget(self, action: #selector(dismiss), for: .touchUpInside)
 
-        scroll.backgroundColor = .secondarySystemGroupedBackground
-        scroll.layer.cornerRadius = 13
+        // Styled after the system menu: a frosted panel with large continuous
+        // corners. The panel clips to its corners, so its shadow lives on a
+        // separate view that follows it.
+        shadow.isUserInteractionEnabled = false
+        shadow.layer.shadowColor = UIColor.black.cgColor
+        shadow.layer.shadowOpacity = 0.18
+        shadow.layer.shadowRadius = 24
+        shadow.layer.shadowOffset = CGSize(width: 0, height: 8)
+        addSubview(shadow)
+        scroll.backgroundColor = .clear
+        scroll.layer.cornerRadius = 20
         scroll.layer.cornerCurve = .continuous
-        // The shadow carries the edge in light mode and disappears in dark,
-        // where the list would otherwise merge into a black page.
+        scroll.clipsToBounds = true
+        // A hairline edge so the panel does not merge into a dark page.
         scroll.layer.borderWidth = 1 / UIScreen.main.scale
-        scroll.layer.borderColor = UIColor.separator.cgColor
-        scroll.layer.shadowColor = UIColor.black.cgColor
-        scroll.layer.shadowOpacity = 0.22
-        scroll.layer.shadowRadius = 16
-        scroll.layer.shadowOffset = CGSize(width: 0, height: 6)
+        scroll.layer.borderColor = UIColor.separator.withAlphaComponent(0.4).cgColor
         scroll.alwaysBounceVertical = false
+        scroll.showsVerticalScrollIndicator = false
+        let material = UIVisualEffectView(effect: UIBlurEffect(style: .systemThickMaterial))
+        material.isUserInteractionEnabled = false
+        material.translatesAutoresizingMaskIntoConstraints = false
+        scroll.addSubview(material)
         addSubview(scroll)
         stack.axis = .vertical
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -812,24 +824,35 @@ private final class FileItemActionList: UIControl {
             stack.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor),
             stack.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor),
             stack.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor),
+            material.leadingAnchor.constraint(equalTo: scroll.frameLayoutGuide.leadingAnchor),
+            material.trailingAnchor.constraint(equalTo: scroll.frameLayoutGuide.trailingAnchor),
+            material.topAnchor.constraint(equalTo: scroll.frameLayoutGuide.topAnchor),
+            material.bottomAnchor.constraint(equalTo: scroll.frameLayoutGuide.bottomAnchor),
         ])
         // Which item the actions belong to. The list covers the row it came
         // from, so without the name there is nothing on screen saying so.
         stack.addArrangedSubview(header(name))
         stack.addArrangedSubview(separator())
         for (index, item) in actions.enumerated() {
-            if index > 0 { stack.addArrangedSubview(separator()) }
+            // Rows run together; only the destructive action is set apart, the
+            // way a system menu groups it.
+            if index > 0 && item.destructive { stack.addArrangedSubview(groupGap()) }
             let button = UIButton(type: .system)
             var configuration = UIButton.Configuration.plain()
             configuration.title = item.title
-            configuration.image = UIImage(systemName: item.icon)
-            configuration.imagePadding = 12
-            configuration.contentInsets = NSDirectionalEdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16)
+            configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
+                var attributes = attributes
+                attributes.font = .preferredFont(forTextStyle: .body)
+                return attributes
+            }
+            configuration.image = FileItemActionList.icon(item.icon)
+            configuration.imagePadding = 10
+            configuration.contentInsets = NSDirectionalEdgeInsets(top: 11, leading: 14, bottom: 11, trailing: 16)
             configuration.baseForegroundColor = item.destructive ? .systemRed : .label
             button.configuration = configuration
             button.contentHorizontalAlignment = .leading
             button.accessibilityIdentifier = "file-action-" + item.id
-            button.heightAnchor.constraint(greaterThanOrEqualToConstant: 48).isActive = true
+            button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
             button.addAction(UIAction { [weak self] _ in
                 self?.dismiss()
                 item.perform()
@@ -841,13 +864,25 @@ private final class FileItemActionList: UIControl {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
+    /// Every icon in the same fixed column, so titles start at one edge
+    /// whatever the symbol's own width.
+    static func icon(_ name: String) -> UIImage? {
+        guard let symbol = UIImage(systemName: name,
+                                   withConfiguration: UIImage.SymbolConfiguration(textStyle: .body)) else { return nil }
+        let box = CGSize(width: 26, height: max(22, symbol.size.height))
+        return UIGraphicsImageRenderer(size: box).image { _ in
+            symbol.draw(at: CGPoint(x: (box.width - symbol.size.width) / 2, y: (box.height - symbol.size.height) / 2))
+        }.withRenderingMode(.alwaysTemplate)
+    }
+
     private func header(_ name: String) -> UIView {
         let label = UILabel()
         label.text = name
         label.font = .preferredFont(forTextStyle: .footnote)
         label.adjustsFontForContentSizeCategory = true
         label.textColor = .secondaryLabel
-        label.numberOfLines = 2
+        label.numberOfLines = 1
+        label.lineBreakMode = .byTruncatingMiddle
         label.isAccessibilityElement = false
         let holder = UIView()
         holder.addSubview(label)
@@ -855,8 +890,8 @@ private final class FileItemActionList: UIControl {
         NSLayoutConstraint.activate([
             label.leadingAnchor.constraint(equalTo: holder.leadingAnchor, constant: 16),
             label.trailingAnchor.constraint(equalTo: holder.trailingAnchor, constant: -16),
-            label.topAnchor.constraint(equalTo: holder.topAnchor, constant: 10),
-            label.bottomAnchor.constraint(equalTo: holder.bottomAnchor, constant: -10),
+            label.topAnchor.constraint(equalTo: holder.topAnchor, constant: 9),
+            label.bottomAnchor.constraint(equalTo: holder.bottomAnchor, constant: -8),
         ])
         return holder
     }
@@ -868,14 +903,24 @@ private final class FileItemActionList: UIControl {
         return line
     }
 
+    /// The band a system menu puts between groups of actions.
+    private func groupGap() -> UIView {
+        let gap = UIView()
+        gap.backgroundColor = UIColor.label.withAlphaComponent(0.06)
+        gap.heightAnchor.constraint(equalToConstant: 8).isActive = true
+        return gap
+    }
+
     /// Grows out of the item rather than appearing whole, so the list reads as
     /// belonging to what was held.
     func appear() {
         alpha = 0
         scroll.transform = CGAffineTransform(scaleX: 0.94, y: 0.94)
+        shadow.transform = scroll.transform
         UIView.animate(withDuration: 0.18, delay: 0, options: [.curveEaseOut]) {
             self.alpha = 1
             self.scroll.transform = .identity
+            self.shadow.transform = .identity
         }
         selectionFeedback.prepare()
     }
@@ -887,7 +932,7 @@ private final class FileItemActionList: UIControl {
         }
         guard target !== pressedAction else { return }
         pressedAction?.backgroundColor = .clear
-        target?.backgroundColor = .systemFill
+        target?.backgroundColor = UIColor.label.withAlphaComponent(0.1)
         pressedAction = target
         if target != nil { selectionFeedback.selectionChanged() }
     }
@@ -904,7 +949,7 @@ private final class FileItemActionList: UIControl {
         guard let source, source.window === window else { dismiss(); return }
         let safe = bounds.inset(by: safeAreaInsets).insetBy(dx: 12, dy: 12)
         let anchor = source.convert(source.bounds, to: self)
-        let width = min(300, safe.width)
+        let width = min(250, safe.width)
         let contentHeight = stack.systemLayoutSizeFitting(
             CGSize(width: width, height: UIView.layoutFittingCompressedSize.height),
             withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel).height
@@ -915,6 +960,9 @@ private final class FileItemActionList: UIControl {
                            y: min(max(y, safe.minY), safe.maxY - height), width: width, height: height)
         // The appearance animation drives the transform; setting the frame
         // while it runs would fight it.
+        shadow.bounds.size = frame.size
+        shadow.center = CGPoint(x: frame.midX, y: frame.midY)
+        shadow.layer.shadowPath = UIBezierPath(roundedRect: CGRect(origin: .zero, size: frame.size), cornerRadius: 20).cgPath
         guard !laidOut else { scroll.bounds.size = frame.size; scroll.center = CGPoint(x: frame.midX, y: frame.midY); return }
         laidOut = true
         scroll.frame = frame

@@ -4,12 +4,15 @@ struct SettingsView: View {
     @EnvironmentObject private var model: AppModel
     @State private var editor: SettingsEditorDraft?
     @State private var confirmingForget = false
+    /// Renewed each time the page appears, so the form is rebuilt scrolled to
+    /// the top -- large title included -- instead of where it was left.
+    @State private var formID = UUID()
 
     var body: some View {
         // Present from a stable container, not a Section or a recycled Form row.
         // One presentation state also prevents the two editors competing.
         ZStack {
-            settingsForm
+            settingsForm.id(formID)
         }
         .navigationTitle("Settings")
         .sheet(item: $editor) { draft in
@@ -28,7 +31,10 @@ struct SettingsView: View {
             .presentationDetents([.height(380), .large])
             .presentationDragIndicator(.visible)
         }
-        .onAppear { model.loadSettings() }
+        .onAppear {
+            formID = UUID()
+            model.loadSettings()
+        }
         .refreshable { model.loadSettings() }
         .confirmationDialog("Forget this identity?", isPresented: $confirmingForget, titleVisibility: .visible) {
             Button("Forget", role: .destructive) { Task { await model.forgetIdentity() } }

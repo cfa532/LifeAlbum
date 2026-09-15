@@ -326,15 +326,17 @@ func (s *service) convertStagedUpload(id string) {
 	if s.fatal || !ok || u == nil || u.State != "active" || !active(u.Devices[a.DeviceID]) {
 		return
 	}
-	unlock := s.lockDrive(u.DriveMID)
+	owner, err := storageUser(u, a.Area)
+	if err != nil {
+		return
+	}
+	// Only this container's gate: an import can take a minute, and Files
+	// operations use their own. Revocation takes both, so it still waits.
+	unlock := s.lockDrive(owner.DriveMID)
 	defer unlock()
 	// Revocation can run while waiting for the drive gate.
 	a, ok = s.uploads[id]
 	if s.fatal || !ok || !a.Accepted || a.Complete || u.State != "active" || !active(u.Devices[a.DeviceID]) {
-		return
-	}
-	owner, err := storageUser(u, a.Area)
-	if err != nil {
 		return
 	}
 	s.mu.Unlock()

@@ -67,7 +67,7 @@ func (s *service) restore(key string, v map[string]string) (any, error) {
 	}
 	u := s.state.Users[file.UserID]
 	if u != nil {
-		unlock := s.lockDrive(u.DriveMID)
+		unlock := s.lockUser(u)
 		defer unlock()
 	}
 	if s.fatal {

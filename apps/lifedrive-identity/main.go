@@ -467,7 +467,7 @@ func (s *service) dispatch(key string, r request) (any, error) {
 			return nil, errors.New("manage your account from another administrator")
 		}
 		if r.Op == "household.suspend" {
-			unlock := s.lockDrive(target.DriveMID)
+			unlock := s.lockUser(target)
 			defer unlock()
 			if s.fatal || u.State != "active" || !active(d) || !u.Admin || !d.Manager {
 				return nil, errors.New("household administrator required")
@@ -628,7 +628,7 @@ func (s *service) deviceByID(id string) (*user, *device) {
 }
 func (s *service) manage(u *user, d *device, r request) (any, error) {
 	if r.Op == "devices.revoke" {
-		unlock := s.lockDrive(u.DriveMID)
+		unlock := s.lockUser(u)
 		defer unlock()
 		if s.fatal || u.State != "active" || !active(d) {
 			return nil, errors.New("device access revoked or not enrolled")
@@ -728,6 +728,22 @@ func (s *service) lockDrive(mid string) func() {
 	return gate.Unlock
 }
 
+// Caller holds s.mu. Takes every container gate of one user -- Files before
+// backups, the only order anything takes both -- so an operation that changes
+// who may write (revocation, suspension, recovery) waits for in-flight changes
+// in either container rather than letting one commit after it.
+func (s *service) lockUser(u *user) func() {
+	unlockFiles := s.lockDrive(u.DriveMID)
+	if u.BackupMID == "" || u.BackupMID == u.DriveMID {
+		return unlockFiles
+	}
+	unlockBackups := s.lockDrive(u.BackupMID)
+	return func() {
+		unlockBackups()
+		unlockFiles()
+	}
+}
+
 func serialDriveOperation(op string) bool {
 	switch op {
 	case "ipfs_pin", "backup_copy_to_files", "folder_create", "object_move", "object_copy", "object_trash", "trash_restore", "object_purge",
@@ -786,7 +802,10 @@ func (s *service) entry(u *user, d *device, r request) (any, error) {
 		return s.stagedUpload(u, d, area, r)
 	}
 	if serialDriveOperation(r.Op) {
-		unlock := s.lockDrive(u.DriveMID)
+		// The gate belongs to the container being changed. Files and backups
+		// have separate staging trees, so a long backup conversion must not hold
+		// up an ordinary Files operation.
+		unlock := s.lockDrive(owner.DriveMID)
 		defer unlock()
 		if s.fatal || u.State != "active" || !active(d) {
 			return nil, errors.New("device access revoked or not enrolled")

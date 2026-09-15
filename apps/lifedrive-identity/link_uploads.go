@@ -19,9 +19,9 @@ import (
 // household drive is private to its user. Here the service writes with that
 // user's own authority, through the same native upload path its devices use.
 //
-// The rules are the MApp's, unchanged. A visitor never names a path: they send a
-// filename, and the file lands in /.lifedrive-pending/<token>/ with a suffix from
-// their receipt, so it cannot overwrite anything. It waits there until the owner
+// A visitor never names a path: they send a filename, and the file lands in
+// /.lifedrive-pending/<token>/ under that name, numbered only if the name is
+// already waiting there, so it cannot overwrite anything. It waits there until the owner
 // keeps it (into the folder the link named) or discards it, and is discarded
 // automatically after 30 days unkept. The password is
 // required, the size limit is checked on every chunk, and a file counts against
@@ -243,24 +243,31 @@ func (s *service) linkUploadComplete(owner *user, r *managedShare, viewer string
 	if r.Uploads >= r.MaxViewers {
 		return nil, linkFailure("lifedrive.share.exhausted", nil)
 	}
-	target := linkTargetName(pendingRoot+"/"+r.Token, up.Name, viewer)
+	holding := pendingRoot + "/" + r.Token
 	up.Busy = true
 	s.state.LinkUploads[id] = up
 	// The same per-drive gate as every other mutation of this user's drive.
 	unlock := s.lockDrive(owner.DriveMID)
 	defer unlock()
 	s.mu.Unlock()
-	_, err = s.runtime.entry(owner, "upload_complete", map[string]string{
-		"upload_id": up.Handle, "scratch_mid": up.Scratch, "target_path": target, "size": fmt.Sprint(up.Size),
-	}, nil)
+	// Kept under the name it was sent with. The upload path refuses a name that
+	// already exists rather than writing over it, so a second file of the same
+	// name on this link is numbered instead.
+	target := ""
+	for attempt := 1; attempt <= maxNameAttempts; attempt++ {
+		target = joinPath(holding, numberedName(up.Name, attempt))
+		_, err = s.runtime.entry(owner, "upload_complete", map[string]string{
+			"upload_id": up.Handle, "scratch_mid": up.Scratch, "target_path": target, "size": fmt.Sprint(up.Size),
+		}, nil)
+		if err == nil || err.Error() != "lifedrive.file.already_exists" {
+			break
+		}
+	}
 	s.mu.Lock()
 	if err != nil {
 		if current, live := s.state.LinkUploads[id]; live {
 			current.Busy = false
 			s.state.LinkUploads[id] = current
-		}
-		if err.Error() == "lifedrive.file.already_exists" {
-			return nil, linkFailure("lifedrive.upload.already_sent", map[string]any{"name": baseName(target)})
 		}
 		return nil, linkFailure("lifedrive.upload.complete_failed", nil)
 	}
@@ -392,22 +399,20 @@ func (s *service) discardStaleDeliveries() {
 	}
 }
 
-// linkTargetName makes a delivery unable to land on a name the owner already
-// uses: every file carries a suffix from the sender's receipt. Two files collide
-// only if one sender sends the same name twice, which is refused rather than
-// overwritten.
-func linkTargetName(folder, name, unique string) string {
+// How many numbered names are tried before a delivery or a keep gives up.
+const maxNameAttempts = 100
+
+// numberedName is the name as sent for the first attempt, then "name (2).ext",
+// "name (3).ext", the way a desktop names a second copy.
+func numberedName(name string, attempt int) string {
+	if attempt <= 1 {
+		return name
+	}
 	base, ext := name, ""
 	if index := strings.LastIndex(name, "."); index > 0 {
 		base, ext = name[:index], name[index:]
 	}
-	if len(unique) > 8 {
-		unique = unique[:8]
-	}
-	if unique == "" {
-		unique = "sent"
-	}
-	return joinPath(folder, fmt.Sprintf("%s (%s)%s", base, unique, ext))
+	return fmt.Sprintf("%s (%d)%s", base, attempt, ext)
 }
 
 // pendingDeliveryPath accepts exactly one delivery in a link's holding folder:
@@ -563,9 +568,16 @@ func (rt *runtime) pendingAccept(u *user, path, destination, name string) (strin
 	if _, err := rt.ensureDirectory(sid, workPath(u, destination)); err != nil {
 		return "", errors.New("lifedrive.pending.accept_failed")
 	}
-	target := joinPath(destination, name)
-	if _, err := rt.rpc.FilesStat(sid, workPath(u, target)); err == nil {
-		return "", errors.New("lifedrive.file.already_exists")
+	// A name already in the folder is numbered rather than refusing the keep.
+	target := ""
+	for attempt := 1; ; attempt++ {
+		if attempt > maxNameAttempts {
+			return "", errors.New("lifedrive.file.already_exists")
+		}
+		target = joinPath(destination, numberedName(name, attempt))
+		if _, err := rt.rpc.FilesStat(sid, workPath(u, target)); err != nil {
+			break
+		}
 	}
 	if err := rt.rpc.FilesMv(sid, workPath(u, path), workPath(u, target), false); err != nil {
 		return "", errors.New("lifedrive.pending.accept_failed")

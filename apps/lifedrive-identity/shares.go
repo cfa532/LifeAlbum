@@ -68,7 +68,17 @@ func (r *managedShare) view() map[string]any {
 // Called with s.mu held. The drive gate protects publication against file
 // mutations and concurrent share operations; Leither calls release s.mu.
 func (s *service) shareEntry(u *user, d *device, request request) (map[string]any, error) {
-	unlock := s.lockDrive(u.DriveMID)
+	// The gate of the container the share reads from, so a backup conversion
+	// in progress does not hold up sharing a file from Files.
+	gateArea, err := storageArea(request.Values["storage_area"])
+	if err != nil {
+		return nil, err
+	}
+	gateOwner, err := storageUser(u, gateArea)
+	if err != nil {
+		return nil, err
+	}
+	unlock := s.lockDrive(gateOwner.DriveMID)
 	defer unlock()
 	if s.fatal || u.State != "active" || !active(d) {
 		return nil, errors.New("device access revoked or not enrolled")

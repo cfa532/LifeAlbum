@@ -86,9 +86,12 @@ in `apps/lifedrive-identity/link_uploads.go`, with the same rules:
   the service over the loopback `HouseholdLinkUpload` call. The service checks
   the link on every call and writes with the link owner's own authority through
   the native upload path.
-- The file lands at `/.lifedrive-pending/<token>/<name> (<receipt>)<ext>` in the
-  owner's Files, counts against the link when it lands, and the sender is told it
-  is held for the owner.
+- The file lands at `/.lifedrive-pending/<token>/<name>` in the owner's Files,
+  under the name it was sent with, counts against the link when it lands, and
+  the sender is told it is held for the owner. The receipt suffix the MApp added
+  is not needed here: the native upload path reliably refuses an existing name,
+  so a second file of the same name on a link becomes `<name> (2)<ext>`, and
+  keeping one into a folder that already has that name numbers it the same way.
 - `pending_list`, `pending_accept` and `pending_reject` arrive signed from the
   owner's devices and are served natively under the per-drive gate. A revoked or
   expired link leaves its deliveries with no destination, and accepting one then

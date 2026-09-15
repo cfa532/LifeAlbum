@@ -27,6 +27,7 @@ struct SharingView: View {
             openLink
         }
         .navigationTitle("Sharing")
+        .navigationBarTitleDisplayMode(.inline)
         .refreshable { await model.refresh(); await model.loadShares() }
         .task { await model.loadShares() }
         .sheet(isPresented: $composingUploadLink) {

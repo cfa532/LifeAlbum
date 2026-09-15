@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log"
 	"sort"
 	"strconv"
 	"strings"
@@ -78,8 +79,11 @@ func (s *service) shareEntry(u *user, d *device, request request) (map[string]an
 	if err != nil {
 		return nil, err
 	}
+	lockWait := sharePhase(request.Op, "lock_wait")
 	unlock := s.lockDrive(gateOwner.DriveMID)
+	lockWait()
 	defer unlock()
+	defer sharePhase(request.Op, "total_after_lock")()
 	if s.fatal || u.State != "active" || !active(d) {
 		return nil, errors.New("device access revoked or not enrolled")
 	}
@@ -224,21 +228,36 @@ func (s *service) shareEntry(u *user, d *device, request request) (map[string]an
 
 func shareStage(r managedShare) string { return "/lifedrive-shares/" + r.Token }
 
+// Every phase is logged, not only slow ones: this measures where share creation
+// spends its time. Like uploadPhase, it carries no names, tokens or identities.
+func sharePhase(op, name string) func() {
+	started := time.Now()
+	return func() {
+		log.Printf("LifeDrive share op=%s phase=%s duration_ms=%d", op, name, time.Since(started).Milliseconds())
+	}
+}
+
 // Same isolated File MiMei layout as the web server's publishShare. Only the
 // selected committed file/folder is copied; never the user's drive container.
 func (rt *runtime) publishManagedShare(u *user, r managedShare) (mid, version, cid string, err error) {
+	done := sharePhase("publish", "login")
 	sid, err := rt.login(u)
+	done()
 	if err != nil {
 		return "", "", "", err
 	}
 	source := mimeiURL(u.DriveMID, "last", r.Path)
+	done = sharePhase("publish", "source_stat")
 	stat, err := rt.rpc.FilesStat(sid, source)
+	done()
 	if err != nil || !validSharedCID(statHash(stat)) {
 		return "", "", "", errors.New("lifedrive.share.invalid_path")
 	}
 	// Derive the kind from the parent's real listing, rather than trusting the
 	// caller's label. Pending backups without committed contents cannot share.
+	done = sharePhase("publish", "parent_ls")
 	entries, err := rt.rpc.FilesLs(sid, mimeiURL(u.DriveMID, "last", parentPath(r.Path)))
+	done()
 	if err != nil {
 		return "", "", "", err
 	}
@@ -254,26 +273,40 @@ func (rt *runtime) publishManagedShare(u *user, r managedShare) (mid, version, c
 	}
 	// This right is the existing web share's public read policy, applied only
 	// to this explicitly published copy. Private drive rights are untouched.
+	done = sharePhase("publish", "mm_create")
 	mid, err = rt.rpc.MMCreate(sid, rt.cfg.AppID, "lifedrive.share-content/v1", r.Token, byte(1), uint64(0x07276704))
+	done()
 	if err != nil {
 		return mid, "", "", err
 	}
 	stage := shareStage(r)
-	if err = rt.rpc.FilesMkdir(sid, stage, true); err != nil {
-		return mid, "", "", err
-	}
-	if err = rt.rpc.FilesCopy(sid, source, stage+"/"+baseName(r.Path), false); err != nil {
-		return mid, "", "", err
-	}
-	tree, err := rt.rpc.FilesFlush(sid, stage)
+	done = sharePhase("publish", "stage_mkdir")
+	err = rt.rpc.FilesMkdir(sid, stage, true)
+	done()
 	if err != nil {
 		return mid, "", "", err
 	}
+	done = sharePhase("publish", "copy")
+	err = rt.rpc.FilesCopy(sid, source, stage+"/"+baseName(r.Path), false)
+	done()
+	if err != nil {
+		return mid, "", "", err
+	}
+	done = sharePhase("publish", "flush")
+	tree, err := rt.rpc.FilesFlush(sid, stage)
+	done()
+	if err != nil {
+		return mid, "", "", err
+	}
+	done = sharePhase("publish", "set_cid")
 	version, err = rt.rpc.MFSetCid(sid, mid, tree)
+	done()
 	if err != nil {
 		return mid, version, "", err
 	}
+	done = sharePhase("publish", "verify")
 	published, err := rt.rpc.FilesStat("", mimeiURL(mid, "last", "/"+baseName(r.Path)))
+	done()
 	if err != nil || statHash(published) != statHash(stat) {
 		return mid, version, "", errors.New("Could not verify the published share.")
 	}
@@ -300,6 +333,20 @@ func (s *service) openManagedShare(token, viewer, password string) (map[string]a
 	if r.expired() {
 		return nil, errors.New("lifedrive.share.expired")
 	}
+	// The limit is checked before the password, so a visitor holding a used-up
+	// link is told so rather than asked for a password that cannot help. A
+	// viewer who already opened the link is not counted again.
+	receipt := digest(viewer)
+	if r.Kind == "upload" {
+		if r.PasswordHash == "" {
+			return nil, errors.New("lifedrive.share.not_found")
+		}
+		if r.Uploads >= r.MaxViewers {
+			return nil, errors.New("lifedrive.share.exhausted")
+		}
+	} else if !r.Viewers[receipt] && len(r.Viewers) >= r.MaxViewers {
+		return nil, errors.New("lifedrive.share.exhausted")
+	}
 	if r.PasswordHash != "" {
 		if password == "" {
 			return nil, errors.New("lifedrive.share.password_required")
@@ -311,12 +358,6 @@ func (s *service) openManagedShare(token, viewer, password string) (map[string]a
 	// An upload link names no file and counts deliveries rather than opens, so
 	// opening it records nothing. The visitor gets the form and the limits.
 	if r.Kind == "upload" {
-		if r.PasswordHash == "" {
-			return nil, errors.New("lifedrive.share.not_found")
-		}
-		if r.Uploads >= r.MaxViewers {
-			return nil, errors.New("lifedrive.share.exhausted")
-		}
 		name := baseName(r.Path)
 		if name == "" {
 			name = "Home"
@@ -328,11 +369,7 @@ func (s *service) openManagedShare(token, viewer, password string) (map[string]a
 	if r.Viewers == nil {
 		r.Viewers = map[string]bool{}
 	}
-	receipt := digest(viewer)
 	if !r.Viewers[receipt] {
-		if len(r.Viewers) >= r.MaxViewers {
-			return nil, errors.New("lifedrive.share.exhausted")
-		}
 		r.Viewers[receipt] = true
 		if err := s.save(); err != nil {
 			return nil, err

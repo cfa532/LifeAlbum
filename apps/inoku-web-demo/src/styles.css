@@ -2855,6 +2855,29 @@ h1 {
   line-height: 1.5;
 }
 
+/* A shared video, picture or recording opened as the file itself, the way a
+   browser shows a media file on its own: centred on black, filling the window. */
+.share-direct {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  background: #000;
+}
+
+.share-direct video,
+.share-direct img {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.share-direct audio {
+  width: min(560px, 100%);
+}
+
 .share-settings {
   display: grid;
   grid-template-columns: minmax(0, 1.45fr) minmax(120px, 0.7fr);

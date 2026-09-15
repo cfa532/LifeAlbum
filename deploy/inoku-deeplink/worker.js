@@ -34,6 +34,17 @@ export default {
     if (name) query.set("name", name);
     const app = `lifedrive://${route[1]}/${route[2]}?${query}`;
     const browser = `http://drive.inoku.uk/?n=${encodeURIComponent(node)}#share=${route[2]}`;
+    // LifeDrive exists only on iPhone and iPad, and there an installed app
+    // takes the link before this page is ever reached. Everywhere else the
+    // "Open in LifeDrive" choice cannot work, so a token share goes straight to
+    // the browser client. An iPad in desktop mode reports a Mac and is sent on
+    // too; it can still open the app from Files or a tapped link.
+    if (route[1] === "share" && !/iPhone|iPad|iPod/.test(request.headers.get("User-Agent") || "")) {
+      return new Response(null, {
+        status: 302,
+        headers: { Location: browser, "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" },
+      });
+    }
     const html = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Shared file · LifeDrive</title>
 <style>
 /* Colours, type and buttons follow the LifeDrive web app (apps/inoku-web-demo/src/styles.css). */

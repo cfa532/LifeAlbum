@@ -598,6 +598,11 @@ func entryShareOpen(c *ctx) (any, error) {
 		if shareExpired(record, now) {
 			return fail(c, "lifedrive.share.expired", "error.share.expired", false), nil
 		}
+		// Ahead of the password, so a used-up link says so rather than asking
+		// for a password that cannot help. See the note on counting below.
+		if record.Kind == "upload" && shareExhausted(record) {
+			return fail(c, "lifedrive.share.exhausted", "error.share.exhausted", false), nil
+		}
 		// Checked before the viewer is registered, so a wrong guess does not
 		// consume one of the link's openings.
 		if record.PasswordHash != "" {
@@ -618,10 +623,7 @@ func entryShareOpen(c *ctx) (any, error) {
 		// which its content stops resolving for everyone.
 		//
 		// An upload link still counts, because delivering a file is a write that
-		// goes through link_upload_complete regardless.
-		if record.Kind == "upload" && shareExhausted(record) {
-			return fail(c, "lifedrive.share.exhausted", "error.share.exhausted", false), nil
-		}
+		// goes through link_upload_complete regardless; that check is above.
 		cid := ""
 		if record.Kind != "upload" {
 			if stat, err := c.api.FilesStat("", mimeiURL(record.MID, "last", "/"+baseName(record.Path))); err == nil {

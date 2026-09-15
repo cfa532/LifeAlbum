@@ -117,6 +117,15 @@ const linkUploads=ref<LinkUpload[]>([]), linkUploadBusy=ref(false);
 // the share-only view, so the owner's app shell is never rendered behind it.
 const shareVisit=ref(isShareRequest());
 const sharedVisitor=ref<{name:string;kind:string;url:string;expiresAt:string;viewersUsed:number;maxViewers:number;maxBytes:number}|null>(null);
+// A shared video, picture or recording opens as the file itself, filling the
+// page. It is not a navigation to the file's URL because Chrome downloads a
+// QuickTime file it is sent to, though a media element plays it.
+const sharedDirect=computed(()=>{
+  const visitor=sharedVisitor.value;
+  if(!visitor||visitor.kind!=="file")return null;
+  const kind=fileKind(visitor.name);
+  return kind==="video"||kind==="image"||kind==="audio"?kind:null;
+});
 const installedServerVersion=ref(""), installedManifest=ref<UpdateManifest|null>(null), updateManifest=ref<UpdateManifest|null>(null);
 const profileDisplayName=ref(""), profileBio=ref(""), profileAvatarDataUrl=ref(""), profileAvatarFile=ref<File|null>(null), profileAvatarError=ref("");
 const profileFileInput=ref<HTMLInputElement|null>(null);
@@ -212,12 +221,14 @@ function fileBadge(name:string,kind:Kind,mimeType=""){const visual=fileVisual(na
 function fileVisualClass(name:string,kind:Kind,mimeType=""){return`file-visual-${fileVisual(name,kind,mimeType)}`}
 function accent(kind:Kind){return kind==="folder"?"folder-new":kind==="image"?"memory-garden":kind==="audio"?"memory-audio":"memory-document"}
 function formatSize(n:number){if(!n)return"0 B";const u=["B","KB","MB","GB","TB","PB"],x=Math.min(Math.floor(Math.log(n)/Math.log(1024)),u.length-1),v=n/1024**x;return`${v>=10||!x?v.toFixed(0):v.toFixed(1)} ${u[x]}`}
-function fileKind(f:File):Kind{
-  const extension=f.name.toLowerCase().split(".").pop()??"";
-  if(f.type.startsWith("image/")||["jpg","jpeg","png","gif","webp","svg","bmp","avif","heic","heif"].includes(extension))return"image";
-  if(f.type.startsWith("audio/")||["mp3","m4a","aac","wav","ogg","flac","opus"].includes(extension))return"audio";
-  if(f.type.startsWith("video/")||["mp4","mov","m4v","webm","avi","mkv"].includes(extension))return"video";
-  if(f.type==="application/pdf"||extension==="pdf")return"pdf";
+// Takes a name and MIME type rather than a File so a shared item, which arrives
+// as a name only, is classified the same way as an upload.
+function fileKind(name:string,type=""):Kind{
+  const extension=name.toLowerCase().split(".").pop()??"";
+  if(type.startsWith("image/")||["jpg","jpeg","png","gif","webp","svg","bmp","avif","heic","heif"].includes(extension))return"image";
+  if(type.startsWith("audio/")||["mp3","m4a","aac","wav","ogg","flac","opus"].includes(extension))return"audio";
+  if(type.startsWith("video/")||["mp4","mov","m4v","webm","avi","mkv"].includes(extension))return"video";
+  if(type==="application/pdf"||extension==="pdf")return"pdf";
   return"file";
 }
 function notify(message:string,duration=3400){toast.value=message;if(toastTimer)clearTimeout(toastTimer);toastTimer=window.setTimeout(()=>toast.value="",duration)}
@@ -647,7 +658,7 @@ async function signOutOwner(){stopPairing();stopInvitePoll();if(!demoMode)await 
 async function runUploads(candidates:UploadCandidate[]){
   if(uploadRunning.value||!candidates.length)return false;
   uploadRunning.value=true;
-  const jobs=candidates.map(candidate=>{const kind=fileKind(candidate.file);return{...candidate,kind,transfer:{id:`t_${randomId()}`,name:candidate.file.name,detail:`${formatSize(candidate.file.size)} · Waiting to upload`,progress:1,status:"active",kind} as Transfer}});
+  const jobs=candidates.map(candidate=>{const kind=fileKind(candidate.file.name,candidate.file.type);return{...candidate,kind,transfer:{id:`t_${randomId()}`,name:candidate.file.name,detail:`${formatSize(candidate.file.size)} · Waiting to upload`,progress:1,status:"active",kind} as Transfer}});
   transfers.value.unshift(...jobs.map(job=>job.transfer));
   notify(`${jobs.length} file${jobs.length===1?" is":"s are"} uploading in the background. Keep this page open until finished, especially for large files.`,6500);
   let completed=0,failed=0;
@@ -868,6 +879,10 @@ async function resolveShare(password:string){
       viewersUsed:resolved.share.viewers_used,maxViewers:resolved.share.max_viewers,
     };
     sharePasswordPrompt.value=false;shareAccessError.value="";linkUploadPassword.value=password;
+    // Any other shared file opens directly too: the browser shows or saves it
+    // as it would the file itself. replace(), so Back leaves the link instead
+    // of reopening it. Media stays on this page -- see sharedDirect.
+    if(resolved.share.kind==="file"&&!sharedDirect.value)location.replace(sharedVisitor.value.url);
   }catch(error){
     const code=error instanceof Error?error.message:"";
     if(code.includes("password_required")||code.includes("password_invalid")){
@@ -1267,7 +1282,12 @@ onMounted(()=>{
        through to the app shell: a visitor has no device identity, and the drive
        is not theirs to browse. There is no dismiss control -- a visitor has
        nowhere to go, and offering one only lands them on the pairing gate. -->
-  <div v-if="shareVisit" class="owner-auth-shell">
+  <div v-if="shareVisit&&sharedDirect" class="share-direct">
+    <video v-if="sharedDirect==='video'" :src="sharedVisitor?.url" controls autoplay playsinline></video>
+    <img v-else-if="sharedDirect==='image'" :src="sharedVisitor?.url" :alt="sharedVisitor?.name"/>
+    <audio v-else :src="sharedVisitor?.url" controls autoplay></audio>
+  </div>
+  <div v-else-if="shareVisit" class="owner-auth-shell">
     <div class="modal-backdrop">
       <section class="modal-card small-modal">
         <div class="modal-header"><div><p class="eyebrow">SHARED ITEM</p><h2>{{shareAccessBlocked?shareAccessError:(sharedVisitor?sharedVisitor.name:'Opening shared item')}}</h2></div></div>

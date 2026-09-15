@@ -158,6 +158,19 @@ func loadState(path, node string) (*state, error) {
 		if _, err := storageArea(share.Area); err != nil {
 			return nil, errors.New("invalid share storage area")
 		}
+		// An upload link names the folder deliveries go to, which may be the
+		// root, so its path is a directory; it always has a password and a
+		// per-file size limit, and publishes nothing. See link_uploads.go.
+		if share.Kind == "upload" {
+			if _, err := normalizeDirectory(share.Path); err != nil || share.Area != "files" {
+				return nil, errors.New("invalid share path")
+			}
+			if share.MaxViewers < 1 || share.MaxViewers > 10000 || !shareDigest(share.PasswordHash) ||
+				share.MaxBytes < 1 || share.MaxBytes > maxUploadLinkBytes || share.CID != "" || share.Uploads < 0 {
+				return nil, errors.New("invalid share settings")
+			}
+			continue
+		}
 		if _, err := normalizeObjectPath(share.Path); err != nil {
 			return nil, errors.New("invalid share path")
 		}

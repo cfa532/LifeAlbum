@@ -71,9 +71,6 @@ struct SettingsView: View {
                     NavigationLink("Auto sync") {
                         AutoSyncView(sync: model.autoSync, nodeID: identity.nodeID)
                     }
-                    if identity.household != nil {
-                        NavigationLink("Files integration") { FilesIntegrationView() }
-                    }
                 }
             }
 

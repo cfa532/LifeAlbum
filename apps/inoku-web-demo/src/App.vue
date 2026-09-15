@@ -119,7 +119,7 @@ const installedServerVersion=ref(""), installedManifest=ref<UpdateManifest|null>
 const profileDisplayName=ref(""), profileBio=ref(""), profileAvatarDataUrl=ref(""), profileAvatarFile=ref<File|null>(null), profileAvatarError=ref("");
 const profileFileInput=ref<HTMLInputElement|null>(null);
 const driveDropActive=ref(false);let driveDragDepth=0;
-const fileInput=ref<HTMLInputElement|null>(null), linkUploadInput=ref<HTMLInputElement|null>(null), searchInput=ref<HTMLInputElement|null>(null), thumbnailUrls=ref<Record<string,string>>({}), previewUrl=ref(""), previewText=ref<string|null>(null), previewLoading=ref(false); let toastTimer:number|undefined, itemClickTimer:number|undefined, thumbnailRun=0;
+const fileInput=ref<HTMLInputElement|null>(null), linkUploadInput=ref<HTMLInputElement|null>(null), searchInput=ref<HTMLInputElement|null>(null), thumbnailUrls=ref<Record<string,string>>({}), thumbnailSources:Record<string,string>={},previewUrl=ref(""), previewText=ref<string|null>(null), previewLoading=ref(false); let toastTimer:number|undefined, itemClickTimer:number|undefined, thumbnailRun=0;
 
 const nav=computed(()=>[
   {id:"files" as View,label:"Files",icon:Files},{id:"search" as View,label:"Search",icon:Search},{id:"synced" as View,label:"Synced",icon:Layers},
@@ -129,7 +129,7 @@ const nav=computed(()=>[
 ]);
 const currentFolder=computed(()=>folderId.value?items.value.find(i=>i.id===folderId.value)??null:null);
 const crumbs=computed(()=>{const out:Item[]=[];let cur=currentFolder.value;while(cur){out.unshift(cur);cur=cur.parentId?items.value.find(i=>i.id===cur?.parentId)??null:null}return out});
-function sorted(values:Item[]){return [...values].sort((a,b)=>sortBy.value==="Name"?a.name.localeCompare(b.name):sortBy.value==="Size"?b.sizeBytes-a.sizeBytes:sortBy.value==="Type"?a.kind.localeCompare(b.kind)||a.name.localeCompare(b.name):b.modifiedAt-a.modifiedAt)}
+function sorted(values:Item[]){return [...values].sort((a,b)=>sortBy.value==="Name"?a.name.localeCompare(b.name):sortBy.value==="Size"?b.sizeBytes-a.sizeBytes:sortBy.value==="Type"?a.kind.localeCompare(b.kind)||a.name.localeCompare(b.name):b.modifiedAt-a.modifiedAt||a.name.localeCompare(b.name))}
 const folderItems=computed(()=>sorted(items.value.filter(i=>!i.trashedAt&&i.parentId===folderId.value)));
 // Keep the full folder for counts and batch actions; only render the current page.
 const filePageCount=computed(()=>Math.max(1,Math.ceil(folderItems.value.length/filePageSize.value)));
@@ -173,7 +173,7 @@ watch([items,transfers,shares,profiles],()=>saveDriveState({version:4,items:item
 watch([folderId,sortBy,filePageSize],()=>{requestedFilePage.value=1},{flush:"sync"});
 watch(filePageCount,count=>{requestedFilePage.value=Math.min(requestedFilePage.value,count)});
 watch(filePage,()=>{closeFloatingMenus();selected.value=null;if(itemClickTimer){clearTimeout(itemClickTimer);itemClickTimer=undefined}});
-watch(()=>thumbnailItems.value.map(item=>`${item.id}:${item.kind}:${item.modifiedAt}:${item.remoteId??""}`).join("|"),refreshThumbnails,{immediate:true});
+watch(()=>thumbnailItems.value.map(item=>`${item.id}:${item.kind}:${item.remoteId??""}:${thumbnailSource(item)}`).join("|"),refreshThumbnails,{immediate:true});
 watch(modal,(next,previous)=>{if(previous==="preview"&&next!=="preview")releasePreviewUrl()});
 watch(folderId,()=>clearSelection());
 watch([query,searchContents,activeView],()=>void searchFileContents());
@@ -272,11 +272,20 @@ function doubleClickItem(item:Item){
 function activate(item:Item){item.kind==="folder"?openFolder(item):openPreview(item)}
 function releasePreviewUrl(){if(previewUrl.value){releaseObjectUrl(previewUrl.value);previewUrl.value=""}previewText.value=null}
 function isTextFile(item:Item){return Boolean(item.mimeType?.toLowerCase().startsWith("text/")||/\.(txt|md|markdown|json|csv|log|xml|yaml|yml)$/i.test(item.name))}
+// What a cover was made from: the file's content ID, so a replaced file gets a
+// new cover and an unchanged one keeps its own.
+function thumbnailSource(item:Item){const remote=item.remoteId?remoteObjects.value[item.remoteId]:undefined;return remote?.content_id||remote?.path||""}
 async function refreshThumbnails(){
   const run=++thumbnailRun;
-  const visible=thumbnailItems.value.filter(item=>["image","video"].includes(item.kind)&&!item.trashedAt&&item.remoteId&&remoteObjects.value[item.remoteId]);
-  for(const url of Object.values(thumbnailUrls.value))releaseObjectUrl(url);
-  thumbnailUrls.value={};
+  // Covers are kept between visits. Wiping them whenever the shown page changed
+  // -- which includes leaving Files and coming back -- re-fetched every one.
+  const present=new Set(items.value.filter(item=>!item.trashedAt).map(item=>item.id));
+  for(const [id,url] of Object.entries(thumbnailUrls.value)){
+    if(!present.has(id)){releaseObjectUrl(url);delete thumbnailUrls.value[id];delete thumbnailSources[id]}
+  }
+  const visible=thumbnailItems.value.filter(item=>["image","video"].includes(item.kind)&&!item.trashedAt&&item.remoteId&&remoteObjects.value[item.remoteId]&&
+    !(thumbnailUrls.value[item.id]&&thumbnailSources[item.id]===thumbnailSource(item)));
+  for(const item of visible)thumbnailSources[item.id]=thumbnailSource(item);
   // An image is its own cover, streamed from the drive, so images show first.
   for(const item of visible.filter(item=>item.kind==="image")){
     if(run!==thumbnailRun)return;
@@ -345,7 +354,10 @@ function joinRemotePath(parent:string,relative:string){const clean=relative.spli
 function relativeParent(path:string){const index=path.lastIndexOf("/");return index<0?"":path.slice(0,index)}
 function updateTransfer(id:string,changes:Partial<Transfer>){const transfer=transfers.value.find(item=>item.id===id);if(transfer)Object.assign(transfer,changes)}
 function remoteKind(value:string):Kind{return ["folder","image","audio","video","pdf","file"].includes(value)?value as Kind:"file"}
-function remoteDate(value:string|null){const time=value?Date.parse(value):NaN;return Number.isFinite(time)?time:Date.now()}
+// Leither's file listing carries no times, so the node sends modified_at null.
+// Unknown stays 0: stamping "now" gave every file a new time on every listing,
+// which reshuffled "Recently modified" and restarted every cover.
+function remoteDate(value:string|null){const time=value?Date.parse(value):NaN;return Number.isFinite(time)?time:0}
 function folderPath(item:Item|null){
   if(!item)return"/";if(item.remoteId?.startsWith("/"))return item.remoteId;
   const names:string[]=[];let current:Item|null=item;
@@ -360,7 +372,7 @@ function replaceRemotePrefix(sourcePath:string,destinationPath:string){
 function remoteItem(remote:RemoteObject,trashed=false,known?:Map<string,Item>):Item{
   const kind=remoteKind(remote.kind),parent=remote.parent_id==="root"?null:known?known.get(remote.parent_id):items.value.find(item=>item.id===remote.parent_id||item.remoteId===remote.parent_id);
   const modifiedAt=remoteDate(remote.modified_at);
-  return {id:remote.object_id,name:remote.display_name,kind,parentId:parent?.id??(remote.parent_id==="root"||remote.parent_id==="/"?null:remote.parent_id),sizeBytes:Number(remote.plaintext_size)||0,size:kind==="folder"?"Folder":formatSize(Number(remote.plaintext_size)||0),modified:trashed?"Deleted from LifeDrive":new Date(modifiedAt).toLocaleDateString(undefined,{month:"short",day:"numeric"}),modifiedAt,detail:"Stored on LifeDrive · Direct Leither File path",accent:accent(kind),protected:true,mimeType:remote.media_type,remoteId:remote.original_path||remote.object_id,trashPath:remote.trash_path,trashedAt:trashed?modifiedAt:null};
+  return {id:remote.object_id,name:remote.display_name,kind,parentId:parent?.id??(remote.parent_id==="root"||remote.parent_id==="/"?null:remote.parent_id),sizeBytes:Number(remote.plaintext_size)||0,size:kind==="folder"?"Folder":formatSize(Number(remote.plaintext_size)||0),modified:trashed?"Deleted from LifeDrive":modifiedAt?new Date(modifiedAt).toLocaleDateString(undefined,{month:"short",day:"numeric"}):"—",modifiedAt,detail:"Stored on LifeDrive · Direct Leither File path",accent:accent(kind),protected:true,mimeType:remote.media_type,remoteId:remote.original_path||remote.object_id,trashPath:remote.trash_path,trashedAt:trashed?modifiedAt:null};
 }
 async function ensureItemBlob(item:Item):Promise<Blob|null>{
   if(item.blobId){const cached=await getFileBlob(item.blobId);if(cached)return cached}
@@ -424,7 +436,10 @@ function mergeRemoteListing(remote:RemoteObject[],path:string,recursive=false,fo
     if(local&&changed.has(local.id))continue;
     const mapped=remoteItem(object,false,known);
     const item=local??mapped;
-    if(local)Object.assign(local,mapped,{id:local.id,blobId:local.blobId,trashedAt:null,originalParentId:undefined,trashPath:undefined});
+    // A time this page knows (an upload or rename made here) outlives a listing
+    // that has none to offer.
+    if(local)Object.assign(local,mapped,{id:local.id,blobId:local.blobId,trashedAt:null,originalParentId:undefined,trashPath:undefined},
+      mapped.modifiedAt?{}:{modifiedAt:local.modifiedAt,modified:local.modified});
     else additions.push(item);
     known.set(object.object_id,item);known.set(object.path,item);known.set(item.id,item);
     remoteObjects.value[object.object_id]=object;

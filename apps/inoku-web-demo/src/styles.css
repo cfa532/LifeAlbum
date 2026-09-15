@@ -1581,12 +1581,200 @@ h1 {
   grid-template-columns: 40px minmax(0, 1fr) auto;
 }
 
-/* The link itself, selectable, under a shared link's title. */
-.share-link-text {
-  overflow-wrap: anywhere;
+/* ---- Sharing ---------------------------------------------------------------
+   Lists on the left, the rarely used "Open a shared link" card on the right;
+   each link is one aligned row: icon, title and facts, the link (click to
+   copy), and its actions. */
+.sharing-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sharing-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  align-items: start;
+  gap: 18px;
+}
+
+.sharing-main {
+  display: grid;
+  min-width: 0;
+  gap: 18px;
+}
+
+.sharing-panel {
+  padding: 18px 20px 8px;
+}
+
+.sharing-receive {
+  position: sticky;
+  top: 0;
+  padding-bottom: 18px;
+}
+
+.sharing-panel-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.sharing-panel-head h2 {
+  margin: 0;
+  font-size: 17px;
+}
+
+.count-pill {
+  min-width: 22px;
+  padding: 1px 8px;
+  border-radius: 99px;
+  background: var(--moss-soft);
+  color: #2f5143;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.sharing-hint,
+.sharing-empty {
+  margin: 0 0 10px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.sharing-row {
+  display: grid;
+  min-height: 60px;
+  grid-template-columns: 40px minmax(0, 1fr) minmax(0, 280px) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+
+.sharing-row-delivery {
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+}
+
+.sharing-row .row-icon,
+.sharing-link-icon {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  place-items: center;
+  border-radius: 12px;
+}
+
+.sharing-link-icon {
+  background: var(--moss-soft);
+  color: var(--moss);
+}
+
+.sharing-row-main {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sharing-row-main strong {
+  overflow: hidden;
+  font-size: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sharing-row-main span {
   color: var(--muted);
   font-size: 12px;
-  user-select: all;
+}
+
+.sharing-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.sharing-url {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgba(255, 254, 250, 0.85);
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.sharing-url code {
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sharing-url:hover {
+  border-color: #d3cec5;
+  color: var(--ink);
+}
+
+.danger-icon {
+  color: var(--danger);
+}
+
+.compact-button {
+  min-height: 34px;
+  padding: 0 12px;
+  font-size: 14px;
+}
+
+.sharing-receive-form {
+  display: grid;
+  gap: 8px;
+}
+
+.sharing-receive-form input {
+  height: 40px;
+  min-width: 0;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: #fff;
+  font-size: 14px;
+}
+
+.sharing-save-name {
+  margin-top: 14px;
+}
+
+.sharing-save {
+  width: 100%;
+  margin: 10px 0 8px;
+}
+
+@media (max-width: 1120px) {
+  .sharing-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sharing-receive {
+    position: static;
+  }
+}
+
+@media (max-width: 760px) {
+  .sharing-row {
+    grid-template-columns: 40px minmax(0, 1fr) auto;
+  }
+
+  .sharing-url {
+    grid-row: 2;
+    grid-column: 2 / -1;
+  }
 }
 
 /* A whole backup row opens its folder. */

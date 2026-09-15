@@ -1155,6 +1155,9 @@ async function loadShares(){
 }
 // The record's path is a location, not a name: an upload link into the drive
 // root is just "/". Say what the link is and where it leads.
+const requestLinks=computed(()=>sharedLinks.value.filter(share=>share.kind==="upload"));
+const fileLinks=computed(()=>sharedLinks.value.filter(share=>share.kind!=="upload"));
+function shortDate(value:string|number){const time=typeof value==="number"?value:Date.parse(value);return Number.isFinite(time)?new Date(time).toLocaleDateString(undefined,{month:"short",day:"numeric"}):String(value)}
 function shareTitle(share:ShareRecordRemote){
   const name=share.path==="/"?"Files":share.path.slice(share.path.lastIndexOf("/")+1);
   return share.kind==="upload"?`Request files to ${name}`:name;
@@ -1388,37 +1391,45 @@ onMounted(()=>{
             <div v-else class="file-list"><div class="file-list-head"><span>Name</span><span>Modified</span><span>Size</span><span></span></div><div v-for="object in syncedObjects" :key="object.path" class="file-row file-row-functional"><button class="row-main-button" @click="openBackupObject(object)"><span class="row-name"><span class="row-icon" :class="fileVisualClass(object.display_name,remoteKind(object.kind),object.media_type)" :data-file-badge="fileBadge(object.display_name,remoteKind(object.kind),object.media_type)"><img v-if="syncedThumbs[object.path]" class="row-thumbnail" :src="syncedThumbs[object.path]" :alt="object.display_name"/><component v-else :is="fileIcon(object.display_name,remoteKind(object.kind),object.media_type)" :size="28"/><span v-if="['video','audio'].includes(remoteKind(object.kind))" class="media-cover-play compact"><Play :size="10" fill="currentColor"/></span></span><strong>{{object.display_name}}</strong></span><span>{{object.modified_at?new Date(object.modified_at).toLocaleDateString():'—'}}</span><span>{{object.kind==='folder'?'Folder':formatSize(Number(object.plaintext_size)||0)}}</span><span class="row-status"></span></button><button class="icon-button row-more" :aria-label="`More actions for ${object.display_name}`" @click.stop="menuId=menuId===`backup:${object.path}`?null:`backup:${object.path}`"><Ellipsis :size="18"/></button><div v-if="menuId===`backup:${object.path}`" class="item-action-menu" role="menu" @click.stop="menuId=null"><button v-if="object.kind!=='folder'" :disabled="syncedBusy" @click="downloadBackup(object)"><Download :size="16"/>Download</button><button :disabled="syncedBusy" @click="copyBackup(object)"><Copy :size="16"/>Copy to My files</button><button class="danger-menu-item" :disabled="syncedBusy" @click="trashBackup(object)"><Trash2 :size="16"/>Move to Trash</button></div></div></div>
           </template>
         </section>
-        <section v-else-if="activeView==='sharing'" class="page inner-page">
-          <div class="page-title-row"><div><p class="eyebrow">OUTSIDE YOUR DRIVE</p><h1>Sharing</h1><p>Links you shared, and files other people shared with you.</p></div><button class="secondary-button" :disabled="sharesLoading" @click="loadShares"><RefreshCw :size="16" :class="{'preview-spinner':sharesLoading}"/>Refresh</button></div>
-          <div class="panel transfer-panel">
-            <div class="panel-heading"><h2>Save a file shared with you</h2></div>
-            <label class="field-label">Shared link<input v-model="receivedLinkText" spellcheck="false" autocomplete="off" placeholder="https://inoku.uk/share/…" @keydown.enter="openReceivedLink"/></label>
-            <label v-if="receiveNeedsPassword" class="field-label">Share password<input v-model="receivePassword" type="password" autocomplete="off" @keydown.enter="openReceivedLink"/></label>
-            <div class="modal-footer"><button class="secondary-button" :disabled="receiveBusy||!receivedLinkText.trim()" @click="openReceivedLink">{{receiveBusy&&!receivedFile?'Opening…':'Open link'}}</button></div>
-            <template v-if="receivedFile">
-              <label class="field-label">Save as<input v-model="receiveSaveName" :disabled="receiveBusy||receivePinned"/></label>
-              <p class="field-help">Pins the file on your node and adds it to Files.</p>
-              <div class="modal-footer"><button class="primary-button" :disabled="receiveBusy||receivePinned||!receiveSaveName.trim()" @click="saveReceivedFile">{{receivePinned?'Saved on your node':receiveBusy?'Saving…':'Save on my node'}}</button></div>
-            </template>
-            <p v-if="receiveError" class="capacity-error" role="alert">{{receiveError}}</p>
-          </div>
-          <!-- What other people sent over your request links, before it reaches your drive. -->
-          <div class="panel transfer-panel">
-            <div class="panel-heading"><h2>Waiting for you</h2><span>{{pendingDeliveries.length?`${pendingDeliveries.length} sent to you`:'Nothing waiting'}}</span></div>
-            <article v-for="delivery in pendingDeliveries" :key="delivery.pending_path" class="transfer-row compact"><span class="transfer-type" :class="[accent(delivery.kind as Kind),fileVisualClass(delivery.display_name,delivery.kind as Kind)]" :data-file-badge="fileBadge(delivery.display_name,delivery.kind as Kind)"><component :is="fileIcon(delivery.display_name,delivery.kind as Kind)" :size="25"/></span><div class="transfer-main"><strong>{{delivery.display_name}}</strong><span>{{formatSize(delivery.plaintext_size)}} · for {{delivery.destination||'a link that no longer exists'}}<template v-if="delivery.discard_at"> · discarded {{new Date(delivery.discard_at*1000).toLocaleDateString()}} unless kept</template></span></div><button class="text-button" :disabled="!!pendingBusy" @click="acceptDelivery(delivery)">Keep</button><button class="icon-button" aria-label="Discard this file" :disabled="!!pendingBusy" @click="rejectDelivery(delivery)"><X :size="17"/></button></article>
-            <div v-if="!pendingDeliveries.length" class="empty-state compact-empty"><p>Files people send over your request links wait here until you keep them.</p></div>
-          </div>
-          <!-- Request links: ways for others to send files in, not links to your files. -->
-          <div class="panel transfer-panel">
-            <div class="panel-heading"><h2>Ask someone to send you files</h2><span>{{sharedLinks.filter(share=>share.kind==='upload').length}} request link{{sharedLinks.filter(share=>share.kind==='upload').length===1?'':'s'}}</span></div>
-            <p class="field-help">A request link lets someone with no LifeDrive account send files into one folder. It always needs a password. What they send waits above until you keep it.</p>
-            <div class="modal-footer"><button class="secondary-button" @click="openRequestFiles(null)"><Upload :size="16"/>Request files</button></div>
-            <article v-for="share in sharedLinks.filter(share=>share.kind==='upload')" :key="share.token" class="transfer-row compact"><span class="transfer-type"><Upload :size="22"/></span><div class="transfer-main"><strong>{{shareTitle(share)}}</strong><code class="share-link-text">{{shareLinkFor(share.token)}}</code><span>{{share.viewers_used}} of {{share.max_viewers}} files · expires {{share.expires_at.slice(0,10)}}{{share.exhausted?' · used up':''}}</span></div><button class="text-button" @click="copyShareLink(share)"><Copy :size="16"/>Copy link</button><button class="danger-text-button" @click="revokeShare(share)">Revoke</button></article>
-          </div>
-          <div class="panel transfer-panel">
-            <div class="panel-heading"><h2>Links you shared</h2><span>{{sharesLoading?'Loading…':`${sharedLinks.filter(share=>share.kind!=='upload').length} active`}}</span></div>
-            <article v-for="share in sharedLinks.filter(share=>share.kind!=='upload')" :key="share.token" class="transfer-row compact"><span class="transfer-type"><Link2 :size="22"/></span><div class="transfer-main"><strong>{{shareTitle(share)}}</strong><code class="share-link-text">{{shareLinkFor(share.token)}}</code><span>{{share.viewers_used}} of {{share.max_viewers}} opens · expires {{share.expires_at.slice(0,10)}}{{share.password_protected?' · password':''}}{{share.exhausted?' · used up':''}}</span></div><button class="text-button" @click="copyShareLink(share)"><Copy :size="16"/>Copy link</button><button class="danger-text-button" @click="revokeShare(share)">Revoke</button></article>
-            <div v-if="!sharedLinks.some(share=>share.kind!=='upload')&&!sharesLoading" class="empty-state compact-empty"><p>No links yet. Open a file’s menu and choose Share.</p></div>
+        <section v-else-if="activeView==='sharing'" class="page inner-page sharing-page">
+          <div class="page-title-row"><div><p class="eyebrow">OUTSIDE YOUR DRIVE</p><h1>Sharing</h1><p>Files people send you, and the links you give out.</p></div><div class="sharing-actions"><button class="icon-button" :disabled="sharesLoading" aria-label="Refresh" title="Refresh" @click="loadShares();loadPendingDeliveries()"><RefreshCw :size="17" :class="{'preview-spinner':sharesLoading}"/></button><button class="primary-button" @click="openRequestFiles(null)"><Upload :size="16"/>Request files</button></div></div>
+          <div class="sharing-layout">
+            <div class="sharing-main">
+              <!-- What other people sent over your request links, before it reaches your drive. -->
+              <section class="panel sharing-panel">
+                <header class="sharing-panel-head"><h2>Waiting for you</h2><span v-if="pendingDeliveries.length" class="count-pill">{{pendingDeliveries.length}}</span></header>
+                <p v-if="!pendingDeliveries.length" class="sharing-empty">Nothing waiting. Files sent over your request links wait here until you keep them.</p>
+                <article v-for="delivery in pendingDeliveries" :key="delivery.pending_path" class="sharing-row sharing-row-delivery"><span class="row-icon" :class="[accent(delivery.kind as Kind),fileVisualClass(delivery.display_name,delivery.kind as Kind)]" :data-file-badge="fileBadge(delivery.display_name,delivery.kind as Kind)"><component :is="fileIcon(delivery.display_name,delivery.kind as Kind)" :size="22"/></span><div class="sharing-row-main"><strong :title="delivery.display_name">{{delivery.display_name}}</strong><span>{{formatSize(delivery.plaintext_size)}} · to {{delivery.destination==='/'?'Files':delivery.destination||'a removed link'}}<template v-if="delivery.discard_at"> · discarded {{shortDate(delivery.discard_at*1000)}} unless kept</template></span></div><div class="sharing-row-actions"><button class="secondary-button compact-button" :disabled="!!pendingBusy" @click="acceptDelivery(delivery)"><Check :size="15"/>Keep</button><button class="icon-button danger-icon" aria-label="Discard this file" title="Discard" :disabled="!!pendingBusy" @click="rejectDelivery(delivery)"><Trash2 :size="16"/></button></div></article>
+              </section>
+              <!-- Request links: ways for others to send files in, not links to your files. -->
+              <section class="panel sharing-panel">
+                <header class="sharing-panel-head"><h2>Request links</h2><span v-if="requestLinks.length" class="count-pill">{{requestLinks.length}}</span></header>
+                <p class="sharing-hint">Someone without LifeDrive can send files into one folder. Always password protected.</p>
+                <p v-if="!requestLinks.length&&!sharesLoading" class="sharing-empty">No request links. Use Request files to make one.</p>
+                <article v-for="share in requestLinks" :key="share.token" class="sharing-row"><span class="sharing-link-icon"><Upload :size="18"/></span><div class="sharing-row-main"><strong :title="shareTitle(share)">{{shareTitle(share)}}</strong><span>{{share.viewers_used}} of {{share.max_viewers}} files · expires {{shortDate(share.expires_at)}}<template v-if="share.exhausted"> · used up</template></span></div><button class="sharing-url" :title="`Copy ${shareLinkFor(share.token)}`" @click="copyShareLink(share)"><code>{{shareLinkFor(share.token)}}</code><Copy :size="14"/></button><div class="sharing-row-actions"><button class="icon-button danger-icon" aria-label="Revoke this link" title="Revoke" @click="revokeShare(share)"><X :size="17"/></button></div></article>
+              </section>
+              <section class="panel sharing-panel">
+                <header class="sharing-panel-head"><h2>Links you shared</h2><span v-if="fileLinks.length" class="count-pill">{{fileLinks.length}}</span></header>
+                <p v-if="!fileLinks.length&&!sharesLoading" class="sharing-empty">No links yet. Open a file’s menu and choose Share.</p>
+                <article v-for="share in fileLinks" :key="share.token" class="sharing-row"><span class="sharing-link-icon"><Link2 :size="18"/></span><div class="sharing-row-main"><strong :title="share.path">{{shareTitle(share)}}</strong><span>{{share.viewers_used}} of {{share.max_viewers}} opens · expires {{shortDate(share.expires_at)}}<template v-if="share.password_protected"> · password</template><template v-if="share.exhausted"> · used up</template></span></div><button class="sharing-url" :title="`Copy ${shareLinkFor(share.token)}`" @click="copyShareLink(share)"><code>{{shareLinkFor(share.token)}}</code><Copy :size="14"/></button><div class="sharing-row-actions"><button class="icon-button danger-icon" aria-label="Revoke this link" title="Revoke" @click="revokeShare(share)"><X :size="17"/></button></div></article>
+              </section>
+            </div>
+            <!-- Rarely used, so it sits beside the lists instead of above them. -->
+            <aside class="panel sharing-panel sharing-receive">
+              <header class="sharing-panel-head"><h2>Open a shared link</h2></header>
+              <p class="sharing-hint">Save a file someone shared with you to your node.</p>
+              <form class="sharing-receive-form" @submit.prevent="openReceivedLink">
+                <input v-model="receivedLinkText" spellcheck="false" autocomplete="off" aria-label="Shared link" placeholder="https://inoku.uk/share/…"/>
+                <input v-if="receiveNeedsPassword" v-model="receivePassword" type="password" autocomplete="off" aria-label="Share password" placeholder="Share password"/>
+                <button class="secondary-button" type="submit" :disabled="receiveBusy||!receivedLinkText.trim()">{{receiveBusy&&!receivedFile?'Opening…':'Open link'}}</button>
+              </form>
+              <template v-if="receivedFile">
+                <label class="field-label sharing-save-name">Save as<input v-model="receiveSaveName" :disabled="receiveBusy||receivePinned"/></label>
+                <button class="primary-button sharing-save" :disabled="receiveBusy||receivePinned||!receiveSaveName.trim()" @click="saveReceivedFile">{{receivePinned?'Saved on your node':receiveBusy?'Saving…':'Save on my node'}}</button>
+                <p class="sharing-hint">Pins the file on your node and adds it to Files.</p>
+              </template>
+              <p v-if="receiveError" class="capacity-error" role="alert">{{receiveError}}</p>
+            </aside>
           </div>
         </section>
         <section v-else-if="activeView==='trash'" class="page inner-page"><div class="page-title-row"><div><p class="eyebrow">RECOVERY</p><h1>Trash</h1><p>Restore an item or remove it permanently.</p></div><button class="danger-quiet" :disabled="!trashItems.length" @click="emptyTrash"><Trash2 :size="17"/>Empty trash</button></div><div class="notice-card"><Info :size="18"/>Permanent deletion cannot be undone.</div><div class="panel trash-panel"><div class="file-list-head"><span>Name</span><span>Deleted</span><span>Size</span><span></span></div><div v-for="item in trashItems" :key="item.id" class="trash-row"><span class="row-name"><span class="row-icon" :class="[item.accent,fileVisualClass(item.name,item.kind,item.mimeType)]" :data-file-badge="fileBadge(item.name,item.kind,item.mimeType)"><component :is="fileIcon(item.name,item.kind,item.mimeType)" :size="23"/></span><span><strong>{{item.name}}</strong><small>{{item.detail}}</small></span></span><span>{{item.modified}}</span><span>{{item.size}}</span><span class="trash-actions"><button @click="restore(item)"><ArchiveRestore :size="16"/>Restore</button><button class="danger-text-button" @click="deleteForever(item)">Delete forever</button></span></div><div v-if="!trashItems.length" class="empty-state"><h3>Trash is empty</h3></div></div></section>

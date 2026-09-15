@@ -1,5 +1,5 @@
 import hprose from "hprose-html5";
-import { LIFEDRIVE_APP_ID, LIFEDRIVE_APP_VERSION, LEITHER_NODE_URL, nodeUrl, useNode, requireLeitherRuntime } from "./leitherRuntime";
+import { LIFEDRIVE_APP_ID, LIFEDRIVE_APP_VERSION, LEITHER_NODE_URL, locateNode, nodeUrl, useNode, requireLeitherRuntime } from "./leitherRuntime";
 import { householdCall, householdFile } from "./householdClient";
 import { sha256 } from "@noble/hashes/sha2.js";
 
@@ -20,6 +20,10 @@ export type RemoteObject = {
   original_path?: string;
   trash_path?: string;
 };
+
+// A paired user has two private containers: Files, and the backups their
+// devices write. Paths are local to one container.
+export type StorageArea = "files" | "backups";
 
 export type StorageSettings = {
   storage_max: string;
@@ -267,56 +271,16 @@ export async function setOwnerProfile(profile: {
   return result.profile;
 }
 
-export async function uploadProfileAvatar(file: File, profile: { displayName: string; bio: string }): Promise<OwnerProfile> {
-  requireLeitherRuntime();
-  const chunkSize = 256 * 1024;
-  let uploadId = "";
-  let offset = 0;
-  // Marks the staging MiMei the avatar is written into, as for file uploads.
-  const uploadToken = freshToken();
-  try {
-    while (offset < file.size) {
-      const bytes = new Uint8Array(await file.slice(offset, Math.min(file.size, offset + chunkSize)).arrayBuffer());
-      const written = await run<{ upload_id: string; next_offset: number }>("profile_avatar_upload", {
-        upload_id: uploadId,
-        upload_token: uploadToken,
-        offset: String(offset),
-      }, [bytes]);
-      uploadId = written.upload_id;
-      const nextOffset = Number(written.next_offset);
-      if (!uploadId || !Number.isSafeInteger(nextOffset) || nextOffset <= offset || nextOffset > file.size) {
-        throw new Error("lifedrive.upload.invalid_offset");
-      }
-      offset = nextOffset;
-    }
-    if (!uploadId) throw new Error("lifedrive.profile.avatar_upload_failed");
-    const completed = await run<{ cid: string; media_type: string; profile: OwnerProfile }>("profile_avatar_upload", {
-      upload_id: uploadId,
-      finished: "true",
-      size: String(file.size),
-      mime_type: file.type,
-      display_name: profile.displayName,
-      bio: profile.bio,
-    });
-    if (!completed.cid || !completed.profile) throw new Error("lifedrive.profile.avatar_upload_failed");
-    return completed.profile;
-  } catch (error) {
-    if (uploadId) {
-      try { await run("profile_avatar_abort", { upload_id: uploadId }); } catch { /* best-effort cleanup */ }
-    }
-    throw error;
-  }
-}
-
-export async function listLeitherObjects(path = "/", options: { recursive?: boolean; foldersOnly?: boolean } = {}) {
+export async function listLeitherObjects(path = "/", options: { recursive?: boolean; foldersOnly?: boolean; area?: StorageArea } = {}) {
   const result = await run<{ objects: RemoteObject[]; truncated?: boolean }>("drive_list", {
     path, recursive: String(options.recursive ?? false), folders_only: String(options.foldersOnly ?? false),
+    storage_area: options.area ?? "files",
   });
   return { objects: Array.isArray(result.objects) ? result.objects : [], truncated: result.truncated === true };
 }
 
-export async function listLeitherTrash() {
-  const result = await run<{ objects: RemoteObject[] }>("trash_list");
+export async function listLeitherTrash(area: StorageArea = "files") {
+  const result = await run<{ objects: RemoteObject[] }>("trash_list", { storage_area: area });
   return Array.isArray(result.objects) ? result.objects : [];
 }
 
@@ -457,33 +421,6 @@ export async function uploadOverLink(
   }
 }
 
-export type PendingDelivery = {
-  pending_path: string; token: string; display_name: string; kind: string;
-  plaintext_size: number; media_type: string; destination: string;
-};
-
-// What an anonymous sender delivered and nobody has agreed to yet.
-//
-// An upload link is the one write path open to someone with no device key, so a
-// delivery waits in the drive's holding area until the owner accepts it. See
-// pending_entries.go.
-export async function listPendingDeliveries() {
-  const result = await run<{ deliveries: PendingDelivery[] }>("pending_list");
-  return Array.isArray(result.deliveries) ? result.deliveries : [];
-}
-
-// destinationParent overrides the folder the link named, which is the only way
-// to accept a delivery whose link has since been revoked or expired.
-export async function acceptPendingDelivery(pendingPath: string, destinationParent = "") {
-  return run<{ destination_path: string; accepted: boolean }>("pending_accept", {
-    pending_path: pendingPath, destination_parent: destinationParent,
-  });
-}
-
-export async function rejectPendingDelivery(pendingPath: string) {
-  return run<{ rejected: boolean }>("pending_reject", { pending_path: pendingPath });
-}
-
 // changed reports whether the drive gained the folder. It is false when the
 // folder was already there, which is worth telling the owner apart from having
 // just made it.
@@ -511,29 +448,80 @@ export async function copyOnLeither(sourcePath: string, destinationParent: strin
   });
 }
 
-export async function trashOnLeither(path: string) {
-  return run<{ original_path: string; trash_path: string }>("object_trash", { path });
+export async function trashOnLeither(path: string, area: StorageArea = "files") {
+  return run<{ original_path: string; trash_path: string }>("object_trash", { path, storage_area: area });
 }
 
-export async function restoreOnLeither(trashPath: string, destinationParent: string, name: string) {
+export async function restoreOnLeither(trashPath: string, destinationParent: string, name: string, area: StorageArea = "files") {
   return run<{ original_path: string; destination_path: string }>("trash_restore", {
     trash_path: trashPath,
     destination_parent: destinationParent,
     name,
+    storage_area: area,
   });
 }
 
-export async function purgeOnLeither(trashPath: string) {
-  return run<{ trash_path: string; purged: boolean }>("object_purge", { trash_path: trashPath });
+export async function purgeOnLeither(trashPath: string, area: StorageArea = "files") {
+  return run<{ trash_path: string; purged: boolean }>("object_purge", { trash_path: trashPath, storage_area: area });
 }
 
-// A paired user's drive is private, so its bytes are not readable over /mm/.
-// They come through a short-lived ticket the identity service checks on every
-// chunk.
-export async function readFromLeither(object: RemoteObject): Promise<Blob> {
-  const response = await fetch(await householdFile(object.path), { credentials: "omit" });
+// Where this browser reads a file of its own drive.
+//
+// A committed file is addressed by its IPFS CID, which Leither serves itself
+// with byte ranges -- the way TweetWeb plays media -- so a video streams and
+// seeks and no byte passes through the interpreter. That is a deliberate
+// convenience for an approved device's own browsing: a CID is readable by
+// anyone who holds it, so sharing never hands one out and issues a scoped share
+// token instead. A backup still being prepared on the node has no CID yet and
+// is read through a short-lived ticket.
+export async function fileContentUrl(object: RemoteObject, area: StorageArea = "files") {
+  return object.content_id
+    ? `${nodeUrl()}/ipfs/${encodeURIComponent(object.content_id)}`
+    : householdFile(object.path, area);
+}
+
+export async function readFromLeither(object: RemoteObject, area: StorageArea = "files"): Promise<Blob> {
+  const response = await fetch(await fileContentUrl(object, area), { credentials: "omit" });
   if (!response.ok) throw new Error(`lifedrive.file.read_failed:${response.status}`);
   const blob = await response.blob();
   if (blob.size !== object.plaintext_size) throw new Error("lifedrive.file.incomplete_read");
   return object.media_type ? blob.slice(0, blob.size, object.media_type) : blob;
+}
+
+// A video's cover, drawn by the node from the committed file. "pending" means
+// the node has queued one and names how long to wait before asking again.
+export type VideoPoster = { status: string; bytes?: string; media_type?: string; retry_after?: number; content_id?: string };
+
+export async function videoPoster(object: RemoteObject, area: StorageArea = "files") {
+  return run<VideoPoster>("video_poster", { path: object.path, content_id: object.content_id ?? "", storage_area: area });
+}
+
+export async function copyBackupToFiles(sourcePath: string, destinationParent: string, name: string) {
+  return run<{ destination_path?: string }>("backup_copy_to_files", {
+    source_path: sourcePath, destination_parent: destinationParent, name,
+  });
+}
+
+// Retains a file someone shared on this browser's node and adds it to Files.
+// Only a bare CID is accepted; the node validates it before pinning.
+export async function pinSharedFile(cid: string, name: string) {
+  return run<{ pinned?: boolean }>("ipfs_pin", { cid, name });
+}
+
+// Opens a share on the sender's node, the way a visitor would: no session of
+// this browser's travels there. The node checks the password, expiry and viewer
+// limit before it names the file.
+export async function openShareOnNode(nodeId: string, token: string, password = "") {
+  const base = await locateNode(nodeId);
+  if (!base) throw new Error("lifedrive.share.node_unreachable");
+  const query = new URLSearchParams({
+    aid: LIFEDRIVE_APP_ID, ver: LIFEDRIVE_APP_VERSION, entry: "share_open", token,
+    viewer: viewerToken(), password_hash: password ? sharePasswordDigest(token, password) : "",
+  });
+  const response = await fetch(`${base}/entry?${query}`, { credentials: "omit" });
+  const payload = await response.json() as Envelope<{ share: ShareRecordRemote; share_mid: string; name: string; content_id?: string }>;
+  if (!response.ok || payload.success !== true || !payload.data) {
+    throw new Error(payload?.error?.code || "lifedrive.remote.unavailable");
+  }
+  return payload.data;
 }

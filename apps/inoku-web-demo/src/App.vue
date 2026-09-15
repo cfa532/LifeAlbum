@@ -4,20 +4,20 @@ import {
   ArchiveRestore, ArrowLeft, ArrowRight, ArrowUpFromLine, Camera, Check, ChevronDown, ChevronRight, CircleHelp,
   Clock3, Copy, Download, Ellipsis, File as FileIcon, FileArchive, FileAudio, FileCode2, FileImage,
   FileSpreadsheet, FileText, FileType2, FileVideo, Files, Folder, FolderOpen, Grid2X2, Info, LayoutList, Link2,
-  Menu, MoreHorizontal, Move, Pause, Play, Plus, RefreshCw, Search, Settings,
+  Layers, Menu, MoreHorizontal, Move, Pause, Play, Plus, RefreshCw, Search, Settings, Share2,
   Presentation, ShieldCheck, SlidersHorizontal, Trash2, Upload, Wifi, X,
 } from "lucide-vue-next";
 import { deleteFileBlob, getFileBlob, LIFEDRIVE_APP_ID, loadDriveState, putFileBlob, saveDriveState } from "./driveStorage";
 import { forgetHousehold, isNodeId, linkedNodeId, needsPlainHTTP, nodeUrl } from "./leitherRuntime";
-import { copyOnLeither, createShareOnLeither, uploadOverLink, openShare as resolveShareToken, shareContentUrl, createFolderOnLeither, getLeitherHealth, getOwnerProfile, getStorageSettings, LEITHER_NODE_URL, listLeitherObjects, listLeitherTrash, moveOnLeither, purgeOnLeither, readFromLeither, restoreOnLeither, setOwnerProfile, setStorageMax, trashOnLeither, type RemoteObject, type StorageSettings, uploadProfileAvatar, uploadToLeither, randomId, listPendingDeliveries, acceptPendingDelivery, rejectPendingDelivery, type PendingDelivery } from "./leitherClient";
-import { beginBrowserPairing, finishBrowserPairing, forgetHouseholdDevice, householdBinding, householdCall, householdFile, loadHousehold, HouseholdSessionEnded, type HouseholdBinding } from "./householdClient";
+import { copyBackupToFiles, copyOnLeither, createShareOnLeither, fileContentUrl, uploadOverLink, openShare as resolveShareToken, openShareOnNode, shareContentUrl, createFolderOnLeither, getLeitherHealth, getOwnerProfile, getStorageSettings, LEITHER_NODE_URL, listLeitherObjects, listLeitherTrash, listSharesOnLeither, moveOnLeither, pinSharedFile, purgeOnLeither, readFromLeither, restoreOnLeither, revokeShareOnLeither, setOwnerProfile, setStorageMax, trashOnLeither, videoPoster, type RemoteObject, type ShareRecordRemote, type StorageArea, type StorageSettings, uploadToLeither, randomId } from "./leitherClient";
+import { beginBrowserPairing, finishBrowserPairing, forgetHouseholdDevice, householdBinding, householdCall, loadHousehold, HouseholdSessionEnded, type HouseholdBinding } from "./householdClient";
 import { defaultBrowserName } from "./browserName";
 import QRCode from "qrcode";
 import FilePagination from "./FilePagination.vue";
 
-type View = "files" | "search" | "transfers" | "trash" | "settings";
+type View = "files" | "search" | "synced" | "transfers" | "sharing" | "trash" | "settings";
 type Kind = "folder" | "image" | "audio" | "video" | "pdf" | "file";
-type Modal = "folder" | "upload" | "rename" | "move" | "batchMove" | "share" | "requestFiles" | "shareAccess" | "update" | "help" | "profile" | "info" | "preview" | null;
+type Modal = "folder" | "upload" | "rename" | "move" | "batchMove" | "share" | "shareAccess" | "backupPreview" | "update" | "help" | "profile" | "info" | "preview" | null;
 type Item = { id:string; name:string; kind:Kind; parentId:string|null; sizeBytes:number; size:string; modified:string; modifiedAt:number; detail:string; accent:string; protected:boolean; trashedAt?:number|null; originalParentId?:string|null; blobId?:string; mimeType?:string; remoteId?:string; trashPath?:string; demo?:boolean };
 type Transfer = { id:string; name:string; detail:string; progress:number; status:"active"|"paused"|"failed"|"complete"; kind:Kind };
 type ShareRecord = { token:string; itemId:string; createdAt:number; expiresAt:number; maxDownloads:number; downloads:number; password?:string };
@@ -50,9 +50,30 @@ const connectionState=ref<"connecting"|"connected"|"offline">("connecting"), rem
 type OwnerSession={uid:string;deviceLabel:string;publicUsername:string};
 const ownerSession=ref<OwnerSession|null>(demoMode?{uid:"demo-owner",deviceLabel:"Demo browser",publicUsername:"local-owner"}:null),authState=ref<"checking"|"required"|"authenticated">(demoMode?"authenticated":"checking");
 const authBusy=ref(false),authError=ref(""),pairingStored=ref(false);
-// Files an anonymous sender delivered over an upload link, which nobody has
-// agreed to yet. See pending_entries.go.
-const pendingDeliveries=ref<PendingDelivery[]>([]),pendingBusy=ref("");
+// The pairing the phone approved, with the rights it carries on this node.
+const pairedBinding=ref<HouseholdBinding|null>(null);
+// My devices, as the phone shows it: this user's devices, requests waiting for
+// approval, and for an administrator the people on this node.
+type DeviceRow={id:string;label:string;platform:string;state:string;last_seen?:number;manage_devices?:boolean;added_at?:number};
+type PendingDevice={request_id:string;label:string;verification_code:string};
+type MemberRow={user_id:string;display_name:string;state:string;administrator?:boolean};
+const devices=ref<DeviceRow[]>([]),pendingDevices=ref<PendingDevice[]>([]),members=ref<MemberRow[]>([]),devicesLoading=ref(false),deviceBusy=ref(false),devicesError=ref("");
+let devicesRun=0,invitePollTimer:number|undefined;
+// Synced: the backups this user's devices wrote, grouped by app as the phone
+// groups them, and their own trash.
+type SyncedArchive={path:string;deviceRoot:string;legacy:boolean};
+const SYNC_DIRECTORIES:[string,string][]=[["Photos","Photos"],["Files","iOS Files"]];
+const syncedTab=ref<"apps"|"trash">("apps"),syncedFolders=ref<RemoteObject[]>([]),backupTrash=ref<RemoteObject[]>([]),syncedLoading=ref(false),syncedError=ref(""),syncedBusy=ref(false);
+const syncedRoot=ref(""),syncedPath=ref(""),syncedTitle=ref(""),syncedObjects=ref<RemoteObject[]>([]),syncedListing=ref(false);
+const backupPreview=ref<RemoteObject|null>(null),backupPreviewUrl=ref("");
+let syncedRun=0;
+// Sharing: links this user published, and a file someone else shared that can
+// be kept on this node.
+const sharedLinks=ref<ShareRecordRemote[]>([]),sharesLoading=ref(false);
+const receivedLinkText=ref(""),receivedFile=ref<{name:string;cid:string}|null>(null),receivePassword=ref(""),receiveNeedsPassword=ref(false),receiveBusy=ref(false),receiveError=ref(""),receiveSaveName=ref(""),receivePinned=ref(false);
+// Searching inside text files, as the phone does, reading them from the drive.
+const searchContents=ref(false),contentMatches=ref<Set<string>>(new Set()),contentSearching=ref(false);
+let contentSearchRun=0;
 // Pairing this browser: it draws a code the phone scans and approves, then
 // polls until that approval arrives. See householdClient.ts.
 const pairLabel=ref(defaultBrowserName()),pairCanvas=ref<HTMLCanvasElement|null>(null),pairCodeReady=ref(false),pairStatus=ref("");
@@ -72,7 +93,6 @@ const folderName=ref(""), editName=ref(""), destination=ref("root"), pendingFile
 const shareExpiresAt=ref(""), shareMaxDownloads=ref(10), sharePasswordEnabled=ref(false), sharePassword=ref(""), shareCreatedToken=ref("");
 const shareAccessError=ref(""), shareAccessBlocked=ref(false), activeShareToken=ref("");
 const sharePasswordPrompt=ref(false), sharePasswordEntry=ref(""), sharePasswordBusy=ref(false);
-const requestMaxMb=ref(100), requestMaxUploads=ref(5), requestPassword=ref(""), requestBusy=ref(false);
 // Visitor side of an upload link: the password unlocked it, so it is kept for
 // the transfer calls, which each re-present it.
 const linkUploadPassword=ref("");
@@ -90,13 +110,14 @@ const linkUploads=ref<LinkUpload[]>([]), linkUploadBusy=ref(false);
 const shareVisit=ref(isShareRequest());
 const sharedVisitor=ref<{name:string;kind:string;url:string;expiresAt:string;viewersUsed:number;maxViewers:number;maxBytes:number}|null>(null);
 const installedServerVersion=ref(""), installedManifest=ref<UpdateManifest|null>(null), updateManifest=ref<UpdateManifest|null>(null);
-const profileDisplayName=ref(""), profileBio=ref(""), profileAvatarDataUrl=ref(""), profileAvatarFile=ref<File|null>(null), profileAvatarError=ref("");
+const profileDisplayName=ref(""), profileBio=ref(""), profileAvatarDataUrl=ref("");
 const driveDropActive=ref(false);let driveDragDepth=0;
-const fileInput=ref<HTMLInputElement|null>(null), linkUploadInput=ref<HTMLInputElement|null>(null), profileFileInput=ref<HTMLInputElement|null>(null), searchInput=ref<HTMLInputElement|null>(null), thumbnailUrls=ref<Record<string,string>>({}), previewUrl=ref(""), previewText=ref<string|null>(null), previewLoading=ref(false); let toastTimer:number|undefined, itemClickTimer:number|undefined, thumbnailRun=0;
+const fileInput=ref<HTMLInputElement|null>(null), linkUploadInput=ref<HTMLInputElement|null>(null), searchInput=ref<HTMLInputElement|null>(null), thumbnailUrls=ref<Record<string,string>>({}), previewUrl=ref(""), previewText=ref<string|null>(null), previewLoading=ref(false); let toastTimer:number|undefined, itemClickTimer:number|undefined, thumbnailRun=0;
 
 const nav=computed(()=>[
-  {id:"files" as View,label:"Files",icon:Files},{id:"search" as View,label:"Search",icon:Search},
-  {id:"transfers" as View,label:"Transfers",icon:ArrowUpFromLine,badge:(transfers.value.filter(t=>t.status==="active").length+pendingDeliveries.value.length)||undefined},
+  {id:"files" as View,label:"Files",icon:Files},{id:"search" as View,label:"Search",icon:Search},{id:"synced" as View,label:"Synced",icon:Layers},
+  {id:"transfers" as View,label:"Transfers",icon:ArrowUpFromLine,badge:transfers.value.filter(t=>t.status==="active").length||undefined},
+  {id:"sharing" as View,label:"Sharing",icon:Share2},
   {id:"trash" as View,label:"Trash",icon:Trash2},{id:"settings" as View,label:"Settings",icon:Settings},
 ]);
 const currentFolder=computed(()=>folderId.value?items.value.find(i=>i.id===folderId.value)??null:null);
@@ -109,7 +130,7 @@ const filePage=computed(()=>Math.min(requestedFilePage.value,filePageCount.value
 const pagedFolderItems=computed(()=>folderItems.value.slice((filePage.value-1)*filePageSize.value,filePage.value*filePageSize.value));
 const pageSelected=computed(()=>pagedFolderItems.value.length>0&&pagedFolderItems.value.every(item=>selectedIds.value.has(item.id)));
 const selectedItems=computed(()=>folderItems.value.filter(item=>selectedIds.value.has(item.id)));
-const searchItems=computed(()=>{const q=query.value.trim().toLowerCase();return sorted(items.value.filter(i=>!i.trashedAt&&(kindFilter.value==="all"||i.kind===kindFilter.value)&&(protectionFilter.value==="all"||(protectionFilter.value==="protected")===i.protected)&&(!q||i.name.toLowerCase().includes(q)||i.detail.toLowerCase().includes(q))))});
+const searchItems=computed(()=>{const q=query.value.trim().toLowerCase();return sorted(items.value.filter(i=>!i.trashedAt&&(kindFilter.value==="all"||i.kind===kindFilter.value)&&(protectionFilter.value==="all"||(protectionFilter.value==="protected")===i.protected)&&(!q||i.name.toLowerCase().includes(q)||i.detail.toLowerCase().includes(q)||contentMatches.value.has(i.id))))});
 const trashItems=computed(()=>sorted(items.value.filter(i=>i.trashedAt&&!items.value.find(p=>p.id===i.parentId)?.trashedAt)));
 const thumbnailItems=computed(()=>activeView.value==="files"?pagedFolderItems.value:activeView.value==="search"?searchItems.value:[]);
 const modalItem=computed(()=>items.value.find(i=>i.id===modalItemId.value)??null);
@@ -132,7 +153,6 @@ const createdShare=computed(()=>shares.value.find(share=>share.token===shareCrea
 // way to retry the file they had already picked.
 const linkUploadPending=computed(()=>linkUploads.value.filter(entry=>entry.status==="ready"||entry.status==="failed").length);
 const linkUploadRetry=computed(()=>linkUploadPending.value>0&&!linkUploads.value.some(entry=>entry.status==="ready"));
-const requestSettingsValid=computed(()=>Number.isInteger(requestMaxUploads.value)&&requestMaxUploads.value>0&&requestMaxUploads.value<=1000&&Number(requestMaxMb.value)>0&&Number(requestMaxMb.value)<=2048&&Date.parse(shareExpiresAt.value)>Date.now()&&requestPassword.value.length>=4&&requestPassword.value.length<=64);
 const shareSettingsValid=computed(()=>Number.isInteger(shareMaxDownloads.value)&&shareMaxDownloads.value>0&&shareMaxDownloads.value<=10000&&Date.parse(shareExpiresAt.value)>Date.now()&&(!sharePasswordEnabled.value||(sharePassword.value.length>=4&&sharePassword.value.length<=64)));
 const activeProfile=computed(()=>profile.value??undefined);
 const ownerDisplayName=computed(()=>activeProfile.value?.displayName.trim()||ownerSession.value?.publicUsername||ownerSession.value?.deviceLabel||"LifeDrive owner");
@@ -148,6 +168,7 @@ watch(filePage,()=>{closeFloatingMenus();selected.value=null;if(itemClickTimer){
 watch(()=>thumbnailItems.value.map(item=>`${item.id}:${item.kind}:${item.modifiedAt}:${item.remoteId??""}`).join("|"),refreshThumbnails,{immediate:true});
 watch(modal,(next,previous)=>{if(previous==="preview"&&next!=="preview")releasePreviewUrl()});
 watch(folderId,()=>clearSelection());
+watch([query,searchContents,activeView],()=>void searchFileContents());
 watch([activeView,folderId],([view],[previousView])=>{
   if(view==="search"&&view!==previousView)void loadSearchListing();
   if(view==="trash"&&view!==previousView)void loadTrashListing();
@@ -156,7 +177,7 @@ watch([activeView,folderId],([view],[previousView])=>{
 watch(modal,value=>{if(value==="move"||value==="batchMove")void loadFolderChoices()});
 function closeFloatingMenus(){menuId.value=null;transferMenuId.value=null;addMenu.value=false}
 function clearSelection(){selectionMode.value=false;selectedIds.value=new Set()}
-function go(view:View){activeView.value=view;selected.value=null;if(view!=="files")clearSelection();closeFloatingMenus();mobileMenu.value=false;if(view==="settings")void loadStorageSettings()}
+function go(view:View){activeView.value=view;selected.value=null;if(view!=="files")clearSelection();closeFloatingMenus();mobileMenu.value=false;if(view==="settings"){void loadStorageSettings();void loadDevices()}if(view==="synced")showSyncedApps();if(view==="sharing")void loadShares()}
 function goHome(){clearSelection();requestedFilePage.value=1;folderId.value=null;go("files")}
 type FileVisual="folder"|"image"|"audio"|"video"|"pdf"|"word"|"sheet"|"presentation"|"archive"|"text"|"code"|"file";
 function extensionOf(name:string){const dot=name.lastIndexOf(".");return dot>=0?name.slice(dot+1).toLowerCase():""}
@@ -245,25 +266,42 @@ function releasePreviewUrl(){if(previewUrl.value){releaseObjectUrl(previewUrl.va
 function isTextFile(item:Item){return Boolean(item.mimeType?.toLowerCase().startsWith("text/")||/\.(txt|md|markdown|json|csv|log|xml|yaml|yml)$/i.test(item.name))}
 async function refreshThumbnails(){
   const run=++thumbnailRun;
-  const visible=thumbnailItems.value.filter(item=>item.kind==="image"&&!item.trashedAt&&item.remoteId&&remoteObjects.value[item.remoteId]);
+  const visible=thumbnailItems.value.filter(item=>["image","video"].includes(item.kind)&&!item.trashedAt&&item.remoteId&&remoteObjects.value[item.remoteId]);
   for(const url of Object.values(thumbnailUrls.value))releaseObjectUrl(url);
   thumbnailUrls.value={};
-  // A paired drive is private, so each image is addressed through a short-lived
-  // ticket rather than /mm/. Tickets are asked for one at a time so a page of
-  // photos does not queue a burst of calls on the node. Videos get no cover: a
-  // ticket serves whole files, and drawing a frame would download the video.
-  for(const item of visible){
+  // An image is its own cover, streamed from the drive, so images show first.
+  for(const item of visible.filter(item=>item.kind==="image")){
     if(run!==thumbnailRun)return;
-    try{const url=await householdFile(remoteObjects.value[item.remoteId!].path);if(run!==thumbnailRun)return;thumbnailUrls.value[item.id]=url}catch{/* the file icon stays */}
+    try{const url=await fileContentUrl(remoteObjects.value[item.remoteId!]);if(run!==thumbnailRun)return;thumbnailUrls.value[item.id]=url}catch{/* the file icon stays */}
+  }
+  // A video's cover is drawn by the node, never by downloading the video here.
+  // The node answers "pending" while it makes one; ask again after the delay it
+  // names, a few rounds, while this page of covers is still the one shown.
+  let waiting=visible.filter(item=>item.kind==="video");
+  for(let round=0;round<4&&waiting.length;round++){
+    const still:Item[]=[];let delay=3;
+    for(const item of waiting){
+      if(run!==thumbnailRun)return;
+      try{
+        const poster=await videoPoster(remoteObjects.value[item.remoteId!]);
+        if(run!==thumbnailRun)return;
+        if(poster.status==="ready"&&poster.bytes)thumbnailUrls.value[item.id]=`data:${poster.media_type||"image/jpeg"};base64,${poster.bytes}`;
+        else if(poster.status==="pending"){still.push(item);delay=Math.max(delay,Number(poster.retry_after)||3)}
+      }catch{/* the video icon stays */}
+    }
+    waiting=still;
+    if(waiting.length)await new Promise(resolve=>window.setTimeout(resolve,Math.min(30,delay)*1000));
   }
 }
 function releaseObjectUrl(url:string){if(url.startsWith("blob:"))URL.revokeObjectURL(url)}
 async function openPreview(item:Item){
   if(item.kind==="folder")return openFolder(item);
   selected.value=null;menuId.value=null;modalItemId.value=item.id;releasePreviewUrl();previewLoading.value=true;modal.value="preview";
-  // A paired drive's bytes arrive through a ticket that serves whole files, so
-  // media is fetched once and played from memory rather than streamed.
-  const blob=await ensureItemBlob(item);if(blob){if(isTextFile(item))previewText.value=await blob.text();else previewUrl.value=URL.createObjectURL(blob)}
+  // Media and documents stream from the drive: a film starts at once and seeks.
+  // Text is read whole to show it, and a local file mid-upload has only a Blob.
+  const remote=item.remoteId?remoteObjects.value[item.remoteId]:undefined;
+  if(remote&&!isTextFile(item)){try{previewUrl.value=await fileContentUrl(remote)}catch{notify("This file could not be opened from LifeDrive.")}}
+  else{const blob=await ensureItemBlob(item);if(blob){if(isTextFile(item))previewText.value=await blob.text();else previewUrl.value=URL.createObjectURL(blob)}}
   previewLoading.value=false;
 }
 function navigatePreview(direction:number){const current=modalItem.value;if(!current)return;const index=previewItems.value.findIndex(item=>item.id===current.id);if(index<0)return;const next=previewItems.value[(index+direction+previewItems.value.length)%previewItems.value.length];if(next)openPreview(next)}
@@ -466,8 +504,8 @@ async function reopenPairing(){
 }
 async function adoptPairing(binding:HouseholdBinding){
   ownerSession.value={uid:binding.user_id,deviceLabel:binding.label||"This browser",publicUsername:binding.display_name};
-  ownerMid.value=binding.drive_mid;nodeId.value=binding.node_id;pairingStored.value=false;authState.value="authenticated";
-  await Promise.all([loadOwnerProfile(),syncFromLeither(),loadNodeHealth(),loadPendingDeliveries()]);
+  pairedBinding.value=binding;ownerMid.value=binding.drive_mid;nodeId.value=binding.node_id;pairingStored.value=false;authState.value="authenticated";
+  await Promise.all([loadOwnerProfile(),syncFromLeither(),loadNodeHealth()]);
 }
 // Said plainly and early. A secure page can reach no node, so every attempt
 // below would fail the same way with a different sentence.
@@ -503,7 +541,7 @@ async function startPairing(){
   finally{authBusy.value=false}
 }
 async function loadStorageSettings(){
-  if(authState.value!=="authenticated"||storageBusy.value)return;
+  if(authState.value!=="authenticated"||storageBusy.value||!pairedBinding.value?.administrator)return;
   storageBusy.value=true;storageError.value="";
   try{const settings=await getStorageSettings();storageSettings.value=settings;storageLimitGb.value=String(settings.storage_max_gb||Math.max(1,Math.round(settings.storage_max_bytes/1e9)));storageRestartRequired.value=settings.usage_available?settings.restart_required:storageRestartRequired.value||settings.restart_required}
   catch{storageError.value="The storage limit is unavailable. Check that Leither can read its datastore configuration."}
@@ -522,8 +560,7 @@ function openProfile(){
   profileDisplayName.value=current?.displayName||ownerSession.value?.publicUsername||"";
   profileBio.value=current?.bio||"";
   profileAvatarDataUrl.value=current?.avatarDataUrl||"";
-  profileAvatarFile.value=null;
-  profileAvatarError.value="";profileSaveError.value="";
+  profileSaveError.value="";
   modal.value="profile";
 }
 function avatarUrl(cid?:string){return cid?`${LEITHER_NODE_URL}/ipfs/${cid}`:""}
@@ -553,32 +590,21 @@ async function loadOwnerProfile(){
     profile.value={mid:result.profile_mid,displayName:result.exists?savedProfile.display_name:session.publicUsername,bio:result.exists?savedProfile.bio:"",avatarDataUrl:result.exists?avatarUrl(savedProfile.avatar_cid):"",updatedAt:result.exists?Date.parse(savedProfile.updated_at)||Date.now():0};
   }catch{profile.value={mid:"",displayName:session.publicUsername,bio:"",avatarDataUrl:"",updatedAt:0}}
 }
-function chooseProfileAvatar(){profileFileInput.value?.click()}
-function readAvatarFile(file:File){return new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>typeof reader.result==="string"?resolve(reader.result):reject(new Error("invalid image"));reader.onerror=()=>reject(reader.error??new Error("image read failed"));reader.readAsDataURL(file)})}
-async function onProfileAvatar(event:Event){
-  const input=event.target as HTMLInputElement,file=input.files?.[0];input.value="";if(!file)return;
-  profileAvatarError.value="";
-  if(!["image/jpeg","image/png","image/webp","image/gif","image/avif"].includes(file.type)){profileAvatarError.value="Choose a JPG, PNG, WebP, GIF, or AVIF image.";return}
-  if(file.size>1_500_000){profileAvatarError.value="Choose an image smaller than 1.5 MB.";return}
-  try{profileAvatarDataUrl.value=await readAvatarFile(file);profileAvatarFile.value=file}catch{profileAvatarError.value="That image could not be opened."}
-}
 async function saveProfile(){
   const session=ownerSession.value,displayName=profileDisplayName.value.trim();if(profileSaving.value||profileSavePending.value||!session||!displayName)return;
   profileSaving.value=true;profileSaveError.value="";
-  const previousProfile=profile.value,avatarFile=profileAvatarFile.value;
+  const previousProfile=profile.value;
   const next={mid:profile.value?.mid??"",displayName,bio:profileBio.value.trim(),avatarDataUrl:profileAvatarDataUrl.value,updatedAt:Date.now()};
   if(demoMode){profiles.value={...profiles.value,[session.uid]:next};profile.value=next;profileSaving.value=false;modal.value=null;notify("Demo profile saved in this browser.");return}
   profile.value=next;profileSaving.value=false;profileSavePending.value=true;modal.value=null;notify("Saving your profile in the background…",60000);
   try{
-      const savedProfile=await (avatarFile
-        ?uploadProfileAvatar(avatarFile,{displayName:next.displayName,bio:next.bio})
-        :setOwnerProfile({displayName:next.displayName,bio:next.bio,avatarAction:profileAvatarDataUrl.value?"keep":"remove"}));
+      const savedProfile=await setOwnerProfile({displayName:next.displayName,bio:next.bio,avatarAction:"keep"});
       profile.value={...next,displayName:savedProfile.display_name,bio:savedProfile.bio,avatarDataUrl:avatarUrl(savedProfile.avatar_cid),updatedAt:Date.parse(savedProfile.updated_at)||Date.now()};
-      profileAvatarFile.value=null;notify("Profile saved privately on your LifeDrive node.");
+      notify("Profile saved privately on your LifeDrive node.");
   }catch{profile.value=previousProfile;profileSaveError.value="Your profile could not be saved on the LifeDrive node.";notify("Your profile could not be saved. Open your profile and try again.",6500)}
   finally{profileSaving.value=false;profileSavePending.value=false}
 }
-async function signOutOwner(){stopPairing();if(!demoMode)await forgetHouseholdDevice();forgetHousehold();pairLabel.value=defaultBrowserName();ownerMid.value="";ownerSession.value=null;profile.value=null;storageSettings.value=null;storageLimitGb.value="";storageRestartRequired.value=false;authState.value="required";modal.value=null;selected.value=null;clearSelection();authError.value=""}
+async function signOutOwner(){stopPairing();stopInvitePoll();if(!demoMode)await forgetHouseholdDevice();forgetHousehold();pairLabel.value=defaultBrowserName();pairedBinding.value=null;devices.value=[];pendingDevices.value=[];members.value=[];sharedLinks.value=[];ownerMid.value="";ownerSession.value=null;profile.value=null;storageSettings.value=null;storageLimitGb.value="";storageRestartRequired.value=false;authState.value="required";modal.value=null;selected.value=null;clearSelection();authError.value=""}
 async function runUploads(candidates:UploadCandidate[]){
   if(uploadRunning.value||!candidates.length)return false;
   uploadRunning.value=true;
@@ -723,33 +749,6 @@ function openShare(item:Item){
   modalItemId.value=item.id;shareExpiresAt.value=localDateTime(Date.now()+7*24*60*60*1000);shareMaxDownloads.value=10;sharePasswordEnabled.value=false;sharePassword.value="";shareCreatedToken.value="";shareLink.value="";menuId.value=null;modal.value="share";
 }
 function toggleSharePassword(){sharePasswordEnabled.value=!sharePasswordEnabled.value;if(sharePasswordEnabled.value&&!sharePassword.value)generateSharePassword()}
-function openRequestFiles(item:Item|null){
-  modalItemId.value=item?.id??null;shareExpiresAt.value=localDateTime(Date.now()+7*24*60*60*1000);
-  requestMaxMb.value=100;requestMaxUploads.value=5;requestPassword.value="";generateRequestPassword();
-  shareCreatedToken.value="";shareLink.value="";menuId.value=null;addMenu.value=false;modal.value="requestFiles";
-}
-function generateRequestPassword(){generateSharePassword();requestPassword.value=sharePassword.value}
-// An upload link is a write path, so the node refuses to publish one without a
-// password and enforces the size limit on every chunk.
-async function createRequestLink(){
-  const folder=modalItem.value,expiresAt=Date.parse(shareExpiresAt.value);
-  if(!requestSettingsValid.value||!Number.isFinite(expiresAt)||requestBusy.value)return;
-  requestBusy.value=true;
-  try{
-    const created=await createShareOnLeither(folder?itemPath(folder):"/","upload",new Date(expiresAt).toISOString(),
-      requestMaxUploads.value,requestPassword.value,Math.round(Number(requestMaxMb.value)*1024*1024));
-    shareCreatedToken.value=created.share.token;shareLink.value=shareLinkFor(created.share.token);
-  }catch(error){
-    // toastMessage never existed, so this failure used to throw inside its own
-    // handler and the owner saw nothing at all.
-    const code=error instanceof Error?error.message:"";
-    notify(code.includes("invalid_path")?"That folder is not on your LifeDrive yet, so it cannot receive files.":
-      code.includes("invalid_size_limit")?"Choose a size limit between 1 MB and 2048 MB.":
-      code.includes("password")?"An upload link needs a password of 4-64 characters.":
-      "LifeDrive could not create that upload link.");
-  }
-  finally{requestBusy.value=false}
-}
 async function createShareLink(){
   const item=modalItem.value,expiresAt=Date.parse(shareExpiresAt.value);if(!item||!shareSettingsValid.value||!Number.isFinite(expiresAt))return;
   try{
@@ -765,7 +764,6 @@ async function createShareLink(){
   }
 }
 async function copyLink(){try{await navigator.clipboard.writeText(shareLink.value);modal.value=null;notify("Link copied to clipboard.")}catch{notify("Copy the selected link manually.")}}
-async function copyRequestPassword(){try{await navigator.clipboard.writeText(requestPassword.value);notify("Upload password copied.")}catch{notify("Copy the password manually.")}}
 async function copySharePassword(){const password=createdShare.value?.password??"";try{await navigator.clipboard.writeText(password);notify("Share password copied.")}catch{notify("Copy the password manually.")}}
 function retry(){go("files");openUpload();notify("Choose the file again to restart its upload.")}
 function removeTransfer(t:Transfer){transfers.value=transfers.value.filter(item=>item.id!==t.id);transferMenuId.value=null}
@@ -869,37 +867,250 @@ async function sendLinkUploads(){
     notify(sent.length===1?`Sent as ${sent[0]}. It is waiting for the owner to accept it.`:`${sent.length} files sent. They are waiting for the owner to accept them.`,6000);
   }
 }
-async function loadPendingDeliveries(){
-  if(demoMode||authState.value!=="authenticated")return;
-  try{pendingDeliveries.value=await listPendingDeliveries()}catch{/* the node will be asked again on the next refresh */}
-}
-// Accepting moves the file into the folder the link named. A link that has since
-// been revoked leaves its deliveries with no destination, so the owner is asked
-// where it should go rather than being offered an accept that cannot work.
-async function acceptDelivery(delivery:PendingDelivery){
-  if(pendingBusy.value)return;
-  let destination=delivery.destination;
-  if(!destination){
-    const chosen=prompt("That upload link is gone. Which folder should this file go to?","/");
-    if(!chosen)return;
-    destination=chosen;
-  }
-  pendingBusy.value=delivery.pending_path;
+// ---- My devices -------------------------------------------------------------
+async function loadDevices(){
+  if(demoMode||!pairedBinding.value)return;
+  const run=++devicesRun;devicesLoading.value=true;devicesError.value="";
   try{
-    const accepted=await acceptPendingDelivery(delivery.pending_path,delivery.destination?"":destination);
-    notify(`Saved to ${accepted.destination_path}`);
-    await Promise.all([loadPendingDeliveries(),syncFromLeither()]);
+    const listing=await householdCall<{devices?:DeviceRow[];pending?:PendingDevice[]}>("devices.list");
+    if(run!==devicesRun)return;
+    devices.value=[...(listing.devices??[])].sort((a,b)=>(a.added_at??0)-(b.added_at??0));pendingDevices.value=listing.pending??[];
+    if(pairedBinding.value?.administrator){const household=await householdCall<{members?:MemberRow[]}>("household.members");if(run===devicesRun)members.value=household.members??[]}
+  }catch(error){if(run===devicesRun)devicesError.value=error instanceof Error?error.message:"Your devices could not be loaded."}
+  finally{if(run===devicesRun)devicesLoading.value=false}
+}
+// Runs one My devices operation, then reloads the list it changed. Removing
+// this browser's own access ends its pairing here too.
+async function manageDevice(op:string,values:Record<string,string>){
+  if(deviceBusy.value)return;
+  deviceBusy.value=true;devicesError.value="";
+  try{
+    await householdCall(op,values);
+    if(op==="devices.revoke"&&values.device_id===pairedBinding.value?.device_id){await signOutOwner();return}
+    if(op==="devices.rename"&&values.device_id===pairedBinding.value?.device_id&&ownerSession.value)ownerSession.value={...ownerSession.value,deviceLabel:values.label};
+    await loadDevices();
+  }catch(error){devicesError.value=error instanceof Error?error.message:"The node refused this change."}
+  finally{deviceBusy.value=false}
+}
+function renameDevice(row:DeviceRow){const label=prompt("Device name",row.label)?.trim();if(label&&label!==row.label)void manageDevice("devices.rename",{device_id:row.id,label})}
+function approveDevice(row:PendingDevice){if(confirm(`Does ${row.label} show the match code ${row.verification_code}?`))void manageDevice("devices.approve",{request_id:row.request_id,verification_code:row.verification_code})}
+function removeDevice(row:DeviceRow){if(confirm(`Remove access for ${row.label}? Copies already downloaded stay on that device.`))void manageDevice("devices.revoke",{device_id:row.id})}
+function stopInvitePoll(){window.clearTimeout(invitePollTimer);invitePollTimer=undefined}
+// After a device invitation, watch for its approval request, which otherwise
+// appears only after a refresh nobody knows to do. Bounded by the node's
+// ten-minute invitation window, and stopped once a request shows.
+function pollForPendingDevice(until:number){
+  stopInvitePoll();
+  invitePollTimer=window.setTimeout(async()=>{
+    if(pendingDevices.value.length||Date.now()>until||activeView.value!=="settings")return;
+    await loadDevices();pollForPendingDevice(until);
+  },4000);
+}
+// The invitation is the same file the phone shares: open it on the new device
+// (or send it to the person invited) within ten minutes.
+async function inviteDevice(op:"devices.invite"|"household.invite"){
+  if(deviceBusy.value)return;
+  deviceBusy.value=true;devicesError.value="";
+  try{
+    const result=await householdCall<Record<string,unknown>>(op);
+    const source=(result.file&&typeof result.file==="object"?result.file:result) as Record<string,unknown>;
+    const invitation=Object.fromEntries(Object.entries(source).filter(([,value])=>typeof value==="string"||typeof value==="number").sort(([a],[b])=>a.localeCompare(b)));
+    const url=URL.createObjectURL(new Blob([JSON.stringify(invitation,null,2)],{type:"application/json"}));
+    const link=document.createElement("a");link.href=url;link.download="lifedrive-user.identity.json";link.style.display="none";document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    notify(op==="devices.invite"?"Invitation saved. Open it on the new device within ten minutes, then approve it here.":"Invitation saved. Send it to the person you are inviting; it works for ten minutes.",6500);
+    if(op==="devices.invite")pollForPendingDevice(Date.now()+10*60*1000);
+  }catch(error){devicesError.value=error instanceof Error?error.message:"The invitation could not be created."}
+  finally{deviceBusy.value=false}
+}
+// ---- Synced -----------------------------------------------------------------
+// Grouped the way the phone groups them (SyncArchives.swift): every top-level
+// folder is a device's backup root, and each folder below one is an app's
+// archive; an earlier layout kept Photos and Files under the root's iOS folder.
+const syncedApps=computed(()=>{
+  const folders=syncedFolders.value.filter(object=>object.kind==="folder");
+  const parent=(path:string)=>remoteParentPath(path),base=(path:string)=>path.slice(path.lastIndexOf("/")+1);
+  const deviceRoots=new Set(folders.filter(folder=>parent(folder.path)==="/").map(folder=>folder.path));
+  const builtIn=SYNC_DIRECTORIES.map(([directory])=>directory);
+  const grouped=new Map<string,SyncedArchive[]>(builtIn.map(directory=>[directory,[]]));
+  for(const folder of folders){
+    const directory=base(folder.path),up=parent(folder.path);
+    if(deviceRoots.has(up)&&directory!=="iOS")grouped.set(directory,[...(grouped.get(directory)??[]),{path:folder.path,deviceRoot:up,legacy:false}]);
+    else if(builtIn.includes(directory)&&base(up)==="iOS"&&deviceRoots.has(parent(up)))grouped.set(directory,[...(grouped.get(directory)??[]),{path:folder.path,deviceRoot:parent(up),legacy:true}]);
+  }
+  const rank=(directory:string)=>{const index=builtIn.indexOf(directory);return index<0?builtIn.length:index};
+  return [...grouped].map(([directory,archives])=>({directory,name:SYNC_DIRECTORIES.find(([known])=>known===directory)?.[1]??directory,
+    archives:[...archives].sort((a,b)=>a.deviceRoot===b.deviceRoot&&a.legacy!==b.legacy?(a.legacy?1:-1):a.path.localeCompare(b.path))}))
+    .sort((a,b)=>rank(a.directory)-rank(b.directory)||a.name.localeCompare(b.name));
+});
+const syncedParent=computed(()=>syncedPath.value&&syncedPath.value!==syncedRoot.value?remoteParentPath(syncedPath.value):"");
+function showSyncedApps(){syncedTab.value="apps";syncedPath.value="";syncedRoot.value="";syncedObjects.value=[];void loadSynced()}
+async function loadSynced(){
+  if(demoMode||authState.value!=="authenticated")return;
+  const run=++syncedRun;syncedLoading.value=true;syncedError.value="";
+  try{
+    const [listing,trash]=await Promise.all([listLeitherObjects("/",{recursive:true,foldersOnly:true,area:"backups"}),listLeitherTrash("backups")]);
+    if(run!==syncedRun)return;
+    syncedFolders.value=listing.objects;backupTrash.value=trash;
+    if(listing.truncated)notify("Some backup folders could not be listed.",6500);
+  }catch{if(run===syncedRun)syncedError.value="Your backups could not be loaded from LifeDrive."}
+  finally{if(run===syncedRun)syncedLoading.value=false}
+}
+function openSyncedArchive(path:string,title:string){syncedRoot.value=path;void openSynced(path,title)}
+async function openSynced(path:string,title=syncedTitle.value){
+  const run=++syncedRun;syncedPath.value=path;syncedTitle.value=title;syncedObjects.value=[];syncedListing.value=true;syncedError.value="";
+  try{
+    const listing=await listLeitherObjects(path,{area:"backups"});
+    if(run!==syncedRun||syncedPath.value!==path)return;
+    syncedObjects.value=listing.objects.filter(object=>remoteParentPath(object.path)===path)
+      .sort((a,b)=>Number(b.kind==="folder")-Number(a.kind==="folder")||a.display_name.localeCompare(b.display_name));
+    if(listing.truncated)notify("This backup folder listing is incomplete because the node’s listing limit was reached.",6500);
+  }catch{if(run===syncedRun)syncedError.value="This backup folder could not be loaded."}
+  finally{if(run===syncedRun)syncedListing.value=false}
+}
+async function openBackupObject(object:RemoteObject){
+  if(object.kind==="folder")return openSynced(object.path);
+  backupPreview.value=object;backupPreviewUrl.value="";modal.value="backupPreview";
+  try{backupPreviewUrl.value=await fileContentUrl(object,"backups")}catch{modal.value=null;notify("This backup could not be opened.")}
+}
+async function downloadBackup(object:RemoteObject){
+  if(syncedBusy.value)return;
+  syncedBusy.value=true;
+  try{
+    const blob=await readFromLeither(object,"backups"),url=URL.createObjectURL(blob),link=document.createElement("a");
+    link.href=url;link.download=object.display_name;link.style.display="none";document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    notify(`${object.display_name} downloaded.`);
+  }catch{notify("The backup could not be read from LifeDrive.")}
+  finally{syncedBusy.value=false}
+}
+async function copyBackup(object:RemoteObject){
+  if(syncedBusy.value)return;
+  syncedBusy.value=true;
+  try{await copyBackupToFiles(object.path,"/",object.display_name);notify(`${object.display_name} copied to My files.`);if(!folderId.value)void syncFromLeither()}
+  catch(error){notify(error instanceof Error&&error.message?`Copy failed: ${error.message}`:"Copy to My files could not be completed.")}
+  finally{syncedBusy.value=false}
+}
+async function trashBackup(object:RemoteObject){
+  if(syncedBusy.value||!confirm(`Move ${object.display_name} to Backup trash?`))return;
+  syncedBusy.value=true;
+  try{await trashOnLeither(object.path,"backups");syncedObjects.value=syncedObjects.value.filter(candidate=>candidate.path!==object.path);backupTrash.value=await listLeitherTrash("backups");notify(`${object.display_name} moved to Backup trash.`)}
+  catch{notify("The backup could not be moved to Backup trash.")}
+  finally{syncedBusy.value=false}
+}
+async function restoreBackup(object:RemoteObject){
+  if(syncedBusy.value)return;
+  syncedBusy.value=true;
+  try{const original=object.original_path||object.path;await restoreOnLeither(object.trash_path??"",remoteParentPath(original),object.display_name,"backups");backupTrash.value=backupTrash.value.filter(candidate=>candidate!==object);notify(`${object.display_name} restored.`)}
+  catch{notify("The backup could not be restored.")}
+  finally{syncedBusy.value=false}
+}
+async function purgeBackup(object:RemoteObject){
+  if(syncedBusy.value||!confirm(`Permanently delete ${object.display_name}? This cannot be undone.`))return;
+  syncedBusy.value=true;
+  try{await purgeOnLeither(object.trash_path??"","backups");backupTrash.value=backupTrash.value.filter(candidate=>candidate!==object);notify(`${object.display_name} permanently deleted.`)}
+  catch{notify("Permanent deletion failed; the item remains in Backup trash.")}
+  finally{syncedBusy.value=false}
+}
+async function emptyBackupTrash(){
+  if(syncedBusy.value||!backupTrash.value.length||!confirm(`Permanently delete all ${backupTrash.value.length} items in Backup trash?`))return;
+  syncedBusy.value=true;
+  const snapshot=[...backupTrash.value];let deleted=0;
+  try{for(const object of snapshot){try{await purgeOnLeither(object.trash_path??"","backups");deleted++;backupTrash.value=backupTrash.value.filter(candidate=>candidate!==object)}catch{/* reported below */}}}
+  finally{syncedBusy.value=false}
+  notify(deleted===snapshot.length?"Backup trash emptied.":`${deleted} of ${snapshot.length} items permanently deleted.`);
+}
+// ---- Sharing ----------------------------------------------------------------
+async function loadShares(){
+  if(demoMode||authState.value!=="authenticated")return;
+  sharesLoading.value=true;
+  try{sharedLinks.value=(await listSharesOnLeither()).shares??[]}
+  catch{notify("Your share links could not be loaded.")}
+  finally{sharesLoading.value=false}
+}
+async function copyShareLink(share:ShareRecordRemote){const link=shareLinkFor(share.token);try{await navigator.clipboard.writeText(link);notify("Link copied to clipboard.")}catch{notify(`Copy the link manually: ${link}`,8000)}}
+async function revokeShare(share:ShareRecordRemote){
+  if(!confirm(`Revoke the link to ${share.path}? Anyone holding it can no longer open it.`))return;
+  try{await revokeShareOnLeither(share.token);sharedLinks.value=sharedLinks.value.filter(candidate=>candidate.token!==share.token);notify("Link revoked.")}
+  catch{notify("The link could not be revoked.")}
+}
+// A bounded bare CID, as the phone accepts: CIDv0, or base32/base58btc CIDv1.
+function validCID(cid:string){
+  const base58=/^[1-9A-HJ-NP-Za-km-z]+$/;
+  if(cid.startsWith("Qm"))return cid.length===46&&base58.test(cid);
+  if(cid.startsWith("b"))return cid.length>=10&&cid.length<=128&&/^[a-z2-7]+$/.test(cid.slice(1));
+  if(cid.startsWith("z"))return cid.length>=10&&cid.length<=128&&base58.test(cid.slice(1));
+  return false;
+}
+// The two link shapes the phone opens (SharedFileLink.swift): a share token on
+// its sender's node, or a bare IPFS CID.
+function parseSharedLink(text:string):{token:string;node:string;cid:string;name:string}|null{
+  try{
+    let url=new URL(text.trim());
+    if(url.protocol==="lifedrive:")url=new URL(`https://inoku.uk/${url.host}${url.pathname}${url.search}`);
+    if(url.protocol!=="https:"||url.hostname!=="inoku.uk")return null;
+    const [empty,kind,value,extra]=url.pathname.split("/");
+    if(empty!==""||extra!==undefined||!value)return null;
+    const node=url.searchParams.get("n")||"";
+    if(kind==="share"&&isNodeId(node)&&/^[A-Za-z0-9_-]{22,64}$/.test(value))return{token:value,node,cid:"",name:""};
+    if(kind==="ipfs"&&validCID(value)){const name=(url.searchParams.get("name")||value).slice(0,255);return{token:"",node,cid:value,name}}
+  }catch{/* not a URL */}
+  return null;
+}
+async function openReceivedLink(){
+  if(receiveBusy.value)return;
+  const link=parseSharedLink(receivedLinkText.value);
+  receivedFile.value=null;receivePinned.value=false;receiveError.value="";
+  if(!link){receiveNeedsPassword.value=false;receiveError.value="Paste a LifeDrive share link, such as https://inoku.uk/share/…";return}
+  if(link.cid){receiveNeedsPassword.value=false;receivedFile.value={name:link.name,cid:link.cid};receiveSaveName.value=link.name;return}
+  receiveBusy.value=true;
+  try{
+    const opened=await openShareOnNode(link.node,link.token,receivePassword.value);
+    if(!opened.content_id||!validCID(opened.content_id))throw new Error("lifedrive.share.cid_unavailable");
+    receiveNeedsPassword.value=false;receivedFile.value={name:opened.name,cid:opened.content_id};receiveSaveName.value=opened.name;
   }catch(error){
     const code=error instanceof Error?error.message:"";
-    notify(code.includes("destination_unknown")?"That upload link is gone. Choose a folder for this file.":"LifeDrive could not save that file.");
-  }finally{pendingBusy.value=""}
+    receiveNeedsPassword.value=code.includes("password_required")||code.includes("password_invalid");
+    receiveError.value=code.includes("password_invalid")?"That password is incorrect. Passwords are case-sensitive.":
+      code.includes("password_required")?"":
+      code.includes("expired")?"This share link has expired.":
+      code.includes("exhausted")?"This share link has reached its viewer limit.":
+      code.includes("not_found")?"This share link is no longer available.":
+      code.includes("cid_unavailable")?"The sender’s node did not provide this file’s IPFS CID, so it cannot be saved. The sender needs to update their node.":
+      code.includes("node_unreachable")?"The sender’s node could not be reached.":
+      "LifeDrive could not open this share link.";
+  }finally{receiveBusy.value=false}
 }
-async function rejectDelivery(delivery:PendingDelivery){
-  if(pendingBusy.value||!confirm(`Discard ${delivery.display_name}? It is deleted rather than moved to the trash.`))return;
-  pendingBusy.value=delivery.pending_path;
-  try{await rejectPendingDelivery(delivery.pending_path);notify("Discarded.");await loadPendingDeliveries()}
-  catch{notify("LifeDrive could not discard that file.")}
-  finally{pendingBusy.value=""}
+async function saveReceivedFile(){
+  const file=receivedFile.value,name=receiveSaveName.value.trim();
+  if(!file||!name||receiveBusy.value)return;
+  receiveBusy.value=true;receiveError.value="";
+  try{const result=await pinSharedFile(file.cid,name);if(result.pinned!==true)throw new Error("not pinned");receivePinned.value=true;notify(`${name} saved to Files.`);void syncFromLeither()}
+  catch{receiveError.value="Your node did not confirm that this file was saved."}
+  finally{receiveBusy.value=false}
+}
+// ---- Search inside files ----------------------------------------------------
+// Reads text files from the drive and keeps those containing the query, as the
+// phone's "Search file contents" does. Bounded to 20 MiB per file.
+async function searchFileContents(){
+  const run=++contentSearchRun;contentMatches.value=new Set();
+  const q=query.value.trim().toLowerCase();
+  if(!searchContents.value||!q||activeView.value!=="search"){contentSearching.value=false;return}
+  await new Promise(resolve=>window.setTimeout(resolve,400));
+  if(run!==contentSearchRun)return;
+  contentSearching.value=true;
+  try{
+    for(const item of [...items.value]){
+      if(run!==contentSearchRun)return;
+      if(item.trashedAt||item.kind==="folder"||!isTextFile(item)||item.sizeBytes>20*1024*1024||!item.remoteId)continue;
+      const remote=remoteObjects.value[item.remoteId];if(!remote)continue;
+      try{
+        const response=await fetch(await fileContentUrl(remote),{credentials:"omit"});
+        if(!response.ok)continue;
+        const text=(await response.text()).toLowerCase();
+        if(run!==contentSearchRun)return;
+        if(text.includes(q))contentMatches.value=new Set([...contentMatches.value,item.id]);
+      }catch{/* an unreadable file is simply not a match */}
+    }
+  }finally{if(run===contentSearchRun)contentSearching.value=false}
 }
 function submitSharePassword(){if(sharePasswordEntry.value&&!sharePasswordBusy.value)void resolveShare(sharePasswordEntry.value)}
 function keydown(e:KeyboardEvent){
@@ -911,7 +1122,7 @@ onMounted(()=>{
   addEventListener("keydown",keydown);addEventListener("hashchange",openSharedItem);addEventListener("beforeunload",warnBeforeUnload);
   void openSharedItem();
   if(shareVisit.value)connectionState.value="offline";else{void loadInstalledVersion();void loadOfficialVersion();void bootstrapOwner()}
-});onBeforeUnmount(()=>{thumbnailRun++;stopPairing();removeEventListener("keydown",keydown);removeEventListener("hashchange",openSharedItem);removeEventListener("beforeunload",warnBeforeUnload);if(toastTimer)clearTimeout(toastTimer);if(itemClickTimer)clearTimeout(itemClickTimer);releasePreviewUrl();for(const url of Object.values(thumbnailUrls.value))URL.revokeObjectURL(url)});
+});onBeforeUnmount(()=>{thumbnailRun++;contentSearchRun++;stopPairing();stopInvitePoll();removeEventListener("keydown",keydown);removeEventListener("hashchange",openSharedItem);removeEventListener("beforeunload",warnBeforeUnload);if(toastTimer)clearTimeout(toastTimer);if(itemClickTimer)clearTimeout(itemClickTimer);releasePreviewUrl();for(const url of Object.values(thumbnailUrls.value))URL.revokeObjectURL(url)});
 </script>
 
 <template>
@@ -1012,22 +1223,56 @@ onMounted(()=>{
       <div class="content-scroll">
         <section v-if="activeView==='files'" class="page page-files" @dragenter.prevent="onDriveDragEnter" @dragover.prevent="onDriveDragOver" @dragleave="onDriveDragLeave" @drop.prevent="onDriveDrop">
           <div v-if="driveDropActive" class="drive-drop-overlay"><span><Upload :size="38"/></span><strong>Drop to upload to {{currentFolder?.name??'Files'}}</strong><p>Files upload immediately. Folder structure is preserved.</p></div>
-          <div class="files-topbar"><div class="files-title"><div><p class="eyebrow">MY DRIVE</p><h1>{{currentFolder?.name??'Files'}}</h1></div><button class="local-save-status" @click="modal='info'"><ShieldCheck :size="16"/><span>{{storageStatusLabel}}</span><ChevronRight :size="14"/></button></div><div class="welcome-actions"><div class="add-action-wrap" @click.stop><button class="primary-button" @click="addMenu=!addMenu"><Plus :size="18"/>Add <ChevronDown :size="15"/></button><div v-if="addMenu" class="add-menu"><button @click="openUpload"><Upload :size="17"/>Upload files</button><button @click="modal='folder';addMenu=false"><Folder :size="17"/>New folder</button><button @click="openRequestFiles(currentFolder)"><Link2 :size="17"/>Request files here</button></div></div></div></div>
+          <div class="files-topbar"><div class="files-title"><div><p class="eyebrow">MY DRIVE</p><h1>{{currentFolder?.name??'Files'}}</h1></div><button class="local-save-status" @click="modal='info'"><ShieldCheck :size="16"/><span>{{storageStatusLabel}}</span><ChevronRight :size="14"/></button></div><div class="welcome-actions"><div class="add-action-wrap" @click.stop><button class="primary-button" @click="addMenu=!addMenu"><Plus :size="18"/>Add <ChevronDown :size="15"/></button><div v-if="addMenu" class="add-menu"><button @click="openUpload"><Upload :size="17"/>Upload files</button><button @click="modal='folder';addMenu=false"><Folder :size="17"/>New folder</button></div></div></div></div>
           <div ref="filesHeading" class="browser-heading compact-browser-heading" tabindex="-1"><div class="breadcrumbs"><button @click="folderId=null">Home</button><template v-for="c in crumbs" :key="c.id"><ChevronRight :size="14"/><button @click="folderId=c.id">{{c.name}}</button></template><span class="folder-count">{{folderItems.length}} item{{folderItems.length===1?'':'s'}}</span></div><div class="browser-tools"><button class="icon-button" :disabled="folderLoading" aria-label="Refresh this folder" title="Refresh" @click="syncFromLeither()"><RefreshCw :size="16" :class="{'preview-spinner':connectionState==='connecting'}"/></button><button class="select-mode-button" :class="{active:selectionMode}" @click="selectionMode?clearSelection():beginSelection()">{{selectionMode?'Cancel':'Select'}}</button><label class="sort-control"><SlidersHorizontal :size="16"/><select v-model="sortBy" aria-label="Sort files"><option>Recently modified</option><option>Name</option><option>Size</option><option>Type</option></select></label><div class="view-toggle"><button aria-label="Grid view" :class="{active:viewMode==='grid'}" @click="viewMode='grid'"><Grid2X2 :size="17"/></button><button aria-label="List view" :class="{active:viewMode==='list'}" @click="viewMode='list'"><LayoutList :size="18"/></button></div></div></div>
           <FilePagination v-if="folderItems.length>25" :page="filePage" :page-size="filePageSize" :total="folderItems.length" @page="changeFilePage" @page-size="changeFilePageSize"/>
           <div v-if="selectionMode" class="selection-toolbar"><strong>{{selectedItems.length}} selected</strong><button class="text-button" @click="selectPage">{{pageSelected?'Deselect page':'Select page'}}</button><span></span><button :disabled="!selectedItems.length" @click="openBatchMove"><Move :size="16"/>Move</button><button :disabled="!selectedItems.length" @click="copySelected"><Copy :size="16"/>Copy</button><button class="selection-delete" :disabled="!selectedItems.length" @click="trashSelected"><Trash2 :size="16"/>Move to Trash</button></div>
-          <div v-if="folderItems.length&&viewMode==='grid'" class="file-grid"><article v-for="item in pagedFolderItems" :key="item.id" class="file-card" tabindex="0" :aria-selected="selectionMode?selectedIds.has(item.id):undefined" :class="{selected:selectionMode?selectedIds.has(item.id):selected?.id===item.id,selecting:selectionMode}" @click="handleItemClick(item)" @dblclick.stop="handleItemDoubleClick(item)" @keydown.enter="handleItemActivate(item)"><div class="thumbnail" :class="[item.accent,fileVisualClass(item.name,item.kind,item.mimeType)]" :data-file-badge="fileBadge(item.name,item.kind,item.mimeType)"><button v-if="selectionMode" class="selection-check" :class="{checked:selectedIds.has(item.id)}" :aria-label="`${selectedIds.has(item.id)?'Deselect':'Select'} ${item.name}`" @click.stop="toggleSelection(item)"><Check v-if="selectedIds.has(item.id)" :size="15"/></button><img v-if="thumbnailUrls[item.id]" class="content-thumbnail" :src="thumbnailUrls[item.id]" :alt="item.name"/><component :is="fileIcon(item.name,item.kind,item.mimeType)" v-else-if="['folder','pdf','file'].includes(item.kind)" :size="48"/><span v-else-if="item.kind==='image'" class="landscape-shape"></span><span v-else-if="item.kind==='audio'" class="audio-wave"><i v-for="n in 9" :key="n"></i></span><span v-if="['video','audio'].includes(item.kind)" class="media-cover-play"><Play :size="21" fill="currentColor"/></span><button v-if="!selectionMode" class="card-menu visible" :aria-label="`More actions for ${item.name}`" @click.stop="menuId=menuId===item.id?null:item.id"><Ellipsis :size="18"/></button></div><div v-if="!selectionMode&&menuId===item.id" class="item-action-menu card-action-menu" role="menu" @click.stop="menuId=null"><button v-if="item.kind==='folder'" @click="openFolder(item)">Open</button><button @click="openShare(item)"><Link2 :size="16"/>Share</button><button v-if="item.kind==='folder'" @click="openRequestFiles(item)"><Upload :size="16"/>Request files</button><button v-if="item.kind!=='folder'" @click="download(item)">Download</button><button @click="openRename(item)">Rename</button><button @click="openMove(item)"><Move :size="16"/>Move</button><button @click="copyItem(item)"><Copy :size="16"/>Copy</button><button class="danger-menu-item" @click="trashItem(item)"><Trash2 :size="16"/>Move to Trash</button></div><div class="file-card-copy"><strong>{{item.name}}</strong><span>{{item.size}} · {{item.modified}}</span></div><span class="status-dot" :class="item.protected?'protected':'pending'"></span></article></div>
-          <div v-else-if="folderItems.length" class="file-list"><div class="file-list-head"><span>Name</span><span>Modified</span><span>Size</span><span>Status</span></div><div v-for="item in pagedFolderItems" :key="item.id" class="file-row file-row-functional" :class="{selected:selectionMode&&selectedIds.has(item.id)}"><button class="row-main-button" :aria-pressed="selectionMode?selectedIds.has(item.id):undefined" @click="handleItemClick(item)" @dblclick.stop="handleItemDoubleClick(item)" @keydown.enter="handleItemActivate(item)"><span class="row-name"><span v-if="selectionMode" class="selection-check inline" :class="{checked:selectedIds.has(item.id)}"><Check v-if="selectedIds.has(item.id)" :size="13"/></span><span class="row-icon" :class="[item.accent,fileVisualClass(item.name,item.kind,item.mimeType)]" :data-file-badge="fileBadge(item.name,item.kind,item.mimeType)"><img v-if="thumbnailUrls[item.id]" class="row-thumbnail" :src="thumbnailUrls[item.id]" :alt="item.name"/><component v-else :is="fileIcon(item.name,item.kind,item.mimeType)" :size="28"/><span v-if="['video','audio'].includes(item.kind)" class="media-cover-play compact"><Play :size="10" fill="currentColor"/></span></span><strong>{{item.name}}</strong></span><span>{{item.modified}}</span><span>{{item.size}}</span><span class="row-status">{{item.protected?'Protected':'Pending'}}</span></button><button v-if="!selectionMode" class="icon-button row-more" :aria-label="`More actions for ${item.name}`" @click.stop="menuId=menuId===item.id?null:item.id"><MoreHorizontal :size="18"/></button><div v-if="!selectionMode&&menuId===item.id" class="item-action-menu list-menu" @click.stop="menuId=null"><button v-if="item.kind==='folder'" @click="openFolder(item)">Open</button><button @click="openShare(item)"><Link2 :size="16"/>Share</button><button v-if="item.kind==='folder'" @click="openRequestFiles(item)"><Upload :size="16"/>Request files</button><button v-if="item.kind!=='folder'" @click="download(item)">Download</button><button @click="openRename(item)">Rename</button><button @click="openMove(item)">Move</button><button @click="copyItem(item)">Copy</button><button class="danger-menu-item" @click="trashItem(item)">Move to Trash</button></div></div></div>
+          <div v-if="folderItems.length&&viewMode==='grid'" class="file-grid"><article v-for="item in pagedFolderItems" :key="item.id" class="file-card" tabindex="0" :aria-selected="selectionMode?selectedIds.has(item.id):undefined" :class="{selected:selectionMode?selectedIds.has(item.id):selected?.id===item.id,selecting:selectionMode}" @click="handleItemClick(item)" @dblclick.stop="handleItemDoubleClick(item)" @keydown.enter="handleItemActivate(item)"><div class="thumbnail" :class="[item.accent,fileVisualClass(item.name,item.kind,item.mimeType)]" :data-file-badge="fileBadge(item.name,item.kind,item.mimeType)"><button v-if="selectionMode" class="selection-check" :class="{checked:selectedIds.has(item.id)}" :aria-label="`${selectedIds.has(item.id)?'Deselect':'Select'} ${item.name}`" @click.stop="toggleSelection(item)"><Check v-if="selectedIds.has(item.id)" :size="15"/></button><img v-if="thumbnailUrls[item.id]" class="content-thumbnail" :src="thumbnailUrls[item.id]" :alt="item.name"/><component :is="fileIcon(item.name,item.kind,item.mimeType)" v-else-if="['folder','pdf','file'].includes(item.kind)" :size="48"/><span v-else-if="item.kind==='image'" class="landscape-shape"></span><span v-else-if="item.kind==='audio'" class="audio-wave"><i v-for="n in 9" :key="n"></i></span><span v-if="['video','audio'].includes(item.kind)" class="media-cover-play"><Play :size="21" fill="currentColor"/></span><button v-if="!selectionMode" class="card-menu visible" :aria-label="`More actions for ${item.name}`" @click.stop="menuId=menuId===item.id?null:item.id"><Ellipsis :size="18"/></button></div><div v-if="!selectionMode&&menuId===item.id" class="item-action-menu card-action-menu" role="menu" @click.stop="menuId=null"><button v-if="item.kind==='folder'" @click="openFolder(item)">Open</button><button @click="openShare(item)"><Link2 :size="16"/>Share</button><button v-if="item.kind!=='folder'" @click="download(item)">Download</button><button @click="openRename(item)">Rename</button><button @click="openMove(item)"><Move :size="16"/>Move</button><button @click="copyItem(item)"><Copy :size="16"/>Copy</button><button class="danger-menu-item" @click="trashItem(item)"><Trash2 :size="16"/>Move to Trash</button></div><div class="file-card-copy"><strong>{{item.name}}</strong><span>{{item.size}} · {{item.modified}}</span></div><span class="status-dot" :class="item.protected?'protected':'pending'"></span></article></div>
+          <div v-else-if="folderItems.length" class="file-list"><div class="file-list-head"><span>Name</span><span>Modified</span><span>Size</span><span>Status</span></div><div v-for="item in pagedFolderItems" :key="item.id" class="file-row file-row-functional" :class="{selected:selectionMode&&selectedIds.has(item.id)}"><button class="row-main-button" :aria-pressed="selectionMode?selectedIds.has(item.id):undefined" @click="handleItemClick(item)" @dblclick.stop="handleItemDoubleClick(item)" @keydown.enter="handleItemActivate(item)"><span class="row-name"><span v-if="selectionMode" class="selection-check inline" :class="{checked:selectedIds.has(item.id)}"><Check v-if="selectedIds.has(item.id)" :size="13"/></span><span class="row-icon" :class="[item.accent,fileVisualClass(item.name,item.kind,item.mimeType)]" :data-file-badge="fileBadge(item.name,item.kind,item.mimeType)"><img v-if="thumbnailUrls[item.id]" class="row-thumbnail" :src="thumbnailUrls[item.id]" :alt="item.name"/><component v-else :is="fileIcon(item.name,item.kind,item.mimeType)" :size="28"/><span v-if="['video','audio'].includes(item.kind)" class="media-cover-play compact"><Play :size="10" fill="currentColor"/></span></span><strong>{{item.name}}</strong></span><span>{{item.modified}}</span><span>{{item.size}}</span><span class="row-status">{{item.protected?'Protected':'Pending'}}</span></button><button v-if="!selectionMode" class="icon-button row-more" :aria-label="`More actions for ${item.name}`" @click.stop="menuId=menuId===item.id?null:item.id"><MoreHorizontal :size="18"/></button><div v-if="!selectionMode&&menuId===item.id" class="item-action-menu list-menu" @click.stop="menuId=null"><button v-if="item.kind==='folder'" @click="openFolder(item)">Open</button><button @click="openShare(item)"><Link2 :size="16"/>Share</button><button v-if="item.kind!=='folder'" @click="download(item)">Download</button><button @click="openRename(item)">Rename</button><button @click="openMove(item)">Move</button><button @click="copyItem(item)">Copy</button><button class="danger-menu-item" @click="trashItem(item)">Move to Trash</button></div></div></div>
           <div v-else-if="folderLoading" class="empty-state roomy-empty" role="status"><RefreshCw :size="25" class="preview-spinner"/><p>Loading this folder…</p></div>
           <div v-else-if="folderLoadError" class="empty-state roomy-empty" role="status"><p>{{folderLoadError}}</p><button class="secondary-button" @click="syncFromLeither()">Try again</button></div>
           <div v-else class="empty-state roomy-empty"><span><Folder :size="25"/></span><h3>This folder is empty</h3><p>Upload a file or create a folder.</p><button class="primary-button" @click="openUpload"><Upload :size="17"/>Upload files</button></div>
           <FilePagination v-if="folderItems.length>25" :page="filePage" :page-size="filePageSize" :total="folderItems.length" @page="changeFilePage" @page-size="changeFilePageSize"/>
         </section>
-        <section v-else-if="activeView==='search'" class="page inner-page"><div class="page-title-row"><div><p class="eyebrow">FIND A FILE</p><h1>Search</h1></div><button class="secondary-button" @click="filtersOpen=!filtersOpen"><SlidersHorizontal :size="17"/>Filters</button></div><label class="search-hero"><Search :size="24"/><input v-model="query" placeholder="Try a name or file type"/><button v-if="query" aria-label="Clear search" @click="query=''"><X :size="18"/></button></label><div class="filter-chips"><button :class="{active:kindFilter==='all'}" @click="setKindFilter('all')">Everything</button><button :class="{active:kindFilter==='image'}" @click="setKindFilter('image')">Photos</button><button :class="{active:kindFilter==='video'}" @click="setKindFilter('video')">Videos</button><button :class="{active:kindFilter==='pdf'}" @click="setKindFilter('pdf')">Documents</button><button :class="{active:kindFilter==='audio'}" @click="setKindFilter('audio')">Audio</button></div><div v-if="filtersOpen" class="search-filter-panel"><label>Protection<select v-model="protectionFilter"><option value="all">Any status</option><option value="protected">Protected</option><option value="pending">Pending</option></select></label><label>Sort<select v-model="sortBy"><option>Recently modified</option><option>Name</option><option>Size</option><option>Type</option></select></label><button class="text-button clear-filters" @click="resetFilters">Clear filters</button></div><p v-if="searchLoading" role="status">Loading files for search…</p><div class="results-heading"><h2>{{query?`${searchItems.length} results`:'Suggested from your drive'}}</h2></div><div class="search-results"><button v-for="item in searchItems" :key="item.id" class="search-result" @click="item.kind==='folder'?openFolder(item):openPreview(item)"><span class="result-thumb" :class="[item.accent,fileVisualClass(item.name,item.kind,item.mimeType)]" :data-file-badge="fileBadge(item.name,item.kind,item.mimeType)"><img v-if="thumbnailUrls[item.id]" :src="thumbnailUrls[item.id]" :alt="item.name"/><component v-else :is="fileIcon(item.name,item.kind,item.mimeType)" :size="28"/><span v-if="['video','audio'].includes(item.kind)" class="media-cover-play compact"><Play :size="10" fill="currentColor"/></span></span><span class="result-copy"><strong>{{item.name}}</strong><small>{{item.detail}}</small></span><ChevronRight :size="17"/></button><div v-if="!searchItems.length&&!searchLoading" class="empty-state"><h3>No files found</h3><p>Try another name or filter.</p></div></div></section>
-        <section v-else-if="activeView==='transfers'" class="page inner-page"><div class="page-title-row"><div><p class="eyebrow">ACTIVITY</p><h1>Transfers</h1><p>Only uploads performed in this browser appear here.</p></div><button class="secondary-button" :disabled="!failedTransfers.length" @click="retry"><Upload :size="17"/>Upload failed file again</button></div><!-- Anonymous deliveries wait here rather than landing in the drive: a link
-             handed to one person should not put files in a household's folders
-             without anyone agreeing to them. -->
-        <div v-if="pendingDeliveries.length" class="panel transfer-panel"><div class="panel-heading"><h2>Waiting for you</h2><span>{{pendingDeliveries.length}} sent over your links</span></div><article v-for="delivery in pendingDeliveries" :key="delivery.pending_path" class="transfer-row compact"><span class="transfer-type" :class="[accent(delivery.kind as Kind),fileVisualClass(delivery.display_name,delivery.kind as Kind)]" :data-file-badge="fileBadge(delivery.display_name,delivery.kind as Kind)"><component :is="fileIcon(delivery.display_name,delivery.kind as Kind)" :size="25"/></span><div class="transfer-main"><strong>{{delivery.display_name}}</strong><span>{{formatSize(delivery.plaintext_size)}} · for {{delivery.destination||'a link that no longer exists'}}</span></div><button class="text-button" :disabled="!!pendingBusy" @click="acceptDelivery(delivery)">Keep</button><button class="icon-button" aria-label="Discard this file" :disabled="!!pendingBusy" @click="rejectDelivery(delivery)"><X :size="17"/></button></article></div><div class="panel transfer-panel"><div class="panel-heading"><h2>In progress</h2><span>{{activeTransfers.length?`${activeTransfers.length} active`:'Idle'}}</span></div><article v-for="t in activeTransfers" :key="t.id" class="transfer-row compact"><span class="transfer-type" :class="[accent(t.kind),fileVisualClass(t.name,t.kind)]" :data-file-badge="fileBadge(t.name,t.kind)"><component :is="fileIcon(t.name,t.kind)" :size="25"/></span><div class="transfer-main"><div><strong>{{t.name}}</strong><span>{{t.detail}}</span></div><div class="progress-track"><span :style="{width:`${t.progress}%`}"></span></div><small>{{t.progress}}%</small></div><RefreshCw class="preview-spinner" :size="17"/></article><div v-if="!activeTransfers.length" class="empty-state"><h3>Nothing is being transferred</h3><p>New uploads will appear here while they are being saved.</p></div></div><div v-if="failedTransfers.length" class="panel transfer-panel completed-panel"><div class="panel-heading"><h2>Needs attention</h2></div><article v-for="t in failedTransfers" :key="t.id" class="transfer-row compact"><span class="transfer-type" :class="[accent(t.kind),fileVisualClass(t.name,t.kind)]" :data-file-badge="fileBadge(t.name,t.kind)"><component :is="fileIcon(t.name,t.kind)" :size="25"/></span><div class="transfer-main"><strong>{{t.name}}</strong><span>{{t.detail}}</span></div><button class="text-button" @click="retry">Choose again</button><button class="icon-button" aria-label="Remove transfer record" @click="removeTransfer(t)"><X :size="17"/></button></article></div><div class="panel transfer-panel completed-panel"><div class="panel-heading"><h2>Completed</h2><button :disabled="!completeTransfers.length" @click="clearCompleted">Clear history</button></div><article v-for="t in completeTransfers" :key="t.id" class="transfer-row compact"><span class="transfer-type" :class="[accent(t.kind),fileVisualClass(t.name,t.kind)]" :data-file-badge="fileBadge(t.name,t.kind)"><component :is="fileIcon(t.name,t.kind)" :size="25"/></span><div class="transfer-main"><strong>{{t.name}}</strong><span>{{t.detail}}</span></div><Check :size="17"/></article><div v-if="!completeTransfers.length" class="empty-state compact-empty"><p>No completed uploads in this browser.</p></div></div></section>
+        <section v-else-if="activeView==='search'" class="page inner-page"><div class="page-title-row"><div><p class="eyebrow">FIND A FILE</p><h1>Search</h1></div><button class="secondary-button" @click="filtersOpen=!filtersOpen"><SlidersHorizontal :size="17"/>Filters</button></div><label class="search-hero"><Search :size="24"/><input v-model="query" placeholder="Try a name or file type"/><button v-if="query" aria-label="Clear search" @click="query=''"><X :size="18"/></button></label><label class="field-help"><input v-model="searchContents" type="checkbox"/> Search file contents</label><p v-if="contentSearching" class="field-help" role="status">Searching inside text files…</p><div class="filter-chips"><button :class="{active:kindFilter==='all'}" @click="setKindFilter('all')">Everything</button><button :class="{active:kindFilter==='image'}" @click="setKindFilter('image')">Photos</button><button :class="{active:kindFilter==='video'}" @click="setKindFilter('video')">Videos</button><button :class="{active:kindFilter==='pdf'}" @click="setKindFilter('pdf')">Documents</button><button :class="{active:kindFilter==='audio'}" @click="setKindFilter('audio')">Audio</button></div><div v-if="filtersOpen" class="search-filter-panel"><label>Protection<select v-model="protectionFilter"><option value="all">Any status</option><option value="protected">Protected</option><option value="pending">Pending</option></select></label><label>Sort<select v-model="sortBy"><option>Recently modified</option><option>Name</option><option>Size</option><option>Type</option></select></label><button class="text-button clear-filters" @click="resetFilters">Clear filters</button></div><p v-if="searchLoading" role="status">Loading files for search…</p><div class="results-heading"><h2>{{query?`${searchItems.length} results`:'Suggested from your drive'}}</h2></div><div class="search-results"><button v-for="item in searchItems" :key="item.id" class="search-result" @click="item.kind==='folder'?openFolder(item):openPreview(item)"><span class="result-thumb" :class="[item.accent,fileVisualClass(item.name,item.kind,item.mimeType)]" :data-file-badge="fileBadge(item.name,item.kind,item.mimeType)"><img v-if="thumbnailUrls[item.id]" :src="thumbnailUrls[item.id]" :alt="item.name"/><component v-else :is="fileIcon(item.name,item.kind,item.mimeType)" :size="28"/><span v-if="['video','audio'].includes(item.kind)" class="media-cover-play compact"><Play :size="10" fill="currentColor"/></span></span><span class="result-copy"><strong>{{item.name}}</strong><small>{{item.detail}}</small></span><ChevronRight :size="17"/></button><div v-if="!searchItems.length&&!searchLoading" class="empty-state"><h3>No files found</h3><p>Try another name or filter.</p></div></div></section>
+        <section v-else-if="activeView==='transfers'" class="page inner-page"><div class="page-title-row"><div><p class="eyebrow">ACTIVITY</p><h1>Transfers</h1><p>Only uploads performed in this browser appear here.</p></div><button class="secondary-button" :disabled="!failedTransfers.length" @click="retry"><Upload :size="17"/>Upload failed file again</button></div><div class="panel transfer-panel"><div class="panel-heading"><h2>In progress</h2><span>{{activeTransfers.length?`${activeTransfers.length} active`:'Idle'}}</span></div><article v-for="t in activeTransfers" :key="t.id" class="transfer-row compact"><span class="transfer-type" :class="[accent(t.kind),fileVisualClass(t.name,t.kind)]" :data-file-badge="fileBadge(t.name,t.kind)"><component :is="fileIcon(t.name,t.kind)" :size="25"/></span><div class="transfer-main"><div><strong>{{t.name}}</strong><span>{{t.detail}}</span></div><div class="progress-track"><span :style="{width:`${t.progress}%`}"></span></div><small>{{t.progress}}%</small></div><RefreshCw class="preview-spinner" :size="17"/></article><div v-if="!activeTransfers.length" class="empty-state"><h3>Nothing is being transferred</h3><p>New uploads will appear here while they are being saved.</p></div></div><div v-if="failedTransfers.length" class="panel transfer-panel completed-panel"><div class="panel-heading"><h2>Needs attention</h2></div><article v-for="t in failedTransfers" :key="t.id" class="transfer-row compact"><span class="transfer-type" :class="[accent(t.kind),fileVisualClass(t.name,t.kind)]" :data-file-badge="fileBadge(t.name,t.kind)"><component :is="fileIcon(t.name,t.kind)" :size="25"/></span><div class="transfer-main"><strong>{{t.name}}</strong><span>{{t.detail}}</span></div><button class="text-button" @click="retry">Choose again</button><button class="icon-button" aria-label="Remove transfer record" @click="removeTransfer(t)"><X :size="17"/></button></article></div><div class="panel transfer-panel completed-panel"><div class="panel-heading"><h2>Completed</h2><button :disabled="!completeTransfers.length" @click="clearCompleted">Clear history</button></div><article v-for="t in completeTransfers" :key="t.id" class="transfer-row compact"><span class="transfer-type" :class="[accent(t.kind),fileVisualClass(t.name,t.kind)]" :data-file-badge="fileBadge(t.name,t.kind)"><component :is="fileIcon(t.name,t.kind)" :size="25"/></span><div class="transfer-main"><strong>{{t.name}}</strong><span>{{t.detail}}</span></div><Check :size="17"/></article><div v-if="!completeTransfers.length" class="empty-state compact-empty"><p>No completed uploads in this browser.</p></div></div></section>
+        <section v-else-if="activeView==='synced'" class="page inner-page">
+          <div class="page-title-row"><div><p class="eyebrow">DEVICE BACKUPS</p><h1>{{syncedTab==='trash'?'Backup trash':syncedPath?syncedTitle:'Synced'}}</h1><p>Copies your devices saved to this node. Turn on Auto sync on your phone to add more.</p></div><div class="view-toggle"><button :class="{active:syncedTab==='apps'}" @click="showSyncedApps">Backups</button><button :class="{active:syncedTab==='trash'}" @click="syncedTab='trash';syncedPath='';void loadSynced()">Backup trash</button></div></div>
+          <p v-if="syncedError" class="capacity-error" role="alert">{{syncedError}}</p>
+          <template v-if="syncedTab==='trash'">
+            <div class="page-title-row"><span></span><button class="danger-quiet" :disabled="syncedBusy||!backupTrash.length" @click="emptyBackupTrash"><Trash2 :size="17"/>Empty backup trash</button></div>
+            <div class="panel trash-panel"><div class="file-list-head"><span>Name</span><span>From</span><span>Size</span><span></span></div><div v-for="object in backupTrash" :key="object.trash_path||object.path" class="trash-row"><span class="row-name"><span class="row-icon" :class="fileVisualClass(object.display_name,remoteKind(object.kind),object.media_type)" :data-file-badge="fileBadge(object.display_name,remoteKind(object.kind),object.media_type)"><component :is="fileIcon(object.display_name,remoteKind(object.kind),object.media_type)" :size="23"/></span><span><strong>{{object.display_name}}</strong></span></span><span>{{object.original_path||object.path}}</span><span>{{object.kind==='folder'?'Folder':formatSize(Number(object.plaintext_size)||0)}}</span><span class="trash-actions"><button :disabled="syncedBusy" @click="restoreBackup(object)"><ArchiveRestore :size="16"/>Restore</button><button class="danger-text-button" :disabled="syncedBusy" @click="purgeBackup(object)">Delete forever</button></span></div><div v-if="!backupTrash.length&&!syncedLoading" class="empty-state"><h3>Backup trash is empty</h3></div></div>
+          </template>
+          <template v-else-if="!syncedPath">
+            <div v-if="syncedLoading&&!syncedFolders.length" class="empty-state roomy-empty" role="status"><RefreshCw :size="25" class="preview-spinner"/><p>Loading your backups…</p></div>
+            <div v-for="app in syncedApps" :key="app.directory" class="panel transfer-panel"><div class="panel-heading"><h2>{{app.name}}</h2><span>{{app.archives.length?`${app.archives.length} backup folder${app.archives.length===1?'':'s'}`:'No backups listed'}}</span></div><article v-for="archive in app.archives" :key="archive.path" class="transfer-row compact"><span class="transfer-type"><Folder :size="22"/></span><div class="transfer-main"><strong>{{archive.deviceRoot.slice(archive.deviceRoot.lastIndexOf('/')+1)}}</strong><span>{{archive.legacy?`Earlier backup · iOS/${app.name}`:app.name}}</span></div><button class="text-button" @click="openSyncedArchive(archive.path,app.name)">Open</button></article><div v-if="!app.archives.length" class="empty-state compact-empty"><p>Turn on {{app.name}} in Auto sync on your phone to copy it here.</p></div></div>
+          </template>
+          <template v-else>
+            <div class="breadcrumbs"><button @click="showSyncedApps">Synced</button><ChevronRight :size="14"/><button v-if="syncedParent" @click="openSynced(syncedParent)">Up</button><span class="folder-count">{{syncedPath}}</span></div>
+            <div v-if="syncedListing" class="empty-state roomy-empty" role="status"><RefreshCw :size="25" class="preview-spinner"/><p>Loading this backup folder…</p></div>
+            <div v-else class="panel trash-panel"><div class="file-list-head"><span>Name</span><span>Modified</span><span>Size</span><span></span></div><div v-for="object in syncedObjects" :key="object.path" class="trash-row"><button class="row-name row-main-button" @click="openBackupObject(object)"><span class="row-icon" :class="fileVisualClass(object.display_name,remoteKind(object.kind),object.media_type)" :data-file-badge="fileBadge(object.display_name,remoteKind(object.kind),object.media_type)"><component :is="fileIcon(object.display_name,remoteKind(object.kind),object.media_type)" :size="23"/></span><span><strong>{{object.display_name}}</strong></span></button><span>{{object.modified_at?new Date(object.modified_at).toLocaleDateString():''}}</span><span>{{object.kind==='folder'?'Folder':formatSize(Number(object.plaintext_size)||0)}}</span><span class="trash-actions"><button v-if="object.kind!=='folder'" :disabled="syncedBusy" @click="downloadBackup(object)"><Download :size="16"/>Download</button><button :disabled="syncedBusy" @click="copyBackup(object)"><Copy :size="16"/>Copy to My files</button><button class="danger-text-button" :disabled="syncedBusy" @click="trashBackup(object)">Move to Trash</button></span></div><div v-if="!syncedObjects.length" class="empty-state"><h3>This folder is empty</h3></div></div>
+          </template>
+        </section>
+        <section v-else-if="activeView==='sharing'" class="page inner-page">
+          <div class="page-title-row"><div><p class="eyebrow">OUTSIDE YOUR DRIVE</p><h1>Sharing</h1><p>Links you shared, and files other people shared with you.</p></div><button class="secondary-button" :disabled="sharesLoading" @click="loadShares"><RefreshCw :size="16" :class="{'preview-spinner':sharesLoading}"/>Refresh</button></div>
+          <div class="panel transfer-panel">
+            <div class="panel-heading"><h2>Save a file shared with you</h2></div>
+            <label class="field-label">Shared link<input v-model="receivedLinkText" spellcheck="false" autocomplete="off" placeholder="https://inoku.uk/share/…" @keydown.enter="openReceivedLink"/></label>
+            <label v-if="receiveNeedsPassword" class="field-label">Share password<input v-model="receivePassword" type="password" autocomplete="off" @keydown.enter="openReceivedLink"/></label>
+            <div class="modal-footer"><button class="secondary-button" :disabled="receiveBusy||!receivedLinkText.trim()" @click="openReceivedLink">{{receiveBusy&&!receivedFile?'Opening…':'Open link'}}</button></div>
+            <template v-if="receivedFile">
+              <label class="field-label">Save as<input v-model="receiveSaveName" :disabled="receiveBusy||receivePinned"/></label>
+              <p class="field-help">Pins the file on your node and adds it to Files.</p>
+              <div class="modal-footer"><button class="primary-button" :disabled="receiveBusy||receivePinned||!receiveSaveName.trim()" @click="saveReceivedFile">{{receivePinned?'Saved on your node':receiveBusy?'Saving…':'Save on my node'}}</button></div>
+            </template>
+            <p v-if="receiveError" class="capacity-error" role="alert">{{receiveError}}</p>
+          </div>
+          <div class="panel transfer-panel">
+            <div class="panel-heading"><h2>Links you shared</h2><span>{{sharesLoading?'Loading…':`${sharedLinks.length} active`}}</span></div>
+            <article v-for="share in sharedLinks" :key="share.token" class="transfer-row compact"><span class="transfer-type"><Link2 :size="22"/></span><div class="transfer-main"><strong>{{share.path}}</strong><span>{{share.viewers_used}} of {{share.max_viewers}} opens · expires {{share.expires_at.slice(0,10)}}{{share.password_protected?' · password':''}}{{share.exhausted?' · used up':''}}</span></div><button class="text-button" @click="copyShareLink(share)"><Copy :size="16"/>Copy link</button><button class="danger-text-button" @click="revokeShare(share)">Revoke</button></article>
+            <div v-if="!sharedLinks.length&&!sharesLoading" class="empty-state compact-empty"><p>No links yet. Open a file’s menu and choose Share.</p></div>
+          </div>
+        </section>
         <section v-else-if="activeView==='trash'" class="page inner-page"><div class="page-title-row"><div><p class="eyebrow">RECOVERY</p><h1>Trash</h1><p>Restore an item or remove it permanently.</p></div><button class="danger-quiet" :disabled="!trashItems.length" @click="emptyTrash"><Trash2 :size="17"/>Empty trash</button></div><div class="notice-card"><Info :size="18"/>Permanent deletion cannot be undone.</div><div class="panel trash-panel"><div class="file-list-head"><span>Name</span><span>Deleted</span><span>Size</span><span></span></div><div v-for="item in trashItems" :key="item.id" class="trash-row"><span class="row-name"><span class="row-icon" :class="[item.accent,fileVisualClass(item.name,item.kind,item.mimeType)]" :data-file-badge="fileBadge(item.name,item.kind,item.mimeType)"><component :is="fileIcon(item.name,item.kind,item.mimeType)" :size="23"/></span><span><strong>{{item.name}}</strong><small>{{item.detail}}</small></span></span><span>{{item.modified}}</span><span>{{item.size}}</span><span class="trash-actions"><button @click="restore(item)"><ArchiveRestore :size="16"/>Restore</button><button class="danger-text-button" @click="deleteForever(item)">Delete forever</button></span></div><div v-if="!trashItems.length" class="empty-state"><h3>Trash is empty</h3></div></div></section>
         <section v-else class="page inner-page settings-page">
           <div class="page-title-row"><div><p class="eyebrow">YOUR LIFEDRIVE</p><h1>Settings</h1><p>See how much space you are using and choose a storage limit.</p></div></div>
@@ -1049,7 +1294,7 @@ onMounted(()=>{
               <div><strong>{{formatSize(serverUsedBytes)}} used</strong><span>{{storageSettings.storage_max}} limit</span></div>
               <div class="capacity-track"><span :style="{width:`${storageUsagePercent}%`}"></span></div>
             </div>
-            <div class="storage-limit-section">
+            <div v-if="pairedBinding?.administrator||demoMode" class="storage-limit-section">
               <div class="storage-limit-heading"><div><p class="eyebrow">STORAGE LIMIT</p><h3>Maximum storage</h3></div><span v-if="storageSettings">{{storageSettings.storage_max}}</span></div>
               <div class="capacity-form">
                 <label><span>Limit</span><div><input v-model="storageLimitGb" inputmode="numeric" pattern="[0-9]*" aria-label="Maximum storage in gigabytes"/><strong>GB</strong></div></label>
@@ -1061,12 +1306,21 @@ onMounted(()=>{
             </div>
             <div class="settings-technical-link"><button class="text-button" @click="modal='info'"><Info :size="16"/>View technical details <ChevronRight :size="15"/></button></div>
           </section>
+          <section class="panel transfer-panel">
+            <div class="panel-heading"><h2>My devices</h2><span>{{devicesLoading?'Loading…':`${devices.filter(row=>row.state==='active').length} active`}}</span></div>
+            <p class="field-help">Pair your own devices with your drive, or invite another person to create their own private drive on this node. To pair another browser, use My devices → Pair a browser on your phone.</p>
+            <div class="modal-footer"><button class="secondary-button" :disabled="deviceBusy" @click="inviteDevice('devices.invite')">Pair another device</button><button v-if="pairedBinding?.administrator" class="secondary-button" :disabled="deviceBusy" @click="inviteDevice('household.invite')">Invite another user</button></div>
+            <p v-if="devicesError" class="capacity-error" role="alert">{{devicesError}}</p>
+            <article v-for="row in pendingDevices" :key="row.request_id" class="transfer-row compact"><span class="transfer-type"><ShieldCheck :size="22"/></span><div class="transfer-main"><strong>{{row.label||'New device'}} is waiting for approval</strong><span>Match code: <code>{{row.verification_code}}</code></span></div><button class="text-button" :disabled="deviceBusy" @click="approveDevice(row)">Approve this device</button></article>
+            <article v-for="row in devices" :key="row.id" class="transfer-row compact"><span class="transfer-type"><Wifi :size="22"/></span><div class="transfer-main"><strong>{{row.label||'Device'}}<template v-if="row.id===pairedBinding?.device_id"> · This device</template></strong><span>{{row.platform}} · {{row.state}}<template v-if="row.last_seen"> · last active {{new Date(row.last_seen*1000).toLocaleString()}}</template></span></div><template v-if="row.state==='active'"><button v-if="pairedBinding?.manage_devices||row.id===pairedBinding?.device_id" class="text-button" :disabled="deviceBusy" @click="renameDevice(row)">Rename</button><button v-if="pairedBinding?.manage_devices&&!row.manage_devices" class="text-button" :disabled="deviceBusy" @click="manageDevice('devices.promote',{device_id:row.id})">Allow device management</button><button v-if="pairedBinding?.manage_devices" class="danger-text-button" :disabled="deviceBusy" @click="removeDevice(row)">Remove access</button></template></article>
+            <template v-if="members.length"><div class="panel-heading"><h2>People on this node</h2></div><article v-for="member in members" :key="member.user_id" class="transfer-row compact"><div class="transfer-main"><strong>{{member.display_name||'Member'}}</strong><span>{{member.state}}{{member.administrator?' · administrator':''}}</span></div></article></template>
+          </section>
         </section>
       </div>
     </main>
     <aside v-if="selected" class="details-drawer" aria-label="File details"><div class="drawer-header"><span>Details</span><button class="icon-button" aria-label="Close details" @click="selected=null"><X :size="19"/></button></div><div class="detail-preview" :class="[selected.accent,fileVisualClass(selected.name,selected.kind,selected.mimeType)]" :data-file-badge="fileBadge(selected.name,selected.kind,selected.mimeType)"><img v-if="thumbnailUrls[selected.id]" :src="thumbnailUrls[selected.id]" :alt="selected.name"/><component v-else :is="fileIcon(selected.name,selected.kind,selected.mimeType)" :size="68"/><span v-if="['video','audio'].includes(selected.kind)" class="media-cover-play large"><Play :size="25" fill="currentColor"/></span></div><div class="drawer-body"><div class="detail-title"><component :is="fileIcon(selected.name,selected.kind,selected.mimeType)" :size="22"/><h2>{{selected.name}}</h2></div><p>{{selected.detail}}</p><div class="drawer-actions"><button v-if="selected.kind==='folder'" @click="openFolder(selected)"><Folder :size="17"/>Open</button><button v-else @click="openPreview(selected)"><Play :size="17"/>Preview</button><button v-if="selected.kind!=='folder'" @click="download(selected)"><Download :size="17"/>Download</button><button @click="openShare(selected)"><Link2 :size="17"/>Share</button><button aria-label="More file actions" @click.stop="menuId=menuId===selected.id?null:selected.id"><MoreHorizontal :size="17"/></button></div><div v-if="menuId===selected.id" class="drawer-action-list" @click.stop="menuId=null"><button @click="openRename(selected)">Rename</button><button @click="openMove(selected)">Move</button><button @click="copyItem(selected)">Copy</button><button class="danger-menu-item" @click="trashItem(selected)">Move to Trash</button></div><dl><div><dt>Kind</dt><dd>{{selected.kind}}</dd></div><div><dt>Size</dt><dd>{{selected.size}}</dd></div><div><dt>Modified</dt><dd>{{selected.modified}}</dd></div><div><dt>Location</dt><dd>{{itemLocation(selected)}}</dd></div></dl><button class="advanced-button" @click="modal='info'">Advanced details <ChevronDown :size="15"/></button></div></aside>
 
-    <div v-if="modal" class="modal-backdrop" :class="{'preview-backdrop':modal==='preview'}" @click.self="modal=null">
+    <div v-if="modal" class="modal-backdrop" :class="{'preview-backdrop':modal==='preview'||modal==='backupPreview'}" @click.self="modal=null">
       <section v-if="modal==='preview'" class="preview-modal" role="dialog" aria-modal="true" :aria-label="`Preview ${modalItem?.name??'file'}`">
         <header class="preview-header"><div><small>{{modalItem?.kind}} · {{modalItem?.size}}</small><h2>{{modalItem?.name}}</h2></div><div class="preview-header-actions"><button class="preview-action" @click="previewDetails"><Info :size="18"/>Details</button><button v-if="modalItem" class="preview-action" @click="download(modalItem)"><Download :size="18"/>Download</button><button v-if="modalItem" class="preview-action preview-more" :aria-label="`More actions for ${modalItem.name}`" @click.stop="menuId=menuId===modalItem.id?null:modalItem.id"><MoreHorizontal :size="20"/></button><div v-if="modalItem&&menuId===modalItem.id" class="item-action-menu preview-action-menu" @click.stop="menuId=null"><button @click="openShare(modalItem)"><Link2 :size="16"/>Share</button><button @click="openRename(modalItem)">Rename</button><button @click="openMove(modalItem)"><Move :size="16"/>Move</button><button @click="copyItem(modalItem)"><Copy :size="16"/>Copy</button><button class="danger-menu-item" @click="trashFromPreview"><Trash2 :size="16"/>Delete — move to Trash</button></div><button class="preview-close" aria-label="Close preview" @click="modal=null"><X :size="23"/></button></div></header>
         <div class="preview-stage">
@@ -1080,6 +1334,17 @@ onMounted(()=>{
           <button v-if="previewItems.length>1" class="preview-nav preview-previous" aria-label="Previous file" @click="navigatePreview(-1)"><ArrowLeft :size="24"/></button><button v-if="previewItems.length>1" class="preview-nav preview-next" aria-label="Next file" @click="navigatePreview(1)"><ArrowRight :size="24"/></button>
         </div>
         <footer class="preview-footer"><span>{{previewItems.findIndex(item=>item.id===modalItem?.id)+1}} of {{previewItems.length}} in {{modalItem?itemLocation(modalItem):'Home'}}</span><span>← → to browse · Esc to close</span></footer>
+      </section>
+      <section v-else-if="modal==='backupPreview'" class="preview-modal" role="dialog" aria-modal="true" :aria-label="`Preview ${backupPreview?.display_name??'file'}`">
+        <header class="preview-header"><div><small>Backup · {{formatSize(Number(backupPreview?.plaintext_size)||0)}}</small><h2>{{backupPreview?.display_name}}</h2></div><div class="preview-header-actions"><button v-if="backupPreview" class="preview-action" :disabled="syncedBusy" @click="downloadBackup(backupPreview)"><Download :size="18"/>Download</button><button v-if="backupPreview" class="preview-action" :disabled="syncedBusy" @click="copyBackup(backupPreview)"><Copy :size="18"/>Copy to My files</button><button class="preview-close" aria-label="Close preview" @click="modal=null"><X :size="23"/></button></div></header>
+        <div class="preview-stage">
+          <div v-if="!backupPreviewUrl" class="preview-placeholder"><RefreshCw class="preview-spinner" :size="32"/><strong>Opening preview…</strong></div>
+          <img v-else-if="backupPreview&&remoteKind(backupPreview.kind)==='image'" class="preview-image" :src="backupPreviewUrl" :alt="backupPreview.display_name"/>
+          <video v-else-if="backupPreview&&remoteKind(backupPreview.kind)==='video'" class="preview-video" :src="backupPreviewUrl" controls autoplay></video>
+          <div v-else-if="backupPreview&&remoteKind(backupPreview.kind)==='audio'" class="preview-audio"><span><FileAudio :size="54"/></span><h3>{{backupPreview.display_name}}</h3><audio :src="backupPreviewUrl" controls autoplay></audio></div>
+          <iframe v-else-if="backupPreview&&remoteKind(backupPreview.kind)==='pdf'" class="preview-pdf" :src="backupPreviewUrl" :title="backupPreview.display_name"></iframe>
+          <div v-else class="preview-placeholder"><h3>{{backupPreview?.display_name}}</h3><p>This file type does not have a browser preview. You can download it to open it in another app.</p></div>
+        </div>
       </section>
       <section v-else-if="modal==='upload'" class="modal-card" role="dialog"><div class="modal-header"><div><p class="eyebrow">ADD TO {{currentFolder?.name?.toUpperCase()??'HOME'}}</p><h2>Upload files</h2></div><button class="icon-button" aria-label="Close" @click="modal=null"><X :size="19"/></button></div><input ref="fileInput" class="visually-hidden" type="file" multiple @change="onFileInput"/><div class="drop-zone" @dragover.prevent @drop.prevent="onDrop"><Upload :size="25"/><strong>Drop files here</strong><p>or choose from your device</p><button class="secondary-button" @click="chooseFiles">Choose files</button></div><div class="prepared-files"><div v-for="f in pendingFiles" :key="`${f.name}-${f.size}`" class="prepared-file"><span class="prepared-file-icon" :class="fileVisualClass(f.name,fileKind(f),f.type)" :data-file-badge="fileBadge(f.name,fileKind(f),f.type)"><component :is="fileIcon(f.name,fileKind(f),f.type)" :size="25"/></span><div><strong>{{f.name}}</strong><small>{{formatSize(f.size)}} · Ready</small></div><Check :size="18"/></div></div><div class="modal-footer"><button class="secondary-button" @click="modal=null">Cancel</button><button class="primary-button" :disabled="uploadRunning||!pendingFiles.length" @click="upload">Upload {{pendingFiles.length||''}} file{{pendingFiles.length===1?'':'s'}}</button></div></section>
       <section v-else-if="modal==='folder'" class="modal-card small-modal" role="dialog"><div class="modal-header"><h2>Create a folder</h2><button class="icon-button" aria-label="Close" @click="modal=null"><X :size="19"/></button></div><label class="field-label">Folder name<input v-model="folderName" autofocus placeholder="e.g. Childhood stories" @keydown.enter="createFolder"/></label><p class="field-help">Created inside {{currentFolder?.name??'Home'}}.</p><div class="modal-footer"><button class="secondary-button" @click="modal=null">Cancel</button><button class="primary-button" :disabled="!folderName.trim()" @click="createFolder">Create folder</button></div></section>
@@ -1098,7 +1363,7 @@ onMounted(()=>{
           <div v-if="sharePasswordEnabled" class="share-password-panel">
             <label class="field-label">Password<div class="share-password-control"><input v-model="sharePassword" aria-label="Share password" autocomplete="off" spellcheck="false" placeholder="4-64 characters"/><button type="button" class="secondary-button" @click="generateSharePassword"><RefreshCw :size="15"/>Generate</button></div></label>
           </div>
-          <p class="field-help">This local preview link works only in this browser until Leither sharing rights are enabled.</p>
+          <p class="field-help">Anyone with the link{{sharePasswordEnabled?' and password':''}} can open this item until it expires or reaches its limit. Revoke it any time from Sharing.</p>
           <div class="modal-footer"><button class="secondary-button" @click="modal=null">Cancel</button><button class="primary-button" :disabled="!shareSettingsValid" @click="createShareLink">Create share link</button></div>
         </template>
         <template v-else>
@@ -1106,28 +1371,6 @@ onMounted(()=>{
           <label v-if="createdShare.password" class="field-label share-created-password">Password<div class="share-copy-control"><input :value="createdShare.password" readonly/><button type="button" class="secondary-button" @click="copySharePassword"><Copy :size="16"/>Copy</button></div></label>
           <p class="field-help">Anyone with the link{{createdShare.password?' and password':''}} can open this item until either limit is reached.</p>
           <label class="field-label share-link-bottom">Share link<div class="share-copy-control"><input :value="shareLink" readonly/><button type="button" class="primary-button" @click="copyLink"><Copy :size="16"/>Copy</button></div></label>
-        </template>
-      </section>
-      <section v-else-if="modal==='requestFiles'" class="modal-card share-modal" role="dialog" aria-modal="true">
-        <div class="modal-header"><div><p class="eyebrow">UPLOAD LINK</p><h2>Request files into {{modalItem?.name??'Home'}}</h2></div><button class="icon-button" aria-label="Close" @click="modal=null"><X :size="19"/></button></div>
-        <template v-if="!shareLink">
-          <p class="share-intro">Anyone with this link and its password can send files into this folder. They cannot browse, open or delete anything.</p>
-          <div class="share-settings">
-            <label class="field-label">Expiry date<input v-model="shareExpiresAt" type="datetime-local" :min="localDateTime(Date.now()+60000)"/></label>
-            <label class="field-label">Size limit per file (MB)<input v-model.number="requestMaxMb" type="number" min="1" max="2048" inputmode="numeric"/></label>
-          </div>
-          <label class="field-label">File limit<input v-model.number="requestMaxUploads" type="number" min="1" max="1000" inputmode="numeric"/></label>
-          <p class="field-help">The link stops accepting files once this many have arrived, however many people send them. The size limit applies to each file, up to 2048 MB (2 GB).</p>
-          <div class="share-password-panel">
-            <label class="field-label">Password (required)<div class="share-password-control"><input v-model="requestPassword" aria-label="Upload link password" autocomplete="off" spellcheck="false" placeholder="4-64 characters"/><button type="button" class="secondary-button" @click="generateRequestPassword"><RefreshCw :size="15"/>Generate</button></div></label>
-          </div>
-          <div class="modal-footer"><button class="secondary-button" @click="modal=null">Cancel</button><button class="primary-button" :disabled="!requestSettingsValid||requestBusy" @click="createRequestLink">{{requestBusy?'Creating…':'Create upload link'}}</button></div>
-        </template>
-        <template v-else>
-          <div class="share-created"><span><Check :size="22"/></span><div><strong>Upload link created</strong><p>Up to {{requestMaxMb}} MB per file · {{requestMaxUploads}} files</p></div></div>
-          <label class="field-label share-created-password">Password<div class="share-copy-control"><input :value="requestPassword" readonly/><button type="button" class="secondary-button" @click="copyRequestPassword"><Copy :size="16"/>Copy</button></div></label>
-          <p class="field-help">Send the password separately from the link.</p>
-          <label class="field-label share-link-bottom">Upload link<div class="share-copy-control"><input :value="shareLink" readonly/><button type="button" class="primary-button" @click="copyLink"><Copy :size="16"/>Copy</button></div></label>
         </template>
       </section>
       <section v-else-if="modal==='update'" class="modal-card update-modal" role="dialog" aria-modal="true" aria-labelledby="update-title">
@@ -1148,15 +1391,9 @@ onMounted(()=>{
         <form class="profile-editor-form" @submit.prevent="saveProfile">
           <div class="profile-modal-scroll">
             <div class="profile-avatar-editor">
-              <button class="profile-avatar-picker" type="button" aria-label="Choose profile picture" @click="chooseProfileAvatar">
-                <img v-if="profileAvatarDataUrl" :src="profileAvatarDataUrl" alt="Profile picture preview"/>
-                <span v-else>{{profileDraftInitials}}</span>
-                <i><Camera :size="17"/></i>
-              </button>
-              <input ref="profileFileInput" class="visually-hidden" type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" @change="onProfileAvatar"/>
+              <span class="profile-avatar-picker" aria-hidden="true"><span>{{profileDraftInitials}}</span></span>
               <label class="field-label profile-display-name">Display name<input v-model="profileDisplayName" name="profile-display-name" autocomplete="nickname" autocapitalize="words" maxlength="80" placeholder="Name shown in LifeDrive"/></label>
             </div>
-            <p v-if="profileAvatarError" class="profile-avatar-error" role="alert">{{profileAvatarError}}</p>
             <div class="profile-fields">
               <label class="field-label">Profile content<textarea v-model="profileBio" maxlength="500" rows="4" placeholder="A short introduction, family note, or anything you want to remember."></textarea><small>{{profileBio.length}} / 500</small></label>
             </div>

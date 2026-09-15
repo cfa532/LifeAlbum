@@ -187,6 +187,8 @@ If the installed runtime cannot keep raw content private, either restrict those 
 
 The identity service must own the enforced entry point. Running it alongside still-accessible legacy author sessions or unrestricted content routes does not provide revocation or isolation. Shared links must be deliberate, scoped exceptions; the existing anonymous upload identity also needs review because its application-derived authority can be assumed on other nodes.
 
+**Decision recorded 2026-09-15 (owner).** An approved device browsing its own drive may read committed file bytes by IPFS CID (`/ipfs/<content_id>`), which Leither serves itself with byte ranges, so video streams and seeks without the interpreter. This deliberately relaxes the raw CID/IPFS retrieval requirement above for convenience: a CID is readable by anyone who holds it, and revoking a device does not revoke CIDs it has already seen. Sharing stays scoped: links issue a share token with its own expiry, viewer limit and optional password, and never hand out a raw CID. Files without a CID yet (backups still being prepared on the node) are read through the authenticated ticket route.
+
 ## 12. Fresh setup and recovery
 
 The user has explicitly removed preservation of existing uploaded files from this feature's requirements. Household setup starts with a new empty personal drive for each user. It does not import the previous drive tree, profile, share links, or device identities, and does not require a legacy owner passport.

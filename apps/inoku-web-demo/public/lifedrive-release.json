@@ -1,6 +1,6 @@
 {
   "product": "LifeDriveServerApp",
-  "version": "0.7.27",
+  "version": "0.7.28",
   "releasedAt": "2026-09-15",
   "command": "npx --yes @inoku/lifedrive@latest --upgrade"
 }

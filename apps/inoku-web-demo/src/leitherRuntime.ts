@@ -311,6 +311,12 @@ export function nodeUrl(): string {
   return resolvedNodeUrl;
 }
 
+// Where another node is, without making it this browser's node. A link someone
+// shared resolves on the sender's node while this page keeps talking to its own.
+export function locateNode(nodeId: string): Promise<string> {
+  return isNodeId(nodeId) ? findNode(nodeId) : Promise.resolve("");
+}
+
 export const LEITHER_NODE_URL = BOOTSTRAP_NODE_URL;
 
 export function requireLeitherRuntime(): void {

@@ -60,7 +60,7 @@ const pendingDeliveries=ref<PendingDelivery[]>([]),pendingBusy=ref("");
 const requestMaxMb=ref(100), requestMaxUploads=ref(5), requestPassword=ref(""), requestBusy=ref(false);
 // My devices, as the phone shows it: this user's devices, requests waiting for
 // approval, and for an administrator the people on this node.
-type DeviceRow={id:string;label:string;platform:string;state:string;last_seen?:number;manage_devices?:boolean;added_at?:number};
+type DeviceRow={id:string;label:string;platform:string;state:string;last_seen?:number;manage_devices?:boolean;added_at?:number;sync_root?:string};
 type PendingDevice={request_id:string;label:string;verification_code:string};
 type MemberRow={user_id:string;display_name:string;state:string;administrator?:boolean};
 const devices=ref<DeviceRow[]>([]),pendingDevices=ref<PendingDevice[]>([]),members=ref<MemberRow[]>([]),devicesLoading=ref(false),deviceBusy=ref(false),devicesError=ref("");
@@ -71,6 +71,8 @@ type SyncedArchive={path:string;deviceRoot:string;legacy:boolean};
 const SYNC_DIRECTORIES:[string,string][]=[["Photos","Photos"],["Files","iOS Files"]];
 const syncedTab=ref<"apps"|"trash">("apps"),syncedFolders=ref<RemoteObject[]>([]),backupTrash=ref<RemoteObject[]>([]),syncedLoading=ref(false),syncedError=ref(""),syncedBusy=ref(false);
 const syncedRoot=ref(""),syncedPath=ref(""),syncedTitle=ref(""),syncedObjects=ref<RemoteObject[]>([]),syncedListing=ref(false);
+// Covers for backup files, by path, drawn the way Files draws its own.
+const syncedThumbs=ref<Record<string,string>>({});
 const backupPreview=ref<RemoteObject|null>(null),backupPreviewUrl=ref("");
 let syncedRun=0;
 // Sharing: links this user published, and a file someone else shared that can
@@ -1039,7 +1041,10 @@ const syncedApps=computed(()=>{
     .sort((a,b)=>rank(a.directory)-rank(b.directory)||a.name.localeCompare(b.name));
 });
 const syncedParent=computed(()=>syncedPath.value&&syncedPath.value!==syncedRoot.value?remoteParentPath(syncedPath.value):"");
-function showSyncedApps(){syncedTab.value="apps";syncedPath.value="";syncedRoot.value="";syncedObjects.value=[];void loadSynced()}
+function showSyncedApps(){syncedTab.value="apps";syncedPath.value="";syncedRoot.value="";syncedObjects.value=[];void loadSynced();void loadDevices()}
+// A backup folder is named by the device that reported it as its sync folder
+// (devices.set_sync_root); one no device has claimed keeps its folder name.
+function syncedDeviceName(root:string){return devices.value.find(device=>device.sync_root===root)?.label||root.slice(root.lastIndexOf("/")+1)}
 async function loadSynced(){
   if(demoMode||authState.value!=="authenticated")return;
   const run=++syncedRun;syncedLoading.value=true;syncedError.value="";
@@ -1059,9 +1064,34 @@ async function openSynced(path:string,title=syncedTitle.value){
     if(run!==syncedRun||syncedPath.value!==path)return;
     syncedObjects.value=listing.objects.filter(object=>remoteParentPath(object.path)===path)
       .sort((a,b)=>Number(b.kind==="folder")-Number(a.kind==="folder")||a.display_name.localeCompare(b.display_name));
+    void loadSyncedThumbnails(run);
     if(listing.truncated)notify("This backup folder listing is incomplete because the node’s listing limit was reached.",6500);
   }catch{if(run===syncedRun)syncedError.value="This backup folder could not be loaded."}
   finally{if(run===syncedRun)syncedListing.value=false}
+}
+// The same covers as Files: an image is its own cover, and a video's is drawn by
+// the node, asked again a few rounds while it answers "pending".
+async function loadSyncedThumbnails(run:number){
+  const media=syncedObjects.value.filter(object=>!syncedThumbs.value[object.path]&&["image","video"].includes(remoteKind(object.kind)));
+  for(const object of media.filter(object=>remoteKind(object.kind)==="image")){
+    if(run!==syncedRun)return;
+    try{const url=await fileContentUrl(object,"backups");if(run!==syncedRun)return;syncedThumbs.value[object.path]=url}catch{/* the file icon stays */}
+  }
+  let waiting=media.filter(object=>remoteKind(object.kind)==="video");
+  for(let round=0;round<4&&waiting.length;round++){
+    const still:RemoteObject[]=[];let delay=3;
+    for(const object of waiting){
+      if(run!==syncedRun)return;
+      try{
+        const poster=await videoPoster(object,"backups");
+        if(run!==syncedRun)return;
+        if(poster.status==="ready"&&poster.bytes)syncedThumbs.value[object.path]=`data:${poster.media_type||"image/jpeg"};base64,${poster.bytes}`;
+        else if(poster.status==="pending"){still.push(object);delay=Math.max(delay,Number(poster.retry_after)||3)}
+      }catch{/* the video icon stays */}
+    }
+    waiting=still;
+    if(waiting.length)await new Promise(resolve=>window.setTimeout(resolve,Math.min(30,delay)*1000));
+  }
 }
 async function openBackupObject(object:RemoteObject){
   if(object.kind==="folder")return openSynced(object.path);
@@ -1121,6 +1151,12 @@ async function loadShares(){
   try{sharedLinks.value=(await listSharesOnLeither()).shares??[]}
   catch{notify("Your share links could not be loaded.")}
   finally{sharesLoading.value=false}
+}
+// The record's path is a location, not a name: an upload link into the drive
+// root is just "/". Say what the link is and where it leads.
+function shareTitle(share:ShareRecordRemote){
+  const name=share.path==="/"?"Files":share.path.slice(share.path.lastIndexOf("/")+1);
+  return share.kind==="upload"?`Upload link to ${name}`:name;
 }
 async function copyShareLink(share:ShareRecordRemote){const link=shareLinkFor(share.token);try{await navigator.clipboard.writeText(link);notify("Link copied to clipboard.")}catch{notify(`Copy the link manually: ${link}`,8000)}}
 async function revokeShare(share:ShareRecordRemote){
@@ -1341,12 +1377,14 @@ onMounted(()=>{
           </template>
           <template v-else-if="!syncedPath">
             <div v-if="syncedLoading&&!syncedFolders.length" class="empty-state roomy-empty" role="status"><RefreshCw :size="25" class="preview-spinner"/><p>Loading your backups…</p></div>
-            <div v-for="app in syncedApps" :key="app.directory" class="panel transfer-panel"><div class="panel-heading"><h2>{{app.name}}</h2><span>{{app.archives.length?`${app.archives.length} backup folder${app.archives.length===1?'':'s'}`:'No backups listed'}}</span></div><article v-for="archive in app.archives" :key="archive.path" class="transfer-row compact"><span class="transfer-type"><Folder :size="22"/></span><div class="transfer-main"><strong>{{archive.deviceRoot.slice(archive.deviceRoot.lastIndexOf('/')+1)}}</strong><span>{{archive.legacy?`Earlier backup · iOS/${app.name}`:app.name}}</span></div><button class="text-button" @click="openSyncedArchive(archive.path,app.name)">Open</button></article><div v-if="!app.archives.length" class="empty-state compact-empty"><p>Turn on {{app.name}} in Auto sync on your phone to copy it here.</p></div></div>
+            <div v-for="app in syncedApps" :key="app.directory" class="panel transfer-panel"><div class="panel-heading"><h2>{{app.name}}</h2><span>{{app.archives.length?`${app.archives.length} backup folder${app.archives.length===1?'':'s'}`:'No backups listed'}}</span></div><button v-for="archive in app.archives" :key="archive.path" type="button" class="transfer-row compact synced-archive-row" @click="openSyncedArchive(archive.path,app.name)"><span class="transfer-type"><Folder :size="22"/></span><span class="transfer-main"><strong>{{syncedDeviceName(archive.deviceRoot)}}</strong><span>{{archive.legacy?`Earlier backup · iOS/${app.name}`:app.name}}</span></span><ChevronRight :size="18"/></button><div v-if="!app.archives.length" class="empty-state compact-empty"><p>Turn on {{app.name}} in Auto sync on your phone to copy it here.</p></div></div>
           </template>
           <template v-else>
-            <div class="breadcrumbs"><button @click="showSyncedApps">Synced</button><ChevronRight :size="14"/><button v-if="syncedParent" @click="openSynced(syncedParent)">Up</button><span class="folder-count">{{syncedPath}}</span></div>
+            <div class="breadcrumbs"><button @click="showSyncedApps">Synced</button><ChevronRight :size="14"/><button v-if="syncedParent" @click="openSynced(syncedParent)">Up</button><span class="folder-count">{{syncedPath}}</span><span class="view-toggle"><button aria-label="Grid view" :class="{active:viewMode==='grid'}" @click="viewMode='grid'"><Grid2X2 :size="17"/></button><button aria-label="List view" :class="{active:viewMode==='list'}" @click="viewMode='list'"><LayoutList :size="18"/></button></span></div>
             <div v-if="syncedListing" class="empty-state roomy-empty" role="status"><RefreshCw :size="25" class="preview-spinner"/><p>Loading this backup folder…</p></div>
-            <div v-else class="panel trash-panel"><div class="file-list-head"><span>Name</span><span>Modified</span><span>Size</span><span></span></div><div v-for="object in syncedObjects" :key="object.path" class="trash-row"><button class="row-name row-main-button" @click="openBackupObject(object)"><span class="row-icon" :class="fileVisualClass(object.display_name,remoteKind(object.kind),object.media_type)" :data-file-badge="fileBadge(object.display_name,remoteKind(object.kind),object.media_type)"><component :is="fileIcon(object.display_name,remoteKind(object.kind),object.media_type)" :size="23"/></span><span><strong>{{object.display_name}}</strong></span></button><span>{{object.modified_at?new Date(object.modified_at).toLocaleDateString():''}}</span><span>{{object.kind==='folder'?'Folder':formatSize(Number(object.plaintext_size)||0)}}</span><span class="trash-actions"><button v-if="object.kind!=='folder'" :disabled="syncedBusy" @click="downloadBackup(object)"><Download :size="16"/>Download</button><button :disabled="syncedBusy" @click="copyBackup(object)"><Copy :size="16"/>Copy to My files</button><button class="danger-text-button" :disabled="syncedBusy" @click="trashBackup(object)">Move to Trash</button></span></div><div v-if="!syncedObjects.length" class="empty-state"><h3>This folder is empty</h3></div></div>
+            <div v-else-if="!syncedObjects.length" class="empty-state"><h3>This folder is empty</h3></div>
+            <div v-else-if="viewMode==='grid'" class="file-grid"><article v-for="object in syncedObjects" :key="object.path" class="file-card" tabindex="0" @click="openBackupObject(object)" @keydown.enter="openBackupObject(object)"><div class="thumbnail" :class="fileVisualClass(object.display_name,remoteKind(object.kind),object.media_type)" :data-file-badge="fileBadge(object.display_name,remoteKind(object.kind),object.media_type)"><img v-if="syncedThumbs[object.path]" class="content-thumbnail" :src="syncedThumbs[object.path]" :alt="object.display_name"/><component v-else :is="fileIcon(object.display_name,remoteKind(object.kind),object.media_type)" :size="48"/><span v-if="['video','audio'].includes(remoteKind(object.kind))" class="media-cover-play"><Play :size="21" fill="currentColor"/></span><button class="card-menu visible" :aria-label="`More actions for ${object.display_name}`" @click.stop="menuId=menuId===`backup:${object.path}`?null:`backup:${object.path}`"><Ellipsis :size="18"/></button></div><div v-if="menuId===`backup:${object.path}`" class="item-action-menu card-action-menu" role="menu" @click.stop="menuId=null"><button v-if="object.kind==='folder'" @click="openBackupObject(object)">Open</button><button v-if="object.kind!=='folder'" :disabled="syncedBusy" @click="downloadBackup(object)"><Download :size="16"/>Download</button><button :disabled="syncedBusy" @click="copyBackup(object)"><Copy :size="16"/>Copy to My files</button><button class="danger-menu-item" :disabled="syncedBusy" @click="trashBackup(object)"><Trash2 :size="16"/>Move to Trash</button></div><div class="file-card-copy"><strong>{{object.display_name}}</strong><span>{{object.kind==='folder'?'Folder':formatSize(Number(object.plaintext_size)||0)}}</span></div></article></div>
+            <div v-else class="file-list"><div class="file-list-head"><span>Name</span><span>Modified</span><span>Size</span><span></span></div><div v-for="object in syncedObjects" :key="object.path" class="file-row file-row-functional"><button class="row-main-button" @click="openBackupObject(object)"><span class="row-name"><span class="row-icon" :class="fileVisualClass(object.display_name,remoteKind(object.kind),object.media_type)" :data-file-badge="fileBadge(object.display_name,remoteKind(object.kind),object.media_type)"><img v-if="syncedThumbs[object.path]" class="row-thumbnail" :src="syncedThumbs[object.path]" :alt="object.display_name"/><component v-else :is="fileIcon(object.display_name,remoteKind(object.kind),object.media_type)" :size="28"/><span v-if="['video','audio'].includes(remoteKind(object.kind))" class="media-cover-play compact"><Play :size="10" fill="currentColor"/></span></span><strong>{{object.display_name}}</strong></span><span>{{object.modified_at?new Date(object.modified_at).toLocaleDateString():'—'}}</span><span>{{object.kind==='folder'?'Folder':formatSize(Number(object.plaintext_size)||0)}}</span><span class="row-status"></span></button><button class="icon-button row-more" :aria-label="`More actions for ${object.display_name}`" @click.stop="menuId=menuId===`backup:${object.path}`?null:`backup:${object.path}`"><Ellipsis :size="18"/></button><div v-if="menuId===`backup:${object.path}`" class="item-action-menu" role="menu" @click.stop="menuId=null"><button v-if="object.kind!=='folder'" :disabled="syncedBusy" @click="downloadBackup(object)"><Download :size="16"/>Download</button><button :disabled="syncedBusy" @click="copyBackup(object)"><Copy :size="16"/>Copy to My files</button><button class="danger-menu-item" :disabled="syncedBusy" @click="trashBackup(object)"><Trash2 :size="16"/>Move to Trash</button></div></div></div>
           </template>
         </section>
         <section v-else-if="activeView==='sharing'" class="page inner-page">
@@ -1370,7 +1408,7 @@ onMounted(()=>{
           </div>
           <div class="panel transfer-panel">
             <div class="panel-heading"><h2>Links you shared</h2><span>{{sharesLoading?'Loading…':`${sharedLinks.length} active`}}</span></div>
-            <article v-for="share in sharedLinks" :key="share.token" class="transfer-row compact"><span class="transfer-type"><Link2 :size="22"/></span><div class="transfer-main"><strong>{{share.path}}</strong><span>{{share.viewers_used}} of {{share.max_viewers}} {{share.kind==='upload'?'files':'opens'}} · expires {{share.expires_at.slice(0,10)}}{{share.password_protected?' · password':''}}{{share.exhausted?' · used up':''}}</span></div><button class="text-button" @click="copyShareLink(share)"><Copy :size="16"/>Copy link</button><button class="danger-text-button" @click="revokeShare(share)">Revoke</button></article>
+            <article v-for="share in sharedLinks" :key="share.token" class="transfer-row compact"><span class="transfer-type"><Link2 :size="22"/></span><div class="transfer-main"><strong>{{shareTitle(share)}}</strong><span>{{share.viewers_used}} of {{share.max_viewers}} {{share.kind==='upload'?'files':'opens'}} · expires {{share.expires_at.slice(0,10)}}{{share.password_protected?' · password':''}}{{share.exhausted?' · used up':''}}</span></div><button class="text-button" @click="copyShareLink(share)"><Copy :size="16"/>Copy link</button><button class="danger-text-button" @click="revokeShare(share)">Revoke</button></article>
             <div v-if="!sharedLinks.length&&!sharesLoading" class="empty-state compact-empty"><p>No links yet. Open a file’s menu and choose Share.</p></div>
           </div>
         </section>

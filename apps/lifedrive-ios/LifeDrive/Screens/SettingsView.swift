@@ -71,6 +71,8 @@ struct SettingsView: View {
                     NavigationLink("Auto sync") {
                         AutoSyncView(sync: model.autoSync, nodeID: identity.nodeID)
                     }
+                    // Also in the Files root's "…" menu, where it was too hard to find.
+                    NavigationLink("Sharing") { SharingView() }
                 }
             }
 

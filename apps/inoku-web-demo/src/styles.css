@@ -1581,6 +1581,23 @@ h1 {
   grid-template-columns: 40px minmax(0, 1fr) auto;
 }
 
+/* A whole backup row opens its folder. */
+.synced-archive-row {
+  width: 100%;
+  border-right: 0;
+  border-bottom: 0;
+  border-left: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.synced-archive-row:hover {
+  background: rgba(228, 235, 230, 0.45);
+}
+
 .transfer-type {
   width: 42px;
   height: 42px;

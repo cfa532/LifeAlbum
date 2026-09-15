@@ -137,7 +137,7 @@ struct SharingView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
                         Image(systemName: share.isUploadLink ? "tray.and.arrow.down" : "link")
-                        Text(share.path).font(.callout.weight(.medium)).lineLimit(1)
+                        Text(title(for: share)).font(.callout.weight(.medium)).lineLimit(1)
                         Spacer()
                         if share.exhausted {
                             Text("Used up").font(.caption2).foregroundStyle(.orange)
@@ -176,6 +176,13 @@ struct SharingView: View {
             : "\(size) · for \(delivery.destination)"
         guard let discardAt = delivery.discardAt else { return origin }
         return "\(origin) · discarded \(discardAt.formatted(date: .abbreviated, time: .omitted)) unless kept"
+    }
+
+    /// The record's path is a location, not a name: an upload link into the
+    /// drive root is just "/". Say what the link is and where it leads.
+    private func title(for share: ShareRecord) -> String {
+        let name = share.path == "/" ? "Files" : (share.path as NSString).lastPathComponent
+        return share.isUploadLink ? "Upload link to \(name)" : name
     }
 
     private func detail(for share: ShareRecord) -> String {

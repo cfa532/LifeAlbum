@@ -109,7 +109,12 @@ export async function beginBrowserPairing(label: string) {
   const proof = ["lifedrive-browser-pair/v1",requestID,info.node_id,info.app_id,publicKey,String(expires),label].join("\n");
   const signature = base64url(ed25519.sign(new TextEncoder().encode(proof),privateKey));
   saved = {privateKey,publicKey,invitation:{type:"lifedrive-browser-pair",version:1,transport:"leither",transport_key:info.transport_key,node_id:info.node_id,app_id:info.app_id,endpoint:nodeUrl(),request_id:requestID,secret:"",expires}};
-  const query = new URLSearchParams({r:requestID,n:info.node_id,a:info.app_id,k:publicKey,x:String(expires),l:label,s:signature,t:info.transport_key});
+  // Percent-encode each value rather than using URLSearchParams, which writes a
+  // space as "+". The phone parses this as a URI, where "+" stays literal, so a
+  // label such as "Chrome Mac 1" came back as "Chrome+Mac+1" and failed the
+  // signature over the original label.
+  const fields: Record<string,string> = {r:requestID,n:info.node_id,a:info.app_id,k:publicKey,x:String(expires),l:label,s:signature,t:info.transport_key};
+  const query = Object.entries(fields).map(([key,value])=>`${key}=${encodeURIComponent(value)}`).join("&");
   return {payload:`lifedrive://browser-pair/v1?${query}`,expires};
 }
 

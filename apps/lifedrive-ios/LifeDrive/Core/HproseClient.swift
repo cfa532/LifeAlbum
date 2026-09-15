@@ -119,8 +119,14 @@ enum LifeDrive {
     /// a secure context, so it is stuck on the slow route no matter what it
     /// knows. A page served *by* the node has a private origin already, and the
     /// question never arises.
+    ///
+    /// The page is addressed as the published object `/mm/<app>:last/`, not as
+    /// `/entry?aid=`. Leither serves `/mm/` directly, while `/entry` runs the
+    /// MApp to return the same `index.html` and so waits behind every call
+    /// already queued for LifeDrive's interpreter -- measured at 24 s for a
+    /// pairing link that `/mm/` served in about a millisecond.
     static func nodeClientURL(at node: URL) -> URL? {
-        URL(string: "\(node.absoluteString)/entry?aid=\(appID)&ver=last")
+        URL(string: "\(node.absoluteString)/mm/\(appID):\(appVersion)/")
     }
 
     /// Whether an address is on the household's own network rather than out on

@@ -145,7 +145,7 @@ struct SharingView: View {
                 shareRow(share)
             }
             if !model.shares.contains(where: { !$0.isUploadLink }) {
-                Text("No links yet. Swipe or long-press a file to share it.")
+                Text("No links yet. Hold a file or folder and choose Share.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
         }

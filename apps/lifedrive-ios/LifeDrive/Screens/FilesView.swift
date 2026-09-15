@@ -528,7 +528,6 @@ struct FilesView: View {
         Button(role: .destructive) { Task { await model.trash(object) } } label: {
             Label("Delete", systemImage: "trash")
         }
-        Button { sharing = object } label: { Label("Share", systemImage: "link") }.tint(.blue)
     }
 
     /// Both layouts use this one action list, including the managed Share flow.
@@ -539,7 +538,7 @@ struct FilesView: View {
                 downloading = object
             })
         }
-        // The same composer the swipe action opens: a link to this file or folder.
+        // A link to this file or folder, through the share composer.
         actions.append(FileItemMenuAction(id: "share", title: "Share", icon: "link") {
             sharing = object
         })

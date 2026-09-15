@@ -978,7 +978,9 @@ final class AppModel: ObservableObject {
     }
 
     func shareLink(for share: ShareRecord) async -> String {
-        if !share.isUploadLink, let nodeID = identity?.nodeID {
+        // Upload links use the same public link as shares: it opens the sender's
+        // node in a browser, whose share page offers the upload form.
+        if let nodeID = identity?.nodeID {
             return SharedFileLink.shareURL(token: share.token, nodeID: nodeID).absoluteString
         }
         guard let node = await client?.nodeURL() else { return "" }

@@ -171,6 +171,8 @@ struct PendingDelivery: Identifiable, Hashable, Sendable {
     let kind: String
     let size: Int64
     let destination: String
+    /// When the node discards it unless it is kept.
+    let discardAt: Date?
 
     var id: String { pendingPath }
 
@@ -182,5 +184,6 @@ struct PendingDelivery: Identifiable, Hashable, Sendable {
         kind = record["kind"]?.stringValue ?? "file"
         size = record["plaintext_size"]?.intValue ?? 0
         destination = record["destination"]?.stringValue ?? ""
+        discardAt = record["discard_at"]?.intValue.map { Date(timeIntervalSince1970: TimeInterval($0)) }
     }
 }

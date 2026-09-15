@@ -18,7 +18,7 @@ struct SharedFileView: View {
             Form {
                 if let file {
                     Section {
-                        Label(file.name, systemImage: file.isFolder ? "folder" : "doc")
+                        Label(file.name, systemImage: file.isUploadLink ? "tray.and.arrow.down" : file.isFolder ? "folder" : "doc")
                         if let cid = file.cid {
                             TextField("Save as", text: $saveName).disabled(busy || pinned)
                             Text(cid).font(.caption.monospaced()).textSelection(.enabled)
@@ -30,12 +30,12 @@ struct SharedFileView: View {
                                  : "Pins the IPFS file on your paired node and adds it to Files. To save to iPhone later, use its context menu in Files.")
                                 .font(.footnote).foregroundStyle(.secondary)
                         }
-                        if file.cid == nil {
+                        if file.cid == nil && !file.isUploadLink {
                             Text("This node did not provide an IPFS CID. Update the sender’s node and reopen this link to save it.")
                                 .font(.footnote).foregroundStyle(.secondary)
                         }
                         if let url = file.url {
-                            Link(file.isFolder ? "Open shared folder" : "Open file", destination: url)
+                            Link(file.isUploadLink ? "Send files in your browser" : file.isFolder ? "Open shared folder" : "Open file", destination: url)
                         }
                     }
                 } else if needsPassword {

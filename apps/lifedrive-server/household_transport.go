@@ -11,11 +11,12 @@ import (
 // The endpoint is fixed to this node. The helper supplies Leither's Hprose
 // transport without importing network packages into the interpreter.
 type householdStub struct {
-	HouseholdShareOpen func(string, string, string) (string, error) `timeout:"60000"`
-	HouseholdInfo      func() (string, error)                       `timeout:"5000"`
-	HouseholdClose     func() error                                 `timeout:"1000"`
-	HouseholdRequest   func(string) (string, error)                 `timeout:"60000"`
-	HouseholdFile      func(string, int64) (string, error)          `timeout:"60000"`
+	HouseholdShareOpen  func(string, string, string) (string, error) `timeout:"60000"`
+	HouseholdInfo       func() (string, error)                       `timeout:"5000"`
+	HouseholdClose      func() error                                 `timeout:"1000"`
+	HouseholdRequest    func(string) (string, error)                 `timeout:"60000"`
+	HouseholdFile       func(string, int64) (string, error)          `timeout:"60000"`
+	HouseholdLinkUpload func(string) (string, error)                 `timeout:"60000"`
 }
 
 func entryHouseholdInfo(c *ctx) (any, error) {
@@ -165,6 +166,50 @@ func entryHouseholdShareOpen(c *ctx) (any, error) {
 		default:
 			return fail(c, "lifedrive.share.open_failed", "error.share.open_failed", true), nil
 		}
+	}
+	return ok(c, value), nil
+}
+
+// A visitor's delivery over an upload link. Only the token, the visitor's own
+// receipt, the password digest and the transfer fields are forwarded: the
+// identity service owns the link record, the size and file limits, and the
+// holding folder the file lands in. A chunk travels base64-encoded inside the
+// packet, within the same bound as a household request.
+func entryHouseholdLinkUpload(c *ctx, op string) (any, error) {
+	if failure := versionFailure(c); failure != nil {
+		return failure, nil
+	}
+	token, viewer, password := c.str("token"), c.str("viewer"), c.str("password_hash")
+	if !validToken(token) || !validToken(viewer) || (password != "" && !validPasswordDigest(password)) {
+		return fail(c, "lifedrive.share.invalid_token", "error.share.invalid_token", false), nil
+	}
+	request := map[string]string{"op": op, "token": token, "viewer": viewer, "password_hash": password,
+		"name": c.str("name"), "size": c.str("size"), "upload_id": c.str("upload_id"), "offset": c.str("offset")}
+	if op == "write" {
+		chunk, err := chunkArg(c.args)
+		if err != nil || len(chunk) == 0 || len(chunk) > uploadMaxChunkSize {
+			return fail(c, "lifedrive.request.invalid_chunk", "error.request.invalid_chunk", false), nil
+		}
+		request["chunk"] = base64.StdEncoding.EncodeToString(chunk)
+	}
+	packet, err := json.Marshal(request)
+	if err != nil {
+		return fail(c, "lifedrive.upload.begin_failed", "error.upload.begin_failed", true), nil
+	}
+	rpc := householdClient()
+	defer rpc.HouseholdClose()
+	raw, err := rpc.HouseholdLinkUpload(string(packet))
+	value, err := householdResponse(raw, err)
+	if err != nil {
+		return fail(c, "lifedrive.upload.write_failed", "error.upload.write_failed", true), nil
+	}
+	if code, _ := value["link_error"].(string); code != "" {
+		retryable := code == "lifedrive.upload.begin_failed" || code == "lifedrive.upload.write_failed" || code == "lifedrive.upload.complete_failed"
+		key := "error." + strings.TrimPrefix(code, "lifedrive.")
+		if details, _ := value["details"].(map[string]any); details != nil {
+			return failDetails(c, code, key, retryable, details), nil
+		}
+		return fail(c, code, key, retryable), nil
 	}
 	return ok(c, value), nil
 }

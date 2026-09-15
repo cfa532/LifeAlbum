@@ -421,6 +421,33 @@ export async function uploadOverLink(
   }
 }
 
+export type PendingDelivery = {
+  pending_path: string; token: string; display_name: string; kind: string;
+  plaintext_size: number; media_type: string; destination: string;
+  // Unix seconds when the node discards it unless it is kept.
+  discard_at?: number;
+};
+
+// What an anonymous sender delivered over an upload link and nobody has agreed
+// to yet. It waits in the drive's holding area until the owner keeps or
+// discards it. See docs/LIFEDRIVE_PENDING_DELIVERIES.md.
+export async function listPendingDeliveries() {
+  const result = await run<{ deliveries: PendingDelivery[] }>("pending_list");
+  return Array.isArray(result.deliveries) ? result.deliveries : [];
+}
+
+// destinationParent overrides the folder the link named, which is the only way
+// to accept a delivery whose link has since been revoked or expired.
+export async function acceptPendingDelivery(pendingPath: string, destinationParent = "") {
+  return run<{ destination_path: string; accepted: boolean }>("pending_accept", {
+    pending_path: pendingPath, destination_parent: destinationParent,
+  });
+}
+
+export async function rejectPendingDelivery(pendingPath: string) {
+  return run<{ rejected: boolean }>("pending_reject", { pending_path: pendingPath });
+}
+
 // changed reports whether the drive gained the folder. It is false when the
 // folder was already there, which is worth telling the owner apart from having
 // just made it.

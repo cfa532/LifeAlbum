@@ -211,7 +211,7 @@ func (rt *runtime) uploadComplete(sid string, u *user, values map[string]string)
 	if handle == "" || declared < 0 || !validMID(scratch) {
 		return nil, fmt.Errorf("lifedrive.request.invalid_completion")
 	}
-	_, err := normalizeObjectPath(values["target_path"])
+	_, err := uploadTargetPath(values["target_path"])
 	if err != nil {
 		return nil, fmt.Errorf("lifedrive.upload.complete_failed")
 	}
@@ -242,7 +242,7 @@ func (rt *runtime) uploadComplete(sid string, u *user, values map[string]string)
 // Both the legacy transfer and the durable node queue publish through this
 // commit boundary. Only the node worker can supply an already finalized file.
 func (rt *runtime) publishUpload(sid string, u *user, values map[string]string, actual int64, finalized bool) (map[string]any, error) {
-	target, err := normalizeObjectPath(values["target_path"])
+	target, err := uploadTargetPath(values["target_path"])
 	if err != nil {
 		return nil, fmt.Errorf("lifedrive.upload.complete_failed")
 	}

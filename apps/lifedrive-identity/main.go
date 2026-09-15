@@ -203,6 +203,7 @@ func start(path string, issue bool) error {
 	}
 	go s.processStagedUploads()
 	go s.expireShares()
+	go s.sweepLinkUploads()
 	mux := http.NewServeMux()
 	if cfg.Transport == "leither" {
 		mux.Handle("/ws3/", s.householdRPC())
@@ -740,6 +741,9 @@ func serialDriveOperation(op string) bool {
 // across the full staged-tree edit/flush/commit (and rollback). Serializing only
 // the final MiMei commit cannot protect a shared staging tree from lost edits.
 func (s *service) entry(u *user, d *device, r request) (any, error) {
+	if r.Op == "pending_list" || r.Op == "pending_accept" || r.Op == "pending_reject" {
+		return s.pendingEntry(u, d, r)
+	}
 	if r.Op == "share_create" || r.Op == "share_list" || r.Op == "share_revoke" {
 		area, err := storageArea(r.Values["storage_area"])
 		if err != nil {

@@ -68,3 +68,35 @@ no way to find out otherwise.
 A delivery still counts against the link when it lands, not when it is accepted.
 Refunding a rejected file would let a sender the owner is refusing retry
 indefinitely.
+
+## Household mode
+
+A household drive is private to its user, so the MApp entries above cannot
+write deliveries into it: they wrote with an application session granted on a
+node-wide drive. In household mode the identity service owns the whole path,
+in `apps/lifedrive-identity/link_uploads.go`, with the same rules:
+
+- `share_create` with kind `upload` records a link for a committed Files folder
+  (the root included). A password and a per-file size limit up to 2048 MB are
+  required. Nothing is published; `share_list` and `share_revoke` include it.
+- A visitor opens the link through `share_open`, which returns its limits
+  without counting an opening. `link_upload_begin`, `_write`, `_complete` and
+  `_abort` stay the public MApp entries; in household mode each forwards the
+  token, the visitor's receipt, the password digest and the transfer fields to
+  the service over the loopback `HouseholdLinkUpload` call. The service checks
+  the link on every call and writes with the link owner's own authority through
+  the native upload path.
+- The file lands at `/.lifedrive-pending/<token>/<name> (<receipt>)<ext>` in the
+  owner's Files, counts against the link when it lands, and the sender is told it
+  is held for the owner.
+- `pending_list`, `pending_accept` and `pending_reject` arrive signed from the
+  owner's devices and are served natively under the per-drive gate. A revoked or
+  expired link leaves its deliveries with no destination, and accepting one then
+  needs `destination_parent`.
+- A delivery left unkept for 30 days is discarded, exactly as Discard would.
+  Leither's listings carry no file times, so the service records each arrival in
+  its state; `pending_list` reports `discard_at` and both clients show the date.
+- A transfer idle for 30 minutes releases its staging object. Transfers in
+  progress are saved in the service state, and a restart releases them all,
+  because their write handles belonged to the previous process. The clean-up
+  runs every minute, not only when another visitor call arrives.

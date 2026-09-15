@@ -28,6 +28,11 @@ type managedShare struct {
 	Version      string          `json:"version,omitempty"`
 	CID          string          `json:"cid,omitempty"`
 	Revoked      bool            `json:"revoked,omitempty"`
+	// An upload link (Kind "upload") publishes nothing: Path is the Files folder
+	// that kept deliveries go to, MaxBytes limits each file, and Uploads counts
+	// files that landed against MaxViewers.
+	MaxBytes int64 `json:"max_bytes,omitempty"`
+	Uploads  int   `json:"uploads,omitempty"`
 }
 
 func shareToken(value string) bool {
@@ -50,10 +55,14 @@ func (r *managedShare) expired() bool {
 	return err != nil || !time.Now().Before(expiry)
 }
 func (r *managedShare) view() map[string]any {
+	used := len(r.Viewers)
+	if r.Kind == "upload" {
+		used = r.Uploads
+	}
 	return map[string]any{"token": r.Token, "path": r.Path, "kind": r.Kind,
 		"created_at": r.CreatedAt, "expires_at": r.ExpiresAt, "max_viewers": r.MaxViewers,
-		"viewers_used": len(r.Viewers), "password_protected": r.PasswordHash != "",
-		"max_bytes": 0, "exhausted": len(r.Viewers) >= r.MaxViewers}
+		"viewers_used": used, "password_protected": r.PasswordHash != "",
+		"max_bytes": r.MaxBytes, "exhausted": used >= r.MaxViewers}
 }
 
 // Called with s.mu held. The drive gate protects publication against file
@@ -70,7 +79,7 @@ func (s *service) shareEntry(u *user, d *device, request request) (map[string]an
 	if request.Op == "share_list" {
 		records := []*managedShare{}
 		for _, r := range s.state.Shares {
-			if r.UserID == u.ID && !r.Revoked && !r.expired() && r.CID != "" {
+			if r.UserID == u.ID && !r.Revoked && !r.expired() && (r.CID != "" || r.Kind == "upload") {
 				records = append(records, r)
 			}
 		}
@@ -110,16 +119,22 @@ func (s *service) shareEntry(u *user, d *device, request request) (map[string]an
 	if err != nil {
 		return nil, err
 	}
-	path, err := normalizeObjectPath(values["path"])
-	if err != nil {
+	kind := values["kind"]
+	if kind != "file" && kind != "folder" && kind != "upload" {
+		return nil, errors.New("lifedrive.share.invalid_kind")
+	}
+	// An upload link names the folder deliveries go to, which may be the root.
+	var path string
+	if kind == "upload" {
+		path, err = normalizeDirectory(values["path"])
+	} else {
+		path, err = normalizeObjectPath(values["path"])
+	}
+	if err != nil || kind == "upload" && area != "files" {
 		return nil, errors.New("lifedrive.share.invalid_path")
 	}
 	if s.stagedMutationPending(u.ID, area, request) {
 		return nil, errors.New("This backup is still being prepared on your node. Try sharing it shortly.")
-	}
-	kind := values["kind"]
-	if kind != "file" && kind != "folder" {
-		return nil, errors.New("Only file and folder sharing is available in household mode.")
 	}
 	expires, err := time.Parse(time.RFC3339, values["expires_at"])
 	if err != nil || !expires.After(time.Now()) {
@@ -132,6 +147,26 @@ func (s *service) shareEntry(u *user, d *device, request request) (map[string]an
 	password := values["password_hash"]
 	if password != "" && !shareDigest(password) {
 		return nil, errors.New("lifedrive.share.invalid_password")
+	}
+	// An upload link is a write path, so it never exists without a password,
+	// and each file has a size limit.
+	maxBytes := int64(0)
+	if kind == "upload" {
+		if password == "" {
+			return nil, errors.New("lifedrive.share.password_required")
+		}
+		if maxBytes = parseInt64(values["max_bytes"], 0); maxBytes < 1 || maxBytes > maxUploadLinkBytes {
+			return nil, errors.New("lifedrive.share.invalid_size_limit")
+		}
+		s.mu.Unlock()
+		exists := s.runtime.folderExists(owner, path)
+		s.mu.Lock()
+		if !exists {
+			return nil, errors.New("lifedrive.share.invalid_path")
+		}
+		if s.fatal || u.State != "active" || !active(d) {
+			return nil, errors.New("device access revoked or not enrolled")
+		}
 	}
 	if _, exists := s.state.Shares[token]; exists {
 		return nil, errors.New("lifedrive.share.invalid_token")
@@ -147,11 +182,14 @@ func (s *service) shareEntry(u *user, d *device, request request) (map[string]an
 	}
 	record := &managedShare{Token: token, UserID: u.ID, Area: area, Path: path, Kind: kind,
 		CreatedAt: time.Now().UTC().Format(time.RFC3339), ExpiresAt: expires.UTC().Format(time.RFC3339),
-		MaxViewers: limit, PasswordHash: password, Viewers: map[string]bool{}}
+		MaxViewers: limit, PasswordHash: password, Viewers: map[string]bool{}, MaxBytes: maxBytes}
 	// Reserve before publication so an interrupted request can be cleaned up.
 	s.state.Shares[token] = record
 	if err := s.save(); err != nil {
 		return nil, err
+	}
+	if kind == "upload" {
+		return map[string]any{"share": record.view()}, nil
 	}
 	snapshot := *record
 	s.mu.Unlock()
@@ -242,7 +280,7 @@ func (s *service) openManagedShare(token, viewer, password string) (map[string]a
 		return nil, errors.New("lifedrive.share.invalid_token")
 	}
 	r := s.state.Shares[token]
-	if r == nil || r.Revoked || r.CID == "" {
+	if r == nil || r.Revoked || (r.CID == "" && r.Kind != "upload") {
 		return nil, errors.New("lifedrive.share.not_found")
 	}
 	owner := s.state.Users[r.UserID]
@@ -259,6 +297,23 @@ func (s *service) openManagedShare(token, viewer, password string) (map[string]a
 		if subtle.ConstantTimeCompare([]byte(password), []byte(r.PasswordHash)) != 1 {
 			return nil, errors.New("lifedrive.share.password_invalid")
 		}
+	}
+	// An upload link names no file and counts deliveries rather than opens, so
+	// opening it records nothing. The visitor gets the form and the limits.
+	if r.Kind == "upload" {
+		if r.PasswordHash == "" {
+			return nil, errors.New("lifedrive.share.not_found")
+		}
+		if r.Uploads >= r.MaxViewers {
+			return nil, errors.New("lifedrive.share.exhausted")
+		}
+		name := baseName(r.Path)
+		if name == "" {
+			name = "Home"
+		}
+		view := r.view()
+		view["path"] = "/" + baseName(r.Path)
+		return map[string]any{"share": view, "share_mid": "", "name": name, "content_id": ""}, nil
 	}
 	if r.Viewers == nil {
 		r.Viewers = map[string]bool{}
@@ -281,16 +336,20 @@ func (s *service) openManagedShare(token, viewer, password string) (map[string]a
 // s.mu and the owner's drive gate are held by the caller. Repeatable cleanup
 // also handles interrupted publication using the token's deterministic MiMei.
 func (s *service) removeShare(u *user, r *managedShare) error {
-	owner, err := storageUser(u, r.Area)
-	if err != nil {
-		return err
-	}
-	snapshot := *r
-	s.mu.Unlock()
-	err = s.runtime.removeManagedShare(owner, snapshot)
-	s.mu.Lock()
-	if err != nil {
-		return fmt.Errorf("The link is disabled, but published-copy cleanup will retry: %w", err)
+	// An upload link published no copy. Its deliveries stay waiting for the
+	// owner, who then names the folder they go to.
+	if r.Kind != "upload" {
+		owner, err := storageUser(u, r.Area)
+		if err != nil {
+			return err
+		}
+		snapshot := *r
+		s.mu.Unlock()
+		err = s.runtime.removeManagedShare(owner, snapshot)
+		s.mu.Lock()
+		if err != nil {
+			return fmt.Errorf("The link is disabled, but published-copy cleanup will retry: %w", err)
+		}
 	}
 	delete(s.state.Shares, r.Token)
 	return s.save()
@@ -324,7 +383,7 @@ func (s *service) expireShares() {
 		s.mu.Lock()
 		tokens := []string{}
 		for token, r := range s.state.Shares {
-			if r.Revoked || r.expired() || r.CID == "" {
+			if r.Revoked || r.expired() || (r.CID == "" && r.Kind != "upload") {
 				tokens = append(tokens, token)
 			}
 		}
@@ -339,7 +398,7 @@ func (s *service) expireShares() {
 			}
 			unlock := s.lockDrive(u.DriveMID)
 			r = s.state.Shares[token]
-			if !s.fatal && r != nil && (r.Revoked || r.expired() || r.CID == "") {
+			if !s.fatal && r != nil && (r.Revoked || r.expired() || (r.CID == "" && r.Kind != "upload")) {
 				r.Revoked = true
 				if s.save() == nil {
 					_ = s.removeShare(u, r)

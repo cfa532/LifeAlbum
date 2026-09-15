@@ -20,7 +20,7 @@ struct SharingView: View {
 
     var body: some View {
         List {
-            if model.identity?.household == nil { waiting }
+            waiting
             links
         }
         .navigationTitle("Sharing")
@@ -122,16 +122,14 @@ struct SharingView: View {
 
     @ViewBuilder
     private var links: some View {
-        if model.identity?.household == nil {
-            Section {
-                Button {
-                    composingUploadLink = true
-                } label: {
-                    Label("Ask someone to send you files", systemImage: "tray.and.arrow.down")
-                }
-            } footer: {
-                Text("An upload link lets someone with no LifeDrive account put files in one folder. It always needs a password, because it is a way in.")
+        Section {
+            Button {
+                composingUploadLink = true
+            } label: {
+                Label("Ask someone to send you files", systemImage: "tray.and.arrow.down")
             }
+        } footer: {
+            Text("An upload link lets someone with no LifeDrive account put files in one folder. It always needs a password, because it is a way in.")
         }
 
         Section("Links you shared") {
@@ -173,9 +171,11 @@ struct SharingView: View {
 
     private func caption(for delivery: PendingDelivery) -> String {
         let size = ByteCountFormatter.string(fromByteCount: delivery.size, countStyle: .file)
-        return delivery.destination.isEmpty
+        let origin = delivery.destination.isEmpty
             ? "\(size) · the link that sent it is gone"
             : "\(size) · for \(delivery.destination)"
+        guard let discardAt = delivery.discardAt else { return origin }
+        return "\(origin) · discarded \(discardAt.formatted(date: .abbreviated, time: .omitted)) unless kept"
     }
 
     private func detail(for share: ShareRecord) -> String {

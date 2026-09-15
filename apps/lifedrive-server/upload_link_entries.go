@@ -130,6 +130,9 @@ func linkTargetName(folder, name, unique string) string {
 }
 
 func entryLinkUploadBegin(c *ctx) (any, error) {
+	if householdActive() {
+		return entryHouseholdLinkUpload(c, "begin")
+	}
 	name := cleanName(c.str("name"))
 	size := parseInt64(c.str("size"), -1)
 	if name == "" || size < 0 {
@@ -160,6 +163,9 @@ func entryLinkUploadBegin(c *ctx) (any, error) {
 }
 
 func entryLinkUploadWrite(c *ctx) (any, error) {
+	if householdActive() {
+		return entryHouseholdLinkUpload(c, "write")
+	}
 	handle := c.str("upload_id")
 	offset := parseInt64(c.str("offset"), -1)
 	chunk, err := chunkArg(c.args)
@@ -189,6 +195,9 @@ func entryLinkUploadWrite(c *ctx) (any, error) {
 // Without it a failed write leaves the handle open until Leither expires it,
 // because no other call closes a transfer that never reached completion.
 func entryLinkUploadAbort(c *ctx) (any, error) {
+	if householdActive() {
+		return entryHouseholdLinkUpload(c, "abort")
+	}
 	handle := c.str("upload_id")
 	if _, failure := authorizeUpload(c); failure != nil {
 		return failure, nil
@@ -198,6 +207,9 @@ func entryLinkUploadAbort(c *ctx) (any, error) {
 }
 
 func entryLinkUploadComplete(c *ctx) (any, error) {
+	if householdActive() {
+		return entryHouseholdLinkUpload(c, "complete")
+	}
 	handle := c.str("upload_id")
 	declaredSize := parseInt64(c.str("size"), -1)
 	name := cleanName(c.str("name"))

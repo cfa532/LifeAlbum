@@ -118,6 +118,23 @@ func (s *service) householdRPC() http.Handler {
 		result, err := json.Marshal(map[string]any{"success": true, "bytes": part["bytes"], "eof": part["eof"]})
 		return string(result), err
 	}, "HouseholdFile")
+	// A visitor's delivery over an upload link, forwarded by the MApp. The link
+	// is re-validated on every call; see link_uploads.go.
+	rpc.AddFunction(func(ctx context.Context, packet string) (string, error) {
+		touch(ctx)
+		defer touch(ctx)
+		select {
+		case slots <- struct{}{}:
+		default:
+			return "", errors.New("household service busy")
+		}
+		defer func() { <-slots }()
+		if len(packet) == 0 || len(packet) > 9*1024*1024 {
+			return "", errors.New("invalid upload request size")
+		}
+		data, err := json.Marshal(s.linkUpload(packet))
+		return string(data), err
+	}, "HouseholdLinkUpload")
 	// The MApp defers this operation after receiving its result. Closing the
 	// socket intentionally returns EOF to that cleanup call, which is ignored.
 	rpc.AddFunction(func(ctx context.Context) error {

@@ -57,7 +57,12 @@ type event struct {
 	Action string `json:"action"`
 }
 type state struct {
-	Shares         map[string]*managedShare `json:"shares,omitempty"`
+	Shares map[string]*managedShare `json:"shares,omitempty"`
+	// Upload-link transfers in progress, kept so a restart can release their
+	// staging objects, and when each held delivery arrived, for its discard
+	// after 30 days unkept. See link_uploads.go.
+	LinkUploads    map[string]linkUpload    `json:"link_uploads,omitempty"`
+	Deliveries     map[string]*heldDelivery `json:"deliveries,omitempty"`
 	RecoveryHashes map[string]string        `json:"recovery_hashes"`
 	Version        int                      `json:"version"`
 	NodeID         string                   `json:"node_id"`

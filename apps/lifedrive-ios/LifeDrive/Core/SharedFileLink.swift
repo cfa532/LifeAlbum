@@ -57,6 +57,14 @@ struct SharedFileLink: Identifiable, Equatable, Sendable {
         return url.url!
     }
 
+    /// The node's web client, where a visitor sends files over an upload link.
+    static func browserURL(token: String, nodeID: String) -> URL {
+        var url = URLComponents(string: "http://drive.inoku.uk/")!
+        url.queryItems = [URLQueryItem(name: "n", value: nodeID)]
+        url.fragment = "share=" + token
+        return url.url!
+    }
+
     static func ipfsURL(cid: String, name: String, nodeID: String) -> URL {
         var url = URLComponents(string: "https://inoku.uk")!
         url.path = "/ipfs/" + cid
@@ -67,7 +75,7 @@ struct SharedFileLink: Identifiable, Equatable, Sendable {
     func resolve(password: String) async throws -> ReceivedSharedFile {
         // A CID is already sufficient to pin. Do not wait for its provider.
         if let cid {
-            return ReceivedSharedFile(name: name, url: nil, cid: cid, isFolder: false)
+            return ReceivedSharedFile(name: name, url: nil, cid: cid, isFolder: false, isUploadLink: false)
         }
         let endpoint = NodeEndpoint(nodeID: nodeID)
         guard let node = await endpoint.current() else { throw HouseholdError("The sender’s node could not be reached.") }
@@ -77,6 +85,13 @@ struct SharedFileLink: Identifiable, Equatable, Sendable {
             "token": token, "viewer": viewerToken(),
             "password_hash": password.isEmpty ? "" : DriveClient.passwordDigest(token: token, password: password),
         ])
+        // An upload link names no file. Sending is done in the browser, which
+        // carries the visitor's password to each chunk; this app has no upload
+        // form for somebody else's link.
+        if record["share"]?.mapValue?["kind"]?.stringValue == "upload" {
+            return ReceivedSharedFile(name: record["name"]?.stringValue ?? "Upload link",
+                url: Self.browserURL(token: token, nodeID: nodeID), cid: nil, isFolder: false, isUploadLink: true)
+        }
         guard let mid = record["share_mid"]?.stringValue, mid.count == 27, Self.urlToken(mid),
               let name = record["name"]?.stringValue, !name.isEmpty,
               name != ".", name != "..", !name.contains("/"), !name.contains("\\") else {
@@ -94,7 +109,7 @@ struct SharedFileLink: Identifiable, Equatable, Sendable {
         }
         return ReceivedSharedFile(name: name,
             url: node.appendingPathComponent("mm").appendingPathComponent(mid + ":last").appendingPathComponent(name),
-            cid: cid, isFolder: record["share"]?.mapValue?["kind"]?.stringValue == "folder")
+            cid: cid, isFolder: record["share"]?.mapValue?["kind"]?.stringValue == "folder", isUploadLink: false)
     }
 }
 
@@ -103,5 +118,5 @@ struct ReceivedSharedFile: Sendable {
     let url: URL?
     let cid: String?
     let isFolder: Bool
-
+    let isUploadLink: Bool
 }

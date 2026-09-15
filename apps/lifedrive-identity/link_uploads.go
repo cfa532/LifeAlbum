@@ -1,0 +1,622 @@
+package main
+
+import (
+	"crypto/subtle"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+)
+
+// Upload links for household users: somebody with no LifeDrive account sends
+// files into one of a user's Files folders.
+//
+// This is the service-owned version of the MApp's upload_link_entries.go and
+// pending_entries.go, which cannot run in household mode: their deliveries were
+// written by an application session with rights on a node-wide drive, and a
+// household drive is private to its user. Here the service writes with that
+// user's own authority, through the same native upload path its devices use.
+//
+// The rules are the MApp's, unchanged. A visitor never names a path: they send a
+// filename, and the file lands in /.lifedrive-pending/<token>/ with a suffix from
+// their receipt, so it cannot overwrite anything. It waits there until the owner
+// keeps it (into the folder the link named) or discards it, and is discarded
+// automatically after 30 days unkept. The password is
+// required, the size limit is checked on every chunk, and a file counts against
+// the link when it lands. See docs/LIFEDRIVE_PENDING_DELIVERIES.md.
+
+const (
+	pendingRoot           = "/.lifedrive-pending"
+	maxUploadLinkBytes    = int64(2048) << 20
+	linkUploadIdleSeconds = 1800
+	maxLinkUploads        = 16
+	// A delivery nobody keeps or discards is discarded after this long.
+	deliveryRetentionSeconds = 30 * 24 * 60 * 60
+)
+
+// A transfer in progress over an upload link. It lives only in memory: an
+// interrupted transfer is abandoned and its staging object released.
+type linkUpload struct {
+	Token   string
+	Viewer  string
+	Name    string
+	Size    int64
+	Offset  int64
+	Handle  string
+	Scratch string
+	Expires int64
+	Busy    bool `json:"-"`
+}
+
+// When a delivery arrived in a link's holding folder. Leither's listings carry no
+// file times, so arrival is recorded here, keyed by user and path.
+type heldDelivery struct {
+	UserID    string `json:"user_id"`
+	Path      string `json:"path"`
+	ArrivedAt int64  `json:"arrived_at"`
+}
+
+func deliveryKey(userID, path string) string { return userID + ":" + path }
+
+type linkError struct {
+	code    string
+	details map[string]any
+}
+
+func (e *linkError) Error() string { return e.code }
+
+func linkFailure(code string, details map[string]any) error {
+	return &linkError{code: code, details: details}
+}
+
+// linkUpload serves one visitor call forwarded by the MApp. Failures are
+// returned as data, like HouseholdShareOpen, so the MApp can report the same
+// error codes its own upload-link entries used.
+func (s *service) linkUpload(packet string) map[string]any {
+	var values map[string]string
+	if json.Unmarshal([]byte(packet), &values) != nil || values == nil {
+		return map[string]any{"link_error": "lifedrive.request.invalid_upload"}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	result, err := s.linkUploadLocked(values)
+	if err != nil {
+		var failure *linkError
+		if errors.As(err, &failure) {
+			answer := map[string]any{"link_error": failure.code}
+			if failure.details != nil {
+				answer["details"] = failure.details
+			}
+			return answer
+		}
+		return map[string]any{"link_error": "lifedrive.upload.write_failed"}
+	}
+	return result
+}
+
+// Caller holds s.mu. Every call re-validates the link, as the MApp did, rather
+// than trusting an earlier step.
+func (s *service) linkUploadLocked(v map[string]string) (map[string]any, error) {
+	if s.fatal {
+		return nil, linkFailure("lifedrive.upload.begin_failed", nil)
+	}
+	if s.state.LinkUploads == nil {
+		s.state.LinkUploads = map[string]linkUpload{}
+	}
+	s.expireLinkUploads()
+	token, viewer, password := v["token"], v["viewer"], v["password_hash"]
+	if !shareToken(token) || !shareToken(viewer) || password != "" && !shareDigest(password) {
+		return nil, linkFailure("lifedrive.share.invalid_token", nil)
+	}
+	r := s.state.Shares[token]
+	if r == nil || r.Revoked || r.Kind != "upload" || r.PasswordHash == "" {
+		return nil, linkFailure("lifedrive.share.not_found", nil)
+	}
+	account := s.state.Users[r.UserID]
+	if account == nil || account.State != "active" {
+		return nil, linkFailure("lifedrive.share.not_found", nil)
+	}
+	if r.expired() {
+		return nil, linkFailure("lifedrive.share.expired", nil)
+	}
+	if password == "" {
+		return nil, linkFailure("lifedrive.share.password_required", nil)
+	}
+	if subtle.ConstantTimeCompare([]byte(password), []byte(r.PasswordHash)) != 1 {
+		return nil, linkFailure("lifedrive.share.password_invalid", nil)
+	}
+	owner, err := storageUser(account, "files")
+	if err != nil {
+		return nil, linkFailure("lifedrive.share.not_found", nil)
+	}
+	switch v["op"] {
+	case "begin":
+		return s.linkUploadBegin(owner, r, viewer, v)
+	case "write":
+		return s.linkUploadWrite(owner, r, viewer, v)
+	case "complete":
+		return s.linkUploadComplete(owner, r, viewer, v)
+	case "abort":
+		return s.linkUploadAbort(owner, r, viewer, v)
+	}
+	return nil, linkFailure("lifedrive.request.invalid_upload", nil)
+}
+
+func (s *service) linkUploadBegin(owner *user, r *managedShare, viewer string, v map[string]string) (map[string]any, error) {
+	if r.Uploads >= r.MaxViewers {
+		return nil, linkFailure("lifedrive.share.exhausted", nil)
+	}
+	name := cleanName(v["name"])
+	size := parseInt64(v["size"], -1)
+	if name == "" || size < 0 {
+		return nil, linkFailure("lifedrive.request.invalid_upload", nil)
+	}
+	if size > r.MaxBytes {
+		return nil, linkFailure("lifedrive.upload.too_large", map[string]any{"max_bytes": r.MaxBytes, "size": size})
+	}
+	if len(s.state.LinkUploads) >= maxLinkUploads {
+		return nil, linkFailure("lifedrive.upload.begin_failed", nil)
+	}
+	// The staging object is the same one a device upload uses. Its target is
+	// decided at completion, from the link record, never from this call.
+	s.mu.Unlock()
+	result, err := s.runtime.entry(owner, "upload_begin", map[string]string{
+		"name": name, "size": fmt.Sprint(size), "parent_path": "/", "upload_token": randomID(),
+	}, nil)
+	s.mu.Lock()
+	if err != nil {
+		return nil, linkFailure("lifedrive.upload.begin_failed", nil)
+	}
+	id := randomID()
+	s.state.LinkUploads[id] = linkUpload{Token: r.Token, Viewer: digest(viewer), Name: name, Size: size,
+		Handle: str(result, "upload_id"), Scratch: str(result, "scratch_mid"), Expires: now() + linkUploadIdleSeconds}
+	// Saved, so a restart can still release this transfer's staging object.
+	if err := s.save(); err != nil {
+		return nil, linkFailure("lifedrive.upload.begin_failed", nil)
+	}
+	return map[string]any{
+		"upload_id": id, "name": name, "chunk_size": uploadInitialChunkSize,
+		"min_chunk_size": uploadMinChunkSize, "max_chunk_size": uploadMaxChunkSize,
+		"max_bytes": r.MaxBytes, "expires_in_seconds": linkUploadIdleSeconds,
+	}, nil
+}
+
+// transfer finds a transfer belonging to this link and this visitor.
+func (s *service) transfer(r *managedShare, viewer, id string) (linkUpload, error) {
+	up, ok := s.state.LinkUploads[id]
+	if !ok || up.Token != r.Token || up.Viewer != digest(viewer) {
+		return linkUpload{}, linkFailure("lifedrive.upload.expired", nil)
+	}
+	if up.Busy {
+		return linkUpload{}, linkFailure("lifedrive.request.invalid_chunk", nil)
+	}
+	return up, nil
+}
+
+func (s *service) linkUploadWrite(owner *user, r *managedShare, viewer string, v map[string]string) (map[string]any, error) {
+	id := v["upload_id"]
+	up, err := s.transfer(r, viewer, id)
+	if err != nil {
+		return nil, err
+	}
+	chunk, decodeErr := base64.StdEncoding.DecodeString(v["chunk"])
+	offset := parseInt64(v["offset"], -1)
+	if decodeErr != nil || len(chunk) == 0 || len(chunk) > uploadMaxChunkSize || offset != up.Offset {
+		return nil, linkFailure("lifedrive.request.invalid_chunk", nil)
+	}
+	// Checked per chunk as well as on completion, so a link cannot be used to
+	// fill the drive by streaming past the size it declared.
+	if end := offset + int64(len(chunk)); end > up.Size || end > r.MaxBytes {
+		return nil, linkFailure("lifedrive.upload.too_large", map[string]any{"max_bytes": r.MaxBytes})
+	}
+	up.Busy = true
+	s.state.LinkUploads[id] = up
+	s.mu.Unlock()
+	_, err = s.runtime.entry(owner, "upload_write", map[string]string{"upload_id": up.Handle, "offset": fmt.Sprint(offset)}, chunk)
+	s.mu.Lock()
+	current, live := s.state.LinkUploads[id]
+	if !live {
+		return nil, linkFailure("lifedrive.upload.write_failed", nil)
+	}
+	current.Busy = false
+	if err != nil {
+		s.state.LinkUploads[id] = current
+		return nil, linkFailure("lifedrive.upload.write_failed", nil)
+	}
+	current.Offset = offset + int64(len(chunk))
+	current.Expires = now() + linkUploadIdleSeconds
+	s.state.LinkUploads[id] = current
+	return map[string]any{"upload_id": id, "offset": offset, "received": len(chunk), "next_offset": current.Offset}, nil
+}
+
+func (s *service) linkUploadComplete(owner *user, r *managedShare, viewer string, v map[string]string) (map[string]any, error) {
+	id := v["upload_id"]
+	up, err := s.transfer(r, viewer, id)
+	if err != nil {
+		return nil, err
+	}
+	if parseInt64(v["size"], -1) != up.Size || up.Offset != up.Size {
+		return nil, linkFailure("lifedrive.request.invalid_completion", nil)
+	}
+	if r.Uploads >= r.MaxViewers {
+		return nil, linkFailure("lifedrive.share.exhausted", nil)
+	}
+	target := linkTargetName(pendingRoot+"/"+r.Token, up.Name, viewer)
+	up.Busy = true
+	s.state.LinkUploads[id] = up
+	// The same per-drive gate as every other mutation of this user's drive.
+	unlock := s.lockDrive(owner.DriveMID)
+	defer unlock()
+	s.mu.Unlock()
+	_, err = s.runtime.entry(owner, "upload_complete", map[string]string{
+		"upload_id": up.Handle, "scratch_mid": up.Scratch, "target_path": target, "size": fmt.Sprint(up.Size),
+	}, nil)
+	s.mu.Lock()
+	if err != nil {
+		if current, live := s.state.LinkUploads[id]; live {
+			current.Busy = false
+			s.state.LinkUploads[id] = current
+		}
+		if err.Error() == "lifedrive.file.already_exists" {
+			return nil, linkFailure("lifedrive.upload.already_sent", map[string]any{"name": baseName(target)})
+		}
+		return nil, linkFailure("lifedrive.upload.complete_failed", nil)
+	}
+	delete(s.state.LinkUploads, id)
+	if s.state.Deliveries == nil {
+		s.state.Deliveries = map[string]*heldDelivery{}
+	}
+	s.state.Deliveries[deliveryKey(owner.ID, target)] = &heldDelivery{UserID: owner.ID, Path: target, ArrivedAt: now()}
+	uploads, limit := r.Uploads+1, r.MaxViewers
+	if record := s.state.Shares[r.Token]; record != nil {
+		record.Uploads++
+		uploads, limit = record.Uploads, record.MaxViewers
+	}
+	if err := s.save(); err != nil {
+		return nil, linkFailure("lifedrive.upload.complete_failed", nil)
+	}
+	// "held", not "stored in the drive": the file waits for the owner.
+	return map[string]any{
+		"stored": true, "held_for_owner": true, "display_name": baseName(target),
+		"plaintext_size": up.Size, "uploads_used": uploads, "max_uploads": limit,
+	}, nil
+}
+
+func (s *service) linkUploadAbort(owner *user, r *managedShare, viewer string, v map[string]string) (map[string]any, error) {
+	id := v["upload_id"]
+	up, err := s.transfer(r, viewer, id)
+	if err != nil {
+		return nil, err
+	}
+	delete(s.state.LinkUploads, id)
+	_ = s.save()
+	s.mu.Unlock()
+	_, _ = s.runtime.entry(owner, "upload_abort", map[string]string{"upload_id": up.Handle, "scratch_mid": up.Scratch}, nil)
+	s.mu.Lock()
+	return map[string]any{"upload_id": id, "state": "aborted"}, nil
+}
+
+// sweepLinkUploads runs for the life of the service. Every minute it releases
+// transfers idle for linkUploadIdleSeconds and discards deliveries left unkept
+// for deliveryRetentionSeconds. A transfer saved before a restart cannot resume
+// -- its write handle belonged to the previous process -- so on startup every
+// one of them is released straight away.
+func (s *service) sweepLinkUploads() {
+	s.mu.Lock()
+	for id, up := range s.state.LinkUploads {
+		up.Expires, up.Busy = 0, false
+		s.state.LinkUploads[id] = up
+	}
+	s.mu.Unlock()
+	for {
+		s.mu.Lock()
+		if !s.fatal {
+			s.expireLinkUploads()
+			s.discardStaleDeliveries()
+		}
+		s.mu.Unlock()
+		time.Sleep(time.Minute)
+	}
+}
+
+// Caller holds s.mu. Idle transfers release their staging objects.
+func (s *service) expireLinkUploads() {
+	removed := false
+	for id, up := range s.state.LinkUploads {
+		if up.Busy || up.Expires >= now() {
+			continue
+		}
+		delete(s.state.LinkUploads, id)
+		removed = true
+		record := s.state.Shares[up.Token]
+		if record == nil {
+			continue
+		}
+		account := s.state.Users[record.UserID]
+		if account == nil {
+			continue
+		}
+		owner, err := storageUser(account, "files")
+		if err != nil {
+			continue
+		}
+		go func(owner *user, up linkUpload) {
+			_, _ = s.runtime.entry(owner, "upload_abort", map[string]string{"upload_id": up.Handle, "scratch_mid": up.Scratch}, nil)
+		}(owner, up)
+	}
+	if removed {
+		_ = s.save()
+	}
+}
+
+// Caller holds s.mu. A delivery is discarded exactly as the owner's Discard does,
+// under the same per-drive gate as every other change to that drive.
+func (s *service) discardStaleDeliveries() {
+	stale := []string{}
+	for key, held := range s.state.Deliveries {
+		if held.ArrivedAt+deliveryRetentionSeconds <= now() {
+			stale = append(stale, key)
+		}
+	}
+	for _, key := range stale {
+		held := s.state.Deliveries[key]
+		if held == nil {
+			continue
+		}
+		account := s.state.Users[held.UserID]
+		if account == nil {
+			delete(s.state.Deliveries, key)
+			_ = s.save()
+			continue
+		}
+		owner, err := storageUser(account, "files")
+		if err != nil {
+			continue
+		}
+		unlock := s.lockDrive(owner.DriveMID)
+		if s.fatal || s.state.Deliveries[key] != held {
+			unlock()
+			continue
+		}
+		s.mu.Unlock()
+		err = s.runtime.pendingReject(owner, held.Path)
+		s.mu.Lock()
+		// Already gone (kept or discarded) is as good as discarded here.
+		if err == nil || err.Error() == "lifedrive.pending.not_found" {
+			delete(s.state.Deliveries, key)
+			_ = s.save()
+		}
+		unlock()
+	}
+}
+
+// linkTargetName makes a delivery unable to land on a name the owner already
+// uses: every file carries a suffix from the sender's receipt. Two files collide
+// only if one sender sends the same name twice, which is refused rather than
+// overwritten.
+func linkTargetName(folder, name, unique string) string {
+	base, ext := name, ""
+	if index := strings.LastIndex(name, "."); index > 0 {
+		base, ext = name[:index], name[index:]
+	}
+	if len(unique) > 8 {
+		unique = unique[:8]
+	}
+	if unique == "" {
+		unique = "sent"
+	}
+	return joinPath(folder, fmt.Sprintf("%s (%s)%s", base, unique, ext))
+}
+
+// pendingDeliveryPath accepts exactly one delivery in a link's holding folder:
+// three segments, the middle one a share token, the last a clean file name. It is
+// strict so the pending operations cannot move or delete anything else.
+func pendingDeliveryPath(value string) (path, token, name string, err error) {
+	parts, err := splitCleanPath(value)
+	if err != nil || len(parts) != 3 || "/"+parts[0] != pendingRoot || !shareToken(parts[1]) {
+		return "", "", "", errors.New("lifedrive.pending.invalid_path")
+	}
+	name = cleanName(parts[2])
+	if name == "" || name != parts[2] {
+		return "", "", "", errors.New("lifedrive.pending.invalid_path")
+	}
+	return pendingRoot + "/" + parts[1] + "/" + name, parts[1], name, nil
+}
+
+// Where an upload may land: an ordinary drive path, or one delivery in a link's
+// holding folder. Target paths are always set by this service -- from
+// upload_begin, a link record or the node staging worker -- never by a client.
+func uploadTargetPath(value string) (string, error) {
+	if path, err := normalizeObjectPath(value); err == nil {
+		return path, nil
+	}
+	path, _, _, err := pendingDeliveryPath(value)
+	return path, err
+}
+
+// ---- The owner's side ---------------------------------------------------------
+
+// Called with s.mu held, for an active user and device.
+func (s *service) pendingEntry(u *user, d *device, r request) (map[string]any, error) {
+	if area, err := storageArea(r.Values["storage_area"]); err != nil || area != "files" {
+		return nil, errors.New("lifedrive.pending.invalid_path")
+	}
+	destinations := map[string]string{}
+	for token, record := range s.state.Shares {
+		if record.UserID == u.ID && record.Kind == "upload" && !record.Revoked {
+			destinations[token] = record.Path
+		}
+	}
+	if r.Op == "pending_list" {
+		discardAt := map[string]int64{}
+		for _, held := range s.state.Deliveries {
+			if held.UserID == u.ID {
+				discardAt[held.Path] = held.ArrivedAt + deliveryRetentionSeconds
+			}
+		}
+		s.mu.Unlock()
+		result, err := s.runtime.pendingList(u, destinations, discardAt)
+		s.mu.Lock()
+		return result, err
+	}
+	path, token, name, err := pendingDeliveryPath(r.Values["pending_path"])
+	if err != nil {
+		return nil, err
+	}
+	unlock := s.lockDrive(u.DriveMID)
+	defer unlock()
+	if s.fatal || u.State != "active" || !active(d) {
+		return nil, errors.New("device access revoked or not enrolled")
+	}
+	if r.Op == "pending_reject" {
+		s.mu.Unlock()
+		err = s.runtime.pendingReject(u, path)
+		s.mu.Lock()
+		if err != nil {
+			return nil, err
+		}
+		delete(s.state.Deliveries, deliveryKey(u.ID, path))
+		if err := s.save(); err != nil {
+			return nil, err
+		}
+		return map[string]any{"pending_path": path, "rejected": true}, nil
+	}
+	destination := destinations[token]
+	if requested := r.Values["destination_parent"]; requested != "" {
+		if destination, err = normalizeDirectory(requested); err != nil {
+			return nil, errors.New("lifedrive.pending.invalid_destination")
+		}
+	}
+	if destination == "" {
+		// The link that admitted this file is gone. Rather than guessing a folder,
+		// say so: the owner names one or discards the delivery.
+		return nil, errors.New("lifedrive.pending.destination_unknown")
+	}
+	s.mu.Unlock()
+	target, err := s.runtime.pendingAccept(u, path, destination, name)
+	s.mu.Lock()
+	if err != nil {
+		return nil, err
+	}
+	delete(s.state.Deliveries, deliveryKey(u.ID, path))
+	if err := s.save(); err != nil {
+		return nil, err
+	}
+	return map[string]any{"pending_path": path, "destination_path": target, "accepted": true}, nil
+}
+
+func (rt *runtime) pendingList(u *user, destinations map[string]string, discardAt map[string]int64) (map[string]any, error) {
+	deliveries := []map[string]any{}
+	sid, err := rt.login(u)
+	if err != nil {
+		return nil, err
+	}
+	tokens, err := rt.rpc.FilesLs(sid, mimeiURL(u.DriveMID, "last", pendingRoot))
+	if err != nil {
+		// No holding folder yet simply means nothing has been sent.
+		return map[string]any{"deliveries": deliveries}, nil
+	}
+	for _, folder := range tokens {
+		if !shareToken(folder.Name) || !(folder.Type == 1 || folder.Type == 5) {
+			continue
+		}
+		files, listErr := rt.rpc.FilesLs(sid, mimeiURL(u.DriveMID, "last", pendingRoot+"/"+folder.Name))
+		if listErr != nil {
+			continue
+		}
+		for _, link := range files {
+			if link.Name == "" || len(deliveries) >= maxItems {
+				continue
+			}
+			path := pendingRoot + "/" + folder.Name + "/" + link.Name
+			delivery := objectFromLink(path, link)
+			delivery["token"] = folder.Name
+			delivery["pending_path"] = path
+			// Empty when the link is gone; the client then asks where it goes.
+			delivery["destination"] = destinations[folder.Name]
+			// When it is discarded unless kept. Absent for a delivery that has no
+			// recorded arrival.
+			if at, known := discardAt[path]; known {
+				delivery["discard_at"] = at
+			}
+			deliveries = append(deliveries, delivery)
+		}
+	}
+	return map[string]any{"deliveries": deliveries}, nil
+}
+
+// Keeps a delivery. The name stays as delivered, suffix and all: accepting is
+// not the moment to give up the protection that suffix gives.
+func (rt *runtime) pendingAccept(u *user, path, destination, name string) (string, error) {
+	sid, err := rt.login(u)
+	if err != nil {
+		return "", err
+	}
+	if err := rt.resetUploadStage(sid, u); err != nil {
+		return "", errors.New("lifedrive.drive.staging_unavailable")
+	}
+	if _, err := rt.rpc.FilesStat(sid, workPath(u, path)); err != nil {
+		return "", errors.New("lifedrive.pending.not_found")
+	}
+	if _, err := rt.ensureDirectory(sid, workPath(u, destination)); err != nil {
+		return "", errors.New("lifedrive.pending.accept_failed")
+	}
+	target := joinPath(destination, name)
+	if _, err := rt.rpc.FilesStat(sid, workPath(u, target)); err == nil {
+		return "", errors.New("lifedrive.file.already_exists")
+	}
+	if err := rt.rpc.FilesMv(sid, workPath(u, path), workPath(u, target), false); err != nil {
+		return "", errors.New("lifedrive.pending.accept_failed")
+	}
+	if _, err := rt.commit(sid, u); err != nil {
+		_ = rt.resetUploadStage(sid, u)
+		return "", errors.New("lifedrive.pending.accept_failed")
+	}
+	return target, nil
+}
+
+// Discards a delivery outright rather than trashing it: the trash is for things
+// the owner once had, and this is a thing they have just declined to have.
+func (rt *runtime) pendingReject(u *user, path string) error {
+	sid, err := rt.login(u)
+	if err != nil {
+		return err
+	}
+	if err := rt.resetUploadStage(sid, u); err != nil {
+		return errors.New("lifedrive.drive.staging_unavailable")
+	}
+	if _, err := rt.rpc.FilesStat(sid, workPath(u, path)); err != nil {
+		return errors.New("lifedrive.pending.not_found")
+	}
+	if err := rt.rpc.FilesRm(sid, workPath(u, path), false, true); err != nil {
+		return errors.New("lifedrive.pending.reject_failed")
+	}
+	if _, err := rt.commit(sid, u); err != nil {
+		_ = rt.resetUploadStage(sid, u)
+		return errors.New("lifedrive.pending.reject_failed")
+	}
+	return nil
+}
+
+// Whether a committed Files folder exists, for an upload link's destination.
+func (rt *runtime) folderExists(u *user, path string) bool {
+	if path == "/" {
+		return true
+	}
+	sid, err := rt.login(u)
+	if err != nil {
+		return false
+	}
+	entries, err := rt.rpc.FilesLs(sid, mimeiURL(u.DriveMID, "last", parentPath(path)))
+	if err != nil {
+		return false
+	}
+	for _, item := range entries {
+		if item.Name == baseName(path) {
+			return item.Type == 1 || item.Type == 5
+		}
+	}
+	return false
+}

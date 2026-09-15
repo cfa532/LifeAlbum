@@ -38,7 +38,10 @@ func prepareHousehold(c *ctx) error {
 	}
 	// The HTML and non-sensitive discovery remain available on the loopback
 	// upstream. Legacy QR and public-share entries are not household auth paths.
-	if c.entry == "" || c.entry == "health" || c.entry == "node_ips" || c.entry == "household_request" || c.entry == "household_file" || c.entry == "household_info" || c.entry == "share_open" {
+	// Upload-link deliveries are public too: each forwards to the identity
+	// service, which checks the link on every call and owns where files land.
+	if c.entry == "" || c.entry == "health" || c.entry == "node_ips" || c.entry == "household_request" || c.entry == "household_file" || c.entry == "household_info" || c.entry == "share_open" ||
+		c.entry == "link_upload_begin" || c.entry == "link_upload_write" || c.entry == "link_upload_complete" || c.entry == "link_upload_abort" {
 		return nil
 	}
 	sid := c.str("sid")
@@ -56,7 +59,7 @@ func prepareHousehold(c *ctx) error {
 	}
 	c.household = &route
 	switch c.entry {
-	case "qr_login_deposit", "qr_login_claim", "share_create", "share_open", "link_upload_begin", "link_upload_write", "link_upload_complete", "link_upload_abort":
+	case "qr_login_deposit", "qr_login_claim", "share_create", "share_open":
 		return fmt.Errorf("use household service")
 	}
 	// Reconstruct staging from last on each mutation: failed cur writes must

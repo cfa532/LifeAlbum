@@ -17,25 +17,40 @@ struct SharedFileView: View {
         NavigationStack {
             Form {
                 if let file {
+                    // A link opened in the app has one job: keep the file. Saving
+                    // pins its CID on this user's node and adds it to Files.
                     Section {
                         Label(file.name, systemImage: file.isUploadLink ? "tray.and.arrow.down" : file.isFolder ? "folder" : "doc")
-                        if let cid = file.cid {
+                        if file.cid != nil {
                             TextField("Save as", text: $saveName).disabled(busy || pinned)
-                            Text(cid).font(.caption.monospaced()).textSelection(.enabled)
-                            Button(pinned ? "Saved on your node" : "Save on my node") {
+                        } else if file.isUploadLink, let url = file.url {
+                            // Sending into someone's request link happens in a browser.
+                            Link("Send files in your browser", destination: url)
+                        } else {
+                            Text("This file can’t be saved yet: the sender’s node needs updating.")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
+                    if let cid = file.cid {
+                        Section {
+                            Button {
                                 Task { await pin(cid) }
-                            }.disabled(busy || pinned || model.client == nil || saveName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                            Text(model.client == nil
-                                 ? "Pair your node in Settings to retain this IPFS file."
-                                 : "Pins the IPFS file on your paired node and adds it to Files. To save to iPhone later, use its context menu in Files.")
-                                .font(.footnote).foregroundStyle(.secondary)
-                        }
-                        if file.cid == nil && !file.isUploadLink {
-                            Text("This node did not provide an IPFS CID. Update the sender’s node and reopen this link to save it.")
-                                .font(.footnote).foregroundStyle(.secondary)
-                        }
-                        if let url = file.url {
-                            Link(file.isUploadLink ? "Send files in your browser" : file.isFolder ? "Open shared folder" : "Open file", destination: url)
+                            } label: {
+                                Label(pinned ? "Saved to Files" : "Save to my drive",
+                                      systemImage: pinned ? "checkmark.circle.fill" : "square.and.arrow.down")
+                                    .labelStyle(.titleAndIcon)
+                                    .font(.headline)
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.large)
+                            .disabled(busy || pinned || model.client == nil || saveName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                            .listRowBackground(Color.clear)
+                            .listRowInsets(EdgeInsets())
+                        } footer: {
+                            if model.client == nil {
+                                Text("Pair this phone with your node in Settings to save it.")
+                            }
                         }
                     }
                 } else if needsPassword {

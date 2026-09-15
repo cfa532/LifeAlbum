@@ -17,14 +17,11 @@ struct SharingView: View {
     @State private var choosingFolderFor: PendingDelivery?
     @State private var destination = "/"
     @State private var discarding: PendingDelivery?
-    @State private var linkText = ""
-    @State private var linkError: String?
 
     var body: some View {
         List {
             waiting
             links
-            openLink
         }
         .navigationTitle("Sharing")
         .navigationBarTitleDisplayMode(.inline)
@@ -152,41 +149,6 @@ struct SharingView: View {
                     .font(.footnote).foregroundStyle(.secondary)
             }
         }
-    }
-
-    // MARK: - What someone shared with you
-
-    /// A link pasted rather than tapped opens the same screen a tapped link
-    /// does, through the model's shared-link state that RootView presents.
-    private var openLink: some View {
-        Section {
-            TextField("https://inoku.uk/share/…", text: $linkText)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .keyboardType(.URL)
-                .submitLabel(.go)
-                .onSubmit(open)
-            Button("Open link", action: open)
-                .disabled(linkText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            if let linkError {
-                Text(linkError).font(.footnote).foregroundStyle(.red)
-            }
-        } header: {
-            Text("Open a shared link")
-        } footer: {
-            Text("Save a file someone shared with you to your node.")
-        }
-    }
-
-    private func open() {
-        let text = linkText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let url = URL(string: text), let link = SharedFileLink(url: url) else {
-            linkError = "Paste a LifeDrive share link, such as https://inoku.uk/share/…"
-            return
-        }
-        linkError = nil
-        linkText = ""
-        model.sharedFileLink = link
     }
 
     private func shareRow(_ share: ShareRecord) -> some View {

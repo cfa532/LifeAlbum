@@ -38,6 +38,7 @@ struct BrowserPairingView: View {
     @State private var node: URL?
     @State private var locating = true
     @State private var copied = false
+    @State private var scanning = false
 
     private var address: URL? {
         let base = node.flatMap(LifeDrive.nodeClientURL)
@@ -70,12 +71,25 @@ struct BrowserPairingView: View {
                 }
             }
             Section {
-                NavigationLink("Scan browser QR code") { HouseholdBrowserScanner() }
+                // A button with the scanner icon says what happens next; a
+                // navigation row read as one more settings page.
+                Button { scanning = true } label: {
+                    Label("Scan browser QR code", systemImage: "qrcode.viewfinder")
+                        // A Form row shows a label as its title only.
+                        .labelStyle(.titleAndIcon)
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets())
             } footer: {
                 Text("Open the address in your browser, then scan its QR code here and approve. The browser receives its own removable session for your personal drive.")
             }
         }
         .navigationTitle("Pair a browser")
+        .navigationDestination(isPresented: $scanning) { HouseholdBrowserScanner() }
         .task { await locate() }
     }
 

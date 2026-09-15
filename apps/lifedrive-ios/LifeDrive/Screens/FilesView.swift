@@ -52,9 +52,6 @@ struct FilesView: View {
     /// Selection starts from the toolbar; holding an item opens its menu.
     @State private var selecting = false
     @State private var openingFolder: DriveObject?
-    /// A screen the "…" menu opens.
-    @State private var menuDestination: MenuDestination?
-    private enum MenuDestination: Hashable { case sharing, trash, signIn }
     /// The file whose bytes are being fetched for a preview, so the item it was
     /// tapped on can say so instead of the screen sitting still.
     @State private var openingFile: String?
@@ -225,13 +222,6 @@ struct FilesView: View {
             .navigationDestination(item: $openingFolder) { folder in
                 FilesView(parentPath: folder.path, title: folder.displayName, area: area)
             }
-            .navigationDestination(item: $menuDestination) { destination in
-                switch destination {
-                case .sharing: SharingView()
-                case .trash: TrashView()
-                case .signIn: ScanView()
-                }
-            }
             .fullScreenCover(isPresented: $enteringSearch) {
                 FileSearchDialog(keywords: $searchDraft, includeContents: $includeContents,
                                  allowsContentSearch: area.isFiles) {
@@ -343,48 +333,57 @@ struct FilesView: View {
                 Button { importing = true } label: { Image(systemName: "doc.badge.plus") }
             }
 
-            ToolbarMenuButton(showsBadge: isRoot && !model.pending.isEmpty, actions: toolbarActions)
-                .fixedSize()
-        }
-    }
-
-    /// The "…" menu. It is drawn by FileItemActionList, like an item's own
-    /// actions, rather than being a system Menu: on iOS 26 a system menu lights
-    /// its whole glass panel under the finger, which an app cannot turn off, and
-    /// the drawn list highlights only the row being pressed.
-    private var toolbarActions: [FileItemMenuAction] {
-        var actions = [FileItemMenuAction(id: "search", title: "Search", icon: "magnifyingglass") {
-            searchDraft = searchText
-            enteringSearch = true
-        }]
-        for order in AppModel.SortOrder.allCases {
-            actions.append(FileItemMenuAction(id: "sort-" + order.rawValue, title: "Sort by " + order.rawValue,
-                                              icon: model.sortOrder == order ? "checkmark" : "arrow.up.arrow.down") {
-                model.sortOrder = order
-            })
-        }
-        actions.append(FileItemMenuAction(id: "layout", title: gridView ? "List view" : "Grid view",
-                                          icon: gridView ? "list.bullet" : "square.grid.2x2") {
-            gridView.toggle()
-        })
-        if !items.isEmpty {
-            actions.append(FileItemMenuAction(id: "select", title: "Select", icon: "checkmark.square") { selecting = true })
-        }
-        if area.isFiles {
-            actions.append(FileItemMenuAction(id: "new-folder", title: "New folder", icon: "folder.badge.plus") { creatingFolder = true })
-        }
-        if isRoot {
-            // Drive-wide rather than folder-wide, and all of it rare: asking for
-            // files, seeing what arrived, and signing a browser in. See SharingView.
-            actions.append(FileItemMenuAction(id: "sharing", title: model.pending.isEmpty ? "Sharing" : "Sharing (\(model.pending.count) waiting)",
-                                              icon: "person.2") { menuDestination = .sharing })
-            actions.append(FileItemMenuAction(id: "trash", title: "Trash", icon: "trash") { menuDestination = .trash })
-            // A household signs a browser in from Settings -> My devices.
-            if model.identity?.household == nil {
-                actions.append(FileItemMenuAction(id: "sign-in", title: "Sign a browser in", icon: "qrcode.viewfinder") { menuDestination = .signIn })
+            Menu {
+                Button {
+                    searchDraft = searchText
+                    enteringSearch = true
+                } label: {
+                    Label("Search", systemImage: "magnifyingglass")
+                }
+                Divider()
+                Picker("Sort", selection: $model.sortOrder) {
+                    ForEach(AppModel.SortOrder.allCases) { Text($0.rawValue).tag($0) }
+                }
+                Button {
+                    gridView.toggle()
+                } label: {
+                    Label(gridView ? "List view" : "Grid view",
+                          systemImage: gridView ? "list.bullet" : "square.grid.2x2")
+                }
+                Button { selecting = true } label: { Label("Select", systemImage: "checkmark.square") }
+                    .disabled(items.isEmpty)
+                Divider()
+                if area.isFiles {
+                    Button { creatingFolder = true } label: { Label("New folder", systemImage: "folder.badge.plus") }
+                }
+                if isRoot {
+                    // Drive-wide rather than folder-wide, and all of it rare:
+                    // asking for files, seeing what arrived, and signing a
+                    // browser in happen a handful of times in the life of an
+                    // install. Hence down here, and hence one entry for the two
+                    // halves of the same thing -- see SharingView.
+                    NavigationLink { SharingView() } label: {
+                        Label(model.pending.isEmpty ? "Sharing" : "Sharing (\(model.pending.count) waiting)", systemImage: "person.2")
+                    }
+                    NavigationLink { TrashView() } label: { Label("Trash", systemImage: "trash") }
+                    // Legacy installs sign a browser in from here. A household
+                    // does it from Settings -> My devices, beside the rest of
+                    // its device management, so this menu carries nothing for
+                    // them -- not even the divider.
+                    if model.identity?.household == nil {
+                        Divider()
+                        NavigationLink { ScanView() } label: { Label("Sign a browser in", systemImage: "qrcode.viewfinder") }
+                    }
+                }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+                    .overlay(alignment: .topTrailing) {
+                        if isRoot && !model.pending.isEmpty {
+                            Circle().fill(.red).frame(width: 8, height: 8).offset(x: 3, y: -2)
+                        }
+                    }
             }
         }
-        return actions
     }
 
     // MARK: - The two ways to show a folder
@@ -659,59 +658,6 @@ private struct FileItemMenuAction {
 
 }
 
-/// The toolbar's "…" button. It opens the same drawn list as an item's actions,
-/// anchored to itself, and carries the dot that says deliveries are waiting.
-private struct ToolbarMenuButton: UIViewRepresentable {
-    let showsBadge: Bool
-    let actions: [FileItemMenuAction]
-
-    func makeCoordinator() -> Coordinator { Coordinator() }
-
-    func makeUIView(context: Context) -> UIButton {
-        let button = UIButton(type: .system)
-        button.setImage(UIImage(systemName: "ellipsis.circle"), for: .normal)
-        button.accessibilityLabel = "More"
-        button.accessibilityIdentifier = "files-more-menu"
-        button.addTarget(context.coordinator, action: #selector(Coordinator.present(_:)), for: .primaryActionTriggered)
-        let badge = UIView()
-        badge.backgroundColor = .systemRed
-        badge.layer.cornerRadius = 4
-        badge.isUserInteractionEnabled = false
-        badge.tag = ToolbarMenuButton.badgeTag
-        badge.translatesAutoresizingMaskIntoConstraints = false
-        button.addSubview(badge)
-        NSLayoutConstraint.activate([
-            badge.widthAnchor.constraint(equalToConstant: 8),
-            badge.heightAnchor.constraint(equalToConstant: 8),
-            badge.topAnchor.constraint(equalTo: button.topAnchor, constant: 2),
-            badge.trailingAnchor.constraint(equalTo: button.trailingAnchor, constant: -2),
-        ])
-        return button
-    }
-
-    func updateUIView(_ button: UIButton, context: Context) {
-        context.coordinator.actions = actions
-        button.viewWithTag(ToolbarMenuButton.badgeTag)?.isHidden = !showsBadge
-    }
-
-    private static let badgeTag = 7_001
-
-    @MainActor
-    final class Coordinator: NSObject {
-        var actions: [FileItemMenuAction] = []
-
-        @objc func present(_ button: UIButton) {
-            guard let window = button.window, !actions.isEmpty else { return }
-            let list = FileItemActionList(source: button, name: "", actions: actions)
-            window.addSubview(list)
-            list.frame = window.bounds
-            list.layoutIfNeeded()
-            list.appear()
-            UIAccessibility.post(notification: .screenChanged, argument: list.firstAction)
-        }
-    }
-}
-
 private struct FileItemPressSurface: UIViewRepresentable {
     let itemID: String
     let name: String
@@ -855,25 +801,18 @@ private final class FileItemActionList: UIControl {
         ])
         // Which item the actions belong to. The list covers the row it came
         // from, so without the name there is nothing on screen saying so.
-        // The toolbar's list belongs to no item, so it has no name to show.
-        if !name.isEmpty {
-            stack.addArrangedSubview(header(name))
-            stack.addArrangedSubview(separator())
-        }
+        stack.addArrangedSubview(header(name))
+        stack.addArrangedSubview(separator())
         for (index, item) in actions.enumerated() {
             if index > 0 { stack.addArrangedSubview(separator()) }
             let button = UIButton(type: .system)
             var configuration = UIButton.Configuration.plain()
             configuration.title = item.title
-            configuration.image = FileItemActionList.icon(item.icon)
+            configuration.image = UIImage(systemName: item.icon)
             configuration.imagePadding = 12
             configuration.contentInsets = NSDirectionalEdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16)
             configuration.baseForegroundColor = item.destructive ? .systemRed : .label
             button.configuration = configuration
-            // A tap marks its row the way a held finger does, and only that row.
-            button.configurationUpdateHandler = { button in
-                button.backgroundColor = button.isHighlighted ? .systemFill : .clear
-            }
             button.contentHorizontalAlignment = .leading
             button.accessibilityIdentifier = "file-action-" + item.id
             button.heightAnchor.constraint(greaterThanOrEqualToConstant: 48).isActive = true
@@ -887,18 +826,6 @@ private final class FileItemActionList: UIControl {
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-
-    /// Symbols differ in width, so each is drawn centred in the same box: the
-    /// titles then start at one edge instead of wherever their icon ends.
-    static func icon(_ name: String) -> UIImage? {
-        guard let symbol = UIImage(systemName: name,
-                                   withConfiguration: UIImage.SymbolConfiguration(textStyle: .body)) else { return nil }
-        let box = CGSize(width: 28, height: max(22, symbol.size.height))
-        let image = UIGraphicsImageRenderer(size: box).image { _ in
-            symbol.draw(at: CGPoint(x: (box.width - symbol.size.width) / 2, y: (box.height - symbol.size.height) / 2))
-        }
-        return image.withRenderingMode(.alwaysTemplate)
-    }
 
     private func header(_ name: String) -> UIView {
         let label = UILabel()

@@ -9,7 +9,7 @@ import {
 } from "lucide-vue-next";
 import { deleteFileBlob, getFileBlob, LIFEDRIVE_APP_ID, loadDriveState, putFileBlob, saveDriveState } from "./driveStorage";
 import { forgetHousehold, isNodeId, linkedNodeId, needsPlainHTTP, nodeUrl } from "./leitherRuntime";
-import { copyBackupToFiles, copyOnLeither, createShareOnLeither, fileContentUrl, uploadOverLink, openShare as resolveShareToken, openShareOnNode, shareContentUrl, createFolderOnLeither, getLeitherHealth, getOwnerProfile, getStorageSettings, LEITHER_NODE_URL, listLeitherObjects, listLeitherTrash, listSharesOnLeither, moveOnLeither, pinSharedFile, purgeOnLeither, readFromLeither, restoreOnLeither, revokeShareOnLeither, setOwnerProfile, setStorageMax, trashOnLeither, videoPoster, type RemoteObject, type ShareRecordRemote, type StorageArea, type StorageSettings, uploadToLeither, randomId, listPendingDeliveries, acceptPendingDelivery, rejectPendingDelivery, type PendingDelivery } from "./leitherClient";
+import { copyBackupToFiles, copyOnLeither, createShareOnLeither, fileContentUrl, uploadOverLink, openShare as resolveShareToken, openShareOnNode, shareContentUrl, createFolderOnLeither, getLeitherHealth, getOwnerProfile, getStorageSettings, LEITHER_NODE_URL, listLeitherObjects, listLeitherTrash, listSharesOnLeither, moveOnLeither, pinSharedFile, purgeOnLeither, readFromLeither, restoreOnLeither, revokeShareOnLeither, setOwnerProfile, setStorageMax, trashOnLeither, videoPoster, type RemoteObject, type ShareRecordRemote, type StorageArea, type StorageSettings, uploadProfileAvatar, uploadToLeither, randomId, listPendingDeliveries, acceptPendingDelivery, rejectPendingDelivery, type PendingDelivery } from "./leitherClient";
 import { beginBrowserPairing, finishBrowserPairing, forgetHouseholdDevice, householdBinding, householdCall, loadHousehold, HouseholdSessionEnded, type HouseholdBinding } from "./householdClient";
 import { defaultBrowserName } from "./browserName";
 import QRCode from "qrcode";
@@ -116,7 +116,8 @@ const linkUploads=ref<LinkUpload[]>([]), linkUploadBusy=ref(false);
 const shareVisit=ref(isShareRequest());
 const sharedVisitor=ref<{name:string;kind:string;url:string;expiresAt:string;viewersUsed:number;maxViewers:number;maxBytes:number}|null>(null);
 const installedServerVersion=ref(""), installedManifest=ref<UpdateManifest|null>(null), updateManifest=ref<UpdateManifest|null>(null);
-const profileDisplayName=ref(""), profileBio=ref(""), profileAvatarDataUrl=ref("");
+const profileDisplayName=ref(""), profileBio=ref(""), profileAvatarDataUrl=ref(""), profileAvatarFile=ref<File|null>(null), profileAvatarError=ref("");
+const profileFileInput=ref<HTMLInputElement|null>(null);
 const driveDropActive=ref(false);let driveDragDepth=0;
 const fileInput=ref<HTMLInputElement|null>(null), linkUploadInput=ref<HTMLInputElement|null>(null), searchInput=ref<HTMLInputElement|null>(null), thumbnailUrls=ref<Record<string,string>>({}), previewUrl=ref(""), previewText=ref<string|null>(null), previewLoading=ref(false); let toastTimer:number|undefined, itemClickTimer:number|undefined, thumbnailRun=0;
 
@@ -567,10 +568,21 @@ function openProfile(){
   profileDisplayName.value=current?.displayName||ownerSession.value?.publicUsername||"";
   profileBio.value=current?.bio||"";
   profileAvatarDataUrl.value=current?.avatarDataUrl||"";
+  profileAvatarFile.value=null;profileAvatarError.value="";
   profileSaveError.value="";
   modal.value="profile";
 }
-function avatarUrl(cid?:string){return cid?`${LEITHER_NODE_URL}/ipfs/${cid}`:""}
+// The paired node, not the page's origin: drive.inoku.uk serves no /ipfs.
+function avatarUrl(cid?:string){return cid?`${nodeUrl()}/ipfs/${encodeURIComponent(cid)}`:""}
+function chooseProfileAvatar(){profileFileInput.value?.click()}
+function readAvatarFile(file:File){return new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>typeof reader.result==="string"?resolve(reader.result):reject(new Error("invalid image"));reader.onerror=()=>reject(reader.error??new Error("image read failed"));reader.readAsDataURL(file)})}
+async function onProfileAvatar(event:Event){
+  const input=event.target as HTMLInputElement,file=input.files?.[0];input.value="";if(!file)return;
+  profileAvatarError.value="";
+  if(!["image/jpeg","image/png","image/webp","image/gif","image/avif"].includes(file.type)){profileAvatarError.value="Choose a JPG, PNG, WebP, GIF, or AVIF image.";return}
+  if(file.size>1_500_000){profileAvatarError.value="Choose an image smaller than 1.5 MB.";return}
+  try{profileAvatarDataUrl.value=await readAvatarFile(file);profileAvatarFile.value=file}catch{profileAvatarError.value="That image could not be opened."}
+}
 
 // A shared link carries only an opaque token: the drive MID and the item path
 // stay out of the URL. share_open resolves it after checking expiry and the
@@ -600,14 +612,16 @@ async function loadOwnerProfile(){
 async function saveProfile(){
   const session=ownerSession.value,displayName=profileDisplayName.value.trim();if(profileSaving.value||profileSavePending.value||!session||!displayName)return;
   profileSaving.value=true;profileSaveError.value="";
-  const previousProfile=profile.value;
+  const previousProfile=profile.value,avatarFile=profileAvatarFile.value;
   const next={mid:profile.value?.mid??"",displayName,bio:profileBio.value.trim(),avatarDataUrl:profileAvatarDataUrl.value,updatedAt:Date.now()};
   if(demoMode){profiles.value={...profiles.value,[session.uid]:next};profile.value=next;profileSaving.value=false;modal.value=null;notify("Demo profile saved in this browser.");return}
   profile.value=next;profileSaving.value=false;profileSavePending.value=true;modal.value=null;notify("Saving your profile in the background…",60000);
   try{
-      const savedProfile=await setOwnerProfile({displayName:next.displayName,bio:next.bio,avatarAction:"keep"});
+      const savedProfile=await (avatarFile
+        ?uploadProfileAvatar(avatarFile,{displayName:next.displayName,bio:next.bio})
+        :setOwnerProfile({displayName:next.displayName,bio:next.bio,avatarAction:profileAvatarDataUrl.value?"keep":"remove"}));
       profile.value={...next,displayName:savedProfile.display_name,bio:savedProfile.bio,avatarDataUrl:avatarUrl(savedProfile.avatar_cid),updatedAt:Date.parse(savedProfile.updated_at)||Date.now()};
-      notify("Profile saved privately on your LifeDrive node.");
+      profileAvatarFile.value=null;notify("Profile saved privately on your LifeDrive node.");
   }catch{profile.value=previousProfile;profileSaveError.value="Your profile could not be saved on the LifeDrive node.";notify("Your profile could not be saved. Open your profile and try again.",6500)}
   finally{profileSaving.value=false;profileSavePending.value=false}
 }
@@ -1485,9 +1499,15 @@ onMounted(()=>{
         <form class="profile-editor-form" @submit.prevent="saveProfile">
           <div class="profile-modal-scroll">
             <div class="profile-avatar-editor">
-              <span class="profile-avatar-picker" aria-hidden="true"><span>{{profileDraftInitials}}</span></span>
+              <button class="profile-avatar-picker" type="button" aria-label="Choose profile picture" @click="chooseProfileAvatar">
+                <img v-if="profileAvatarDataUrl" :src="profileAvatarDataUrl" alt="Profile picture preview"/>
+                <span v-else>{{profileDraftInitials}}</span>
+                <i><Camera :size="17"/></i>
+              </button>
+              <input ref="profileFileInput" class="visually-hidden" type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" @change="onProfileAvatar"/>
               <label class="field-label profile-display-name">Display name<input v-model="profileDisplayName" name="profile-display-name" autocomplete="nickname" autocapitalize="words" maxlength="80" placeholder="Name shown in LifeDrive"/></label>
             </div>
+            <p v-if="profileAvatarError" class="profile-avatar-error" role="alert">{{profileAvatarError}}</p>
             <div class="profile-fields">
               <label class="field-label">Profile content<textarea v-model="profileBio" maxlength="500" rows="4" placeholder="A short introduction, family note, or anything you want to remember."></textarea><small>{{profileBio.length}} / 500</small></label>
             </div>

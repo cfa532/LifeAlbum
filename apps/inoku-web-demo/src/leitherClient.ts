@@ -271,6 +271,18 @@ export async function setOwnerProfile(profile: {
   return result.profile;
 }
 
+// The picture goes to the node in one request with the name and bio saved
+// alongside it. The picker caps it at 1.5 MB, which the node checks again.
+export async function uploadProfileAvatar(file: File, profile: { displayName: string; bio: string }): Promise<OwnerProfile> {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const result = await run<{ profile: OwnerProfile }>("profile_avatar_set", {
+    display_name: profile.displayName,
+    bio: profile.bio,
+    mime_type: file.type,
+  }, [bytes]);
+  return result.profile;
+}
+
 export async function listLeitherObjects(path = "/", options: { recursive?: boolean; foldersOnly?: boolean; area?: StorageArea } = {}) {
   const result = await run<{ objects: RemoteObject[]; truncated?: boolean }>("drive_list", {
     path, recursive: String(options.recursive ?? false), folders_only: String(options.foldersOnly ?? false),

@@ -25,17 +25,20 @@ type device struct {
 	RevokedAt int64  `json:"revoked_at,omitempty"`
 }
 type user struct {
-	ID           string             `json:"user_id"`
-	Name         string             `json:"display_name"`
-	Bio          string             `json:"bio"`
-	AuthorityUID string             `json:"authority_uid"`
-	BackupMID    string             `json:"backup_mid"`
-	DriveMID     string             `json:"drive_mid"`
-	IdentityMID  string             `json:"identity_mid"`
-	Admin        bool               `json:"administrator"`
-	State        string             `json:"state"`
-	Revision     uint64             `json:"revision"`
-	Devices      map[string]*device `json:"devices"`
+	ID   string `json:"user_id"`
+	Name string `json:"display_name"`
+	Bio  string `json:"bio"`
+	// The profile picture: an IPFS CID pinned on this node, and its image type.
+	AvatarCID       string             `json:"avatar_cid,omitempty"`
+	AvatarMediaType string             `json:"avatar_media_type,omitempty"`
+	AuthorityUID    string             `json:"authority_uid"`
+	BackupMID       string             `json:"backup_mid"`
+	DriveMID        string             `json:"drive_mid"`
+	IdentityMID     string             `json:"identity_mid"`
+	Admin           bool               `json:"administrator"`
+	State           string             `json:"state"`
+	Revision        uint64             `json:"revision"`
+	Devices         map[string]*device `json:"devices"`
 }
 type invitation struct {
 	ID         string `json:"id"`

@@ -397,13 +397,47 @@ func (s *service) dispatch(key string, r request) (any, error) {
 		}
 		return s.recovery(u, d)
 	case "profile_get":
-		return map[string]any{"drive_mid": u.DriveMID, "profile_mid": u.IdentityMID, "exists": true, "profile": map[string]any{"version": 4, "mid": u.IdentityMID, "display_name": u.Name, "bio": u.Bio}}, nil
+		return map[string]any{"drive_mid": u.DriveMID, "profile_mid": u.IdentityMID, "exists": true, "profile": map[string]any{
+			"version": 4, "mid": u.IdentityMID, "display_name": u.Name, "bio": u.Bio,
+			"avatar_cid": u.AvatarCID, "avatar_media_type": u.AvatarMediaType,
+		}}, nil
 	case "profile_set":
-		if !label(v["display_name"]) || len(v["bio"]) > 2000 {
+		action := v["avatar_action"]
+		if !label(v["display_name"]) || len(v["bio"]) > 2000 || (action != "" && action != "keep" && action != "remove") {
 			return nil, errors.New("invalid profile")
 		}
 		u.Name = v["display_name"]
 		u.Bio = v["bio"]
+		if action == "remove" {
+			u.AvatarCID, u.AvatarMediaType = "", ""
+		}
+		u.Revision++
+		if err := s.syncUser(u); err != nil {
+			return nil, err
+		}
+		r.Op = "profile_get"
+		return s.dispatch(key, r)
+	case "profile_avatar_set":
+		// The picture travels as the request's chunk, in one piece: 1.5 MB at most,
+		// the limit the browser's picker has always enforced.
+		mediaType := v["mime_type"]
+		if !label(v["display_name"]) || len(v["bio"]) > 2000 || !avatarMediaType(mediaType) ||
+			len(r.Chunk) == 0 || len(r.Chunk) > maxAvatarBytes {
+			return nil, errors.New("invalid profile picture")
+		}
+		// Storing and pinning are node calls; other users must not wait on them.
+		s.mu.Unlock()
+		cid, err := s.runtime.storeAvatar(u, r.Chunk)
+		s.mu.Lock()
+		if err != nil {
+			return nil, err
+		}
+		if u.State != "active" || !active(d) {
+			return nil, errors.New("device access revoked or not enrolled")
+		}
+		u.Name = v["display_name"]
+		u.Bio = v["bio"]
+		u.AvatarCID, u.AvatarMediaType = cid, mediaType
 		u.Revision++
 		if err := s.syncUser(u); err != nil {
 			return nil, err

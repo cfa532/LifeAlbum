@@ -3,15 +3,15 @@ import { computed, markRaw, nextTick, onBeforeUnmount, onMounted, ref, watch } f
 import {
   ArchiveRestore, ArrowLeft, ArrowRight, ArrowUpFromLine, Camera, Check, ChevronDown, ChevronRight, CircleHelp,
   Clock3, Copy, Download, Ellipsis, File as FileIcon, FileArchive, FileAudio, FileCode2, FileImage,
-  FileSpreadsheet, FileText, FileType2, FileVideo, Files, Folder, FolderOpen, Grid2X2, Info, LayoutList, Link2, LockKeyhole,
+  FileSpreadsheet, FileText, FileType2, FileVideo, Files, Folder, FolderOpen, Grid2X2, Info, LayoutList, Link2,
   Menu, MoreHorizontal, Move, Pause, Play, Plus, RefreshCw, Search, Settings,
   Presentation, ShieldCheck, SlidersHorizontal, Trash2, Upload, Wifi, X,
 } from "lucide-vue-next";
 import { deleteFileBlob, getFileBlob, LIFEDRIVE_APP_ID, loadDriveState, putFileBlob, saveDriveState } from "./driveStorage";
-import { installDeviceIdentity, installPastedDeviceIdentity, loadDeviceIdentity, removeDeviceIdentity, type DeviceIdentityMetadata } from "./deviceIdentity";
-import { forgetHousehold, isNodeId, linkedNodeId, needsPlainHTTP, nodeUrl, useNode } from "./leitherRuntime";
-import { copyOnLeither, createShareOnLeither, uploadOverLink, openShare as resolveShareToken, shareContentUrl, createFolderOnLeither, getLeitherHealth, getOwnerProfile, getOwnerSession, getStorageSettings, driveFileUrl, LEITHER_NODE_URL, listLeitherObjects, listLeitherTrash, loginOwner, logoutOwner, moveOnLeither, purgeOnLeither, readFromLeither, restoreOnLeither, setOwnerProfile, setStorageMax, trashOnLeither, type RemoteObject, type StorageSettings, uploadProfileAvatar, uploadToLeither, validateOwnerSession, claimQRLoginPassport, createQRLoginRequest, loginOwnerWithPassport, randomId, type QRLoginRequest, listPendingDeliveries, acceptPendingDelivery, rejectPendingDelivery, type PendingDelivery } from "./leitherClient";
-import type { OwnerSession } from "./ownerAuth";
+import { forgetHousehold, isNodeId, linkedNodeId, needsPlainHTTP, nodeUrl } from "./leitherRuntime";
+import { copyOnLeither, createShareOnLeither, uploadOverLink, openShare as resolveShareToken, shareContentUrl, createFolderOnLeither, getLeitherHealth, getOwnerProfile, getStorageSettings, LEITHER_NODE_URL, listLeitherObjects, listLeitherTrash, moveOnLeither, purgeOnLeither, readFromLeither, restoreOnLeither, setOwnerProfile, setStorageMax, trashOnLeither, type RemoteObject, type StorageSettings, uploadProfileAvatar, uploadToLeither, randomId, listPendingDeliveries, acceptPendingDelivery, rejectPendingDelivery, type PendingDelivery } from "./leitherClient";
+import { beginBrowserPairing, finishBrowserPairing, forgetHouseholdDevice, householdBinding, householdCall, householdFile, loadHousehold, HouseholdSessionEnded, type HouseholdBinding } from "./householdClient";
+import { defaultBrowserName } from "./browserName";
 import QRCode from "qrcode";
 import FilePagination from "./FilePagination.vue";
 
@@ -45,18 +45,18 @@ const initialItems=(saved?.items??seedItems).filter(item=>!legacyDemoItems.has(i
 const initialTransfers=(saved?.transfers??seedTransfers).filter(transfer=>!legacyDemoTransfers.has(transfer.id)).map(transfer=>transfer.status==="active"||transfer.status==="paused"?{...transfer,status:"failed" as const,detail:"Interrupted before completion"}:transfer);
 const items=ref(initialItems), transfers=ref(initialTransfers), shares=ref(saved?.shares??[]), profiles=ref(saved?.profiles??{});
 const connectionState=ref<"connecting"|"connected"|"offline">("connecting"), remoteObjects=ref<Record<string,RemoteObject>>({});
-const restoredOwnerSession=getOwnerSession()??(demoMode?{appId:"demo-app",createdAt:Date.now(),sid:"demo-session",uid:"demo-owner",deviceLabel:"Demo browser",publicUsername:"local-owner",authMode:"leither-key" as const}:null);
-const ownerSession=ref<OwnerSession|null>(restoredOwnerSession),authState=ref<"checking"|"required"|"authenticated">(demoMode?"authenticated":ownerSession.value?"checking":"required");
-const ownerDevice=ref<DeviceIdentityMetadata|null>(null),authBusy=ref(false),authError=ref("");
-// Signing in by scanning a code with the phone. qrNodeId is asked for only when
-// the page cannot already tell which node it is talking to: served by the
-// household's own node it can, and on the shared client it cannot, because
-// nothing has named a household yet. See docs/LIFEDRIVE_QR_LOGIN.md.
+// The browser opens LifeDrive only after the phone approves it. This is that
+// pairing, in the terms the UI shows.
+type OwnerSession={uid:string;deviceLabel:string;publicUsername:string};
+const ownerSession=ref<OwnerSession|null>(demoMode?{uid:"demo-owner",deviceLabel:"Demo browser",publicUsername:"local-owner"}:null),authState=ref<"checking"|"required"|"authenticated">(demoMode?"authenticated":"checking");
+const authBusy=ref(false),authError=ref(""),pairingStored=ref(false);
 // Files an anonymous sender delivered over an upload link, which nobody has
 // agreed to yet. See pending_entries.go.
 const pendingDeliveries=ref<PendingDelivery[]>([]),pendingBusy=ref("");
-const qrOpen=ref(false),qrNodeId=ref(""),qrCanvas=ref<HTMLCanvasElement|null>(null),qrExpiresIn=ref(0),qrLocating=ref(false);
-let qrRequest:QRLoginRequest|null=null,qrPollTimer:number|undefined,qrCountdownTimer:number|undefined;
+// Pairing this browser: it draws a code the phone scans and approves, then
+// polls until that approval arrives. See householdClient.ts.
+const pairLabel=ref(defaultBrowserName()),pairCanvas=ref<HTMLCanvasElement|null>(null),pairCodeReady=ref(false),pairStatus=ref("");
+let pairingRun=0,pairPollTimer:number|undefined;
 const ownerMid=ref("");
 const storageSettings=ref<StorageSettings|null>(null),storageLimitGb=ref(""),storageBusy=ref(false),storageSaving=ref(false),storageError=ref(""),storageRestartRequired=ref(false);
 const profile=ref<UserProfile|null>(demoMode&&ownerSession.value?profiles.value[ownerSession.value.uid]??null:null),profileSaving=ref(false),profileSavePending=ref(false),profileSaveError=ref("");
@@ -88,12 +88,11 @@ const linkUploads=ref<LinkUpload[]>([]), linkUploadBusy=ref(false);
 // A share link is a visitor surface, not a way into the drive. This flag selects
 // the share-only view, so the owner's app shell is never rendered behind it.
 const shareVisit=ref(isShareRequest());
-const identityPasteOpen=ref(false), identityPaste=ref("");
 const sharedVisitor=ref<{name:string;kind:string;url:string;expiresAt:string;viewersUsed:number;maxViewers:number;maxBytes:number}|null>(null);
 const installedServerVersion=ref(""), installedManifest=ref<UpdateManifest|null>(null), updateManifest=ref<UpdateManifest|null>(null);
 const profileDisplayName=ref(""), profileBio=ref(""), profileAvatarDataUrl=ref(""), profileAvatarFile=ref<File|null>(null), profileAvatarError=ref("");
 const driveDropActive=ref(false);let driveDragDepth=0;
-const fileInput=ref<HTMLInputElement|null>(null), linkUploadInput=ref<HTMLInputElement|null>(null), identityFileInput=ref<HTMLInputElement|null>(null), profileFileInput=ref<HTMLInputElement|null>(null), searchInput=ref<HTMLInputElement|null>(null), thumbnailUrls=ref<Record<string,string>>({}), previewUrl=ref(""), previewText=ref<string|null>(null), previewLoading=ref(false); let toastTimer:number|undefined, itemClickTimer:number|undefined, thumbnailRun=0;
+const fileInput=ref<HTMLInputElement|null>(null), linkUploadInput=ref<HTMLInputElement|null>(null), profileFileInput=ref<HTMLInputElement|null>(null), searchInput=ref<HTMLInputElement|null>(null), thumbnailUrls=ref<Record<string,string>>({}), previewUrl=ref(""), previewText=ref<string|null>(null), previewLoading=ref(false); let toastTimer:number|undefined, itemClickTimer:number|undefined, thumbnailRun=0;
 
 const nav=computed(()=>[
   {id:"files" as View,label:"Files",icon:Files},{id:"search" as View,label:"Search",icon:Search},
@@ -146,7 +145,7 @@ watch([items,transfers,shares,profiles],()=>saveDriveState({version:4,items:item
 watch([folderId,sortBy,filePageSize],()=>{requestedFilePage.value=1},{flush:"sync"});
 watch(filePageCount,count=>{requestedFilePage.value=Math.min(requestedFilePage.value,count)});
 watch(filePage,()=>{closeFloatingMenus();selected.value=null;if(itemClickTimer){clearTimeout(itemClickTimer);itemClickTimer=undefined}});
-watch(()=>thumbnailItems.value.map(item=>`${item.id}:${item.kind}:${item.modifiedAt}:${itemSource(item)}`).join("|"),refreshThumbnails,{immediate:true});
+watch(()=>thumbnailItems.value.map(item=>`${item.id}:${item.kind}:${item.modifiedAt}:${item.remoteId??""}`).join("|"),refreshThumbnails,{immediate:true});
 watch(modal,(next,previous)=>{if(previous==="preview"&&next!=="preview")releasePreviewUrl()});
 watch(folderId,()=>clearSelection());
 watch([activeView,folderId],([view],[previousView])=>{
@@ -246,58 +245,25 @@ function releasePreviewUrl(){if(previewUrl.value){releaseObjectUrl(previewUrl.va
 function isTextFile(item:Item){return Boolean(item.mimeType?.toLowerCase().startsWith("text/")||/\.(txt|md|markdown|json|csv|log|xml|yaml|yml)$/i.test(item.name))}
 async function refreshThumbnails(){
   const run=++thumbnailRun;
-  const visible=thumbnailItems.value.filter(item=>["image","video"].includes(item.kind)&&!item.trashedAt).map(item=>({id:item.id,kind:item.kind,source:itemSource(item)}));
-  // Release the previous page's covers and show images before video covers finish.
+  const visible=thumbnailItems.value.filter(item=>item.kind==="image"&&!item.trashedAt&&item.remoteId&&remoteObjects.value[item.remoteId]);
   for(const url of Object.values(thumbnailUrls.value))releaseObjectUrl(url);
-  thumbnailUrls.value=Object.fromEntries(visible.filter(item=>item.kind==="image"&&item.source).map(item=>[item.id,item.source]));
+  thumbnailUrls.value={};
+  // A paired drive is private, so each image is addressed through a short-lived
+  // ticket rather than /mm/. Tickets are asked for one at a time so a page of
+  // photos does not queue a burst of calls on the node. Videos get no cover: a
+  // ticket serves whole files, and drawing a frame would download the video.
   for(const item of visible){
     if(run!==thumbnailRun)return;
-    if(item.kind!=="video"||!item.source)continue;
-    // Address the file rather than downloading it. A thumbnail used to cost a
-    // full transfer of every image and every video in the drive, because the
-    // cover was drawn from a Blob -- opening the drive pulled entire videos
-    // across the network to draw one frame. An <img> fetches what it needs, and
-    // a <video> asking for metadata fetches a few range requests instead of the
-    // whole file.
-    const cover=await createVideoCover(item.source);
-    // A page change invalidates this run, including a cover still being generated.
-    if(run!==thumbnailRun){if(cover)releaseObjectUrl(cover);return}
-    if(cover)thumbnailUrls.value[item.id]=cover;
+    try{const url=await householdFile(remoteObjects.value[item.remoteId!].path);if(run!==thumbnailRun)return;thumbnailUrls.value[item.id]=url}catch{/* the file icon stays */}
   }
 }
 function releaseObjectUrl(url:string){if(url.startsWith("blob:"))URL.revokeObjectURL(url)}
-// The drive URL for an item, or an object URL when the bytes are only local --
-// a file still uploading, or one opened from a share.
-function itemSource(item:Item):string{
-  if(item.remoteId&&!item.trashedAt){try{return driveFileUrl(remoteObjects.value[item.remoteId]?.path??"")}catch{/* drive not open yet */}}
-  return "";
-}
-function createVideoCover(sourceUrl:string):Promise<string|null>{
-  return new Promise(resolve=>{
-    const video=document.createElement("video"),canvas=document.createElement("canvas");
-    let finished=false;
-    const timeout=window.setTimeout(()=>finish(null),10000);
-    function finish(result:string|null){if(finished){if(result)URL.revokeObjectURL(result);return}finished=true;clearTimeout(timeout);video.removeAttribute("src");video.load();resolve(result)}
-    function capture(){
-      if(!video.videoWidth||!video.videoHeight)return finish(null);
-      const scale=Math.min(1,640/video.videoWidth);canvas.width=Math.max(1,Math.round(video.videoWidth*scale));canvas.height=Math.max(1,Math.round(video.videoHeight*scale));
-      const context=canvas.getContext("2d");if(!context)return finish(null);context.drawImage(video,0,0,canvas.width,canvas.height);
-      canvas.toBlob(cover=>finish(cover?URL.createObjectURL(cover):null),"image/jpeg",0.82);
-    }
-    video.preload="metadata";video.muted=true;video.playsInline=true;video.crossOrigin="anonymous";
-    video.addEventListener("loadeddata",capture,{once:true});video.addEventListener("error",()=>finish(null),{once:true});video.src=sourceUrl;video.load();
-  });
-}
 async function openPreview(item:Item){
   if(item.kind==="folder")return openFolder(item);
   selected.value=null;menuId.value=null;modalItemId.value=item.id;releasePreviewUrl();previewLoading.value=true;modal.value="preview";
-  // Media streams from the drive: the browser range-fetches as it plays and can
-  // seek, instead of waiting for a whole file to arrive before the first frame.
-  // Text still needs the bytes in hand, and anything with no drive URL -- a
-  // local file mid-upload, or a share -- falls back to fetching them.
-  const source=["video","audio"].includes(item.kind)?itemSource(item):"";
-  if(source)previewUrl.value=source;
-  else{const blob=await ensureItemBlob(item);if(blob){if(isTextFile(item))previewText.value=await blob.text();else previewUrl.value=URL.createObjectURL(blob)}}
+  // A paired drive's bytes arrive through a ticket that serves whole files, so
+  // media is fetched once and played from memory rather than streamed.
+  const blob=await ensureItemBlob(item);if(blob){if(isTextFile(item))previewText.value=await blob.text();else previewUrl.value=URL.createObjectURL(blob)}
   previewLoading.value=false;
 }
 function navigatePreview(direction:number){const current=modalItem.value;if(!current)return;const index=previewItems.value.findIndex(item=>item.id===current.id);if(index<0)return;const next=previewItems.value[(index+direction+previewItems.value.length)%previewItems.value.length];if(next)openPreview(next)}
@@ -438,7 +404,7 @@ async function syncFromLeither(){
     connectionState.value="offline";
     folderLoadError.value="Could not refresh this folder. Showing any saved items.";
     notify(folderLoadError.value);
-    if(!getOwnerSession()){ownerSession.value=null;authState.value="required"}
+    if(!householdBinding()){ownerSession.value=null;pairingStored.value=false;authState.value="required"}
   }finally{if(run===folderListingRun)folderLoading.value=false}
 }
 async function loadSearchListing(){
@@ -483,149 +449,58 @@ async function loadNodeHealth(){
 
 async function bootstrapOwner(){
   if(demoMode){ownerMid.value="demo-lifeDrive-file-mimei";authState.value="authenticated";connectionState.value="offline";await loadOwnerProfile();return}
-  // Point at this owner's node before anything calls it. The identity names the
-  // household, and its node is that name's registered address.
-  // An identity stored before node-id routing carries no node, and nothing in
-  // the browser can supply one: the node id is written by the household's own
-  // node when it issues the identity. Ask for the file again rather than failing
-  // later with a message about a node the owner never removed.
+  await reopenPairing();
+}
+// A browser keeps its approved pairing across visits. Reopening asks the node
+// whose pairing it is. When the node cannot be reached the pairing is kept, so
+// the owner can try again rather than scanning a new code.
+async function reopenPairing(){
+  authBusy.value=true;authState.value="checking";authError.value="";
   try{
-    ownerDevice.value=await loadDeviceIdentity(LIFEDRIVE_APP_ID);
-    if(ownerDevice.value&&!ownerDevice.value.nodeId){ownerDevice.value=null;authState.value="required";authError.value="This browser was paired before LifeDrive addressed nodes by id. Pair it again with the identity file from your node.";return}
-    // The identity names the node when there is one; otherwise the link does.
-    const named=ownerDevice.value?.nodeId||linkedNodeId();
-    if(named)await useNode(named)
-  }catch{ownerDevice.value=null;authError.value="This browser could not open its protected device identity."}
-  const restored=getOwnerSession();
-  if(!restored){if(ownerDevice.value){await submitOwnerLogin()}else authState.value="required";return}
-  try{const access=await validateOwnerSession();ownerMid.value=access.drive_mid??"";ownerSession.value=restored;authState.value="authenticated";await Promise.all([loadOwnerProfile(),syncFromLeither(),loadNodeHealth(),loadPendingDeliveries()])}
-  catch{ownerMid.value="";ownerSession.value=null;if(ownerDevice.value){await submitOwnerLogin()}else{authState.value="required";authError.value="Your session ended. Pair this browser again."}}
+    if(!await loadHousehold()){authState.value="required";return}
+    await adoptPairing(await householdCall<HouseholdBinding>("identity.get"));
+  }catch(error){
+    pairingStored.value=Boolean(householdBinding());authState.value="required";
+    authError.value=error instanceof HouseholdSessionEnded?error.message:"LifeDrive could not reach your node. This browser is still paired; try again when the node is available.";
+  }finally{authBusy.value=false}
 }
-async function submitOwnerLogin(){
-  if(authBusy.value||!ownerDevice.value)return;
-  authBusy.value=true;authState.value="checking";authError.value="";
-  try{const session=await loginOwner();const access=await validateOwnerSession();ownerMid.value=access.drive_mid??"";ownerSession.value=session;authState.value="authenticated";await Promise.all([loadOwnerProfile(),syncFromLeither(),loadNodeHealth(),loadPendingDeliveries()])}
-  catch(error){await logoutOwner();ownerMid.value="";ownerSession.value=null;authState.value="required";const code=error instanceof Error?error.message:"";authError.value=code.includes("bootstrap.unavailable")?"This identity file does not name a node. Create a new one on your LifeDrive node and pair with that.":code.includes("ed25519_unavailable")?"This page is served over plain HTTP, where browsers do not offer the key store an identity file needs. Sign in by scanning with your phone instead.":code.includes("permission")||code.includes("not_owner")?"This device key is not authorized for this LifeDrive.":"LifeDrive could not verify this device with Leither."}
-  finally{authBusy.value=false}
+async function adoptPairing(binding:HouseholdBinding){
+  ownerSession.value={uid:binding.user_id,deviceLabel:binding.label||"This browser",publicUsername:binding.display_name};
+  ownerMid.value=binding.drive_mid;nodeId.value=binding.node_id;pairingStored.value=false;authState.value="authenticated";
+  await Promise.all([loadOwnerProfile(),syncFromLeither(),loadNodeHealth(),loadPendingDeliveries()]);
 }
-function chooseIdentityFile(){identityFileInput.value?.click()}
-function toggleIdentityPaste(){identityPasteOpen.value=!identityPasteOpen.value;authError.value=""}
-function identityError(error:unknown,pasted:boolean){
-  const code=error instanceof Error?error.message:"";
-  return code.includes("ed25519_unavailable")?"This page is served over plain HTTP, where browsers do not offer the key store an identity file needs. Sign in by scanning with your phone instead.":
-    code.includes("wrong_lifedrive_identity")?"That identity belongs to a different LifeDrive.":
-    pasted?"That text is not a valid LifeDrive device identity. Copy the whole block, including both braces.":
-    "That file is not a valid LifeDrive device identity.";
-}
-async function onIdentityFile(event:Event){
-  const input=event.target as HTMLInputElement,file=input.files?.[0];input.value="";if(!file||authBusy.value)return;
-  await pairWithIdentity(()=>installDeviceIdentity(file,LIFEDRIVE_APP_ID),false);
-}
-// Setup prints the identity next to the file path for exactly this: the owner is
-// usually reading it in a terminal on the machine they are pairing, so pasting
-// is the shortest path and needs no file transfer.
-async function submitPastedIdentity(){
-  if(!identityPaste.value.trim()||authBusy.value)return;
-  await pairWithIdentity(()=>installPastedDeviceIdentity(identityPaste.value,LIFEDRIVE_APP_ID),true);
-}
-async function pairWithIdentity(install:()=>Promise<DeviceIdentityMetadata>,pasted:boolean){
-  authBusy.value=true;authState.value="checking";authError.value="";
-  try{ownerDevice.value=await install();await useNode(ownerDevice.value.nodeId??"")}
-  catch(error){authState.value="required";authError.value=identityError(error,pasted);authBusy.value=false;return}
-  identityPaste.value="";identityPasteOpen.value=false;
-  authBusy.value=false;await submitOwnerLogin()
-}
-// Signing in by scanning a code with the phone.
-//
-// The browser holds no key in this flow: it mints an ephemeral keypair, draws
-// the public half in the code, and the phone -- which does hold the identity --
-// mints a short pass, seals it to that key and leaves it on the node. Polling is
-// how the browser learns it arrived, because the phone cannot reach it.
-// See docs/LIFEDRIVE_QR_LOGIN.md.
-const QR_LOGIN_TTL_MS=2*60*1000,QR_LOGIN_POLL_MS=1500;
 // Said plainly and early. A secure page can reach no node, so every attempt
 // below would fail the same way with a different sentence.
 const plainHTTPNotice=needsPlainHTTP
   ?`Open this page over http:// instead. A secure page cannot reach your node directly, and LifeDrive no longer relays anybody's files through a gateway. Try http://${typeof window==="undefined"?"":window.location.host}${typeof window==="undefined"?"":window.location.pathname}`
   :"";
-function stopQRLogin(){window.clearTimeout(qrPollTimer);window.clearInterval(qrCountdownTimer);qrPollTimer=undefined;qrCountdownTimer=undefined;qrRequest=null}
-function closeQRLogin(){stopQRLogin();qrOpen.value=false;qrExpiresIn.value=0;authError.value=""}
-function openQRLogin(){authError.value="";qrOpen.value=true;qrNodeId.value=linkedNodeId();if(nodeUrl()||qrNodeId.value)void startQRLogin()}
-// The node id is asked for only when the page cannot already tell which node it
-// is talking to. Served by the household's own node it can, and the field never
-// appears; on the shared client nothing has named a household yet, and the page
-// origin is the client rather than anybody's drive.
-async function startQRLogin(){
-  authError.value="";
-  const id=qrNodeId.value.trim();
-  if(id){
-    if(!isNodeId(id)){authError.value="That is not a LifeDrive node id.";return}
-    // Finding the node is a lookup and a health check or two, so it is not
-    // instant on a cold browser; saying so beats a button that looks stuck.
-    // Not through authError: that is the box for something having gone wrong,
-    // and this is the opposite -- work in progress, with a turning spinner to
-    // say the page has not simply stopped.
-    qrLocating.value=true;
-    try{await useNode(id)}finally{qrLocating.value=false}
-  }
-  const endpoint=nodeUrl();
-  if(!endpoint){authError.value=plainHTTPNotice||(id?"Your node did not answer at any address it advertises.":"Enter the node id LifeDrive setup printed, so this browser knows which LifeDrive to open.");return}
-  stopQRLogin();
-  const request=createQRLoginRequest(id,endpoint);
-  qrRequest=request;qrExpiresIn.value=Math.round(QR_LOGIN_TTL_MS/1000);
-  await nextTick();
-  try{if(qrCanvas.value)await QRCode.toCanvas(qrCanvas.value,request.payload,{width:232,margin:1})}
-  catch{stopQRLogin();authError.value="This browser could not draw the sign-in code.";return}
-  // The code stops being useful the moment the node drops the record, so the
-  // countdown is the node's window rather than a display flourish.
-  qrCountdownTimer=window.setInterval(()=>{
-    qrExpiresIn.value-=1;
-    if(qrExpiresIn.value<=0){stopQRLogin();authError.value="That code expired. Show a new one and scan it with your phone."}
-  },1000);
-  pollQRLogin(request);
-}
-function pollQRLogin(request:QRLoginRequest){
-  qrPollTimer=window.setTimeout(async()=>{
-    if(qrRequest!==request)return;
-    try{
-      const passport=await claimQRLoginPassport(request);
-      if(qrRequest!==request)return;
-      stopQRLogin();await completeQRLogin(passport);
-    }catch(error){
-      if(qrRequest!==request)return;
-      const code=error instanceof Error?error.message:"";
-      // "Nothing there yet" is the normal answer until somebody scans, so it
-      // keeps the poll going rather than ending it.
-      if(code.includes("qr_login.pending")){pollQRLogin(request);return}
-      stopQRLogin();
-      // "Unknown entry" is the node answering, not failing to answer: it is
-      // running a LifeDrive older than this page. Reporting that as an
-      // unreachable node sends the reader to look at their network for a
-      // version problem, which is exactly what it did once.
-      authError.value=code.includes("qr_login.expired")?"That code expired. Show a new one and scan it with your phone.":
-        code.includes("qr_login.invalid_payload")?"That sign-in was not meant for this browser. Show a new code and scan it again.":
-        code.includes("unknown LifeDrive entry")?"This node is running an older LifeDrive that cannot sign a browser in by scanning. Update the node, or open LifeDrive from one that is up to date.":
-        "LifeDrive could not reach your node to finish the phone sign-in.";
-    }
-  },QR_LOGIN_POLL_MS);
-}
-async function completeQRLogin(passport:Awaited<ReturnType<typeof claimQRLoginPassport>>){
-  authBusy.value=true;authState.value="checking";authError.value="";
+function stopPairing(){pairingRun++;window.clearTimeout(pairPollTimer);pairCodeReady.value=false}
+async function startPairing(){
+  if(authBusy.value)return;
+  if(plainHTTPNotice){authError.value=plainHTTPNotice;return}
+  stopPairing();const run=pairingRun;
+  authBusy.value=true;authError.value="";pairStatus.value="Connecting to your node…";
   try{
-    const session=await loginOwnerWithPassport(passport);
-    const access=await validateOwnerSession();
-    ownerMid.value=access.drive_mid??"";ownerSession.value=session;qrOpen.value=false;authState.value="authenticated";
-    await Promise.all([loadOwnerProfile(),syncFromLeither(),loadNodeHealth(),loadPendingDeliveries()]);
-  }catch(error){
-    await logoutOwner();ownerMid.value="";ownerSession.value=null;authState.value="required";
-    const code=error instanceof Error?error.message:"";
-    authError.value=code.includes("permission")||code.includes("not_owner")?"That phone is not authorized for this LifeDrive.":
-      "LifeDrive could not verify the pass your phone sent.";
-  }finally{authBusy.value=false}
-}
-async function forgetThisDevice(){
-  if(!demoMode){await logoutOwner();await removeDeviceIdentity(LIFEDRIVE_APP_ID)}
-  ownerDevice.value=null;ownerMid.value="";ownerSession.value=null;profile.value=null;authState.value="required";modal.value=null;authError.value="This browser is no longer paired. Your recovery identity file can pair it again.";
+    const request=await beginBrowserPairing(pairLabel.value);
+    if(run!==pairingRun)return;
+    await nextTick();
+    if(!pairCanvas.value)return;
+    await QRCode.toCanvas(pairCanvas.value,request.payload,{width:232,margin:1});
+    pairCodeReady.value=true;pairStatus.value="Scan this code in LifeDrive on your phone, then approve this browser.";
+    const poll=async()=>{
+      if(run!==pairingRun)return;
+      if(Date.now()/1000>=request.expires){stopPairing();pairStatus.value="";authError.value="This code expired. Show a new code.";return}
+      try{
+        const result=await finishBrowserPairing();
+        if(run!==pairingRun)return;
+        if(result.user_id){stopPairing();pairStatus.value="";await adoptPairing(result);return}
+        pairStatus.value="Waiting for approval on your phone…";
+      }catch(error){if(run!==pairingRun)return;pairStatus.value=error instanceof Error?error.message:"The node did not respond. Retrying…"}
+      pairPollTimer=window.setTimeout(poll,3000);
+    };
+    pairPollTimer=window.setTimeout(poll,3000);
+  }catch(error){if(run===pairingRun){pairStatus.value="";authError.value=error instanceof Error?error.message:"LifeDrive could not prepare a pairing code."}}
+  finally{authBusy.value=false}
 }
 async function loadStorageSettings(){
   if(authState.value!=="authenticated"||storageBusy.value)return;
@@ -658,7 +533,7 @@ function avatarUrl(cid?:string){return cid?`${LEITHER_NODE_URL}/ipfs/${cid}`:""}
 // distinct-browser count, then returns the locator the page reads over /mm/.
 function formatShareExpiry(value:string){const parsed=Date.parse(value);return Number.isFinite(parsed)?new Date(parsed).toLocaleString():value}
 function shareLinkFor(token:string){
-  const node=nodeId.value||ownerDevice.value?.nodeId||linkedNodeId();
+  const node=nodeId.value||linkedNodeId();
   if(!demoMode&&isNodeId(node))return `https://inoku.uk/share/${encodeURIComponent(token)}?n=${encodeURIComponent(node)}`;
   // Rewrite ver to "last": the owner's current browsing version must not be
   // pinned into a link someone else opens later. It is rewritten rather than
@@ -703,7 +578,7 @@ async function saveProfile(){
   }catch{profile.value=previousProfile;profileSaveError.value="Your profile could not be saved on the LifeDrive node.";notify("Your profile could not be saved. Open your profile and try again.",6500)}
   finally{profileSaving.value=false;profileSavePending.value=false}
 }
-async function signOutOwner(){if(!demoMode)await logoutOwner();forgetHousehold();ownerMid.value="";ownerSession.value=null;profile.value=null;storageSettings.value=null;storageLimitGb.value="";storageRestartRequired.value=false;authState.value="required";modal.value=null;selected.value=null;clearSelection();authError.value=""}
+async function signOutOwner(){stopPairing();if(!demoMode)await forgetHouseholdDevice();forgetHousehold();pairLabel.value=defaultBrowserName();ownerMid.value="";ownerSession.value=null;profile.value=null;storageSettings.value=null;storageLimitGb.value="";storageRestartRequired.value=false;authState.value="required";modal.value=null;selected.value=null;clearSelection();authError.value=""}
 async function runUploads(candidates:UploadCandidate[]){
   if(uploadRunning.value||!candidates.length)return false;
   uploadRunning.value=true;
@@ -1036,7 +911,7 @@ onMounted(()=>{
   addEventListener("keydown",keydown);addEventListener("hashchange",openSharedItem);addEventListener("beforeunload",warnBeforeUnload);
   void openSharedItem();
   if(shareVisit.value)connectionState.value="offline";else{void loadInstalledVersion();void loadOfficialVersion();void bootstrapOwner()}
-});onBeforeUnmount(()=>{thumbnailRun++;stopQRLogin();removeEventListener("keydown",keydown);removeEventListener("hashchange",openSharedItem);removeEventListener("beforeunload",warnBeforeUnload);if(toastTimer)clearTimeout(toastTimer);if(itemClickTimer)clearTimeout(itemClickTimer);releasePreviewUrl();for(const url of Object.values(thumbnailUrls.value))URL.revokeObjectURL(url)});
+});onBeforeUnmount(()=>{thumbnailRun++;stopPairing();removeEventListener("keydown",keydown);removeEventListener("hashchange",openSharedItem);removeEventListener("beforeunload",warnBeforeUnload);if(toastTimer)clearTimeout(toastTimer);if(itemClickTimer)clearTimeout(itemClickTimer);releasePreviewUrl();for(const url of Object.values(thumbnailUrls.value))URL.revokeObjectURL(url)});
 </script>
 
 <template>
@@ -1100,42 +975,29 @@ onMounted(()=>{
       <div class="owner-auth-brand"><span class="brand-mark"><span class="brand-seed"></span></span><strong>Inoku</strong></div>
       <template v-if="authState==='checking'">
         <RefreshCw class="preview-spinner owner-auth-spinner" :size="30"/>
-        <h1 id="owner-auth-title">Checking your owner session…</h1>
-        <p>LifeDrive is confirming access with your Leither server.</p>
+        <h1 id="owner-auth-title">Opening your LifeDrive…</h1>
+        <p>LifeDrive is checking this browser’s pairing with your node.</p>
       </template>
       <div v-else class="owner-auth-device">
         <span class="owner-auth-shield"><ShieldCheck :size="29"/></span>
-        <p class="eyebrow">YOUR LIFEDRIVE</p><h1 id="owner-auth-title">{{qrOpen?'Scan with your phone':ownerDevice?'Open with this device':'Pair this browser'}}</h1>
-        <!-- Scanning replaces the identity file rather than sitting beside it:
-             the two are alternatives, and showing both at once invites an owner
-             to move a private key to a machine that no longer needs one. -->
-        <template v-if="qrOpen">
-          <p>Open LifeDrive on your phone and scan this code. Your phone signs a short pass for this browser; its key stays on the phone.</p>
-          <label v-if="!nodeUrl()" class="field-label">Node id<input v-model="qrNodeId" spellcheck="false" autocomplete="off" placeholder="The node id LifeDrive setup printed"/></label>
-          <p v-if="qrLocating" class="qr-locating" role="status"><RefreshCw :size="15" class="preview-spinner"/>Looking for your node…</p>
-          <p v-if="authError&&!qrLocating" class="owner-auth-error" role="alert">{{authError}}</p>
-          <canvas v-show="qrExpiresIn>0" ref="qrCanvas" class="qr-login-code" width="232" height="232"></canvas>
-          <p v-if="qrExpiresIn>0" class="field-help">This code works for {{Math.floor(qrExpiresIn/60)}}:{{String(qrExpiresIn%60).padStart(2,'0')}} more.</p>
-          <button v-if="qrExpiresIn<=0" class="primary-button owner-auth-submit" type="button" @click="startQRLogin"><Camera :size="17"/>Show the code</button>
-          <button class="owner-auth-secondary" type="button" @click="closeQRLogin">Use an identity file instead</button>
+        <p class="eyebrow">YOUR LIFEDRIVE</p><h1 id="owner-auth-title">{{pairingStored?'Reconnect to your drive':'Scan with your phone'}}</h1>
+        <!-- The phone is the only way in. The browser holds no identity of the
+             owner's: the phone approves this browser's own removable pairing. -->
+        <template v-if="pairingStored">
+          <p>This browser is still paired. Reconnect when your node is available.</p>
+          <p v-if="authError" class="owner-auth-error" role="alert">{{authError}}</p>
+          <button class="primary-button owner-auth-submit" type="button" :disabled="authBusy" @click="reopenPairing"><RefreshCw :size="17" :class="{'preview-spinner':authBusy}"/>{{authBusy?'Connecting…':'Try reconnecting'}}</button>
+          <button class="owner-auth-secondary" type="button" :disabled="authBusy" @click="pairingStored=false;authError=''">Pair this browser again</button>
         </template>
-        <template v-else>
-        <p v-if="ownerDevice"><strong>{{ownerDevice.label}}</strong> holds an approved Leither key. LifeDrive creates a short-lived signed pass locally; the private key never leaves this browser during sign-in.</p>
-        <p v-else>Choose the device identity created during LifeDrive setup. It is imported once and protected by this browser for automatic sign-in.</p>
-        <p v-if="authError" class="owner-auth-error" role="alert">{{authError}}</p>
-        <button v-if="ownerDevice" class="primary-button owner-auth-submit" type="button" :disabled="authBusy" @click="submitOwnerLogin"><RefreshCw v-if="authBusy" class="preview-spinner" :size="17"/><LockKeyhole v-else :size="17"/>{{authBusy?'Verifying device…':'Open LifeDrive'}}</button>
-        <button v-else class="primary-button owner-auth-submit" type="button" :disabled="authBusy" @click="chooseIdentityFile"><RefreshCw v-if="authBusy" class="preview-spinner" :size="17"/><LockKeyhole v-else :size="17"/>{{authBusy?'Importing…':'Choose identity file'}}</button>
-        <button v-if="ownerDevice" class="owner-auth-secondary" type="button" @click="chooseIdentityFile">Use a different identity file</button>
-        <button class="owner-auth-secondary" type="button" @click="toggleIdentityPaste">{{identityPasteOpen?'Use an identity file instead':'Paste the identity text instead'}}</button>
-        <div v-if="identityPasteOpen" class="identity-paste">
-          <label class="field-label">Identity text<textarea v-model="identityPaste" rows="5" spellcheck="false" autocomplete="off" placeholder='Paste the block setup printed, starting with { and ending with }'></textarea></label>
-          <p class="field-help">Setup prints this on the server next to the file path. Copy the whole block and paste it here — no file transfer needed.</p>
-          <button class="primary-button owner-auth-submit" type="button" :disabled="authBusy||!identityPaste.trim()" @click="submitPastedIdentity"><RefreshCw v-if="authBusy" class="preview-spinner" :size="17"/><LockKeyhole v-else :size="17"/>{{authBusy?'Pairing…':'Pair this browser'}}</button>
-        </div>
-        <button class="owner-auth-secondary" type="button" @click="openQRLogin">Sign in by scanning with your phone</button>
-        <input ref="identityFileInput" class="visually-hidden" type="file" accept="application/json,.json" @change="onIdentityFile"/>
-        </template>
-        <small>Keep the original identity file as an offline recovery copy. To authorize another device, create a separate identity on the Leither server instead of copying this browser’s key.</small>
+        <form v-else @submit.prevent="startPairing">
+          <p>Open LifeDrive on your phone and scan this code. Approve this browser to open your drive; your phone’s identity stays on the phone.</p>
+          <label class="field-label">This browser’s name<input v-model="pairLabel" maxlength="80" autocomplete="off" required :disabled="authBusy||pairCodeReady"/></label>
+          <canvas v-show="pairCodeReady" ref="pairCanvas" class="qr-login-code" width="232" height="232" role="img" aria-label="Scan this pairing code with LifeDrive on your phone"></canvas>
+          <p v-if="authError" class="owner-auth-error" role="alert">{{authError}}</p>
+          <p v-else-if="pairStatus" class="field-help" role="status">{{pairStatus}}</p>
+          <button class="primary-button owner-auth-submit" type="submit" :disabled="authBusy||!pairLabel.trim()"><RefreshCw v-if="authBusy" class="preview-spinner" :size="17"/><Camera v-else :size="17"/>{{authBusy?'Preparing code…':pairCodeReady?'Show a new code':'Show the code'}}</button>
+        </form>
+        <small>On your phone: Settings → My devices → Pair a browser. This browser stays paired when you close or reopen it, until seven days without use. Remove it from My devices on your phone at any time.</small>
       </div>
     </section>
   </div>
@@ -1300,7 +1162,7 @@ onMounted(()=>{
             </div>
             <p v-if="profileSaveError" class="profile-save-error" role="alert">{{profileSaveError}}</p>
           </div>
-          <div class="modal-footer profile-modal-footer"><button v-if="!demoMode" type="button" class="danger-quiet" @click="signOutOwner">Sign out</button><button v-if="!demoMode" type="button" class="danger-quiet" @click="forgetThisDevice">Forget this device</button><span></span><button type="button" class="secondary-button" @click="modal=null">Cancel</button><button type="submit" class="primary-button" :disabled="profileSaving||profileSavePending||!profileDisplayName.trim()"><RefreshCw v-if="profileSaving" class="preview-spinner" :size="16"/>{{profileSavePending?'Saving in background':profileSaving?'Saving…':'Save profile'}}</button></div>
+          <div class="modal-footer profile-modal-footer"><button v-if="!demoMode" type="button" class="danger-quiet" @click="signOutOwner">Sign out</button><span></span><button type="button" class="secondary-button" @click="modal=null">Cancel</button><button type="submit" class="primary-button" :disabled="profileSaving||profileSavePending||!profileDisplayName.trim()"><RefreshCw v-if="profileSaving" class="preview-spinner" :size="16"/>{{profileSavePending?'Saving in background':profileSaving?'Saving…':'Save profile'}}</button></div>
         </form>
       </section>
       <section v-else class="modal-card" role="dialog"><div class="modal-header"><div><p class="eyebrow">LIFEDRIVE STATUS</p><h2>Technical details</h2></div><button class="icon-button" aria-label="Close" @click="modal=null"><X :size="19"/></button></div><div class="technical-grid"><div><small>App version</small><strong>{{currentVersionLabel?`v${currentVersionLabel}`:'Unavailable'}}</strong></div><div><small>Leither app ID</small><strong>{{LIFEDRIVE_APP_ID}}</strong></div><div><small>Bound node</small><strong>{{nodeId||'Not bound'}}</strong></div><div><small>Node address</small><strong>{{nodeUrl()||'Not resolved'}}</strong></div><div><small>Server storage</small><strong>Private local File MiMei</strong></div><div><small>Public address</small><strong>{{ownerSession?.publicUsername?`@${ownerSession.publicUsername}`:'—'}}</strong></div><div><small>Device key</small><strong>{{ownerSession?`${ownerSession.deviceLabel} · ${ownerSession.uid}`:'—'}}</strong></div><div><small>User profile MiMei</small><strong>{{activeProfile?.mid||'—'}}</strong></div><div><small>Drive MiMei</small><strong>{{ownerMid||'—'}}</strong></div></div><div class="modal-footer"><button class="primary-button" @click="modal=null">Done</button></div></section>

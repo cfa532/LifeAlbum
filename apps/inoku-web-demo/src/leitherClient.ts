@@ -1,12 +1,9 @@
 import hprose from "hprose-html5";
-import { createDeviceLoginPPT, type DeviceIdentityMetadata } from "./deviceIdentity";
 import { LIFEDRIVE_APP_ID, LIFEDRIVE_APP_VERSION, LEITHER_NODE_URL, nodeUrl, useNode, requireLeitherRuntime } from "./leitherRuntime";
-import { isAuthenticationError, normalizeLoginReply, readOwnerSession, removeOwnerSession, type OwnerAuthMode, type OwnerSession, writeOwnerSession } from "./ownerAuth";
-import { createQRLoginRequest, openSealedPassport, type QRLoginPassport, type QRLoginRequest } from "./qrLogin";
+import { householdCall, householdFile } from "./householdClient";
 import { sha256 } from "@noble/hashes/sha2.js";
 
 const API_VERSION = "v1";
-const SESSION_RENEW_AFTER_MS = 45 * 60 * 1000;
 
 export type RemoteObject = {
   object_id: string;
@@ -57,9 +54,6 @@ export { LEITHER_NODE_URL, nodeUrl, useNode };
 
 let rpcClient: ReturnType<typeof hprose.Client.create> | null = null;
 let uploadRpcClient: ReturnType<typeof hprose.Client.create> | null = null;
-let authRpcClient: ReturnType<typeof hprose.Client.create> | null = null;
-let ownerSession: OwnerSession | null = null;
-let ownerLoginPromise: Promise<OwnerSession> | null = null;
 
 // The node is not known until an identity is paired, and these clients are
 // memoized -- so anything that talked to the node before pairing would pin the
@@ -100,7 +94,6 @@ function refreshClientsForNode() {
   clientNodeUrl = current;
   rpcClient = null;
   uploadRpcClient = null;
-  authRpcClient = null;
 }
 
 function client() {
@@ -111,24 +104,6 @@ function client() {
     rpcClient.timeout = 45000;
   }
   return rpcClient;
-}
-
-function authClient() {
-  requireLeitherRuntime();
-  refreshClientsForNode();
-  if (!authRpcClient) {
-    // Append to the node URL rather than replacing its path. The node address
-    // is no longer a bare origin: routing by node id makes it
-    // https://<gateway>/n/<nodeid>, and setting pathname threw that prefix away,
-    // so sign-in was attempted against the gateway root and failed.
-    const endpoint = new URL(`${nodeUrl()}/ws/`);
-    endpoint.protocol = endpoint.protocol === "https:" ? "wss:" : "ws:";
-    endpoint.search = "";
-    endpoint.hash = "";
-    authRpcClient = withoutCredentials(hprose.Client.create(endpoint.toString(), ["LoginWithPPT", "GetVar", "Logout"]));
-    authRpcClient.timeout = 45000;
-  }
-  return authRpcClient;
 }
 
 function uploadClient() {
@@ -143,11 +118,11 @@ function uploadClient() {
 
 // crypto.randomUUID and crypto.subtle are secure-context APIs: on a plain
 // http:// origin they are undefined, and calling one throws before a request
-// ever leaves the page. This client is meant to run exactly there -- serving it
-// over HTTP is the point of signing in by scanning, see
-// docs/LIFEDRIVE_QR_LOGIN.md -- so neither may appear on any path that has to
-// work without a device key. getRandomValues is available on an insecure
-// origin; @noble/hashes gives the digest that crypto.subtle would have.
+// ever leaves the page. This client is meant to run exactly there -- a node
+// has no certificate, and an HTTPS page could only reach it through a gateway
+// carrying every byte -- so neither may appear on any path the page uses.
+// getRandomValues is available on an insecure origin; @noble/hashes gives the
+// digest that crypto.subtle would have.
 export function randomId(bytes = 16) {
   const values = crypto.getRandomValues(new Uint8Array(bytes));
   return [...values].map(value => value.toString(16).padStart(2, "0")).join("");
@@ -157,43 +132,24 @@ function requestId() {
   return `web_${Date.now()}_${randomId(8)}`;
 }
 
-async function runWith<T>(rpc: ReturnType<typeof hprose.Client.create>, entry: string, values: Record<string, unknown> = {}, args: unknown[] = []): Promise<T> {
-  let session = getOwnerSession();
-  if (!session) throw new Error("lifedrive.auth.required");
-  // Only a browser holding the key can renew. A scanned session has no key to
-  // sign a fresh passport with, so it runs until Leither retires it and the
-  // owner scans again -- see OwnerAuthMode.
-  if (session.authMode === "leither-key" && Date.now() - session.createdAt >= SESSION_RENEW_AFTER_MS) {
-    session = await loginOwner();
-  }
-  const request = {
-    aid: LIFEDRIVE_APP_ID,
-    ver: LIFEDRIVE_APP_VERSION,
-    api_version: API_VERSION,
-    request_id: requestId(),
-    sid: session.sid,
-    ...values,
-  };
-  const envelope = (await rpc.RunMApp(entry, request, args)) as Envelope<T>;
-  if (!envelope || envelope.success !== true || envelope.data === undefined) {
-    const details = envelope?.error?.details as { stage?: string } | undefined;
-    const code = envelope?.error?.code || "lifedrive.remote.unavailable";
-    if (isAuthenticationError(code)) clearOwnerSession();
-    throw new Error([code, details?.stage].filter(Boolean).join(" · "));
-  }
-  return envelope.data;
-}
-
+// A browser signs in only by being approved from the phone, so it holds no
+// Leither sid. Every drive entry runs through that pairing instead: the
+// household identity service checks this browser's own device key and runs the
+// same MApp entry on the paired user's drive. See householdClient.ts.
+//
+// This replaced a sid obtained by importing an identity file or scanning a
+// phone-signed passport. Both needed the browser to talk to Leither as the
+// owner, and the identity file needed a secure origin for WebCrypto -- which a
+// node cannot offer without routing every byte through a gateway.
 async function run<T>(entry: string, values: Record<string, unknown> = {}, args: unknown[] = []): Promise<T> {
-  return runWith<T>(client(), entry, values, args);
-}
-
-async function runUpload<T>(entry: string, values: Record<string, unknown> = {}, args: unknown[] = []): Promise<T> {
-  return runWith<T>(uploadClient(), entry, values, args);
+  const fields: Record<string, string> = {};
+  for (const [key, value] of Object.entries(values)) fields[key] = String(value);
+  const chunk = args[0] instanceof Uint8Array ? args[0] : undefined;
+  return householdCall<T>(entry, fields, chunk);
 }
 
 // Public entries carry no session. A share visitor has no device identity at
-// all, so runPublic must not touch the owner session or trigger a renewal.
+// all, so runPublic must not touch the pairing.
 export async function runPublic<T>(entry: string, values: Record<string, unknown> = {}): Promise<T> {
   requireLeitherRuntime();
   const request = {
@@ -282,124 +238,6 @@ export function shareContentUrl(shareMid: string, name: string) {
   return `${nodeUrl()}/mm/${encodeURIComponent(shareMid)}:last/${encodeURIComponent(name)}`;
 }
 
-export { createQRLoginRequest, type QRLoginPassport, type QRLoginRequest };
-
-// claimQRLoginPassport asks the node whether the phone has deposited yet.
-//
-// It is polled, and "not yet" is the normal answer for as long as it takes
-// somebody to pick up their phone -- the node reports that as
-// lifedrive.qr_login.pending, which the caller distinguishes from a failure.
-export async function claimQRLoginPassport(request: QRLoginRequest): Promise<QRLoginPassport> {
-  const claimed = await runPublic<{ sealed: string }>("qr_login_claim", { token: request.token });
-  return openSealedPassport(claimed.sealed, request.privateKey, request.token);
-}
-
-// The scanned passport authenticates the phone's uid, so this browser signs in
-// as the same owner -- holding a session and nothing else. The identity shown in
-// the UI comes out of the sealed envelope rather than from local storage,
-// because there is no local identity in this flow and that is the point.
-export async function loginOwnerWithPassport(passport: QRLoginPassport): Promise<OwnerSession> {
-  return establishSession(passport.ppt, {
-    appId: LIFEDRIVE_APP_ID,
-    uid: passport.uid,
-    label: passport.label || "Signed in by phone",
-    publicUsername: passport.publicUsername,
-    nodeId: passport.nodeId,
-    keyType: "sodiumv2",
-  }, "leither-qr");
-}
-
-export function getOwnerSession() {
-  if (!ownerSession) ownerSession = readOwnerSession(LIFEDRIVE_APP_ID);
-  return ownerSession;
-}
-
-export function clearOwnerSession() {
-  ownerSession = null;
-  removeOwnerSession(LIFEDRIVE_APP_ID);
-}
-
-// establishSession is everything after a passport exists, and it is deliberately
-// the same for both halves of the identity: the passport a phone minted and the
-// one this browser signed for itself are the same object, so neither gets a
-// weaker check than the other.
-async function establishSession(ppt: string, identity: DeviceIdentityMetadata, authMode: OwnerAuthMode) {
-  requireLeitherRuntime();
-  const previousSession = getOwnerSession();
-  const reply = await authClient().LoginWithPPT(ppt);
-  const session = normalizeLoginReply(reply, identity, authMode);
-  const verifiedUID = await authClient().GetVar(session.sid, "userid");
-  if (verifiedUID !== session.uid) {
-    try { await authClient().Logout(session.sid, "LifeDrive rejected inconsistent key identity"); } catch { /* the session is unusable */ }
-    throw new Error("lifedrive.auth.identity_mismatch");
-  }
-  ownerSession = session;
-  writeOwnerSession(session);
-  if (previousSession && previousSession.sid !== session.sid) {
-    try { await authClient().Logout(previousSession.sid, "LifeDrive renewed device session"); } catch { /* the replacement session is already active */ }
-  }
-  return session;
-}
-
-async function loginOwnerOnce() {
-  const { ppt, identity } = await createDeviceLoginPPT(LIFEDRIVE_APP_ID);
-  return establishSession(ppt, identity, "leither-key");
-}
-
-export function loginOwner(): Promise<OwnerSession> {
-  if (!ownerLoginPromise) {
-    ownerLoginPromise = loginOwnerOnce().finally(() => { ownerLoginPromise = null; });
-  }
-  return ownerLoginPromise;
-}
-
-export async function logoutOwner() {
-  if (ownerLoginPromise) {
-    try { await ownerLoginPromise; } catch { /* continue clearing any previous session */ }
-  }
-  const session = getOwnerSession();
-  clearOwnerSession();
-  if (!session) return;
-  try { await authClient().Logout(session.sid, "LifeDrive owner logout"); } catch { /* local session is already cleared */ }
-}
-
-// The drive this session opens. Held here because file URLs need it and only
-// access_check and drive_open report it.
-let driveMID = "";
-
-// driveFileUrl addresses a file in the committed drive over plain HTTP.
-//
-// Leither serves a MiMei's contents at /mm/<mid>:<version>/<path>, with byte
-// ranges -- verified 206 -- so the browser can stream, seek and resume. That is
-// what file_read RPC could never do: it moved every byte through hprose frames
-// of half a megabyte, so a 121 MB video was some 240 sequential round trips that
-// nothing along the way could cache.
-//
-// The read carries no session. The drive's default right is read, which is the
-// deliberate trade here: file contents are readable by anyone holding the drive
-// id, while every write stays gated by a session.
-export function driveFileUrl(path: string, version = "last"): string {
-  if (!driveMID) throw new Error("lifedrive.file.drive_unknown");
-  const encoded = path.split("/").filter(Boolean).map(encodeURIComponent).join("/");
-  return `${nodeUrl()}/mm/${encodeURIComponent(driveMID)}:${encodeURIComponent(version)}/${encoded}`;
-}
-
-export async function validateOwnerSession() {
-  const result = await run<{ allowed: boolean; uid?: string; drive_mid?: string }>("access_check", {
-    action: "view",
-    resource_kind: "drive",
-    resource_id: "lifeDrive",
-  });
-  if (!result.allowed) {
-    clearOwnerSession();
-    throw new Error("lifedrive.auth.not_owner");
-  }
-  const opened = await run<{ drive_mid?: string }>("drive_open");
-  const mid = result.drive_mid || opened.drive_mid || "";
-  if (mid) driveMID = mid;
-  return { ...result, drive_mid: mid };
-}
-
 export async function getLeitherHealth() {
   return run<{ service: string; status: string; storage_authority: string; server_version?: string; node_id?: string }>("health");
 }
@@ -439,7 +277,7 @@ export async function uploadProfileAvatar(file: File, profile: { displayName: st
   try {
     while (offset < file.size) {
       const bytes = new Uint8Array(await file.slice(offset, Math.min(file.size, offset + chunkSize)).arrayBuffer());
-      const written = await runUpload<{ upload_id: string; next_offset: number }>("profile_avatar_upload", {
+      const written = await run<{ upload_id: string; next_offset: number }>("profile_avatar_upload", {
         upload_id: uploadId,
         upload_token: uploadToken,
         offset: String(offset),
@@ -452,7 +290,7 @@ export async function uploadProfileAvatar(file: File, profile: { displayName: st
       offset = nextOffset;
     }
     if (!uploadId) throw new Error("lifedrive.profile.avatar_upload_failed");
-    const completed = await runUpload<{ cid: string; media_type: string; profile: OwnerProfile }>("profile_avatar_upload", {
+    const completed = await run<{ cid: string; media_type: string; profile: OwnerProfile }>("profile_avatar_upload", {
       upload_id: uploadId,
       finished: "true",
       size: String(file.size),
@@ -464,7 +302,7 @@ export async function uploadProfileAvatar(file: File, profile: { displayName: st
     return completed.profile;
   } catch (error) {
     if (uploadId) {
-      try { await runUpload("profile_avatar_abort", { upload_id: uploadId }); } catch { /* best-effort cleanup */ }
+      try { await run("profile_avatar_abort", { upload_id: uploadId }); } catch { /* best-effort cleanup */ }
     }
     throw error;
   }
@@ -488,7 +326,7 @@ export async function uploadToLeither(
   onProgress?: (progress: number) => void,
 ): Promise<RemoteObject> {
   requireLeitherRuntime();
-  const begun = await runUpload<{
+  const begun = await run<{
     upload_id: string;
     scratch_mid: string;
     target_path: string;
@@ -523,7 +361,7 @@ export async function uploadToLeither(
     while (offset < file.size) {
       const bytes = new Uint8Array(await file.slice(offset, Math.min(file.size, offset + chunkSize)).arrayBuffer());
       const chunkStartedAt = performance.now();
-      const written = await runUpload<{ next_offset: number }>("upload_write", {
+      const written = await run<{ next_offset: number }>("upload_write", {
         upload_id: uploadId,
         offset: String(offset),
       }, [bytes]);
@@ -540,7 +378,7 @@ export async function uploadToLeither(
       }
       onProgress?.(Math.max(2, Math.min(95, Math.round((offset / Math.max(1, file.size)) * 95))));
     }
-    const completed = await runUpload<{ object: RemoteObject }>("upload_complete", {
+    const completed = await run<{ object: RemoteObject }>("upload_complete", {
       upload_id: uploadId,
       scratch_mid: scratchMid,
       target_path: begun.target_path,
@@ -551,7 +389,7 @@ export async function uploadToLeither(
     onProgress?.(100);
     return completed.object;
   } catch (error) {
-    try { await runUpload("upload_abort", { upload_id: uploadId, scratch_mid: scratchMid }); } catch { /* best-effort cleanup */ }
+    try { await run("upload_abort", { upload_id: uploadId, scratch_mid: scratchMid }); } catch { /* best-effort cleanup */ }
     throw error;
   }
 }
@@ -689,9 +527,11 @@ export async function purgeOnLeither(trashPath: string) {
   return run<{ trash_path: string; purged: boolean }>("object_purge", { trash_path: trashPath });
 }
 
-
+// A paired user's drive is private, so its bytes are not readable over /mm/.
+// They come through a short-lived ticket the identity service checks on every
+// chunk.
 export async function readFromLeither(object: RemoteObject): Promise<Blob> {
-  const response = await fetch(driveFileUrl(object.path), { credentials: "omit" });
+  const response = await fetch(await householdFile(object.path), { credentials: "omit" });
   if (!response.ok) throw new Error(`lifedrive.file.read_failed:${response.status}`);
   const blob = await response.blob();
   if (blob.size !== object.plaintext_size) throw new Error("lifedrive.file.incomplete_read");

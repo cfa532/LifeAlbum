@@ -933,7 +933,7 @@ async function sendLinkUploads(){
     notify(sent.length===1?`Sent as ${sent[0]}. It is waiting for the owner to accept it.`:`${sent.length} files sent. They are waiting for the owner to accept them.`,6000);
   }
 }
-// ---- Waiting for you ---------------------------------------------------------
+// ---- Needs your approval---------------------------------------------------------
 async function loadPendingDeliveries(){
   if(demoMode||authState.value!=="authenticated")return;
   try{pendingDeliveries.value=await listPendingDeliveries()}catch{/* the node will be asked again on the next refresh */}
@@ -1160,7 +1160,8 @@ const fileLinks=computed(()=>sharedLinks.value.filter(share=>share.kind!=="uploa
 function shortDate(value:string|number){const time=typeof value==="number"?value:Date.parse(value);return Number.isFinite(time)?new Date(time).toLocaleDateString(undefined,{month:"short",day:"numeric"}):String(value)}
 function shareTitle(share:ShareRecordRemote){
   const name=share.path==="/"?"Files":share.path.slice(share.path.lastIndexOf("/")+1);
-  return share.kind==="upload"?`Request files to ${name}`:name;
+  // Listed under "Request links", so a request link only needs its folder.
+  return share.kind==="upload"?`Into ${name}`:name;
 }
 async function copyShareLink(share:ShareRecordRemote){const link=shareLinkFor(share.token);try{await navigator.clipboard.writeText(link);notify("Link copied to clipboard.")}catch{notify(`Copy the link manually: ${link}`,8000)}}
 async function revokeShare(share:ShareRecordRemote){
@@ -1397,8 +1398,8 @@ onMounted(()=>{
             <div class="sharing-main">
               <!-- What other people sent over your request links, before it reaches your drive. -->
               <section class="panel sharing-panel">
-                <header class="sharing-panel-head"><h2>Waiting for you</h2><span v-if="pendingDeliveries.length" class="count-pill">{{pendingDeliveries.length}}</span></header>
-                <p v-if="!pendingDeliveries.length" class="sharing-empty">Nothing waiting. Files sent over your request links wait here until you keep them.</p>
+                <header class="sharing-panel-head"><h2>Needs your approval</h2><span v-if="pendingDeliveries.length" class="count-pill">{{pendingDeliveries.length}}</span></header>
+                <p v-if="!pendingDeliveries.length" class="sharing-empty">Nothing to approve. Files sent over your request links wait here until you keep or discard them.</p>
                 <article v-for="delivery in pendingDeliveries" :key="delivery.pending_path" class="sharing-row sharing-row-delivery"><span class="row-icon" :class="[accent(delivery.kind as Kind),fileVisualClass(delivery.display_name,delivery.kind as Kind)]" :data-file-badge="fileBadge(delivery.display_name,delivery.kind as Kind)"><component :is="fileIcon(delivery.display_name,delivery.kind as Kind)" :size="22"/></span><div class="sharing-row-main"><strong :title="delivery.display_name">{{delivery.display_name}}</strong><span>{{formatSize(delivery.plaintext_size)}} · to {{delivery.destination==='/'?'Files':delivery.destination||'a removed link'}}<template v-if="delivery.discard_at"> · discarded {{shortDate(delivery.discard_at*1000)}} unless kept</template></span></div><div class="sharing-row-actions"><button class="secondary-button compact-button" :disabled="!!pendingBusy" @click="acceptDelivery(delivery)"><Check :size="15"/>Keep</button><button class="icon-button danger-icon" aria-label="Discard this file" title="Discard" :disabled="!!pendingBusy" @click="rejectDelivery(delivery)"><Trash2 :size="16"/></button></div></article>
               </section>
               <!-- Request links: ways for others to send files in, not links to your files. -->
@@ -1541,7 +1542,7 @@ onMounted(()=>{
             <label class="field-label">Size limit per file (MB)<input v-model.number="requestMaxMb" type="number" min="1" max="2048" inputmode="numeric"/></label>
           </div>
           <label class="field-label">File limit<input v-model.number="requestMaxUploads" type="number" min="1" max="1000" inputmode="numeric"/></label>
-          <p class="field-help">The link stops accepting files once this many have arrived, however many people send them. The size limit applies to each file, up to 2048 MB (2 GB). Files wait under Waiting for you until you keep them.</p>
+          <p class="field-help">The link stops accepting files once this many have arrived, however many people send them. The size limit applies to each file, up to 2048 MB (2 GB). Files wait under Needs your approval until you keep them.</p>
           <div class="share-password-panel">
             <label class="field-label">Password (required)<div class="share-password-control"><input v-model="requestPassword" aria-label="Upload link password" autocomplete="off" spellcheck="false" placeholder="4-64 characters"/><button type="button" class="secondary-button" @click="generateRequestPassword"><RefreshCw :size="15"/>Generate</button></div></label>
           </div>

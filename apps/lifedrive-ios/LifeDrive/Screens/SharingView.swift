@@ -17,11 +17,14 @@ struct SharingView: View {
     @State private var choosingFolderFor: PendingDelivery?
     @State private var destination = "/"
     @State private var discarding: PendingDelivery?
+    @State private var linkText = ""
+    @State private var linkError: String?
 
     var body: some View {
         List {
             waiting
             links
+            openLink
         }
         .navigationTitle("Sharing")
         .refreshable { await model.refresh(); await model.loadShares() }
@@ -77,11 +80,11 @@ struct SharingView: View {
     private var waiting: some View {
         if model.pending.isEmpty {
             Section {
-                Text("Nothing is waiting. Files sent over your upload links appear here before they reach your drive.")
+                Text("Nothing to approve. Files sent over your request links wait here until you keep or discard them.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             } header: {
-                Text("Waiting for you")
+                Text("Needs your approval")
             }
         } else {
             Section {
@@ -111,7 +114,7 @@ struct SharingView: View {
                     .padding(.vertical, 4)
                 }
             } header: {
-                Text("Waiting for you (\(model.pending.count))")
+                Text("Needs your approval (\(model.pending.count))")
             } footer: {
                 Text("Anyone with an upload link can send a file. Nothing reaches your drive until you keep it.")
             }
@@ -133,6 +136,8 @@ struct SharingView: View {
             ForEach(model.shares.filter(\.isUploadLink)) { share in
                 shareRow(share)
             }
+        } header: {
+            Text("Request links")
         } footer: {
             Text("A request link lets someone with no LifeDrive account send files into one folder. It always needs a password. What they send waits above until you keep it.")
         }
@@ -146,6 +151,41 @@ struct SharingView: View {
                     .font(.footnote).foregroundStyle(.secondary)
             }
         }
+    }
+
+    // MARK: - What someone shared with you
+
+    /// A link pasted rather than tapped opens the same screen a tapped link
+    /// does, through the model's shared-link state that RootView presents.
+    private var openLink: some View {
+        Section {
+            TextField("https://inoku.uk/share/…", text: $linkText)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .keyboardType(.URL)
+                .submitLabel(.go)
+                .onSubmit(open)
+            Button("Open link", action: open)
+                .disabled(linkText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            if let linkError {
+                Text(linkError).font(.footnote).foregroundStyle(.red)
+            }
+        } header: {
+            Text("Open a shared link")
+        } footer: {
+            Text("Save a file someone shared with you to your node.")
+        }
+    }
+
+    private func open() {
+        let text = linkText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: text), let link = SharedFileLink(url: url) else {
+            linkError = "Paste a LifeDrive share link, such as https://inoku.uk/share/…"
+            return
+        }
+        linkError = nil
+        linkText = ""
+        model.sharedFileLink = link
     }
 
     private func shareRow(_ share: ShareRecord) -> some View {
@@ -197,7 +237,8 @@ struct SharingView: View {
     /// drive root is just "/". Say what the link is and where it leads.
     private func title(for share: ShareRecord) -> String {
         let name = share.path == "/" ? "Files" : (share.path as NSString).lastPathComponent
-        return share.isUploadLink ? "Request files to \(name)" : name
+        // Listed under "Request links", so a request link only needs its folder.
+        return share.isUploadLink ? "Into \(name)" : name
     }
 
     private func detail(for share: ShareRecord) -> String {

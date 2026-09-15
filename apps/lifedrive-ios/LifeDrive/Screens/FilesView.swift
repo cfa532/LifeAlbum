@@ -363,7 +363,7 @@ struct FilesView: View {
                     // install. Hence down here, and hence one entry for the two
                     // halves of the same thing -- see SharingView.
                     NavigationLink { SharingView() } label: {
-                        Label(model.pending.isEmpty ? "Sharing" : "Sharing (\(model.pending.count) waiting)", systemImage: "person.2")
+                        Label(model.pending.isEmpty ? "Sharing" : "Sharing (\(model.pending.count) to approve)", systemImage: "person.2")
                     }
                     NavigationLink { TrashView() } label: { Label("Trash", systemImage: "trash") }
                     // Legacy installs sign a browser in from here. A household

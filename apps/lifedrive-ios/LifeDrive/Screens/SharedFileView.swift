@@ -70,6 +70,7 @@ struct SharedFileView: View {
                 }
             }
             .navigationTitle("Shared file")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
         }
         .task(id: attempt) { await resolve() }

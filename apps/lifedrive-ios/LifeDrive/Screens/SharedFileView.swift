@@ -89,8 +89,19 @@ struct SharedFileView: View {
             guard !Task.isCancelled else { return }
             let code = (error as? LifeDriveError)?.code ?? error.localizedDescription
             needsPassword = code.contains("password_required") || code.contains("password_invalid")
-            failure = code.contains("password_required") ? nil : error.localizedDescription
+            failure = code.contains("password_required") ? nil : Self.message(for: code, fallback: error.localizedDescription)
         }
+    }
+
+    /// What the node's share codes mean to the person holding the link. A code
+    /// this screen does not know keeps the node's own description.
+    static func message(for code: String, fallback: String) -> String {
+        if code.contains("password_invalid") { return "That password is incorrect. Passwords are case-sensitive." }
+        if code.contains("expired") { return "This link has expired." }
+        if code.contains("exhausted") { return "This link has reached its limit." }
+        if code.contains("not_found") { return "This link is no longer available." }
+        if code.contains("node_unreachable") || code.contains("unavailable") { return "The sender’s node can’t be reached right now. Try again later." }
+        return fallback
     }
 
     private func pin(_ cid: String) async {

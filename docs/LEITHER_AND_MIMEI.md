@@ -1,7 +1,7 @@
 # Leither and MiMei Technical Foundation
 
 **Status:** Application-independent technical reference
-**Leither CLI reviewed:** V0.24.02, API contract version 1  
+**Leither CLI reviewed:** V0.24.02, API contract version 1; commit, pin and node-Files behavior rechecked on V0.24.23 (2026-09-16, section 5.6)  
 **Online documentation reviewed:** `vzhan.cn/#doc.html`, August 2026
 **Source repository reviewed:** `github.com/3and4/Leither`, August 2026
 **Reference implementation reviewed:** TweetBackendApp JavaScript and Go MApps, plus TweetWeb's browser RPC client
@@ -225,6 +225,95 @@ Code must not substitute one kind for another merely because each is represented
 ### 5.5 File Paths as Relationships
 
 File-oriented applications may represent parent-child relationships through directory nesting. For a cloud drive, the directory tree is the authoritative relationship graph and human-visible file names may be the stored path names, just as in a regular filesystem. Server entries must normalize paths, reject traversal and path separators in individual names, and define explicit conflict behavior.
+
+### 5.6 Commit Cost and Node-Files Behavior Verified on V0.24.23
+
+Observed on minipc (Leither V0.24.23, linux/amd64) on 2026-09-16, plus points
+confirmed by the Leither maintainers the same day. Applications that commit large
+File-type trees should read this before choosing a partition or commit policy.
+The LifeDrive design that follows from it is in
+[LifeDrive Backup Storage Plan](LIFEDRIVE_BACKUP_STORAGE_PLAN.md).
+
+#### Commit pins the whole tree
+
+`MFSetCid(sid, mid, rootCid)` records the version through
+`backupWithFileId -> backupModifyInfo -> addRef`, and `addRef` runs
+`IpfsPinAdd(recursive=true)` on the new root. The pin walks every block under the
+root, not only the new ones:
+
+| Tree committed | Blocks pinned | Pin duration |
+|---|---|---|
+| Small scratch tree | 13 | 31 ms |
+| LifeDrive backup drive | 12,210 | 51.037 s |
+
+Commit cost is therefore proportional to the size of the whole MiMei and grows
+with every file added. Restructuring a tree into deeper directories inside one
+MiMei does not help: the recursive pin still visits every block. Only a separate
+MiMei is a separate pin root. A caller whose RPC deadline is shorter than the pin
+sees a timeout while the commit still lands, so the result is ambiguous; retrying
+pins the whole tree again.
+
+#### References, pins and garbage collection (maintainer-confirmed)
+
+- `MMAddRef` pins the referenced IPFS content; `MMDelRef` unpins it. `MMAddRef`
+  is cheap and synchronous for content already on the node.
+- Content referenced from a remote node is fetched over time; Leither handles
+  that synchronization, and local path access waits for it.
+- Garbage collection, which runs when disk space is low, removes only IPFS blocks
+  with no remaining reference. It never removes ordinary files on disk.
+- A reference to another MiMei is its MiMei ID, which does not change when that
+  MiMei commits. Committing a child costs its parent nothing, and a
+  references-only commit of the parent is cheap.
+- Synchronization transfers only the committed `last` version, never `cur`.
+
+#### Choosing a commit path for File-type MiMei
+
+| Operation on a type-1 MiMei | Result on V0.24.23 |
+|---|---|
+| `FilesFlush(tree)` then `MFSetCid(mid, rootCid)` | Commits the directory tree; pins the whole tree (above) |
+| `MMBackup(mid)` after writing `cur` | Snapshots `cur` as bytes. `last` becomes a bytes node, not a directory (`FilesLs mm://<mid>:last/photos` fails with `LookupBySegment called on a bytes node`) |
+| `MMOpen(mid, "cur")` then `MFReaddir` | `not a directory` |
+| `MFOpenByPath(sid, mid, "/photos/a.txt", O_RDWR\|O_CREATE)` | Server panic in `mmfs.(*MTreeFS).OpenFileForFind` (`MTreeNode2WebDav.go:281`), returned as an RPC error |
+| `MFOpenByPath(…, flag 0)` then `MFSetData` | Returns a handle; the write fails (`fullName=/photos/a.txt left=`) |
+
+TweetBackendApp reached the same conclusion: commit File MiMeis with
+`FilesFlush` + `MFSetCid` and never call `MMBackup` after `MFSetCid`. The
+Leither file-operations guide (2026-09) calls `MFSetCid` the correct way to point
+a MiMei version at an existing CID ("path C"), and uses `MMBackup` for database
+and Mac-file MiMei.
+
+`MFOpenTempFile` is refused for an ordinary user session (`1101: Permission
+denied`); it needs the node's `mimei` service grant
+(`lpki grantservice --target-nodes=<uid> --service=mimei -k <hostkey>`).
+
+#### CLI `mimei` file commands
+
+| Command | Observed |
+|---|---|
+| `mimei mkdir mm/<mid>/photos` | Creates the directory and flushes it to `last` (default `--flush=true`) |
+| `mimei mkdir --flush=false` on a new MiMei | Succeeds but creates no `last`; later `mimei cp` fails with `ver[last] not find!` |
+| `mimei backup --mid <mid>` after a flushed mkdir | `ver[cur] is not exist` |
+| `mimei add --mid <mid> <file>` | Replaces the MiMei root with that file; later copies fail with `root can't be a file` |
+| `mimei cp /ipfs/<cid> mm/<mid>/…` right after CLI `ipfs add` | `cannot get node from path /ipfs/<cid>: file does not exist` |
+| `mimei cp mm://<other-mid>:last mm/<mid>/…` | Hung 219 s without output; the server-side `MFCopy` continued after the client was killed |
+
+`mimei cp` calls `MFCopy(src, dest, flush, overwrite)`, which opens the target
+MiMei's `last` tree and writes the destination path into it. Leither's own help
+for `files cp` documents adding local content as `ipfs add --pin=false <file>`
+followed by `files cp /ipfs/<CID> <mfs path>`, a lazy copy that references only
+the root.
+
+#### Node Files tree performance
+
+- `FilesStat` on a directory walks its subtree to total the size. On the
+  12,210-block drive, `FilesStat("mm://<mid>:last/")` did not return within 45 s.
+  Existence checks should list the parent with `FilesLs` instead.
+- `FilesLs("mm://<mid>:last/")` returned in about 350 ms.
+- Later the same day every node-Files listing hung: `files ls /`,
+  `/lifedrive-work` and `/tweet-file-work` exceeded 60–120 s, while `mm://`
+  listings still answered in 353 ms. Anything built on `FilesCopy`, `FilesFlush`
+  or work-tree paths stalls node-wide in that state.
+- `Leither.log` rotated a 270 MB file every 2–3 minutes during this period.
 
 ## 6. MiMei References
 

@@ -13,7 +13,7 @@ and dated verification records. Current status and historical evidence are index
 
 ## English: product and architecture
 
-- [Leither and MiMei Technical Foundation](LEITHER_AND_MIMEI.md) — Verified system model, File-type MiMei, versions, references, distribution, identity, and API boundaries.
+- [Leither and MiMei Technical Foundation](LEITHER_AND_MIMEI.md) — Verified system model, File-type MiMei, versions, references, commit and pin cost, distribution, identity, and API boundaries.
 - [LifeDrive Design](LIFEDRIVE_DESIGN.md) — Independent cloud drive using only File-type MiMei, JSON objects, and directory-based relationships.
 - [Household Users and Mobile Setup](LIFEDRIVE_HOUSEHOLD_USERS.md) — Multi-user architecture, personal drives, mobile enrollment and device authority; verification boundaries are tracked in current status.
 - [LifeDrive Phase I](LIFEDRIVE_PHASE1.md) — Fundamental functions and the Vue, Swift/UIKit, and Kotlin client contract.
@@ -36,6 +36,7 @@ and dated verification records. Current status and historical evidence are index
 - [Pending deliveries](LIFEDRIVE_PENDING_DELIVERIES.md)
 - [Account and Tweet binding](LIFEDRIVE_ACCOUNT_AND_TWEET_BINDING.md)
 - [Universal application and HTTPS](LIFEDRIVE_UNIVERSAL_APP_AND_HTTPS.md)
+- [Backup storage plan](LIFEDRIVE_BACKUP_STORAGE_PLAN.md) — Batched and policy-driven backup commits, one backup MiMei per device under a user MiMei, and requests to the Leither team.
 - [Node-ID gateway](LIFEDRIVE_NODE_ID_GATEWAY.md) — Gateway service design; current direct-client routing is covered by Reaching a Household Node.
 
 ## Dated implementation and verification records

@@ -167,6 +167,28 @@ Leither 有两个相关但不同的文件系统界面：
 
 文件化应用可以通过目录层级表达父子关系：文件夹的子目录和文件就是它的子内容，使目录树而不是数据库表成为权威关系图。应用可以采用用户可见文件名，也可以采用不透明 ID；这属于应用数据模型选择，不是 Leither 的强制要求。无论采用哪种方式，服务端都应规范化路径、拒绝路径穿越，并定义重名、移动和改名规则。
 
+### 5.6 V0.24.23 上核实的提交开销与节点 Files 行为
+
+以下内容于 2026-09-16 在 minipc（Leither V0.24.23，linux/amd64）上观测，并经 Leither 维护者确认。详细记录见英文版
+[Leither and MiMei 第 5.6 节](../LEITHER_AND_MIMEI.md#56-commit-cost-and-node-files-behavior-verified-on-v02423)，
+据此形成的 LifeDrive 方案见 [LifeDrive Backup Storage Plan](../LIFEDRIVE_BACKUP_STORAGE_PLAN.md)。
+
+**提交会钉住整棵树。** `MFSetCid(sid, mid, rootCid)` 通过 `backupWithFileId -> backupModifyInfo -> addRef` 记录版本，`addRef` 对新根执行递归 `IpfsPinAdd`，遍历根下全部块，而不只是新增块：13 块用时 31 ms，12,210 块的 LifeDrive 备份盘用时 51.037 s。提交开销与整个弥媒大小成正比，并随每个新文件增长。在同一个弥媒内把目录分得更深无济于事，只有独立的弥媒才是独立的钉住根。调用方 RPC 超时短于钉住时间时会看到超时，但提交仍可能成功，结果不确定；重试会再次钉住整棵树。
+
+**引用、钉住与垃圾回收（维护者确认）：**
+
+- `MMAddRef` 钉住被引用的 IPFS 内容，`MMDelRef` 解除钉住。对本节点已有的内容，`MMAddRef` 开销小且同步完成。
+- 引用远程节点的内容需要时间同步过来，由 Leither 负责；本地路径访问需等待同步完成。
+- 垃圾回收在磁盘空间不足时运行，只清除已无任何引用的 IPFS 块，从不删除磁盘上的普通文件。
+- 对另一个弥媒的引用是弥媒 ID，子弥媒提交新版本时 ID 不变，因此提交子弥媒不给父弥媒带来任何开销；父弥媒仅更改引用的提交开销很小。
+- 同步只传输已提交的 `last` 版本，不传输 `cur`。
+
+**文件型弥媒的提交路径：** 目录树用 `FilesFlush` + `MFSetCid` 提交（与 TweetBackendApp 一致，且不要在 `MFSetCid` 之后调用 `MMBackup`）。对类型 1 弥媒，`MMBackup` 把 `cur` 作为字节快照，`last` 变成字节节点而非目录；以创建标志调用 `MFOpenByPath` 会在 `mmfs.(*MTreeFS).OpenFileForFind`（`MTreeNode2WebDav.go:281`）触发服务端 panic。普通用户会话调用 `MFOpenTempFile` 返回 `1101: Permission denied`，需要节点的 `mimei` 服务授权。
+
+**命令行 `mimei` 文件命令：** `mimei mkdir` 默认刷新到 `last`；新弥媒上 `--flush=false` 不产生 `last`；`mimei add` 会用该文件替换整个根；CLI `ipfs add` 后立即 `mimei cp /ipfs/<cid>` 报 `file does not exist`；`mimei cp mm://<other-mid>:last …` 挂起 219 s，客户端被终止后服务端 `MFCopy` 仍在运行。Leither 自带的 `files cp` 帮助把本地内容加入 MFS 的方式记为 `ipfs add --pin=false <file>` 后 `files cp /ipfs/<CID> <路径>`（只引用根的惰性复制）。
+
+**节点 Files 性能：** 对目录调用 `FilesStat` 会遍历子树统计大小，在 12,210 块的盘上 45 s 内未返回，判断是否存在应改为列出父目录（`FilesLs`，约 350 ms）。当天稍后所有节点 Files 列表都挂起（`files ls /` 超过 60–120 s），而 `mm://` 列表 353 ms 返回；此时依赖 `FilesCopy`、`FilesFlush` 或工作树路径的操作在全节点范围停滞。同期 `Leither.log` 每 2–3 分钟轮转一个 270 MB 的文件。
+
 ## 6. 弥媒引用
 
 弥媒引用连接不同弥媒或维持被引用资源的生命周期，它不同于一个文件型弥媒内部的目录层级。

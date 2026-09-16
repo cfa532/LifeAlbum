@@ -13,100 +13,152 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.*
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.*
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.*
 import uk.inoku.lifedrive.core.*
 import uk.inoku.lifedrive.platform.*
 import java.io.File
 
 @Composable fun LifeDriveUI(model: AppModel) {
-    val dark = isSystemInDarkTheme()
-    val colors = if (dark) darkColorScheme(primary = Color(0xFF0A84FF), background = Color(0xFF000000), surface = Color(0xFF1C1C1E))
-        else lightColorScheme(primary = Color(0xFF007AFF), background = Color(0xFFF2F2F7), surface = Color.White)
-    MaterialTheme(colorScheme = colors) {
-        var tab by rememberSaveable { mutableIntStateOf(0) }
-        var route by rememberSaveable(model.identity?.scope) { mutableStateOf("") }
-        val snackbar = remember { SnackbarHostState() }
-        LaunchedEffect(model.toast) { model.toast?.let { snackbar.showSnackbar(it); model.toast = null } }
-        BackHandler(route.isNotEmpty()) { route = "" }
-        Scaffold(containerColor = colors.background, snackbarHost = { SnackbarHost(snackbar) }, bottomBar = {
-            NavigationBar(containerColor = colors.surface, tonalElevation = 0.dp) {
-                listOf("Files" to Icons.Outlined.Folder, "Synced" to Icons.Outlined.Layers, "Settings" to Icons.Outlined.Settings).forEachIndexed { index, (name, icon) ->
-                    NavigationBarItem(selected = tab == index, onClick = { tab = index; route = "" }, icon = { Icon(icon, name) }, label = { Text(name) },
-                        colors = NavigationBarItemDefaults.colors(indicatorColor = Color.Transparent, selectedIconColor = colors.primary, selectedTextColor = colors.primary))
+    val colors = MaterialTheme.colorScheme
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var route by rememberSaveable(model.identity?.scope) { mutableStateOf("") }
+    val snackbar = remember { SnackbarHostState() }
+    LaunchedEffect(model.toast) { model.toast?.let { snackbar.showSnackbar(it); model.toast = null } }
+    BackHandler(route.isNotEmpty()) { route = "" }
+    Scaffold(containerColor = colors.background, snackbarHost = { SnackbarHost(snackbar) }, bottomBar = {
+        NavigationBar(containerColor = colors.surfaceContainer) {
+            listOf(Triple("Files", Icons.Filled.Folder, Icons.Outlined.Folder), Triple("Synced", Icons.Filled.Layers, Icons.Outlined.Layers),
+                Triple("Settings", Icons.Filled.Settings, Icons.Outlined.Settings)).forEachIndexed { index, (name, selectedIcon, icon) ->
+                NavigationBarItem(selected = tab == index, onClick = { tab = index; route = "" }, icon = { Icon(if (tab == index) selectedIcon else icon, name) }, label = { Text(name) })
+            }
+        }
+    }) { insets ->
+        // Page bars must not add the status-bar inset a second time.
+        Box(Modifier.padding(insets).consumeWindowInsets(insets).fillMaxSize()) {
+            when (route) {
+                "devices" -> DevicesScreen(model, { route = "" }, { route = "browser" })
+                "browser" -> BrowserScreen(model) { route = "devices" }
+                "sync" -> AutoSyncScreen(model) { route = "" }
+                "sharing" -> SharingScreen(model) { route = "" }
+                else -> when (tab) {
+                    0 -> FilesScreen(model)
+                    1 -> SyncedScreen(model) { route = "sync" }
+                    2 -> SettingsScreen(model) { route = it }
                 }
             }
-        }) { insets ->
-            // Page bars must not add the status-bar inset a second time.
-            Box(Modifier.padding(insets).consumeWindowInsets(insets).fillMaxSize()) {
-                when (route) {
-                    "devices" -> DevicesScreen(model, { route = "" }, { route = "browser" })
-                    "browser" -> BrowserScreen(model) { route = "devices" }
-                    "sync" -> AutoSyncScreen(model) { route = "" }
-                    "sharing" -> SharingScreen(model) { route = "" }
-                    else -> when (tab) {
-                        0 -> FilesScreen(model)
-                        1 -> SyncedScreen(model) { route = "sync" }
-                        2 -> SettingsScreen(model) { route = it }
-                    }
-                }
-                if ((model.busy && model.transfer.isNotEmpty()) || model.uploadsRunning) Surface(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(12.dp), shape = RoundedCornerShape(16.dp), shadowElevation = 5.dp) {
-                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
-                        val foreground = model.busy && model.transfer.isNotEmpty()
-                        Text(if (foreground) model.transfer else model.uploadStatus, Modifier.weight(1f).padding(horizontal = 12.dp), style = MaterialTheme.typography.bodySmall)
-                        TextButton(onClick = { if (foreground) model.cancel() else model.pauseUploads() }) { Text(if (foreground) "Cancel" else "Pause") }
-                    }
+            if ((model.busy && model.transfer.isNotEmpty()) || model.uploadsRunning) Surface(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(12.dp),
+                shape = MaterialTheme.shapes.large, color = colors.surfaceContainerHigh, shadowElevation = 6.dp) {
+                Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    val foreground = model.busy && model.transfer.isNotEmpty()
+                    Text(if (foreground) model.transfer else model.uploadStatus, Modifier.weight(1f).padding(horizontal = 12.dp), style = MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = { if (foreground) model.cancel() else model.pauseUploads() }) { Text(if (foreground) "Cancel" else "Pause") }
                 }
             }
         }
-        if (model.pairing) ModalBottomSheet(onDismissRequest = { if (!model.busy) model.pairing = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) { PairingScreen(model) }
-        if (model.message != null) AlertDialog(onDismissRequest = { model.message = null }, title = { Text("LifeDrive") }, text = { Text(model.message!!) }, confirmButton = { TextButton(onClick = { model.message = null }) { Text("OK") } })
-        model.incomingLink?.let { SharedLinkScreen(model, it) { model.incomingLink = null } }
+    }
+    if (model.pairing) ModalBottomSheet(onDismissRequest = { if (!model.busy) model.pairing = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) { PairingScreen(model) }
+    if (model.message != null) AlertDialog(onDismissRequest = { model.message = null }, title = { Text("LifeDrive") }, text = { Text(model.message!!) }, confirmButton = { TextButton(onClick = { model.message = null }) { Text("OK") } })
+    model.incomingLink?.let { SharedLinkScreen(model, it) { model.incomingLink = null } }
+}
+
+@Composable fun PageBar(title: String, back: (() -> Unit)? = null, container: Color = MaterialTheme.colorScheme.background, actions: @Composable RowScope.() -> Unit = {}) {
+    CenterAlignedTopAppBar(title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium) },
+        navigationIcon = { if (back != null) IconButton(onClick = back) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } }, actions = actions,
+        colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = container, scrolledContainerColor = container))
+}
+
+/** An iOS-style inset grouped section: optional header and footer, rows separated by hairlines. */
+@Composable fun Group(title: String = "", footer: String = "", content: @Composable () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        if (title.isNotEmpty()) Text(title, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLow) { Separated(content) }
+        if (footer.isNotEmpty()) Text(footer, Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
     }
 }
 
-@Composable fun PageBar(title: String, back: (() -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {}) {
-    CenterAlignedTopAppBar(title = { Text(title, fontSize = 18.sp, fontWeight = FontWeight.SemiBold) },
-        navigationIcon = { if (back != null) IconButton(onClick = back) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } }, actions = actions,
-        colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = MaterialTheme.colorScheme.background))
-}
-@Composable fun Group(title: String = "", content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
-        if (title.isNotEmpty()) Text(title, Modifier.padding(start = 16.dp, bottom = 7.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
-        Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) { Column(content = content) }
+/** Stacks rows and draws a separator between each pair that has height, inset like iOS lists. */
+@Composable private fun Separated(content: @Composable () -> Unit) {
+    val line = MaterialTheme.colorScheme.outlineVariant
+    var edges by remember { mutableStateOf(IntArray(0)) }
+    Layout(content, Modifier.drawWithContent {
+        drawContent()
+        val stroke = 0.5.dp.toPx().coerceAtLeast(1f); val inset = 16.dp.toPx()
+        val (from, to) = if (layoutDirection == LayoutDirection.Rtl) 0f to size.width - inset else inset to size.width
+        edges.forEach { y -> drawLine(line, Offset(from, y - stroke / 2), Offset(to, y - stroke / 2), stroke) }
+    }) { measurables, constraints ->
+        val rows = measurables.map { it.measure(constraints.copy(minHeight = 0)) }
+        layout(constraints.maxWidth, rows.sumOf { it.height }) {
+            var y = 0; val next = mutableListOf<Int>()
+            rows.forEach { row -> if (row.height > 0 && y > 0) next += y; row.placeRelative(0, y); y += row.height }
+            val found = next.toIntArray()
+            if (!found.contentEquals(edges)) edges = found
+        }
     }
 }
-@Composable fun SettingRow(title: String, value: String = "", icon: ImageVector? = null, destructive: Boolean = false, action: (() -> Unit)? = null) {
-    Row(Modifier.fillMaxWidth().then(if (action != null) Modifier.clickable(onClick = action) else Modifier).padding(horizontal = 16.dp, vertical = 15.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (icon != null) { Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp)); Spacer(Modifier.width(12.dp)) }
-        Text(title, Modifier.weight(1f), color = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
-        if (value.isNotEmpty()) Text(value, Modifier.widthIn(max = 180.dp).padding(start = 12.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (action != null && !destructive) Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+
+/** A row that shows a value, or opens something when [action] is set. [editable] rows show their value in the accent color, as iOS does. */
+@Composable fun SettingRow(title: String, value: String = "", icon: ImageVector? = null, detail: String = "", editable: Boolean = false, action: (() -> Unit)? = null) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).then(if (action != null) Modifier.clickable(onClick = action) else Modifier).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (icon != null) { Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp)); Spacer(Modifier.width(14.dp)) }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            if (detail.isNotEmpty()) Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (value.isNotEmpty()) Text(value, Modifier.widthIn(max = 200.dp).padding(start = 12.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.bodyLarge, color = if (editable) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+        if (action != null && !editable) Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, Modifier.padding(start = 4.dp), tint = MaterialTheme.colorScheme.outline)
     }
+}
+/** A button inside a group: accent (or error) text with no chevron, because it acts rather than navigates. */
+@Composable fun ActionRow(title: String, icon: ImageVector? = null, destructive: Boolean = false, enabled: Boolean = true, action: () -> Unit) {
+    val color = (if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary).let { if (enabled) it else it.copy(alpha = .38f) }
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(enabled = enabled, role = Role.Button, onClick = action).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (icon != null) { Icon(icon, null, tint = color, modifier = Modifier.size(24.dp)); Spacer(Modifier.width(14.dp)) }
+        Text(title, style = MaterialTheme.typography.bodyLarge, color = color)
+    }
+}
+@Composable fun ToggleRow(title: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onChange).padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+        Switch(checked, null, enabled = enabled)
+    }
+}
+/** Explanatory or error text inside a group. */
+@Composable fun Note(text: String, error: Boolean = false) {
+    Text(text, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), style = MaterialTheme.typography.bodySmall,
+        color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
 }
 @Composable fun EmptyState(title: String, detail: String, icon: ImageVector = Icons.Outlined.FolderOpen, onClick: (() -> Unit)? = null) {
-    Column(Modifier.fillMaxWidth().padding(32.dp).then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Spacer(Modifier.height(45.dp)); Icon(icon, null, Modifier.size(56.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(title, fontSize = 21.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
-        Text(detail, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+    Column(Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier).padding(horizontal = 32.dp, vertical = 64.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Icon(icon, null, Modifier.size(52.dp).padding(bottom = 4.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(title, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+        Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
     }
 }
 @Composable fun EditDialog(title: String, initial: String, hint: String = "", save: (String) -> Unit, dismiss: () -> Unit) {
@@ -117,7 +169,7 @@ import java.io.File
 }
 @Composable fun Confirm(title: String, message: String, action: String, confirm: () -> Unit, dismiss: () -> Unit) {
     AlertDialog(onDismissRequest = dismiss, title = { Text(title) }, text = { Text(message) },
-        confirmButton = { TextButton(onClick = { confirm(); dismiss() }) { Text(action, color = MaterialTheme.colorScheme.error) } },
+        confirmButton = { TextButton(onClick = { confirm(); dismiss() }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text(action) } },
         dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } })
 }
 fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".format(size / 1e9); size >= 1_000_000 -> "%.1f MB".format(size / 1e6); size >= 1000 -> "%.1f KB".format(size / 1e3); else -> "$size bytes" }
@@ -128,19 +180,34 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
         val text = withContext(Dispatchers.IO) { model.context.contentResolver.openInputStream(uri)?.use { it.readBounded(65537).toString(Charsets.UTF_8) } ?: error("The invitation could not be read") }
         model.pair(text, name, label)
     } }
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Icon(Icons.Outlined.Shield, null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.primary)
-        Text("Set up your LifeDrive", fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
-        Text("Paste the invitation from your node to create your personal drive, or import an invitation from another person or one of your devices.", textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), placeholder = { Text("Your name") }, singleLine = true)
-        OutlinedTextField(label, { label = it }, Modifier.fillMaxWidth(), placeholder = { Text("This device’s name") }, singleLine = true)
-        Button(onClick = { importer.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }, enabled = !model.busy, modifier = Modifier.fillMaxWidth()) { Text("Choose identity file") }
+        Text("Set up your LifeDrive", style = MaterialTheme.typography.headlineSmall)
+        Text("Paste the invitation from your node to create your personal drive, or import an invitation from another person or one of your devices.", textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("Your name") }, singleLine = true)
+        OutlinedTextField(label, { label = it }, Modifier.fillMaxWidth(), label = { Text("This device’s name") }, singleLine = true)
+        Button(onClick = { importer.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }, enabled = !model.busy, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Outlined.NoteAdd, null, Modifier.size(ButtonDefaults.IconSize)); Spacer(Modifier.width(ButtonDefaults.IconSpacing)); Text("Choose identity file")
+        }
         OutlinedButton(onClick = {
             val text = model.context.getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.coerceToText(model.context)?.toString()
             if (text.isNullOrBlank()) model.message = "Copy a LifeDrive invitation first." else model.pair(text, name, label)
-        }, enabled = !model.busy, modifier = Modifier.fillMaxWidth()) { Text("Paste invitation") }
-        if (model.busy) { CircularProgressIndicator(); Text(if (model.verificationCode.isEmpty()) "Connecting…" else "Match code: ${model.verificationCode}\nApprove this device from My devices on your other device. If no request is listed there, refresh that list.", textAlign = TextAlign.Center); TextButton(onClick = model::cancel) { Text("Cancel") } }
-        Text("Need help recovering access? Contact your node operator.", style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
+        }, enabled = !model.busy, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Outlined.ContentPaste, null, Modifier.size(ButtonDefaults.IconSize)); Spacer(Modifier.width(ButtonDefaults.IconSpacing)); Text("Paste invitation")
+        }
+        if (model.busy) Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 3.dp)
+            if (model.verificationCode.isEmpty()) Text("Connecting…", style = MaterialTheme.typography.bodyMedium)
+            else {
+                Text("Match code", style = MaterialTheme.typography.titleSmall)
+                Text(model.verificationCode, style = MaterialTheme.typography.headlineSmall.copy(fontFamily = FontFamily.Monospace))
+                Text("Approve this device from My devices on your other device. If no request is listed there, refresh that list.", textAlign = TextAlign.Center,
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            TextButton(onClick = model::cancel) { Text("Cancel") }
+        }
+        Text("Need help recovering access? Contact your node operator.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
     }
 }
 
@@ -196,25 +263,29 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
     }.sortedWith(compareBy<DriveObject> { !it.folder }.thenComparator { a, b -> when (model.sort) { "Size" -> b.size.compareTo(a.size).takeIf { it != 0 } ?: a.name.compareTo(b.name, true); "Type" -> a.mime.compareTo(b.mime).takeIf { it != 0 } ?: a.name.compareTo(b.name, true); else -> a.name.compareTo(b.name, true) } })
     fun goBack() { if (query.isNotEmpty()) query = "" else if (deleted && !initialTrash) deleted = false else if (path != initialPath) path = parentOf(path) else back?.invoke() }
     BackHandler(query.isNotEmpty() || path != initialPath || (deleted && !initialTrash)) { goBack() }
-    androidx.compose.material3.pulltorefresh.PullToRefreshBox(isRefreshing = model.refreshing, onRefresh = model::refresh, modifier = Modifier.fillMaxSize()) {
+    // Browsing sits on the plain background, as the iOS file list does; grouped
+    // screens keep the tinted one.
+    val page = MaterialTheme.colorScheme.surfaceContainerLowest
+    androidx.compose.material3.pulltorefresh.PullToRefreshBox(isRefreshing = model.refreshing, onRefresh = model::refresh, modifier = Modifier.fillMaxSize().background(page)) {
     Column(Modifier.fillMaxSize()) {
         PageBar(if (deleted) { if (area == "backups") "Backup Trash" else "Trash" } else if (path == "/") "Files" else path.substringAfterLast('/'),
-            if (back != null || path != initialPath || deleted || query.isNotEmpty()) ::goBack else null) {
+            if (back != null || path != initialPath || deleted || query.isNotEmpty()) ::goBack else null, page) {
             if ((model.refreshInFlight && !model.refreshing) || searching) CircularProgressIndicator(Modifier.padding(12.dp).size(20.dp), strokeWidth = 2.dp)
             if (!deleted && area == "files") {
                 IconButton(onClick = { photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }, enabled = model.identity != null && !model.busy) { Icon(Icons.Outlined.AddPhotoAlternate, "Upload photos and videos") }
                 IconButton(onClick = { uploader.launch(arrayOf("*/*")) }, enabled = model.identity != null && !model.busy) { Icon(Icons.Outlined.NoteAdd, "Upload files") }
             }
             Box {
-                IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreHoriz, "File options") }
+                IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "File options") }
                 DropdownMenu(menu, { menu = false }) {
                     DropdownMenuItem(text = { Text("Search") }, onClick = { menu = false; searchDialog = true }, leadingIcon = { Icon(Icons.Outlined.Search, null) })
                     DropdownMenuItem(text = { Text(if (model.grid) "List view" else "Grid view") },
                         leadingIcon = { Icon(if (model.grid) Icons.AutoMirrored.Outlined.List else Icons.Outlined.GridView, null) },
                         onClick = { model.grid = !model.grid; model.setDisplay(); menu = false })
                     listOf("Name" to Icons.Outlined.SortByAlpha, "Size" to Icons.Outlined.Straighten, "Type" to Icons.Outlined.Category).forEach { (sort, icon) ->
-                        DropdownMenuItem(text = { Text("Sort by $sort${if (model.sort == sort) " ✓" else ""}") },
-                            leadingIcon = { Icon(icon, null) }, onClick = { model.sort = sort; model.setDisplay(); menu = false })
+                        DropdownMenuItem(text = { Text("Sort by $sort") }, leadingIcon = { Icon(icon, null) },
+                            trailingIcon = { if (model.sort == sort) Icon(Icons.Outlined.Check, "Selected", tint = MaterialTheme.colorScheme.primary) },
+                            onClick = { model.sort = sort; model.setDisplay(); menu = false })
                     }
                     DropdownMenuItem(text = { Text("Select") }, leadingIcon = { Icon(Icons.Outlined.CheckBox, null) }, enabled = visible.isNotEmpty(), onClick = { selecting = true; menu = false })
                     if (!deleted && area == "files") {
@@ -226,16 +297,21 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
                 }
             }
         }
-        if (query.isNotEmpty()) Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) { Text("Results for “$query”", Modifier.weight(1f)); TextButton(onClick = { query = "" }) { Text("Clear") } }
-        if (skipped > 0) Text("$skipped files could not be searched by contents.", Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall)
-        if (selecting) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = { chosen = visible.map { it.id }.toSet() }) { Text("Select all") }
-            Text("${chosen.size} selected", style = MaterialTheme.typography.bodySmall)
-            (if (deleted) listOf("Restore", "Delete permanently") else listOf("Move", if (area == "backups") "Copy to Files" else "Copy", "Delete")).forEach { label -> TextButton(onClick = { batchAction = label }, enabled = chosen.isNotEmpty() && !model.busy) { Text(label) } }
-            TextButton(onClick = { selecting = false; chosen = emptySet() }) { Text("Done") }
+        if (query.isNotEmpty()) Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("Results for “$query”", maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                    Text("${visible.size} matching file${if (visible.size == 1) "" else "s"} · This folder and subfolders", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (skipped > 0) Text("$skipped files could not be searched by contents.", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                TextButton(onClick = { query = "" }) { Text("Clear") }
+            }
         }
-        if (model.identity == null) EmptyState("Not connected", "Tap here to connect to your node and see your files.", onClick = { model.pairing = true })
-        else if (visible.isEmpty()) EmptyState(if (query.isNotEmpty()) "No results" else if (deleted) "Trash is empty" else "No files", if (query.isNotEmpty()) "Try another keyword." else if (deleted) "Deleted items will appear here." else "Files saved on your node appear here.")
+        if (model.identity == null) Box(Modifier.weight(1f)) { EmptyState("Not connected", "Tap here to connect to your node and see your files.", Icons.Outlined.CloudOff, onClick = { model.pairing = true }) }
+        else if (visible.isEmpty()) Box(Modifier.weight(1f)) {
+            EmptyState(if (query.isNotEmpty()) "No results" else if (deleted) "Trash is empty" else "No files", if (query.isNotEmpty()) "Try another keyword." else if (deleted) "Deleted items will appear here." else "Files saved on your node appear here.",
+                if (query.isNotEmpty()) Icons.Outlined.Search else if (deleted) Icons.Outlined.DeleteOutline else Icons.Outlined.Inbox)
+        }
         else {
             val open: (DriveObject) -> Unit = { if (selecting) chosen = if (it.id in chosen) chosen - it.id else chosen + it.id else if (it.folder && !deleted) { path = it.path; query = "" } else if (!it.folder) preview = it }
             val choose: (DriveObject, String) -> Unit = { item, choice -> selected = item; action = choice }
@@ -247,8 +323,29 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
                         if (selecting) Checkbox(item.id in chosen, { open(item) })
                         Box(Modifier.weight(1f)) { FileTile(model, item, false, deleted, { open(item) }) { choose(item, it) } }
                     }
-                    HorizontalDivider(Modifier.padding(start = 66.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .3f))
+                    HorizontalDivider(Modifier.padding(start = if (selecting) 98.dp else 50.dp), 0.5.dp, MaterialTheme.colorScheme.outlineVariant)
                 }
+            }
+        }
+        // Selection actions sit in their own bar above the tabs, as on iOS.
+        if (selecting) Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(if (chosen.isEmpty()) "Select items" else "${chosen.size} selected", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                IconButton(onClick = { chosen = visible.map { it.id }.toSet() }) { Icon(Icons.Outlined.SelectAll, "Select all") }
+                val ready = chosen.isNotEmpty() && !model.busy
+                val danger = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                if (deleted) {
+                    IconButton(onClick = { batchAction = "Restore" }, enabled = ready) { Icon(Icons.Outlined.Restore, "Restore") }
+                    IconButton(onClick = { batchAction = "Delete permanently" }, enabled = ready, colors = danger) { Icon(Icons.Outlined.DeleteForever, "Delete permanently") }
+                } else {
+                    // A link covers one file or folder, so Share needs exactly one.
+                    IconButton(onClick = { sharing = visible.firstOrNull { it.id in chosen }; selecting = false; chosen = emptySet() }, enabled = chosen.size == 1 && !model.busy) { Icon(Icons.Outlined.Link, "Share") }
+                    IconButton(onClick = { batchAction = "Move" }, enabled = ready) { Icon(Icons.AutoMirrored.Outlined.DriveFileMove, "Move") }
+                    val copy = if (area == "backups") "Copy to Files" else "Copy"
+                    IconButton(onClick = { batchAction = copy }, enabled = ready) { Icon(Icons.Outlined.ContentCopy, copy) }
+                    IconButton(onClick = { batchAction = "Delete" }, enabled = ready, colors = danger) { Icon(Icons.Outlined.DeleteOutline, "Delete") }
+                }
+                TextButton(onClick = { selecting = false; chosen = emptySet() }) { Text("Done") }
             }
         }
     }
@@ -301,28 +398,22 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
     val icon = when { item.folder -> Icons.Outlined.Folder; item.mime.startsWith("image/") -> Icons.Outlined.Image; item.mime.startsWith("video/") -> Icons.Outlined.PlayCircle; item.mime.startsWith("audio/") -> Icons.Outlined.MusicNote; else -> Icons.Outlined.Description }
     Box {
         val modifier = Modifier.fillMaxWidth().combinedClickable(enabled = !model.busy, onClick = open, onLongClickLabel = "Actions for ${item.name}", onLongClick = { menu = true })
-        // Match iOS caption metrics; overriding only fontSize inherited the
-        // body text's much taller line height and letter spacing.
-        val caption = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 14.sp, letterSpacing = 0.sp)
-        val smallCaption = caption.copy(fontSize = 11.sp, lineHeight = 13.sp)
+        val secondary = MaterialTheme.colorScheme.onSurfaceVariant
         if (grid) Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Surface(Modifier.size(104.dp), shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surface) {
-                Box(contentAlignment = Alignment.Center) { FileCover(model, item, icon, Modifier.size(104.dp), textPreview = true) }
-            }
-            Text(item.name, Modifier.fillMaxWidth(), minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, style = caption)
-            Text(if (item.folder) " " else sizeLabel(item.size), minLines = 1, maxLines = 1, style = smallCaption, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            FileCover(model, item, icon, Modifier.size(104.dp).clip(MaterialTheme.shapes.medium), textPreview = true)
+            Text(item.name, Modifier.fillMaxWidth(), minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelMedium)
+            Text(if (item.folder) " " else sizeLabel(item.size), minLines = 1, maxLines = 1, style = MaterialTheme.typography.labelSmall, color = secondary)
             if (deleted) Text(item.raw.optString("original_path", item.path), Modifier.fillMaxWidth(), minLines = 2, maxLines = 2,
-                overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, style = smallCaption, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        } else Row(modifier.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            FileCover(model, item, icon, Modifier.size(38.dp))
+                overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall, color = secondary)
+        } else Row(modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            FileCover(model, item, icon, Modifier.size(38.dp).clip(MaterialTheme.shapes.extraSmall))
             Column(Modifier.weight(1f).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, lineHeight = 22.sp, letterSpacing = 0.sp))
-                if (!item.folder) Text(sizeLabel(item.size), maxLines = 1, style = caption, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+                if (!item.folder) Text(sizeLabel(item.size), maxLines = 1, style = MaterialTheme.typography.labelMedium, color = secondary)
                 if (deleted) Text(item.raw.optString("original_path", item.path), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    style = caption, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    style = MaterialTheme.typography.labelMedium, color = secondary)
             }
-            IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreHoriz, "Actions for ${item.name}") }
+            IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "Actions for ${item.name}", tint = secondary) }
         }
         DropdownMenu(menu, { menu = false }) {
             val choices = if (deleted) listOf("Restore" to Icons.Outlined.Restore, "Delete permanently" to Icons.Outlined.DeleteForever) else buildList {
@@ -335,7 +426,9 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
                 add("Delete" to Icons.Outlined.DeleteOutline)
             }
             choices.forEach { (choice, icon) ->
+                val destructive = choice.startsWith("Delete")
                 DropdownMenuItem(text = { Text(choice) }, leadingIcon = { Icon(icon, null) },
+                    colors = if (destructive) MenuDefaults.itemColors(textColor = MaterialTheme.colorScheme.error, leadingIconColor = MaterialTheme.colorScheme.error) else MenuDefaults.itemColors(),
                     enabled = !model.busy, onClick = { menu = false; action(choice) })
             }
         }

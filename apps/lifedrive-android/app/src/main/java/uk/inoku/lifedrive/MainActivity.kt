@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import uk.inoku.lifedrive.ui.LifeDriveUI
+import uk.inoku.lifedrive.ui.theme.LifeDriveTheme
 
 class MainActivity : ComponentActivity() {
     private val model get() = (application as LifeDriveApplication).model
@@ -13,7 +14,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         if (savedInstanceState == null) accept(intent)
-        setContent { LifeDriveUI(model) }
+        setContent { LifeDriveTheme { LifeDriveUI(model) } }
     }
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); accept(intent) }
     private fun accept(intent: Intent) { if (intent.action == Intent.ACTION_VIEW) model.incomingLink = intent.data }

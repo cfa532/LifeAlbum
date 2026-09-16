@@ -56,7 +56,10 @@ class VideoDataSource(
         if (size == 0) return 0
         if (closed || position >= item.size) return -1
         try {
-            check(position >= 0 && IdentityStore(context).load()?.scope == identity.scope) { "This file belongs to another identity" }
+            // No identity check here: this runs for every small demuxer read, and a
+            // Keystore decrypt per read starved the decoder. fetch() goes through
+            // DriveClient.range, which checks the active identity per chunk.
+            check(position >= 0)
             val start = position / chunk * chunk
             val requested = request(start)
             if (!requested.isCompleted) waiting(true)

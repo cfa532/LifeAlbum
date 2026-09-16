@@ -15,10 +15,13 @@ import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.Gravity
 import android.widget.FrameLayout
-import android.widget.MediaController
 import android.widget.ProgressBar
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.graphics.Color
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -72,10 +75,10 @@ import kotlin.math.roundToInt
                     .takeIf { model.identity?.scope == held.scope }
             } catch (e: CancellationException) { throw e } catch (_: Exception) { }
         }
-        if (snippet != null) Box(modifier.background(MaterialTheme.colorScheme.surfaceContainerLow).padding(6.dp)) {
+        if (snippet != null) Box(modifier.background(MaterialTheme.colorScheme.onSurface.copy(alpha = CoverWash)).padding(6.dp)) {
             Text(snippet!!, color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = FontFamily.Monospace,
                 fontSize = 8.sp, lineHeight = 12.sp, maxLines = 6, overflow = TextOverflow.Ellipsis)
-        } else Icon(fallback, null, modifier, tint = MaterialTheme.colorScheme.primary)
+        } else CoverIcon(item, fallback, modifier)
         return
     }
     val bitmap by produceState<Bitmap?>(null, item.id, item.cid, model.identity?.scope) {
@@ -106,9 +109,21 @@ import kotlin.math.roundToInt
     }
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         if (bitmap != null) Image(bitmap!!.asImageBitmap(), item.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        else Icon(fallback, null, Modifier.fillMaxSize(), tint = MaterialTheme.colorScheme.primary)
+        else CoverIcon(item, fallback, Modifier.fillMaxSize())
         if (item.mime.startsWith("video/")) Icon(Icons.Filled.PlayCircle, "Video",
             Modifier.size((maxWidth * 0.28f).coerceAtLeast(20.dp)).background(Color.Black.copy(alpha = 0.35f), androidx.compose.foundation.shape.CircleShape), tint = Color.White)
+    }
+}
+
+private const val CoverWash = 0.06f
+
+/** The stand-in for a missing cover, drawn as iOS does: a faint card with a centered symbol, accent for folders. */
+@Composable private fun CoverIcon(item: DriveObject, icon: ImageVector, modifier: Modifier) {
+    BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
+        val card = maxWidth > 60.dp
+        if (card) Box(Modifier.matchParentSize().background(MaterialTheme.colorScheme.onSurface.copy(alpha = CoverWash)))
+        Icon(icon, null, Modifier.size(if (card) maxWidth * 0.34f else 24.dp),
+            tint = if (item.folder) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -123,7 +138,7 @@ import kotlin.math.roundToInt
             PageBar(item.name, dismiss)
             when {
                 error != null -> EmptyState("Couldn’t open file", error!!)
-                streaming -> key(item.id, item.cid) { AndroidView(factory = { context -> StreamPlayer(context, model, item) { error = it } }, modifier = Modifier.fillMaxSize(), onRelease = { it.release() }) }
+                streaming -> key(item.id, item.cid) { MediaPlayback(model, item) { error = it } }
                 file == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                 item.mime.startsWith("image/") -> {
                     var decoded by remember { mutableStateOf(false) }
@@ -187,8 +202,44 @@ import kotlin.math.roundToInt
     } }
 }
 
+/**
+ * Playback controls drawn in Compose, inside the preview dialog. A MediaController
+ * panel attaches to the activity's window, which lies beneath this dialog, so its
+ * controls were never visible.
+ */
+@Composable private fun MediaPlayback(model: AppModel, item: DriveObject, failure: (String) -> Unit) {
+    var player by remember { mutableStateOf<StreamPlayer?>(null) }
+    var visible by remember { mutableStateOf(true) }
+    var playing by remember { mutableStateOf(false) }
+    var position by remember { mutableIntStateOf(0) }; var duration by remember { mutableIntStateOf(0) }
+    var dragging by remember { mutableStateOf<Float?>(null) }
+    var touched by remember { mutableIntStateOf(0) }
+    LaunchedEffect(player) { val p = player ?: return@LaunchedEffect; while (true) { playing = p.isPlaying(); duration = p.getDuration(); position = p.getCurrentPosition(); delay(250) } }
+    LaunchedEffect(visible, playing, touched, dragging) { if (visible && playing && dragging == null) { delay(3000); visible = false } }
+    Box(Modifier.fillMaxSize()) {
+        AndroidView(factory = { context -> StreamPlayer(context, model, item, failure).also { player = it } }, Modifier.fillMaxSize(), onRelease = { it.release() })
+        Box(Modifier.matchParentSize().clickable(remember { MutableInteractionSource() }, null) { visible = !visible; touched++ })
+        val p = player
+        if (visible && p != null && duration > 0) {
+            IconButton(onClick = { if (playing) p.pause() else p.start(); playing = !playing; touched++ },
+                Modifier.align(Alignment.Center).size(72.dp).background(Color.Black.copy(alpha = 0.45f), CircleShape)) {
+                Icon(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (playing) "Pause" else "Play", Modifier.size(44.dp), tint = Color.White)
+            }
+            Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color.Black.copy(alpha = 0.45f)).navigationBarsPadding().padding(horizontal = 16.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text(clock(dragging?.toInt() ?: position), color = Color.White, style = MaterialTheme.typography.labelMedium)
+                Slider(dragging ?: position.toFloat(), { dragging = it }, Modifier.weight(1f).padding(horizontal = 12.dp), valueRange = 0f..duration.toFloat(),
+                    onValueChangeFinished = { dragging?.let { p.seekTo(it.toInt()); position = it.toInt() }; dragging = null; touched++ },
+                    colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color.White, inactiveTrackColor = Color.White.copy(alpha = 0.3f)))
+                Text(clock(duration), color = Color.White, style = MaterialTheme.typography.labelMedium)
+            }
+        }
+    }
+}
+private fun clock(ms: Int) = (ms / 1000).let { if (it >= 3600) "%d:%02d:%02d".format(it / 3600, it / 60 % 60, it % 60) else "%d:%02d".format(it / 60, it % 60) }
+
 /** Full-screen playback with bounded read-ahead and explicit preparation/buffering feedback. */
-private class StreamPlayer(context: Context, model: AppModel, item: DriveObject, failure: (String) -> Unit) : FrameLayout(context), MediaController.MediaPlayerControl {
+private class StreamPlayer(context: Context, model: AppModel, item: DriveObject, failure: (String) -> Unit) : FrameLayout(context) {
     private val player = MediaPlayer()
     private var ready = false
     private var released = false
@@ -204,7 +255,6 @@ private class StreamPlayer(context: Context, model: AppModel, item: DriveObject,
         contentDescription = "Loading video"
     }
     private val showReadSpinner = Runnable { reading = true; updateSpinner() }
-    private val controller = MediaController(context)
     private val surface = SurfaceView(context)
     private var videoWidth = 0
     private var videoHeight = 0
@@ -223,12 +273,10 @@ private class StreamPlayer(context: Context, model: AppModel, item: DriveObject,
         addView(surface, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, Gravity.CENTER))
         val spinnerSize = (48 * resources.displayMetrics.density).roundToInt()
         addView(spinner, LayoutParams(spinnerSize, spinnerSize, Gravity.CENTER))
-        controller.setAnchorView(this); controller.setMediaPlayer(this)
-        setOnClickListener { if (ready) controller.show() }
         player.setOnVideoSizeChangedListener { _, width, height -> updateVideoSize(width, height) }
         player.setOnPreparedListener {
             updateVideoSize(player.videoWidth, player.videoHeight)
-            ready = true; preparing = false; player.start(); updateSpinner(); controller.show()
+            ready = true; preparing = false; player.start(); updateSpinner()
         }
         player.setOnInfoListener { _, what, _ ->
             when (what) {
@@ -238,7 +286,7 @@ private class StreamPlayer(context: Context, model: AppModel, item: DriveObject,
             updateSpinner(); false
         }
         player.setOnSeekCompleteListener { seeking = false; updateSpinner() }
-        player.setOnCompletionListener { wantsPlayback = false; seeking = false; buffering = false; updateSpinner(); controller.show(0) }
+        player.setOnCompletionListener { wantsPlayback = false; seeking = false; buffering = false; updateSpinner() }
         player.setOnErrorListener { _, what, extra ->
             android.util.Log.w("LifeDriveVideo", "Playback failed ($what, $extra)")
             ready = false; preparing = false; wantsPlayback = false; updateSpinner()
@@ -283,20 +331,15 @@ private class StreamPlayer(context: Context, model: AppModel, item: DriveObject,
         if (!released) {
             released = true; main.removeCallbacksAndMessages(null)
             source.close() // Cancel network reads before native release waits for them.
-            controller.hide(); player.release(); updateSpinner()
+            player.release(); updateSpinner()
         }
     }
-    override fun start() { if (ready && !released) { wantsPlayback = true; player.start(); updateSpinner() } }
-    override fun pause() { if (ready && !released) { wantsPlayback = false; player.pause(); updateSpinner() } }
-    override fun getDuration() = if (ready && !released) player.duration else 0
-    override fun getCurrentPosition() = if (ready && !released) player.currentPosition else 0
-    override fun seekTo(pos: Int) { if (ready && !released) { seeking = true; updateSpinner(); player.seekTo(pos) } }
-    override fun isPlaying() = ready && !released && player.isPlaying
-    override fun getBufferPercentage() = 0
-    override fun canPause() = true
-    override fun canSeekBackward() = true
-    override fun canSeekForward() = true
-    override fun getAudioSessionId() = if (!released) player.audioSessionId else 0
+    fun start() { if (ready && !released) { wantsPlayback = true; player.start(); updateSpinner() } }
+    fun pause() { if (ready && !released) { wantsPlayback = false; player.pause(); updateSpinner() } }
+    fun getDuration() = if (ready && !released) player.duration else 0
+    fun getCurrentPosition() = if (ready && !released) player.currentPosition else 0
+    fun seekTo(pos: Int) { if (ready && !released) { seeking = true; updateSpinner(); player.seekTo(pos) } }
+    fun isPlaying() = ready && !released && player.isPlaying
 }
 
 @Composable fun Scanner(scanned: (String) -> Unit) {

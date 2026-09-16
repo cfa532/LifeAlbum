@@ -11,7 +11,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
@@ -31,14 +33,17 @@ import java.time.Instant
     Column { PageBar("Sharing", back) { IconButton(onClick = model::loadSharing) { Icon(Icons.Outlined.Refresh, "Refresh") } }
         Column(Modifier.verticalScroll(rememberScrollState())) {
             Group("Needs your approval") {
-                if (model.deliveries.isEmpty()) Text("Nothing to approve. Files sent over your request links wait here until you keep or discard them.", Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall)
-                model.deliveries.forEach { row -> Column(Modifier.padding(16.dp)) {
-                    Text(row.optString("display_name"), style = MaterialTheme.typography.titleMedium)
-                    Row { TextButton(onClick = { keep = row }) { Text("Keep") }; TextButton(onClick = { discard = row }) { Text("Discard") } }
+                if (model.deliveries.isEmpty()) Note("Nothing to approve. Files sent over your request links wait here until you keep or discard them.")
+                model.deliveries.forEach { row -> Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(row.optString("display_name"), maxLines = 2, style = MaterialTheme.typography.titleSmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { keep = row }) { Text("Keep") }
+                        OutlinedButton(onClick = { discard = row }, colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Discard") }
+                    }
                 } }
             }
-            Group("Links") {
-                if (model.shares.isEmpty()) Text("No active links.", Modifier.padding(16.dp))
+            Group("Links", "A request link lets someone with no LifeDrive account send files into one folder. It always needs a password. What they send waits above until you keep it.") {
+                if (model.shares.isEmpty()) Note("No active links.")
                 // A household that publishes links steadily ends up with a list
                 // that pushes everything else off this screen. Show two of them
                 // and scroll the rest in place. The height is two of the
@@ -51,22 +56,25 @@ import java.time.Instant
                 Column(Modifier
                     .then(if (scrolls) Modifier.height(with(density) { (rowHeight * 2).toDp() }) else Modifier)
                     .verticalScroll(rememberScrollState(), enabled = scrolls)) {
-                model.shares.forEach { row -> Column(Modifier.padding(16.dp).onGloballyPositioned { if (it.size.height > rowHeight) rowHeight = it.size.height }) {
-                    Text(row.optString("path")); Text(if (row.optString("kind") == "upload") "Upload link" else "Shared file", style = MaterialTheme.typography.bodySmall)
-                    Text("Expires ${row.optString("expires_at")}", style = MaterialTheme.typography.bodySmall)
+                model.shares.forEach { row -> Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp).onGloballyPositioned { if (it.size.height > rowHeight) rowHeight = it.size.height }, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    val upload = row.optString("kind") == "upload"
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(if (upload) Icons.Outlined.MoveToInbox else Icons.Outlined.Link, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary); Spacer(Modifier.width(8.dp))
+                        Text(row.optString("path"), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+                    }
+                    Text("${if (upload) "Upload link" else "Shared file"} · Expires ${row.optString("expires_at")}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row {
                         TextButton(onClick = {
                             val token = row.optString("token")
                             val url = if (row.optString("kind") == "upload") "http://drive.inoku.uk/?n=${model.identity?.node}#share=$token" else "https://inoku.uk/share/$token?n=${model.identity?.node}"
                             shareText(model.context, url)
                         }) { Text("Share link") }
-                        TextButton(onClick = { revoke = row }) { Text("Revoke") }
+                        TextButton(onClick = { revoke = row }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Revoke") }
                     }
                 } }
                 }
-                SettingRow("Ask someone to send you files", action = { compose = true })
+                ActionRow("Ask someone to send you files", Icons.Outlined.MoveToInbox) { compose = true }
             }
-            Text("A request link lets someone with no LifeDrive account send files into one folder. It always needs a password. What they send waits above until you keep it.", Modifier.padding(24.dp), style = MaterialTheme.typography.bodySmall)
         }
     }
     revoke?.let { row -> Confirm("Revoke link?", "People with this link will no longer be able to use it.", "Revoke", { operate("share_revoke", mapOf("token" to row.getString("token"))) }, { revoke = null }) }
@@ -75,7 +83,7 @@ import java.time.Instant
         var destination by remember { mutableStateOf(row.optString("destination").ifEmpty { "/" }) }
         AlertDialog(onDismissRequest = { keep = null }, title = { Text("Where should it go?") }, text = {
             LazyColumn(Modifier.heightIn(max = 300.dp)) { items(listOf("/") + model.objects.filter { it.folder }.map { it.path }) { folder ->
-                Row(Modifier.clickable { destination = folder }) { RadioButton(folder == destination, { destination = folder }); Text(folder, Modifier.padding(top = 14.dp)) }
+                Row(Modifier.fillMaxWidth().clickable { destination = folder }, verticalAlignment = Alignment.CenterVertically) { RadioButton(folder == destination, { destination = folder }); Text(folder) }
             } }
         }, confirmButton = { TextButton(onClick = { operate("pending_accept", mapOf("pending_path" to row.getString("pending_path"), "destination_parent" to destination)); keep = null }) { Text("Keep") } }, dismissButton = { TextButton(onClick = { keep = null }) { Text("Cancel") } })
     }
@@ -171,7 +179,7 @@ import java.time.Instant
             PageBar("Shared file", dismiss)
             Column(Modifier.padding(24.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Text(name.ifEmpty { "A file shared with you" }, style = MaterialTheme.typography.headlineSmall)
-                failure?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                failure?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
                 if (!resolved && token.isNotEmpty()) {
                     OutlinedTextField(password, { password = it }, label = { Text("Password, if required") }, visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
                     Button(onClick = ::resolve, enabled = !busy) { Text("Open shared file") }

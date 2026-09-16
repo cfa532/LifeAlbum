@@ -1,7 +1,10 @@
 <resources>
-    <style name="Theme.LifeDrive" parent="android:style/Theme.Material.Light.NoActionBar">
-        <item name="android:fontFamily">sans</item>
-        <item name="android:windowLightStatusBar">true</item>
+    <!-- Only the window before Compose draws. Colors come from LifeDriveTheme;
+         these match its background so launch does not flash the wrong shade. -->
+    <style name="Theme.LifeDrive" parent="android:style/Theme.DeviceDefault.DayNight">
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowBackground">@color/window_background</item>
         <item name="android:colorAccent">#007AFF</item>
         <item name="android:windowActionModeOverlay">true</item>
     </style>

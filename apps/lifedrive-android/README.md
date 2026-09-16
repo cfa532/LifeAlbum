@@ -181,6 +181,7 @@ app/src/main/java/uk/inoku/lifedrive/
   core/       identity, crypto, Hprose, routing, drive operations, app state
   platform/   backup workers, system document provider, export and search
   ui/         tabs, pairing, files, previews, scanner, settings and sharing
+  ui/theme/   Material 3 color scheme, type scale and shapes mapped from the iOS system palette
 ```
 
 All changes are confined to this Android project. The iOS application, LifeDrive

@@ -298,16 +298,27 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
     val icon = when { item.folder -> Icons.Outlined.Folder; item.mime.startsWith("image/") -> Icons.Outlined.Image; item.mime.startsWith("video/") -> Icons.Outlined.PlayCircle; item.mime.startsWith("audio/") -> Icons.Outlined.MusicNote; else -> Icons.Outlined.Description }
     Box {
         val modifier = Modifier.fillMaxWidth().combinedClickable(enabled = !model.busy, onClick = open, onLongClickLabel = "Actions for ${item.name}", onLongClick = { menu = true })
-        if (grid) Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        // Match iOS caption metrics; overriding only fontSize inherited the
+        // body text's much taller line height and letter spacing.
+        val caption = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 14.sp, letterSpacing = 0.sp)
+        val smallCaption = caption.copy(fontSize = 11.sp, lineHeight = 13.sp)
+        if (grid) Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Surface(Modifier.size(104.dp), shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surface) {
                 Box(contentAlignment = Alignment.Center) { FileCover(model, item, icon, Modifier.size(104.dp), textPreview = true) }
             }
-            Text(item.name, Modifier.padding(top = 6.dp), minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, fontSize = 12.sp)
-            Text(if (item.folder) " " else sizeLabel(item.size), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (deleted) Text(item.raw.optString("original_path", item.path), maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 11.sp)
+            Text(item.name, Modifier.fillMaxWidth(), minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, style = caption)
+            Text(if (item.folder) " " else sizeLabel(item.size), minLines = 1, maxLines = 1, style = smallCaption, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (deleted) Text(item.raw.optString("original_path", item.path), Modifier.fillMaxWidth(), minLines = 2, maxLines = 2,
+                overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, style = smallCaption, color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else Row(modifier.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            FileCover(model, item, icon, Modifier.size(48.dp))
-            Column(Modifier.weight(1f).padding(horizontal = 14.dp)) { Text(item.name, maxLines = 2, overflow = TextOverflow.Ellipsis); Text(if (deleted) item.raw.optString("original_path", item.path) else if (item.folder) "Folder" else sizeLabel(item.size), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            FileCover(model, item, icon, Modifier.size(38.dp))
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, lineHeight = 22.sp, letterSpacing = 0.sp))
+                if (!item.folder) Text(sizeLabel(item.size), maxLines = 1, style = caption, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (deleted) Text(item.raw.optString("original_path", item.path), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = caption, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreHoriz, "Actions for ${item.name}") }
         }
         DropdownMenu(menu, { menu = false }) {

@@ -174,6 +174,7 @@ Proposed logical API operations, exposed by the identity service rather than cla
 | `identity.get`, `devices.list` | Active device of the resolved user |
 | `devices.request_binding` | Scoped pending invitation plus target proof; grants no file access |
 | `devices.approve`, `devices.rename`, `devices.revoke` | Same-user device manager; fresh proof for sensitive actions |
+| `devices.forget` | Same-user device manager, and only for a device that already lost access; deletes the record, never the access |
 | `sessions.create`, `sessions.refresh`, `sessions.revoke` | Verified device/request, active membership and current authorization revision |
 | Existing file/profile/share operations | Active user/device session and explicit operation capability |
 

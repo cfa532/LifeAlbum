@@ -491,7 +491,7 @@ func (s *service) dispatch(key string, r request) (any, error) {
 			kind = "member"
 		}
 		return s.invite(kind, u.ID, d.ID), nil
-	case "devices.approve", "devices.rename", "devices.revoke", "devices.promote":
+	case "devices.approve", "devices.rename", "devices.revoke", "devices.promote", "devices.forget":
 		return s.manage(u, d, r)
 	case "household.members":
 		if !u.Admin {
@@ -703,6 +703,25 @@ func (s *service) manage(u *user, d *device, r request) (any, error) {
 		}
 		u.Devices[i.DeviceID] = &device{ExpiresAt: expires, ID: i.DeviceID, PublicKey: i.PublicKey, Label: i.Label, Platform: i.Platform, Manager: i.Platform != "browser", State: "active", AddedAt: now()}
 		s.audit(d.ID, i.DeviceID, r.Op)
+	} else if r.Op == "devices.forget" {
+		// Deleting the record, not the access: only a device that has already
+		// lost access can be forgotten, so this can never be a way to drop an
+		// enrolled device without going through the revoke rules above. It
+		// exists because the history is what fills the 256-device limit -- a
+		// browser re-paired weekly reaches it on its own -- and because the
+		// invitation naming the device would otherwise outlive it.
+		target := u.Devices[v["device_id"]]
+		if target == nil || active(target) {
+			return nil, errors.New("device not found")
+		}
+		delete(u.Devices, target.ID)
+		for id, i := range s.state.Invitations {
+			if i.DeviceID == target.ID {
+				delete(s.state.Invitations, id)
+			}
+		}
+		s.dropDeviceWork(u, target.ID)
+		s.audit(d.ID, target.ID, r.Op)
 	} else {
 		target := u.Devices[v["device_id"]]
 		if !active(target) {
@@ -734,27 +753,34 @@ func (s *service) manage(u *user, d *device, r request) (any, error) {
 			}
 			target.State = "revoked"
 			target.RevokedAt = now()
-			for id, i := range s.state.Invitations {
-				if i.Issuer == target.ID && i.State != "active" {
-					delete(s.state.Invitations, id)
-				}
-			}
-			for id, t := range s.tickets {
-				if t.DeviceID == target.ID {
-					delete(s.tickets, id)
-				}
-			}
-			for id, a := range s.uploads {
-				if a.DeviceID == target.ID {
-					s.discardUpload(id, u, a)
-					delete(s.uploads, id)
-				}
-			}
+			s.dropDeviceWork(u, target.ID)
 		}
 		s.audit(d.ID, target.ID, r.Op)
 	}
 	u.Revision++
 	return map[string]any{"updated": true}, s.syncUser(u)
+}
+
+// Everything the node was still holding for a device that has lost access: the
+// invitations it issued and never completed, its live tickets, and the uploads
+// it had in flight, whose staged bytes discardUpload releases.
+func (s *service) dropDeviceWork(u *user, deviceID string) {
+	for id, i := range s.state.Invitations {
+		if i.Issuer == deviceID && i.State != "active" {
+			delete(s.state.Invitations, id)
+		}
+	}
+	for id, t := range s.tickets {
+		if t.DeviceID == deviceID {
+			delete(s.tickets, id)
+		}
+	}
+	for id, a := range s.uploads {
+		if a.DeviceID == deviceID {
+			s.discardUpload(id, u, a)
+			delete(s.uploads, id)
+		}
+	}
 }
 
 // Caller holds s.mu. Wait for this drive without holding the node-wide state

@@ -36,7 +36,8 @@ import java.util.Date
     var editor by remember { mutableStateOf("") }; var forget by remember { mutableStateOf(false) }
     LaunchedEffect(model.identity?.scope) { model.loadSettings() }
     Column { PageBar("Settings")
-        Column(Modifier.verticalScroll(rememberScrollState())) {
+        // Pull to reload profile, storage and version, as on iOS.
+        PullToRefreshBox(isRefreshing = false, onRefresh = model::loadSettings, modifier = Modifier.fillMaxSize()) { Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             Group { if (model.identity != null && model.identity?.transport != "legacy") SettingRow("My devices", icon = Icons.Outlined.Devices, action = { navigate("devices") }) else if (model.identity == null) SettingRow("Set up users", icon = Icons.Outlined.PersonAdd, action = { model.pairing = true }) }
             Group("This phone") {
                 SettingRow("Device name", model.identity?.label ?: "—", editable = model.identity != null, action = if (model.identity != null) {{ editor = "Device name" }} else null)
@@ -67,11 +68,10 @@ import java.util.Date
                     if (model.storage.optBoolean("usage_available")) SettingRow("Used", android.text.format.Formatter.formatShortFileSize(model.context, model.storage.optLong("used_bytes")))
                     SettingRow("Limit", "${model.storage.optLong("storage_max_gb")} GB", editable = true, action = { editor = "Storage limit" })
                     if (model.storage.optBoolean("restart_required")) Note("Restart Leither to apply the new limit", error = true)
-                    ActionRow("Refresh", action = model::loadSettings)
                 }
                 Group { ActionRow("Forget this identity", destructive = true) { forget = true } }
             }
-        }
+        } }
     }
     if (forget) Confirm("Forget this identity?", "Remove this phone’s saved identity and stop backups. Files on the node stay there. Copies exported to other apps stay on this phone.", "Forget", { model.work { model.forget() } }, { forget = false })
     if (editor.isNotEmpty()) EditDialog(editor, when (editor) { "Device name" -> model.identity?.label.orEmpty(); "Username" -> model.profile.optString("display_name"); else -> model.storage.optLong("storage_max_gb").toString() }, save = { value ->

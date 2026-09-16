@@ -1,0 +1,59 @@
+package uk.inoku.lifedrive.core
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.util.LruCache
+import java.io.File
+
+/** Disposable previews; the identity and immutable content ID isolate each entry. */
+object CoverCache {
+    private val memory = object : LruCache<String, Bitmap>(16 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap) = value.byteCount
+    }
+    private fun key(scope: String, item: DriveObject) = "$scope:${hex(sha("${item.area}:${item.readPath}:${item.cid}".toByteArray()))}"
+    // Keep the bounded thumbnail store alongside the saved listing. Android may
+    // aggressively evict cacheDir between launches on a nearly full device.
+    private fun directory(context: Context, scope: String) = File(context.filesDir, "covers/$scope")
+    private fun file(context: Context, scope: String, item: DriveObject) = File(directory(context, scope), key(scope, item).substringAfter(':'))
+
+    // Called on Dispatchers.IO. A file without a content ID cannot safely be reused.
+    fun load(context: Context, scope: String, item: DriveObject): Bitmap? {
+        if (item.cid.isEmpty()) return null
+        val key = key(scope, item)
+        memory.get(key)?.let { return it }
+        return runCatching {
+            val stored = file(context, scope, item)
+            if (!stored.isFile || stored.length() > 2 * 1024 * 1024) return@runCatching null
+            BitmapFactory.decodeFile(stored.path)?.also {
+                memory.put(key, it)
+                stored.setLastModified(System.currentTimeMillis())
+            }
+        }.getOrNull()
+    }
+
+    fun save(context: Context, scope: String, item: DriveObject, image: Bitmap) {
+        if (item.cid.isEmpty()) return
+        memory.put(key(scope, item), image)
+        runCatching {
+            val directory = directory(context, scope).apply { mkdirs() }
+            val temporary = File.createTempFile(".cover-", ".png", directory)
+            try {
+                temporary.outputStream().use { check(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+                check(temporary.renameTo(file(context, scope, item)))
+            } finally { temporary.delete() }
+            val covers = directory.listFiles().orEmpty().filter { !it.name.startsWith('.') }.sortedBy { it.lastModified() }
+            var bytes = covers.sumOf { it.length() }
+            for (old in covers) {
+                if (bytes <= 64 * 1024 * 1024L) break
+                val length = old.length()
+                if (old.delete()) bytes -= length
+            }
+        }
+    }
+
+    fun forget(context: Context, scope: String) {
+        memory.snapshot().keys.filter { it.startsWith("$scope:") }.forEach(memory::remove)
+        directory(context, scope).deleteRecursively()
+    }
+}

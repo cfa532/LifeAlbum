@@ -1777,6 +1777,19 @@ h1 {
   }
 }
 
+/* Delete sits beside the row rather than inside it: the row is itself a
+   button, and a button cannot contain another one. */
+.synced-archive {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.synced-archive > .synced-archive-row {
+  flex: 1;
+  min-width: 0;
+}
+
 /* A whole backup row opens its folder. */
 .synced-archive-row {
   width: 100%;

@@ -72,6 +72,7 @@ private struct SyncAppBackupsView: View {
     let directory: String
     @ObservedObject var sync: AutoSync
     @EnvironmentObject private var model: AppModel
+    @State private var deleting: SyncAppArchive?
 
     private var app: SyncAppEntry {
         SyncArchives.apps(in: model.backupObjects, currentDeviceRoot: sync.destination)
@@ -125,9 +126,35 @@ private struct SyncAppBackupsView: View {
                                 Image(systemName: "folder")
                             }
                         }
+                        // A phone that is gone should be able to take its
+                        // backups with it. Revoking its access deliberately
+                        // does not, because the copies belong to the person
+                        // rather than to the phone that sent them -- so this is
+                        // where they go, on the same trash-then-purge terms as
+                        // any other delete.
+                        .swipeActions(edge: .trailing) {
+                            Button(role: .destructive) { deleting = archive } label: {
+                                Label("Delete", systemImage: "trash")
+                            }
+                        }
                     }
                 }
             }
+        }
+        .confirmationDialog("Delete this backup folder?",
+                            isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+                            titleVisibility: .visible) {
+            Button("Move to Backup Trash", role: .destructive) {
+                if let archive = deleting, let folder = model.backupObjects.first(where: { $0.path == archive.path }) {
+                    Task { await model.trash(folder) }
+                }
+                deleting = nil
+            }
+            Button("Cancel", role: .cancel) { deleting = nil }
+        } message: {
+            Text(deleting?.deviceRoot == sync.destination
+                 ? "Everything this phone has backed up here goes to Backup Trash, and Auto sync starts the folder again on its next pass. Emptying that trash is what frees the space on your node."
+                 : "Everything in it goes to Backup Trash. Emptying that trash is what frees the space on your node.")
         }
         .navigationTitle(app.name)
         .navigationBarTitleDisplayMode(.inline)

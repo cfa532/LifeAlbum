@@ -296,7 +296,7 @@ func (rt *runtime) publishUpload(sid string, u *user, values map[string]string, 
 		}
 	}
 	if expected != "" {
-		if err := rt.rpc.FilesRm(sid, targetWork, false, false); err != nil {
+		if err := rt.removeUploadStage(u, targetWork, false); err != nil {
 			return nil, fmt.Errorf("lifedrive.upload.complete_failed")
 		}
 	}
@@ -315,12 +315,12 @@ func (rt *runtime) publishUpload(sid string, u *user, values map[string]string, 
 	}
 	rootCID, err := rt.rpc.FilesFlush(sid, workRoot(u))
 	if err != nil {
-		rt.rollback(sid, u, func() { _ = rt.rpc.FilesRm(sid, targetWork, true, false) })
+		rt.rollback(sid, u, func() { _ = rt.removeUploadStage(u, targetWork, true) })
 		return nil, fmt.Errorf("lifedrive.upload.complete_failed")
 	}
 	version, err := rt.rpc.MFSetCid(sid, u.DriveMID, rootCID)
 	if err != nil {
-		rt.rollback(sid, u, func() { _ = rt.rpc.FilesRm(sid, targetWork, true, false) })
+		rt.rollback(sid, u, func() { _ = rt.removeUploadStage(u, targetWork, true) })
 		return nil, fmt.Errorf("lifedrive.upload.complete_failed")
 	}
 	// Read the committed tree back before reporting the file as stored.
@@ -364,7 +364,7 @@ func (rt *runtime) resetUploadStage(sid string, u *user) error {
 		return err
 	}
 	if _, err := rt.rpc.FilesStat(sid, workRoot(u)); err == nil {
-		if err := rt.rpc.FilesRm(sid, workRoot(u), true, false); err != nil {
+		if err := rt.removeUploadStage(u, workRoot(u), true); err != nil {
 			return err
 		}
 	}

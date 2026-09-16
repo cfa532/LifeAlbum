@@ -222,6 +222,17 @@ Backups into Files, checks collisions and verifies the copied content hash.
 The source is retained. No automatic data migration is included; node-wide
 storage limits are unchanged. See [storage record](../../docs/LIFEDRIVE_STORAGE_AREAS.md).
 
+Leither requires node administrator authority for `FilesRm`, even when a
+household user created the temporary tree. Upload staging cleanup therefore
+obtains a one-minute passport from the configured loopback `/getvar` endpoint
+and uses a dedicated session only to remove canonical paths under the selected
+user's `/lifedrive-work/<mid>` tree. The service rejects other paths, remote
+origins, redirects and oversized passport responses, and logs out immediately
+after cleanup. Credentials and underlying RPC errors are never returned or
+logged. Reading the committed root, copying content and committing its CID still
+use the household session. This prevents `lifedrive.drive.staging_unavailable`
+without changing the user's permissions or the committed-data boundary.
+
 ## Durable backup ingress
 
 Clients opt backup transfers into `node_staging=1` on `upload_begin`. The service

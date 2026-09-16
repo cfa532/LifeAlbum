@@ -1,0 +1,354 @@
+package uk.inoku.lifedrive.core
+
+import android.content.Context
+import android.net.Uri
+import android.provider.DocumentsContract
+import androidx.compose.runtime.*
+import androidx.work.WorkManager
+import androidx.work.WorkInfo
+import uk.inoku.lifedrive.platform.Uploads
+import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+
+class AppModel(val context: Context) {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val store = IdentityStore(context)
+    val preferences = context.getSharedPreferences("display", Context.MODE_PRIVATE)
+    var identity by mutableStateOf<Credential?>(null); private set
+    var objects by mutableStateOf<List<DriveObject>>(emptyList()); private set
+    var backups by mutableStateOf<List<DriveObject>>(emptyList()); private set
+    var trash by mutableStateOf<List<DriveObject>>(emptyList()); private set
+    var backupTrash by mutableStateOf<List<DriveObject>>(emptyList()); private set
+    var devices by mutableStateOf<List<JSONObject>>(emptyList()); private set
+    var pendingDevices by mutableStateOf<List<JSONObject>>(emptyList()); private set
+    var members by mutableStateOf<List<JSONObject>>(emptyList()); private set
+    var shares by mutableStateOf<List<JSONObject>>(emptyList()); private set
+    var deliveries by mutableStateOf<List<JSONObject>>(emptyList()); private set
+    var profile by mutableStateOf(JSONObject()); private set
+    var storage by mutableStateOf(JSONObject()); private set
+    var serverVersion by mutableStateOf(""); private set
+    var message by mutableStateOf<String?>(null)
+    var toast by mutableStateOf<String?>(null)
+    var busy by mutableStateOf(false); private set
+    var refreshing by mutableStateOf(false); private set
+    var pairing by mutableStateOf(false)
+    var verificationCode by mutableStateOf(""); private set
+    var transfer by mutableStateOf(""); private set
+    var uploadStatus by mutableStateOf(""); private set
+    var uploadsRunning by mutableStateOf(false); private set
+    private var uploadObserver: Job? = null
+    var incomingLink by mutableStateOf<Uri?>(null)
+    var grid by mutableStateOf(preferences.getBoolean("grid", true))
+    var sort by mutableStateOf(preferences.getString("sort", "Name") ?: "Name")
+    var searchContents by mutableStateOf(preferences.getBoolean("searchContents", false))
+    var pendingPaths by mutableStateOf<Set<String>>(emptySet()); private set
+    private var generation = 0L
+    private var revision = 0L
+    private var activeJob: Job? = null
+    private var refreshJob: Job? = null
+    var refreshInFlight by mutableStateOf(false); private set
+    private var refreshAgain = false
+    private var refreshAgainVisible = false
+    private var hasFilesListing = false
+    private var foregroundRefresh: Job? = null
+    private var isForeground = false
+    private val writeMutex = Mutex()
+    init {
+        try { identity = store.load(); pairing = identity == null; restoreCache() }
+        catch (_: Exception) { message = "The saved identity could not be opened. Its Android Keystore key is unavailable." }
+        observeUploads(); resumeUploads()
+    }
+    fun client(area: String = "files") = DriveClient(context, identity ?: error("Connect to your node first."), area)
+    fun settings() = context.getSharedPreferences("sync-${identity?.scope ?: "unpaired"}", Context.MODE_PRIVATE)
+    fun setDisplay() { preferences.edit().putBoolean("grid", grid).putString("sort", sort).putBoolean("searchContents", searchContents).apply() }
+    fun work(block: suspend () -> Unit): Job = scope.launch {
+        val expected = generation
+        try { block() } catch (e: CancellationException) { throw e }
+        catch (e: Exception) { if (generation == expected) message = e.message ?: "The request could not be completed." }
+    }
+    fun exclusive(block: suspend () -> Unit) {
+        if (busy) return
+        busy = true
+        activeJob = work { try { block() } finally { busy = false; transfer = ""; verificationCode = "" } }
+    }
+    fun cancel() { activeJob?.cancel() }
+    fun pair(text: String, name: String, label: String) = exclusive {
+        check(identity == null) { "Forget the current identity before importing another invitation." }
+        val paired = withContext(Dispatchers.IO) { HouseholdClient.pair(context, text, name, label) { code -> withContext(Dispatchers.Main) { verificationCode = code } } }
+        identity = paired; generation++; pairing = false; restoreCache(); refresh(); loadSettings(); observeUploads(); resumeUploads()
+    }
+    suspend fun forget() {
+        generation++; revision++
+        refreshJob?.cancel(); refreshJob = null; refreshInFlight = false; refreshing = false
+        foregroundRefresh?.cancel()
+        refreshAgain = false; refreshAgainVisible = false; hasFilesListing = false
+        uploadObserver?.cancel(); uploadStatus = ""; uploadsRunning = false
+        activeJob?.cancelAndJoin()
+        identity?.let { held ->
+            WorkManager.getInstance(context).cancelAllWorkByTag(held.scope)
+            context.getSharedPreferences("sync-${held.scope}", Context.MODE_PRIVATE).edit().clear().commit()
+            context.getSharedPreferences("metadata-${held.scope}", Context.MODE_PRIVATE).edit().clear().commit()
+            File(context.cacheDir, "drive-${held.scope}").deleteRecursively()
+            CoverCache.forget(context, held.scope)
+            TextPeek.forget(context, held.scope)
+            File(context.filesDir, "upload-queue/${held.scope}").deleteRecursively()
+            if (held.transport == "legacy") withContext(Dispatchers.IO) { LegacySession.close(held, NodeResolver(context, held.node)) }
+        }
+        store.forget(); identity = null
+        objects = emptyList(); backups = emptyList(); trash = emptyList(); backupTrash = emptyList()
+        devices = emptyList(); pendingDevices = emptyList(); members = emptyList(); shares = emptyList(); deliveries = emptyList()
+        profile = JSONObject(); storage = JSONObject(); serverVersion = ""; pendingPaths = emptySet(); busy = false
+        context.contentResolver.notifyChange(DocumentsContract.buildRootsUri("${context.packageName}.documents"), null)
+        pairing = true
+    }
+    private fun cache() = context.getSharedPreferences("metadata-${identity?.scope}", Context.MODE_PRIVATE)
+    private fun restoreCache() {
+        if (identity == null) return
+        runCatching {
+            val cached = JSONObject(cache().getString("snapshot", "{}")!!)
+            objects = cached.rows("files").map { DriveObject(it) }; backups = cached.rows("backups").map { DriveObject(it, "backups") }
+            trash = cached.rows("trash").map { DriveObject(it) }; backupTrash = cached.rows("backupTrash").map { DriveObject(it, "backups") }
+            hasFilesListing = cached.optBoolean("hasFilesListing", objects.isNotEmpty())
+            devices = cached.rows("devices"); members = cached.rows("members")
+            profile = cached.optJSONObject("profile") ?: JSONObject(); storage = cached.optJSONObject("storage") ?: JSONObject(); serverVersion = cached.optString("version")
+        }
+    }
+    private fun saveCache() {
+        if (identity == null) return
+        cache().edit().putString("snapshot", obj("files" to JSONArray(objects.map { it.raw }), "backups" to JSONArray(backups.map { it.raw }),
+            "trash" to JSONArray(trash.map { it.raw }), "backupTrash" to JSONArray(backupTrash.map { it.raw }),
+            "hasFilesListing" to hasFilesListing,
+            "devices" to JSONArray(devices), "members" to JSONArray(members), "profile" to profile, "storage" to storage, "version" to serverVersion).toString()).apply()
+    }
+    fun setForegroundActive(active: Boolean) {
+        if (isForeground == active) return
+        isForeground = active
+        foregroundRefresh?.cancel()
+        if (active) foregroundRefresh = scope.launch {
+            // Match iOS: display the cached list immediately, then give the
+            // connection a moment to recover before silently revalidating it.
+            delay(1_000)
+            if (isForeground && !refreshInFlight) refreshListings(visible = !hasFilesListing)
+        }
+    }
+    fun refresh() { foregroundRefresh?.cancel(); refreshListings(visible = true) }
+    private fun refreshListings(visible: Boolean) {
+        if (identity == null) return
+        if (refreshInFlight) {
+            refreshAgain = true; refreshAgainVisible = refreshAgainVisible || visible
+            if (visible) refreshing = true
+            return
+        }
+        val expected = generation; val before = revision; val files = client(); val backup = client("backups")
+        refreshInFlight = true; refreshing = visible
+        refreshJob = scope.launch {
+            try {
+                val listed = withContext(Dispatchers.IO) { files.list() }
+                if (expected != generation || before != revision || pendingPaths.isNotEmpty()) return@launch
+                objects = listed; hasFilesListing = true; saveCache()
+                val others = withContext(Dispatchers.IO) { coroutineScope { listOf(async { files.list(true) }, async { backup.list() }, async { backup.list(true) }).awaitAll() } }
+                if (expected == generation && before == revision && pendingPaths.isEmpty()) {
+                    trash = others[0]; backups = others[1]; backupTrash = others[2]
+                    saveCache()
+                    context.contentResolver.notifyChange(DocumentsContract.buildRootsUri("${context.packageName}.documents"), null)
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                if (expected == generation) {
+                    val connectionFailure = e is java.net.SocketException || e is java.net.SocketTimeoutException ||
+                        e is java.net.UnknownHostException || e.message in setOf("Your node could not be reached.",
+                            "The node returned HTTP 502.", "The node returned HTTP 503.", "The node returned HTTP 504.")
+                    if (!refreshing && connectionFailure) toast = "Couldn’t refresh. Showing saved files."
+                    else message = e.message ?: "The file list could not be refreshed."
+                }
+            }
+            finally {
+                if (expected == generation) {
+                    refreshing = false; refreshInFlight = false
+                    if (refreshAgain) {
+                        val show = refreshAgainVisible
+                        refreshAgain = false; refreshAgainVisible = false
+                        refreshListings(show)
+                    }
+                }
+            }
+        }
+    }
+    fun loadSettings() {
+        if (identity == null) return
+        val expected = generation; val c = client()
+        listOf("profile_get", "storage_get", "health").forEach { op -> work {
+            val result = withContext(Dispatchers.IO) { c.call(op) }
+            if (expected == generation) {
+                when (op) { "profile_get" -> profile = result.optJSONObject("profile") ?: JSONObject(); "storage_get" -> storage = result; else -> serverVersion = result.optString("server_version") }; saveCache()
+            }
+        } }
+    }
+    fun loadDevices() {
+        if (identity == null) return
+        val expected = generation; val c = client().household
+        work {
+            val result = withContext(Dispatchers.IO) { c.call("devices.list") }
+            if (expected != generation) return@work
+            devices = result.rows("devices"); pendingDevices = result.rows("pending"); saveCache()
+            if (identity?.admin == true) {
+                val group = withContext(Dispatchers.IO) { c.call("household.members") }
+                if (expected == generation) { members = group.rows("members"); saveCache() }
+            }
+        }
+    }
+    fun loadSharing() {
+        if (identity == null) return
+        val expected = generation; val c = client()
+        work { val result = withContext(Dispatchers.IO) { c.call("share_list") }; if (expected == generation) shares = result.rows("shares") }
+        work { val result = withContext(Dispatchers.IO) { c.call("pending_list") }; if (expected == generation) deliveries = result.rows("deliveries") }
+    }
+    fun manage(op: String, values: Map<String, String>) = exclusive {
+        val current = identity ?: return@exclusive
+        if (current.transport != "legacy") withContext(Dispatchers.IO) { client().household.call(op, values) }
+        else check(op == "devices.rename") { "Pair a household node to manage devices." }
+        if (op == "devices.rename" && values["device_id"] == current.device) {
+            identity = Credential(JSONObject(current.json.toString()).put("label", values["label"])); store.save(identity!!)
+        }
+        if (current.transport != "legacy") loadDevices()
+    }
+    fun saveSetting(op: String, values: Map<String, String>) = exclusive { withContext(Dispatchers.IO) { client().call(op, values) }; loadSettings() }
+    fun listing(area: String, deleted: Boolean = false): List<DriveObject> = if (area == "backups") { if (deleted) backupTrash else backups } else { if (deleted) trash else objects }
+    private fun setListing(area: String, values: List<DriveObject>, deleted: Boolean = false) {
+        if (area == "backups") { if (deleted) backupTrash = values else backups = values } else { if (deleted) trash = values else objects = values }
+    }
+    fun mutate(op: String, area: String, values: Map<String, String>, item: DriveObject? = null) = exclusive {
+        writeMutex.withLock {
+            val c = client(if (op == "backup_copy_to_files") "files" else area); val expected = generation
+            val original = listing(area); val deleted = listing(area, true)
+            var committed = false
+            values["name"]?.let(::validName)
+            val relocation = if (op == "object_move") childOf(values.getValue("destination_parent"), values.getValue("name")) else null
+            if (item?.folder == true && relocation != null) check(relocation != item.path && !relocation.startsWith(item.path + "/")) { "A folder cannot be moved into itself." }
+            revision++; pendingPaths = setOfNotNull(item?.id)
+            val source = item?.path.orEmpty()
+            fun subtree(path: String) = path == source || path.startsWith("$source/")
+            if (item != null) when (op) {
+                "object_trash" -> setListing(area, original.filterNot { subtree(it.path) })
+                "object_move" -> {
+                    val target = relocation!!
+                    setListing(area, original.map { if (subtree(it.path)) it.moved(target + it.path.removePrefix(source)) else it })
+                }
+                "trash_restore", "object_purge" -> setListing(area, deleted.filterNot { it.id == item.id }, true)
+            }
+            try {
+                withContext(Dispatchers.IO) { c.call(op, values) }
+                committed = true
+                if (expected == generation) {
+                    val listingClient = client(area)
+                    val updated = withContext(Dispatchers.IO) { listingClient.list() }
+                    val updatedTrash = withContext(Dispatchers.IO) { listingClient.list(true) }
+                    if (expected == generation) { setListing(area, updated); setListing(area, updatedTrash, true); saveCache() }
+                    if (op in listOf("object_copy", "backup_copy_to_files")) toast = "Copied to ${values["destination_parent"]}"
+                }
+            } catch (e: Exception) {
+                if (!committed && expected == generation) { setListing(area, original); setListing(area, deleted, true) }
+                if (committed && e !is CancellationException) throw IllegalStateException("The change was saved, but its refreshed listing could not be loaded. Tap Refresh.", e)
+                throw e
+            } finally { revision++; pendingPaths = emptySet(); if (committed && op == "backup_copy_to_files") refresh() }
+        }
+    }
+    fun mutateMany(action: String, items: List<DriveObject>, destination: String) = exclusive {
+        // A selected folder already includes its selected descendants.
+        val selected = items.filter { item -> items.none { it.folder && it.id != item.id && item.path.startsWith(it.path + "/") } }
+        var completed = 0
+        try {
+            for (item in selected) {
+                currentCoroutineContext().ensureActive()
+                val op = when (action) { "Move" -> "object_move"; "Copy" -> "object_copy"; "Copy to Files" -> "backup_copy_to_files"; "Restore" -> "trash_restore"; "Delete permanently" -> "object_purge"; else -> "object_trash" }
+                val key = when (op) { "object_trash" -> "path"; "object_purge", "trash_restore" -> "trash_path"; else -> "source_path" }
+                if (action == "Move") check(destination != item.path && !destination.startsWith(item.path + "/")) { "A folder cannot be moved into itself." }
+                pendingPaths = setOf(item.id); revision++
+                val c = client(if (action == "Copy to Files") "files" else item.area)
+                withContext(Dispatchers.IO) { c.call(op, mapOf(key to item.readPath, "destination_parent" to destination, "name" to item.name)) }
+                completed++
+            }
+            if (action.startsWith("Copy")) toast = "Copied $completed items"
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) { throw IllegalStateException("$completed of ${selected.size} items completed. ${e.message}", e) }
+        finally { pendingPaths = emptySet(); revision++; refresh() }
+    }
+    suspend fun localCopy(item: DriveObject): File = withContext(Dispatchers.IO) {
+        val held = identity ?: error("Connect to your node first")
+        val dir = File(context.cacheDir, "drive-${held.scope}/${hex(sha("${item.area}:${item.readPath}:${item.cid}".toByteArray()))}").apply { mkdirs() }
+        val file = File(dir, validName(item.name))
+        if (!file.exists() || file.length() != item.size) {
+            val partial = File(dir, ".download-${b64(randomBytes(8))}")
+            DriveClient(context, held, item.area).download(item, partial) { done, total -> withContext(Dispatchers.Main) { transfer = "Downloading ${item.name} · ${percent(done, total)}%" } }
+            check(store.load()?.scope == held.scope) { "This file belongs to another identity" }
+            check(partial.renameTo(file)) { "Could not keep the downloaded file" }
+        }
+        file
+    }
+    fun upload(uris: List<Uri>, parent: String) = work {
+        val held = identity ?: error("Connect to your node first")
+        toast = "Adding files to background uploads…"
+        Uploads.add(context, held, uris, parent)
+        if (identity?.scope == held.scope) toast = "Uploads queued. You can leave the app."
+    }
+    fun resumeUploads(retry: Boolean = false) {
+        val held = identity ?: return
+        work { Uploads.resume(context, held, retry) }
+    }
+    fun pauseUploads() { identity?.let { Uploads.pause(context, it.scope) } }
+    private fun observeUploads() {
+        uploadObserver?.cancel()
+        val held = identity ?: return
+        uploadObserver = scope.launch {
+            val metadata = context.getSharedPreferences("metadata-${held.scope}", Context.MODE_PRIVATE)
+            var completed = metadata.getStringSet("observedUploads", emptySet()).orEmpty().toSet()
+            var firstEmission = true
+            WorkManager.getInstance(context).getWorkInfosByTagFlow(Uploads.tag(held.scope)).collect { jobs ->
+                if (identity?.scope != held.scope) return@collect
+                val pending = withContext(Dispatchers.IO) {
+                    Uploads.queue(context, held.scope).listFiles().orEmpty().associate {
+                        "upload-job-${it.name}" to runCatching { File(it, ".last-error").readText().take(300) }.getOrDefault("")
+                    }
+                }
+                val relevant = jobs.filter { job -> job.tags.any { it in pending } }
+                val running = relevant.filter { !it.state.isFinished }
+                uploadsRunning = running.isNotEmpty()
+                uploadStatus = if (running.isNotEmpty()) {
+                    val current = running.firstOrNull { it.state == WorkInfo.State.RUNNING } ?: running.first()
+                    val lastError = current.tags.firstNotNullOfOrNull { pending[it]?.takeIf(String::isNotBlank) }
+                    val detail = current.progress.getString("status") ?: lastError?.let { "Retrying upload automatically. $it" }
+                        ?: "Waiting for a connection or Android to start the upload…"
+                    if (running.size > 1) "${running.size} uploads · $detail" else detail
+                } else if (relevant.any { it.state == WorkInfo.State.FAILED || it.state == WorkInfo.State.CANCELLED }) {
+                    "Uploads paused. Resume in Settings. ${pending.values.firstOrNull { it.isNotBlank() }.orEmpty()}"
+                } else ""
+                val finished = jobs.filter { it.state == WorkInfo.State.SUCCEEDED }.map { it.id.toString() }.toSet()
+                if ((finished - completed).isNotEmpty()) {
+                    // A read begun before this upload committed must not erase it.
+                    revision++
+                    refreshListings(visible = false)
+                    if (!firstEmission) toast = "Upload complete"
+                }
+                metadata.edit().putStringSet("observedUploads", finished).apply()
+                completed = finished
+                firstEmission = false
+            }
+        }
+    }
+
+}
+fun percent(done: Long, total: Long) = if (total == 0L) 100 else (done.toDouble() / total * 100).toInt()
+fun File.readBytesDigest(): ByteArray = inputStream().use { input -> val md = java.security.MessageDigest.getInstance("SHA-256"); val buffer = ByteArray(65536); while (true) { val n = input.read(buffer); if (n < 0) break; md.update(buffer, 0, n) }; md.digest() }
+fun stageUri(context: Context, uri: Uri): File {
+    var name = "File"
+    context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) name = it.getString(0) }
+    val dir = File(context.cacheDir, "staging/${b64(randomBytes(12))}").apply { mkdirs() }
+    val target = File(dir, validName(name))
+    try { context.contentResolver.openInputStream(uri)?.use { input -> target.outputStream().use { input.copyTo(it) } } ?: error("The selected file could not be opened") }
+    catch (e: Exception) { dir.deleteRecursively(); throw e }
+    return target
+}

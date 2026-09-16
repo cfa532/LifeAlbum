@@ -1,0 +1,164 @@
+package uk.inoku.lifedrive.core
+
+import android.content.Context
+import android.net.Uri
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import kotlinx.coroutines.*
+import org.bouncycastle.crypto.agreement.X25519Agreement
+import org.bouncycastle.crypto.generators.HKDFBytesGenerator
+import org.bouncycastle.crypto.digests.SHA256Digest
+import org.bouncycastle.crypto.params.*
+import org.bouncycastle.crypto.signers.Ed25519Signer
+import org.json.JSONObject
+import java.security.KeyStore
+import java.security.SecureRandom
+import java.util.Base64
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
+
+data class Credential(val json: JSONObject) {
+    val node get() = json.getString("node_id")
+    val endpoint get() = json.getString("endpoint").trimEnd('/')
+    val transport get() = json.optString("transport")
+    val transportKey get() = json.optString("transport_key")
+    val fingerprint get() = json.optString("certificate_sha256").lowercase()
+    val seed get() = un64(json.getString("seed"))
+    val user get() = json.optString("user_id")
+    val device get() = json.optString("device_id")
+    val label get() = json.optString("label", "My Android")
+    val admin get() = json.optBoolean("administrator")
+    val manager get() = admin || json.optBoolean("manage_devices")
+    val scope get() = hex(sha("$APP_ID:$node:$user:${json.optString("drive_mid")}:$device".toByteArray()))
+}
+
+/** Only ciphertext enters preferences. Android Keystore's AES key cannot be exported. */
+class IdentityStore(context: Context) {
+    private val prefs = context.getSharedPreferences("identities", Context.MODE_PRIVATE)
+    private fun key(): SecretKey {
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (store.getKey("lifedrive.identity.v1", null) as? SecretKey)?.let { return it }
+        return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
+            init(KeyGenParameterSpec.Builder("lifedrive.identity.v1", KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build())
+        }.generateKey()
+    }
+    @Synchronized fun load(account: String = "active"): Credential? {
+        val encoded = prefs.getString(account, null) ?: return null
+        val bytes = un64(encoded)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes.copyOfRange(0, 12)))
+        cipher.updateAAD(account.toByteArray())
+        return Credential(JSONObject(cipher.doFinal(bytes.copyOfRange(12, bytes.size)).toString(Charsets.UTF_8)))
+    }
+    @Synchronized fun save(credential: Credential, account: String = "active") {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding"); cipher.init(Cipher.ENCRYPT_MODE, key()); cipher.updateAAD(account.toByteArray())
+        check(prefs.edit().putString(account, b64(cipher.iv + cipher.doFinal(credential.json.toString().toByteArray()))).commit()) { "Could not save device identity" }
+    }
+    @Synchronized fun forget() { check(prefs.edit().clear().commit()) }
+    @Synchronized fun remove(account: String) { prefs.edit().remove(account).commit() }
+}
+
+class HouseholdClient(val credential: Credential, context: Context) {
+    val resolver = NodeResolver(context, credential.node, credential.endpoint)
+    suspend fun call(op: String, values: Map<String, String> = emptyMap(), chunk: ByteArray? = null): JSONObject {
+        currentCoroutineContext().ensureActive()
+        if (credential.transport == "legacy") return LegacySession.call(credential, resolver, op, values, chunk)
+        val body = obj("op" to op, "node_id" to credential.node, "time" to System.currentTimeMillis() / 1000,
+            "nonce" to b64(randomBytes(24)), "values" to JSONObject(values))
+        chunk?.let { body.put("chunk", Base64.getEncoder().encodeToString(it)) }
+        val bytes = body.toString().toByteArray()
+        val key = Ed25519PrivateKeyParameters(credential.seed, 0)
+        val signed = "lifedrive-request/v1\n".toByteArray() + bytes
+        val signature = Ed25519Signer().run { init(true, key); update(signed, 0, signed.size); generateSignature() }
+        val publicKey = b64(key.generatePublicKey().encoded)
+        val reply = if (credential.transport == "leither") {
+            val envelope = Envelope(credential.node, credential.transportKey, obj("body" to body.toString(), "device_key" to publicKey, "signature" to b64(signature)))
+            envelope.open(Http.run(resolver.current(), "household_request", mapOf("packet" to envelope.packet)))
+        } else {
+            JSONObject(Http.request(credential.endpoint + "/v1/request", bytes,
+                mapOf("Content-Type" to "application/json", "X-LifeDrive-Key" to publicKey, "X-LifeDrive-Signature" to b64(signature)),
+                fingerprint = credential.fingerprint).toString(Charsets.UTF_8))
+        }
+        currentCoroutineContext().ensureActive()
+        return checked(reply)
+    }
+    companion object {
+        suspend fun pair(context: Context, text: String, displayName: String, label: String, waiting: suspend (String) -> Unit): Credential {
+            check(text.toByteArray().size < 65536) { "Invitation is too large" }
+            val invite = JSONObject(text)
+            val kind = invite.optString("type")
+            if (kind == "lifedrive-device-identity") return LegacySession.install(context, invite)
+            check(kind in listOf("lifedrive-node-setup", "lifedrive-household-invite", "lifedrive-user-identity") && invite.optInt("version") == 1 && invite.optString("app_id") == APP_ID) { "This is not a valid node or user invitation." }
+            val uri = Uri.parse(invite.getString("endpoint"))
+            check(uri.host != null && uri.userInfo == null && uri.query == null && uri.fragment == null && uri.path.orEmpty() in listOf("", "/")) { "Invalid node address" }
+            check(invite.getString("node_id").matches(Regex("[A-Za-z0-9_-]{27}"))) { "Invalid node ID" }
+            if (invite.optString("transport") == "leither") {
+                check(uri.scheme in listOf("http", "https") && un64(invite.getString("transport_key")).size == 32) { "Invalid node transport" }
+            } else check(uri.scheme == "https" && invite.getString("certificate_sha256").matches(Regex("[A-Fa-f0-9]{64}"))) { "A pinned secure node address is required" }
+            check(label.isNotBlank() && label.toByteArray().size <= 240 && label.none { it == '\n' || it == '\r' || it == '\u0000' }) { "Enter a shorter device name on one line." }
+            val id = invite.getString("request_id"); val secret = invite.getString("secret")
+            check(id.isNotBlank() && secret.isNotBlank()) { "Incomplete invitation" }
+            val store = IdentityStore(context); val account = "pending-${hex(sha(id.toByteArray()))}"
+            val pending = store.load(account) ?: Credential(obj("node_id" to invite.getString("node_id"), "endpoint" to invite.getString("endpoint"),
+                "transport" to invite.optString("transport"), "transport_key" to invite.optString("transport_key"), "certificate_sha256" to invite.optString("certificate_sha256").lowercase(),
+                "seed" to b64(randomBytes(32)), "label" to label))
+            check(pending.node == invite.getString("node_id") && pending.transportKey == invite.optString("transport_key") && pending.fingerprint == invite.optString("certificate_sha256").lowercase() && pending.endpoint == invite.getString("endpoint").trimEnd('/')) { "Invitation identity changed" }
+            store.save(pending, account)
+            val client = HouseholdClient(pending, context)
+            val op = when (kind) { "lifedrive-node-setup" -> "setup.claim"; "lifedrive-household-invite" -> "member.accept"; else -> "devices.request_binding" }
+            var result = client.call(op, mapOf("request_id" to id, "secret" to secret, "display_name" to displayName, "label" to label, "platform" to "android"))
+            withTimeout(600_000) {
+                while (kind == "lifedrive-user-identity" && !result.has("user_id")) {
+                    waiting(result.optString("verification_code")); delay(3000)
+                    result = client.call("devices.binding_status", mapOf("request_id" to id))
+                }
+            }
+            listOf("user_id", "device_id", "drive_mid", "identity_mid").forEach { check(result.optString(it).isNotBlank()) { "The node has not completed setup" }; pending.json.put(it, result.getString(it)) }
+            listOf("display_name", "administrator", "manage_devices").forEach { if (result.has(it)) pending.json.put(it, result.get(it)) }
+            currentCoroutineContext().ensureActive()
+            store.save(pending); store.remove(account)
+            return pending
+        }
+    }
+}
+
+private class Envelope(node: String, serverKey: String, proof: JSONObject) {
+    private val aad = node.toByteArray()
+    private val responseKey: ByteArray
+    val packet: String
+    init {
+        val server = X25519PublicKeyParameters(un64(serverKey), 0)
+        val ephemeral = X25519PrivateKeyParameters(SecureRandom())
+        val publicBytes = ephemeral.generatePublicKey().encoded
+        val shared = ByteArray(32); X25519Agreement().apply { init(ephemeral); calculateAgreement(server, shared, 0) }
+        val salt = publicBytes + server.encoded
+        fun derive(direction: String) = ByteArray(32).also { HKDFBytesGenerator(SHA256Digest()).apply { init(HKDFParameters(shared, salt, "lifedrive-transport/v1:$node:$direction".toByteArray())); generateBytes(it, 0, 32) } }
+        responseKey = derive("response")
+        val nonce = randomBytes(12)
+        packet = obj("key" to b64(publicBytes), "nonce" to b64(nonce), "data" to b64(crypt(Cipher.ENCRYPT_MODE, derive("request"), nonce, proof.toString().toByteArray()))).toString()
+    }
+    private fun crypt(mode: Int, key: ByteArray, nonce: ByteArray, bytes: ByteArray): ByteArray {
+        check(nonce.size == 12)
+        return Cipher.getInstance("AES/GCM/NoPadding").run { init(mode, SecretKeySpec(key, "AES"), GCMParameterSpec(128, nonce)); updateAAD(aad); doFinal(bytes) }
+    }
+    fun open(reply: JSONObject) = JSONObject(crypt(Cipher.DECRYPT_MODE, responseKey, un64(reply.getString("nonce")), un64(reply.getString("data"))).toString(Charsets.UTF_8))
+}
+
+fun browserCode(text: String, credential: Credential): Map<String, String> {
+    check(text.toByteArray().size < 4096)
+    val uri = Uri.parse(text)
+    check(uri.scheme == "lifedrive" && uri.host == "browser-pair" && uri.path == "/v1" && uri.userInfo == null) { "Scan the code shown by LifeDrive in your browser." }
+    val fields = uri.queryParameterNames.associateWith { check(uri.getQueryParameters(it).size == 1); uri.getQueryParameter(it).orEmpty() }
+    check(fields["n"] == credential.node && fields["a"] == APP_ID && fields["t"] == credential.transportKey) { "This code belongs to a different LifeDrive node." }
+    val id = fields.getValue("r"); val key = fields.getValue("k"); val expiry = fields.getValue("x"); val label = fields.getValue("l"); val signature = fields.getValue("s")
+    check(id.matches(Regex("[A-Za-z0-9_-]{43}")) && un64(key).size == 32 && un64(signature).size == 64 && label.isNotBlank() && label.toByteArray().size <= 240 && label.none { it == '\n' || it == '\r' || it == '\u0000' }) { "Invalid browser code" }
+    val now = System.currentTimeMillis() / 1000
+    check(expiry.toLong() in (now + 1)..(now + 600)) { "This code expired. Show a new code in the browser." }
+    val proof = listOf("lifedrive-browser-pair/v1", id, credential.node, APP_ID, key, expiry, label).joinToString("\n").toByteArray()
+    check(Ed25519Signer().run { init(false, Ed25519PublicKeyParameters(un64(key), 0)); update(proof, 0, proof.size); verifySignature(un64(signature)) }) { "Invalid browser signature" }
+    return mapOf("request_id" to id, "public_key" to key, "signature" to signature, "expires" to expiry, "label" to label)
+}

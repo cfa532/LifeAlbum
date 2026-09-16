@@ -1,0 +1,187 @@
+# LifeDrive for Android
+
+Native Kotlin/Jetpack Compose counterpart to `../lifedrive-ios`, using the iOS
+source at `56dac67a33f23e80e7e364e2a664d92da0890544` as the reference. It connects
+to the same LifeDrive application and household identity service. It does not
+embed the web demo or require a different server application.
+
+The app targets Android 16 (API 36), supports Android 10 (API 29) and later, and
+compiles with SDK 37. Its application ID is `uk.inoku.lifedrive`. Version 0.1.0
+is the first Android development build, independently versioned from the node.
+
+## Build and install
+
+Open this directory in Android Studio, select the `app` configuration, and use
+an Android SDK 37 installation and JDK 17 or newer. Gradle 9.5.0 and the plugin
+versions are pinned. Android Studio's bundled JDK was used for the initial build.
+
+```sh
+./gradlew :app:assembleDebug :app:lintDebug
+```
+
+This compiles and runs static analysis, not tests. The installable development
+APK is `app/build/outputs/apk/debug/app-debug.apk`.
+
+```sh
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+No credentials, device invitations, signing keys, node configuration, or
+developer-specific SDK paths belong in the project. Use Android Studio's local
+SDK configuration or `ANDROID_HOME`. Release signing and store publication are
+not configured; the APK uses Android's local development signing identity.
+
+## Mapping to iOS
+
+| iOS screen or behavior | Android implementation |
+| --- | --- |
+| Files / Synced / Settings | Same three tabs, native navigation, grouped settings, light and dark themes; original iOS launcher artwork |
+| Dismissible setup sheet | Tabs remain available before pairing; import an invitation file or paste on demand |
+| Household enrollment | Setup claim, member invitation, device binding approval, match-code polling, independent Ed25519 key |
+| Legacy identity | Sodiumv2 identity import, public-key validation, short signed passports, cached Leither session, browser QR handoff |
+| Files | 104 dp adaptive grid or list; folders first; Name/Size/Type sorting; direct photo/file upload buttons; pull to refresh |
+| File actions | New folder, rename, move, copy, share, Download, Trash, restore, permanent deletion, multi-selection |
+| Search popup | Keywords, persistent content-search checkbox, Cancel/Search; recursive filename search; supported document text search |
+| Preview | Zoomable image, PDF pages, bounded text preview; seekable video/audio using authenticated ranges; external application fallback |
+| Download | Images/videos save to MediaStore; other files use Android's document-save picker; separate export copies |
+| Upload | Persistent WorkManager jobs, nonblocking picker handoff, progress notifications, automatic retries, server-confirmed offsets, final-save polling and original filenames |
+| Synced | Discover source folders across devices, including the existing `iOS/Photos` and `iOS/Files` archive layout; separate Backup Trash |
+| Auto sync | Consent per source, Android photo permissions, persistent selected-folder grants, unmetered-network policy, Sync now, cancellation, saved-copy receipts and dates |
+| Background backup | Independent WorkManager workers for Photos and Files, progress notifications, periodic checks, automatic retries and retained upload checkpoints |
+| Device management | Browser QR approval, invitation attachments, own-device invitations, user invitations, approval codes, rename, revoke, promotion, members |
+| Sharing | Managed file/folder links, expiry, opening limits, optional passwords, upload-request passwords, incoming delivery approval, link revocation |
+| Incoming shared links | `lifedrive://ipfs/...`, `lifedrive://share/...`, and matching HTTPS links; public resolution and pin/import to the user's node |
+| Settings | Device name, node/version, username, storage usage/limit, forget identity, transfer retry controls |
+| System Files integration | Opt-in Android DocumentsProvider: browse, read, create files/folders, and replace content with expected-version protection |
+
+Platform labels use “My Android” and “Android Files”; stored backup source
+directories remain `Photos` and `Files`, so either phone platform can browse
+the other's archives. Android cannot read another application's private files.
+Folder access must be granted with the system folder picker.
+
+## Background transfers
+
+Files restores the account-scoped listing before any network refresh, including
+an empty saved listing and cached Trash/Backups. Like iOS, returning to the
+foreground schedules a quiet refresh after one second; pull-to-refresh remains
+immediate. Cached rows stay visible while revalidating or offline. Completed
+upload jobs are remembered so old successes do not trigger a new reload/toast on
+every launch. Covers use bounded memory and disk caches keyed by account, storage
+area, path and content ID, so unchanged thumbnails survive process restarts.
+Text-file grid cards show up to six opening lines, read from at most 2 KiB and
+cached by account and content ID. Plain text, Markdown, CSV, JSON, configuration
+and common source files are supported; empty or unreadable content retains its
+document icon. Compact list rows retain their icon, as on iOS.
+
+Files uploads are stored as individual WorkManager jobs, outside the screen's
+busy state. Picker read access is retained until a private durable copy is ready.
+Jobs survive navigation and app process recreation, wait for connectivity, and
+retain confirmed upload offsets. Pause leaves the local payload available;
+**Resume uploads** retries paused jobs. Reopening the app does not undo a pause.
+Photos and selected-folder backups are separate jobs with the configured Wi-Fi
+policy. Changing or stopping backup jobs does not cancel manual Files uploads.
+
+All three use bounded eight-minute passes rather than relying on permission to
+start a foreground service from the background. A pass yields and resumes from
+its saved offsets/receipts; errors retry with exponential backoff, up to five
+retries before requiring attention. Android controls execution timing and
+quotas. Force-stopping the app in Android Settings prevents execution until it
+is opened again. Notifications are shown when notification permission is granted;
+denial does not prevent background work.
+
+## Security and consistency
+
+- Household wire format mirrors the iOS implementation: Ed25519 request proofs,
+  ephemeral X25519 agreement, HKDF-SHA256 directional keys and AES-GCM envelopes.
+- The HTTPS transport pins the invitation's exact leaf-certificate SHA-256.
+  Redirects are refused. Plain HTTP Leither routes carry encrypted envelopes.
+- Device secrets are encrypted using a non-exportable Android Keystore AES key.
+  Cloud backup and device-to-device extraction are excluded. Raw invitations
+  are not saved as preferences; temporary invitation attachments expire locally.
+- Public discovery checks `GetVar("", "hostid")` before accepting a route.
+  Shared-link resolution does not attach the recipient's credentials.
+- Listings, preferences, receipts, upload queues and document IDs are scoped to
+  node, account, drive and enrolled device. Network operations reject a changed
+  active identity. Forgetting stops scheduled backup and clears account caches.
+- A complete listing is required before backup. Receipts only advance after
+  the node confirms a saved object; changed files have content-derived names.
+- A failed provider save keeps its edited payload in private app storage and
+  exposes **Retry Files saves** in Settings. The saved expected content ID is
+  preserved on retry; conflicting remote content is not silently overwritten.
+- UI mutations and refreshes use revisions so an older listing cannot erase a
+  pending edit. Batch failures report how many operations completed.
+
+## Validation and remaining parity boundaries
+
+The Android debug APK was built and Android Lint was run locally. Emulator
+checks were explicitly requested: household pairing and the My devices layout
+were checked against a live node. Background transfer checks are recorded below.
+Physical-device acceptance and the full iOS parity suite remain outstanding.
+Compilation and static analysis do not establish exact visual or behavioral
+parity with iOS. This is a development implementation, not a verified production
+replacement.
+
+Background checks on the Pixel 9 emulator (Android 16), 2026-09-16:
+
+- A selected test file queued offline without blocking Files navigation.
+- After Home and process release, connectivity restoration restarted UploadWorker
+  without reopening LifeDrive. The source grant and private queued payload survived.
+- Modern Android rejected the original foreground-service restart; the final
+  implementation uses bounded normal workers and separate progress notifications.
+- The node's `lifedrive.drive.staging_unavailable` failure was traced to Leither
+  requiring administrator authority for removal of the unpublished working tree.
+  A scoped cleanup fix was installed in minipc's identity service. A subsequent
+  102,400-byte Files upload completed without reopening LifeDrive; reading the
+  committed file back produced the same SHA-256 as the original.
+- Photos and selected-folder backup jobs were queued offline using isolated test
+  fixtures. After Home and restored connectivity both workers completed, with
+  saved-copy receipts for the image and file. The temporary selected folder was
+  removed from sync settings afterward, restoring Files sync to off and leaving
+  the previously enabled Photos setting intact. The node retried final conversion
+  of the folder backup, then marked every test job complete. Reading all committed
+  test backups back produced matching SHA-256 checksums; no accepted test job
+  remained waiting in the node's incoming queue.
+- Debug build and Android Lint passed. Focused identity-service regression checks
+  passed for staging authority, path isolation, failed saves and version conflicts.
+- Cached startup was checked by closing the process and relaunching with Wi-Fi
+  and mobile data disabled. Saved rows and visible thumbnails appeared without a
+  loading indicator or a repeated upload-complete toast. The connection failure
+  produced the brief saved-files notice, and networking was restored afterward.
+
+Tweet's `TweetFeedViewModel`, `TweetWorker` and `MainFeedCheckWorker` were reviewed
+as references for persistent WorkManager jobs, URI grants and independent UI
+status. LifeDrive keeps its own encrypted protocol and resumable offsets.
+
+The following require device acceptance before a production release:
+
+- Invitation claim/binding, pinned HTTPS and encrypted Leither transport against
+  a real node, IPv4/IPv6 and changing LAN/public routes, revocation and legacy QR.
+- Photo permission variants, folder providers, background scheduling, force-stop,
+  interrupted transfers, upload finalization and provider-write conflicts.
+- Codec support, image rotation, large-file previews, accessibility, rotation,
+  multi-window layout and visual comparison against the paired iOS app.
+- Stock Android PDF text extraction is available from API 35. Earlier supported
+  versions preview PDFs but report them as unsearchable by contents; no OCR is
+  performed. Bounded image covers may fall back to a type icon when a format
+  needs bytes beyond the preview range. Android media codecs differ from iOS.
+- Background scheduling is controlled by Android and the phone manufacturer;
+  it does not reproduce Apple's BGContinuedProcessingTask UI or guarantees.
+- Verified HTTPS links require an `inoku.uk/.well-known/assetlinks.json` entry
+  for the chosen production signing certificate. The custom LifeDrive URI
+  routes are declared independently. No domain configuration was published.
+
+Android API references: [Storage Access Framework](https://developer.android.com/guide/topics/providers/document-provider),
+[background data transfer](https://developer.android.com/develop/background-work/background-tasks/data-transfer-options),
+and [built-in Kotlin](https://developer.android.com/build/migrate-to-built-in-kotlin).
+
+## Source layout
+
+```text
+app/src/main/java/uk/inoku/lifedrive/
+  core/       identity, crypto, Hprose, routing, drive operations, app state
+  platform/   backup workers, system document provider, export and search
+  ui/         tabs, pairing, files, previews, scanner, settings and sharing
+```
+
+All changes are confined to this Android project. The iOS application, LifeDrive
+server version, installer release metadata and hosted demo are not modified.

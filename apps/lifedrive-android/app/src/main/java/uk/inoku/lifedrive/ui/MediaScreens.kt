@@ -1,0 +1,339 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+package uk.inoku.lifedrive.ui
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.pdf.PdfRenderer
+import android.media.MediaPlayer
+import android.os.Handler
+import android.os.Looper
+import android.os.ParcelFileDescriptor
+import android.view.SurfaceHolder
+import android.view.SurfaceView
+import android.view.Gravity
+import android.widget.FrameLayout
+import android.widget.MediaController
+import android.widget.ProgressBar
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.ui.graphics.Color
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.*
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.view.PreviewView
+import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.LifecycleOwner
+import com.google.zxing.BinaryBitmap
+import com.google.zxing.PlanarYUVLuminanceSource
+import com.google.zxing.MultiFormatReader
+import com.google.zxing.DecodeHintType
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.common.HybridBinarizer
+import kotlinx.coroutines.*
+import uk.inoku.lifedrive.core.*
+import uk.inoku.lifedrive.platform.*
+import java.io.File
+import java.util.Base64
+import java.util.concurrent.Executors
+import kotlin.math.roundToInt
+
+@Composable fun FileCover(model: AppModel, item: DriveObject, fallback: ImageVector, modifier: Modifier, textPreview: Boolean = false) {
+    if (textPreview && TextPeek.reads(item)) {
+        val snippet by produceState<String?>(null, item.id, item.cid, model.identity?.scope) {
+            val held = model.identity ?: return@produceState
+            try {
+                value = withContext(Dispatchers.IO) { TextPeek.snippet(model.context, held, item) }
+                    .takeIf { model.identity?.scope == held.scope }
+            } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+        }
+        if (snippet != null) Box(modifier.background(MaterialTheme.colorScheme.surfaceContainerLow).padding(6.dp)) {
+            Text(snippet!!, color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = FontFamily.Monospace,
+                fontSize = 8.sp, lineHeight = 12.sp, maxLines = 6, overflow = TextOverflow.Ellipsis)
+        } else Icon(fallback, null, modifier, tint = MaterialTheme.colorScheme.primary)
+        return
+    }
+    val bitmap by produceState<Bitmap?>(null, item.id, item.cid, model.identity?.scope) {
+        if (item.folder) return@produceState
+        try {
+            value = withContext(Dispatchers.IO) {
+                val held = model.identity ?: return@withContext null
+                CoverCache.load(model.context, held.scope, item)?.let { return@withContext it }
+                val c = model.client(item.area)
+                val cover = if (item.mime.startsWith("video/")) {
+                    val result = c.call("video_poster", mapOf("path" to item.readPath, "content_id" to item.cid))
+                    if (result.optString("status") != "ready" || result.optString("content_id") != item.cid) return@withContext null
+                    val bytes = Base64.getDecoder().decode(result.getString("bytes")); check(bytes.size <= 128 * 1024)
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                } else if (item.mime.startsWith("image/")) {
+                    val result = c.call("file_read", mapOf("path" to item.readPath, "start" to "0", "count" to minOf(item.size, 524288).toString()))
+                    val bytes = Base64.getDecoder().decode(result.getString("bytes")); check(bytes.size <= 524288)
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }; BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                    val options = BitmapFactory.Options().apply { inSampleSize = maxOf(1, maxOf(bounds.outWidth, bounds.outHeight) / 240) }
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+                } else null
+                ensureActive()
+                if (model.identity?.scope != held.scope) return@withContext null
+                if (cover != null) CoverCache.save(model.context, held.scope, item, cover)
+                cover
+            }
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+    }
+    BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
+        if (bitmap != null) Image(bitmap!!.asImageBitmap(), item.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        else Icon(fallback, null, Modifier.fillMaxSize(), tint = MaterialTheme.colorScheme.primary)
+        if (item.mime.startsWith("video/")) Icon(Icons.Filled.PlayCircle, "Video",
+            Modifier.size((maxWidth * 0.28f).coerceAtLeast(20.dp)).background(Color.Black.copy(alpha = 0.35f), androidx.compose.foundation.shape.CircleShape), tint = Color.White)
+    }
+}
+
+@Composable fun PreviewScreen(model: AppModel, item: DriveObject, dismiss: () -> Unit) {
+    var file by remember(item.id, item.cid) { mutableStateOf<File?>(null) }; var error by remember(item.id, item.cid) { mutableStateOf<String?>(null) }
+    val streaming = item.mime.startsWith("video/") || item.mime.startsWith("audio/")
+    LaunchedEffect(item.id, item.cid) {
+        if (!streaming) try { file = model.localCopy(item) } catch (e: CancellationException) { throw e } catch (e: Exception) { error = e.message }
+    }
+    Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = true)) {
+        Surface(Modifier.fillMaxSize()) { Column {
+            PageBar(item.name, dismiss)
+            when {
+                error != null -> EmptyState("Couldn’t open file", error!!)
+                streaming -> key(item.id, item.cid) { AndroidView(factory = { context -> StreamPlayer(context, model, item) { error = it } }, modifier = Modifier.fillMaxSize(), onRelease = { it.release() }) }
+                file == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                item.mime.startsWith("image/") -> {
+                    var decoded by remember { mutableStateOf(false) }
+                    val bitmap by produceState<Bitmap?>(null, file) { value = withContext(Dispatchers.IO) {
+                        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }; BitmapFactory.decodeFile(file!!.path, bounds)
+                        val image = BitmapFactory.decodeFile(file!!.path, BitmapFactory.Options().apply { inSampleSize = maxOf(1, maxOf(bounds.outWidth, bounds.outHeight) / 4096) })
+                        val orientation = runCatching { android.media.ExifInterface(file!!.path).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1) }.getOrDefault(1)
+                        if (image == null || orientation == 1) image else {
+                            val matrix = android.graphics.Matrix()
+                            when (orientation) { 2 -> matrix.setScale(-1f, 1f); 3 -> matrix.setRotate(180f); 4 -> matrix.setScale(1f, -1f); 5 -> { matrix.setRotate(90f); matrix.postScale(-1f, 1f) }; 6 -> matrix.setRotate(90f); 7 -> { matrix.setRotate(270f); matrix.postScale(-1f, 1f) }; 8 -> matrix.setRotate(270f) }
+                            Bitmap.createBitmap(image, 0, 0, image.width, image.height, matrix, true)
+                        }
+                    }; decoded = true }
+                    var scale by remember(item.id, item.cid) { mutableFloatStateOf(1f) }; var x by remember(item.id, item.cid) { mutableFloatStateOf(0f) }; var y by remember(item.id, item.cid) { mutableFloatStateOf(0f) }
+                    bitmap?.let { image ->
+                        Box(Modifier.fillMaxSize().clipToBounds(), contentAlignment = Alignment.Center) {
+                            Image(image.asImageBitmap(), item.name, Modifier.fillMaxSize().pointerInput(item.id, item.cid) {
+                                detectTransformGestures { _, pan, zoom, _ ->
+                                    scale = (scale * zoom).coerceIn(1f, 6f)
+                                    if (scale == 1f) { x = 0f; y = 0f } else { x += pan.x; y += pan.y }
+                                }
+                            }.graphicsLayer { scaleX = scale; scaleY = scale; translationX = x; translationY = y },
+                                alignment = Alignment.Center, contentScale = ContentScale.Fit)
+                        }
+                    }
+                    if (decoded && bitmap == null) Column(Modifier.padding(24.dp)) {
+                        Text("Android could not preview this image format.")
+                        TextButton(onClick = { model.exclusive { openExternal(model.context, exportCopy(model.context, file!!), item.mime) } }) { Text("Open in another app") }
+                    }
+                    if (!decoded) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                }
+                item.mime == "application/pdf" -> PDFPreview(file!!)
+                item.mime.startsWith("text/") || item.name.substringAfterLast('.').lowercase() in listOf("json", "md", "xml", "log", "yaml", "yml", "swift", "kt", "go", "py", "js", "ts") -> {
+                    val text by produceState("", file) { value = withContext(Dispatchers.IO) { file!!.inputStream().use { it.readBounded(1024 * 1024).toString(Charsets.UTF_8) } } }
+                    Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp)) { if (item.size > 1024 * 1024) Text("Showing the first 1 MiB.", color = MaterialTheme.colorScheme.onSurfaceVariant); androidx.compose.foundation.text.selection.SelectionContainer { Text(text) } }
+                }
+                else -> Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    EmptyState(item.name, "Open this file with a compatible app on your phone.")
+                    Button(onClick = { model.exclusive { openExternal(model.context, exportCopy(model.context, file!!), item.mime) } }) { Text("Open in another app") }
+                }
+            }
+        } }
+    }
+}
+
+@Composable private fun PDFPreview(file: File) {
+    var failure by remember(file) { mutableStateOf<String?>(null) }
+    val pages by produceState(0, file) {
+        try { value = withContext(Dispatchers.IO) { PdfRenderer(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)).use { it.pageCount } } }
+        catch (e: CancellationException) { throw e } catch (_: Exception) { failure = "This PDF is locked or cannot be read by Android." }
+    }
+    if (failure != null) { EmptyState("Couldn’t open PDF", failure!!); return }
+    LazyColumn { items(pages) { index ->
+        val bitmap by produceState<Bitmap?>(null, file, index) { try { value = withContext(Dispatchers.IO) {
+            PdfRenderer(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)).use { renderer -> renderer.openPage(index).use { page ->
+                val width = minOf(1440, page.width * 2); val height = (width.toDouble() / page.width * page.height).toInt().coerceIn(1, 8192)
+                Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { it.eraseColor(android.graphics.Color.WHITE); page.render(it, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY) }
+            } }
+        } } catch (e: CancellationException) { throw e } catch (_: Exception) { failure = "This PDF page could not be rendered." } }
+        bitmap?.let { Image(it.asImageBitmap(), "Page ${index + 1}", Modifier.fillMaxWidth().padding(vertical = 4.dp), contentScale = ContentScale.FillWidth) }
+    } }
+}
+
+/** Full-screen playback with bounded read-ahead and explicit preparation/buffering feedback. */
+private class StreamPlayer(context: Context, model: AppModel, item: DriveObject, failure: (String) -> Unit) : FrameLayout(context), MediaController.MediaPlayerControl {
+    private val player = MediaPlayer()
+    private var ready = false
+    private var released = false
+    private var preparing = true
+    private var buffering = false
+    private var seeking = false
+    private var reading = false
+    private var wantsPlayback = true
+    private val main = Handler(Looper.getMainLooper())
+    private val spinner = ProgressBar(context).apply {
+        isIndeterminate = true
+        indeterminateTintList = android.content.res.ColorStateList.valueOf(android.graphics.Color.WHITE)
+        contentDescription = "Loading video"
+    }
+    private val showReadSpinner = Runnable { reading = true; updateSpinner() }
+    private val controller = MediaController(context)
+    private val surface = SurfaceView(context)
+    private var videoWidth = 0
+    private var videoHeight = 0
+    private val held = model.identity ?: error("Pair this phone first")
+    private val source = VideoDataSource(context, held, item) { waiting ->
+        main.post {
+            if (!released) {
+                main.removeCallbacks(showReadSpinner)
+                if (waiting) main.postDelayed(showReadSpinner, 300)
+                else { reading = false; updateSpinner() }
+            }
+        }
+    }
+    init {
+        setBackgroundColor(android.graphics.Color.BLACK)
+        addView(surface, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, Gravity.CENTER))
+        val spinnerSize = (48 * resources.displayMetrics.density).roundToInt()
+        addView(spinner, LayoutParams(spinnerSize, spinnerSize, Gravity.CENTER))
+        controller.setAnchorView(this); controller.setMediaPlayer(this)
+        setOnClickListener { if (ready) controller.show() }
+        player.setOnVideoSizeChangedListener { _, width, height -> updateVideoSize(width, height) }
+        player.setOnPreparedListener {
+            updateVideoSize(player.videoWidth, player.videoHeight)
+            ready = true; preparing = false; player.start(); updateSpinner(); controller.show()
+        }
+        player.setOnInfoListener { _, what, _ ->
+            when (what) {
+                MediaPlayer.MEDIA_INFO_BUFFERING_START -> buffering = true
+                MediaPlayer.MEDIA_INFO_BUFFERING_END -> buffering = false
+            }
+            updateSpinner(); false
+        }
+        player.setOnSeekCompleteListener { seeking = false; updateSpinner() }
+        player.setOnCompletionListener { wantsPlayback = false; seeking = false; buffering = false; updateSpinner(); controller.show(0) }
+        player.setOnErrorListener { _, what, extra ->
+            android.util.Log.w("LifeDriveVideo", "Playback failed ($what, $extra)")
+            ready = false; preparing = false; wantsPlayback = false; updateSpinner()
+            failure("This media could not be played. Check the connection, or download it and open it in a compatible player."); true
+        }
+        surface.holder.addCallback(object : SurfaceHolder.Callback {
+            override fun surfaceCreated(holder: SurfaceHolder) {
+                if (released) return
+                try {
+                    player.setDisplay(holder); player.setDataSource(source)
+                    player.setVideoScalingMode(MediaPlayer.VIDEO_SCALING_MODE_SCALE_TO_FIT)
+                    player.prepareAsync()
+                }
+                catch (e: Exception) { failure(e.message ?: "Playback could not start") }
+            }
+            override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) { }
+            override fun surfaceDestroyed(holder: SurfaceHolder) { release() }
+        })
+    }
+    private fun updateSpinner() {
+        spinner.visibility = if (!released && (preparing || (wantsPlayback && (buffering || reading || seeking)))) VISIBLE else GONE
+    }
+    private fun updateVideoSize(width: Int, height: Int) {
+        if (width <= 0 || height <= 0 || (videoWidth == width && videoHeight == height)) return
+        videoWidth = width; videoHeight = height
+        requestLayout()
+    }
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        if (videoWidth <= 0 || videoHeight <= 0) return
+        val availableWidth = (measuredWidth - paddingLeft - paddingRight).coerceAtLeast(1)
+        val availableHeight = (measuredHeight - paddingTop - paddingBottom).coerceAtLeast(1)
+        val scale = minOf(availableWidth.toDouble() / videoWidth, availableHeight.toDouble() / videoHeight)
+        // A full-screen SurfaceView stretches decoded video. Fit the surface
+        // itself, retaining the same scale on both axes and centering the gaps.
+        surface.measure(
+            MeasureSpec.makeMeasureSpec((videoWidth * scale).roundToInt().coerceIn(1, availableWidth), MeasureSpec.EXACTLY),
+            MeasureSpec.makeMeasureSpec((videoHeight * scale).roundToInt().coerceIn(1, availableHeight), MeasureSpec.EXACTLY)
+        )
+    }
+    fun release() {
+        if (!released) {
+            released = true; main.removeCallbacksAndMessages(null)
+            source.close() // Cancel network reads before native release waits for them.
+            controller.hide(); player.release(); updateSpinner()
+        }
+    }
+    override fun start() { if (ready && !released) { wantsPlayback = true; player.start(); updateSpinner() } }
+    override fun pause() { if (ready && !released) { wantsPlayback = false; player.pause(); updateSpinner() } }
+    override fun getDuration() = if (ready && !released) player.duration else 0
+    override fun getCurrentPosition() = if (ready && !released) player.currentPosition else 0
+    override fun seekTo(pos: Int) { if (ready && !released) { seeking = true; updateSpinner(); player.seekTo(pos) } }
+    override fun isPlaying() = ready && !released && player.isPlaying
+    override fun getBufferPercentage() = 0
+    override fun canPause() = true
+    override fun canSeekBackward() = true
+    override fun canSeekForward() = true
+    override fun getAudioSessionId() = if (!released) player.audioSessionId else 0
+}
+
+@Composable fun Scanner(scanned: (String) -> Unit) {
+    val context = LocalContext.current
+    var allowed by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed = it }
+    LaunchedEffect(Unit) { if (!allowed) permission.launch(Manifest.permission.CAMERA) }
+    if (!allowed) { Column(Modifier.padding(24.dp)) { Text("Camera access is needed to scan the browser code."); Button(onClick = { permission.launch(Manifest.permission.CAMERA) }) { Text("Allow camera access") } }; return }
+    val executor = remember { Executors.newSingleThreadExecutor() }
+    val preview = remember { Preview.Builder().build() }
+    val analysis = remember { ImageAnalysis.Builder().setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build() }
+    val provider = remember { ProcessCameraProvider.getInstance(context) }
+    var sent by remember { mutableStateOf(false) }
+    var cameraError by remember { mutableStateOf<String?>(null) }
+    val currentScanned by rememberUpdatedState(scanned)
+    DisposableEffect(Unit) { onDispose { if (provider.isDone) runCatching { provider.get().unbind(preview, analysis) }; executor.shutdown() } }
+    if (cameraError != null) { EmptyState("Camera unavailable", cameraError!!); return }
+    AndroidView(factory = { ctx -> PreviewView(ctx).apply {
+        scaleType = PreviewView.ScaleType.FILL_CENTER
+        val view = this
+        provider.addListener({
+            try {
+                preview.surfaceProvider = view.surfaceProvider
+                analysis.setAnalyzer(executor) { image ->
+                    try {
+                        if (!sent) {
+                            val plane = image.planes[0]; val buffer = plane.buffer; val bytes = ByteArray(image.width * image.height)
+                            for (row in 0 until image.height) for (column in 0 until image.width) bytes[row * image.width + column] = buffer.get(row * plane.rowStride + column * plane.pixelStride)
+                            val luminance = PlanarYUVLuminanceSource(bytes, image.width, image.height, 0, 0, image.width, image.height, false)
+                            val reader = MultiFormatReader().apply { setHints(mapOf(DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.QR_CODE))) }
+                            val text = reader.decodeWithState(BinaryBitmap(HybridBinarizer(luminance))).text
+                            Handler(Looper.getMainLooper()).post { if (!sent) { sent = true; currentScanned(text) } }
+                        }
+                    } catch (_: Exception) { } finally { image.close() }
+                }
+                provider.get().bindToLifecycle(ctx as LifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
+            } catch (e: Exception) { cameraError = e.message ?: "This device has no available camera." }
+        }, ContextCompat.getMainExecutor(ctx))
+    } }, modifier = Modifier.fillMaxSize())
+}

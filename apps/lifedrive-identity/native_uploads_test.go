@@ -33,6 +33,7 @@ func TestUploadReplacementCommitBoundary(t *testing.T) {
 			published, stage := "old", scenario.staged
 			commitAttempted := false
 			rt := &runtime{}
+			configureStagingCleanup(t, rt)
 			missing := errors.New("not found")
 			rt.rpc.MFGetSize = func(string) (int64, error) { return scenario.size, nil }
 			rt.rpc.FilesStat = func(_ string, p string) (any, error) {
@@ -55,14 +56,20 @@ func TestUploadReplacementCommitBoundary(t *testing.T) {
 				return []lsLink{{Name: "backup.dat", Hash: published, Type: typ}}, nil
 			}
 			rt.rpc.FilesMkdir = func(string, string, bool) error { return nil }
-			rt.rpc.FilesRm = func(_ string, p string, _ bool, _ bool) error {
+			rt.rpc.FilesRm = func(sid string, p string, _ bool, flush bool) error {
+				if sid != "node-maintenance" || flush || !strings.HasPrefix(p, workRoot(u)) {
+					t.Fatal("cleanup must use local maintenance authority only on unpublished staging")
+				}
 				if p == workPath(u, "/backup.dat") && !commitAttempted && published != "old" {
 					t.Fatal("published file changed before commit")
 				}
 				stage = ""
 				return nil
 			}
-			rt.rpc.FilesCopy = func(_ string, src, dst string, _ bool) error {
+			rt.rpc.FilesCopy = func(sid string, src, dst string, _ bool) error {
+				if sid != "session" {
+					t.Fatal("copy must retain user authority")
+				}
 				if dst == workRoot(u) {
 					stage = published
 					return nil
@@ -86,7 +93,10 @@ func TestUploadReplacementCommitBoundary(t *testing.T) {
 				}
 				return stage, nil
 			}
-			rt.rpc.MFSetCid = func(_, _, cid string) (string, error) {
+			rt.rpc.MFSetCid = func(sid, _, cid string) (string, error) {
+				if sid != "session" {
+					t.Fatal("commit must retain user authority")
+				}
 				commitAttempted = true
 				if scenario.fail == "commit" {
 					return "", errors.New("commit failed")

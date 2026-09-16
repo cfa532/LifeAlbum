@@ -1157,6 +1157,15 @@ async function trashBackup(object:RemoteObject){
   catch{notify("The backup could not be moved to Backup trash.")}
   finally{syncedBusy.value=false}
 }
+// Removing one device's backup folder. Revoking a device deliberately leaves
+// its copies behind -- they belong to the person, not to the phone that sent
+// them -- so this is where they go, on the same trash-then-purge terms as any
+// other delete.
+function deleteBackupFolder(archive:{path:string}){
+  const folder=syncedObjects.value.find(object=>object.path===archive.path);
+  if(!folder){notify("That backup folder is no longer listed. Refresh and try again.");return}
+  void trashBackup(folder);
+}
 async function restoreBackup(object:RemoteObject){
   if(syncedBusy.value)return;
   syncedBusy.value=true;
@@ -1421,7 +1430,7 @@ onMounted(()=>{
           </template>
           <template v-else-if="!syncedPath">
             <div v-if="syncedLoading&&!syncedFolders.length" class="empty-state roomy-empty" role="status"><RefreshCw :size="25" class="preview-spinner"/><p>Loading your backups…</p></div>
-            <div v-for="app in syncedApps" :key="app.directory" class="panel transfer-panel"><div class="panel-heading"><h2>{{app.name}}</h2><span>{{app.archives.length?`${app.archives.length} backup folder${app.archives.length===1?'':'s'}`:'No backups listed'}}</span></div><button v-for="archive in app.archives" :key="archive.path" type="button" class="transfer-row compact synced-archive-row" @click="openSyncedArchive(archive.path,app.name)"><span class="transfer-type"><Folder :size="22"/></span><span class="transfer-main"><strong>{{syncedDeviceName(archive.deviceRoot)}}</strong><span>{{archive.legacy?`Earlier backup · iOS/${app.name}`:app.name}}</span></span><ChevronRight :size="18"/></button><div v-if="!app.archives.length" class="empty-state compact-empty"><p>Turn on {{app.name}} in Auto sync on your phone to copy it here.</p></div></div>
+            <div v-for="app in syncedApps" :key="app.directory" class="panel transfer-panel"><div class="panel-heading"><h2>{{app.name}}</h2><span>{{app.archives.length?`${app.archives.length} backup folder${app.archives.length===1?'':'s'}`:'No backups listed'}}</span></div><div v-for="archive in app.archives" :key="archive.path" class="synced-archive"><button type="button" class="transfer-row compact synced-archive-row" @click="openSyncedArchive(archive.path,app.name)"><span class="transfer-type"><Folder :size="22"/></span><span class="transfer-main"><strong>{{syncedDeviceName(archive.deviceRoot)}}</strong><span>{{archive.legacy?`Earlier backup · iOS/${app.name}`:app.name}}</span></span><ChevronRight :size="18"/></button><button class="danger-text-button" :disabled="syncedBusy" @click="deleteBackupFolder(archive)">Delete</button></div><div v-if="!app.archives.length" class="empty-state compact-empty"><p>Turn on {{app.name}} in Auto sync on your phone to copy it here.</p></div></div>
           </template>
           <template v-else>
             <div class="breadcrumbs"><button @click="showSyncedApps">Synced</button><ChevronRight :size="14"/><button v-if="syncedParent" @click="openSynced(syncedParent)">Up</button><span class="folder-count">{{syncedPath}}</span><span class="view-toggle"><button aria-label="Grid view" :class="{active:viewMode==='grid'}" @click="viewMode='grid'"><Grid2X2 :size="17"/></button><button aria-label="List view" :class="{active:viewMode==='list'}" @click="viewMode='list'"><LayoutList :size="18"/></button></span></div>

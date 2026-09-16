@@ -1,0 +1,146 @@
+package uk.inoku.lifedrive.core
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.util.Base64
+import kotlinx.coroutines.*
+import javax.net.ssl.HttpsURLConnection
+import javax.net.ssl.SSLContext
+import javax.net.ssl.X509TrustManager
+import java.security.cert.X509Certificate
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+
+const val APP_ID = "FKI2uZtAp6ZjUeecxQ4PvBq4bvK"
+fun b64(bytes: ByteArray): String = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+fun un64(value: String): ByteArray = Base64.getUrlDecoder().decode(value)
+fun randomBytes(n: Int) = ByteArray(n).also { SecureRandom().nextBytes(it) }
+fun java.io.InputStream.readBounded(limit: Int): ByteArray {
+    val out = ByteArrayOutputStream(); val buffer = ByteArray(minOf(limit, 32768))
+    while (out.size() < limit) { val n = read(buffer, 0, minOf(buffer.size, limit - out.size())); if (n < 0) break; out.write(buffer, 0, n) }
+    return out.toByteArray()
+}
+fun sha(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes)
+fun hex(bytes: ByteArray) = bytes.joinToString("") { "%02x".format(it) }
+fun obj(vararg pairs: Pair<String, Any?>) = JSONObject().apply { pairs.forEach { put(it.first, it.second ?: JSONObject.NULL) } }
+fun JSONObject.rows(key: String): List<JSONObject> = optJSONArray(key)?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } } ?: emptyList()
+fun checked(reply: JSONObject): JSONObject {
+    check(reply.optBoolean("success")) { reply.optJSONObject("error")?.optString("code") ?: "The node refused this request." }
+    return reply.optJSONObject("data") ?: error("The node returned an unreadable reply.")
+}
+
+/** Hprose 2: UTF-16 string lengths and reference slots match the iOS codec. */
+object Hprose {
+    fun call(method: String, args: List<Any?>): ByteArray {
+        val out = ByteArrayOutputStream()
+        fun raw(s: String) { out.write(s.toByteArray()) }
+        fun write(v: Any?) {
+            when (v) {
+                null, JSONObject.NULL -> raw("n")
+                is Boolean -> raw(if (v) "t" else "f")
+                is Number -> raw(if (v is Float || v is Double) "d$v;" else "l$v;")
+                is String -> { raw("s${v.length}\""); raw(v); raw("\"") }
+                is ByteArray -> { raw("b${v.size}\""); out.write(v); raw("\"") }
+                is JSONObject -> { val keys = v.keys().asSequence().toList(); raw("m${keys.size}{"); keys.forEach { write(it); write(v.get(it)) }; raw("}") }
+                is Map<*, *> -> { raw("m${v.size}{"); v.forEach { (k, value) -> write(k.toString()); write(value) }; raw("}") }
+                is List<*> -> { raw("a${v.size}{"); v.forEach { write(it) }; raw("}") }
+                else -> error("Unsupported RPC value")
+            }
+        }
+        raw("C"); write(method); write(args); raw("z")
+        return out.toByteArray()
+    }
+    fun result(data: ByteArray): Any? = Reader(data).result()
+    private class Reader(val data: ByteArray) {
+        var p = 0
+        val refs = mutableListOf<Any?>()
+        fun byte(): Int { check(p < data.size) { "Incomplete RPC reply" }; return data[p++].toInt() and 255 }
+        fun expect(c: Char) { check(byte() == c.code) { "Invalid RPC reply" } }
+        fun until(c: Char): String { val start = p; while (p < data.size && data[p].toInt() != c.code) p++; check(p < data.size); val s = data.copyOfRange(start, p).toString(Charsets.UTF_8); p++; return s }
+        fun count(c: Char) = until(c).let { if (it.isEmpty()) 0 else it.toInt() }.also { check(it in 0..16_777_216) }
+        fun utf16(n: Int): String {
+            val start = p; var units = 0
+            while (units < n) {
+                val first = byte(); val bytes = when { first < 128 -> 1; first and 224 == 192 -> 2; first and 240 == 224 -> 3; first and 248 == 240 -> 4; else -> error("Invalid UTF-8") }
+                repeat(bytes - 1) { check(byte() and 192 == 128) }
+                units += if (bytes == 4) 2 else 1
+            }
+            check(units == n)
+            return data.copyOfRange(start, p).toString(Charsets.UTF_8)
+        }
+        fun value(depth: Int = 0): Any? {
+            check(depth < 64) { "RPC nesting limit exceeded" }
+            return when (val tag = byte().toChar()) {
+                in '0'..'9' -> tag.digitToInt()
+                'n' -> null
+                'e' -> ""
+                't' -> true
+                'f' -> false
+                'i', 'l' -> until(';').toLong()
+                'd' -> until(';').toDouble()
+                'u' -> utf16(1)
+                's' -> utf16(count('"')).also { expect('"'); refs.add(it) }
+                'b' -> { val n = count('"'); check(p + n <= data.size); data.copyOfRange(p, p + n).also { p += n; expect('"'); refs.add(it) } }
+                'r' -> refs[until(';').toInt()]
+                'a' -> { val n = count('{'); val a = JSONArray(); refs.add(a); repeat(n) { a.put(value(depth + 1) ?: JSONObject.NULL) }; expect('}'); a }
+                'm' -> { val n = count('{'); val m = JSONObject(); refs.add(m); repeat(n) { val key = value(depth + 1).toString(); val v = value(depth + 1); m.put(key, if (v is ByteArray) Base64.getEncoder().encodeToString(v) else v ?: JSONObject.NULL) }; expect('}'); m }
+                else -> error("Unsupported RPC reply tag: $tag")
+            }
+        }
+        fun result(): Any? = when (byte().toChar()) {
+            'R' -> value().also { expect('z') }
+            'E' -> error(value()?.toString() ?: "RPC failed")
+            else -> error("Unreadable RPC response")
+        }
+    }
+}
+
+object Http {
+    private val requests = java.util.concurrent.Executors.newFixedThreadPool(12)
+    suspend fun request(url: String, body: ByteArray? = null, headers: Map<String, String> = emptyMap(),
+                        fingerprint: String? = null, timeout: Int = 60_000, maxBytes: Int = 16 * 1024 * 1024): ByteArray = withContext(Dispatchers.IO) {
+        val connection = URL(url).openConnection() as HttpURLConnection
+        connection.instanceFollowRedirects = false
+        connection.connectTimeout = minOf(timeout, 8000); connection.readTimeout = timeout
+        connection.useCaches = false
+        if (fingerprint != null) {
+            check(connection is HttpsURLConnection && fingerprint.matches(Regex("[a-f0-9]{64}"))) { "Invalid pinned node address" }
+            val trust = object : X509TrustManager {
+                override fun getAcceptedIssuers() = emptyArray<X509Certificate>()
+                override fun checkClientTrusted(chain: Array<X509Certificate>, auth: String) { error("Client certificates are not used") }
+                override fun checkServerTrusted(chain: Array<X509Certificate>, auth: String) {
+                    if (chain.isEmpty() || hex(sha(chain[0].encoded)) != fingerprint) throw java.security.cert.CertificateException("Node certificate changed")
+                }
+            }
+            connection.sslSocketFactory = SSLContext.getInstance("TLS").apply { init(null, arrayOf(trust), null) }.socketFactory
+            // The invitation pins the exact leaf certificate, including self-signed LAN nodes.
+            connection.hostnameVerifier = javax.net.ssl.HostnameVerifier { _, _ -> true }
+        }
+        suspendCancellableCoroutine { continuation ->
+        val future = requests.submit {
+        try {
+            if (!continuation.isActive) return@submit
+            headers.forEach { (k, v) -> connection.setRequestProperty(k, v) }
+            if (body != null) { connection.requestMethod = "POST"; connection.doOutput = true; connection.setFixedLengthStreamingMode(body.size); connection.outputStream.use { it.write(body) } }
+            check(connection.responseCode in 200..299) { "The node returned HTTP ${connection.responseCode}." }
+            val result = connection.inputStream.use { input ->
+                val out = ByteArrayOutputStream(); val buffer = ByteArray(32768)
+                while (true) { if (!continuation.isActive) throw CancellationException(); val n = input.read(buffer); if (n < 0) break; check(out.size() + n <= maxBytes) { "Node response exceeded its size limit" }; out.write(buffer, 0, n) }
+                out.toByteArray()
+            }
+            continuation.resume(result)
+        } catch (e: Exception) { if (continuation.isActive) continuation.resumeWithException(e) }
+        finally { connection.disconnect() }
+        }
+        continuation.invokeOnCancellation { connection.disconnect(); future.cancel(true) }
+        }
+    }
+    suspend fun rpc(origin: String, method: String, args: List<Any?>, timeout: Int = 60_000): Any? = Hprose.result(request(origin.trimEnd('/') + "/webapi/", Hprose.call(method, args), mapOf("Content-Type" to "application/hprose"), timeout = timeout))
+    suspend fun run(origin: String, entry: String, values: Map<String, String>, arguments: List<Any> = emptyList()): JSONObject = checked(rpc(origin, "RunMApp", listOf(entry,
+        mapOf("aid" to APP_ID, "ver" to "last", "api_version" to "v1", "request_id" to "android_${b64(randomBytes(12))}") + values, arguments)) as? JSONObject ?: error("Invalid node response"))
+}

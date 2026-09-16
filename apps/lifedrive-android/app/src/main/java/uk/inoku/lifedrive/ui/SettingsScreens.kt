@@ -252,11 +252,13 @@ import java.util.Date
         .collectAsState(emptyList())
     val syncing = running.any { it.state == androidx.work.WorkInfo.State.RUNNING }
     val latest = prefs.getLong("latest-$source", 0)
-    Group(if (syncing) "Syncing…" else if (prefs.getBoolean("Photos", false) || prefs.getBoolean("Files", false)) "Auto sync is on." else "Auto sync is off.", busy = syncing) {
+    Group(if (syncing) "Syncing…" else if (prefs.getBoolean("Photos", false) || prefs.getBoolean("Files", false)) "Auto sync is on." else "Auto sync is off.",
+        footer = "Your node commits new backups overnight. Your other nodes receive them after that, or right away when you commit now.", busy = syncing) {
         SettingRow(if (source == "Photos") "Latest photo backed up" else "Latest file backed up",
-            if (latest == 0L) "Nothing yet" else DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(latest)))
+            if (latest == 0L) "Nothing yet" else DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(latest)), valueLines = 2)
         SettingRow("Status", prefs.getString("status-$source", "Sync is off.").orEmpty(), valueLines = 4)
         prefs.getString("error-$source", null)?.let { Note(it, error = true) }
+        ActionRow("Commit now", enabled = !model.busy) { model.commitBackupsNow() }
     }
 }
 
@@ -284,12 +286,15 @@ import java.util.Date
     var consent by remember { mutableStateOf("") }
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     fun schedule() { Backups.schedule(model.context, credential, true) }
+    var locations by remember { mutableStateOf(ContextCompat.checkSelfPermission(model.context, Manifest.permission.ACCESS_MEDIA_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED) }
     val photoPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
-        photos = grants.any { it.value }
+        photos = grants.filterKeys { it != Manifest.permission.ACCESS_MEDIA_LOCATION }.any { it.value }
+        locations = grants[Manifest.permission.ACCESS_MEDIA_LOCATION] == true
         prefs.edit().putBoolean("Photos", photos).commit()
         if (photos) { if (Build.VERSION.SDK_INT >= 33) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS); schedule() }
         else model.message = "Photo access is off. Allow access in Android Settings to enable photo sync."
     }
+    val locationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { locations = it; if (it) schedule() }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> if (uri != null) {
         if (uri.authority == "${model.context.packageName}.documents") model.message = "LifeDrive cannot back up its own Files location."
         else try {
@@ -302,6 +307,10 @@ import java.util.Date
             Group("Photos") {
                 ToggleRow("Sync photos and videos", photos) { if (it) consent = "Photos" else { photos = false; prefs.edit().putBoolean("Photos", false).commit(); Backups.schedule(model.context, credential) } }
                 if (Build.VERSION.SDK_INT >= 34 && photos && ContextCompat.checkSelfPermission(model.context, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) == android.content.pm.PackageManager.PERMISSION_GRANTED && ContextCompat.checkSelfPermission(model.context, Manifest.permission.READ_MEDIA_IMAGES) != android.content.pm.PackageManager.PERMISSION_GRANTED) Note("Only selected photos can sync", error = true)
+                if (photos && !locations) {
+                    Note("Photo locations are removed from backups until LifeDrive may read them.", error = true)
+                    ActionRow("Allow photo locations") { locationPermission.launch(Manifest.permission.ACCESS_MEDIA_LOCATION) }
+                }
                 SettingRow("Photo access in Android Settings", action = { model.context.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${model.context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) })
             }
             SourceStatus(model, "Photos")
@@ -325,7 +334,7 @@ import java.util.Date
     }
     if (consent.isNotEmpty()) AlertDialog(onDismissRequest = { consent = "" }, title = { Text("Enable $consent sync?") }, text = { Text(if (consent == "Photos") "Allow LifeDrive to read your selected photos and videos and copy their originals to your node. It will check for new items in the background." else "Allow LifeDrive to read the folders you choose and copy their files to your node. Other apps’ private storage is not accessible.") },
         confirmButton = { TextButton(onClick = {
-            if (consent == "Photos") photoPermission.launch(if (Build.VERSION.SDK_INT >= 34) arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) else if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO) else arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE))
+            if (consent == "Photos") photoPermission.launch(arrayOf(Manifest.permission.ACCESS_MEDIA_LOCATION) + if (Build.VERSION.SDK_INT >= 34) arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) else if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO) else arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE))
             else { if (Build.VERSION.SDK_INT >= 33) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS); files = true; prefs.edit().putBoolean("Files", true).commit(); schedule() }
             consent = ""
         }) { Text("Agree and enable") } }, dismissButton = { TextButton(onClick = { consent = "" }) { Text("Cancel") } })

@@ -135,13 +135,17 @@ import java.io.File
 
 /** A row that shows a value, or opens something when [action] is set. [editable] rows show their value in the accent color, as iOS does. */
 @Composable fun SettingRow(title: String, value: String = "", icon: ImageVector? = null, detail: String = "", editable: Boolean = false, valueLines: Int = 1, action: (() -> Unit)? = null) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).then(if (action != null) Modifier.clickable(onClick = action) else Modifier).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).then(if (action != null) Modifier.clickable(onClick = action) else Modifier).padding(horizontal = 16.dp, vertical = 10.dp),
+        horizontalArrangement = if (value.isEmpty()) Arrangement.Start else Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         if (icon != null) { Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp)); Spacer(Modifier.width(14.dp)) }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        // With a value, title and value each get up to half the row, and the
+        // space either leaves unused goes between them, so the value sits at the end.
+        // A fixed value width squeezed long titles onto three lines.
+        Column(Modifier.weight(1f, fill = value.isEmpty()), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
             if (detail.isNotEmpty()) Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        if (value.isNotEmpty()) Text(value, Modifier.widthIn(max = 200.dp).padding(start = 12.dp), maxLines = valueLines, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End,
+        if (value.isNotEmpty()) Text(value, Modifier.weight(1f, fill = false).padding(start = 12.dp), maxLines = valueLines, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End,
             style = MaterialTheme.typography.bodyLarge, color = if (editable) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
         if (action != null && !editable) Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, Modifier.padding(start = 4.dp), tint = MaterialTheme.colorScheme.outline)
     }

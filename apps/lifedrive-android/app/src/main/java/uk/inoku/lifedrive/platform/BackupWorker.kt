@@ -45,7 +45,8 @@ object Backups {
     }
 }
 
-private data class SourceFile(val uri: Uri, val name: String, val date: Long, val relativeParent: String)
+/** [size] and [modified] come from the provider listing; together they tell whether a file changed since its receipt. */
+private data class SourceFile(val uri: Uri, val name: String, val date: Long, val relativeParent: String, val size: Long, val modified: Long)
 
 class BackupWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
     private val source = inputData.getString("source") ?: ""
@@ -95,21 +96,46 @@ class BackupWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
         val remote = client.list().associateBy { it.path }.toMutableMap()
         val sources = if (source == "Photos") photos() else folders()
         var failed = 0; var copied = 0
+        // Photos are backed up as originals. Without the media-location grant
+        // MediaStore strips GPS data on read, and on some devices that
+        // redaction fails outright ("Failed to redact").
+        val original = source == "Photos" && androidx.core.content.ContextCompat.checkSelfPermission(applicationContext,
+            android.Manifest.permission.ACCESS_MEDIA_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
         sources.sortedBy { it.date }.forEach { item ->
             currentCoroutineContext().ensureActive(); validate()
+            // A receipt is "digest:target", the listing stamp it was confirmed with
+            // and the saved copy's size, one per line. An unchanged stamp whose
+            // saved copy is still on the node at that size skips
+            // the item without copying and hashing it again, so a pass (and each
+            // retry after a single failure) re-reads only new or changed files.
+            // Receipts from before stamps existed are re-read once.
+            val receiptKey = "receipt-$source-${hex(sha(item.uri.toString().toByteArray()))}"
+            val receipt = prefs.getString(receiptKey, null)
+            val stamp = "${item.size}:${item.modified}:${if (original) "original" else "shared"}"
+            val lines = receipt?.split('\n').orEmpty()
+            if (item.size > 0 && item.modified > 0 && lines.size == 3 && lines[1] == stamp &&
+                remote[lines[0].substringAfter(':')]?.size == lines[2].toLongOrNull()) {
+                copied++
+                prefs.edit().putLong("latest-$source", maxOf(prefs.getLong("latest-$source", 0), item.date)).apply()
+                return@forEach
+            }
             var staged: File? = null
             try {
-                staged = stageUri(applicationContext, item.uri)
+                staged = stageUri(applicationContext, if (original) MediaStore.setRequireOriginal(item.uri) else item.uri)
                 val digest = hex(staged.readBytesDigest())
                 val sourceID = hex(sha(item.uri.toString().toByteArray())).take(12)
                 val extension = item.name.substringAfterLast('.', "").takeIf { item.name.contains('.') }.orEmpty()
                 val base = if (extension.isEmpty()) item.name else item.name.substringBeforeLast('.')
                 val name = "${base.take(100)}-$sourceID-${digest.take(16)}" + if (extension.isEmpty()) "" else ".${extension.take(20)}"
-                val parent = root + "/$source" + item.relativeParent
-                val target = childOf(parent, name)
-                val receiptKey = "receipt-$source-${hex(sha(item.uri.toString().toByteArray()))}"
-                val receipt = prefs.getString(receiptKey, null)
-                if (receipt != "$digest:$target" || remote[target]?.size != staged.length()) {
+                // New photos go into year/month folders so no single directory
+                // grows with the whole library; every commit rewrites the
+                // directories on the changed path. A copy already saved under an
+                // earlier layout, recognised by its content digest, stays where it is.
+                val previous = lines.firstOrNull()?.takeIf { it.substringBefore(':') == digest }?.substringAfter(':')
+                val target = previous?.takeIf { remote[it]?.size == staged.length() }
+                    ?: childOf(root + "/$source" + (if (source == "Photos") datedFolder(item.date) else item.relativeParent), name)
+                val parent = parentOf(target)
+                if (lines.firstOrNull() != "$digest:$target" || remote[target]?.size != staged.length()) {
                     val result = client.upload(staged, parent, name, checkpointKey = "$sourceID:$digest") { done, total ->
                         validate()
                         val status = if (done == total) "Saving ${item.name}…" else "${item.name} · ${percent(done, total)}% · $done / $total bytes"
@@ -117,8 +143,9 @@ class BackupWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
                         postTransferNotification(applicationContext, notificationID, notification(status, percent(done, total)))
                     }
                     validate(); remote[result.path] = result
-                    check(prefs.edit().putString(receiptKey, "$digest:$target").commit()) { "Could not save the backup receipt" }
                 }
+                val record = "$digest:$target\n$stamp\n${staged.length()}"
+                if (receipt != record) check(prefs.edit().putString(receiptKey, record).commit()) { "Could not save the backup receipt" }
                 copied++
                 prefs.edit().putLong("latest-$source", maxOf(prefs.getLong("latest-$source", 0), item.date)).apply()
             } catch (e: CancellationException) { throw e }
@@ -142,10 +169,10 @@ class BackupWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
                 if (!selected && androidx.core.content.ContextCompat.checkSelfPermission(applicationContext, permission) != android.content.pm.PackageManager.PERMISSION_GRANTED) continue
             }
             accessible = true
-            applicationContext.contentResolver.query(collection, arrayOf("_id", "_display_name", "datetaken", "date_modified"), null, null, null)?.use { rows ->
+            applicationContext.contentResolver.query(collection, arrayOf("_id", "_display_name", "datetaken", "date_modified", "_size"), null, null, null)?.use { rows ->
                 while (rows.moveToNext()) {
                     val date = rows.getLong(2).takeIf { it > 0 } ?: rows.getLong(3) * 1000
-                    files += SourceFile(ContentUris.withAppendedId(collection, rows.getLong(0)), validName(rows.getString(1)), date, "")
+                    files += SourceFile(ContentUris.withAppendedId(collection, rows.getLong(0)), validName(rows.getString(1)), date, "", rows.getLong(4), rows.getLong(3) * 1000)
                 }
             } ?: error("Photo access is unavailable. Enable Photos access in Android Settings.")
         }
@@ -163,13 +190,13 @@ class BackupWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
             check(folder.canRead()) { "Folder access was removed. Choose the folder again." }
             if (!visited.add(folder.uri.toString())) return
             val children = android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(folder.uri, android.provider.DocumentsContract.getDocumentId(folder.uri))
-            applicationContext.contentResolver.query(children, arrayOf("document_id", "_display_name", "mime_type", "last_modified"), null, null, null)?.use { rows ->
+            applicationContext.contentResolver.query(children, arrayOf("document_id", "_display_name", "mime_type", "last_modified", "_size"), null, null, null)?.use { rows ->
                 while (rows.moveToNext()) {
                     val name = validName(rows.getString(1) ?: error("A file has no name"))
                     val uri = android.provider.DocumentsContract.buildDocumentUriUsingTree(folder.uri, rows.getString(0))
                     if (rows.getString(2) == android.provider.DocumentsContract.Document.MIME_TYPE_DIR) {
                         walk(DocumentFile.fromSingleUri(applicationContext, uri) ?: error("A folder could not be opened"), "$path/$name", depth + 1)
-                    } else files += SourceFile(uri, name, rows.getLong(3), path)
+                    } else files += SourceFile(uri, name, rows.getLong(3), path, rows.getLong(4), rows.getLong(3))
                 }
             } ?: error("The folder provider returned an incomplete listing. Try again when it is available.")
         }
@@ -181,4 +208,11 @@ class BackupWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
         }
         return files
     }
+}
+
+/** "/YYYY/MM" in local time for a capture time in milliseconds, or "" when unknown. */
+internal fun datedFolder(millis: Long): String {
+    if (millis <= 0) return ""
+    val date = java.time.Instant.ofEpochMilli(millis).atZone(java.time.ZoneId.systemDefault())
+    return "/%04d/%02d".format(date.year, date.monthValue)
 }

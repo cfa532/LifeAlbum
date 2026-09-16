@@ -303,6 +303,12 @@ class AppModel(val context: Context) {
         Uploads.add(context, held, uris, parent)
         if (identity?.scope == held.scope) toast = "Uploads queued. You can leave the app."
     }
+    /** Asks the node to commit queued backups now instead of in its quiet hours, so other nodes receive them sooner. */
+    fun commitBackupsNow() = work {
+        val reply = withContext(Dispatchers.IO) { client().household.call("backups.commit") }
+        val files = reply.optInt("queued_files")
+        toast = if (files > 0) "$files backed-up file${if (files == 1) "" else "s"} will be committed shortly." else "Nothing is waiting to be committed."
+    }
     fun resumeUploads() {
         val held = identity ?: return
         work { Uploads.resume(context, held) }

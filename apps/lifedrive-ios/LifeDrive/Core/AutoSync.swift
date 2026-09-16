@@ -632,7 +632,10 @@ final class AutoSync: ObservableObject {
                         let upload = directory.appendingPathComponent(filename)
                         try FileManager.default.moveItem(at: original, to: upload)
                         reportProgress(.photos, "Copying \(resource.originalFilename)…")
-                        let path = try await send(upload, parent: photoRoot, source: .photos,
+                        // Year/month folders keep any one directory from growing with
+                        // the whole library; a commit rewrites the directories on the
+                        // changed path. Photos already receipted keep their earlier path.
+                        let path = try await send(upload, parent: photoRoot + datedFolder(asset.creationDate ?? asset.modificationDate), source: .photos,
                                                   displayName: resource.originalFilename, client: client, remote: &remote)
                         try Task.checkCancellation()
                         preferences.receipts[key] = SyncReceipt(revision: revision, path: path)
@@ -742,6 +745,14 @@ final class AutoSync: ObservableObject {
             }
         }
         return SourcePassResult(copied: copied, failures: failures)
+    }
+
+    /// "/YYYY/MM" in the phone's calendar for a capture date, or "" when unknown.
+    private func datedFolder(_ date: Date?) -> String {
+        guard let date else { return "" }
+        let parts = Calendar(identifier: .gregorian).dateComponents(in: .current, from: date)
+        guard let year = parts.year, let month = parts.month else { return "" }
+        return String(format: "/%04d/%02d", year, month)
     }
 
     private func ensureBackupFolder(_ parent: String, client: DriveClient,

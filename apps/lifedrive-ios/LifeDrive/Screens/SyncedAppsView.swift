@@ -85,6 +85,7 @@ private struct SyncAppBackupsView: View {
                 Section {
                     BackupDateLabel(source: source, state: sync.sourceState(source))
                     LabeledContent("Status", value: sync.sourceState(source).message)
+                    Button("Commit now") { Task { await model.commitBackupsNow() } }
                 } header: {
                     // Where the backup is looked at, rather than in its settings.
                     // While a pass runs, the shared status carries whichever
@@ -100,6 +101,8 @@ private struct SyncAppBackupsView: View {
                         }
                     }
                     .textCase(nil)
+                } footer: {
+                    Text("Your node commits new backups overnight. Your other nodes receive them after that, or right away when you commit now.")
                 }
             }
             if app.archives.isEmpty {

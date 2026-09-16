@@ -256,6 +256,22 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Asks the node to commit this user's queued backups now instead of in its
+    /// quiet hours, so the user's other nodes receive them sooner. Devices on the
+    /// same node already see accepted backups before any commit.
+    func commitBackupsNow() async {
+        guard let client else { return }
+        do {
+            let reply = try await client.householdCall("backups.commit")
+            let files = reply["queued_files"]?.intValue ?? 0
+            showToast(files > 0
+                      ? "\(files) backed-up file\(files == 1 ? "" : "s") will be committed shortly."
+                      : "Nothing is waiting to be committed.")
+        } catch {
+            report(error)
+        }
+    }
+
     func forgetIdentity() async {
         cancelSettingsLoad()
         if let credential = identity?.household {

@@ -13,7 +13,15 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.animation.core.animate
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.*
 import androidx.compose.material.icons.filled.Folder
@@ -93,9 +101,12 @@ import java.io.File
 }
 
 /** An iOS-style inset grouped section: optional header and footer, rows separated by hairlines. */
-@Composable fun Group(title: String = "", footer: String = "", content: @Composable () -> Unit) {
+@Composable fun Group(title: String = "", footer: String = "", busy: Boolean = false, content: @Composable () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-        if (title.isNotEmpty()) Text(title, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        if (title.isNotEmpty()) Row(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            if (busy) CircularProgressIndicator(Modifier.padding(start = 8.dp).size(12.dp), strokeWidth = 1.5.dp)
+        }
         Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLow) { Separated(content) }
         if (footer.isNotEmpty()) Text(footer, Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
     }
@@ -122,14 +133,14 @@ import java.io.File
 }
 
 /** A row that shows a value, or opens something when [action] is set. [editable] rows show their value in the accent color, as iOS does. */
-@Composable fun SettingRow(title: String, value: String = "", icon: ImageVector? = null, detail: String = "", editable: Boolean = false, action: (() -> Unit)? = null) {
+@Composable fun SettingRow(title: String, value: String = "", icon: ImageVector? = null, detail: String = "", editable: Boolean = false, valueLines: Int = 1, action: (() -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).then(if (action != null) Modifier.clickable(onClick = action) else Modifier).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         if (icon != null) { Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp)); Spacer(Modifier.width(14.dp)) }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
             if (detail.isNotEmpty()) Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        if (value.isNotEmpty()) Text(value, Modifier.widthIn(max = 200.dp).padding(start = 12.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
+        if (value.isNotEmpty()) Text(value, Modifier.widthIn(max = 200.dp).padding(start = 12.dp), maxLines = valueLines, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End,
             style = MaterialTheme.typography.bodyLarge, color = if (editable) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
         if (action != null && !editable) Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, Modifier.padding(start = 4.dp), tint = MaterialTheme.colorScheme.outline)
     }
@@ -146,6 +157,22 @@ import java.io.File
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onChange).padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
         Switch(checked, null, enabled = enabled)
+    }
+}
+/** An iOS-style trailing swipe action: drag the row toward the start to reveal a destructive button behind it. */
+@Composable fun SwipeToReveal(action: String, onAction: () -> Unit, enabled: Boolean = true, content: @Composable () -> Unit) {
+    val width = with(LocalDensity.current) { 88.dp.toPx() }
+    val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
+    var offset by remember { mutableFloatStateOf(0f) }
+    val scope = rememberCoroutineScope()
+    Box(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+        // Drawn only while open; a closed row's antialiased corners otherwise showed a red edge.
+        if (offset != 0f) Box(Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(88.dp).background(MaterialTheme.colorScheme.error)
+            .clickable(enabled = enabled, role = Role.Button) { scope.launch { animate(offset, 0f) { value, _ -> offset = value } }; onAction() },
+            contentAlignment = Alignment.Center) { Text(action, color = MaterialTheme.colorScheme.onError, style = MaterialTheme.typography.labelLarge) }
+        Box(Modifier.offset { IntOffset(offset.roundToInt(), 0) }.background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .draggable(rememberDraggableState { delta -> offset = (offset + delta * direction).coerceIn(-width, 0f) }, Orientation.Horizontal, enabled = enabled,
+                onDragStopped = { velocity -> animate(offset, if (offset < -width / 2 || velocity * direction < -1000f) -width else 0f) { value, _ -> offset = value } })) { content() }
     }
 }
 /** Explanatory or error text inside a group. */
@@ -315,7 +342,9 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
         else {
             val open: (DriveObject) -> Unit = { if (selecting) chosen = if (it.id in chosen) chosen - it.id else chosen + it.id else if (it.folder && !deleted) { path = it.path; query = "" } else if (!it.folder) preview = it }
             val choose: (DriveObject, String) -> Unit = { item, choice -> selected = item; action = choice }
-            if (model.grid) LazyVerticalGrid(GridCells.Adaptive(104.dp), Modifier.weight(1f), contentPadding = PaddingValues(16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            // Covers fill their column. A fixed 104 dp cover (the iOS size) left two
+            // columns with wide gutters on 360 dp phones, where three did not fit.
+            if (model.grid) LazyVerticalGrid(GridCells.Adaptive(96.dp), Modifier.weight(1f), contentPadding = PaddingValues(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 items(visible, key = { it.id }) { item -> Box { FileTile(model, item, true, deleted, { open(item) }) { choose(item, it) }; if (selecting) Checkbox(item.id in chosen, { open(item) }, Modifier.align(Alignment.TopEnd)) } }
             } else LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 16.dp)) {
                 items(visible, key = { it.id }) { item ->
@@ -400,9 +429,8 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
         val modifier = Modifier.fillMaxWidth().combinedClickable(enabled = !model.busy, onClick = open, onLongClickLabel = "Actions for ${item.name}", onLongClick = { menu = true })
         val secondary = MaterialTheme.colorScheme.onSurfaceVariant
         if (grid) Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            FileCover(model, item, icon, Modifier.size(104.dp).clip(MaterialTheme.shapes.medium), textPreview = true)
+            FileCover(model, item, icon, Modifier.fillMaxWidth().aspectRatio(1f).clip(MaterialTheme.shapes.medium), textPreview = true)
             Text(item.name, Modifier.fillMaxWidth(), minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelMedium)
-            Text(if (item.folder) " " else sizeLabel(item.size), minLines = 1, maxLines = 1, style = MaterialTheme.typography.labelSmall, color = secondary)
             if (deleted) Text(item.raw.optString("original_path", item.path), Modifier.fillMaxWidth(), minLines = 2, maxLines = 2,
                 overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall, color = secondary)
         } else Row(modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -207,15 +208,15 @@ import java.util.Date
     Column { PageBar(source.ifEmpty { "Synced" }, if (source.isNotEmpty()) {{ source = "" }} else null) {
         if (source.isEmpty()) { IconButton(onClick = { trash = true }) { Icon(Icons.Outlined.DeleteOutline, "Backup Trash") }; IconButton(onClick = settings) { Icon(Icons.Outlined.Settings, "Auto sync settings") } }
         else TextButton(onClick = { model.identity?.let { Backups.schedule(model.context, it, true) } }) { Text("Sync now") }
-        IconButton(onClick = model::refresh) { Icon(Icons.Outlined.Refresh, "Refresh") }
     }
         if (model.identity == null) EmptyState("Not connected", "Tap here to connect to your node and browse your synced files.", Icons.Outlined.CloudOff, onClick = { model.pairing = true })
-        else Column(Modifier.verticalScroll(rememberScrollState())) {
+        // Pull to refresh, as on iOS, instead of a toolbar button.
+        else PullToRefreshBox(isRefreshing = model.refreshing, onRefresh = model::refresh, modifier = Modifier.fillMaxSize()) { Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             if (source.isEmpty()) Group { sources.forEach { name -> SettingRow(name, icon = if (name == "Photos") Icons.Outlined.PhotoLibrary else Icons.Outlined.Folder, detail = archives.count { it.name == name }.let { if (it == 0) "No backups listed" else "$it backup folder${if (it == 1) "" else "s"}" }, action = { source = name; model.loadDevices() }) } }
             else {
-                SourceStatus(model, source)
+                SyncedSourceStatus(model, source)
                 val selected = archives.filter { it.name == source }
-                if (selected.isEmpty()) EmptyState("No $source backups listed", "Pull copies from your node with Refresh. To start copying from this phone, open Auto sync in Settings.", if (source == "Photos") Icons.Outlined.PhotoLibrary else Icons.Outlined.Folder)
+                if (selected.isEmpty()) EmptyState("No $source backups listed", "Pull to refresh copies saved on your node. To start copying from this phone, open Auto sync in Settings.", if (source == "Photos") Icons.Outlined.PhotoLibrary else Icons.Outlined.Folder)
                 else Group { selected.forEach { folder ->
                     val root = if (folder.parent.endsWith("/iOS")) parentOf(folder.parent) else folder.parent
                     val device = model.devices.firstOrNull { it.optString("sync_root") == root }?.optString("label") ?: root.substringAfterLast('/')
@@ -224,13 +225,12 @@ import java.util.Date
                     // because the copies belong to the person rather than to
                     // the phone that sent them -- so this is where they go, on
                     // the same trash-then-purge terms as any other delete.
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.weight(1f)) { SettingRow(device, icon = Icons.Outlined.Folder, detail = if (root == model.settings().getString("root", "")) "This device" else source, action = { archive = folder.path }) }
-                        IconButton(onClick = { discard = folder }, enabled = !model.busy) { Icon(Icons.Outlined.DeleteOutline, "Delete this backup folder", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    SwipeToReveal("Delete", { discard = folder }, enabled = !model.busy) {
+                        SettingRow(device, icon = Icons.Outlined.Folder, detail = if (root == model.settings().getString("root", "")) "This device" else source, action = { archive = folder.path })
                     }
                 } }
             }
-        }
+        } }
     }
     discard?.let { folder ->
         val root = if (folder.parent.endsWith("/iOS")) parentOf(folder.parent) else folder.parent
@@ -243,6 +243,24 @@ import java.util.Date
         if (thisDevice) "Everything this phone has backed up here goes to Backup Trash, and Auto sync starts the folder again on its next pass. Emptying that trash is what frees the space on your node."
         else "Everything in it goes to Backup Trash. Emptying that trash is what frees the space on your node.",
         "Move to Backup Trash", { model.mutate("object_trash", "backups", mapOf("path" to folder.path), folder) }, dismiss)
+}
+
+/** The top of a Synced source page, laid out as on iOS: the overall sync state heads one section holding this source's latest backup and status. */
+@Composable private fun SyncedSourceStatus(model: AppModel, source: String) {
+    val credential = model.identity ?: return
+    var tick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(source) { while (true) { delay(1000); tick++ } }
+    val prefs = remember(tick, credential.scope) { model.settings() }
+    val running by remember(credential.scope) { androidx.work.WorkManager.getInstance(model.context).getWorkInfosByTagFlow(Backups.tag(credential.scope)) }
+        .collectAsState(emptyList())
+    val syncing = running.any { it.state == androidx.work.WorkInfo.State.RUNNING }
+    val latest = prefs.getLong("latest-$source", 0)
+    Group(if (syncing) "Syncing…" else if (prefs.getBoolean("Photos", false) || prefs.getBoolean("Files", false)) "Auto sync is on." else "Auto sync is off.", busy = syncing) {
+        SettingRow(if (source == "Photos") "Latest photo backed up" else "Latest file backed up",
+            if (latest == 0L) "Nothing yet" else DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(latest)))
+        SettingRow("Status", prefs.getString("status-$source", "Sync is off.").orEmpty(), valueLines = 4)
+        prefs.getString("error-$source", null)?.let { Note(it, error = true) }
+    }
 }
 
 @Composable private fun SourceStatus(model: AppModel, source: String) {

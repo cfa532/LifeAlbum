@@ -93,13 +93,7 @@ import kotlin.math.roundToInt
                     if (result.optString("status") != "ready" || result.optString("content_id") != item.cid) return@withContext null
                     val bytes = Base64.getDecoder().decode(result.getString("bytes")); check(bytes.size <= 128 * 1024)
                     BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                } else if (item.mime.startsWith("image/")) {
-                    if (item.size <= 0) return@withContext null
-                    val bytes = c.range(item, 0, minOf(item.size, 524288).toInt())
-                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }; BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-                    val options = BitmapFactory.Options().apply { inSampleSize = maxOf(1, maxOf(bounds.outWidth, bounds.outHeight) / 240) }
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
-                } else null
+                } else if (item.mime.startsWith("image/")) imageCover(c, item) else null
                 ensureActive()
                 if (model.identity?.scope != held.scope) return@withContext null
                 if (cover != null) CoverCache.save(model.context, held.scope, item, cover)
@@ -127,6 +121,35 @@ private const val CoverWash = 0.06f
     }
 }
 
+/**
+ * A photo cover, from the embedded EXIF thumbnail when the file has one and
+ * otherwise from the complete file, as on iOS. A truncated JPEG decodes without
+ * error into a partly blank picture, so a prefix is never decoded as the image.
+ */
+private suspend fun imageCover(client: DriveClient, item: DriveObject): Bitmap? {
+    if (item.size <= 0 || item.size > 64L * 1024 * 1024) return null
+    val chunk = 1024L * 1024
+    val prefix = client.range(item, 0, minOf(item.size, chunk).toInt())
+    val exif = runCatching { android.media.ExifInterface(prefix.inputStream()) }.getOrNull()
+    val orientation = exif?.getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1) ?: 1
+    runCatching { exif?.thumbnailBitmap }.getOrNull()?.let { return oriented(it, orientation) }
+    val bytes = if (prefix.size.toLong() == item.size) prefix else java.io.ByteArrayOutputStream(item.size.toInt()).apply {
+        write(prefix)
+        while (size() < item.size) { currentCoroutineContext().ensureActive(); write(client.range(item, size().toLong(), minOf(item.size - size(), chunk).toInt())) }
+    }.toByteArray()
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }; BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    val image = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = maxOf(1, maxOf(bounds.outWidth, bounds.outHeight) / 240) }) ?: return null
+    return oriented(image, orientation)
+}
+
+/** Applies an EXIF orientation. */
+private fun oriented(image: Bitmap, orientation: Int): Bitmap {
+    if (orientation == 1) return image
+    val matrix = android.graphics.Matrix()
+    when (orientation) { 2 -> matrix.setScale(-1f, 1f); 3 -> matrix.setRotate(180f); 4 -> matrix.setScale(1f, -1f); 5 -> { matrix.setRotate(90f); matrix.postScale(-1f, 1f) }; 6 -> matrix.setRotate(90f); 7 -> { matrix.setRotate(270f); matrix.postScale(-1f, 1f) }; 8 -> matrix.setRotate(270f) }
+    return Bitmap.createBitmap(image, 0, 0, image.width, image.height, matrix, true)
+}
+
 @Composable fun PreviewScreen(model: AppModel, item: DriveObject, dismiss: () -> Unit) {
     var file by remember(item.id, item.cid) { mutableStateOf<File?>(null) }; var error by remember(item.id, item.cid) { mutableStateOf<String?>(null) }
     val streaming = item.mime.startsWith("video/") || item.mime.startsWith("audio/")
@@ -146,11 +169,7 @@ private const val CoverWash = 0.06f
                         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }; BitmapFactory.decodeFile(file!!.path, bounds)
                         val image = BitmapFactory.decodeFile(file!!.path, BitmapFactory.Options().apply { inSampleSize = maxOf(1, maxOf(bounds.outWidth, bounds.outHeight) / 4096) })
                         val orientation = runCatching { android.media.ExifInterface(file!!.path).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1) }.getOrDefault(1)
-                        if (image == null || orientation == 1) image else {
-                            val matrix = android.graphics.Matrix()
-                            when (orientation) { 2 -> matrix.setScale(-1f, 1f); 3 -> matrix.setRotate(180f); 4 -> matrix.setScale(1f, -1f); 5 -> { matrix.setRotate(90f); matrix.postScale(-1f, 1f) }; 6 -> matrix.setRotate(90f); 7 -> { matrix.setRotate(270f); matrix.postScale(-1f, 1f) }; 8 -> matrix.setRotate(270f) }
-                            Bitmap.createBitmap(image, 0, 0, image.width, image.height, matrix, true)
-                        }
+                        image?.let { oriented(it, orientation) }
                     }; decoded = true }
                     var scale by remember(item.id, item.cid) { mutableFloatStateOf(1f) }; var x by remember(item.id, item.cid) { mutableFloatStateOf(0f) }; var y by remember(item.id, item.cid) { mutableFloatStateOf(0f) }
                     bitmap?.let { image ->

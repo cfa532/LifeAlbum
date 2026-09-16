@@ -16,7 +16,7 @@ import java.io.File
 import java.util.concurrent.TimeUnit
 
 object Backups {
-    private fun tag(scope: String) = "backups-$scope"
+    fun tag(scope: String) = "backups-$scope"
     fun schedule(context: Context, credential: Credential, now: Boolean = false) {
         val prefs = context.getSharedPreferences("sync-${credential.scope}", Context.MODE_PRIVATE)
         val manager = WorkManager.getInstance(context)

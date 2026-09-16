@@ -147,6 +147,15 @@ func (s *service) shareEntry(u *user, d *device, request request) (map[string]an
 	if err != nil || kind == "upload" && area != "files" {
 		return nil, errors.New("lifedrive.share.invalid_path")
 	}
+	if area == "backups" {
+		// Publish from the container holding the object.
+		if owner, err = s.resolveBackupOwner(u, path); err != nil {
+			return nil, err
+		}
+		if s.fatal || u.State != "active" || !active(d) {
+			return nil, errors.New("device access revoked or not enrolled")
+		}
+	}
 	if s.stagedMutationPending(u.ID, area, request) {
 		return nil, errors.New("This backup is still being prepared on your node. Try sharing it shortly.")
 	}

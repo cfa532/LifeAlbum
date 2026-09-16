@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"log"
+	"strings"
 	"time"
 )
 
@@ -34,6 +35,7 @@ func uploadPhase(name string) func() {
 const (
 	uploadScratchExt       = "lifedrive.upload-scratch/v1"
 	fileType               = byte(1)
+	databaseType           = byte(2)
 	uploadMinChunkSize     = 256 * 1024
 	uploadInitialChunkSize = 1 * 1024 * 1024
 	uploadMaxChunkSize     = 4 * 1024 * 1024
@@ -244,7 +246,7 @@ func (rt *runtime) uploadComplete(sid string, u *user, values map[string]string)
 func (rt *runtime) publishUpload(sid string, u *user, values map[string]string, actual int64, finalized bool) (map[string]any, error) {
 	target, err := uploadTargetPath(values["target_path"])
 	if err != nil {
-		return nil, fmt.Errorf("lifedrive.upload.complete_failed")
+		return nil, publishFailed("target_path", err, values["target_path"], u.DriveMID, values["scratch_mid"])
 	}
 	scratch, handle := values["scratch_mid"], values["upload_id"]
 	expected := values["expected_content_id"]
@@ -253,7 +255,7 @@ func (rt *runtime) publishUpload(sid string, u *user, values map[string]string, 
 		// private staging from last, then compare the expected immutable content
 		// before changing anything. Readers see last until the single CID commit.
 		if err := rt.resetUploadStage(sid, u); err != nil {
-			return nil, fmt.Errorf("lifedrive.upload.complete_failed")
+			return nil, publishFailed("reset_stage", err, target, u.DriveMID, scratch)
 		}
 		links, err := rt.rpc.FilesLs(sid, mimeiURL(u.DriveMID, "last", parentPath(target)))
 		if err != nil {
@@ -273,7 +275,7 @@ func (rt *runtime) publishUpload(sid string, u *user, values map[string]string, 
 		defer func() { _ = rt.resetUploadStage(sid, u) }()
 	}
 	if _, err := rt.ensureDirectory(sid, workPath(u, parentPath(target))); err != nil {
-		return nil, fmt.Errorf("lifedrive.upload.complete_failed")
+		return nil, publishFailed("ensure_directory", err, target, u.DriveMID, scratch)
 	}
 	targetWork := workPath(u, target)
 	if _, err := rt.rpc.FilesStat(sid, targetWork); err == nil && expected == "" {
@@ -291,17 +293,17 @@ func (rt *runtime) publishUpload(sid string, u *user, values map[string]string, 
 			}
 		} else {
 			if _, err := rt.rpc.MMBackup(sid, scratch, "upload", "delref=false"); err != nil {
-				return nil, fmt.Errorf("lifedrive.upload.complete_failed")
+				return nil, publishFailed("backup_scratch", err, target, u.DriveMID, scratch)
 			}
 		}
 	}
 	if expected != "" {
 		if err := rt.removeUploadStage(u, targetWork, false); err != nil {
-			return nil, fmt.Errorf("lifedrive.upload.complete_failed")
+			return nil, publishFailed("remove_stage", err, target, u.DriveMID, scratch)
 		}
 	}
 	if err := rt.rpc.FilesCopy(sid, mimeiURL(scratch, "last", "/"), targetWork, false); err != nil {
-		return nil, fmt.Errorf("lifedrive.upload.complete_failed")
+		return nil, publishFailed("copy", err, target, u.DriveMID, scratch)
 	}
 	contentID := ""
 	if stat, err := rt.rpc.FilesStat(sid, targetWork); err == nil {
@@ -316,16 +318,16 @@ func (rt *runtime) publishUpload(sid string, u *user, values map[string]string, 
 	rootCID, err := rt.rpc.FilesFlush(sid, workRoot(u))
 	if err != nil {
 		rt.rollback(sid, u, func() { _ = rt.removeUploadStage(u, targetWork, true) })
-		return nil, fmt.Errorf("lifedrive.upload.complete_failed")
+		return nil, publishFailed("flush", err, target, u.DriveMID, scratch)
 	}
 	version, err := rt.rpc.MFSetCid(sid, u.DriveMID, rootCID)
 	if err != nil {
 		rt.rollback(sid, u, func() { _ = rt.removeUploadStage(u, targetWork, true) })
-		return nil, fmt.Errorf("lifedrive.upload.complete_failed")
+		return nil, publishFailed("set_cid", err, target, u.DriveMID, scratch)
 	}
 	// Read the committed tree back before reporting the file as stored.
 	if _, err := rt.rpc.FilesStat(sid, mimeiURL(u.DriveMID, "last", target)); err != nil {
-		return nil, fmt.Errorf("lifedrive.upload.complete_failed")
+		return nil, publishFailed("read_back", err, target, u.DriveMID, scratch)
 	}
 	// The copy in the drive is content addressed, so releasing the staging
 	// version leaves it intact and reclaims the duplicate reference.
@@ -360,10 +362,12 @@ func (rt *runtime) publishUpload(sid string, u *user, values map[string]string, 
 func (rt *runtime) resetUploadStage(sid string, u *user) error {
 	defer uploadPhase("tree_reset")()
 	committed := mimeiURL(u.DriveMID, "last", "/")
-	if _, err := rt.rpc.FilesStat(sid, committed); err != nil {
+	// Listings, not FilesStat: a directory stat walks the whole drive tree.
+	// See childExists.
+	if _, err := rt.rpc.FilesLs(sid, committed); err != nil {
 		return err
 	}
-	if _, err := rt.rpc.FilesStat(sid, workRoot(u)); err == nil {
+	if exists, err := rt.childExists(sid, parentPath(workRoot(u)), baseName(workRoot(u))); err == nil && exists {
 		if err := rt.removeUploadStage(u, workRoot(u), true); err != nil {
 			return err
 		}
@@ -415,4 +419,28 @@ func validMID(value string) bool {
 		}
 	}
 	return true
+}
+
+// publishFailed logs which publication step failed and why, then returns the
+// unchanged client-facing code. Every step used to report the same code with
+// the cause discarded, so a queue whose conversions kept failing could not be
+// diagnosed. The target path, name and drive/scratch identifiers are removed
+// from the logged cause.
+func publishFailed(step string, err error, target string, identifiers ...string) error {
+	reason := ""
+	if err != nil {
+		reason = err.Error()
+	}
+	for _, private := range []string{target, parentPath(target), baseName(target)} {
+		if private != "" && private != "/" {
+			reason = strings.ReplaceAll(reason, private, "<path>")
+		}
+	}
+	for _, id := range identifiers {
+		if id != "" {
+			reason = strings.ReplaceAll(reason, id, "<id>")
+		}
+	}
+	log.Printf("LifeDrive upload publish failed step=%s error=%q", step, reason)
+	return fmt.Errorf("lifedrive.upload.complete_failed")
 }

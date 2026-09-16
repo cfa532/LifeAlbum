@@ -30,11 +30,14 @@ type leitherRPC struct {
 	MMClose      func(string) error
 	MMGetRight   func(string, string, string) (uint64, error)
 	MFSetData    func(string, []byte, int64) (int, error)
-	MFTruncate   func(string, int64) error
-	MFGetData    func(string, int64, int) ([]byte, error)
-	MFReaddir    func(string, int) (any, error)
-	MMBackup     func(string, string, string, ...string) (string, error)
-	RunMApp      func(string, map[string]string, []any) (any, error)
+	// Node-staged uploads are added to IPFS from this node's disk. See
+	// addStagedFile.
+	IpfsAdd    func(string, string) (string, error)
+	MFTruncate func(string, int64) error
+	MFGetData  func(string, int64, int) ([]byte, error)
+	MFReaddir  func(string, int) (any, error)
+	MMBackup   func(string, string, string, ...string) (string, error)
+	RunMApp    func(string, map[string]string, []any) (any, error)
 	// Reads served natively, so they never re-enter the interpreter. See
 	// native_reads.go.
 	MMOpenUrl     func(string, string) (string, error)
@@ -53,6 +56,7 @@ type leitherRPC struct {
 	MFSetCid   func(string, string, string) (string, error)
 	RepoStat   func(string) (any, error)
 	MMDelVers  func(string, string, ...string) (any, error)
+	MMAddRef   func(string, string, ...string) (int, error)
 	IpfsPinAdd func(string, bool, string) error
 }
 
@@ -69,6 +73,10 @@ type lsLink struct {
 type runtime struct {
 	cfg config
 	rpc leitherRPC
+	// probe answers quickly or not at all; see probeFiles.
+	probe struct {
+		FilesLs func(string, string) ([]lsLink, error)
+	}
 	// Guards `sessions` alone. Requests no longer hold the service lock across
 	// a Leither call, so two of them can be logging in at the same time, and a
 	// Go map does not survive that.
@@ -115,18 +123,44 @@ func newRuntime(cfg config) *runtime {
 	client.Timeout = 45 * time.Second
 	rt := &runtime{cfg: cfg, sessions: map[string]session{}}
 	client.UseService(&rt.rpc)
-	// Finalizing a large staged video can outlast ordinary metadata/chunk RPCs.
-	// Give only MMBackup a longer deadline, within the HTTP server's five-minute
-	// response window; do not slow failure detection for other operations.
+	// Finalizing a large staged video can outlast ordinary metadata/chunk RPCs,
+	// and MFSetCid pins the whole drive tree recursively (51 seconds for a
+	// 12,210-block backup drive, growing with the drive), and IpfsAdd imports a
+	// whole received file. Give only these calls a longer deadline, within the
+	// HTTP server's five-minute response window; do not slow failure detection
+	// for other operations.
 	commitClient := core.NewClient(strings.TrimRight(cfg.Upstream, "/") + "/webapi/")
 	commitClient.Timeout = 3 * time.Minute
 	var commitRPC struct {
 		MMBackup func(string, string, string, ...string) (string, error)
+		MFSetCid func(string, string, string) (string, error)
+		IpfsAdd  func(string, string) (string, error)
 	}
 	commitClient.UseService(&commitRPC)
+	probeClient := core.NewClient(strings.TrimRight(cfg.Upstream, "/") + "/webapi/")
+	probeClient.Timeout = probeTimeout
+	probeClient.UseService(&rt.probe)
 	rt.rpc.MMBackup = commitRPC.MMBackup
+	rt.rpc.MFSetCid = commitRPC.MFSetCid
+	// Adding a large received file imports all of it before returning.
+	rt.rpc.IpfsAdd = commitRPC.IpfsAdd
 	return rt
 }
+
+// probeTimeout bounds the node-Files responsiveness check. A healthy listing
+// of the work root answers in well under a second.
+const probeTimeout = 15 * time.Second
+
+// probeFiles lists the node-Files work root with a short deadline. On
+// 2026-09-16 every node-Files call hung for minutes while mm:// reads still
+// answered; committing then only piles waiting calls into Leither.
+func (rt *runtime) probeFiles(sid string) error {
+	if _, err := rt.probe.FilesLs(sid, "/lifedrive-work"); err != nil {
+		return fmt.Errorf("leither files unresponsive: %v", err)
+	}
+	return nil
+}
+
 func (rt *runtime) command(args ...string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()

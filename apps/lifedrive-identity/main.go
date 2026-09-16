@@ -58,6 +58,14 @@ type service struct {
 	uploadBusy       map[string]bool
 	uploadAdmissions int
 	lastIngress      time.Time
+	// commitRequested marks users who asked for their queued backups to be
+	// committed now; commitBackoff paces retries per container. See
+	// commit_policy.go.
+	commitRequested map[string]bool
+	commitBackoff   map[string]backoff
+	// backupPaths caches which container holds a read path. See
+	// resolveBackupOwner.
+	backupPaths map[string]cachedContainer
 }
 type request struct {
 	Op     string            `json:"op"`
@@ -73,6 +81,12 @@ type upload struct {
 	Size, Offset, Expires                           int64
 	Local, Accepted, Complete                       bool
 	MediaType, ImportedCID                          string
+	// AcceptedAt is when the node took responsibility for the file; the commit
+	// policy uses the oldest one. Zero for uploads accepted by earlier builds.
+	AcceptedAt int64
+	// Failed is why conversion stopped for good: the target path already holds
+	// different content. The received file is kept and no longer retried.
+	Failed string
 }
 
 // Backups must survive an overnight suspension. Keep the existing short idle
@@ -392,6 +406,11 @@ func (s *service) dispatch(key string, r request) (any, error) {
 			}
 		}
 		return map[string]any{"sync_root": root}, nil
+	case "backups.commit":
+		// Commit this user's queued backups on the next pass instead of in
+		// quiet hours, so the user's other nodes receive them. See
+		// commit_policy.go.
+		return s.requestCommit(u), nil
 	case "identity.get":
 		return s.binding(u, d), nil
 	case "upload_status":
@@ -720,6 +739,9 @@ func (s *service) manage(u *user, d *device, r request) (any, error) {
 		if target == nil || active(target) {
 			return nil, errors.New("device not found")
 		}
+		if validMID(target.BackupMID) {
+			u.RetiredBackupMIDs = append(u.RetiredBackupMIDs, target.BackupMID)
+		}
 		delete(u.Devices, target.ID)
 		for id, i := range s.state.Invitations {
 			if i.DeviceID == target.ID {
@@ -812,15 +834,32 @@ func (s *service) lockDrive(mid string) func() {
 // who may write (revocation, suspension, recovery) waits for in-flight changes
 // in either container rather than letting one commit after it.
 func (s *service) lockUser(u *user) func() {
-	unlockFiles := s.lockDrive(u.DriveMID)
-	if u.BackupMID == "" || u.BackupMID == u.DriveMID {
-		return unlockFiles
+	unlocks := []func(){s.lockDrive(u.DriveMID)}
+	// Backup containers in backupContainers order: devices, then legacy.
+	for _, mid := range s.backupContainers(u) {
+		if mid != u.DriveMID {
+			unlocks = append(unlocks, s.lockDrive(mid))
+		}
 	}
-	unlockBackups := s.lockDrive(u.BackupMID)
 	return func() {
-		unlockBackups()
-		unlockFiles()
+		for i := len(unlocks) - 1; i >= 0; i-- {
+			unlocks[i]()
+		}
 	}
+}
+
+// clientValues drops authority fields a client must never supply; the service
+// injects them from the authenticated journal.
+func clientValues(values map[string]string) map[string]string {
+	v := map[string]string{}
+	for k, value := range values {
+		switch k {
+		case "sid", "owner_sid", "aid", "ver", "drive_mid", "user_id", "identity_mid", "scratch_mid", "target_path", "household_user", "backup_mid", "source_mid", "storage_area":
+			continue
+		}
+		v[k] = value
+	}
+	return v
 }
 
 func serialDriveOperation(op string) bool {
@@ -875,6 +914,30 @@ func (s *service) entry(u *user, d *device, r request) (any, error) {
 		}
 		return result, err
 	}
+	// Backups span each device's container plus the legacy one (after the
+	// staged-read check, which needs no container): listings
+	// merge them, and every other operation goes to the container holding its
+	// path. See backup_containers.go.
+	backupsUnion := false
+	if area == "backups" && len(s.backupContainers(u)) > 1 {
+		switch r.Op {
+		case "drive_list", "trash_list":
+			backupsUnion = true
+		case "object_trash", "trash_restore", "object_purge":
+			// A device's folder can exist both in its own container and in the
+			// legacy one; removing or restoring it must apply to every copy.
+			return s.backupMutationAll(u, d, r.Op, clientValues(r.Values))
+		default:
+			if path := backupRequestPath(r.Op, r.Values); path != "" {
+				if owner, err = s.resolveBackupOwner(u, path); err != nil {
+					return nil, err
+				}
+				if s.fatal || u.State != "active" || !active(d) {
+					return nil, errors.New("device access revoked or not enrolled")
+				}
+			}
+		}
+	}
 	// Local ingestion is independent of the drive/IPFS mutation gate.
 	if (r.Op == "upload_begin" && area == "backups" && r.Values["node_staging"] == "1") ||
 		(strings.HasPrefix(r.Op, "upload_") && s.uploads[r.Values["upload_id"]].Local) {
@@ -893,14 +956,7 @@ func (s *service) entry(u *user, d *device, r request) (any, error) {
 	if s.stagedMutationPending(u.ID, area, r) {
 		return nil, errors.New("This backup is being prepared on your node. Try again shortly.")
 	}
-	v := map[string]string{}
-	for k, value := range r.Values {
-		switch k {
-		case "sid", "owner_sid", "aid", "ver", "drive_mid", "user_id", "identity_mid", "scratch_mid", "target_path", "household_user", "backup_mid", "source_mid", "storage_area":
-			continue
-		}
-		v[k] = value
-	}
+	v := clientValues(r.Values)
 	id := v["upload_id"]
 	if r.Op == "upload_begin" {
 		for expiredID, a := range s.uploads {
@@ -944,11 +1000,26 @@ func (s *service) entry(u *user, d *device, r request) (any, error) {
 			return nil, errors.New("backup container unavailable")
 		}
 		v["source_mid"] = u.BackupMID
+		if len(s.backupContainers(u)) > 1 {
+			source, err := s.resolveBackupOwner(u, r.Values["source_path"])
+			if err != nil {
+				return nil, err
+			}
+			if s.fatal || u.State != "active" || !active(d) {
+				return nil, errors.New("device access revoked or not enrolled")
+			}
+			v["source_mid"] = source.DriveMID
+		}
 		op = "object_copy"
 	}
-	s.mu.Unlock()
-	result, err := s.runtime.entry(owner, op, v, r.Chunk)
-	s.mu.Lock()
+	var result map[string]any
+	if backupsUnion {
+		result, err = s.listBackupContainers(u, op, v)
+	} else {
+		s.mu.Unlock()
+		result, err = s.runtime.entry(owner, op, v, r.Chunk)
+		s.mu.Lock()
+	}
 	if err != nil && r.Op == "drive_list" {
 		if root, e := normalizeDirectory(r.Values["path"]); e == nil && s.hasStagedDirectory(u.ID, area, root) {
 			// Show the queued subtree while marking the committed read as
@@ -1026,6 +1097,13 @@ func (s *service) file(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	owner, scopeErr := storageUser(u, t.Area)
+	if scopeErr == nil && t.Area == "backups" {
+		// Releases s.mu, so authority is checked again.
+		owner, scopeErr = s.resolveBackupOwner(u, t.Path)
+		if scopeErr == nil && (s.fatal || u.State != "active" || !active(u.Devices[t.DeviceID])) {
+			scopeErr = errors.New("device access revoked")
+		}
+	}
 	s.mu.Unlock()
 	if scopeErr != nil {
 		w.WriteHeader(403)

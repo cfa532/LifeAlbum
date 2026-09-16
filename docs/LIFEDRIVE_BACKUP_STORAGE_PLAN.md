@@ -1,6 +1,6 @@
 # LifeDrive Backup Storage Plan
 
-**Status:** Approved direction, not implemented beyond Phase 1 groundwork
+**Status:** Implemented in source (identity service, Android, iOS); compile-checked, not deployed or verified on a node
 **Date:** 2026-09-16
 **Leither version observed:** V0.24.23 (minipc)
 **Scope:** How accepted phone backups become committed MiMei data, how drives are
@@ -98,9 +98,9 @@ Each phase is useful on its own if later assumptions prove wrong.
 | 3. MiMei per device | User MiMei with `MMAddRef` to Files, Identity and each device backup MiMei; Synced lists devices from references plus the legacy archive | Each device's commit pins only its own tree; devices do not block one another |
 | 4. Commit now and retention | "Commit now" control; retain only the last N versions of each device MiMei | Other nodes receive new data on request; deleted backups release space |
 
-### Phase 1 detail (partly built, not committed)
+### Phase 1 detail
 
-Built in `apps/lifedrive-identity` and deployed to minipc for testing:
+Implemented in `apps/lifedrive-identity` (`staged_uploads.go`, `commit_policy.go`):
 
 - Batches group accepted uploads by user and storage area, up to 64 files or
   512 MiB.
@@ -121,30 +121,64 @@ Built in `apps/lifedrive-identity` and deployed to minipc for testing:
 - Commit failures log the step (`add`, `copy`, `flush`, `set_cid`, `read_back`)
   with paths and identifiers redacted.
 
-Remaining for Phase 1: the commit trigger policy (idle window, manual request,
-queue size) and the Leither responsiveness probe with backoff.
+- A backups queue (per user and device) is committed when any of these holds:
+  node local time is 02:00–05:00; the user requested it (`backups.commit`); 500
+  files or 2 GiB are waiting; or the oldest accepted file is 24 hours old
+  (uploads accepted before `AcceptedAt` existed count as old).
+- Each batch first lists `/lifedrive-work` with a 15-second deadline. A failed
+  attempt that commits nothing backs off per container: 1 minute, doubling to
+  30 minutes. Device-container creation backs off the same way.
+- `backups.commit` returns `queued_files` and `queued_bytes`; the request clears
+  once the user has nothing left to commit.
 
 Client note: iOS accepts only `staged` or `committed` when an upload completes.
 A `failed` state can occur only when a content-addressed backup name already holds
 different content, which is not expected in practice.
 
+### Phase 2 detail
+
+Android (`BackupWorker.kt`) and iOS (`AutoSync.swift`) send new photos to
+`…/Photos/YYYY/MM/` by capture date in the phone's time zone. Files-source
+backups keep the user's folder structure. A photo already saved under the flat
+layout stays there: Android reuses a receipt's target when the content digest
+and saved size match; iOS keeps receipted photos' recorded paths.
+
 ### Phase 3 detail
 
-- Provisioning a paired device creates its backup MiMei and adds a reference from
-  the user MiMei, then commits the user MiMei.
-- Uploads from a device are staged and committed to that device's MiMei.
-- Another device may browse a device MiMei through the node. Deleting another
-  device's backups (Synced → Delete) goes through the same per-MiMei gate.
-- Removing a device keeps its backup MiMei unless the user deletes the backups.
-- Synced on iOS, Android and web enumerates the user MiMei's device references
-  and the legacy archive.
+Implemented in `apps/lifedrive-identity/backup_containers.go`. Clients are
+unchanged, because the `backups` storage area became the union of containers:
+
+- A device's container (`lifedrive.device-backups/v1`, deterministic mark
+  `device-backups:<device-id>`) is created on its first commit, together with
+  the user MiMei (`lifedrive.user-root/v1`, database type, mark
+  `user-root:<user-id>`), which references Files, Identity, the legacy container
+  and every device container, and is committed with `MMBackup`.
+- A device's folder keeps its path (`/Phone sync <id>/…`) inside its own
+  container, so a path means the same object in any container.
+- `drive_list` and `trash_list` merge all containers; a listing below the root
+  asks only the containers holding that folder, and a container that fails marks
+  the result `truncated`.
+- Reads, moves, copies, folder creation, shares, file tickets and
+  copy-to-Files go to the first container holding the path; a new path under a
+  device's sync folder belongs to that device, otherwise to the legacy container.
+  Read lookups are cached for 30 seconds so a ranged read does not list a large
+  folder on every chunk.
+- Trash, restore and purge apply to every container holding the path, because a
+  device folder can exist both in its own container and in the legacy one.
+- Revocation takes the Files gate and every backup-container gate.
+- Forgetting a device keeps its container in the backups area
+  (`retired_backup_mids`).
+- Uploads committed to the legacy container by earlier builds are recognised
+  there and not committed again.
 
 ### Phase 4 detail
 
-- "Commit now" explains its purpose: making new backups available on the user's
-  other nodes immediately.
-- Old versions keep their roots pinned until deleted. Each device MiMei keeps
-  the last N versions (N to be decided) so that deleted backups release space.
+- "Commit now" is on the Synced source page on Android and iOS, with the footer
+  "Your node commits new backups overnight. Your other nodes receive them after
+  that, or right away when you commit now." The web client has no button yet.
+- The service records each version it commits to a device container and deletes
+  versions beyond the last 10 with `MMDelVers`, so deleted backups release
+  space. The legacy container is not pruned.
 
 ## 5. Assumptions and fallbacks
 
@@ -187,12 +221,17 @@ different content, which is not expected in practice.
 
 ## 8. Current state (2026-09-16)
 
-- minipc runs the Phase 1 groundwork build; its previous binary is kept under
-  `lifedrive-identity-linux-amd64.backup-<timestamp>`.
-- Testing stopped because the node Files tree was unresponsive.
+- minipc runs an earlier Phase 1 groundwork build; its previous binary is kept
+  under `lifedrive-identity-linux-amd64.backup-<timestamp>`. The implementation
+  above is not deployed.
+- Testing stopped because the node Files tree was unresponsive. Nothing in
+  phases 1–4 has been exercised against Leither; the checks in section 6 apply,
+  plus: a device container and user MiMei are created on first commit; merged
+  listings and trash operations across containers; version deletion with
+  `MMDelVers`; and new photos landing in year/month folders.
 - Accepted uploads from the Mate 30 and the emulator are safe in `incoming/`.
 - Leftover test MiMei in the owner's space: `x3FEpPLzM-x5AH8hgezg-AKvqMG`,
   `JvN-DM5tu-rt8Xukt1EqFlZB6Um`, `hXniOvHPiVMJfhsXnV7S5emTaYa`.
 - About ten uploads still record staging MiMei from the previous design; release
   them after Leither is healthy.
-- Identity-service changes are not committed to Git.
+- Source changes are not committed to Git.

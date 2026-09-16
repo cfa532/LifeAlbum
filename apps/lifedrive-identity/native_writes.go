@@ -131,12 +131,16 @@ func (rt *runtime) ensureDirectory(sid, path string) ([]string, error) {
 	created := []string{}
 	current := ""
 	for _, part := range parts {
+		parent := current
+		if parent == "" {
+			parent = "/"
+		}
 		current += "/" + part
-		if _, err := rt.rpc.FilesStat(sid, current); err == nil {
+		if exists, err := rt.childExists(sid, parent, part); err == nil && exists {
 			continue
 		}
 		if err := rt.rpc.FilesMkdir(sid, current, false); err != nil {
-			if _, statErr := rt.rpc.FilesStat(sid, current); statErr != nil {
+			if exists, listErr := rt.childExists(sid, parent, part); listErr != nil || !exists {
 				return created, err
 			}
 			continue
@@ -144,6 +148,23 @@ func (rt *runtime) ensureDirectory(sid, path string) ([]string, error) {
 		created = append(created, current)
 	}
 	return created, nil
+}
+
+// childExists reports whether dir holds an entry called name. It lists dir
+// rather than calling FilesStat on the entry: FilesStat on a directory walks
+// its whole subtree to total the size, which took over 45 seconds on a
+// 12,210-block drive, and these callers only need to know that it exists.
+func (rt *runtime) childExists(sid, dir, name string) (bool, error) {
+	links, err := rt.rpc.FilesLs(sid, dir)
+	if err != nil {
+		return false, err
+	}
+	for _, link := range links {
+		if link.Name == name {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func (rt *runtime) folderCreate(sid string, u *user, values map[string]string) (map[string]any, error) {

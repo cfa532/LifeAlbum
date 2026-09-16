@@ -56,14 +56,19 @@ func TestStagingCleanupBoundary(t *testing.T) {
 			rt := &runtime{}
 			configureStagingCleanup(t, rt)
 			removed, copied, loggedOut := false, false, false
-			rt.rpc.FilesStat = func(sid, p string) (any, error) {
+			// Existence is checked by listing, never FilesStat, which walks a
+			// whole directory subtree.
+			rt.rpc.FilesLs = func(sid, p string) ([]lsLink, error) {
 				if sid != "household" {
 					t.Fatal("read used administrator")
 				}
 				if failure == "read" {
 					return nil, errors.New("read denied")
 				}
-				return map[string]any{}, nil
+				if p == parentPath(workRoot(u)) {
+					return []lsLink{{Name: baseName(workRoot(u)), Type: 1}}, nil
+				}
+				return nil, nil
 			}
 			rt.rpc.FilesRm = func(sid, p string, recursive, flush bool) error {
 				if sid != "node-maintenance" || p != workRoot(u) || !recursive || flush {

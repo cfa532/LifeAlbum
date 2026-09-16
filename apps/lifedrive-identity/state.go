@@ -26,22 +26,36 @@ type device struct {
 	// The top-level backup folder this phone's auto sync writes to, reported by
 	// the phone itself, so the Synced page can name the device behind a folder.
 	SyncRoot string `json:"sync_root,omitempty"`
+	// BackupMID is this device's own backup container, created on its first
+	// queued backup; BackupVersions are the versions this service committed
+	// to it, oldest first, for retention. See backup_containers.go.
+	BackupMID      string   `json:"backup_mid,omitempty"`
+	BackupVersions []string `json:"backup_versions,omitempty"`
 }
 type user struct {
 	ID   string `json:"user_id"`
 	Name string `json:"display_name"`
 	Bio  string `json:"bio"`
 	// The profile picture: an IPFS CID pinned on this node, and its image type.
-	AvatarCID       string             `json:"avatar_cid,omitempty"`
-	AvatarMediaType string             `json:"avatar_media_type,omitempty"`
-	AuthorityUID    string             `json:"authority_uid"`
-	BackupMID       string             `json:"backup_mid"`
-	DriveMID        string             `json:"drive_mid"`
-	IdentityMID     string             `json:"identity_mid"`
-	Admin           bool               `json:"administrator"`
-	State           string             `json:"state"`
-	Revision        uint64             `json:"revision"`
-	Devices         map[string]*device `json:"devices"`
+	AvatarCID       string `json:"avatar_cid,omitempty"`
+	AvatarMediaType string `json:"avatar_media_type,omitempty"`
+	AuthorityUID    string `json:"authority_uid"`
+	// BackupMID is the shared backup container every device wrote to before
+	// each device had its own; it stays readable as the legacy archive.
+	BackupMID string `json:"backup_mid"`
+	// RootMID references the user's containers so one synchronization carries
+	// them together. See backup_containers.go.
+	RootMID string `json:"root_mid,omitempty"`
+	// RetiredBackupMIDs are backup containers of devices whose records were
+	// forgotten. The backups belong to the user, not the device, so they stay
+	// in the backups area.
+	RetiredBackupMIDs []string           `json:"retired_backup_mids,omitempty"`
+	DriveMID          string             `json:"drive_mid"`
+	IdentityMID       string             `json:"identity_mid"`
+	Admin             bool               `json:"administrator"`
+	State             string             `json:"state"`
+	Revision          uint64             `json:"revision"`
+	Devices           map[string]*device `json:"devices"`
 }
 type invitation struct {
 	ID         string `json:"id"`

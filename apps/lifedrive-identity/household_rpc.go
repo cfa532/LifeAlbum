@@ -105,7 +105,11 @@ func (s *service) householdRPC() http.Handler {
 		if !refused {
 			var err error
 			owner, err = storageUser(account, ticket.Area)
-			refused = err != nil
+			if err == nil && ticket.Area == "backups" {
+				// Releases s.mu, so authority is checked again below.
+				owner, err = s.resolveBackupOwner(account, ticket.Path)
+			}
+			refused = err != nil || s.fatal || account.State != "active" || !active(account.Devices[ticket.DeviceID])
 		}
 		s.mu.Unlock()
 		if refused {

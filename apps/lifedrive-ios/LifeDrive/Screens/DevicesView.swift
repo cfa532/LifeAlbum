@@ -82,15 +82,6 @@ struct DevicesView: View {
                     deviceRow(currentDevices[index])
                 }
             }
-            if !formerDevices.isEmpty {
-                Section {
-                    DisclosureGroup("Former devices (\(formerDevices.count))") {
-                        ForEach(formerDevices.indices, id: \.self) { index in
-                            deviceRow(formerDevices[index])
-                        }
-                    }
-                } footer: { Text("These no longer have access. The node keeps them as a record of what was once paired.") }
-            }
             if !model.members.isEmpty {
                 Section("People on this node") {
                     ForEach(model.members.indices, id: \.self) { index in
@@ -100,7 +91,11 @@ struct DevicesView: View {
                 }
             }
         }
-        .disabled(working)
+        // model.busy covers the device operations themselves. Without it a
+        // second tap on Approve sent a second devices.approve for a request the
+        // first one had already claimed, and the node's refusal of the retry --
+        // not of the approval, which had worked -- was what reached the screen.
+        .disabled(working || model.busy)
         .overlay {
             if preparingInvitation {
                 VStack(spacing: 14) {
@@ -154,9 +149,9 @@ struct DevicesView: View {
     /// The node never deletes a device row: revoking one only marks it, and a
     /// browser session that times out is marked the same way, so every browser
     /// ever paired stays on this screen forever. A device that has just lost
-    /// access still belongs in the list -- removing access has to visibly
-    /// change something, and a session that expired this morning is the one
-    /// the owner is asking about -- so keep it for a day, then fold it away.
+    /// access still belongs here -- removing access has to visibly change
+    /// something, and a session that expired this morning is the one the owner
+    /// is asking about -- so keep it for a day, then drop it from the screen.
     private static let formerDeviceGrace = 24.0 * 60 * 60
 
     private func lostAccessAt(_ row: [String: HproseValue]) -> Int64? {
@@ -172,7 +167,6 @@ struct DevicesView: View {
         return Date().timeIntervalSince1970 - Double(lost) > Self.formerDeviceGrace
     }
     private var currentDevices: [[String: HproseValue]] { model.devices.filter { !isFormer($0) } }
-    private var formerDevices: [[String: HproseValue]] { model.devices.filter { isFormer($0) } }
 
     @ViewBuilder private func deviceRow(_ row: [String: HproseValue]) -> some View {
         VStack(alignment: .leading, spacing: 5) {

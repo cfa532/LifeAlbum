@@ -692,6 +692,12 @@ func (s *service) manage(u *user, d *device, r request) (any, error) {
 			return nil, errors.New("device history limit reached; contact the node administrator")
 		}
 		i := s.state.Invitations[v["request_id"]]
+		// An approval that already happened is neither expired nor mismatched,
+		// and reporting it as either sends the owner looking for a fault in an
+		// invitation that worked.
+		if i != nil && i.UserID == u.ID && i.Kind == "device" && i.State == "active" {
+			return nil, errors.New("this device was already approved")
+		}
 		if i == nil || i.UserID != u.ID || i.Kind != "device" || i.State != "requested" || i.Expires < now() || v["verification_code"] != digest(i.ID + i.PublicKey)[:8] {
 			return nil, errors.New("binding request expired or verification code differs")
 		}

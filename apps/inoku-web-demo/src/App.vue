@@ -987,9 +987,8 @@ async function rejectDelivery(delivery:PendingDelivery){
 // stays on this screen forever. A device that has just lost access still belongs
 // in the list -- removing access has to visibly change something, and a session
 // that expired this morning is the one the owner is asking about -- so keep it
-// for a day, then fold it away behind the toggle below the list.
+// for a day, then drop it from the screen.
 const formerDeviceGraceMs=24*60*60*1000;
-const showFormerDevices=ref(false);
 function isFormerDevice(row:DeviceRow){
   if(row.state==="active")return false;
   // No timestamp means a row from before this field existed, which is old by
@@ -998,8 +997,6 @@ function isFormerDevice(row:DeviceRow){
   return !lost||Date.now()-lost*1000>formerDeviceGraceMs;
 }
 const currentDevices=computed(()=>devices.value.filter(row=>!isFormerDevice(row)));
-const formerDevices=computed(()=>devices.value.filter(isFormerDevice));
-const listedDevices=computed(()=>showFormerDevices.value?[...currentDevices.value,...formerDevices.value]:currentDevices.value);
 async function loadDevices(){
   if(demoMode||!pairedBinding.value)return;
   const run=++devicesRun;devicesLoading.value=true;devicesError.value="";
@@ -1514,8 +1511,7 @@ onMounted(()=>{
             <div class="modal-footer"><button class="secondary-button" :disabled="deviceBusy" @click="inviteDevice('devices.invite')">Pair another device</button><button v-if="pairedBinding?.administrator" class="secondary-button" :disabled="deviceBusy" @click="inviteDevice('household.invite')">Invite another user</button></div>
             <p v-if="devicesError" class="capacity-error" role="alert">{{devicesError}}</p>
             <article v-for="row in pendingDevices" :key="row.request_id" class="transfer-row compact"><span class="transfer-type"><ShieldCheck :size="22"/></span><div class="transfer-main"><strong>{{row.label||'New device'}} is waiting for approval</strong><span>Match code: <code>{{row.verification_code}}</code></span></div><button class="text-button" :disabled="deviceBusy" @click="approveDevice(row)">Approve this device</button></article>
-            <article v-for="row in listedDevices" :key="row.id" class="transfer-row compact"><span class="transfer-type"><Wifi :size="22"/></span><div class="transfer-main"><strong>{{row.label||'Device'}}<template v-if="row.id===pairedBinding?.device_id"> · This device</template></strong><span>{{row.platform}} · {{row.state}}<template v-if="row.last_seen"> · last active {{new Date(row.last_seen*1000).toLocaleString()}}</template></span></div><template v-if="row.state==='active'"><button v-if="pairedBinding?.manage_devices||row.id===pairedBinding?.device_id" class="text-button" :disabled="deviceBusy" @click="renameDevice(row)">Rename</button><button v-if="pairedBinding?.manage_devices&&!row.manage_devices" class="text-button" :disabled="deviceBusy" @click="manageDevice('devices.promote',{device_id:row.id})">Allow device management</button><button v-if="pairedBinding?.manage_devices" class="danger-text-button" :disabled="deviceBusy" @click="removeDevice(row)">Remove access</button></template><button v-else-if="pairedBinding?.manage_devices" class="text-button" :disabled="deviceBusy" @click="forgetDevice(row)">Forget</button></article>
-            <button v-if="formerDevices.length" class="text-button" @click="showFormerDevices=!showFormerDevices">{{showFormerDevices?'Hide former devices':`Show ${formerDevices.length} former device${formerDevices.length===1?'':'s'}`}}</button>
+            <article v-for="row in currentDevices" :key="row.id" class="transfer-row compact"><span class="transfer-type"><Wifi :size="22"/></span><div class="transfer-main"><strong>{{row.label||'Device'}}<template v-if="row.id===pairedBinding?.device_id"> · This device</template></strong><span>{{row.platform}} · {{row.state}}<template v-if="row.last_seen"> · last active {{new Date(row.last_seen*1000).toLocaleString()}}</template></span></div><template v-if="row.state==='active'"><button v-if="pairedBinding?.manage_devices||row.id===pairedBinding?.device_id" class="text-button" :disabled="deviceBusy" @click="renameDevice(row)">Rename</button><button v-if="pairedBinding?.manage_devices&&!row.manage_devices" class="text-button" :disabled="deviceBusy" @click="manageDevice('devices.promote',{device_id:row.id})">Allow device management</button><button v-if="pairedBinding?.manage_devices" class="danger-text-button" :disabled="deviceBusy" @click="removeDevice(row)">Remove access</button></template><button v-else-if="pairedBinding?.manage_devices" class="text-button" :disabled="deviceBusy" @click="forgetDevice(row)">Forget</button></article>
             <template v-if="members.length"><div class="panel-heading"><h2>People on this node</h2></div><article v-for="member in members" :key="member.user_id" class="transfer-row compact"><div class="transfer-main"><strong>{{member.display_name||'Member'}}</strong><span>{{member.state}}{{member.administrator?' · administrator':''}}</span></div></article></template>
           </section>
         </section>

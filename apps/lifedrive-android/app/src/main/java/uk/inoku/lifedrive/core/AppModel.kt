@@ -303,11 +303,10 @@ class AppModel(val context: Context) {
         Uploads.add(context, held, uris, parent)
         if (identity?.scope == held.scope) toast = "Uploads queued. You can leave the app."
     }
-    fun resumeUploads(retry: Boolean = false) {
+    fun resumeUploads() {
         val held = identity ?: return
-        work { Uploads.resume(context, held, retry) }
+        work { Uploads.resume(context, held) }
     }
-    fun pauseUploads() { identity?.let { Uploads.pause(context, it.scope) } }
     private fun observeUploads() {
         uploadObserver?.cancel()
         val held = identity ?: return
@@ -332,7 +331,7 @@ class AppModel(val context: Context) {
                         ?: "Waiting for a connection or Android to start the upload…"
                     if (running.size > 1) "${running.size} uploads · $detail" else detail
                 } else if (relevant.any { it.state == WorkInfo.State.FAILED || it.state == WorkInfo.State.CANCELLED }) {
-                    "Uploads paused. Resume in Settings. ${pending.values.firstOrNull { it.isNotBlank() }.orEmpty()}"
+                    "Uploads stopped. They retry when you next open LifeDrive. ${pending.values.firstOrNull { it.isNotBlank() }.orEmpty()}"
                 } else ""
                 val finished = jobs.filter { it.state == WorkInfo.State.SUCCEEDED }.map { it.id.toString() }.toSet()
                 if ((finished - completed).isNotEmpty()) {

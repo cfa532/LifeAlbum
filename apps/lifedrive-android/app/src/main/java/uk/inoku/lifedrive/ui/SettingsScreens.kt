@@ -48,10 +48,7 @@ import java.util.Date
                     if (model.identity?.transport != "legacy") SettingRow("Auto sync", icon = Icons.Outlined.Sync, action = { navigate("sync") })
                     SettingRow("Sharing", icon = Icons.Outlined.Link, action = { navigate("sharing") })
                 }
-                Group {
-                    ActionRow("Resume uploads") { model.resumeUploads(retry = true) }
-                    if (model.uploadStatus.isNotEmpty()) Note(model.uploadStatus)
-                }
+                if (model.uploadStatus.isNotEmpty()) Group { Note(model.uploadStatus) }
                 if (model.identity?.transport != "legacy") Group("Files integration") {
                     var enabled by remember(model.identity?.scope) { mutableStateOf(model.settings().getBoolean("provider", false)) }
                     ToggleRow("Show LifeDrive in Files", enabled, enabled = !model.busy) { next -> model.exclusive {

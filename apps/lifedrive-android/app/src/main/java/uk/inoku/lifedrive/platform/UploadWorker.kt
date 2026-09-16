@@ -69,20 +69,17 @@ object Uploads {
                 .addTag(scope).addTag(tag(scope)).addTag("upload-job-$job").build()).result.get()
     }
 
-    suspend fun resume(context: Context, credential: Credential, retry: Boolean = false) = withContext(Dispatchers.IO) {
+    // Every queued job restarts when LifeDrive comes to the foreground, as on iOS,
+    // including jobs that were paused or exhausted their retries. KEEP leaves a
+    // job that is still scheduled or running alone.
+    suspend fun resume(context: Context, credential: Credential) = withContext(Dispatchers.IO) {
         queueLock.withLock {
             for (directory in queue(context, credential.scope).listFiles().orEmpty().sortedBy { it.lastModified() }) {
-                if (!File(directory, ".metadata.json").exists()) continue
-                val existing = WorkManager.getInstance(context).getWorkInfosForUniqueWork(name(credential.scope, directory.name)).get()
-                // Reopening the app must not undo an explicit pause or a terminal error.
-                if (retry || existing.none { it.state == WorkInfo.State.CANCELLED || it.state == WorkInfo.State.FAILED }) {
-                    enqueue(context, credential.scope, directory.name)
-                }
+                if (File(directory, ".metadata.json").exists()) enqueue(context, credential.scope, directory.name)
             }
         }
     }
 
-    fun pause(context: Context, scope: String) { WorkManager.getInstance(context).cancelAllWorkByTag(tag(scope)) }
 
     internal suspend fun releaseCopiedGrants(context: Context, scope: String) = queueLock.withLock {
         val needed = queue(context, scope).listFiles().orEmpty().mapNotNull { directory ->
@@ -169,7 +166,7 @@ class UploadWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
         catch (e: Exception) {
             val retry = runAttemptCount < 5 && e !is SecurityException && e !is IllegalArgumentException && runCatching { credential() }.isSuccess
             val reason = e.message.orEmpty().take(300)
-            val status = if (retry) "Retrying upload automatically. $reason" else "Upload paused. Use Resume uploads in Settings. $reason"
+            val status = if (retry) "Retrying upload automatically. $reason" else "Upload stopped. It retries when you next open LifeDrive. $reason"
             // Keep the reason when WorkManager clears transient progress between retries.
             if (directory.exists()) runCatching { File(directory, ".last-error").writeText(reason) }
             setProgress(workDataOf("status" to status))

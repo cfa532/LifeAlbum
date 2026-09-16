@@ -84,7 +84,8 @@ import java.io.File
                     CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                     val foreground = model.busy && model.transfer.isNotEmpty()
                     Text(if (foreground) model.transfer else model.uploadStatus, Modifier.weight(1f).padding(horizontal = 12.dp), style = MaterialTheme.typography.bodySmall)
-                    TextButton(onClick = { if (foreground) model.cancel() else model.pauseUploads() }) { Text(if (foreground) "Cancel" else "Pause") }
+                    // Background uploads have no Pause, as on iOS; only foreground work can be cancelled here.
+                    if (foreground) TextButton(onClick = model::cancel) { Text("Cancel") }
                 }
             }
         }

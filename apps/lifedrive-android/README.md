@@ -76,8 +76,9 @@ document icon. Compact list rows retain their icon, as on iOS.
 Files uploads are stored as individual WorkManager jobs, outside the screen's
 busy state. Picker read access is retained until a private durable copy is ready.
 Jobs survive navigation and app process recreation, wait for connectivity, and
-retain confirmed upload offsets. Pause leaves the local payload available;
-**Resume uploads** retries paused jobs. Reopening the app does not undo a pause.
+retain confirmed upload offsets. As on iOS, there is no pause or manual resume:
+every queued job restarts when LifeDrive returns to the foreground, including jobs
+that exhausted their automatic retries.
 Photos and selected-folder backups are separate jobs with the configured Wi-Fi
 policy. Changing or stopping backup jobs does not cancel manual Files uploads.
 

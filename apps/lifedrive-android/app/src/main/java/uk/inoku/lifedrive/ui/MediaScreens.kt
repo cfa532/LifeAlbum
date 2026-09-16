@@ -91,8 +91,8 @@ import kotlin.math.roundToInt
                     val bytes = Base64.getDecoder().decode(result.getString("bytes")); check(bytes.size <= 128 * 1024)
                     BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
                 } else if (item.mime.startsWith("image/")) {
-                    val result = c.call("file_read", mapOf("path" to item.readPath, "start" to "0", "count" to minOf(item.size, 524288).toString()))
-                    val bytes = Base64.getDecoder().decode(result.getString("bytes")); check(bytes.size <= 524288)
+                    if (item.size <= 0) return@withContext null
+                    val bytes = c.range(item, 0, minOf(item.size, 524288).toInt())
                     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }; BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
                     val options = BitmapFactory.Options().apply { inSampleSize = maxOf(1, maxOf(bounds.outWidth, bounds.outHeight) / 240) }
                     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)

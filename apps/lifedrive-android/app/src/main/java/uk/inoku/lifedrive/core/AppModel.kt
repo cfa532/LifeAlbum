@@ -277,6 +277,14 @@ class AppModel(val context: Context) {
         catch (e: Exception) { throw IllegalStateException("$completed of ${selected.size} items completed. ${e.message}", e) }
         finally { pendingPaths = emptySet(); revision++; refresh() }
     }
+    suspend fun downloadMedia(item: DriveObject) {
+        val held = identity ?: error("Connect to your node first")
+        transfer = "Downloading ${item.name} · 0%"
+        uk.inoku.lifedrive.platform.saveMedia(context, item, DriveClient(context, held, item.area)) { done, total ->
+            withContext(Dispatchers.Main) { transfer = "Downloading ${item.name} · ${percent(done, total)}%" }
+        }
+        if (identity?.scope == held.scope) toast = "Saved ${item.name}"
+    }
     suspend fun localCopy(item: DriveObject): File = withContext(Dispatchers.IO) {
         val held = identity ?: error("Connect to your node first")
         val dir = File(context.cacheDir, "drive-${held.scope}/${hex(sha("${item.area}:${item.readPath}:${item.cid}".toByteArray()))}").apply { mkdirs() }

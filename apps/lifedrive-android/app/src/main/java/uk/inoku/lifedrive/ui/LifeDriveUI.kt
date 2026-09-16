@@ -24,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -52,7 +53,8 @@ import java.io.File
                 }
             }
         }) { insets ->
-            Box(Modifier.padding(insets).fillMaxSize()) {
+            // Page bars must not add the status-bar inset a second time.
+            Box(Modifier.padding(insets).consumeWindowInsets(insets).fillMaxSize()) {
                 when (route) {
                     "devices" -> DevicesScreen(model, { route = "" }, { route = "browser" })
                     "browser" -> BrowserScreen(model) { route = "devices" }
@@ -99,8 +101,9 @@ import java.io.File
         if (action != null && !destructive) Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
-@Composable fun EmptyState(title: String, detail: String, icon: ImageVector = Icons.Outlined.FolderOpen) {
-    Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+@Composable fun EmptyState(title: String, detail: String, icon: ImageVector = Icons.Outlined.FolderOpen, onClick: (() -> Unit)? = null) {
+    Column(Modifier.fillMaxWidth().padding(32.dp).then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Spacer(Modifier.height(45.dp)); Icon(icon, null, Modifier.size(56.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(title, fontSize = 21.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
         Text(detail, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
@@ -136,7 +139,7 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
             val text = model.context.getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.coerceToText(model.context)?.toString()
             if (text.isNullOrBlank()) model.message = "Copy a LifeDrive invitation first." else model.pair(text, name, label)
         }, enabled = !model.busy, modifier = Modifier.fillMaxWidth()) { Text("Paste invitation") }
-        if (model.busy) { CircularProgressIndicator(); Text(if (model.verificationCode.isEmpty()) "Connecting…" else "Match code: ${model.verificationCode}\nApprove this device from My devices on your other device.", textAlign = TextAlign.Center); TextButton(onClick = model::cancel) { Text("Cancel") } }
+        if (model.busy) { CircularProgressIndicator(); Text(if (model.verificationCode.isEmpty()) "Connecting…" else "Match code: ${model.verificationCode}\nApprove this device from My devices on your other device. If no request is listed there, refresh that list.", textAlign = TextAlign.Center); TextButton(onClick = model::cancel) { Text("Cancel") } }
         Text("Need help recovering access? Contact your node operator.", style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
     }
 }
@@ -231,7 +234,8 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
             (if (deleted) listOf("Restore", "Delete permanently") else listOf("Move", if (area == "backups") "Copy to Files" else "Copy", "Delete")).forEach { label -> TextButton(onClick = { batchAction = label }, enabled = chosen.isNotEmpty() && !model.busy) { Text(label) } }
             TextButton(onClick = { selecting = false; chosen = emptySet() }) { Text("Done") }
         }
-        if (visible.isEmpty()) EmptyState(if (model.identity == null) "Not connected" else if (query.isNotEmpty()) "No results" else if (deleted) "Trash is empty" else "No files", if (model.identity == null) "Connect to your node from Settings to see your files." else if (query.isNotEmpty()) "Try another keyword." else if (deleted) "Deleted items will appear here." else "Files saved on your node appear here.")
+        if (model.identity == null) EmptyState("Not connected", "Tap here to connect to your node and see your files.", onClick = { model.pairing = true })
+        else if (visible.isEmpty()) EmptyState(if (query.isNotEmpty()) "No results" else if (deleted) "Trash is empty" else "No files", if (query.isNotEmpty()) "Try another keyword." else if (deleted) "Deleted items will appear here." else "Files saved on your node appear here.")
         else {
             val open: (DriveObject) -> Unit = { if (selecting) chosen = if (it.id in chosen) chosen - it.id else chosen + it.id else if (it.folder && !deleted) { path = it.path; query = "" } else if (!it.folder) preview = it }
             val choose: (DriveObject, String) -> Unit = { item, choice -> selected = item; action = choice }
@@ -269,9 +273,8 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
             "Download" -> LaunchedEffect(item.id) {
                 action = ""
                 model.exclusive {
-                    val copy = exportCopy(model.context, model.localCopy(item))
-                    if (item.mime.startsWith("image/") || item.mime.startsWith("video/")) { saveMedia(model.context, copy, item.mime); model.toast = "Saved ${item.name}"; copy.parentFile?.deleteRecursively() }
-                    else { export = copy; saver.launch(item.name) }
+                    if (item.mime.startsWith("image/") || item.mime.startsWith("video/")) model.downloadMedia(item)
+                    else { export = exportCopy(model.context, model.localCopy(item)); saver.launch(item.name) }
                 }
             }
             "Share" -> LaunchedEffect(item.id) {

@@ -87,12 +87,17 @@ import java.util.Date
 
 @Composable fun DevicesScreen(model: AppModel, back: () -> Unit, browser: () -> Unit) {
     var rename by remember { mutableStateOf<org.json.JSONObject?>(null) }; var remove by remember { mutableStateOf<org.json.JSONObject?>(null) }
+    var forget by remember { mutableStateOf<org.json.JSONObject?>(null) }
     val now = System.currentTimeMillis() / 1000
+    // A device that has just lost access still belongs here -- removing access
+    // has to visibly change something -- so keep it for a day, then drop it
+    // from the screen. A browser session that timed out is "expired" rather
+    // than "revoked" and counts the same way, from the moment it died.
     val currentDevices = model.devices.filter { row ->
         val lostAccessAt = row.optLong("revoked_at").takeIf { it > 0 }
             ?: row.optLong("expires_at").takeIf { it > 0 }
         row.optString("state") == "active" ||
-            (row.optString("state") == "revoked" && lostAccessAt != null && now - lostAccessAt <= 24 * 60 * 60)
+            (lostAccessAt != null && now - lostAccessAt <= 24 * 60 * 60)
     }
     val deviceRow: @Composable (org.json.JSONObject) -> Unit = { row ->
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
@@ -107,6 +112,11 @@ import java.util.Date
                     }
                 }
                 if (model.identity?.manager == true && !row.optBoolean("manage_devices") && row.optString("platform") != "browser") TextButton(onClick = { model.manage("devices.promote", mapOf("device_id" to row.optString("id"))) }, enabled = !model.busy) { Text("Allow device management") }
+            } else if (model.identity?.manager == true) {
+                // Deleting the record of a device that already lost access. The
+                // node keeps that record otherwise, and it is the history, not
+                // the active devices, that fills its 256-device limit.
+                TextButton(onClick = { forget = row }, enabled = !model.busy) { Text("Forget") }
             }
         }
     }
@@ -142,6 +152,7 @@ import java.util.Date
     }
     rename?.let { row -> EditDialog("Device name", row.optString("label"), save = { model.manage("devices.rename", mapOf("device_id" to row.optString("id"), "label" to it)) }, dismiss = { rename = null }) }
     remove?.let { row -> Confirm("Remove access?", "It will stop receiving new files and updates. Copies already downloaded stay on that device.", "Remove access", { model.manage("devices.revoke", mapOf("device_id" to row.optString("id"))) }, { remove = null }) }
+    forget?.let { row -> Confirm("Forget this device?", "It already has no access. This removes it from the list for good.", "Forget", { model.manage("devices.forget", mapOf("device_id" to row.optString("id"))) }, { forget = null }) }
 }
 
 @Composable fun BrowserScreen(model: AppModel, back: () -> Unit) {
@@ -175,6 +186,7 @@ import java.util.Date
 
 @Composable fun SyncedScreen(model: AppModel, settings: () -> Unit) {
     var source by rememberSaveable { mutableStateOf("") }; var archive by rememberSaveable { mutableStateOf("") }; var trash by rememberSaveable { mutableStateOf(false) }
+    var discard by remember { mutableStateOf<DriveObject?>(null) }
     if (trash) { FilesScreen(model, area = "backups", initialTrash = true, back = { trash = false }); return }
     if (archive.isNotEmpty()) { FilesScreen(model, initialPath = archive, area = "backups", back = { archive = "" }); return }
     BackHandler(source.isNotEmpty()) { source = "" }
@@ -187,7 +199,7 @@ import java.util.Date
         else TextButton(onClick = { model.identity?.let { Backups.schedule(model.context, it, true) } }) { Text("Sync now") }
         IconButton(onClick = model::refresh) { Icon(Icons.Outlined.Refresh, "Refresh") }
     }
-        if (model.identity == null) EmptyState("Not connected", "Connect to your node to browse your synced files.")
+        if (model.identity == null) EmptyState("Not connected", "Tap here to connect to your node and browse your synced files.", onClick = { model.pairing = true })
         else Column(Modifier.verticalScroll(rememberScrollState())) {
             if (source.isEmpty()) Group { sources.forEach { name -> SettingRow(name, "${archives.count { it.name == name }} backup folders", if (name == "Photos") Icons.Outlined.PhotoLibrary else Icons.Outlined.Folder, action = { source = name; model.loadDevices() }) } }
             else {
@@ -197,11 +209,30 @@ import java.util.Date
                 else Group { selected.forEach { folder ->
                     val root = if (folder.parent.endsWith("/iOS")) parentOf(folder.parent) else folder.parent
                     val device = model.devices.firstOrNull { it.optString("sync_root") == root }?.optString("label") ?: root.substringAfterLast('/')
-                    SettingRow(device, if (root == model.settings().getString("root", "")) "This device" else source, Icons.Outlined.Folder, action = { archive = folder.path })
+                    // A phone that is gone should be able to take its backups
+                    // with it. Revoking its access deliberately does not,
+                    // because the copies belong to the person rather than to
+                    // the phone that sent them -- so this is where they go, on
+                    // the same trash-then-purge terms as any other delete.
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.weight(1f)) { SettingRow(device, if (root == model.settings().getString("root", "")) "This device" else source, Icons.Outlined.Folder, action = { archive = folder.path }) }
+                        IconButton(onClick = { discard = folder }, enabled = !model.busy) { Icon(Icons.Outlined.DeleteOutline, "Delete this backup folder") }
+                    }
                 } }
             }
         }
     }
+    discard?.let { folder ->
+        val root = if (folder.parent.endsWith("/iOS")) parentOf(folder.parent) else folder.parent
+        SyncedFolderDelete(model, folder, root == model.settings().getString("root", "")) { discard = null }
+    }
+}
+
+@Composable private fun SyncedFolderDelete(model: AppModel, folder: DriveObject, thisDevice: Boolean, dismiss: () -> Unit) {
+    Confirm("Delete this backup folder?",
+        if (thisDevice) "Everything this phone has backed up here goes to Backup Trash, and Auto sync starts the folder again on its next pass. Emptying that trash is what frees the space on your node."
+        else "Everything in it goes to Backup Trash. Emptying that trash is what frees the space on your node.",
+        "Move to Backup Trash", { model.mutate("object_trash", "backups", mapOf("path" to folder.path), folder) }, dismiss)
 }
 
 @Composable private fun SourceStatus(model: AppModel, source: String) {

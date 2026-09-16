@@ -12,6 +12,8 @@ import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -37,7 +39,19 @@ import java.time.Instant
             }
             Group("Links") {
                 if (model.shares.isEmpty()) Text("No active links.", Modifier.padding(16.dp))
-                model.shares.forEach { row -> Column(Modifier.padding(16.dp)) {
+                // A household that publishes links steadily ends up with a list
+                // that pushes everything else off this screen. Show two of them
+                // and scroll the rest in place. The height is two of the
+                // tallest measured row rather than a constant: the rows carry a
+                // path and a date that wrap differently at larger font scales,
+                // and a constant would cut the second row in half there.
+                var rowHeight by remember { mutableIntStateOf(0) }
+                val density = LocalDensity.current
+                val scrolls = model.shares.size > 2 && rowHeight > 0
+                Column(Modifier
+                    .then(if (scrolls) Modifier.height(with(density) { (rowHeight * 2).toDp() }) else Modifier)
+                    .verticalScroll(rememberScrollState(), enabled = scrolls)) {
+                model.shares.forEach { row -> Column(Modifier.padding(16.dp).onGloballyPositioned { if (it.size.height > rowHeight) rowHeight = it.size.height }) {
                     Text(row.optString("path")); Text(if (row.optString("kind") == "upload") "Upload link" else "Shared file", style = MaterialTheme.typography.bodySmall)
                     Text("Expires ${row.optString("expires_at")}", style = MaterialTheme.typography.bodySmall)
                     Row {
@@ -49,6 +63,7 @@ import java.time.Instant
                         TextButton(onClick = { revoke = row }) { Text("Revoke") }
                     }
                 } }
+                }
                 SettingRow("Ask someone to send you files", action = { compose = true })
             }
             Text("A request link lets someone with no LifeDrive account send files into one folder. It always needs a password. What they send waits above until you keep it.", Modifier.padding(24.dp), style = MaterialTheme.typography.bodySmall)

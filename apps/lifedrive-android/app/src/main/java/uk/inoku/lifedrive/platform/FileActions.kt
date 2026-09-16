@@ -27,16 +27,19 @@ suspend fun exportCopy(context: Context, file: File): File = withContext(Dispatc
     val dir = File(context.cacheDir, "exports/${b64(randomBytes(12))}").apply { mkdirs() }
     file.copyTo(File(dir, file.name))
 }
-suspend fun saveMedia(context: Context, file: File, type: String) = withContext(Dispatchers.IO) {
+suspend fun saveMedia(context: Context, item: DriveObject, client: DriveClient, progress: suspend (Long, Long) -> Unit) = withContext(Dispatchers.IO) {
+    val type = item.mime
     val collection = if (type.startsWith("video/")) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
     val values = ContentValues().apply {
-        put(MediaStore.MediaColumns.DISPLAY_NAME, file.name); put(MediaStore.MediaColumns.MIME_TYPE, type)
+        put(MediaStore.MediaColumns.DISPLAY_NAME, item.name); put(MediaStore.MediaColumns.MIME_TYPE, type)
         put(MediaStore.MediaColumns.RELATIVE_PATH, if (type.startsWith("video/")) "${Environment.DIRECTORY_MOVIES}/LifeDrive" else "${Environment.DIRECTORY_PICTURES}/LifeDrive")
         put(MediaStore.MediaColumns.IS_PENDING, 1)
     }
     val uri = context.contentResolver.insert(collection, values) ?: error("Android could not create the photo or video")
     try {
-        context.contentResolver.openOutputStream(uri)?.use { output -> file.inputStream().use { it.copyTo(output) } } ?: error("Android could not open the destination")
+        // Pending MediaStore files survive cache trimming; publish only after
+        // the complete download and remote content-version verification.
+        context.contentResolver.openOutputStream(uri)?.use { client.downloadTo(item, it, progress) } ?: error("Android could not open the destination")
         currentCoroutineContext().ensureActive()
         check(context.contentResolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null) == 1) { "Android could not finish saving" }
     } catch (e: Exception) { context.contentResolver.delete(uri, null, null); throw e }

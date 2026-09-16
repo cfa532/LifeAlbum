@@ -1,5 +1,12 @@
 import SwiftUI
 
+/// The tallest link row on screen, which is what two rows of scroll height is
+/// measured from.
+private struct RowHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
 /// Everything that connects this drive to someone outside the household, in one
 /// place: what they have sent in, and the links that let them.
 ///
@@ -17,6 +24,8 @@ struct SharingView: View {
     @State private var choosingFolderFor: PendingDelivery?
     @State private var destination = "/"
     @State private var discarding: PendingDelivery?
+    @State private var revoking: ShareRecord?
+    @State private var rowHeight: CGFloat = 0
 
     var body: some View {
         List {
@@ -40,6 +49,19 @@ struct SharingView: View {
             Button("Cancel", role: .cancel) { discarding = nil }
         } message: {
             Text("It is deleted rather than moved to the trash.")
+        }
+        // A swipe was deliberate enough on its own; a button sitting on the row
+        // is not, and revoking a link cannot be undone.
+        .confirmationDialog("Revoke this link?",
+                            isPresented: Binding(get: { revoking != nil }, set: { if !$0 { revoking = nil } }),
+                            titleVisibility: .visible) {
+            Button("Revoke", role: .destructive) {
+                if let share = revoking { Task { await model.revokeShare(share) } }
+                revoking = nil
+            }
+            Button("Cancel", role: .cancel) { revoking = nil }
+        } message: {
+            Text("Anyone holding it stops being able to use it.")
         }
         .sheet(item: $choosingFolderFor) { delivery in
             NavigationStack {
@@ -131,9 +153,7 @@ struct SharingView: View {
             } label: {
                 Label("Ask someone to send you files", systemImage: "tray.and.arrow.down")
             }
-            ForEach(model.shares.filter(\.isUploadLink)) { share in
-                shareRow(share)
-            }
+            linkList(model.shares.filter(\.isUploadLink))
         } header: {
             Text("Request links")
         } footer: {
@@ -141,14 +161,40 @@ struct SharingView: View {
         }
 
         Section("Links you shared") {
-            ForEach(model.shares.filter { !$0.isUploadLink }) { share in
-                shareRow(share)
-            }
+            linkList(model.shares.filter { !$0.isUploadLink })
             if !model.shares.contains(where: { !$0.isUploadLink }) {
                 Text("No links yet. Hold a file or folder and choose Share.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
         }
+    }
+
+    /// A household that publishes links steadily ends up with a list that
+    /// pushes everything else off this screen. Show two of them and scroll the
+    /// rest in place, with the indicator visible so it is clear there are more.
+    ///
+    /// The height is two of the tallest measured row rather than a constant:
+    /// the rows carry a URL and a date that wrap differently at larger Dynamic
+    /// Type sizes, and a constant would cut the second row in half there.
+    @ViewBuilder
+    private func linkList(_ shares: [ShareRecord]) -> some View {
+        let scrolls = shares.count > 2 && rowHeight > 0
+        ScrollView {
+            VStack(spacing: 0) {
+                ForEach(Array(shares.enumerated()), id: \.element.id) { index, share in
+                    if index > 0 { Divider() }
+                    shareRow(share)
+                        .background(GeometryReader { proxy in
+                            Color.clear.preference(key: RowHeightKey.self, value: proxy.size.height)
+                        })
+                }
+            }
+        }
+        .onPreferenceChange(RowHeightKey.self) { rowHeight = $0 }
+        .frame(maxHeight: scrolls ? rowHeight * 2 : nil)
+        .scrollDisabled(!scrolls)
+        .scrollIndicators(scrolls ? .visible : .hidden)
+        .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 8))
     }
 
     private func shareRow(_ share: ShareRecord) -> some View {
@@ -168,23 +214,26 @@ struct SharingView: View {
                             .textSelection(.enabled)
                     }
                     Text(detail(for: share)).font(.caption).foregroundStyle(.secondary)
-                    Button {
-                        Task {
-                            UIPasteboard.general.string = await model.shareLink(for: share)
-                            copied = share.token
+                    // Revoke was a swipe action, which only a List row gets.
+                    // Inside the scroll container the swipe is gone, so the one
+                    // way to take a link back has to be on the row itself.
+                    HStack {
+                        Button {
+                            Task {
+                                UIPasteboard.general.string = await model.shareLink(for: share)
+                                copied = share.token
+                            }
+                        } label: {
+                            Label(copied == share.token ? "Copied" : "Copy link", systemImage: "doc.on.doc")
                         }
-                    } label: {
-                        Label(copied == share.token ? "Copied" : "Copy link", systemImage: "doc.on.doc")
+                        Button(role: .destructive) { revoking = share } label: {
+                            Label("Revoke", systemImage: "xmark.circle")
+                        }
                     }
                     .font(.caption)
                     .buttonStyle(.bordered)
                 }
-                .padding(.vertical, 2)
-                .swipeActions(edge: .trailing) {
-                    Button(role: .destructive) { Task { await model.revokeShare(share) } } label: {
-                        Label("Revoke", systemImage: "xmark.circle")
-                    }
-                }
+                .padding(.vertical, 8)
     }
 
     private func caption(for delivery: PendingDelivery) -> String {

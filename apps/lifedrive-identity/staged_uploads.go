@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"os"
@@ -375,14 +376,38 @@ func stagedBatches(s *service, ids []string) [][]string {
 	if len(current) > 0 {
 		batches = append(batches, current)
 	}
-	return batches
+	// Take one batch from each device in turn, so a phone with a large backlog
+	// does not hold every other device's backups until it has finished.
+	groups := [][][]string{}
+	index := map[string]int{}
+	for _, batch := range batches {
+		a := s.uploads[batch[0]]
+		key := a.UserID + "\x00" + a.Area + "\x00" + a.DeviceID
+		i, ok := index[key]
+		if !ok {
+			i = len(groups)
+			index[key] = i
+			groups = append(groups, nil)
+		}
+		groups[i] = append(groups[i], batch)
+	}
+	ordered := make([][]string, 0, len(batches))
+	for round := 0; len(ordered) < len(batches); round++ {
+		for _, group := range groups {
+			if round < len(group) {
+				ordered = append(ordered, group[round])
+			}
+		}
+	}
+	return ordered
 }
 
 // stagedItem is one upload of a batch, written into the drive's working tree.
 type stagedItem struct {
-	id     string
-	upload upload
-	cid    string
+	id      string
+	upload  upload
+	cid     string
+	scratch string
 }
 
 func (s *service) convertStagedBatch(ids []string) {
@@ -410,6 +435,9 @@ func (s *service) convertStagedBatch(ids []string) {
 		mid, err := s.ensureDeviceContainer(u, first.DeviceID)
 		s.recordCommit(provisioning, err == nil, err != nil, time.Now())
 		if err != nil {
+			// Leither forgets every session when it restarts; retry with a
+			// fresh one.
+			s.runtime.forget(owner)
 			log.Printf("LifeDrive device backup container unavailable; retained for retry error=%q", err.Error())
 			return
 		}
@@ -501,11 +529,8 @@ var errTargetConflict = errors.New("lifedrive.file.already_exists")
 // importStagedBatch adds every pending upload to the drive's working tree and
 // commits them as one version. Caller holds the drive gate and not s.mu.
 //
-// Each file is one IpfsAdd of the received file plus a lazy FilesCopy (see
-// importStagedFile). The earlier per-file staging MiMei (MMCreate, chunked
-// MFSetData into its cur, MMBackup, a copy into the tree, MMDelVers) is gone:
-// write-opening those MiMeis hung for the full RPC deadline, one file after
-// another, and every byte crossed the RPC in 1 MiB calls.
+// Each file is written to its own staging MiMei and copied into the tree (see
+// importStagedFile); only the batch commit pins the drive tree.
 func (s *service) importStagedBatch(ids []string, pending map[string]upload, owner *user, legacy string) batchResult {
 	rt := s.runtime
 	result := batchResult{done: map[string]string{}, retry: map[string]error{}, rejected: map[string]error{}}
@@ -553,7 +578,7 @@ func (s *service) importStagedBatch(ids []string, pending map[string]upload, own
 	written := []stagedItem{}
 	for _, item := range items {
 		target := item.upload.Target
-		cid, err := s.importStagedFile(sid, item.id, item.upload)
+		source, scratch, cid, err := s.importStagedFile(sid, item.id, item.upload, owner)
 		if err != nil {
 			result.retry[item.id] = publishFailed("add", err, target, owner.DriveMID)
 			continue
@@ -574,7 +599,7 @@ func (s *service) importStagedBatch(ids []string, pending map[string]upload, own
 			result.retry[item.id] = publishFailed("ensure_directory", err, target, owner.DriveMID)
 			continue
 		}
-		if err := rt.rpc.FilesCopy(sid, "/ipfs/"+cid, targetWork, false); err != nil {
+		if err := rt.rpc.FilesCopy(sid, source, targetWork, false); err != nil {
 			result.retry[item.id] = publishFailed("copy", err, target, owner.DriveMID)
 			continue
 		}
@@ -593,6 +618,7 @@ func (s *service) importStagedBatch(ids []string, pending map[string]upload, own
 			continue
 		}
 		item.cid = cid
+		item.scratch = scratch
 		written = append(written, item)
 	}
 	if len(written) == 0 {
@@ -619,6 +645,9 @@ func (s *service) importStagedBatch(ids []string, pending map[string]upload, own
 			continue
 		}
 		result.done[item.id] = item.cid
+		// The drive copy is content addressed, so releasing the staging
+		// version leaves it intact and reclaims the duplicate reference.
+		_, _ = rt.rpc.MMDelVers(sid, item.scratch)
 	}
 	return result
 }
@@ -638,26 +667,87 @@ func (rt *runtime) committedFile(sid string, owner *user, a upload, cid string) 
 	return false
 }
 
-// importStagedFile imports one accepted upload into IPFS from node ingress and
-// returns its content ID. This service and Leither share the node's disk, so
-// IpfsAdd reads the received file directly and no bytes cross the RPC. The
-// caller places it with a lazy FilesCopy of /ipfs/<cid>, the add-then-cp flow
-// Leither documents for "files cp"; the drive commit pins the new tree, which
-// includes the file.
-func (s *service) importStagedFile(sid, id string, a upload) (string, error) {
-	path := s.runtime.stagedPath(id)
-	stat, err := os.Stat(path)
-	if err != nil || stat.Size() != a.Size {
-		return "", errors.New("incomplete upload")
-	}
-	cid, err := s.runtime.rpc.IpfsAdd(sid, path)
+// importStagedFile writes one accepted upload into its own staging MiMei and
+// commits that MiMei, returning the path to copy from and the content ID.
+// Only the staging MiMei is pinned here (a handful of blocks); the drive tree
+// is committed once per batch by the caller.
+//
+// IpfsAdd of the received file was tried first and dropped: on V0.24.23 it is
+// asynchronous (AsyncIpfsAdd), returns a CID at once, and the CID still did
+// not resolve at /ipfs/<cid> ten minutes later.
+func (s *service) importStagedFile(sid, id string, a upload, owner *user) (source, scratch, cid string, err error) {
+	rt := s.runtime
+	f, err := os.Open(rt.stagedPath(id))
 	if err != nil {
-		return "", err
+		return "", "", "", err
+	}
+	defer f.Close()
+	// The upload ID is the token, so a retry reopens the same staging MiMei.
+	begun, err := rt.uploadBegin(sid, owner, map[string]string{"name": baseName(a.Target), "parent_path": parentPath(a.Target), "size": fmt.Sprint(a.Size), "upload_token": id})
+	if err != nil {
+		return "", "", "", err
+	}
+	handle, scratch := str(begun, "upload_id"), str(begun, "scratch_mid")
+	closed := false
+	defer func() {
+		if !closed {
+			_ = rt.rpc.MMClose(handle)
+		}
+	}()
+	// Record the staging MiMei so discarding the upload can release it.
+	s.mu.Lock()
+	current, live := s.uploads[id]
+	if live {
+		current.Scratch = scratch
+		s.uploads[id] = current
+		err = s.saveUploads()
+	}
+	s.mu.Unlock()
+	if !live || err != nil {
+		return "", "", "", errors.New("upload no longer active")
+	}
+	buffer := make([]byte, uploadInitialChunkSize)
+	for offset := int64(0); offset < a.Size; {
+		count := int64(len(buffer))
+		if count > a.Size-offset {
+			count = a.Size - offset
+		}
+		n, err := io.ReadFull(f, buffer[:count])
+		if err != nil {
+			return "", "", "", err
+		}
+		written, err := rt.rpc.MFSetData(handle, buffer[:n], offset)
+		if err != nil {
+			return "", "", "", err
+		}
+		if written != n {
+			return "", "", "", io.ErrShortWrite
+		}
+		offset += int64(n)
+	}
+	if actual, err := rt.rpc.MFGetSize(handle); err != nil || actual != a.Size {
+		return "", "", "", errors.New("imported size mismatch")
+	}
+	closed = true
+	if err := rt.rpc.MMClose(handle); err != nil {
+		return "", "", "", err
+	}
+	if _, err := rt.rpc.MMBackup(sid, scratch, "upload", "delref=false"); err != nil {
+		return "", "", "", err
+	}
+	source = mimeiURL(scratch, "last", "/")
+	stat, err := rt.rpc.FilesStat(sid, source)
+	if err != nil {
+		return "", "", "", err
+	}
+	fields, _ := normalize(stat).(map[string]any)
+	if cid = str(fields, "hash"); cid == "" {
+		cid = str(fields, "Hash")
 	}
 	if cid == "" {
-		return "", errors.New("missing imported content id")
+		return "", "", "", errors.New("missing imported content id")
 	}
-	return cid, nil
+	return source, scratch, cid, nil
 }
 
 // redactTarget removes an upload's path and name from a logged cause.

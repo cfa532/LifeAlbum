@@ -30,14 +30,11 @@ type leitherRPC struct {
 	MMClose      func(string) error
 	MMGetRight   func(string, string, string) (uint64, error)
 	MFSetData    func(string, []byte, int64) (int, error)
-	// Node-staged uploads are added to IPFS from this node's disk. See
-	// addStagedFile.
-	IpfsAdd    func(string, string) (string, error)
-	MFTruncate func(string, int64) error
-	MFGetData  func(string, int64, int) ([]byte, error)
-	MFReaddir  func(string, int) (any, error)
-	MMBackup   func(string, string, string, ...string) (string, error)
-	RunMApp    func(string, map[string]string, []any) (any, error)
+	MFTruncate   func(string, int64) error
+	MFGetData    func(string, int64, int) ([]byte, error)
+	MFReaddir    func(string, int) (any, error)
+	MMBackup     func(string, string, string, ...string) (string, error)
+	RunMApp      func(string, map[string]string, []any) (any, error)
 	// Reads served natively, so they never re-enter the interpreter. See
 	// native_reads.go.
 	MMOpenUrl     func(string, string) (string, error)
@@ -57,6 +54,7 @@ type leitherRPC struct {
 	RepoStat   func(string) (any, error)
 	MMDelVers  func(string, string, ...string) (any, error)
 	MMAddRef   func(string, string, ...string) (int, error)
+	Set        func(string, string, any) error
 	IpfsPinAdd func(string, bool, string) error
 }
 
@@ -125,8 +123,8 @@ func newRuntime(cfg config) *runtime {
 	client.UseService(&rt.rpc)
 	// Finalizing a large staged video can outlast ordinary metadata/chunk RPCs,
 	// and MFSetCid pins the whole drive tree recursively (51 seconds for a
-	// 12,210-block backup drive, growing with the drive), and IpfsAdd imports a
-	// whole received file. Give only these calls a longer deadline, within the
+	// 12,210-block backup drive, growing with the drive), and a staged video's
+	// MMBackup imports the whole file. Give only these calls a longer deadline, within the
 	// HTTP server's five-minute response window; do not slow failure detection
 	// for other operations.
 	commitClient := core.NewClient(strings.TrimRight(cfg.Upstream, "/") + "/webapi/")
@@ -134,7 +132,6 @@ func newRuntime(cfg config) *runtime {
 	var commitRPC struct {
 		MMBackup func(string, string, string, ...string) (string, error)
 		MFSetCid func(string, string, string) (string, error)
-		IpfsAdd  func(string, string) (string, error)
 	}
 	commitClient.UseService(&commitRPC)
 	probeClient := core.NewClient(strings.TrimRight(cfg.Upstream, "/") + "/webapi/")
@@ -142,8 +139,6 @@ func newRuntime(cfg config) *runtime {
 	probeClient.UseService(&rt.probe)
 	rt.rpc.MMBackup = commitRPC.MMBackup
 	rt.rpc.MFSetCid = commitRPC.MFSetCid
-	// Adding a large received file imports all of it before returning.
-	rt.rpc.IpfsAdd = commitRPC.IpfsAdd
 	return rt
 }
 

@@ -1,7 +1,7 @@
 # LifeDrive Backup Storage Plan
 
-**Status:** Implemented in source (identity service, Android, iOS); compile-checked, not deployed or verified on a node
-**Date:** 2026-09-16
+**Status:** Implemented (identity service, Android, iOS); deployed on minipc and verified overnight 2026-09-16/17
+**Date:** 2026-09-17
 **Leither version observed:** V0.24.23 (minipc)
 **Scope:** How accepted phone backups become committed MiMei data, how drives are
 partitioned into MiMei, and when commits happen. Applies to the identity service,
@@ -77,9 +77,11 @@ That requires Leither to pin only new blocks (section 7).
    batch call hangs 45–90 seconds and abandons a waiting call inside Leither.
 5. **No migration.** Existing backups stay readable in the legacy MiMei.
 6. **Replaceable import.** Adding one received file is one function. The
-   current choice is `IpfsAdd(sid, localPath)` followed by
-   `FilesCopy("/ipfs/<cid>", workPath)`. Fallbacks: `MFTemp2Files` (needs the
-   `mimei` service grant) or per-file staging MiMei (the previous design).
+   current choice is a per-file staging MiMei: `MFSetData` in 1 MiB chunks,
+   `MMBackup`, then `FilesCopy("mm://<staging>:last/", workPath)`. `IpfsAdd`
+   was tried first and dropped: it returns a CID before the add finishes
+   (`AsyncIpfsAdd`), and `FilesCopy /ipfs/<cid>` still failed with "file does not
+   exist" a minute later. `MFTemp2Files` needs the `mimei` service grant.
 
 Already-visible data: the node lists accepted-but-uncommitted uploads
 (`storage_state: "staged"`) and serves their bytes from `incoming/`, so other
@@ -102,11 +104,13 @@ Each phase is useful on its own if later assumptions prove wrong.
 
 Implemented in `apps/lifedrive-identity` (`staged_uploads.go`, `commit_policy.go`):
 
-- Batches group accepted uploads by user and storage area, up to 64 files or
-  512 MiB.
+- Batches group accepted uploads by user, storage area and device, up to 64 files
+  or 512 MiB. Batches are taken round-robin across devices, so one phone's
+  backlog does not starve another's.
 - Per batch, under the drive gate: rebuild the work tree once; for each file,
-  `IpfsAdd` the received original and `FilesCopy /ipfs/<cid>` into place; record
-  the CID; one `FilesFlush`; one `MFSetCid`; read each file back.
+  write the received original into its staging MiMei and `FilesCopy` its `last`
+  version into place; record the CID; one `FilesFlush`; one `MFSetCid`; read each
+  file back; delete the staging MiMei's versions with `MMDelVers`.
 - A commit whose reply was lost is recognized next pass: the recorded CID is found
   at the target in `last`, and the upload is marked committed without rewriting.
 - A target that already holds the same content is marked committed. A target that
@@ -115,7 +119,7 @@ Implemented in `apps/lifedrive-identity` (`staged_uploads.go`, `commit_policy.go
   `storage_state: "failed"` with `storage_error`.
 - A batch waits for 15 seconds without incoming bytes, but at most 2 minutes, and
   holds no lock while waiting.
-- `MFSetCid` and `IpfsAdd` use a 3-minute RPC deadline; other calls keep 45 s.
+- `MFSetCid` and `MMBackup` use a 3-minute RPC deadline; other calls keep 45 s.
 - Existence checks list the parent directory instead of calling `FilesStat`, which
   walks a whole directory subtree.
 - Commit failures log the step (`add`, `copy`, `flush`, `set_cid`, `read_back`)
@@ -152,7 +156,11 @@ unchanged, because the `backups` storage area became the union of containers:
   `device-backups:<device-id>`) is created on its first commit, together with
   the user MiMei (`lifedrive.user-root/v1`, database type, mark
   `user-root:<user-id>`), which references Files, Identity, the legacy container
-  and every device container, and is committed with `MMBackup`.
+  and every device container, and is committed with `MMBackup`. A database MiMei
+  with nothing written has no `cur` to back up, so the service first writes the
+  reference list to the `containers` key.
+- After a Leither restart the cached session is dead; a failed container
+  creation forgets the session and reports the underlying error.
 - A device's folder keeps its path (`/Phone sync <id>/…`) inside its own
   container, so a path means the same object in any container.
 - `drive_list` and `trash_list` merge all containers; a listing below the root
@@ -186,21 +194,30 @@ unchanged, because the `backups` storage area became the union of containers:
 |---|---|
 | `MFSetCid` keeps pinning the whole tree | If Leither pins incrementally, commit more often; phases 2–4 still help |
 | Node Files tree is dependable | Only commit time uses it (rule 2); backoff prevents pile-up (rule 4) |
-| `IpfsAdd` of a local path, then `FilesCopy /ipfs/<cid>`, works for the owner session | Replace the import function (rule 6) |
+| Per-file staging MiMei plus `FilesCopy` stays the fastest working import | Replace the import function (rule 6) |
 | Only its own device writes a device MiMei | All writes already serialize through the per-MiMei gate |
 | Synchronization carries `last` only (confirmed) | "Commit now" and the queue-size trigger bound the delay |
 | Content referenced from a remote node arrives lazily (confirmed) | Readers on another node show "not yet available" and retry |
 
-## 6. Verification when Leither is responsive
+## 6. Verification results (2026-09-16/17, minipc)
 
-1. `IpfsAdd(sid, localPath)` succeeds with the owner's session, and whether it
-   pins the added file.
-2. `FilesCopy("/ipfs/<cid>", workPath)` succeeds immediately after the add.
-3. One batch commits end to end from the Android emulator, and a second
-   "Sync now" skips unchanged photos without re-reading them.
-4. `MMAddRef(user, childMid)` and a references-only commit of the user MiMei are
-   fast, and synchronizing to another node brings each child's `last`.
-5. Phase 1 backoff holds while Leither is unresponsive.
+| Check | Result |
+|---|---|
+| `IpfsAdd` then `FilesCopy /ipfs/<cid>` | Failed; the CID never resolved (rule 6) |
+| Batch commit from the Mate 30 | 21 batches overnight, 0 failures; 64 files take 680–860 s |
+| Batch commit from the Android emulator | Batches of 3 in 35–40 s |
+| Device container and user MiMei created on first commit | Yes, for four devices |
+| Version retention | Mate 30 container holds exactly 10 versions after 30 commits |
+| Commit policy | Backlog drained by 04:30; 160 files queued after 05:00 wait for the next trigger |
+| New photos in year/month folders | Yes (`…/Photos/2021/06/…`) |
+| Photos already backed up under the flat layout | Not uploaded again |
+| Merged listing and trash across containers | Yes; a legacy file trashed and restored into a device folder |
+| Commit now | Toast shown; the queued batch committed |
+
+Throughput is about 10 s per file, almost all in `MFSetData` over RPC; the pin
+of a device container's tree takes milliseconds at this size. Leither logs every
+`household_request` packet in full (about 7 MB per upload chunk), which drove
+load average to 19 with 31% iowait during uploads.
 
 ## 7. Requests to the Leither team
 
@@ -215,23 +232,18 @@ unchanged, because the `backups` storage area became the union of containers:
    120 s while `mm://` listings answered in 353 ms. A stuck `MFCopy` from a CLI
    `mimei cp mm://<mid>:last …` test (hung 219 s, client killed) may hold the
    lock.
-4. **Log volume.** `Leither.log` rotated a 270 MB file every 2–3 minutes.
-5. **`MFOpenByPath` panic** with create flags on a type-1 MiMei
+4. **Log volume.** `Leither.log` rotated a 270 MB file every 2–3 minutes. It
+   logs each request packet in full, including upload bytes, saturating disk I/O.
+5. **Asynchronous `IpfsAdd`.** It returns a CID that `/ipfs/<cid>` does not
+   resolve, with no way to wait for completion.
+6. **`MFOpenByPath` panic** with create flags on a type-1 MiMei
    (`mmfs.(*MTreeFS).OpenFileForFind`, `MTreeNode2WebDav.go:281`).
 
-## 8. Current state (2026-09-16)
+## 8. Current state (2026-09-17)
 
-- minipc runs an earlier Phase 1 groundwork build; its previous binary is kept
-  under `lifedrive-identity-linux-amd64.backup-<timestamp>`. The implementation
-  above is not deployed.
-- Testing stopped because the node Files tree was unresponsive. Nothing in
-  phases 1–4 has been exercised against Leither; the checks in section 6 apply,
-  plus: a device container and user MiMei are created on first commit; merged
-  listings and trash operations across containers; version deletion with
-  `MMDelVers`; and new photos landing in year/month folders.
-- Accepted uploads from the Mate 30 and the emulator are safe in `incoming/`.
-- Leftover test MiMei in the owner's space: `x3FEpPLzM-x5AH8hgezg-AKvqMG`,
-  `JvN-DM5tu-rt8Xukt1EqFlZB6Um`, `hXniOvHPiVMJfhsXnV7S5emTaYa`.
-- About ten uploads still record staging MiMei from the previous design; release
-  them after Leither is healthy.
-- Source changes are not committed to Git.
+- minipc runs this implementation; previous binaries are kept under
+  `lifedrive-identity-linux-amd64.backup-<timestamp>`.
+- The Mate 30 has 1,742 uploads committed to its device container; its remaining
+  queue waits for the commit policy.
+- The Leither team reports that backups do not need the file pinned: adding it to
+  the MiMei is enough. The import (rule 6) is the place to apply that.

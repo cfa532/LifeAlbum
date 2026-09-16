@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"sort"
 	"strings"
 	"time"
@@ -264,8 +265,11 @@ func (rt *runtime) provisionDeviceBackup(u *user, deviceID string) (string, erro
 		return "", err
 	}
 	mid, err := rt.rpc.MMCreate(sid, rt.cfg.AppID, deviceBackupExt, "device-backups:"+deviceID, fileType, rt.cfg.PrivateRight)
-	if err != nil || !validMID(mid) || mid == u.DriveMID || mid == u.BackupMID || mid == u.IdentityMID {
-		return "", errors.New("device backup container creation failed")
+	if err != nil {
+		return "", fmt.Errorf("device backup container creation failed: %v", err)
+	}
+	if !validMID(mid) || mid == u.DriveMID || mid == u.BackupMID || mid == u.IdentityMID {
+		return "", errors.New("device backup container creation returned an unusable MiMei")
 	}
 	right, err := rt.rpc.MMGetRight(sid, mid, "")
 	if err != nil || right != rt.cfg.PrivateRight {
@@ -293,29 +297,35 @@ func (rt *runtime) referenceContainers(u *user, children []string) (string, erro
 	}
 	root, err := rt.rpc.MMCreate(sid, rt.cfg.AppID, userRootExt, "user-root:"+u.ID, databaseType, rt.cfg.PrivateRight)
 	if err != nil || !validMID(root) {
-		return "", errors.New("user container creation failed")
+		return "", fmt.Errorf("user container creation failed: %v", err)
 	}
 	right, err := rt.rpc.MMGetRight(sid, root, "")
 	if err != nil || right != rt.cfg.PrivateRight {
 		return "", errors.New("user container rights could not be verified")
 	}
-	// Opening cur materializes a new database MiMei before its first backup.
-	handle, err := rt.rpc.MMOpen(sid, root, "cur")
-	if err != nil || handle == "" {
-		return "", errors.New("user container unavailable")
-	}
-	_ = rt.rpc.MMClose(handle)
 	refs := []string{}
 	for _, mid := range children {
 		if validMID(mid) {
 			refs = append(refs, mid)
 		}
 	}
+	// A database MiMei with nothing written has no cur for MMBackup to commit
+	// ("not exist"). Record the container list, which also makes the
+	// references readable without MMGetRef.
+	handle, err := rt.rpc.MMOpen(sid, root, "cur")
+	if err != nil || handle == "" {
+		return "", errors.New("user container unavailable")
+	}
+	err = rt.rpc.Set(handle, "containers", strings.Join(refs, ","))
+	_ = rt.rpc.MMClose(handle)
+	if err != nil {
+		return "", fmt.Errorf("user container write failed: %v", err)
+	}
 	if _, err := rt.rpc.MMAddRef(sid, root, refs...); err != nil {
-		return "", errors.New("user container references failed")
+		return "", fmt.Errorf("user container references failed: %v", err)
 	}
 	if _, err := rt.rpc.MMBackup(sid, root, "containers"); err != nil {
-		return "", errors.New("user container commit failed")
+		return "", fmt.Errorf("user container commit failed: %v", err)
 	}
 	return root, nil
 }

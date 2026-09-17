@@ -55,6 +55,7 @@ class AppModel(val context: Context) {
     private var refreshAgainVisible = false
     private var hasFilesListing = false
     private var foregroundRefresh: Job? = null
+    private var approvalWatch: Job? = null
     // Observable so covers load only while the app is on screen, as iOS gates them on scenePhase.
     var isForeground by mutableStateOf(false); private set
     private val writeMutex = Mutex()
@@ -134,6 +135,9 @@ class AppModel(val context: Context) {
             // connection a moment to recover before silently revalidating it.
             delay(1_000)
             if (isForeground && !refreshInFlight) refreshListings(visible = !hasFilesListing)
+            // A request made with an invitation from another device shows up
+            // when this device manager comes back to the app.
+            if (isForeground && identity?.manager == true && identity?.transport != "legacy") loadDevices()
         }
     }
     fun refresh() { foregroundRefresh?.cancel(); refreshListings(visible = true) }
@@ -208,6 +212,26 @@ class AppModel(val context: Context) {
         work { val result = withContext(Dispatchers.IO) { c.call("share_list") }; if (expected == generation) shares = result.rows("shares") }
         work { val result = withContext(Dispatchers.IO) { c.call("pending_list") }; if (expected == generation) deliveries = result.rows("deliveries") }
     }
+    /**
+     * Watches for the approval request a device invitation brings, whatever
+     * page is showing, so the floating approve button can appear. Bounded by
+     * the node's ten-minute invitation window and stopped once a request is
+     * listed, as on iOS: every check is a round trip to the node.
+     */
+    fun watchForApprovalRequests() {
+        approvalWatch?.cancel()
+        val expected = identity?.scope ?: return
+        val until = System.currentTimeMillis() + 600_000
+        approvalWatch = scope.launch {
+            while (pendingDevices.isEmpty() && identity?.scope == expected && System.currentTimeMillis() < until) {
+                delay(4000)
+                loadDevices()
+            }
+        }
+    }
+    /** Approves a device waiting in the queue, from the floating button or from My devices. */
+    fun approveDevice(request: JSONObject) = manage("devices.approve",
+        mapOf("request_id" to request.optString("request_id"), "verification_code" to request.optString("verification_code")))
     fun manage(op: String, values: Map<String, String>) = exclusive {
         val current = identity ?: return@exclusive
         if (current.transport != "legacy") withContext(Dispatchers.IO) { client().household.call(op, values) }

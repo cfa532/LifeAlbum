@@ -11,6 +11,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.*
@@ -56,6 +57,9 @@ import java.io.File
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var route by rememberSaveable(model.identity?.scope) { mutableStateOf("") }
     val snackbar = remember { SnackbarHostState() }
+    var approving by remember { mutableStateOf<org.json.JSONObject?>(null) }
+    // The first device waiting for approval, when this device may approve it.
+    val pendingApproval = model.pendingDevices.firstOrNull()?.takeIf { model.identity?.manager == true && !model.pairing }
     LaunchedEffect(model.toast) { model.toast?.let { snackbar.showSnackbar(it); model.toast = null } }
     BackHandler(route.isNotEmpty()) { route = "" }
     Scaffold(containerColor = colors.background, snackbarHost = { SnackbarHost(snackbar) }, bottomBar = {
@@ -89,7 +93,15 @@ import java.io.File
                     if (foreground) TextButton(onClick = model::cancel) { Text("Cancel") }
                 }
             }
+            // Floated over every page so a device manager sees the request wherever the app is, as on iOS.
+            pendingApproval?.let { request -> ApprovalButton(request, Modifier.align(Alignment.BottomCenter)) { approving = request } }
         }
+    }
+    approving?.let { request ->
+        AlertDialog(onDismissRequest = { approving = null }, title = { Text("Approve this device?") },
+            text = { Text("“${request.optString("label", "New device")}” is asking to use your drive. Approve only if it shows the match code ${request.optString("verification_code")}.") },
+            confirmButton = { TextButton(onClick = { approving = null; model.approveDevice(request) }, enabled = !model.busy) { Text("Approve") } },
+            dismissButton = { TextButton(onClick = { approving = null }) { Text("Not now") } })
     }
     if (model.pairing) ModalBottomSheet(onDismissRequest = { if (!model.busy) model.pairing = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) { PairingScreen(model) }
     if (model.message != null) AlertDialog(onDismissRequest = { model.message = null }, title = { Text("LifeDrive") }, text = { Text(model.message!!) }, confirmButton = { TextButton(onClick = { model.message = null }) { Text("OK") } })
@@ -503,4 +515,19 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
         val op = when (action) { "Move" -> "object_move"; "Restore" -> "trash_restore"; "Copy to Files" -> "backup_copy_to_files"; else -> "object_copy" }
         model.mutate(op, item.area, mapOf((if (action == "Restore") "trash_path" else "source_path") to item.readPath, "destination_parent" to destination, "name" to name), item); dismiss()
     }, enabled = name.isNotBlank()) { Text(action) } }, dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } })
+}
+
+/** A device waiting for approval, as a prominent floating button with its match code. */
+@Composable private fun ApprovalButton(request: org.json.JSONObject, modifier: Modifier, onClick: () -> Unit) {
+    Surface(onClick = onClick, modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), shape = CircleShape,
+        color = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary, shadowElevation = 8.dp) {
+        Row(Modifier.padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.VerifiedUser, null, Modifier.size(28.dp))
+            Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+                Text("Approve ${request.optString("label", "new device")}", style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("Match code ${request.optString("verification_code")}", style = MaterialTheme.typography.bodyMedium, fontFamily = FontFamily.Monospace)
+            }
+            Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null)
+        }
+    }
 }

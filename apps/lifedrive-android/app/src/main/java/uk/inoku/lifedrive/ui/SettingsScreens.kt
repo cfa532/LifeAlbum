@@ -110,20 +110,11 @@ import java.util.Date
     }
     // Loaded when the screen opens and on pull, as on iOS. Polling for as long
     // as the screen stayed open sent two node requests every ten seconds.
-    var invitedAt by remember { mutableStateOf<Long?>(null) }
     LaunchedEffect(model.identity?.scope) { model.loadDevices() }
-    // After inviting a device, watch for its approval request until one shows
-    // or the node's ten-minute invitation window closes.
-    LaunchedEffect(invitedAt) {
-        val since = invitedAt ?: return@LaunchedEffect
-        while (model.pendingDevices.isEmpty() && System.currentTimeMillis() < since + 600_000) {
-            delay(4000)
-            model.loadDevices()
-        }
-    }
     fun invite(op: String) = model.exclusive {
         val result = withContext(Dispatchers.IO) { model.client().household.call(op) }
-        if (op == "devices.invite") invitedAt = System.currentTimeMillis()
+        // Watched from the model, so the approve button appears on any page.
+        if (op == "devices.invite") model.watchForApprovalRequests()
         val file = withContext(Dispatchers.IO) {
             val dir = File(model.context.cacheDir, "exports/${b64(randomBytes(12))}").apply { mkdirs() }
             File(dir, "LifeDrive-invitation.json").apply { writeText((result.optJSONObject("file") ?: result).toString(2)) }
@@ -141,7 +132,7 @@ import java.util.Date
                 model.pendingDevices.forEach { row -> Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(row.optString("label", "New device"), style = MaterialTheme.typography.bodyLarge)
                     Text("Match code: ${row.optString("verification_code")}", style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Monospace))
-                    Button(onClick = { model.manage("devices.approve", mapOf("request_id" to row.optString("request_id"), "verification_code" to row.optString("verification_code"))) }, enabled = !model.busy) { Text("Approve this device") }
+                    Button(onClick = { model.approveDevice(row) }, enabled = !model.busy) { Text("Approve this device") }
                 } }
             }
             Group("My devices") { currentDevices.forEach { deviceRow(it) } }

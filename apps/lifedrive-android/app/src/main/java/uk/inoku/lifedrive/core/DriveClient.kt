@@ -62,19 +62,27 @@ class DriveClient(private val context: Context, val identity: Credential, val ar
             }
             return out.toByteArray()
         }
-        check(IdentityStore(context).load()?.scope == identity.scope) { "This file belongs to another identity." }
         val started = android.os.SystemClock.elapsedRealtime()
-        val issued = household.call("file.ticket", mapOf("path" to item.readPath, "storage_area" to area))
+        val url = fileURL(item)
         val authorized = android.os.SystemClock.elapsedRealtime()
-        val url = if (identity.transport != "leither" && issued.optString("url").isNotEmpty()) {
+        val data = fetch(url, start, count)
+        if (uk.inoku.lifedrive.BuildConfig.DEBUG) android.util.Log.d("LifeDriveRange", "Read $start+$count: ticket ${authorized - started}ms, data ${android.os.SystemClock.elapsedRealtime() - authorized}ms")
+        return data
+    }
+    /** A ticketed address for the file's bytes. The node honors the ticket for five minutes. */
+    private suspend fun fileURL(item: DriveObject): Uri {
+        check(IdentityStore(context).load()?.scope == identity.scope) { "This file belongs to another identity." }
+        val issued = household.call("file.ticket", mapOf("path" to item.readPath, "storage_area" to area))
+        return if (identity.transport != "leither" && issued.optString("url").isNotEmpty()) {
             val supplied = Uri.parse(issued.getString("url")); val origin = Uri.parse(identity.endpoint)
             check(supplied.scheme == origin.scheme && supplied.host == origin.host && supplied.port == origin.port) { "Invalid file ticket origin" }; supplied
         } else Uri.parse(household.resolver.current() + "/entry").buildUpon().appendQueryParameter("aid", APP_ID)
             .appendQueryParameter("ver", "last").appendQueryParameter("entry", "household_file").appendQueryParameter("ticket", issued.getString("ticket")).build()
+    }
+    private suspend fun fetch(url: Uri, start: Long, count: Int): ByteArray {
         val data = Http.request(url.toString(), headers = mapOf("Range" to "bytes=$start-${start + count - 1}"),
             fingerprint = if (identity.transport == "leither") null else identity.fingerprint, maxBytes = count)
         check(data.size == count) { "Incomplete file range" }
-        if (uk.inoku.lifedrive.BuildConfig.DEBUG) android.util.Log.d("LifeDriveRange", "Read $start+$count: ticket ${authorized - started}ms, data ${android.os.SystemClock.elapsedRealtime() - authorized}ms")
         return data
     }
     suspend fun download(item: DriveObject, target: File, progress: suspend (Long, Long) -> Unit = { _, _ -> }) {
@@ -82,16 +90,29 @@ class DriveClient(private val context: Context, val identity: Credential, val ar
         try { target.outputStream().use { downloadTo(item, it, progress) } }
         catch (e: Exception) { target.delete(); throw e }
     }
+    /**
+     * Fetches the whole file as iOS does: one ticket, reused until shortly
+     * before it expires, and the listing's size as the length. There is no
+     * separate file_get_info and no confirming listing afterwards; each was a
+     * trip through the node's interpreter, and together they made opening a
+     * 165 KB photo take about three seconds.
+     */
     suspend fun downloadTo(item: DriveObject, output: OutputStream, progress: suspend (Long, Long) -> Unit = { _, _ -> }) {
         check(!item.folder)
-        progress(0, item.size)
-        val info = call("file_get_info", mapOf("path" to item.readPath))
-        val size = info.getLong("plaintext_size"); check(size >= 0)
-        check(item.cid.isEmpty() || info.optString("content_id", item.cid) == item.cid) { "This file changed. Refresh and try again." }
+        val size = item.size; check(size >= 0)
+        progress(0, size)
+        var url: Uri? = null
+        var issuedAt = 0L
         var offset = 0L
-        while (offset < size) { currentCoroutineContext().ensureActive(); val bytes = range(item, offset, minOf(1024 * 1024L, size - offset).toInt()); output.write(bytes); offset += bytes.size; progress(offset, size) }
-        val confirmed = list(item.trash != null).firstOrNull { it.readPath == item.readPath }
-        check(confirmed != null && confirmed.size == size && confirmed.cid == item.cid) { "The file changed on the node. Try downloading it again." }
+        while (offset < size) {
+            currentCoroutineContext().ensureActive()
+            val count = minOf(1024 * 1024L, size - offset).toInt()
+            val bytes = if (identity.transport == "legacy") range(item, offset, count) else {
+                if (url == null || android.os.SystemClock.elapsedRealtime() - issuedAt > 240_000) { url = fileURL(item); issuedAt = android.os.SystemClock.elapsedRealtime() }
+                fetch(url, offset, count)
+            }
+            output.write(bytes); offset += bytes.size; progress(offset, size)
+        }
     }
     suspend fun upload(file: File, parent: String, name: String = file.name, checkpointKey: String? = null,
                        replacing: String = "", progress: suspend (Long, Long) -> Unit = { _, _ -> }): DriveObject {

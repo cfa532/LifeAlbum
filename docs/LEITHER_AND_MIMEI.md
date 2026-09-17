@@ -143,6 +143,8 @@ The Leither repository's `lapi/lapi.go` pin interface and `Install.md` entry for
 V0.18.36 document `IpfsPinAdd(sid string, r bool, ps string) error`. The path is
 one string, not a variadic argument list. LifeDrive calls
 `IpfsPinAdd(recipientSID, true, "/ipfs/" + cid)` on the recipient's paired node.
+Unlike the Files calls, the pin path keeps its leading slash: on V0.24.23
+`ipfs pin add ipfs/<cid>` fails with `invalid path "/ipfs/ipfs/<cid>"`.
 Recursive pinning retains the complete DAG. The phone does not download and
 re-upload the original to save it on that node.
 
@@ -152,7 +154,8 @@ or `FilesStat("", "mm://<share-mid>:last/<name>").Hash`. Do not substitute the
 private drive MID or send the recipient's session to the sender.
 
 To make a pinned item available to LifeDrive's existing Files context menu,
-attach `/ipfs/<cid>` to the recipient's Files tree with `FilesCopy`, flush the
+attach `ipfs/<cid>` (no leading slash, see the CLI table below) to the
+recipient's Files tree with `FilesCopy`, flush the
 tree, and commit with `MFSetCid`. This adds a reference to existing content, not
 a second upload. Verify the committed `last` reference before reporting that
 the item was saved in Files. An attachment failure can leave a valid pin;

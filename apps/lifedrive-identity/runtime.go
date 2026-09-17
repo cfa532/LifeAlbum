@@ -85,6 +85,10 @@ type runtime struct {
 	// Guards `sessions` alone. Requests no longer hold the service lock across
 	// a Leither call, so two of them can be logging in at the same time, and a
 	// Go map does not survive that.
+	// listingsMu guards listings, the backup folder listing cache; see
+	// folderNames.
+	listingsMu      sync.Mutex
+	listings        map[string]cachedListing
 	sessionsMu      sync.Mutex
 	sessions        map[string]session
 	storageMu       sync.Mutex

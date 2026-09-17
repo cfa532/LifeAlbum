@@ -63,9 +63,6 @@ type service struct {
 	// commit_policy.go.
 	commitRequested map[string]bool
 	commitBackoff   map[string]backoff
-	// backupPaths caches which container holds a read path. See
-	// resolveBackupOwner.
-	backupPaths map[string]cachedContainer
 }
 type request struct {
 	Op     string            `json:"op"`

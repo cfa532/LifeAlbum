@@ -33,14 +33,17 @@ const (
 	// Old versions keep their trees pinned until deleted, so deleted backups
 	// would never release space without a limit.
 	deviceBackupVersionsKept = 10
-	// A ranged read resolves its container on every chunk; a short cache keeps
-	// streaming from listing a large folder each time. A stale entry after a
-	// move or trash only makes a read of the old path fail.
-	backupPathCacheTTL = 30 * time.Second
+	// Every read resolves its container, once per ranged chunk and once per
+	// cover in a folder of thousands, and each resolution lists the parent
+	// folder in every container (up to a second for a large one). Listings are
+	// cached per folder, so one listing answers every file in it. A stale
+	// listing after a move or trash only makes a read of the old path fail; a
+	// name missing from every cached listing is looked up afresh.
+	backupListingTTL = 30 * time.Second
 )
 
-type cachedContainer struct {
-	mid     string
+type cachedListing struct {
+	names   map[string]bool
 	expires time.Time
 }
 
@@ -113,10 +116,6 @@ func (s *service) resolveBackupOwner(u *user, path string) (*user, error) {
 			fallback = d.BackupMID
 		}
 	}
-	key := u.ID + "\x00" + path
-	if cached, ok := s.backupPaths[key]; ok && time.Now().Before(cached.expires) {
-		return containerOwner(u, cached.mid), nil
-	}
 	snapshot := containerOwner(u, fallback)
 	s.mu.Unlock()
 	holding, err := s.runtime.containersHolding(snapshot, mids, path)
@@ -127,10 +126,6 @@ func (s *service) resolveBackupOwner(u *user, path string) (*user, error) {
 	if len(holding) == 0 {
 		return containerOwner(u, fallback), nil
 	}
-	if s.backupPaths == nil || len(s.backupPaths) > 4096 {
-		s.backupPaths = map[string]cachedContainer{}
-	}
-	s.backupPaths[key] = cachedContainer{mid: holding[0], expires: time.Now().Add(backupPathCacheTTL)}
 	return containerOwner(u, holding[0]), nil
 }
 
@@ -145,13 +140,46 @@ func (rt *runtime) containersHolding(u *user, mids []string, path string) ([]str
 	if err != nil {
 		return nil, err
 	}
-	holding := []string{}
-	for _, mid := range mids {
-		if exists, err := rt.childExists(sid, mimeiURL(mid, "last", parentPath(path)), baseName(path)); err == nil && exists {
-			holding = append(holding, mid)
+	find := func(fresh bool) []string {
+		holding := []string{}
+		for _, mid := range mids {
+			if rt.folderNames(sid, mid, parentPath(path), fresh)[baseName(path)] {
+				holding = append(holding, mid)
+			}
 		}
+		return holding
 	}
-	return holding, nil
+	if holding := find(false); len(holding) > 0 {
+		return holding, nil
+	}
+	return find(true), nil
+}
+
+// folderNames lists the entries of dir in mid's last version, from the
+// listing cache unless fresh is set or the cached listing has expired.
+func (rt *runtime) folderNames(sid, mid, dir string, fresh bool) map[string]bool {
+	key := mid + "\x00" + dir
+	rt.listingsMu.Lock()
+	cached, ok := rt.listings[key]
+	rt.listingsMu.Unlock()
+	if ok && !fresh && time.Now().Before(cached.expires) {
+		return cached.names
+	}
+	// Most containers do not hold a given folder, and listing it there fails.
+	// A failure is cached as an empty folder like any listing; a name found in
+	// no container is looked up afresh, which retries a transient failure.
+	links, _ := rt.rpc.FilesLs(sid, mimeiURL(mid, "last", dir))
+	names := make(map[string]bool, len(links))
+	for _, link := range links {
+		names[link.Name] = true
+	}
+	rt.listingsMu.Lock()
+	if rt.listings == nil || len(rt.listings) > 256 {
+		rt.listings = map[string]cachedListing{}
+	}
+	rt.listings[key] = cachedListing{names: names, expires: time.Now().Add(backupListingTTL)}
+	rt.listingsMu.Unlock()
+	return names
 }
 
 // listBackupContainers answers drive_list or trash_list for the union of a

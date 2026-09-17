@@ -59,6 +59,7 @@ import com.google.zxing.DecodeHintType
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.common.HybridBinarizer
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.collectLatest
 import uk.inoku.lifedrive.core.*
 import uk.inoku.lifedrive.platform.*
 import java.io.File
@@ -82,30 +83,116 @@ import kotlin.math.roundToInt
         return
     }
     val bitmap by produceState<Bitmap?>(null, item.id, item.cid, model.identity?.scope) {
-        if (item.folder) return@produceState
-        try {
-            value = withContext(Dispatchers.IO) {
-                val held = model.identity ?: return@withContext null
-                CoverCache.load(model.context, held.scope, item)?.let { return@withContext it }
-                val c = model.client(item.area)
-                val cover = if (item.mime.startsWith("video/")) {
-                    val result = c.call("video_poster", mapOf("path" to item.readPath, "content_id" to item.cid))
-                    if (result.optString("status") != "ready" || result.optString("content_id") != item.cid) return@withContext null
-                    val bytes = Base64.getDecoder().decode(result.getString("bytes")); check(bytes.size <= 128 * 1024)
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                } else if (item.mime.startsWith("image/")) imageCover(c, item) else null
-                ensureActive()
-                if (model.identity?.scope != held.scope) return@withContext null
-                if (cover != null) CoverCache.save(model.context, held.scope, item, cover)
-                cover
-            }
-        } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+        if (!Covers.kind(item)) return@produceState
+        val held = model.identity ?: return@produceState
+        withContext(Dispatchers.IO) { CoverCache.load(model.context, held.scope, item) }?.let { value = it; return@produceState }
+        // A tile flicked past is disposed before this ends, so it starts no download.
+        delay(150)
+        // Asking again also picks up a video poster the node finishes later.
+        while (true) {
+            Covers.load(model, item, prefetch = false)?.let { value = it; return@produceState }
+            delay(3000)
+        }
     }
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         if (bitmap != null) Image(bitmap!!.asImageBitmap(), item.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         else CoverIcon(item, fallback, Modifier.fillMaxSize())
         if (item.mime.startsWith("video/")) Icon(Icons.Filled.PlayCircle, "Video",
             Modifier.size((maxWidth * 0.28f).coerceAtLeast(20.dp)).background(Color.Black.copy(alpha = 0.35f), androidx.compose.foundation.shape.CircleShape), tint = Color.White)
+    }
+}
+
+/**
+ * Fetches covers the way iOS's ThumbnailStore does, so a folder with many files
+ * does not start a download for every tile at once: at most two remote covers
+ * at a time (one while uploads run), one video poster at a time, a failed
+ * cover is not asked for again for a minute, and speculative neighbors wait
+ * until no visible tile and no upload needs the lane.
+ */
+object Covers {
+    private val lock = Any()
+    private var active = 0
+    private var videos = 0
+    private var visibleRequests = 0
+    private val loading = mutableSetOf<String>()
+    private val retries = mutableMapOf<String, Long>()
+
+    fun kind(item: DriveObject) = !item.folder && (item.mime.startsWith("image/") || item.mime.startsWith("video/"))
+
+    suspend fun load(model: AppModel, item: DriveObject, prefetch: Boolean): Bitmap? {
+        if (!kind(item)) return null
+        val held = model.identity ?: return null
+        withContext(Dispatchers.IO) { CoverCache.load(model.context, held.scope, item) }?.let { return it }
+        val key = "${held.scope}:${item.area}:${item.readPath}:${item.cid}"
+        val video = item.mime.startsWith("video/")
+        synchronized(lock) {
+            if (key in loading || (retries[key] ?: 0L) > System.currentTimeMillis()) return null
+            loading += key
+            if (!prefetch) visibleRequests++
+        }
+        var claimed = false
+        try {
+            while (true) {
+                synchronized(lock) {
+                    val busy = active >= (if (model.uploadsRunning) 1 else 2) || (video && videos >= 1) ||
+                        (prefetch && (model.uploadsRunning || visibleRequests > 0))
+                    if (!busy) { active++; if (video) videos++; claimed = true }
+                }
+                if (claimed) break
+                delay(100)
+            }
+            return withContext(Dispatchers.IO) {
+                CoverCache.load(model.context, held.scope, item)?.let { return@withContext it }
+                val cover = try { fetch(model, item) } catch (e: CancellationException) { throw e } catch (_: Exception) {
+                    if (!prefetch) synchronized(lock) { retries[key] = System.currentTimeMillis() + 60_000 }
+                    null
+                }
+                ensureActive()
+                if (cover == null || model.identity?.scope != held.scope) return@withContext null
+                CoverCache.save(model.context, held.scope, item, cover)
+                cover
+            }
+        } finally {
+            synchronized(lock) {
+                loading -= key
+                if (!prefetch) visibleRequests--
+                if (claimed) { active--; if (video) videos-- }
+            }
+        }
+    }
+
+    /** A poster the node has not made yet returns null without counting as a failure. */
+    private suspend fun fetch(model: AppModel, item: DriveObject): Bitmap? {
+        val c = model.client(item.area)
+        if (item.mime.startsWith("video/")) {
+            val result = c.call("video_poster", mapOf("path" to item.readPath, "content_id" to item.cid))
+            if (result.optString("status") != "ready" || result.optString("content_id") != item.cid) return null
+            val bytes = Base64.getDecoder().decode(result.getString("bytes")); check(bytes.size <= 128 * 1024)
+            return BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        }
+        return imageCover(c, item)
+    }
+}
+
+/**
+ * Once scrolling has settled for 300 ms, loads covers for up to eight photos
+ * and videos within four places of a visible item, nearest first, as iOS does.
+ */
+@Composable fun NeighborCovers(model: AppModel, items: List<DriveObject>, visibleIndices: () -> List<Int>) {
+    LaunchedEffect(items, model.identity?.scope) {
+        snapshotFlow { visibleIndices() }.collectLatest { visible ->
+            delay(300)
+            val shown = visible.toSet()
+            val distances = mutableMapOf<Int, Int>()
+            for (position in visible) for (offset in -4..4) {
+                val index = position + offset
+                if (offset == 0 || index !in items.indices || index in shown) continue
+                distances[index] = minOf(distances[index] ?: Int.MAX_VALUE, kotlin.math.abs(offset))
+            }
+            distances.keys.sortedWith(compareBy({ distances[it] }, { it }))
+                .map { items[it] }.filter(Covers::kind).take(8)
+                .forEach { Covers.load(model, it, prefetch = true) }
+        }
     }
 }
 

@@ -11,6 +11,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.foundation.gestures.Orientation
@@ -349,15 +350,23 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
             val choose: (DriveObject, String) -> Unit = { item, choice -> selected = item; action = choice }
             // Covers fill their column. A fixed 104 dp cover (the iOS size) left two
             // columns with wide gutters on 360 dp phones, where three did not fit.
-            if (model.grid) LazyVerticalGrid(GridCells.Adaptive(96.dp), Modifier.weight(1f), contentPadding = PaddingValues(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            if (model.grid) {
+                val state = rememberLazyGridState()
+                NeighborCovers(model, visible) { state.layoutInfo.visibleItemsInfo.map { it.index } }
+                LazyVerticalGrid(GridCells.Adaptive(96.dp), Modifier.weight(1f), state, contentPadding = PaddingValues(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 items(visible, key = { it.id }) { item -> Box { FileTile(model, item, true, deleted, { open(item) }) { choose(item, it) }; if (selecting) Checkbox(item.id in chosen, { open(item) }, Modifier.align(Alignment.TopEnd)) } }
-            } else LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 16.dp)) {
+                }
+            } else {
+                val state = rememberLazyListState()
+                NeighborCovers(model, visible) { state.layoutInfo.visibleItemsInfo.map { it.index } }
+                LazyColumn(Modifier.weight(1f), state, contentPadding = PaddingValues(horizontal = 16.dp)) {
                 items(visible, key = { it.id }) { item ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (selecting) Checkbox(item.id in chosen, { open(item) })
                         Box(Modifier.weight(1f)) { FileTile(model, item, false, deleted, { open(item) }) { choose(item, it) } }
                     }
                     HorizontalDivider(Modifier.padding(start = if (selecting) 98.dp else 50.dp), 0.5.dp, MaterialTheme.colorScheme.outlineVariant)
+                }
                 }
             }
         }

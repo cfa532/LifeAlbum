@@ -1293,8 +1293,6 @@ private struct FileItemLabel: View {
                 FileCover(object: object, size: 104)
                 Text(object.displayName).font(.caption).lineLimit(2, reservesSpace: true)
                     .multilineTextAlignment(.center).frame(maxWidth: .infinity)
-                Text(object.isFolder ? " " : size).font(.caption2).foregroundStyle(.secondary)
-                    .lineLimit(1, reservesSpace: true)
                 if let location {
                     Text(location).font(.caption2).foregroundStyle(.secondary)
                         .lineLimit(2, reservesSpace: true).truncationMode(.middle).multilineTextAlignment(.center)

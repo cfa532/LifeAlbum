@@ -15,6 +15,8 @@ struct SettingsView: View {
             settingsForm.id(formID)
         }
         .navigationTitle("Settings")
+        // The same compact heading as Files and Synced.
+        .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $editor) { draft in
             Group {
                 switch draft.content {

@@ -55,7 +55,8 @@ class AppModel(val context: Context) {
     private var refreshAgainVisible = false
     private var hasFilesListing = false
     private var foregroundRefresh: Job? = null
-    private var isForeground = false
+    // Observable so covers load only while the app is on screen, as iOS gates them on scenePhase.
+    var isForeground by mutableStateOf(false); private set
     private val writeMutex = Mutex()
     init {
         try { identity = store.load(); pairing = identity == null; restoreCache() }

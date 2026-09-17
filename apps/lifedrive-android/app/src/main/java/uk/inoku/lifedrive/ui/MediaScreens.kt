@@ -82,10 +82,11 @@ import kotlin.math.roundToInt
         } else CoverIcon(item, fallback, modifier)
         return
     }
-    val bitmap by produceState<Bitmap?>(null, item.id, item.cid, model.identity?.scope) {
+    val bitmap by produceState<Bitmap?>(null, item.id, item.cid, model.identity?.scope, model.isForeground) {
         if (!Covers.kind(item)) return@produceState
         val held = model.identity ?: return@produceState
         withContext(Dispatchers.IO) { CoverCache.load(model.context, held.scope, item) }?.let { value = it; return@produceState }
+        if (!model.isForeground) return@produceState
         // A tile flicked past is disposed before this ends, so it starts no download.
         delay(150)
         // Asking again also picks up a video poster the node finishes later.
@@ -179,7 +180,8 @@ object Covers {
  * and videos within four places of a visible item, nearest first, as iOS does.
  */
 @Composable fun NeighborCovers(model: AppModel, items: List<DriveObject>, visibleIndices: () -> List<Int>) {
-    LaunchedEffect(items, model.identity?.scope) {
+    LaunchedEffect(items, model.identity?.scope, model.isForeground) {
+        if (!model.isForeground) return@LaunchedEffect
         snapshotFlow { visibleIndices() }.collectLatest { visible ->
             delay(300)
             val shown = visible.toSet()

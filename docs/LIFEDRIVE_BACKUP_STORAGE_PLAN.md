@@ -77,11 +77,14 @@ That requires Leither to pin only new blocks (section 7).
    batch call hangs 45–90 seconds and abandons a waiting call inside Leither.
 5. **No migration.** Existing backups stay readable in the legacy MiMei.
 6. **Replaceable import.** Adding one received file is one function. The
-   current choice is a per-file staging MiMei: `MFSetData` in 1 MiB chunks,
-   `MMBackup`, then `FilesCopy("mm://<staging>:last/", workPath)`. `IpfsAdd`
-   was tried first and dropped: it returns a CID before the add finishes
-   (`AsyncIpfsAdd`), and `FilesCopy /ipfs/<cid>` still failed with "file does not
-   exist" a minute later. `MFTemp2Files` needs the `mimei` service grant.
+   current choice is `IpfsAdd(sid, localPath)` followed by
+   `FilesCopy("ipfs/<cid>", workPath)`. The source has no leading slash:
+   Leither resolves `/ipfs/<cid>` inside the node's own Files tree and answers
+   "file does not exist". The add returns once the content is stored. While a
+   batch imports, the service drains the session's messages with `PullMsg`;
+   see section 6. Earlier choices were a per-file staging MiMei (chunked
+   `MFSetData` over RPC, about 10 s per file) and `MFTemp2Files` (needs the
+   `mimei` service grant).
 
 Already-visible data: the node lists accepted-but-uncommitted uploads
 (`storage_state: "staged"`) and serves their bytes from `incoming/`, so other
@@ -108,9 +111,9 @@ Implemented in `apps/lifedrive-identity` (`staged_uploads.go`, `commit_policy.go
   or 512 MiB. Batches are taken round-robin across devices, so one phone's
   backlog does not starve another's.
 - Per batch, under the drive gate: rebuild the work tree once; for each file,
-  write the received original into its staging MiMei and `FilesCopy` its `last`
-  version into place; record the CID; one `FilesFlush`; one `MFSetCid`; read each
-  file back; delete the staging MiMei's versions with `MMDelVers`.
+  `IpfsAdd` the received original and `FilesCopy ipfs/<cid>` into place; record
+  the CID; one `FilesFlush`; one `MFSetCid`; read each file back. Nothing is
+  pinned per file; the commit keeps the files.
 - A commit whose reply was lost is recognized next pass: the recorded CID is found
   at the target in `last`, and the upload is marked committed without rewriting.
 - A target that already holds the same content is marked committed. A target that
@@ -119,7 +122,7 @@ Implemented in `apps/lifedrive-identity` (`staged_uploads.go`, `commit_policy.go
   `storage_state: "failed"` with `storage_error`.
 - A batch waits for 15 seconds without incoming bytes, but at most 2 minutes, and
   holds no lock while waiting.
-- `MFSetCid` and `MMBackup` use a 3-minute RPC deadline; other calls keep 45 s.
+- `MFSetCid`, `MMBackup` and `IpfsAdd` use a 3-minute RPC deadline; other calls keep 45 s.
 - Existence checks list the parent directory instead of calling `FilesStat`, which
   walks a whole directory subtree.
 - Commit failures log the step (`add`, `copy`, `flush`, `set_cid`, `read_back`)
@@ -194,7 +197,7 @@ unchanged, because the `backups` storage area became the union of containers:
 |---|---|
 | `MFSetCid` keeps pinning the whole tree | If Leither pins incrementally, commit more often; phases 2–4 still help |
 | Node Files tree is dependable | Only commit time uses it (rule 2); backoff prevents pile-up (rule 4) |
-| Per-file staging MiMei plus `FilesCopy` stays the fastest working import | Replace the import function (rule 6) |
+| `IpfsAdd` plus `FilesCopy ipfs/<cid>` stays the fastest working import | Replace the import function (rule 6) |
 | Only its own device writes a device MiMei | All writes already serialize through the per-MiMei gate |
 | Synchronization carries `last` only (confirmed) | "Commit now" and the queue-size trigger bound the delay |
 | Content referenced from a remote node arrives lazily (confirmed) | Readers on another node show "not yet available" and retry |
@@ -203,7 +206,7 @@ unchanged, because the `backups` storage area became the union of containers:
 
 | Check | Result |
 |---|---|
-| `IpfsAdd` then `FilesCopy /ipfs/<cid>` | Failed; the CID never resolved (rule 6) |
+| `IpfsAdd` then `FilesCopy` | `/ipfs/<cid>` fails with "file does not exist"; `ipfs/<cid>` works at once, 80 MB copied in 0.47 s after its add |
 | Batch commit from the Mate 30 | 21 batches overnight, 0 failures; 64 files take 680–860 s |
 | Batch commit from the Android emulator | Batches of 3 in 35–40 s |
 | Device container and user MiMei created on first commit | Yes, for four devices |
@@ -214,8 +217,23 @@ unchanged, because the `backups` storage area became the union of containers:
 | Merged listing and trash across containers | Yes; a legacy file trashed and restored into a device folder |
 | Commit now | Toast shown; the queued batch committed |
 
-Throughput is about 10 s per file, almost all in `MFSetData` over RPC; the pin
-of a device container's tree takes milliseconds at this size. Leither logs every
+With the staging-MiMei import (2026-09-16 night), throughput was about 10 s per
+file, almost all in `MFSetData` over RPC, and each commit's pin took
+milliseconds.
+
+With `IpfsAdd` (2026-09-17 morning), a 104 KB add first took 9 s: `IpfsAdd`
+sends progress messages to the calling session, the session's queue holds ten,
+and once it was full every send waited 3 s (`sendmsg-timeout`). Draining the
+queue with `PullMsg` during a batch brought adds to several per second. The
+commit then became the cost: `MFSetCid` on the Mate 30 container pinned
+19,616 blocks in 3 m 02 s to 3 m 31 s per 64-file batch, beyond the 3-minute
+deadline, with load average up to 31. The next pass found each timed-out batch
+in `last` and marked it committed. Files added through a staging MiMei were
+already pinned by its version, which likely kept those pins fast; unpinned
+added blocks make the recursive pin do the work. The queue was stopped by
+restarting the service and left for the commit policy.
+
+Leither logs every
 `household_request` packet in full (about 7 MB per upload chunk), which drove
 load average to 19 with 31% iowait during uploads.
 
@@ -234,16 +252,20 @@ load average to 19 with 31% iowait during uploads.
    lock.
 4. **Log volume.** `Leither.log` rotated a 270 MB file every 2–3 minutes. It
    logs each request packet in full, including upload bytes, saturating disk I/O.
-5. **Asynchronous `IpfsAdd`.** It returns a CID that `/ipfs/<cid>` does not
-   resolve, with no way to wait for completion.
-6. **`MFOpenByPath` panic** with create flags on a type-1 MiMei
+5. **Skip or narrow the commit pin for backups.** The Leither team says backup
+   files need not be pinned. `MFSetCid` still pins the whole new root: 19,616
+   blocks in 3 m 31 s for 64 new files.
+6. **Message queue stalls `IpfsAdd`.** When the calling session does not pull
+   messages, each progress message waits 3 s for a full queue, turning a
+   sub-second add into about 9 s.
+7. **`MFOpenByPath` panic** with create flags on a type-1 MiMei
    (`mmfs.(*MTreeFS).OpenFileForFind`, `MTreeNode2WebDav.go:281`).
 
 ## 8. Current state (2026-09-17)
 
 - minipc runs this implementation; previous binaries are kept under
   `lifedrive-identity-linux-amd64.backup-<timestamp>`.
-- The Mate 30 has 1,742 uploads committed to its device container; its remaining
-  queue waits for the commit policy.
-- The Leither team reports that backups do not need the file pinned: adding it to
-  the MiMei is enough. The import (rule 6) is the place to apply that.
+- minipc runs the `IpfsAdd` import with the message drain.
+- 2,400 uploads are committed; about 320 Mate 30 uploads wait for the commit
+  policy. Each commit of that container currently pins its whole tree for over
+  3 minutes (section 7, item 5).

@@ -185,7 +185,9 @@ Leither 有两个相关但不同的文件系统界面：
 
 **文件型弥媒的提交路径：** 目录树用 `FilesFlush` + `MFSetCid` 提交（与 TweetBackendApp 一致，且不要在 `MFSetCid` 之后调用 `MMBackup`）。对类型 1 弥媒，`MMBackup` 把 `cur` 作为字节快照，`last` 变成字节节点而非目录；以创建标志调用 `MFOpenByPath` 会在 `mmfs.(*MTreeFS).OpenFileForFind`（`MTreeNode2WebDav.go:281`）触发服务端 panic。普通用户会话调用 `MFOpenTempFile` 返回 `1101: Permission denied`，需要节点的 `mimei` 服务授权。
 
-**命令行 `mimei` 文件命令：** `mimei mkdir` 默认刷新到 `last`；新弥媒上 `--flush=false` 不产生 `last`；`mimei add` 会用该文件替换整个根；CLI `ipfs add` 后立即 `mimei cp /ipfs/<cid>` 报 `file does not exist`；`mimei cp mm://<other-mid>:last …` 挂起 219 s，客户端被终止后服务端 `MFCopy` 仍在运行。Leither 自带的 `files cp` 帮助把本地内容加入 MFS 的方式记为 `ipfs add --pin=false <file>` 后 `files cp /ipfs/<CID> <路径>`（只引用根的惰性复制）。
+**命令行 `mimei` 文件命令：** `mimei mkdir` 默认刷新到 `last`；新弥媒上 `--flush=false` 不产生 `last`；`mimei add` 会用该文件替换整个根；CLI `ipfs add` 后 `mimei cp /ipfs/<cid>` 或 `files cp /ipfs/<cid>` 报 `file does not exist`，因为开头的斜杠表示节点 Files 树里的路径，写成 `ipfs/<cid>`（或 `ipfs://<cid>`）则添加后立即复制成功；`mimei cp mm://<other-mid>:last …` 挂起 219 s，客户端被终止后服务端 `MFCopy` 仍在运行。Leither 自带的 `files cp` 帮助把本地内容加入 MFS 的方式记为 `ipfs add --pin=false <file>` 后 `files cp /ipfs/<CID> <路径>`（只引用根的惰性复制），V0.24.23 上源路径须写成 `ipfs/<CID>`。
+
+**`IpfsAdd` 与会话消息队列：** `IpfsAdd(sid, localPath)` 在内容存好后才返回。它向调用会话发送进度消息；不调用 `PullMsg` 的服务会话，队列（容量 10）满后每条消息等待 3 s（`sendmsg-timeout`），104 KB 的添加因此耗时 9 s，批量导入期间用 `PullMsg` 清空队列后恢复到亚秒级。这样添加的块未被钉住，下一次 `MFSetCid` 钉住整棵树时一并处理：19,616 块耗时 3 分 31 秒。
 
 **节点 Files 性能：** 对目录调用 `FilesStat` 会遍历子树统计大小，在 12,210 块的盘上 45 s 内未返回，判断是否存在应改为列出父目录（`FilesLs`，约 350 ms）。当天稍后所有节点 Files 列表都挂起（`files ls /` 超过 60–120 s），而 `mm://` 列表 353 ms 返回；此时依赖 `FilesCopy`、`FilesFlush` 或工作树路径的操作在全节点范围停滞。同期 `Leither.log` 每 2–3 分钟轮转一个 270 MB 的文件。
 

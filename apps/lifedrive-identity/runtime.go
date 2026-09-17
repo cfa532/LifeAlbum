@@ -30,11 +30,14 @@ type leitherRPC struct {
 	MMClose      func(string) error
 	MMGetRight   func(string, string, string) (uint64, error)
 	MFSetData    func(string, []byte, int64) (int, error)
-	MFTruncate   func(string, int64) error
-	MFGetData    func(string, int64, int) ([]byte, error)
-	MFReaddir    func(string, int) (any, error)
-	MMBackup     func(string, string, string, ...string) (string, error)
-	RunMApp      func(string, map[string]string, []any) (any, error)
+	// Node-staged uploads are added to IPFS from this node's disk. See
+	// importStagedFile.
+	IpfsAdd    func(string, string) (string, error)
+	MFTruncate func(string, int64) error
+	MFGetData  func(string, int64, int) ([]byte, error)
+	MFReaddir  func(string, int) (any, error)
+	MMBackup   func(string, string, string, ...string) (string, error)
+	RunMApp    func(string, map[string]string, []any) (any, error)
 	// Reads served natively, so they never re-enter the interpreter. See
 	// native_reads.go.
 	MMOpenUrl     func(string, string) (string, error)
@@ -74,6 +77,10 @@ type runtime struct {
 	// probe answers quickly or not at all; see probeFiles.
 	probe struct {
 		FilesLs func(string, string) ([]lsLink, error)
+	}
+	// messages drains a session's message queue; see drainMessages.
+	messages struct {
+		PullMsg func(string, int) (map[string]any, error)
 	}
 	// Guards `sessions` alone. Requests no longer hold the service lock across
 	// a Leither call, so two of them can be logging in at the same time, and a
@@ -123,8 +130,8 @@ func newRuntime(cfg config) *runtime {
 	client.UseService(&rt.rpc)
 	// Finalizing a large staged video can outlast ordinary metadata/chunk RPCs,
 	// and MFSetCid pins the whole drive tree recursively (51 seconds for a
-	// 12,210-block backup drive, growing with the drive), and a staged video's
-	// MMBackup imports the whole file. Give only these calls a longer deadline, within the
+	// 12,210-block backup drive, growing with the drive), and IpfsAdd imports a
+	// whole received file. Give only these calls a longer deadline, within the
 	// HTTP server's five-minute response window; do not slow failure detection
 	// for other operations.
 	commitClient := core.NewClient(strings.TrimRight(cfg.Upstream, "/") + "/webapi/")
@@ -132,14 +139,43 @@ func newRuntime(cfg config) *runtime {
 	var commitRPC struct {
 		MMBackup func(string, string, string, ...string) (string, error)
 		MFSetCid func(string, string, string) (string, error)
+		IpfsAdd  func(string, string) (string, error)
 	}
 	commitClient.UseService(&commitRPC)
 	probeClient := core.NewClient(strings.TrimRight(cfg.Upstream, "/") + "/webapi/")
 	probeClient.Timeout = probeTimeout
 	probeClient.UseService(&rt.probe)
+	messageClient := core.NewClient(strings.TrimRight(cfg.Upstream, "/") + "/webapi/")
+	messageClient.Timeout = time.Duration(messagePullSeconds+10) * time.Second
+	messageClient.UseService(&rt.messages)
 	rt.rpc.MMBackup = commitRPC.MMBackup
 	rt.rpc.MFSetCid = commitRPC.MFSetCid
+	rt.rpc.IpfsAdd = commitRPC.IpfsAdd
 	return rt
+}
+
+// messagePullSeconds is how long one PullMsg waits for a message.
+const messagePullSeconds = 5
+
+// drainMessages reads and discards the session's messages until stop closes.
+// IpfsAdd sends progress messages to the calling session, whose queue holds
+// ten; once it is full every send waits three seconds, which made a 100 KB add
+// take nine seconds. Nothing here uses the messages.
+func (rt *runtime) drainMessages(sid string, stop <-chan struct{}) {
+	for {
+		select {
+		case <-stop:
+			return
+		default:
+		}
+		if _, err := rt.messages.PullMsg(sid, messagePullSeconds); err != nil {
+			select {
+			case <-stop:
+				return
+			case <-time.After(time.Second):
+			}
+		}
+	}
 }
 
 // probeTimeout bounds the node-Files responsiveness check. A healthy listing

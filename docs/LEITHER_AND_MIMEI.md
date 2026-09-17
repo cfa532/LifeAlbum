@@ -294,14 +294,29 @@ denied`); it needs the node's `mimei` service grant
 | `mimei mkdir --flush=false` on a new MiMei | Succeeds but creates no `last`; later `mimei cp` fails with `ver[last] not find!` |
 | `mimei backup --mid <mid>` after a flushed mkdir | `ver[cur] is not exist` |
 | `mimei add --mid <mid> <file>` | Replaces the MiMei root with that file; later copies fail with `root can't be a file` |
-| `mimei cp /ipfs/<cid> mm/<mid>/…` right after CLI `ipfs add` | `cannot get node from path /ipfs/<cid>: file does not exist` |
+| `mimei cp /ipfs/<cid> mm/<mid>/…` or `files cp /ipfs/<cid> …` after CLI `ipfs add` | `cannot get node from path /ipfs/<cid>: file does not exist`, because a leading slash names a path in the node's Files tree |
+| `files cp ipfs/<cid> /path` (also `ipfs://<cid>` or a bare CID) | `filesCp ok` immediately after the add, including an 80 MB file |
 | `mimei cp mm://<other-mid>:last mm/<mid>/…` | Hung 219 s without output; the server-side `MFCopy` continued after the client was killed |
 
 `mimei cp` calls `MFCopy(src, dest, flush, overwrite)`, which opens the target
 MiMei's `last` tree and writes the destination path into it. Leither's own help
 for `files cp` documents adding local content as `ipfs add --pin=false <file>`
 followed by `files cp /ipfs/<CID> <mfs path>`, a lazy copy that references only
-the root.
+the root; on V0.24.23 the source must be written `ipfs/<CID>`.
+
+#### `IpfsAdd` and the session message queue
+
+`IpfsAdd(sid, localPath)` (and CLI `ipfs add`) returns after the content is
+stored; the log shows `AsyncIpfsAdd` and then `node2Ipfs2 cid=…` before the
+call returns. It sends progress messages to the calling session. The CLI pulls
+them. A service session that never calls `PullMsg(sid, timeout)` fills its
+10-message queue, after which each send waits 3 s (`[DIAG] sendmsg-timeout`),
+so a 104 KB add took 9 s. Draining with `PullMsg` restored sub-second adds.
+Over hprose, declare the result as a map: an interface result that comes back
+empty panics the Go client (`reflect: … returned zero Value`).
+
+Adding files this way leaves their blocks unpinned, so the next `MFSetCid`
+pins them as part of the whole tree: 19,616 blocks took 3 m 31 s.
 
 #### Node Files tree performance
 

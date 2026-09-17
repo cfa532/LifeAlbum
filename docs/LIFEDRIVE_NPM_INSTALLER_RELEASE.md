@@ -145,7 +145,7 @@ Replace `0.7.5` with the new version. Pushing the tag starts `.github/workflows/
 4. Copies the Go entries, shell scripts, server README, and built web objects into `release/lifeDrive`.
 5. Creates `lifedrive-bundle.tar.gz` without platform extended attributes and writes its SHA-256 file.
 6. Clones `cfa532/lifedrive-installer` using `LIFEDRIVE_RELEASE_TOKEN`.
-7. Copies the public README, launcher, installer, archive, checksum, and npm workflow into that repository.
+7. Copies the public README, user manual, launcher, installer, archive, checksum, and npm workflow into that repository.
 8. Sets the public package version from the `lifedrive-v*` tag, commits changed distribution assets, and pushes them.
 9. Creates the matching release in `cfa532/lifedrive-installer` and uploads the standalone installer, archive, and checksum.
 10. The public repository's `publish-npm.yml` workflow publishes `@inoku/lifedrive` through npm trusted publishing. It exits successfully without republishing when the version already exists.
@@ -256,6 +256,7 @@ Copy only the allowlisted public files and assembled assets:
 ```bash
 mkdir -p bin dist .github/workflows
 cp "$LIFEDRIVE_SOURCE_ROOT/apps/lifedrive-server/PUBLIC_RELEASE_README.md" README.md
+cp "$LIFEDRIVE_SOURCE_ROOT/docs/LIFEDRIVE_USER_MANUAL.md" USER_MANUAL.md
 cp "$LIFEDRIVE_SOURCE_ROOT/apps/lifedrive-installer-public/package.json" package.json
 cp "$LIFEDRIVE_SOURCE_ROOT/apps/lifedrive-installer-public/bin/lifedrive.js" bin/lifedrive.js
 cp "$LIFEDRIVE_SOURCE_ROOT/apps/lifedrive-server/lifedrive-install.sh" dist/lifedrive-install.sh
@@ -271,7 +272,7 @@ Set the public package version, review the diff, commit, and push:
 ```bash
 npm version 0.7.5 --no-git-tag-version --allow-same-version
 git diff --check
-git add README.md package.json bin/lifedrive.js dist .github/workflows/publish-npm.yml
+git add README.md USER_MANUAL.md package.json bin/lifedrive.js dist .github/workflows/publish-npm.yml
 git commit -m "Prepare lifedrive-v0.7.5 installer"
 git push origin main
 ```

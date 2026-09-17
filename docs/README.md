@@ -6,6 +6,8 @@ and dated verification records. Current status and historical evidence are index
 
 ## Start here: current implementation
 
+- [User manual](LIFEDRIVE_USER_MANUAL.md) — Installing and upgrading LifeDrive on a node, users and devices, and recovering a lost identity.
+
 - [LifeDrive implementation and staging status](LIFEDRIVE_STATUS.md) — Latest verified development build, published-installer boundary and remaining acceptance.
 - [iOS client guide](../apps/lifedrive-ios/README.md) — Current Files behavior, Settings, device naming, video covers and builds.
 - [Identity-service guide](../apps/lifedrive-identity/README.md) — Native request handling, enrollment, authorization, quota and shared posters.

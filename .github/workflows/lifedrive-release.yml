@@ -126,6 +126,7 @@ jobs:
           gh repo clone "$RELEASE_REPOSITORY" public-installer
           mkdir -p public-installer/bin public-installer/dist public-installer/.github/workflows
           cp apps/lifedrive-server/PUBLIC_RELEASE_README.md public-installer/README.md
+          cp docs/LIFEDRIVE_USER_MANUAL.md public-installer/USER_MANUAL.md
           cp apps/lifedrive-installer-public/package.json public-installer/package.json
           cp apps/lifedrive-installer-public/bin/lifedrive.js public-installer/bin/lifedrive.js
           cp lifedrive-install.sh lifedrive-bundle.tar.gz lifedrive-bundle.tar.gz.sha256 public-installer/dist/
@@ -133,7 +134,7 @@ jobs:
           npm --prefix public-installer version "$VERSION" --no-git-tag-version --allow-same-version
           git -C public-installer config user.name "LifeDrive Release"
           git -C public-installer config user.email "lifedrive-release@users.noreply.github.com"
-          git -C public-installer add README.md package.json bin/lifedrive.js dist .github/workflows/publish-npm.yml
+          git -C public-installer add README.md USER_MANUAL.md package.json bin/lifedrive.js dist .github/workflows/publish-npm.yml
           if ! git -C public-installer diff --cached --quiet; then
             git -C public-installer commit -m "Prepare $RELEASE_TAG installer"
             git -C public-installer push

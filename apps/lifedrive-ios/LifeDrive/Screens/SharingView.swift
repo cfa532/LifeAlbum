@@ -96,17 +96,11 @@ struct SharingView: View {
 
     // MARK: - What arrived
 
+    /// Only shown while something waits: an empty approval section was a
+    /// permanent paragraph above the links for something that rarely happens.
     @ViewBuilder
     private var waiting: some View {
-        if model.pending.isEmpty {
-            Section {
-                Text("Nothing to approve. Files sent over your request links wait here until you keep or discard them.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            } header: {
-                Text("Needs your approval")
-            }
-        } else {
+        if !model.pending.isEmpty {
             Section {
                 ForEach(model.pending) { delivery in
                     VStack(alignment: .leading, spacing: 6) {

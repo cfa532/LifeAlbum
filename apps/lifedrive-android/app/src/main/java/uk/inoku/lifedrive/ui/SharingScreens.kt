@@ -11,6 +11,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.graphics.Color
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
@@ -25,59 +28,50 @@ import uk.inoku.lifedrive.core.*
 import uk.inoku.lifedrive.platform.*
 import java.time.Instant
 
+/**
+ * Everything that connects this drive to someone outside the household, laid out
+ * as on iOS: what was sent in and needs a decision on top, then request links with
+ * the button that makes them, then the links you shared. Each link list shows two
+ * links and scrolls the rest in its own container.
+ */
 @Composable fun SharingScreen(model: AppModel, back: () -> Unit) {
     var revoke by remember { mutableStateOf<JSONObject?>(null) }; var discard by remember { mutableStateOf<JSONObject?>(null) }
     var keep by remember { mutableStateOf<JSONObject?>(null) }; var compose by remember { mutableStateOf(false) }
     LaunchedEffect(model.identity?.scope) { model.loadSharing() }
     fun operate(op: String, values: Map<String, String>) = model.exclusive { withContext(Dispatchers.IO) { model.client().call(op, values) }; model.loadSharing(); model.refresh() }
-    Column { PageBar("Sharing", back) { IconButton(onClick = model::loadSharing) { Icon(Icons.Outlined.Refresh, "Refresh") } }
-        Column(Modifier.verticalScroll(rememberScrollState())) {
-            Group("Needs your approval") {
-                if (model.deliveries.isEmpty()) Note("Nothing to approve. Files sent over your request links wait here until you keep or discard them.")
-                model.deliveries.forEach { row -> Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val requests = model.shares.filter { it.optString("kind") == "upload" }
+    val shared = model.shares.filter { it.optString("kind") != "upload" }
+    Column { PageBar("Sharing", back)
+        PullToRefreshBox(isRefreshing = false, onRefresh = model::loadSharing, modifier = Modifier.fillMaxSize()) { Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+            val waiting = model.deliveries
+            // Only shown while something waits, as on iOS.
+            if (waiting.isNotEmpty()) Group("Needs your approval (${waiting.size})",
+                footer = "Anyone with an upload link can send a file. Nothing reaches your drive until you keep it.") {
+                waiting.forEach { row -> Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(row.optString("display_name"), maxLines = 2, style = MaterialTheme.typography.titleSmall)
+                    Text(deliveryCaption(model, row), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { keep = row }) { Text("Keep") }
-                        OutlinedButton(onClick = { discard = row }, colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Discard") }
+                        Button(onClick = {
+                            // A delivery whose link is gone has no folder on record, so it asks where to put it.
+                            if (row.optString("destination").isEmpty()) keep = row
+                            else operate("pending_accept", mapOf("pending_path" to row.getString("pending_path"), "destination_parent" to ""))
+                        }, enabled = !model.busy) { Text("Keep") }
+                        OutlinedButton(onClick = { discard = row }, enabled = !model.busy, colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Discard") }
                     }
                 } }
             }
-            Group("Links", "A request link lets someone with no LifeDrive account send files into one folder. It always needs a password. What they send waits above until you keep it.") {
-                if (model.shares.isEmpty()) Note("No active links.")
-                // A household that publishes links steadily ends up with a list
-                // that pushes everything else off this screen. Show two of them
-                // and scroll the rest in place. The height is two of the
-                // tallest measured row rather than a constant: the rows carry a
-                // path and a date that wrap differently at larger font scales,
-                // and a constant would cut the second row in half there.
-                var rowHeight by remember { mutableIntStateOf(0) }
-                val density = LocalDensity.current
-                val scrolls = model.shares.size > 2 && rowHeight > 0
-                Column(Modifier
-                    .then(if (scrolls) Modifier.height(with(density) { (rowHeight * 2).toDp() }) else Modifier)
-                    .verticalScroll(rememberScrollState(), enabled = scrolls)) {
-                model.shares.forEach { row -> Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp).onGloballyPositioned { if (it.size.height > rowHeight) rowHeight = it.size.height }, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    val upload = row.optString("kind") == "upload"
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(if (upload) Icons.Outlined.MoveToInbox else Icons.Outlined.Link, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary); Spacer(Modifier.width(8.dp))
-                        Text(row.optString("path"), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
-                    }
-                    Text("${if (upload) "Upload link" else "Shared file"} · Expires ${row.optString("expires_at")}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Row {
-                        TextButton(onClick = {
-                            val token = row.optString("token")
-                            val url = if (row.optString("kind") == "upload") "http://drive.inoku.uk/?n=${model.identity?.node}#share=$token" else "https://inoku.uk/share/$token?n=${model.identity?.node}"
-                            shareText(model.context, url)
-                        }) { Text("Share link") }
-                        TextButton(onClick = { revoke = row }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Revoke") }
-                    }
-                } }
-                }
+            // Request links let others send files in, so they sit with the button that makes them.
+            Group("Request links", "A request link lets someone with no LifeDrive account send files into one folder. It always needs a password. What they send waits above until you keep it.") {
                 ActionRow("Ask someone to send you files", Icons.Outlined.MoveToInbox) { compose = true }
+                LinkList(model, requests) { revoke = it }
             }
-        }
+            Group("Links you shared") {
+                LinkList(model, shared) { revoke = it }
+                if (shared.isEmpty()) Note("No links yet. Hold a file or folder and choose Share.")
+            }
+        } }
     }
-    revoke?.let { row -> Confirm("Revoke link?", "People with this link will no longer be able to use it.", "Revoke", { operate("share_revoke", mapOf("token" to row.getString("token"))) }, { revoke = null }) }
+    revoke?.let { row -> Confirm("Revoke this link?", "Anyone holding it stops being able to use it.", "Revoke", { operate("share_revoke", mapOf("token" to row.getString("token"))) }, { revoke = null }) }
     discard?.let { row -> Confirm("Discard this file?", "It is deleted rather than moved to the trash.", "Discard", { operate("pending_reject", mapOf("pending_path" to row.getString("pending_path"))) }, { discard = null }) }
     keep?.let { row ->
         var destination by remember { mutableStateOf(row.optString("destination").ifEmpty { "/" }) }
@@ -88,6 +82,82 @@ import java.time.Instant
         }, confirmButton = { TextButton(onClick = { operate("pending_accept", mapOf("pending_path" to row.getString("pending_path"), "destination_parent" to destination)); keep = null }) { Text("Keep") } }, dismissButton = { TextButton(onClick = { keep = null }) { Text("Cancel") } })
     }
     if (compose) ShareComposer(model, null) { compose = false }
+}
+
+/**
+ * Links in a container of their own: two show, and the rest scroll in place, so a
+ * household that publishes links steadily does not push the rest of the page away.
+ * The height is two of the tallest measured row rather than a constant, because
+ * rows wrap differently at larger font scales.
+ */
+@Composable private fun LinkList(model: AppModel, links: List<JSONObject>, revoke: (JSONObject) -> Unit) {
+    if (links.isEmpty()) return
+    var rowHeight by remember { mutableIntStateOf(0) }
+    val density = LocalDensity.current
+    val scrolls = links.size > 2 && rowHeight > 0
+    val listScroll = rememberScrollState()
+    // Scroll only with the two-row height. The page's own scrolling column measures
+    // this list with unbounded height, and a scroll container measured that way throws.
+    Column(if (scrolls) Modifier.height(with(density) { (rowHeight * 2).toDp() }).verticalScroll(listScroll) else Modifier) {
+        links.forEachIndexed { index, row ->
+            if (index > 0) HorizontalDivider(Modifier.padding(start = 16.dp), 0.5.dp, MaterialTheme.colorScheme.outlineVariant)
+            LinkRow(model, row, Modifier.onGloballyPositioned { if (it.size.height > rowHeight) rowHeight = it.size.height }, revoke)
+        }
+    }
+}
+
+@Composable private fun LinkRow(model: AppModel, row: JSONObject, modifier: Modifier, revoke: (JSONObject) -> Unit) {
+    val upload = row.optString("kind") == "upload"
+    val token = row.optString("token")
+    // The same public link for both kinds, as on iOS: it opens the node's share page,
+    // which offers the upload form for a request link.
+    val url = "https://inoku.uk/share/$token?n=${model.identity?.node}"
+    var copied by remember(token) { mutableStateOf(false) }
+    val secondary = MaterialTheme.colorScheme.onSurfaceVariant
+    // Measured before the padding, so a row's height includes it.
+    Column(modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(if (upload) Icons.Outlined.MoveToInbox else Icons.Outlined.Link, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary); Spacer(Modifier.width(8.dp))
+            Text(linkTitle(row), Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+            if (row.optBoolean("exhausted")) Text("Used up", style = MaterialTheme.typography.labelSmall, color = Color(0xFFFF9500))
+        }
+        Text(url, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, color = secondary)
+        Text(linkDetail(row), style = MaterialTheme.typography.bodySmall, color = secondary)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = {
+                model.context.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("LifeDrive link", url))
+                copied = true
+            }, contentPadding = PaddingValues(horizontal = 12.dp)) {
+                Icon(Icons.Outlined.ContentCopy, null, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)); Text(if (copied) "Copied" else "Copy link")
+            }
+            OutlinedButton(onClick = { revoke(row) }, contentPadding = PaddingValues(horizontal = 12.dp),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
+                Icon(Icons.Outlined.Cancel, null, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)); Text("Revoke")
+            }
+        }
+    }
+}
+
+/** A link's path is a location, not a name: say what it is and where it leads. */
+private fun linkTitle(row: JSONObject): String {
+    val path = row.optString("path", "/")
+    val name = if (path == "/") "Files" else path.substringAfterLast('/')
+    return if (row.optString("kind") == "upload") "Into $name" else name
+}
+
+private fun linkDetail(row: JSONObject): String {
+    val upload = row.optString("kind") == "upload"
+    val limit = "${row.optInt("viewers_used")} of ${row.optInt("max_viewers")} ${if (upload) "files" else "opens"}"
+    return "$limit · expires ${row.optString("expires_at").take(10)}${if (row.optBoolean("password_protected")) " · password" else ""}"
+}
+
+private fun deliveryCaption(model: AppModel, row: JSONObject): String {
+    val size = android.text.format.Formatter.formatShortFileSize(model.context, row.optLong("plaintext_size"))
+    val destination = row.optString("destination")
+    val origin = if (destination.isEmpty()) "$size · the link that sent it is gone" else "$size · for $destination"
+    val discardAt = row.optLong("discard_at")
+    if (discardAt <= 0) return origin
+    return "$origin · discarded ${java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(discardAt * 1000))} unless kept"
 }
 
 @Composable fun ShareComposer(model: AppModel, item: DriveObject?, dismiss: () -> Unit) {

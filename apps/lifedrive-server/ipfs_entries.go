@@ -4,6 +4,8 @@ import "strings"
 
 // The native client pins first using its own Leither session, then registers
 // this immutable reference so the existing Files menu can download it later.
+// Files calls take "ipfs/<cid>"; "/ipfs/<cid>" names a path in the node's own
+// Files tree and does not exist (verified on V0.24.23).
 func entryIPFSImport(c *ctx) (any, error) {
 	cid, name := c.str("cid"), cleanName(c.str("name"))
 	if !validSharedCID(cid) || name == "" {
@@ -17,7 +19,7 @@ func entryIPFSImport(c *ctx) (any, error) {
 	if err != nil {
 		return fail(c, "lifedrive.security.permission_denied", "error.security.permission_denied", false), nil
 	}
-	source, err := c.api.FilesStat(access.sid, "/ipfs/"+cid)
+	source, err := c.api.FilesStat(access.sid, "ipfs/"+cid)
 	if err != nil || source.Hash == "" {
 		return fail(c, "lifedrive.ipfs.import_failed", "error.ipfs.import_failed", true), nil
 	}
@@ -33,7 +35,7 @@ func entryIPFSImport(c *ctx) (any, error) {
 		if existing.Hash != contentHash {
 			return fail(c, "lifedrive.file.already_exists", "error.file.already_exists", false), nil
 		}
-	} else if err := c.api.FilesCopy(access.sid, "/ipfs/"+cid, staged, false); err != nil {
+	} else if err := c.api.FilesCopy(access.sid, "ipfs/"+cid, staged, false); err != nil {
 		return fail(c, "lifedrive.ipfs.import_failed", "error.ipfs.import_failed", true), nil
 	}
 	if _, err := commitDrive(c, access); err != nil {

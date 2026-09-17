@@ -8,6 +8,9 @@ import (
 // Pin the immutable DAG on the recipient node, then attach the same CID to
 // Files. FilesCopy links blocks; it does not download through the phone or
 // re-upload bytes. The service holds the user's write gate across this call.
+// Files calls take "ipfs/<cid>": "/ipfs/<cid>" names a path in the node's own
+// Files tree and does not exist. IpfsPinAdd takes "/ipfs/<cid>" and turns
+// "ipfs/<cid>" into "/ipfs/ipfs/<cid>" (both verified on V0.24.23).
 func (rt *runtime) pinSharedFile(u *user, values map[string]string) (map[string]any, error) {
 	cid := values["cid"]
 	if !validSharedCID(cid) {
@@ -27,7 +30,7 @@ func (rt *runtime) pinSharedFile(u *user, values map[string]string) (map[string]
 	}
 	// Normalize CID encodings through Leither before comparing references:
 	// a CIDv0 and its CIDv1 representation can identify the same DAG.
-	source, err := rt.rpc.FilesStat(sid, "/ipfs/"+cid)
+	source, err := rt.rpc.FilesStat(sid, "ipfs/"+cid)
 	if err != nil || statHash(source) == "" {
 		return nil, fmt.Errorf("the IPFS file could not be resolved on this node")
 	}
@@ -45,7 +48,7 @@ func (rt *runtime) pinSharedFile(u *user, values map[string]string) (map[string]
 	if err := rt.resetUploadStage(sid, u); err != nil {
 		return nil, fmt.Errorf("CID pinned, but Files could not be updated; retry saving: %w", err)
 	}
-	if err := rt.rpc.FilesCopy(sid, "/ipfs/"+cid, workPath(u, path), false); err != nil {
+	if err := rt.rpc.FilesCopy(sid, "ipfs/"+cid, workPath(u, path), false); err != nil {
 		return nil, fmt.Errorf("CID pinned, but its Files reference could not be added; retry saving: %w", err)
 	}
 	if _, err := rt.commit(sid, u); err != nil {

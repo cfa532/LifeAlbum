@@ -59,20 +59,28 @@ struct RootView: View {
         .alert(model, while: !settingUp)
         // A toast, for things that finished and got out of the way.
         .overlay(alignment: .bottom) {
-            if let toast = model.toast {
-                Text(toast)
-                    .font(.footnote)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 11)
-                    .background(.regularMaterial, in: Capsule())
-                    .shadow(radius: 6, y: 2)
-                    .padding(.horizontal, 24)
-                    .padding(.bottom, 68)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
+            if let toast = model.toast { ToastLabel(text: toast) }
         }
         .animation(.snappy, value: model.toast)
+    }
+}
+
+/// The toast capsule. Full-screen viewers draw their own copy, because a
+/// full-screen cover hides this screen's.
+struct ToastLabel: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.footnote)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 11)
+            .background(.regularMaterial, in: Capsule())
+            .shadow(radius: 6, y: 2)
+            .padding(.horizontal, 24)
+            .padding(.bottom, 68)
+            .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 }
 

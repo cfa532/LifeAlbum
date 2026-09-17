@@ -57,8 +57,8 @@ struct FilesView: View {
     @State private var openingFile: String?
     @State private var chosen: Set<String> = []
     @State private var previewing: URL?
-    @State private var playing: VideoStream?
-    @State private var showing: ShownImage?
+    @State private var playing: ShownMedia?
+    @State private var showing: ShownMedia?
     @State private var searchText = ""
     @State private var searchDraft = ""
     @State private var enteringSearch = false
@@ -283,8 +283,8 @@ struct FilesView: View {
                 // Newly cached bytes can supply a fallback cover on old nodes.
                 if closed { model.mediaArrived() }
             }
-            .fullScreenCover(item: $playing) { stream in
-                VideoPlayerScreen(stream: stream)
+            .fullScreenCover(item: $playing) { shown in
+                VideoPlayerScreen(shown: shown)
             }
             .fullScreenCover(item: $showing) { shown in
                 ImageScreen(shown: shown)
@@ -642,21 +642,17 @@ struct FilesView: View {
 
     private func open(_ object: DriveObject) {
         Task {
+            if object.kind == "video" || object.kind == "image" {
+                // The screen opens at once on the cover, and the photo or the
+                // stream loads behind it. Waiting for the file first left the
+                // tap answered only by a spinner on the tile.
+                let shown = ShownMedia(object: object, cover: await ThumbnailStore.shared.readyCover(for: object))
+                if object.kind == "video" { playing = shown } else { showing = shown }
+                return
+            }
             openingFile = object.path
             defer { if openingFile == object.path { openingFile = nil } }
-            if object.kind == "video" {
-                playing = await model.videoStream(for: object)
-            } else if object.kind == "image" {
-                // The cover first, so the screen is never empty. QuickLook drew
-                // an image on black and showed the black before it had laid the
-                // image out, which is the flash: a whole dark screen between the
-                // tap and the picture, every time, on a file already downloaded.
-                let cover = await ThumbnailStore.shared.readyCover(for: object)
-                guard let file = await model.localCopy(of: object) else { return }
-                showing = ShownImage(file: file, cover: cover)
-            } else {
-                previewing = await model.localCopy(of: object)
-            }
+            previewing = await model.localCopy(of: object)
         }
     }
 }
@@ -981,24 +977,28 @@ private final class FileItemActionList: UIControl {
     override func accessibilityPerformEscape() -> Bool { dismiss(); return true }
 }
 
-/// A picture, and the cover to stand in for it until it is decoded.
-struct ShownImage: Identifiable {
-    let file: URL
+/// A photo or video to show full screen, and the cover that stands in for it
+/// until the file itself has loaded.
+struct ShownMedia: Identifiable {
+    let object: DriveObject
     let cover: UIImage?
-    var id: String { file.path }
+    var id: String { object.id }
 }
 
 /// Full-screen viewing for a photograph.
 ///
 /// Its own screen rather than QuickLook because QuickLook opens black and stays
-/// black until it has laid the image out, and the file is already on this phone
-/// by the time this appears -- there is nothing to wait for but a decode, and
-/// the cover covers that.
+/// black until it has laid the image out. The cover shows the moment the screen
+/// opens and the full picture replaces it once downloaded and decoded; only a
+/// photo without a cover shows a spinner. A failure leaves the cover in place
+/// and says so in a toast.
 private struct ImageScreen: View {
-    let shown: ShownImage
+    let shown: ShownMedia
 
+    @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var full: UIImage?
+    @State private var loading = true
     @State private var scale: CGFloat = 1
     @State private var settled: CGFloat = 1
 
@@ -1009,6 +1009,9 @@ private struct ImageScreen: View {
         ZStack {
             Color.black.ignoresSafeArea()
             picture
+            if loading && full == nil && shown.cover == nil {
+                ProgressView().controlSize(.large).tint(.white)
+            }
         }
         .overlay(alignment: .topLeading) {
             Button {
@@ -1020,14 +1023,30 @@ private struct ImageScreen: View {
             }
             .padding(20)
         }
+        .overlay(alignment: .bottom) {
+            if let toast = model.toast { ToastLabel(text: toast) }
+        }
+        .animation(.snappy, value: model.toast)
         .task {
+            defer { loading = false }
+            let file: URL
+            do {
+                file = try await model.cachedCopy(of: shown.object)
+            } catch {
+                if !Task.isCancelled {
+                    model.showToast(shown.cover == nil ? "This picture could not be loaded from your node."
+                                                       : "The full picture could not be loaded from your node.")
+                }
+                return
+            }
             // Off the main actor: decoding a twelve-megapixel photograph there
             // is a visible stall on the very frame this screen appears.
-            let file = shown.file
-            full = await Task.detached(priority: .userInitiated) {
+            let decoded = await Task.detached(priority: .userInitiated) {
                 guard let data = try? Data(contentsOf: file) else { return nil as UIImage? }
                 return UIImage(data: data)?.preparingForDisplay()
             }.value
+            guard !Task.isCancelled else { return }
+            if let decoded { full = decoded } else { model.showToast("This picture could not be shown.") }
         }
     }
 
@@ -1052,27 +1071,47 @@ private struct ImageScreen: View {
     }
 }
 
+/// Full-screen playback. The poster shows the moment the screen opens and until
+/// the first frames play; only a video without a poster shows a spinner. The
+/// stream plays what the phone already has straight from the file cache and
+/// fetches the rest from the node (see VideoStream). A failure keeps the poster
+/// and says so in a toast.
 private struct VideoPlayerScreen: View {
+    let shown: ShownMedia
+
+    @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     // Held, not built in body. Constructing the player inside body made a new
     // one on every re-render, which is why playback would not have survived one.
-    @State private var player: AVPlayer
+    @State private var player: AVPlayer?
     // The stream owns the resource loader that feeds the player and writes the
     // bytes to the cache. Letting it go would stall playback mid-frame.
-    private let stream: VideoStream
-
-    init(stream: VideoStream) {
-        self.stream = stream
-        _player = State(initialValue: AVPlayer(playerItem: AVPlayerItem(asset: stream.asset)))
-    }
+    @State private var stream: VideoStream?
+    @State private var playing = false
+    @State private var failed = false
 
     var body: some View {
         ZStack(alignment: .topLeading) {
             Color.black.ignoresSafeArea()
-            VideoPlayer(player: player)
-                .ignoresSafeArea()
+            if let player {
+                VideoPlayer(player: player)
+                    .ignoresSafeArea()
+            }
+            if !playing {
+                if let cover = shown.cover {
+                    Image(uiImage: cover)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .ignoresSafeArea()
+                        .allowsHitTesting(false)
+                } else if !failed {
+                    ProgressView().controlSize(.large).tint(.white)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
             Button {
-                player.pause()
+                player?.pause()
                 dismiss()
             } label: {
                 Image(systemName: "xmark.circle.fill")
@@ -1081,14 +1120,45 @@ private struct VideoPlayerScreen: View {
             }
             .padding(20)
         }
-        .onAppear {
+        .overlay(alignment: .bottom) {
+            if let toast = model.toast { ToastLabel(text: toast) }
+        }
+        .animation(.snappy, value: model.toast)
+        .task {
             // Playback, so a film is not silenced by the ring switch the way a
             // notification sound should be.
             try? AVAudioSession.sharedInstance().setCategory(.playback)
             try? AVAudioSession.sharedInstance().setActive(true)
+            guard let stream = await model.videoStream(for: shown.object), !Task.isCancelled else {
+                if !Task.isCancelled { fail() }
+                return
+            }
+            let item = AVPlayerItem(asset: stream.asset)
+            let player = AVPlayer(playerItem: item)
+            self.stream = stream
+            self.player = player
             player.play()
+            await withTaskGroup(of: Void.self) { group in
+                group.addTask { @MainActor in
+                    for await status in player.publisher(for: \.timeControlStatus).values where status == .playing {
+                        playing = true
+                        return
+                    }
+                }
+                group.addTask { @MainActor in
+                    for await status in item.publisher(for: \.status).values where status == .failed {
+                        fail()
+                        return
+                    }
+                }
+            }
         }
-        .onDisappear { player.pause() }
+        .onDisappear { player?.pause() }
+    }
+
+    private func fail() {
+        failed = true
+        model.showToast("This video could not be loaded from your node.")
     }
 }
 

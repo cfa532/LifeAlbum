@@ -264,15 +264,32 @@ private fun oriented(image: Bitmap, orientation: Int): Bitmap {
 @Composable fun PreviewScreen(model: AppModel, item: DriveObject, dismiss: () -> Unit) {
     var file by remember(item.id, item.cid) { mutableStateOf<File?>(null) }; var error by remember(item.id, item.cid) { mutableStateOf<String?>(null) }
     val streaming = item.mime.startsWith("video/") || item.mime.startsWith("audio/")
+    // A photo's or video's cover, when this phone already has one, shows at once
+    // while the file itself loads; only without a cover is there a spinner. A
+    // failure with the cover showing keeps it and says so in a toast.
+    var cover by remember(item.id, item.cid) { mutableStateOf<Bitmap?>(null) }
+    var coverChecked by remember(item.id, item.cid) { mutableStateOf(!Covers.kind(item)) }
+    val context = LocalContext.current
+    val failed: (String) -> Unit = { message ->
+        if (cover != null) android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show() else error = message
+    }
     LaunchedEffect(item.id, item.cid) {
-        if (!streaming) try { file = model.localCopy(item) } catch (e: CancellationException) { throw e } catch (e: Exception) { error = e.message }
+        if (Covers.kind(item)) {
+            cover = model.identity?.let { held -> withContext(Dispatchers.IO) { CoverCache.load(model.context, held.scope, item) } }
+            coverChecked = true
+        }
+        if (!streaming) try { file = model.localCopy(item) } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            failed(if (cover != null) "The full picture could not be loaded from your node." else e.message ?: "The file could not be loaded.")
+        }
     }
     Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = true)) {
         Surface(Modifier.fillMaxSize()) { Column {
             PageBar(item.name, dismiss)
             when {
                 error != null -> EmptyState("Couldn’t open file", error!!)
-                streaming -> key(item.id, item.cid) { MediaPlayback(model, item) { error = it } }
+                // Waits for the cover check, a local read, so a poster is known before playback is laid out.
+                streaming -> if (coverChecked) key(item.id, item.cid) { MediaPlayback(model, item, cover, failed) }
+                file == null && cover != null -> ZoomableImage(item, cover!!)
                 file == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                 item.mime.startsWith("image/") -> {
                     var decoded by remember { mutableStateOf(false) }
@@ -282,23 +299,12 @@ private fun oriented(image: Bitmap, orientation: Int): Bitmap {
                         val orientation = runCatching { android.media.ExifInterface(file!!.path).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1) }.getOrDefault(1)
                         image?.let { oriented(it, orientation) }
                     }; decoded = true }
-                    var scale by remember(item.id, item.cid) { mutableFloatStateOf(1f) }; var x by remember(item.id, item.cid) { mutableFloatStateOf(0f) }; var y by remember(item.id, item.cid) { mutableFloatStateOf(0f) }
-                    bitmap?.let { image ->
-                        Box(Modifier.fillMaxSize().clipToBounds(), contentAlignment = Alignment.Center) {
-                            Image(image.asImageBitmap(), item.name, Modifier.fillMaxSize().pointerInput(item.id, item.cid) {
-                                detectTransformGestures { _, pan, zoom, _ ->
-                                    scale = (scale * zoom).coerceIn(1f, 6f)
-                                    if (scale == 1f) { x = 0f; y = 0f } else { x += pan.x; y += pan.y }
-                                }
-                            }.graphicsLayer { scaleX = scale; scaleY = scale; translationX = x; translationY = y },
-                                alignment = Alignment.Center, contentScale = ContentScale.Fit)
-                        }
-                    }
+                    (bitmap ?: cover.takeIf { !decoded })?.let { ZoomableImage(item, it) }
                     if (decoded && bitmap == null) Column(Modifier.padding(24.dp)) {
                         Text("Android could not preview this image format.")
                         TextButton(onClick = { model.exclusive { openExternal(model.context, exportCopy(model.context, file!!), item.mime) } }) { Text("Open in another app") }
                     }
-                    if (!decoded) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                    if (!decoded && cover == null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                 }
                 item.mime == "application/pdf" -> PDFPreview(file!!)
                 item.mime.startsWith("text/") || item.name.substringAfterLast('.').lowercase() in listOf("json", "md", "xml", "log", "yaml", "yml", "swift", "kt", "go", "py", "js", "ts") -> {
@@ -311,6 +317,20 @@ private fun oriented(image: Bitmap, orientation: Int): Bitmap {
                 }
             }
         } }
+    }
+}
+
+/** A picture fitted to the screen, pinch to zoom. The zoom is kept when the full picture replaces the cover. */
+@Composable private fun ZoomableImage(item: DriveObject, image: Bitmap) {
+    var scale by remember(item.id, item.cid) { mutableFloatStateOf(1f) }; var x by remember(item.id, item.cid) { mutableFloatStateOf(0f) }; var y by remember(item.id, item.cid) { mutableFloatStateOf(0f) }
+    Box(Modifier.fillMaxSize().clipToBounds(), contentAlignment = Alignment.Center) {
+        Image(image.asImageBitmap(), item.name, Modifier.fillMaxSize().pointerInput(item.id, item.cid) {
+            detectTransformGestures { _, pan, zoom, _ ->
+                scale = (scale * zoom).coerceIn(1f, 6f)
+                if (scale == 1f) { x = 0f; y = 0f } else { x += pan.x; y += pan.y }
+            }
+        }.graphicsLayer { scaleX = scale; scaleY = scale; translationX = x; translationY = y },
+            alignment = Alignment.Center, contentScale = ContentScale.Fit)
     }
 }
 
@@ -337,7 +357,7 @@ private fun oriented(image: Bitmap, orientation: Int): Bitmap {
  * panel attaches to the activity's window, which lies beneath this dialog, so its
  * controls were never visible.
  */
-@Composable private fun MediaPlayback(model: AppModel, item: DriveObject, failure: (String) -> Unit) {
+@Composable private fun MediaPlayback(model: AppModel, item: DriveObject, poster: Bitmap?, failure: (String) -> Unit) {
     var player by remember { mutableStateOf<StreamPlayer?>(null) }
     var visible by remember { mutableStateOf(true) }
     var playing by remember { mutableStateOf(false) }
@@ -347,7 +367,7 @@ private fun oriented(image: Bitmap, orientation: Int): Bitmap {
     LaunchedEffect(player) { val p = player ?: return@LaunchedEffect; while (true) { playing = p.isPlaying(); duration = p.getDuration(); position = p.getCurrentPosition(); delay(250) } }
     LaunchedEffect(visible, playing, touched, dragging) { if (visible && playing && dragging == null) { delay(3000); visible = false } }
     Box(Modifier.fillMaxSize()) {
-        AndroidView(factory = { context -> StreamPlayer(context, model, item, failure).also { player = it } }, Modifier.fillMaxSize(), onRelease = { it.release() })
+        AndroidView(factory = { context -> StreamPlayer(context, model, item, poster, failure).also { player = it } }, Modifier.fillMaxSize(), onRelease = { it.release() })
         Box(Modifier.matchParentSize().clickable(remember { MutableInteractionSource() }, null) { visible = !visible; touched++ })
         val p = player
         if (visible && p != null && duration > 0) {
@@ -369,7 +389,7 @@ private fun oriented(image: Bitmap, orientation: Int): Bitmap {
 private fun clock(ms: Int) = (ms / 1000).let { if (it >= 3600) "%d:%02d:%02d".format(it / 3600, it / 60 % 60, it % 60) else "%d:%02d".format(it / 60, it % 60) }
 
 /** Full-screen playback with bounded read-ahead and explicit preparation/buffering feedback. */
-private class StreamPlayer(context: Context, model: AppModel, item: DriveObject, failure: (String) -> Unit) : FrameLayout(context) {
+private class StreamPlayer(context: Context, model: AppModel, item: DriveObject, poster: Bitmap?, failure: (String) -> Unit) : FrameLayout(context) {
     private val player = MediaPlayer()
     private var ready = false
     private var released = false
@@ -389,7 +409,9 @@ private class StreamPlayer(context: Context, model: AppModel, item: DriveObject,
     private var videoWidth = 0
     private var videoHeight = 0
     private val held = model.identity ?: error("Pair this phone first")
-    private val source = VideoDataSource(context, held, item) { waiting ->
+    // The poster covers the surface until the first frame is drawn, and stands in for the spinner meanwhile.
+    private val posterView = poster?.let { android.widget.ImageView(context).apply { setImageBitmap(it); scaleType = android.widget.ImageView.ScaleType.FIT_CENTER } }
+    private val source = VideoDataSource(context, held, item, model.localCopyFile(held, item)) { waiting ->
         main.post {
             if (!released) {
                 main.removeCallbacks(showReadSpinner)
@@ -401,8 +423,10 @@ private class StreamPlayer(context: Context, model: AppModel, item: DriveObject,
     init {
         setBackgroundColor(android.graphics.Color.BLACK)
         addView(surface, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, Gravity.CENTER))
+        posterView?.let { addView(it, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, Gravity.CENTER)) }
         val spinnerSize = (48 * resources.displayMetrics.density).roundToInt()
         addView(spinner, LayoutParams(spinnerSize, spinnerSize, Gravity.CENTER))
+        updateSpinner()
         player.setOnVideoSizeChangedListener { _, width, height -> updateVideoSize(width, height) }
         player.setOnPreparedListener {
             updateVideoSize(player.videoWidth, player.videoHeight)
@@ -412,6 +436,7 @@ private class StreamPlayer(context: Context, model: AppModel, item: DriveObject,
             when (what) {
                 MediaPlayer.MEDIA_INFO_BUFFERING_START -> buffering = true
                 MediaPlayer.MEDIA_INFO_BUFFERING_END -> buffering = false
+                MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START -> posterView?.visibility = GONE
             }
             updateSpinner(); false
         }
@@ -420,7 +445,7 @@ private class StreamPlayer(context: Context, model: AppModel, item: DriveObject,
         player.setOnErrorListener { _, what, extra ->
             android.util.Log.w("LifeDriveVideo", "Playback failed ($what, $extra)")
             ready = false; preparing = false; wantsPlayback = false; updateSpinner()
-            failure("This media could not be played. Check the connection, or download it and open it in a compatible player."); true
+            failure("This video could not be loaded from your node. Check the connection, or download it and open it in a compatible player."); true
         }
         surface.holder.addCallback(object : SurfaceHolder.Callback {
             override fun surfaceCreated(holder: SurfaceHolder) {
@@ -437,7 +462,8 @@ private class StreamPlayer(context: Context, model: AppModel, item: DriveObject,
         })
     }
     private fun updateSpinner() {
-        spinner.visibility = if (!released && (preparing || (wantsPlayback && (buffering || reading || seeking)))) VISIBLE else GONE
+        val posterShown = posterView?.visibility == VISIBLE
+        spinner.visibility = if (!released && !posterShown && (preparing || (wantsPlayback && (buffering || reading || seeking)))) VISIBLE else GONE
     }
     private fun updateVideoSize(width: Int, height: Int) {
         if (width <= 0 || height <= 0 || (videoWidth == width && videoHeight == height)) return

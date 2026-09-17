@@ -26,6 +26,13 @@ final class VideoStream: Identifiable {
     /// Nothing else does, and a released loader is a player that stalls.
     private let loader: CachingResourceLoader?
 
+    /// A video already in the file cache, played from disk.
+    init(object: DriveObject, finished: URL) {
+        id = object.id
+        asset = AVURLAsset(url: finished)
+        loader = nil
+    }
+
     init(object: DriveObject, remote: URL) async {
         id = object.id
         if let finished = await FileCache.shared.completedCopy(of: object) {

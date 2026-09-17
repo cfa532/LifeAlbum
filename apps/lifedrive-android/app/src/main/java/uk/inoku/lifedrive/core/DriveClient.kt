@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.webkit.MimeTypeMap
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 import java.io.File
 import java.io.RandomAccessFile
@@ -101,17 +102,33 @@ class DriveClient(private val context: Context, val identity: Credential, val ar
         check(!item.folder)
         val size = item.size; check(size >= 0)
         progress(0, size)
-        var url: Uri? = null
-        var issuedAt = 0L
+        val reader = ranges(item)
         var offset = 0L
         while (offset < size) {
             currentCoroutineContext().ensureActive()
-            val count = minOf(1024 * 1024L, size - offset).toInt()
-            val bytes = if (identity.transport == "legacy") range(item, offset, count) else {
-                if (url == null || android.os.SystemClock.elapsedRealtime() - issuedAt > 240_000) { url = fileURL(item); issuedAt = android.os.SystemClock.elapsedRealtime() }
-                fetch(url, offset, count)
-            }
+            val bytes = reader(offset, minOf(1024 * 1024L, size - offset).toInt())
             output.write(bytes); offset += bytes.size; progress(offset, size)
+        }
+    }
+    /**
+     * Reads ranges of one file with one ticket, renewed shortly before its five
+     * minutes run out. A ticket per range was a trip through the node's
+     * interpreter for every megabyte.
+     */
+    fun ranges(item: DriveObject): suspend (Long, Int) -> ByteArray {
+        if (identity.transport == "legacy") return { start, count -> range(item, start, count) }
+        val lock = kotlinx.coroutines.sync.Mutex()
+        var url: Uri? = null
+        var issuedAt = 0L
+        return { start, count ->
+            check(start >= 0 && count in 1..(1024 * 1024))
+            val current = lock.withLock {
+                if (url == null || android.os.SystemClock.elapsedRealtime() - issuedAt > 240_000) {
+                    url = fileURL(item); issuedAt = android.os.SystemClock.elapsedRealtime()
+                }
+                url!!
+            }
+            fetch(current, start, count)
         }
     }
     suspend fun upload(file: File, parent: String, name: String = file.name, checkpointKey: String? = null,

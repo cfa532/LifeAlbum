@@ -607,6 +607,17 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// The same copy, for a viewer already on screen that reports a failure
+    /// itself: an alert raised behind a full-screen cover is never seen. A copy
+    /// already here is returned without asking the node for a ticket.
+    func cachedCopy(of object: DriveObject) async throws -> URL {
+        if let finished = await FileCache.shared.completedCopy(of: object) { return finished }
+        guard let remote = await fileURL(for: object) else {
+            throw HouseholdError("LifeDrive does not know where that file lives.")
+        }
+        return try await FileCache.shared.localCopy(of: object, from: remote)
+    }
+
     /// A stable export copy, independent of preview-cache eviction.
     func downloadCopy(of object: DriveObject) async throws -> DownloadedFile {
         guard let client = client(for: object), let expected = identity, !object.isFolder else {
@@ -628,11 +639,14 @@ final class AppModel: ObservableObject {
     /// What comes back is a stream rather than a URL because the bytes are kept
     /// as they go past -- see VideoStream. The caller must hold it for as long
     /// as the player lives.
+    /// Nil when the node cannot be asked where the file lives; the player,
+    /// already on screen, says so. A video already here whole plays without
+    /// asking the node for a ticket.
     func videoStream(for object: DriveObject) async -> VideoStream? {
-        guard let remote = await fileURL(for: object) else {
-            message = "LifeDrive does not know where that file lives."
-            return nil
+        if let finished = await FileCache.shared.completedCopy(of: object) {
+            return VideoStream(object: object, finished: finished)
         }
+        guard let remote = await fileURL(for: object) else { return nil }
         return await VideoStream(object: object, remote: remote)
     }
 

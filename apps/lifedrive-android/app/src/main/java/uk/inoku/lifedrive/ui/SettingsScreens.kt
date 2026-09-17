@@ -121,19 +121,30 @@ import java.util.Date
             }
         }
     }
-    LaunchedEffect(model.identity?.scope) {
-        while (true) { model.loadDevices(); delay(10000) }
+    // Loaded when the screen opens and on pull, as on iOS. Polling for as long
+    // as the screen stayed open sent two node requests every ten seconds.
+    var invitedAt by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(model.identity?.scope) { model.loadDevices() }
+    // After inviting a device, watch for its approval request until one shows
+    // or the node's ten-minute invitation window closes.
+    LaunchedEffect(invitedAt) {
+        val since = invitedAt ?: return@LaunchedEffect
+        while (model.pendingDevices.isEmpty() && System.currentTimeMillis() < since + 600_000) {
+            delay(4000)
+            model.loadDevices()
+        }
     }
     fun invite(op: String) = model.exclusive {
         val result = withContext(Dispatchers.IO) { model.client().household.call(op) }
+        if (op == "devices.invite") invitedAt = System.currentTimeMillis()
         val file = withContext(Dispatchers.IO) {
             val dir = File(model.context.cacheDir, "exports/${b64(randomBytes(12))}").apply { mkdirs() }
             File(dir, "LifeDrive-invitation.json").apply { writeText((result.optJSONObject("file") ?: result).toString(2)) }
         }
         shareAttachment(model.context, file, "application/json")
     }
-    Column { PageBar("My devices", back) { IconButton(onClick = model::loadDevices) { Icon(Icons.Outlined.Refresh, "Refresh") } }
-        Column(Modifier.verticalScroll(rememberScrollState())) {
+    Column { PageBar("My devices", back)
+        PullToRefreshBox(isRefreshing = false, onRefresh = model::loadDevices, modifier = Modifier.fillMaxSize()) { Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             Group(footer = "Pair your own devices with your drive, or invite another person to create their own private drive on this node.") {
                 SettingRow("Pair a browser", icon = Icons.Outlined.Computer, action = browser)
                 if (model.identity?.manager == true) ActionRow("Pair another device", Icons.Outlined.AddToHomeScreen, enabled = !model.busy) { invite("devices.invite") }
@@ -153,7 +164,7 @@ import java.util.Date
                     CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp); Text("Preparing…", Modifier.weight(1f).padding(horizontal = 12.dp)); TextButton(onClick = model::cancel) { Text("Cancel") }
                 }
             }
-        }
+        } }
     }
     rename?.let { row -> EditDialog("Device name", row.optString("label"), save = { model.manage("devices.rename", mapOf("device_id" to row.optString("id"), "label" to it)) }, dismiss = { rename = null }) }
     remove?.let { row -> Confirm("Remove access?", "It will stop receiving new files and updates. Copies already downloaded stay on that device.", "Remove access", { model.manage("devices.revoke", mapOf("device_id" to row.optString("id"))) }, { remove = null }) }

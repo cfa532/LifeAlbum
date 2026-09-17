@@ -192,6 +192,32 @@ final class AppModel: ObservableObject {
     /// live here, so a screen rebuilt mid-flight still finds them when it
     /// returns. `devicesTask` keeps a second call from starting on top of the
     /// first, which is what the rebuilding would otherwise cause.
+    private var approvalWatch: Task<Void, Never>?
+
+    /// Watches for the approval request a device invitation brings, whatever
+    /// page is showing, so the floating approve button can appear. Polling is
+    /// bounded by the node's ten-minute invitation window and stops once a
+    /// request is listed: every call is a round trip to the node.
+    func watchForApprovalRequests() {
+        approvalWatch?.cancel()
+        let expected = identity
+        let started = Date()
+        approvalWatch = Task { [weak self] in
+            while let self, self.pendingDevices.isEmpty, self.sameDevice(as: expected),
+                  Date() < started.addingTimeInterval(600) {
+                do { try await Task.sleep(for: .seconds(4)) } catch { return }
+                self.loadDevices()
+            }
+        }
+    }
+
+    /// Approves a device waiting in the queue, from the floating button or
+    /// from My devices.
+    func approveDevice(_ request: [String: HproseValue]) async {
+        await manageDevice("devices.approve", ["request_id": request["request_id"]?.stringValue ?? "",
+                                               "verification_code": request["verification_code"]?.stringValue ?? ""])
+    }
+
     func loadDevices() {
         guard devicesTask == nil, let client else { return }
         let request = UUID()
@@ -404,6 +430,9 @@ final class AppModel: ObservableObject {
             do { try await Task.sleep(for: .seconds(1)) } catch { return }
             guard let self, self.isForeground else { return }
             await self.refresh(automatically: true)
+            // A request made with an invitation from another device shows up
+            // when this device manager comes back to the app.
+            if self.identity?.household?.manager == true { self.loadDevices() }
         }
     }
 

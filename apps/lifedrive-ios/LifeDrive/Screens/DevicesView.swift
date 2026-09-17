@@ -41,9 +41,6 @@ struct DevicesView: View {
     @State private var invitationAttachment: InvitationAttachment?
     @State private var invitationTask: Task<Void, Never>?
     @State private var preparingInvitation = false
-    /// When this screen last issued a device invitation. The list is polled
-    /// only while that invitation can still bring an approval request.
-    @State private var invitedAt: Date?
     @State private var working = false
     @State private var selectedID = ""
     @State private var newName = ""
@@ -66,10 +63,7 @@ struct DevicesView: View {
                         VStack(alignment: .leading, spacing: 8) {
                             Text(row["label"]?.stringValue ?? "New device")
                             Text("Match code: \(row["verification_code"]?.stringValue ?? "")").font(.headline.monospaced())
-                            Button("Approve this device") {
-                                perform("devices.approve", ["request_id": row["request_id"]?.stringValue ?? "",
-                                                            "verification_code": row["verification_code"]?.stringValue ?? ""])
-                            }
+                            Button("Approve this device") { Task { await model.approveDevice(row) } }
                         }
                     }
                 }
@@ -116,13 +110,6 @@ struct DevicesView: View {
         // request is showing: every call is a full round trip to the node, and
         // polling for as long as the screen was open kept a phone on mobile
         // data reconnecting every few seconds.
-        .task(id: invitedAt) {
-            guard let invitedAt else { return }
-            while model.pendingDevices.isEmpty, Date() < invitedAt.addingTimeInterval(600) {
-                do { try await Task.sleep(for: .seconds(4)) } catch { return }
-                model.loadDevices()
-            }
-        }
         .alert("Rename device", isPresented: $renaming) {
             TextField("Device name", text: $newName)
             Button("Save") { perform("devices.rename", ["device_id": selectedID, "label": newName]) }
@@ -229,7 +216,8 @@ struct DevicesView: View {
                 }
                 let data = try JSONSerialization.data(withJSONObject: json, options: [.prettyPrinted, .sortedKeys])
                 invitationAttachment = try InvitationAttachment(data: data)
-                if op == "devices.invite" { invitedAt = Date() }
+                // Watched from the model, so the approve button appears on any page.
+                if op == "devices.invite" { model.watchForApprovalRequests() }
             } catch is CancellationError {
                 // Cancellation leaves the current identity intact.
             } catch { self.error = error.localizedDescription }

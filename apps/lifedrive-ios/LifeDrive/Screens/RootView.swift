@@ -3,6 +3,19 @@ import SwiftUI
 struct RootView: View {
     @EnvironmentObject private var model: AppModel
     @State private var presentedSharedFile: SharedFileLink?
+    @State private var approving: [String: HproseValue]?
+
+    private func approvalMessage(_ request: [String: HproseValue]) -> String {
+        let label = request["label"]?.stringValue ?? "New device"
+        let code = request["verification_code"]?.stringValue ?? ""
+        return "“\(label)” is asking to use your drive. Approve only if it shows the match code \(code)."
+    }
+
+    /// The first device waiting for approval, when this device may approve it.
+    private var pendingApproval: [String: HproseValue]? {
+        guard model.stage == .ready, !model.pairing, model.identity?.household?.manager == true else { return nil }
+        return model.pendingDevices.first
+    }
 
     var body: some View {
         Group {
@@ -57,11 +70,26 @@ struct RootView: View {
         // appears, and a refused invitation is the one message that must be
         // read on the screen that caused it.
         .alert(model, while: !model.pairing)
-        // A toast, for things that finished and got out of the way.
+        // A device waiting for approval, and a toast for things that finished
+        // and got out of the way.
         .overlay(alignment: .bottom) {
-            if let toast = model.toast { ToastLabel(text: toast) }
+            VStack(spacing: 10) {
+                if let request = pendingApproval {
+                    ApprovalButton(request: request) { approving = request }
+                }
+                if let toast = model.toast { ToastLabel(text: toast) }
+            }
         }
         .animation(.snappy, value: model.toast)
+        .animation(.snappy, value: pendingApproval?["request_id"]?.stringValue)
+        .alert("Approve this device?",
+               isPresented: Binding(get: { approving != nil }, set: { if !$0 { approving = nil } }),
+               presenting: approving) { request in
+            Button("Approve") { Task { await model.approveDevice(request) } }
+            Button("Not now", role: .cancel) {}
+        } message: { request in
+            Text(approvalMessage(request))
+        }
     }
 }
 
@@ -120,5 +148,45 @@ struct NotConnectedView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// A device waiting for approval, floated over every page of a device manager
+/// so the request is seen wherever the app is, not only in My devices.
+private struct ApprovalButton: View {
+    let request: [String: HproseValue]
+    let action: () -> Void
+
+    private var label: String { request["label"]?.stringValue ?? "new device" }
+    private var code: String { request["verification_code"]?.stringValue ?? "" }
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: "person.badge.shield.checkmark.fill")
+                    .font(.title2)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Approve \(label)")
+                        .font(.headline)
+                        .lineLimit(1)
+                    Text("Match code \(code)")
+                        .font(.subheadline.monospaced())
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity)
+            .foregroundStyle(.white)
+            .background(Color.accentColor, in: Capsule())
+            .shadow(color: .black.opacity(0.25), radius: 10, y: 4)
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 20)
+        .padding(.bottom, 72)
+        .transition(.move(edge: .bottom).combined(with: .opacity))
+        .accessibilityHint("Shows the match code to confirm before approving")
     }
 }

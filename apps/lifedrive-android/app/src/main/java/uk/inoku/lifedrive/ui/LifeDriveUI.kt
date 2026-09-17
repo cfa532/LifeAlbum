@@ -103,11 +103,14 @@ import java.io.File
 }
 
 /** An iOS-style inset grouped section: optional header and footer, rows separated by hairlines. */
-@Composable fun Group(title: String = "", footer: String = "", busy: Boolean = false, content: @Composable () -> Unit) {
+@Composable fun Group(title: String = "", footer: String = "", busy: Boolean = false, help: (() -> Unit)? = null, content: @Composable () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
         if (title.isNotEmpty()) Row(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(title, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             if (busy) CircularProgressIndicator(Modifier.padding(start = 8.dp).size(12.dp), strokeWidth = 1.5.dp)
+            // A header's help, as the iOS section headers carry a question mark.
+            if (help != null) Icon(Icons.Outlined.HelpOutline, "About $title", Modifier.padding(start = 6.dp).size(16.dp).clickable(role = Role.Button, onClick = help),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLow) { Separated(content) }
         if (footer.isNotEmpty()) Text(footer, Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
@@ -135,7 +138,7 @@ import java.io.File
 }
 
 /** A row that shows a value, or opens something when [action] is set. [editable] rows show their value in the accent color, as iOS does. */
-@Composable fun SettingRow(title: String, value: String = "", icon: ImageVector? = null, detail: String = "", editable: Boolean = false, valueLines: Int = 1, action: (() -> Unit)? = null) {
+@Composable fun SettingRow(title: String, value: String = "", icon: ImageVector? = null, detail: String = "", editable: Boolean = false, valueLines: Int = 1, middleEllipsis: Boolean = false, action: (() -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).then(if (action != null) Modifier.clickable(onClick = action) else Modifier).padding(horizontal = 16.dp, vertical = 10.dp),
         horizontalArrangement = if (value.isEmpty()) Arrangement.Start else Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         if (icon != null) { Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp)); Spacer(Modifier.width(14.dp)) }
@@ -146,7 +149,7 @@ import java.io.File
             Text(title, style = MaterialTheme.typography.bodyLarge)
             if (detail.isNotEmpty()) Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        if (value.isNotEmpty()) Text(value, Modifier.weight(1f, fill = false).padding(start = 12.dp), maxLines = valueLines, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End,
+        if (value.isNotEmpty()) Text(value, Modifier.weight(1f, fill = false).padding(start = 12.dp), maxLines = valueLines, overflow = if (middleEllipsis) TextOverflow.MiddleEllipsis else TextOverflow.Ellipsis, textAlign = TextAlign.End,
             style = MaterialTheme.typography.bodyLarge, color = if (editable) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
         if (action != null && !editable) Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, Modifier.padding(start = 4.dp), tint = MaterialTheme.colorScheme.outline)
     }

@@ -1137,20 +1137,26 @@ private struct VideoPlayerScreen: View {
             let player = AVPlayer(playerItem: item)
             self.stream = stream
             self.player = player
+            // Key-value observation, not a Combine publisher's async values: that
+            // sequence drops a change made while nothing is awaiting it, and the
+            // move from waiting to playing was dropped, so the poster never left.
+            // Each change only wakes this loop, which reads the current state.
+            let (changes, changed) = AsyncStream<Void>.makeStream()
+            let observations = [
+                player.observe(\.timeControlStatus, options: [.initial, .new]) { _, _ in changed.yield() },
+                item.observe(\.status, options: [.initial, .new]) { _, _ in changed.yield() },
+            ]
+            defer {
+                observations.forEach { $0.invalidate() }
+                changed.finish()
+            }
             player.play()
-            await withTaskGroup(of: Void.self) { group in
-                group.addTask { @MainActor in
-                    for await status in player.publisher(for: \.timeControlStatus).values where status == .playing {
-                        playing = true
-                        return
-                    }
+            for await _ in changes {
+                if item.status == .failed {
+                    fail()
+                    return
                 }
-                group.addTask { @MainActor in
-                    for await status in item.publisher(for: \.status).values where status == .failed {
-                        fail()
-                        return
-                    }
-                }
+                if player.timeControlStatus == .playing { playing = true }
             }
         }
         .onDisappear { player?.pause() }

@@ -31,6 +31,8 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:1.6.2")
     implementation("androidx.camera:camera-view:1.6.2")
     implementation("com.google.zxing:core:3.5.4")
+    // Pinch, pan, double-tap and fling for the full-screen photo viewer.
+    implementation("me.saket.telephoto:zoomable:0.16.0")
     implementation("org.bouncycastle:bcprov-jdk18on:1.80.2")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
 }

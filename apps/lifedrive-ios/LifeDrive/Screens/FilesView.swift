@@ -999,8 +999,6 @@ private struct ImageScreen: View {
     @Environment(\.dismiss) private var dismiss
     @State private var full: UIImage?
     @State private var loading = true
-    @State private var scale: CGFloat = 1
-    @State private var settled: CGFloat = 1
 
     var body: some View {
         // The picture centres itself; the button is laid over the top corner
@@ -1053,21 +1051,93 @@ private struct ImageScreen: View {
     @ViewBuilder
     private var picture: some View {
         if let image = full ?? shown.cover {
-            Image(uiImage: image)
-                .resizable()
-                .scaledToFit()
-                .scaleEffect(scale)
+            ZoomableImage(image: image)
                 .ignoresSafeArea()
-                .gesture(
-                    MagnifyGesture()
-                        .onChanged { scale = min(6, max(1, settled * $0.magnification)) }
-                        .onEnded { _ in settled = scale }
-                )
-                .onTapGesture(count: 2) {
-                    scale = scale > 1 ? 1 : 2.5
-                    settled = scale
-                }
         }
+    }
+}
+
+/// A photograph to pinch, pan and double-tap, on UIScrollView: the platform's
+/// own photo zooming, with deceleration and bounce at the edges, which a
+/// SwiftUI scale effect had neither of and could not pan at all.
+private struct ZoomableImage: UIViewRepresentable {
+    let image: UIImage
+
+    func makeUIView(context: Context) -> ZoomingImageView { ZoomingImageView(image: image) }
+
+    func updateUIView(_ view: ZoomingImageView, context: Context) {
+        if view.image !== image { view.image = image }
+    }
+}
+
+final class ZoomingImageView: UIScrollView, UIScrollViewDelegate {
+    private let imageView = UIImageView()
+    /// The picture's size at zoom 1, fitted to the view. Kept so replacing the
+    /// cover with the full photo, the same shape, keeps the current zoom.
+    private var fitted: CGSize = .zero
+
+    var image: UIImage? {
+        get { imageView.image }
+        set { imageView.image = newValue; setNeedsLayout() }
+    }
+
+    init(image: UIImage) {
+        super.init(frame: .zero)
+        delegate = self
+        minimumZoomScale = 1
+        maximumZoomScale = 6
+        showsHorizontalScrollIndicator = false
+        showsVerticalScrollIndicator = false
+        contentInsetAdjustmentBehavior = .never
+        decelerationRate = .fast
+        backgroundColor = .clear
+        imageView.contentMode = .scaleAspectFit
+        addSubview(imageView)
+        let doubleTap = UITapGestureRecognizer(target: self, action: #selector(toggleZoom(_:)))
+        doubleTap.numberOfTapsRequired = 2
+        addGestureRecognizer(doubleTap)
+        self.image = image
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard let size = image?.size, size.width > 0, size.height > 0, bounds.width > 0, bounds.height > 0 else { return }
+        let scale = min(bounds.width / size.width, bounds.height / size.height)
+        let target = CGSize(width: size.width * scale, height: size.height * scale)
+        // A picture of the same shape takes the old one's place at the current
+        // zoom; a different shape, or a rotation, starts over at the whole picture.
+        if abs(target.width - fitted.width) > 0.5 || abs(target.height - fitted.height) > 0.5 {
+            zoomScale = 1
+            fitted = target
+            imageView.frame = CGRect(origin: .zero, size: target)
+            contentSize = target
+        }
+        centerContent()
+    }
+
+    func viewForZooming(in scrollView: UIScrollView) -> UIView? { imageView }
+
+    func scrollViewDidZoom(_ scrollView: UIScrollView) { centerContent() }
+
+    /// Keeps a picture smaller than the screen in the middle of it.
+    private func centerContent() {
+        let horizontal = max(0, (bounds.width - contentSize.width) / 2)
+        let vertical = max(0, (bounds.height - contentSize.height) / 2)
+        contentInset = UIEdgeInsets(top: vertical, left: horizontal, bottom: vertical, right: horizontal)
+    }
+
+    /// Zooms in on the tapped point, or back out to the whole picture.
+    @objc private func toggleZoom(_ gesture: UITapGestureRecognizer) {
+        if zoomScale > minimumZoomScale {
+            setZoomScale(minimumZoomScale, animated: true)
+            return
+        }
+        let point = gesture.location(in: imageView)
+        let scale: CGFloat = 2.5
+        let size = CGSize(width: bounds.width / scale, height: bounds.height / scale)
+        zoom(to: CGRect(x: point.x - size.width / 2, y: point.y - size.height / 2, width: size.width, height: size.height), animated: true)
     }
 }
 

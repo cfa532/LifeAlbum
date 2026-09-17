@@ -60,6 +60,7 @@ import com.google.zxing.BarcodeFormat
 import com.google.zxing.common.HybridBinarizer
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.collectLatest
+import me.saket.telephoto.zoomable.zoomable
 import uk.inoku.lifedrive.core.*
 import uk.inoku.lifedrive.platform.*
 import java.io.File
@@ -320,18 +321,23 @@ private fun oriented(image: Bitmap, orientation: Int): Bitmap {
     }
 }
 
-/** A picture fitted to the screen, pinch to zoom. The zoom is kept when the full picture replaces the cover. */
+/**
+ * A picture fitted to the screen: pinch or double-tap to zoom, drag to pan
+ * within its edges, fling to keep moving (Telephoto). The zoom is kept when the
+ * full picture replaces the cover.
+ *
+ * The content is described by its shape at a fixed scale, fitted like the Image,
+ * so the cover and the full photo occupy the same bounds and the zoom carries
+ * over when one replaces the other.
+ */
 @Composable private fun ZoomableImage(item: DriveObject, image: Bitmap) {
-    var scale by remember(item.id, item.cid) { mutableFloatStateOf(1f) }; var x by remember(item.id, item.cid) { mutableFloatStateOf(0f) }; var y by remember(item.id, item.cid) { mutableFloatStateOf(0f) }
-    Box(Modifier.fillMaxSize().clipToBounds(), contentAlignment = Alignment.Center) {
-        Image(image.asImageBitmap(), item.name, Modifier.fillMaxSize().pointerInput(item.id, item.cid) {
-            detectTransformGestures { _, pan, zoom, _ ->
-                scale = (scale * zoom).coerceIn(1f, 6f)
-                if (scale == 1f) { x = 0f; y = 0f } else { x += pan.x; y += pan.y }
-            }
-        }.graphicsLayer { scaleX = scale; scaleY = scale; translationX = x; translationY = y },
-            alignment = Alignment.Center, contentScale = ContentScale.Fit)
+    val zoom = me.saket.telephoto.zoomable.rememberZoomableState(me.saket.telephoto.zoomable.ZoomSpec(maxZoomFactor = 6f))
+    LaunchedEffect(image.width * 10_000L / maxOf(1, image.height)) {
+        zoom.setContentLocation(me.saket.telephoto.zoomable.ZoomableContentLocation.scaledToFitAndCenterAligned(
+            androidx.compose.ui.geometry.Size(1000f * image.width / maxOf(1, image.height), 1000f)))
     }
+    Image(image.asImageBitmap(), item.name, Modifier.fillMaxSize().clipToBounds().zoomable(zoom),
+        alignment = Alignment.Center, contentScale = ContentScale.Fit)
 }
 
 @Composable private fun PDFPreview(file: File) {

@@ -77,7 +77,11 @@ class BackupWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
                     Result.retry()
                 }
             } }
-            catch (e: CancellationException) { prefs.edit().putString("status-$source", "Sync paused. Tap Sync now to resume.").apply(); throw e }
+            catch (e: CancellationException) {
+                // Switching the source off cancels its pass; that is off, not paused.
+                prefs.edit().putString("status-$source", if (prefs.getBoolean(source, false)) "Sync paused. Tap Sync now to resume." else "Sync is off.").apply()
+                throw e
+            }
             catch (e: Exception) {
                 val retry = runAttemptCount < 5 && e !is SecurityException && runCatching { validate() }.isSuccess
                 prefs.edit().putString("status-$source", if (retry) "Sync interrupted. Retrying automatically…" else "Sync needs attention. Tap Sync now to retry.")
@@ -88,7 +92,9 @@ class BackupWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
     }
     private suspend fun performPass(): Result {
         val credential = validate()
-        prefs.edit().putString("status-$source", "Preparing background backup…").apply()
+        // An error describes the pass that hit it. Cleared here, a file that fails once
+        // and then backs up no longer leaves its message behind until a perfect pass.
+        prefs.edit().putString("status-$source", "Preparing background backup…").remove("error-$source").apply()
         postTransferNotification(applicationContext, notificationID, notification("Preparing backup…", 0))
         val client = DriveClient(applicationContext, credential, "backups")
         val root = prefs.getString("root", null) ?: "/Phone sync ${account.take(16)}".also { prefs.edit().putString("root", it).commit() }
@@ -153,7 +159,7 @@ class BackupWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
             finally { staged?.parentFile?.deleteRecursively() }
         }
         validate()
-        prefs.edit().putInt("copies-$source", prefs.all.keys.count { it.startsWith("receipt-$source-") })
+        prefs.edit()
             .putString("status-$source", if (failed == 0) "$copied copies checked. Up to date." else if (runAttemptCount < 5) "$copied copies checked; retrying $failed automatically…" else "$copied copies checked; $failed could not sync. Tap Sync now to retry.")
             .apply()
         if (failed == 0) prefs.edit().putLong("completed-$source", System.currentTimeMillis()).remove("error-$source").apply()

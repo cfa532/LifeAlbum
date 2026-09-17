@@ -274,7 +274,9 @@ import java.util.Date
     val latest = prefs.getLong("latest-$source", 0)
     SettingRow(if (source == "Photos") "Latest photo backed up" else "Latest file backed up",
         if (latest == 0L) "Nothing yet" else DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(latest)), valueLines = 2)
-    SettingRow("Saved", prefs.getInt("copies-$source", 0).toString())
+    // Counted from the receipts themselves: a count written at the end of a pass
+    // read 0 on a phone whose passes had not finished, over thousands of receipts.
+    SettingRow("Saved", prefs.all.keys.count { it.startsWith("receipt-$source-") }.toString())
     val completed = prefs.getLong("completed-$source", 0)
     if (completed != 0L) SettingRow("Last completed", android.text.format.DateUtils.getRelativeTimeSpanString(completed, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS).toString())
     prefs.getString("error-$source", null)?.let { Note(it, error = true) }
@@ -312,7 +314,7 @@ import java.util.Date
     Column { PageBar("Auto sync", back) { TextButton(onClick = ::schedule, enabled = photos || files) { Text("Sync now") } }
         Column(Modifier.verticalScroll(rememberScrollState())) {
             Group("Photos", help = { help = "Photos" }) {
-                ToggleRow("Sync photos and videos", photos) { if (it) consent = "Photos" else { photos = false; prefs.edit().putBoolean("Photos", false).commit(); Backups.schedule(model.context, credential) } }
+                ToggleRow("Sync photos and videos", photos) { if (it) consent = "Photos" else { photos = false; prefs.edit().putBoolean("Photos", false).putString("status-Photos", "Sync is off.").remove("error-Photos").commit(); Backups.schedule(model.context, credential) } }
                 if (Build.VERSION.SDK_INT >= 34 && photos && ContextCompat.checkSelfPermission(model.context, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) == android.content.pm.PackageManager.PERMISSION_GRANTED && ContextCompat.checkSelfPermission(model.context, Manifest.permission.READ_MEDIA_IMAGES) != android.content.pm.PackageManager.PERMISSION_GRANTED) Note("Only selected photos can sync", error = true)
                 if (photos && !locations) {
                     Note("Photo locations are removed from backups until LifeDrive may read them.", error = true)
@@ -322,7 +324,7 @@ import java.util.Date
                 SourceStatus(model, "Photos", photos)
             }
             Group("Android Files", help = { help = "Files" }) {
-                ToggleRow("Sync selected folders", files) { if (it) consent = "Files" else { files = false; prefs.edit().putBoolean("Files", false).commit(); Backups.schedule(model.context, credential) } }
+                ToggleRow("Sync selected folders", files) { if (it) consent = "Files" else { files = false; prefs.edit().putBoolean("Files", false).putString("status-Files", "Sync is off.").remove("error-Files").commit(); Backups.schedule(model.context, credential) } }
                 folders.forEach { uri -> Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Outlined.Folder, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primary); Spacer(Modifier.width(14.dp))
                     Text(DocumentFile.fromTreeUri(model.context, Uri.parse(uri))?.name ?: "Folder", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)

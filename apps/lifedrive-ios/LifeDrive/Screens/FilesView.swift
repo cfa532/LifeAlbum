@@ -151,6 +151,8 @@ struct FilesView: View {
                                        systemImage: "magnifyingglass",
                                        description: Text("Try other keywords. Search includes this folder and all subfolders."))
             }
+        } else if model.identity == nil {
+            NotConnectedView(message: "Tap here to connect to your node and see your files.")
         } else if items.isEmpty && (!area.isFiles || model.transfers.isEmpty) {
             ContentUnavailableView("Nothing here yet", systemImage: "tray",
                                    description: Text(area.isFiles ? "Add files with the button above." : "No backed-up files are listed in this folder."))

@@ -51,7 +51,7 @@ struct SettingsView: View {
             if model.identity?.household != nil {
                 Section { NavigationLink("My devices") { DevicesView() } }
             } else {
-                Section { NavigationLink("Set up users") { PairingView() } }
+                Section { Button("Set up users") { model.pairing = true } }
             }
             Section("This phone") {
                 if let identity = model.identity {

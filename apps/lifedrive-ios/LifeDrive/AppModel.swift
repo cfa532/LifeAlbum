@@ -53,6 +53,10 @@ final class AppModel: ObservableObject {
     private var uploadWorker: Task<Void, Never>?
     private var hasStarted = false
     @Published var sharedFileLink: SharedFileLink?
+    /// Whether the setup sheet is showing, as Android's `pairing`. It opens by
+    /// itself on an unpaired phone and can be closed to look around; an empty
+    /// page, or Settings -> Set up users, opens it again.
+    @Published var pairing = false
     /// The match code a device manager has to confirm, set only while this
     /// device is waiting in the approval queue.
     @Published private(set) var pairingCode: String?

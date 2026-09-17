@@ -2,7 +2,6 @@ import SwiftUI
 
 struct RootView: View {
     @EnvironmentObject private var model: AppModel
-    @State private var settingUp = false
     @State private var presentedSharedFile: SharedFileLink?
 
     var body: some View {
@@ -29,9 +28,10 @@ struct RootView: View {
         }
         // Setup opens by itself on an unpaired phone, because pairing is what
         // that phone is for, but it is a sheet rather than the only screen:
-        // swipe it away to look around, and Settings -> Set up users brings it
-        // back. Driven by the stage so a completed pairing closes it.
-        .sheet(isPresented: $settingUp, onDismiss: {
+        // close it to look around, and an empty page or Settings -> Set up
+        // users brings it back, as on Android. Driven by the stage so a
+        // completed pairing closes it.
+        .sheet(isPresented: $model.pairing, onDismiss: {
             presentedSharedFile = model.sharedFileLink
         }) { PairingView().alert(model) }
         .fullScreenCover(item: $presentedSharedFile, onDismiss: {
@@ -40,23 +40,23 @@ struct RootView: View {
             SharedFileView(link: link).id(link.id).environmentObject(model)
         }
         .onChange(of: model.sharedFileLink) { _, link in
-            if settingUp && link != nil {
+            if model.pairing && link != nil {
                 // Wait for setup to finish dismissing before presenting a
                 // recipient view. SwiftUI cannot present both at once.
-                settingUp = false
+                model.pairing = false
             } else {
                 presentedSharedFile = link
             }
         }
         .onChange(of: model.stage) { _, stage in
-            settingUp = stage == .unpaired && model.sharedFileLink == nil
+            model.pairing = stage == .unpaired && model.sharedFileLink == nil
         }
         // One place to surface whatever the node last refused, so no screen has
         // to carry its own error banner. The sheet carries its own copy and this
         // one stands down while it is up: an alert attached behind a sheet never
         // appears, and a refused invitation is the one message that must be
         // read on the screen that caused it.
-        .alert(model, while: !settingUp)
+        .alert(model, while: !model.pairing)
         // A toast, for things that finished and got out of the way.
         .overlay(alignment: .bottom) {
             if let toast = model.toast { ToastLabel(text: toast) }
@@ -98,5 +98,27 @@ private extension View {
         } message: {
             Text(model.message ?? "")
         }
+    }
+}
+
+/// What an empty page says on a phone that is not paired. Tapping anywhere on
+/// it opens setup again, as Android's "Not connected" state does.
+struct NotConnectedView: View {
+    @EnvironmentObject private var model: AppModel
+    let message: String
+
+    var body: some View {
+        Button {
+            model.pairing = true
+        } label: {
+            ContentUnavailableView {
+                Label("Not connected", systemImage: "externaldrive.badge.xmark")
+            } description: {
+                Text(message)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }

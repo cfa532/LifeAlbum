@@ -33,11 +33,7 @@ struct SyncedAppsView: View {
         NavigationStack {
             Group {
                 if model.identity == nil {
-                    ContentUnavailableView {
-                        Label("Not connected", systemImage: "externaldrive.badge.xmark")
-                    } description: {
-                        Text("Connect to your node to browse your synced files.")
-                    }
+                    NotConnectedView(message: "Tap here to connect to your node and browse your synced files.")
                 } else {
                     appList
                 }

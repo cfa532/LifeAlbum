@@ -16,6 +16,27 @@ struct PairingView: View {
     @State private var deviceLabel = "My iPhone"
 
     var body: some View {
+        // Closable while nothing is in flight, as Android ignores dismissing
+        // its setup sheet while busy.
+        NavigationStack {
+            content
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button {
+                            model.pairing = false
+                        } label: {
+                            Image(systemName: "xmark")
+                        }
+                        .accessibilityLabel("Close setup")
+                        .disabled(model.busy)
+                    }
+                }
+        }
+        .presentationDragIndicator(.visible)
+        .interactiveDismissDisabled(model.busy)
+    }
+
+    private var content: some View {
         ScrollView {
             VStack(spacing: 18) {
                 Image(systemName: "lock.shield")

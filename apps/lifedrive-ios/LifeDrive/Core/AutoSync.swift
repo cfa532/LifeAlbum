@@ -15,6 +15,8 @@ private struct SyncReceipt: Codable {
 }
 
 private struct SyncPreferences: Codable {
+    var contentGeneration: UInt64 = 0
+    var resetPaused = false
     var separateStorage = false
     var photos = false
     var files = false
@@ -40,6 +42,7 @@ private struct SyncPreferences: Codable {
     // Retired source keys are ignored and disappear on the next save, while
     // Photos/Files consent, bookmarks and receipts keep their original scope.
     private enum CodingKeys: String, CodingKey {
+        case contentGeneration, resetPaused
         case separateStorage, photos, files, wifiOnly, folders
         case receipts, destination
         case lastCompleted, sourceLastCompleted, sourceLatestBackedUp, pendingUploads
@@ -47,6 +50,8 @@ private struct SyncPreferences: Codable {
 
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
+        contentGeneration = try values.decodeIfPresent(UInt64.self, forKey: .contentGeneration) ?? 0
+        resetPaused = try values.decodeIfPresent(Bool.self, forKey: .resetPaused) ?? false
         separateStorage = try values.decodeIfPresent(Bool.self, forKey: .separateStorage) ?? false
         photos = try values.decodeIfPresent(Bool.self, forKey: .photos) ?? false
         files = try values.decodeIfPresent(Bool.self, forKey: .files) ?? false
@@ -173,6 +178,9 @@ final class AutoSync: ObservableObject {
         // Labels can change and are not identities. Existing roots stay put;
         // new roots derive from enrollment identity, independently of labels.
         preferences = decoded ?? SyncPreferences(destination: "Phone sync " + String(syncDigest(Data(key.utf8)).prefix(16)))
+        if let credential = identity.household, preferences.contentGeneration != ContentReset.generation(credential) {
+            resetServerState(mode: ContentReset.mode(credential), generation: ContentReset.generation(credential))
+        }
         if !preferences.separateStorage {
             preferences.receipts = [:]
             preferences.lastCompleted = nil
@@ -293,7 +301,27 @@ final class AutoSync: ObservableObject {
         restart()
     }
 
+    func resetServerState(mode: String, generation: UInt64) {
+        scopeID = UUID()
+        worker?.cancel()
+        preferences.contentGeneration = generation
+        preferences.resetPaused = mode == "empty"
+        preferences.receipts = [:]; preferences.pendingUploads = [:]
+        preferences.lastCompleted = nil; preferences.sourceLastCompleted = [:]; preferences.sourceLatestBackedUp = [:]
+        sourceStates = [:]; reportedRoot = ""
+        save()
+    }
+
     func syncNow() {
+        if preferences.resetPaused, let client {
+            Task {
+                do {
+                    _ = try await client.householdCall("backups.resume")
+                    preferences.resetPaused = false; save(); syncNow()
+                } catch { self.error = "Backups remain paused. Refresh the drive and try Sync now again." }
+            }
+            return
+        }
         userRequestedPass = true
         requestBackgroundBackup()
         restart()
@@ -340,7 +368,7 @@ final class AutoSync: ObservableObject {
     }
 
     private var canRun: Bool {
-        (active || background.isGranted) && !backgroundStopped && client != nil && userWrites == 0 && networkAllowed &&
+        !preferences.resetPaused && (active || background.isGranted) && !backgroundStopped && client != nil && userWrites == 0 && networkAllowed &&
             (!preferences.wifiOnly || onWiFi || userRequestedPass) &&
             (preferences.photos || (preferences.files && !preferences.folders.isEmpty))
     }
@@ -392,7 +420,8 @@ final class AutoSync: ObservableObject {
     }
 
     private func updateIdleStatus() {
-        if !preferences.photos && !preferences.files { status = "Auto sync is off." }
+        if preferences.resetPaused { status = "Drive reset. Tap Sync now to rebuild backups." }
+        else if !preferences.photos && !preferences.files { status = "Auto sync is off." }
         else if preferences.files && preferences.folders.isEmpty && !preferences.photos {
             status = "Choose a folder to sync."
         } else if backgroundStopped { status = backgroundStatus }

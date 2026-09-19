@@ -19,6 +19,7 @@ object Backups {
     fun tag(scope: String) = "backups-$scope"
     fun schedule(context: Context, credential: Credential, now: Boolean = false) {
         val prefs = context.getSharedPreferences("sync-${credential.scope}", Context.MODE_PRIVATE)
+        if (now && prefs.getBoolean("reset-paused", false)) prefs.edit().putBoolean("reset-resume-requested", true).commit()
         val manager = WorkManager.getInstance(context)
         for (source in listOf("Photos", "Files")) {
             val name = "backup-${credential.scope}-$source"
@@ -82,6 +83,7 @@ class BackupWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
                 prefs.edit().putString("status-$source", if (prefs.getBoolean(source, false)) "Sync paused. Tap Sync now to resume." else "Sync is off.").apply()
                 throw e
             }
+            catch (e: ContentResetException) { return@withContext Result.retry() }
             catch (e: Exception) {
                 val retry = runAttemptCount < 5 && e !is SecurityException && runCatching { validate() }.isSuccess
                 prefs.edit().putString("status-$source", if (retry) "Sync interrupted. Retrying automatically…" else "Sync needs attention. Tap Sync now to retry.")
@@ -97,6 +99,15 @@ class BackupWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
         prefs.edit().putString("status-$source", "Preparing background backup…").remove("error-$source").apply()
         postTransferNotification(applicationContext, notificationID, notification("Preparing backup…", 0))
         val client = DriveClient(applicationContext, credential, "backups")
+        client.household.call("content.state")
+        if (prefs.getBoolean("reset-paused", false)) {
+            if (!prefs.getBoolean("reset-resume-requested", false)) {
+                prefs.edit().putString("status-$source", "Drive reset. Tap Sync now to rebuild backups.").apply()
+                return Result.success()
+            }
+            client.household.call("backups.resume")
+            prefs.edit().putBoolean("reset-paused", false).remove("reset-resume-requested").commit()
+        }
         val root = prefs.getString("root", null) ?: "/Phone sync ${account.take(16)}".also { prefs.edit().putString("root", it).commit() }
         client.household.call("devices.set_sync_root", mapOf("path" to root))
         val remote = client.list().associateBy { it.path }.toMutableMap()
@@ -115,7 +126,7 @@ class BackupWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
             // the item without copying and hashing it again, so a pass (and each
             // retry after a single failure) re-reads only new or changed files.
             // Receipts from before stamps existed are re-read once.
-            val receiptKey = "receipt-$source-${hex(sha(item.uri.toString().toByteArray()))}"
+            val receiptKey = "receipt-g${client.household.contentGeneration}-$source-${hex(sha(item.uri.toString().toByteArray()))}"
             val receipt = prefs.getString(receiptKey, null)
             val stamp = "${item.size}:${item.modified}:${if (original) "original" else "shared"}"
             val lines = receipt?.split('\n').orEmpty()
@@ -155,6 +166,7 @@ class BackupWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
                 copied++
                 prefs.edit().putLong("latest-$source", maxOf(prefs.getLong("latest-$source", 0), item.date)).apply()
             } catch (e: CancellationException) { throw e }
+            catch (e: ContentResetException) { throw e }
             catch (e: Exception) { failed++; prefs.edit().putString("error-$source", "${item.name}: ${e.message}").apply() }
             finally { staged?.parentFile?.deleteRecursively() }
         }

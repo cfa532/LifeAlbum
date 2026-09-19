@@ -14,6 +14,7 @@ struct PendingUpload: Codable, Identifiable, Sendable {
     let name: String
     let kind: String
     var checkpoint: UploadCheckpoint?
+    var checkpointGeneration: UInt64?
 }
 
 enum PendingUploads {

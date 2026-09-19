@@ -1,5 +1,7 @@
 # LifeDrive Backup Storage Plan
 
+> Storage update (2026-09-19): [Hybrid Storage](LIFEDRIVE_HYBRID_STORAGE.md) is authoritative for household storage: the database catalog, per-request transactions with batched backups, migration and client reconciliation. Conflicting file-tree and roll descriptions below are historical.
+
 **Status:** Implemented (identity service, Android, iOS); deployed on minipc and verified overnight 2026-09-16/17
 **Date:** 2026-09-17
 **Leither version observed:** V0.24.23 (minipc)
@@ -239,6 +241,12 @@ load average to 19 with 31% iowait during uploads.
 
 ## 7. Requests to the Leither team
 
+The app-side answer to item 5 is now the household catalog in
+[Hybrid Storage](LIFEDRIVE_HYBRID_STORAGE.md): file bytes are referenced by a
+database MiMei instead of being committed as a directory tree, so a commit no
+longer pins the drive. (The interim design, [Backup Rolls](LIFEDRIVE_BACKUP_ROLLS.md),
+was removed.)
+
 1. **Incremental pinning.** When a MiMei's previous version is pinned, pin only
    the new blocks of the next root (as `ipfs pin update <old> <new>` does), or pin
    asynchronously after the version is recorded. The shared Files MiMei cannot be
@@ -286,3 +294,14 @@ Rechecked on Leither V0.24.27 (2026-09-19, minipc; details in
   3m44.5s, and 2m26.4s on the next change. Section 7 items 1 and 5 remain
   open; the commit policy, per-device containers and 3-minute commit deadline
   all remain necessary.
+
+
+## 9. Backup rolls and scheduling follow-up (2026-09-19)
+
+[Backup Rolls](LIFEDRIVE_BACKUP_ROLLS.md) were briefly installed on minipc, where
+the six existing content containers were explicitly reset at the user's request.
+The roll code was then removed before being committed, and the quiet-hour
+scheduling of this plan no longer applies: the household catalog in
+[Hybrid Storage](LIFEDRIVE_HYBRID_STORAGE.md) commits database transactions in
+each request and batches catalog backups. That design's measured costs are in
+[Leither and MiMei §5.8](LEITHER_AND_MIMEI.md#58-database-mimei-behaviour-verified-on-v02427).

@@ -6,6 +6,8 @@ and dated verification records. Current status and historical evidence are index
 
 ## Start here: current implementation
 
+- [Hybrid storage](LIFEDRIVE_HYBRID_STORAGE.md) — Current household implementation: one database catalog row per object plus immutable CIDs, per-request transactions with batched backups, and measured Leither costs. Implemented and tested locally; not yet deployed.
+
 - [User manual](LIFEDRIVE_USER_MANUAL.md) — Installing and upgrading LifeDrive on a node, users and devices, and recovering a lost identity.
 
 - [LifeDrive implementation and staging status](LIFEDRIVE_STATUS.md) — Latest verified development build, published-installer boundary and remaining acceptance.
@@ -16,7 +18,7 @@ and dated verification records. Current status and historical evidence are index
 ## English: product and architecture
 
 - [Leither and MiMei Technical Foundation](LEITHER_AND_MIMEI.md) — Verified system model, File-type MiMei, versions, references, commit and pin cost, distribution, identity, and API boundaries.
-- [LifeDrive Design](LIFEDRIVE_DESIGN.md) — Independent cloud drive using only File-type MiMei, JSON objects, and directory-based relationships.
+- [LifeDrive Design](LIFEDRIVE_DESIGN.md) — Original file-tree design; household storage is superseded by Hybrid Storage.
 - [Household Users and Mobile Setup](LIFEDRIVE_HOUSEHOLD_USERS.md) — Multi-user architecture, personal drives, mobile enrollment and device authority; verification boundaries are tracked in current status.
 - [LifeDrive Phase I](LIFEDRIVE_PHASE1.md) — Fundamental functions and the Vue, Swift/UIKit, and Kotlin client contract.
 - [LifeDrive Functional Requirements](LIFEDRIVE_FUNCTIONAL_REQUIREMENTS.md) — Numbered Phase I behavior, priority, acceptance rules, and release scenarios.
@@ -25,7 +27,7 @@ and dated verification records. Current status and historical evidence are index
 - [LifeDrive npm Installer Release Runbook](LIFEDRIVE_NPM_INSTALLER_RELEASE.md) — Building, publishing, verifying, and recovering the public `@inoku/lifedrive` installer release.
 - [LifeDrive UI Specification](LIFEDRIVE_UI_SPEC.md) — Information architecture, screen behavior, native platform patterns, states, and wording.
 - [Inoku / LifeDrive Visual Design](LIFEDRIVE_VISUAL_DESIGN.md) — Brand architecture, color, typography, layout, components, status semantics, and accessibility.
-- [LifeDrive Data Model](LIFEDRIVE_DATA_MODEL.md) — Canonical File-type MiMei tree, JSON objects, encryption envelopes, commits, trash, and synchronization.
+- [LifeDrive Data Model](LIFEDRIVE_DATA_MODEL.md) — Original tree model and compatibility context; see Hybrid Storage for the household catalog.
 - [LifeDrive Owner Security](LIFEDRIVE_INTERIM_SECURITY.md) — Native local-owner login, SID and MiMei-right enforcement, retained-node recovery, and deferred device/delegation design.
 - [General Design](GENERAL_DESIGN.md) — Product vision, layered architecture, personal AI strategy, implementation stages, and development priorities.
 - [Simple Business Plan](BUSINESS_PLAN.md) — Customers, product tiers, revenue model, go-to-market plan, costs, risks, milestones, and metrics.
@@ -39,6 +41,7 @@ and dated verification records. Current status and historical evidence are index
 - [Account and Tweet binding](LIFEDRIVE_ACCOUNT_AND_TWEET_BINDING.md)
 - [Universal application and HTTPS](LIFEDRIVE_UNIVERSAL_APP_AND_HTTPS.md)
 - [Backup storage plan](LIFEDRIVE_BACKUP_STORAGE_PLAN.md) — Batched and policy-driven backup commits, one backup MiMei per device under a user MiMei, and requests to the Leither team.
+- [Backup rolls](LIFEDRIVE_BACKUP_ROLLS.md) — Historical design, briefly on minipc; removed in favour of hybrid storage.
 - [Node-ID gateway](LIFEDRIVE_NODE_ID_GATEWAY.md) — Gateway service design; current direct-client routing is covered by Reaching a Household Node.
 
 ## Dated implementation and verification records

@@ -13,16 +13,17 @@ import (
 )
 
 type device struct {
-	ExpiresAt int64  `json:"expires_at,omitempty"`
-	ID        string `json:"id"`
-	PublicKey string `json:"public_key"`
-	Label     string `json:"label"`
-	Platform  string `json:"platform"`
-	Manager   bool   `json:"manage_devices"`
-	State     string `json:"state"`
-	AddedAt   int64  `json:"added_at"`
-	LastSeen  int64  `json:"last_seen"`
-	RevokedAt int64  `json:"revoked_at,omitempty"`
+	BackupResumeGeneration uint64 `json:"backup_resume_generation,omitempty"`
+	ExpiresAt              int64  `json:"expires_at,omitempty"`
+	ID                     string `json:"id"`
+	PublicKey              string `json:"public_key"`
+	Label                  string `json:"label"`
+	Platform               string `json:"platform"`
+	Manager                bool   `json:"manage_devices"`
+	State                  string `json:"state"`
+	AddedAt                int64  `json:"added_at"`
+	LastSeen               int64  `json:"last_seen"`
+	RevokedAt              int64  `json:"revoked_at,omitempty"`
 	// The top-level backup folder this phone's auto sync writes to, reported by
 	// the phone itself, so the Synced page can name the device behind a folder.
 	SyncRoot string `json:"sync_root,omitempty"`
@@ -33,9 +34,14 @@ type device struct {
 	BackupVersions []string `json:"backup_versions,omitempty"`
 }
 type user struct {
-	ID   string `json:"user_id"`
-	Name string `json:"display_name"`
-	Bio  string `json:"bio"`
+	CatalogMID        string `json:"catalog_mid,omitempty"`
+	CatalogArea       string `json:"-"`
+	ContentGeneration uint64 `json:"content_generation,omitempty"`
+	ContentResetMode  string `json:"content_reset_mode,omitempty"`
+	ContentResetAt    int64  `json:"content_reset_at,omitempty"`
+	ID                string `json:"user_id"`
+	Name              string `json:"display_name"`
+	Bio               string `json:"bio"`
 	// The profile picture: an IPFS CID pinned on this node, and its image type.
 	AvatarCID       string `json:"avatar_cid,omitempty"`
 	AvatarMediaType string `json:"avatar_media_type,omitempty"`
@@ -163,7 +169,7 @@ func loadState(path, node string) (*state, error) {
 	if err != nil {
 		return nil, err
 	}
-	if json.Unmarshal(b, s) != nil || s.Version != 1 || s.NodeID != node || s.Users == nil || s.Invitations == nil || s.Nonces == nil {
+	if json.Unmarshal(b, s) != nil || (s.Version < 1 || s.Version > catalogStateVersion) || s.NodeID != node || s.Users == nil || s.Invitations == nil || s.Nonces == nil {
 		return nil, errors.New("invalid identity state; restore protected state before starting")
 	}
 	for id, u := range s.Users {

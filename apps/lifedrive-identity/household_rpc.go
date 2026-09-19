@@ -100,22 +100,18 @@ func (s *service) householdRPC() http.Handler {
 		s.mu.Lock()
 		ticket, ok := s.tickets[digest(token)]
 		account := s.state.Users[ticket.UserID]
-		refused := s.fatal || !ok || ticket.Expires < now() || account == nil || account.State != "active" || !active(account.Devices[ticket.DeviceID])
+		refused := s.fatal || !ok || ticket.Expires < now() || account == nil || ticket.Generation != account.ContentGeneration || account.State != "active" || !active(account.Devices[ticket.DeviceID])
 		var owner *user
 		if !refused {
 			var err error
 			owner, err = storageUser(account, ticket.Area)
-			if err == nil && ticket.Area == "backups" {
-				// Releases s.mu, so authority is checked again below.
-				owner, err = s.resolveBackupOwner(account, ticket.Path)
-			}
 			refused = err != nil || s.fatal || account.State != "active" || !active(account.Devices[ticket.DeviceID])
 		}
 		s.mu.Unlock()
 		if refused {
 			return "", errors.New("file access refused or expired")
 		}
-		part, err := s.readStoredFile(owner, ticket.UserID, ticket.Area, "file_read", map[string]string{"path": ticket.Path, "start": fmt.Sprint(offset), "count": "524288"})
+		part, err := s.readStoredFile(owner, ticket.UserID, ticket.Area, "file_read", map[string]string{"path": ticket.Path, "content_id": ticket.CID, "start": fmt.Sprint(offset), "count": "524288"})
 		if err != nil {
 			return "", err
 		}

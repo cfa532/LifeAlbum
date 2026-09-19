@@ -69,18 +69,8 @@ func (r *managedShare) view() map[string]any {
 // Called with s.mu held. The drive gate protects publication against file
 // mutations and concurrent share operations; Leither calls release s.mu.
 func (s *service) shareEntry(u *user, d *device, request request) (map[string]any, error) {
-	// The gate of the container the share reads from, so a backup conversion
-	// in progress does not hold up sharing a file from Files.
-	gateArea, err := storageArea(request.Values["storage_area"])
-	if err != nil {
-		return nil, err
-	}
-	gateOwner, err := storageUser(u, gateArea)
-	if err != nil {
-		return nil, err
-	}
 	lockWait := sharePhase(request.Op, "lock_wait")
-	unlock := s.lockDrive(gateOwner.DriveMID)
+	unlock := s.lockDrive(u.DriveMID)
 	lockWait()
 	defer unlock()
 	defer sharePhase(request.Op, "total_after_lock")()
@@ -147,15 +137,6 @@ func (s *service) shareEntry(u *user, d *device, request request) (map[string]an
 	if err != nil || kind == "upload" && area != "files" {
 		return nil, errors.New("lifedrive.share.invalid_path")
 	}
-	if area == "backups" {
-		// Publish from the container holding the object.
-		if owner, err = s.resolveBackupOwner(u, path); err != nil {
-			return nil, err
-		}
-		if s.fatal || u.State != "active" || !active(d) {
-			return nil, errors.New("device access revoked or not enrolled")
-		}
-	}
 	if s.stagedMutationPending(u.ID, area, request) {
 		return nil, errors.New("This backup is still being prepared on your node. Try sharing it shortly.")
 	}
@@ -216,7 +197,15 @@ func (s *service) shareEntry(u *user, d *device, request request) (map[string]an
 	}
 	snapshot := *record
 	s.mu.Unlock()
-	mid, version, cid, err := s.runtime.publishManagedShare(owner, snapshot)
+	var mid, version, cid string
+	source, folder, cleanup, err := s.runtime.catalogSnapshot(owner, path)
+	if err == nil && folder != (kind == "folder") {
+		err = errors.New("lifedrive.share.invalid_kind")
+	}
+	if err == nil {
+		mid, version, cid, err = s.runtime.publishManagedShare(owner, snapshot, source)
+	}
+	cleanup()
 	s.mu.Lock()
 	record.MID, record.Version, record.CID = mid, version, cid
 	if err != nil || s.fatal || u.State != "active" || !active(d) {
@@ -248,36 +237,20 @@ func sharePhase(op, name string) func() {
 
 // Same isolated File MiMei layout as the web server's publishShare. Only the
 // selected committed file/folder is copied; never the user's drive container.
-func (rt *runtime) publishManagedShare(u *user, r managedShare) (mid, version, cid string, err error) {
+// Publishes an isolated copy of sourceCID, the selected file or a snapshot of
+// the selected folder (catalogSnapshot). The caller checked its kind.
+func (rt *runtime) publishManagedShare(u *user, r managedShare, sourceCID string) (mid, version, cid string, err error) {
 	done := sharePhase("publish", "login")
 	sid, err := rt.login(u)
 	done()
 	if err != nil {
 		return "", "", "", err
 	}
-	source := mimeiURL(u.DriveMID, "last", r.Path)
+	source := "ipfs/" + sourceCID
 	done = sharePhase("publish", "source_stat")
 	stat, err := rt.rpc.FilesStat(sid, source)
 	done()
 	if err != nil || !validSharedCID(statHash(stat)) {
-		return "", "", "", errors.New("lifedrive.share.invalid_path")
-	}
-	// Derive the kind from the parent's real listing, rather than trusting the
-	// caller's label. Pending backups without committed contents cannot share.
-	done = sharePhase("publish", "parent_ls")
-	entries, err := rt.rpc.FilesLs(sid, mimeiURL(u.DriveMID, "last", parentPath(r.Path)))
-	done()
-	if err != nil {
-		return "", "", "", err
-	}
-	found := false
-	for _, item := range entries {
-		if item.Name == baseName(r.Path) {
-			found = (item.Type == 1 || item.Type == 5) == (r.Kind == "folder")
-			break
-		}
-	}
-	if !found {
 		return "", "", "", errors.New("lifedrive.share.invalid_path")
 	}
 	// This right is the existing web share's public read policy, applied only
@@ -427,10 +400,8 @@ func (rt *runtime) removeManagedShare(u *user, r managedShare) error {
 	if _, err = rt.rpc.MMDelVers(sid, mid); err != nil {
 		return err
 	}
-	if _, err = rt.rpc.FilesStat(sid, shareStage(r)); err == nil {
-		if err = rt.rpc.FilesRm(sid, shareStage(r), true, true); err != nil {
-			return err
-		}
+	if err := rt.removeContentTree(sid, shareStage(r)); err != nil {
+		return err
 	}
 	return nil
 }

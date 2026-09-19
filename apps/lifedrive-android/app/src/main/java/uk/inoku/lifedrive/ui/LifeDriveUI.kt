@@ -53,6 +53,10 @@ import uk.inoku.lifedrive.platform.*
 import java.io.File
 
 @Composable fun LifeDriveUI(model: AppModel) {
+    key(model.identity?.scope, model.contentGeneration) { LifeDriveContent(model) }
+}
+
+@Composable private fun LifeDriveContent(model: AppModel) {
     val colors = MaterialTheme.colorScheme
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var route by rememberSaveable(model.identity?.scope) { mutableStateOf("") }

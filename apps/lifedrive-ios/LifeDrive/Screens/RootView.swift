@@ -36,7 +36,7 @@ struct RootView: View {
                         .tabItem { Label("Synced", systemImage: "square.stack.3d.up") }
                     NavigationStack { SettingsView() }
                         .tabItem { Label("Settings", systemImage: "gearshape") }
-                }
+                }.id(model.contentGeneration)
             }
         }
         // Setup opens by itself on an unpaired phone, because pairing is what

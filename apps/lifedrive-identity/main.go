@@ -58,11 +58,9 @@ type service struct {
 	uploadBusy       map[string]bool
 	uploadAdmissions int
 	lastIngress      time.Time
-	// commitRequested marks users who asked for their queued backups to be
-	// committed now; commitBackoff paces retries per container. See
-	// commit_policy.go.
-	commitRequested map[string]bool
-	commitBackoff   map[string]backoff
+	// commitWake wakes the catalog worker when there is work for it.
+	commitWake chan struct{}
+	migrating  map[string]bool
 }
 type request struct {
 	Op     string            `json:"op"`
@@ -73,6 +71,10 @@ type request struct {
 	Chunk  []byte            `json:"chunk,omitempty"`
 }
 type upload struct {
+	UploadToken                                     string
+	ExpectedCID                                     string
+	TargetParentID                                  string
+	ContentGeneration                               uint64
 	UserID, DeviceID, Handle, Scratch, Target, Kind string
 	Area                                            string
 	Size, Offset, Expires                           int64
@@ -84,6 +86,9 @@ type upload struct {
 	// Failed is why conversion stopped for good: the target path already holds
 	// different content. The received file is kept and no longer retried.
 	Failed string
+	// CommittedRevision is the catalog revision that recorded the upload. The
+	// staged bytes are kept until a verified catalog backup contains it.
+	CommittedRevision uint64
 }
 
 // Backups must survive an overnight suspension. Keep the existing short idle
@@ -96,6 +101,8 @@ func uploadIdleSeconds(area string) int64 {
 }
 
 type ticket struct {
+	CID                    string
+	Generation             uint64
 	UserID, DeviceID, Path string
 	Area                   string
 	Expires                int64
@@ -105,7 +112,29 @@ func main() {
 	configureRoot := flag.String("configure-node", "", "prepare local Leither transport configuration")
 	configPath := flag.String("config", "", "private configuration file")
 	issueSetup := flag.Bool("issue-setup", false, "write a new one-time setup invitation to stdout, then exit")
+	inspectContent := flag.Bool("inspect-drive-content", false, "report content container counts and version history without reading file contents")
+	resetContent := flag.String("reset-drive-content", "", "delete all LifeDrive Files, Backups, shares and uploads on this exact node ID; service must be stopped")
+	resetMode := flag.String("reset-mode", "rebuild", "after reset: rebuild existing backups, or empty until each device resumes")
+	markReset := flag.String("record-completed-reset", "", "record a previously completed content.reset event on this exact node, without deleting content")
 	flag.Parse()
+	if *markReset != "" {
+		if err := resetDriveContent(*configPath, *markReset, *resetMode, true); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+	if *inspectContent {
+		if err := inspectDriveContent(*configPath); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+	if *resetContent != "" {
+		if err := resetDriveContent(*configPath, *resetContent, *resetMode, false); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if *configureRoot != "" {
 		if err := configureNode(*configureRoot); err != nil {
 			log.Fatal(err)
@@ -173,7 +202,10 @@ func start(path string, issue bool) error {
 	if err != nil {
 		return err
 	}
-	s := &service{cfg: cfg, state: st, fingerprint: fingerprint, uploads: map[string]upload{}, tickets: map[string]ticket{}}
+	if _, err := os.Stat(filepath.Join(cfg.StateDir, "content-reset.json")); !errors.Is(err, os.ErrNotExist) {
+		return errors.New("content reset is unfinished; complete the node-local reset before starting")
+	}
+	s := &service{cfg: cfg, state: st, fingerprint: fingerprint, uploads: map[string]upload{}, tickets: map[string]ticket{}, commitWake: make(chan struct{}, 1)}
 	if err = s.transportKey(); err != nil {
 		return err
 	}
@@ -212,7 +244,7 @@ func start(path string, issue bool) error {
 		}
 		return json.NewEncoder(os.Stdout).Encode(result)
 	}
-	go s.processStagedUploads()
+	go s.catalogWorker()
 	go s.expireShares()
 	go s.sweepLinkUploads()
 	mux := http.NewServeMux()
@@ -316,13 +348,20 @@ func (s *service) handle(w http.ResponseWriter, r *http.Request) {
 		req.Values = map[string]string{}
 	}
 	result, err := s.dispatch(key, req)
+	respond := func(status int, value map[string]any) {
+		if u, d := s.findDevice(key); u != nil && u.State == "active" && active(d) {
+			value["content_generation"] = fmt.Sprint(u.ContentGeneration)
+			value["content_reset_mode"] = u.ContentResetMode
+		}
+		reply(w, status, value)
+	}
 	if saveErr := atomicJSON(filepath.Join(s.cfg.StateDir, "uploads.json"), s.uploads); saveErr != nil {
 		s.fatal = true
 		failure(w, errors.New("upload recovery storage unavailable"))
 		return
 	}
 	if err != nil {
-		failure(w, err)
+		respond(400, map[string]any{"success": false, "error": map[string]string{"code": err.Error()}})
 		return
 	}
 	// Only successful signed activity renews a browser session. Public health
@@ -339,7 +378,7 @@ func (s *service) handle(w http.ResponseWriter, r *http.Request) {
 		failure(w, errors.New("identity storage unavailable"))
 		return
 	}
-	reply(w, 200, map[string]any{"success": true, "data": result, "session_expires_at": sessionExpiresAt})
+	respond(200, map[string]any{"success": true, "data": result, "session_expires_at": sessionExpiresAt})
 }
 func require(condition bool, message string) error {
 	if !condition {
@@ -387,7 +426,18 @@ func (s *service) dispatch(key string, r request) (any, error) {
 		return nil, errors.New("device access revoked or not enrolled")
 	}
 	d.LastSeen = now()
+	if contentMutation(r.Op) && v["content_generation"] != fmt.Sprint(u.ContentGeneration) && !(u.ContentGeneration == 0 && v["content_generation"] == "") {
+		return nil, errors.New("content_generation_changed: refresh this drive with an updated LifeDrive app")
+	}
+	if v["storage_area"] == "backups" && serialDriveOperation(r.Op) && u.ContentResetMode == "empty" && d.BackupResumeGeneration != u.ContentGeneration {
+		return nil, errors.New("backups_paused_after_reset: tap Sync now to resume")
+	}
 	switch r.Op {
+	case "content.state":
+		return map[string]any{"generation": fmt.Sprint(u.ContentGeneration), "mode": u.ContentResetMode}, nil
+	case "backups.resume":
+		d.BackupResumeGeneration = u.ContentGeneration
+		return map[string]any{"resumed": true}, s.save()
 	case "devices.pair_browser":
 		return s.pairBrowser(u, d, v)
 	case "devices.set_sync_root":
@@ -404,10 +454,18 @@ func (s *service) dispatch(key string, r request) (any, error) {
 		}
 		return map[string]any{"sync_root": root}, nil
 	case "backups.commit":
-		// Commit this user's queued backups on the next pass instead of in
-		// quiet hours, so the user's other nodes receive them. See
-		// commit_policy.go.
-		return s.requestCommit(u), nil
+		// Back the catalog up now rather than when this user's writes pause,
+		// so other nodes receive recent backups sooner.
+		files, bytes := 0, int64(0)
+		for _, a := range s.uploads {
+			if a.Local && a.Accepted && a.Failed == "" && a.UserID == u.ID && a.Area == "backups" {
+				files++
+				bytes += a.Size
+			}
+		}
+		s.runtime.requestPublish(u)
+		s.wakeCommits()
+		return map[string]any{"requested": files > 0, "queued_files": files, "queued_bytes": bytes}, nil
 	case "identity.get":
 		return s.binding(u, d), nil
 	case "upload_status":
@@ -416,6 +474,14 @@ func (s *service) dispatch(key string, r request) (any, error) {
 			return nil, err
 		}
 		a, ok := s.uploads[v["upload_id"]]
+		if !ok && u.CatalogMID != "" {
+			result, err := s.catalogUploadReceipt(u, d.ID, v["upload_id"])
+			if err == nil && str(result, "storage_area") == area {
+				object, _ := result["object"].(map[string]any)
+				size := number(object["plaintext_size"])
+				return map[string]any{"upload_id": v["upload_id"], "next_offset": size, "size": size, "node_staging": true, "expires": now() + uploadIdleSeconds(area)}, nil
+			}
+		}
 		if !ok || a.UserID != u.ID || a.DeviceID != d.ID || a.Area != area || (!a.Accepted && a.Expires < now()) {
 			return nil, errors.New("upload expired or belongs to another device")
 		}
@@ -573,7 +639,34 @@ func (s *service) dispatch(key string, r request) (any, error) {
 		if _, err = storageUser(u, area); err != nil {
 			return nil, err
 		}
-		s.tickets[digest(token)] = ticket{UserID: u.ID, DeviceID: d.ID, Path: v["path"], Area: area, Expires: now() + 300}
+		// Bind the ticket to the file's content as resolved now; a later
+		// replacement at the same path is not served under this ticket.
+		if err = s.ensureCatalog(u); err != nil {
+			return nil, err
+		}
+		owner := *u
+		owner.Devices = nil
+		cid := ""
+		s.mu.Unlock()
+		err = s.runtime.readCatalog(&owner, func(ix *catalogIndex) error {
+			object, e := catalogResolve(ix, area, v["path"])
+			if e != nil || object.Kind == "folder" {
+				return errors.New("lifedrive.file.not_found")
+			}
+			cid = object.CID
+			return nil
+		})
+		s.mu.Lock()
+		if err != nil {
+			return nil, err
+		}
+		if s.fatal || u.State != "active" || !active(d) {
+			return nil, errors.New("device access revoked")
+		}
+		if expected := v["content_id"]; expected != "" && expected != cid {
+			return nil, errors.New("lifedrive.file.content_changed")
+		}
+		s.tickets[digest(token)] = ticket{CID: cid, Generation: u.ContentGeneration, UserID: u.ID, DeviceID: d.ID, Path: v["path"], Area: area, Expires: now() + 300}
 		if s.cfg.Transport == "leither" {
 			return map[string]any{"ticket": token, "expires": now() + 300}, nil
 		}
@@ -851,12 +944,16 @@ func clientValues(values map[string]string) map[string]string {
 	v := map[string]string{}
 	for k, value := range values {
 		switch k {
-		case "sid", "owner_sid", "aid", "ver", "drive_mid", "user_id", "identity_mid", "scratch_mid", "target_path", "household_user", "backup_mid", "source_mid", "storage_area":
+		case "catalog_cid", "content_generation", "sid", "owner_sid", "aid", "ver", "drive_mid", "user_id", "identity_mid", "scratch_mid", "target_path", "household_user", "backup_mid", "source_mid", "source_cid", "storage_area":
 			continue
 		}
 		v[k] = value
 	}
 	return v
+}
+
+func contentMutation(op string) bool {
+	return serialDriveOperation(op) || op == "backups.resume" || op == "backups.commit" || op == "share_create" || op == "share_revoke" || op == "pending_accept" || op == "pending_reject"
 }
 
 func serialDriveOperation(op string) bool {
@@ -872,196 +969,87 @@ func serialDriveOperation(op string) bool {
 // across the full staged-tree edit/flush/commit (and rollback). Serializing only
 // the final MiMei commit cannot protect a shared staging tree from lost edits.
 func (s *service) entry(u *user, d *device, r request) (any, error) {
-	if r.Op == "pending_list" || r.Op == "pending_accept" || r.Op == "pending_reject" {
-		return s.pendingEntry(u, d, r)
+	area, err := storageArea(r.Values["storage_area"])
+	if err != nil {
+		return nil, err
 	}
-	if r.Op == "share_create" || r.Op == "share_list" || r.Op == "share_revoke" {
-		area, err := storageArea(r.Values["storage_area"])
+	// Node operations touch no drive content.
+	if r.Op == "health" || r.Op == "access_check" || r.Op == "storage_get" || r.Op == "storage_set_limit" {
+		owner, err := storageUser(u, area)
 		if err != nil {
 			return nil, err
 		}
-		result, err := s.shareEntry(u, d, r)
+		s.mu.Unlock()
+		result, err := s.runtime.entry(owner, r.Op, clientValues(r.Values), nil)
+		s.mu.Lock()
 		if result != nil {
 			result["storage_area"] = area
 		}
 		return result, err
 	}
-	allowed := map[string]bool{"health": true, "access_check": true, "drive_open": true, "drive_list": true, "file_get_info": true, "file_read": true, "video_poster": true, "folder_create": true, "object_move": true, "object_copy": true, "backup_copy_to_files": true, "object_trash": true, "trash_list": true, "trash_restore": true, "object_purge": true, "upload_begin": true, "upload_write": true, "upload_complete": true, "upload_abort": true, "storage_get": true, "storage_set_limit": true}
-	allowed["ipfs_pin"] = true
-	if !allowed[r.Op] {
+	// Every household drive is a catalog; a drive that predates it is
+	// migrated in the background first.
+	if err := s.ensureCatalog(u); err != nil {
+		return nil, err
+	}
+	switch {
+	case r.Op == "pending_list" || r.Op == "pending_accept" || r.Op == "pending_reject":
+		return s.pendingEntry(u, d, r)
+	case r.Op == "share_create" || r.Op == "share_list" || r.Op == "share_revoke":
+		result, err := s.shareEntry(u, d, r)
+		if result != nil {
+			result["storage_area"] = area
+		}
+		return result, err
+	case strings.HasPrefix(r.Op, "upload_"):
+		return s.stagedUpload(u, d, area, r)
+	case !catalogOperation(r.Op):
 		return nil, fmt.Errorf("operation %s is not available in household mode", r.Op)
 	}
-	area, err := storageArea(r.Values["storage_area"])
-	if err != nil {
-		return nil, err
-	}
-	if r.Op == "backup_copy_to_files" && area != "files" {
+	if area != "files" && (r.Op == "ipfs_pin" || r.Op == "backup_copy_to_files") {
 		return nil, errors.New("copy destination must be Files")
 	}
-	if r.Op == "ipfs_pin" && area != "files" {
-		return nil, errors.New("shared files must be saved in Files")
-	}
-	owner, err := storageUser(u, area)
-	if err != nil {
-		return nil, err
-	}
+	// Accepted uploads not yet in the catalog are readable where they land.
 	if result, handled, err := s.stagedRead(u.ID, area, r.Op, r.Values); handled {
 		if result != nil {
 			result["storage_area"] = area
 		}
 		return result, err
 	}
-	// Backups span each device's container plus the legacy one (after the
-	// staged-read check, which needs no container): listings
-	// merge them, and every other operation goes to the container holding its
-	// path. See backup_containers.go.
-	backupsUnion := false
-	if area == "backups" && len(s.backupContainers(u)) > 1 {
-		switch r.Op {
-		case "drive_list", "trash_list":
-			backupsUnion = true
-		case "object_trash", "trash_restore", "object_purge":
-			// A device's folder can exist both in its own container and in the
-			// legacy one; removing or restoring it must apply to every copy.
-			return s.backupMutationAll(u, d, r.Op, clientValues(r.Values))
-		default:
-			if path := backupRequestPath(r.Op, r.Values); path != "" {
-				if owner, err = s.resolveBackupOwner(u, path); err != nil {
-					return nil, err
-				}
-				if s.fatal || u.State != "active" || !active(d) {
-					return nil, errors.New("device access revoked or not enrolled")
-				}
-			}
-		}
+	if s.stagedMutationPending(u.ID, area, r) {
+		return nil, errors.New("This backup is being prepared on your node. Try again shortly.")
 	}
-	// Local ingestion is independent of the drive/IPFS mutation gate.
-	if (r.Op == "upload_begin" && area == "backups" && r.Values["node_staging"] == "1") ||
-		(strings.HasPrefix(r.Op, "upload_") && s.uploads[r.Values["upload_id"]].Local) {
-		return s.stagedUpload(u, d, area, r)
+	owner, err := storageUser(u, area)
+	if err != nil {
+		return nil, err
 	}
-	if serialDriveOperation(r.Op) {
-		// The gate belongs to the container being changed. Files and backups
-		// have separate staging trees, so a long backup conversion must not hold
-		// up an ordinary Files operation.
-		unlock := s.lockDrive(owner.DriveMID)
+	values := clientValues(r.Values)
+	if values["operation_id"] == "" {
+		values["operation_id"] = r.Nonce
+	}
+	if len(values["operation_id"]) > 128 {
+		return nil, errors.New("invalid operation ID")
+	}
+	if !catalogReadOperation(r.Op) {
+		// Revocation and recovery take this gate to wait for in-flight writes.
+		unlock := s.lockDrive(u.DriveMID)
 		defer unlock()
 		if s.fatal || u.State != "active" || !active(d) {
 			return nil, errors.New("device access revoked or not enrolled")
 		}
 	}
-	if s.stagedMutationPending(u.ID, area, r) {
-		return nil, errors.New("This backup is being prepared on your node. Try again shortly.")
-	}
-	v := clientValues(r.Values)
-	id := v["upload_id"]
-	if r.Op == "upload_begin" {
-		for expiredID, a := range s.uploads {
-			if !a.Accepted && a.Expires < now() && !s.uploadBusy[expiredID] {
-				if owner := s.state.Users[a.UserID]; owner != nil {
-					s.discardUpload(expiredID, owner, a)
-				}
-				delete(s.uploads, expiredID)
-			}
-		}
-		if s.activeUploadCount()+s.uploadAdmissions >= 64 {
-			return nil, errors.New("too many active uploads")
-		}
-		s.uploadAdmissions++
-		defer func() { s.uploadAdmissions-- }()
-		v["upload_token"] = randomID()
-	}
-	if strings.HasPrefix(r.Op, "upload_") && r.Op != "upload_begin" {
-		a, ok := s.uploads[id]
-		if !ok || a.UserID != u.ID || a.DeviceID != d.ID || a.Area != area || (!a.Accepted && a.Expires < now()) {
-			return nil, errors.New("upload expired or belongs to another device")
-		}
-		v["upload_id"] = a.Handle
-		v["scratch_mid"] = a.Scratch
-		v["target_path"] = a.Target
-		v["size"] = fmt.Sprint(a.Size)
-		if r.Op == "upload_write" && (v["offset"] != fmt.Sprint(a.Offset) || len(r.Chunk) == 0 || a.Offset+int64(len(r.Chunk)) > a.Size) {
-			return nil, errors.New("invalid upload offset or size")
-		}
-		if s.uploadBusy == nil {
-			s.uploadBusy = map[string]bool{}
-		}
-		s.uploadBusy[id] = true
-		defer func() { delete(s.uploadBusy, id) }()
-	}
-	// Runtime calls receive immutable authority fields, not mutable journal
-	// state. The per-drive gate stays held while other users can use the node.
-	op := r.Op
-	if op == "backup_copy_to_files" {
-		if u.BackupMID == "" {
-			return nil, errors.New("backup container unavailable")
-		}
-		v["source_mid"] = u.BackupMID
-		if len(s.backupContainers(u)) > 1 {
-			source, err := s.resolveBackupOwner(u, r.Values["source_path"])
-			if err != nil {
-				return nil, err
-			}
-			if s.fatal || u.State != "active" || !active(d) {
-				return nil, errors.New("device access revoked or not enrolled")
-			}
-			v["source_mid"] = source.DriveMID
-		}
-		op = "object_copy"
-	}
-	var result map[string]any
-	if backupsUnion {
-		result, err = s.listBackupContainers(u, op, v)
-	} else {
-		s.mu.Unlock()
-		result, err = s.runtime.entry(owner, op, v, r.Chunk)
-		s.mu.Lock()
-	}
-	if err != nil && r.Op == "drive_list" {
-		if root, e := normalizeDirectory(r.Values["path"]); e == nil && s.hasStagedDirectory(u.ID, area, root) {
-			// Show the queued subtree while marking the committed read as
-			// incomplete, rather than treating a transient node failure as empty.
-			result = map[string]any{"root_path": root, "objects": []map[string]any{}, "truncated": true}
-			err = nil
-		}
-	}
+	s.mu.Unlock()
+	result, err := s.runtime.catalogEntry(owner, r.Op, values)
+	s.mu.Lock()
 	if err != nil {
 		return nil, err
 	}
-	switch r.Op {
-	case "upload_begin":
-		size := int64(-1)
-		_, _ = fmt.Sscan(v["size"], &size)
-		id = randomID()
-		s.uploads[id] = upload{UserID: u.ID, DeviceID: d.ID, Handle: str(result, "upload_id"), Scratch: str(result, "scratch_mid"), Target: str(result, "target_path"), Kind: "file", Area: area, Size: size, Expires: now() + uploadIdleSeconds(area)}
-		result["expires_in_seconds"] = uploadIdleSeconds(area)
-		result["upload_id"] = id
-		delete(result, "scratch_mid")
-	case "upload_write":
-		// Re-read rather than trust the copy taken before the write: the lock
-		// was released across it, so this upload can have been completed or
-		// aborted meanwhile. Without the check, the missing entry would be
-		// written back as a zero-valued one and the upload would appear to
-		// restart from offset zero.
-		a, live := s.uploads[id]
-		if !live {
-			return nil, errors.New("upload expired or belongs to another device")
-		}
-		a.Offset += int64(len(r.Chunk))
-		a.Expires = now() + uploadIdleSeconds(a.Area)
-		s.uploads[id] = a
-		result["upload_id"] = id
-	case "upload_complete", "upload_abort":
-		if str(result, "state") != "finalizing" {
-			delete(s.uploads, id)
-		}
-		result["upload_id"] = id
-	}
-	if r.Op == "drive_list" {
+	if r.Op == "drive_list" && str(result, "next_cursor") == "" {
 		s.includeStagedUploads(result, u.ID, area, r.Values)
-		result["node_staging"] = 1
 	}
-	result["storage_area"] = area
+	if r.Op != "backup_copy_to_files" {
+		result["storage_area"] = area
+	}
 	return result, nil
 }
 
@@ -1088,25 +1076,18 @@ func (s *service) file(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	t, ok := s.tickets[digest(r.URL.Query().Get("ticket"))]
 	u := s.state.Users[t.UserID]
-	if !ok || t.Expires < now() || u == nil || u.State != "active" || !active(u.Devices[t.DeviceID]) {
+	if !ok || t.Expires < now() || u == nil || t.Generation != u.ContentGeneration || u.State != "active" || !active(u.Devices[t.DeviceID]) {
 		s.mu.Unlock()
 		w.WriteHeader(403)
 		return
 	}
 	owner, scopeErr := storageUser(u, t.Area)
-	if scopeErr == nil && t.Area == "backups" {
-		// Releases s.mu, so authority is checked again.
-		owner, scopeErr = s.resolveBackupOwner(u, t.Path)
-		if scopeErr == nil && (s.fatal || u.State != "active" || !active(u.Devices[t.DeviceID])) {
-			scopeErr = errors.New("device access revoked")
-		}
-	}
 	s.mu.Unlock()
 	if scopeErr != nil {
 		w.WriteHeader(403)
 		return
 	}
-	info, err := s.readStoredFile(owner, t.UserID, t.Area, "file_get_info", map[string]string{"path": t.Path})
+	info, err := s.readStoredFile(owner, t.UserID, t.Area, "file_get_info", map[string]string{"path": t.Path, "content_id": t.CID})
 	if err != nil {
 		w.WriteHeader(404)
 		return
@@ -1154,7 +1135,7 @@ func (s *service) file(w http.ResponseWriter, r *http.Request) {
 		if stop {
 			return
 		}
-		part, e := s.readStoredFile(owner, t.UserID, t.Area, "file_read", map[string]string{"path": t.Path, "start": fmt.Sprint(offset), "count": fmt.Sprint(count)})
+		part, e := s.readStoredFile(owner, t.UserID, t.Area, "file_read", map[string]string{"path": t.Path, "content_id": t.CID, "start": fmt.Sprint(offset), "count": fmt.Sprint(count)})
 		if e != nil {
 			return
 		}

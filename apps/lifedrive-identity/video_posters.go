@@ -1,7 +1,7 @@
 package main
 
-// Posters are disposable private derivatives on this node. Every read still
-// resolves the caller's current drive path; knowing a content ID grants no
+// Posters are disposable private derivatives on this node. Every request
+// resolves the caller's current catalog path; knowing a content ID grants no
 // access. Generation runs outside household_request and never calls RunMApp.
 import (
 	"bytes"
@@ -20,8 +20,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/hprose/hprose-golang/v3/rpc/core"
 )
 
 const (
@@ -31,8 +29,8 @@ const (
 )
 
 type posterJob struct {
-	key, handle, format string
-	size                int64
+	key, cid, format string
+	size             int64
 }
 
 type posterCache struct {
@@ -41,14 +39,12 @@ type posterCache struct {
 	jobs         chan posterJob
 	// Zero means queued/running; a future time backs off failed generation.
 	active map[string]time.Time
-	rpc    leitherRPC
+	read   func(cid string, start, count int64) ([]byte, error)
 }
 
-func (rt *runtime) videoPoster(sid string, u *user, values map[string]string) (map[string]any, error) {
-	path, err := objectPath(values)
-	if err != nil {
-		return nil, fmt.Errorf("lifedrive.file.not_found")
-	}
+// The caller has resolved path to cid in the user's own catalog; knowing a
+// content ID alone grants no access.
+func (rt *runtime) videoPoster(u *user, path, cid string, size int64) (map[string]any, error) {
 	// Select a container demuxer explicitly rather than accepting playlists or
 	// arbitrary input protocols disguised as videos.
 	ext := strings.ToLower(filepath.Ext(path))
@@ -57,42 +53,18 @@ func (rt *runtime) videoPoster(sid string, u *user, values map[string]string) (m
 	if format == "" {
 		return map[string]any{"status": "unsupported", "retry_after": 300}, nil
 	}
-	handle, err := rt.rpc.MMOpenUrl(sid, mimeiURL(u.DriveMID, "last", path))
-	if err != nil {
-		return nil, fmt.Errorf("lifedrive.file.not_found")
-	}
-	owned := true
-	defer func() {
-		if owned {
-			_ = rt.rpc.MMClose(handle)
-		}
-	}()
-	stat, err := rt.rpc.MFStat(handle)
-	if err != nil {
-		return nil, fmt.Errorf("lifedrive.file.not_found")
-	}
-	record, _ := normalize(stat).(map[string]any)
-	cid := str(record, "fID")
-	if cid == "" || (values["content_id"] != "" && cid != values["content_id"]) {
-		return nil, fmt.Errorf("lifedrive.file.content_changed")
-	}
-	size, err := rt.rpc.MFGetSize(handle)
-	if err != nil || size <= 0 {
+	if size <= 0 || !validSharedCID(cid) {
 		return nil, fmt.Errorf("lifedrive.file.not_found")
 	}
 	rt.postersOnce.Do(func() {
 		ffmpeg, _ := exec.LookPath("ffmpeg")
 		p := &posterCache{root: filepath.Join(rt.cfg.StateDir, "video-posters-v1"), ffmpeg: ffmpeg,
-			jobs: make(chan posterJob, 32), active: map[string]time.Time{}}
-		// A slow background read cannot hold a worker for the normal 45s timeout.
-		client := core.NewClient(strings.TrimRight(rt.cfg.Upstream, "/") + "/webapi/")
-		client.Timeout = 5 * time.Second
-		client.UseService(&p.rpc)
+			jobs: make(chan posterJob, 32), active: map[string]time.Time{}, read: rt.readContent}
 		rt.posters = p
 		go p.work()
 	})
 	p := rt.posters
-	key := digest(u.DriveMID + "\x00" + cid)
+	key := digest(u.ID + "\x00" + cid)
 	answer := map[string]any{"content_id": cid, "status": "pending", "retry_after": 3}
 	if data, err := os.ReadFile(filepath.Join(p.root, key+".jpg")); err == nil && validPoster(data) {
 		answer["status"], answer["bytes"], answer["media_type"] = "ready", data, "image/jpeg"
@@ -124,9 +96,8 @@ func (rt *runtime) videoPoster(sid string, u *user, values map[string]string) (m
 		return answer, nil
 	}
 	select {
-	case p.jobs <- posterJob{key: key, handle: handle, format: format, size: size}:
+	case p.jobs <- posterJob{key: key, cid: cid, format: format, size: size}:
 		p.active[key] = time.Time{}
-		owned = false // Worker closes the same immutable read handle.
 	default:
 		answer["retry_after"] = 10
 	}
@@ -144,7 +115,6 @@ func validPoster(data []byte) bool {
 func (p *posterCache) work() {
 	for job := range p.jobs {
 		data, read, err := p.generate(job)
-		_ = p.rpc.MMClose(job.handle)
 		if err == nil {
 			err = p.save(job.key, data)
 		}
@@ -161,7 +131,7 @@ func (p *posterCache) work() {
 }
 
 // FFmpeg gets a private, seekable loopback endpoint for one already-authorized
-// handle. Only requested spans reach it; the phone receives just the JPEG.
+// file. Only requested spans reach it; the phone receives just the JPEG.
 func (p *posterCache) generate(job posterJob) ([]byte, int64, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -209,7 +179,7 @@ func (p *posterCache) generate(job posterJob) ([]byte, int64, error) {
 				cancel()
 				return
 			}
-			data, e := p.rpc.MFGetData(job.handle, start, int(count))
+			data, e := p.read(job.cid, start, count)
 			read += int64(len(data))
 			mu.Unlock()
 			if e != nil || len(data) == 0 || int64(len(data)) > count {
@@ -252,8 +222,7 @@ func (p *posterCache) generate(job posterJob) ([]byte, int64, error) {
 	}
 	cancel()
 	_ = server.Close()
-	// Closing the server cancels handlers; wait for any bounded RPC read before
-	// returning the handle to the worker for closing.
+	// Closing the server cancels handlers; wait for any bounded read to end.
 	mu.Lock()
 	defer mu.Unlock()
 	if err != nil || !validPoster(output.data) {

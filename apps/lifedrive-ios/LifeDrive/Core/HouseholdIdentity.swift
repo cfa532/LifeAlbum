@@ -97,10 +97,12 @@ final class HouseholdTLS: NSObject, URLSessionDelegate, URLSessionTaskDelegate, 
 
 actor HouseholdClient {
     let credential: HouseholdCredential
+    private let contentGeneration: UInt64
     private let resolver: NodeEndpoint
     private let transport: URLSession
     init(_ credential: HouseholdCredential) {
         self.credential = credential
+        contentGeneration = ContentReset.generation(credential)
         resolver = NodeEndpoint(nodeID: credential.nodeID)
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 60
@@ -110,6 +112,9 @@ actor HouseholdClient {
 
     func call(_ op: String, _ values: [String: String] = [:], chunk: Data? = nil) async throws -> [String: HproseValue] {
 
+        guard credential.userID.isEmpty || contentGeneration == ContentReset.generation(credential) else { throw CancellationError() }
+        var values = values
+        values["content_generation"] = String(contentGeneration)
         let key = try Curve25519.Signing.PrivateKey(rawRepresentation: credential.seed)
         var body: [String: Any] = ["op": op, "node_id": credential.nodeID,
                                   "time": Int(Date().timeIntervalSince1970), "nonce": UUID().uuidString,
@@ -135,6 +140,7 @@ actor HouseholdClient {
                     "signature": encodeBase64URL(try key.signature(for: signed))])
                 let envelope = try await HproseClient(endpoint: node, timeout: 60).runMApp("household_request", request: ["packet": sealed.packet])
                 let result = try sealed.open(envelope)
+                try await ContentReset.accept(result, credential: credential, sent: contentGeneration)
                 guard result["success"] as? Bool == true, let data = result["data"] as? [String: Any] else {
                     throw HouseholdError((result["error"] as? [String: Any])?["code"] as? String ?? "The node refused this request.")
                 }
@@ -163,6 +169,7 @@ actor HouseholdClient {
         request.setValue(encodeBase64URL(try key.signature(for: signed)), forHTTPHeaderField: "X-LifeDrive-Signature")
         let (data, response) = try await transport.data(for: request)
         guard let reply = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw HouseholdError("The node returned an unreadable reply.") }
+        try await ContentReset.accept(reply, credential: credential, sent: contentGeneration)
         guard (response as? HTTPURLResponse)?.statusCode == 200, reply["success"] as? Bool == true,
               let result = reply["data"] as? [String: Any] else {
             throw HouseholdError((reply["error"] as? [String: Any])?["code"] as? String ?? "The node could not complete this request.")
@@ -452,4 +459,37 @@ final class HouseholdFileProtocol: URLProtocol, @unchecked Sendable {
         }
     }
     override func stopLoading() { work?.cancel(); work = nil }
+}
+
+
+/// Generations fence metadata and requests, never the user's local file bytes.
+enum ContentReset {
+    static func key(_ credential: HouseholdCredential) -> String {
+        "lifedrive.content-generation.\(credential.nodeID).\(credential.userID).\(credential.driveMID)"
+    }
+    static func generation(_ credential: HouseholdCredential) -> UInt64 {
+        UInt64(UserDefaults.standard.string(forKey: key(credential)) ?? "0") ?? 0
+    }
+    static func mode(_ credential: HouseholdCredential) -> String {
+        UserDefaults.standard.string(forKey: key(credential) + ".mode") ?? "rebuild"
+    }
+    @MainActor static var changed: ((HouseholdCredential, String) -> Void)?
+    @MainActor static func accept(_ reply: [String: Any], credential: HouseholdCredential, sent: UInt64) throws {
+        // Replies that carry no generation (refusals before the device is
+        // identified, such as a revoked device) are not fenced; their own
+        // error is what the caller must see.
+        guard !credential.userID.isEmpty, let raw = reply["content_generation"] as? String else { return }
+        guard let received = UInt64(raw) else { throw HouseholdError("Invalid drive generation.") }
+        let current = generation(credential)
+        if received > current {
+            let mode = reply["content_reset_mode"] as? String ?? "rebuild"
+            // Metadata records carry their generation too, so a crash between
+            // this write and UI reconciliation cannot resurrect a stale cache.
+            UserDefaults.standard.set(mode, forKey: key(credential) + ".mode")
+            UserDefaults.standard.set(String(received), forKey: key(credential))
+            changed?(credential, mode)
+            throw CancellationError()
+        }
+        guard received == current, sent == current else { throw CancellationError() }
+    }
 }

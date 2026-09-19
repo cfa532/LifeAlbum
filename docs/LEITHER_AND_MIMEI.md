@@ -388,6 +388,77 @@ and 3-minute commit deadline remain necessary, and incremental pinning (pin
 only the new blocks of a changed root, or pin asynchronously) remains an
 open request to the Leither team.
 
+### 5.8 Database MiMei Behaviour Verified on V0.24.27
+
+Probed on minipc on 2026-09-19 with a throwaway identity and scratch type-`2`
+MiMeis (`apps/lifedrive-identity/measure_catalog_test.go`, build tag `measure`).
+These results decide how the LifeDrive household catalog commits
+([Hybrid Storage](LIFEDRIVE_HYBRID_STORAGE.md)).
+
+#### `MMBackup` cost follows the number of rows
+
+One changed row, then `MMBackup`:
+
+| Rows in the database | Backup time |
+|---:|---:|
+| 1,000 | 0.14 s |
+| 10,000 | 1.6 s |
+| 20,000 (60-byte values) | 1.4–1.6 s |
+| 20,000 (600-byte values) | 1.5–1.7 s |
+| 50,000 | 7.8 s |
+| 100,000 | 28.4 s |
+
+The cost tracks the row count, not the value bytes. `MMBackup` with nothing
+changed returns the same version immediately. Commit many transactions and
+back up once; never back up once per request.
+
+#### One numbered version, a consistent snapshot
+
+- Each `MMBackup` replaces the previous numbered version: `mmversions` read
+  `["7","last"]`, then `["13","last"]`, then `["19","last"]`. There is no
+  history of earlier database versions to retain or prune.
+- A backup taken while other transactions commit is a point-in-time snapshot:
+  over 9,000 concurrent transactions, `last` never held a row newer than the
+  revision it recorded, and the commits were not blocked.
+- `MMBackup` of a database that has never had a row written fails with
+  `not exist`.
+
+#### Transactions and reads
+
+- `Begin`/`Hset`/`Commit` work per handle, at about 0.15–0.19 ms per `Hset`.
+  `Rollback` discards the transaction's writes.
+- `Hscan(handle, key, after, "", limit, false)` returns fields strictly after
+  `after`, in order, at most `limit`; an absent hash returns an empty page.
+- **`Hget` or `Get` of a missing field, and `MMOpen` of a missing numbered
+  version, make the Go hprose binding panic** (`reflect: function created by
+  MakeFunc using closure returned zero Value`) instead of returning an error.
+  Read a database with `Hscan` only, and list versions with `mmversions`
+  before opening one.
+- Writes committed to `cur` and not yet backed up are visible to a new
+  session.
+
+#### References by CID
+
+- `MMAddRef(sid, mid, cid)` accepts the node's own `Qm…` (CIDv0) identifiers,
+  as `IpfsAdd` returns them. A `bafk…` CIDv1 and any `ipfs/<cid>` form are
+  refused with `bad id`.
+- References are counted per MiMei: two `MMAddRef` calls read back through
+  `MMGetRef(sid, mid, "cur")` as count 2, and each `MMDelRef` removes one.
+- A file imported with `IpfsAdd` and referenced this way stayed readable after
+  its source file on disk was deleted.
+
+#### Reading content by CID
+
+- A household user session may **not** open `ipfs/<cid>` with `MMOpenUrl`
+  (`1101 Permission denied`), nor a node Files-tree path; `/ipfs/<cid>` is
+  `file does not exist`. `MFOpenMacFile` reads Leither's local `mac/` store,
+  not IPFS content.
+- `FilesStat` and `FilesCopy` do accept `ipfs/<cid>`.
+- Leither's HTTP server serves `/ipfs/<cid>` with byte ranges (`206`) on the
+  loopback upstream, without an RPC session.
+- `MiMeiPublish` is refused for a non-author identity
+  (`is not author, no publish rights`).
+
 ## 6. MiMei References
 
 MiMei references connect one MiMei to another or retain referenced resources. They are separate from relationships inside one File-type MiMei tree.

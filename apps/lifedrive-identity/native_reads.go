@@ -41,7 +41,7 @@ const (
 // Entries without a native handler are rejected without entering the MApp.
 func (rt *runtime) nativeRead(u *user, entry string, values map[string]string) (map[string]any, bool, error) {
 	switch entry {
-	case "health", "access_check", "drive_open", "drive_list", "file_get_info", "file_read", "video_poster", "trash_list":
+	case "health", "access_check", "drive_open", "drive_list", "file_get_info", "file_read", "trash_list":
 	default:
 		return nil, false, nil
 	}
@@ -103,9 +103,6 @@ func (rt *runtime) readOnce(u *user, entry string, values map[string]string) (ma
 	case "file_read":
 		result, err := rt.fileRead(sid, u, values)
 		return result, true, err
-	case "video_poster":
-		result, err := rt.videoPoster(sid, u, values)
-		return result, true, err
 	case "trash_list":
 		result, err := rt.trashList(sid, u)
 		return result, true, err
@@ -130,6 +127,10 @@ func (rt *runtime) health() map[string]any {
 		"file_provider_writes": 1,
 		"storage_areas":        1,
 		"node_staging":         1,
+		"storage_model":        "hybrid/v1",
+		"commit_mode":          "immediate",
+		"catalog_search":       1,
+		"catalog_pagination":   1,
 	}
 }
 
@@ -540,3 +541,5 @@ func parseInt64(value string, fallback int64) int64 {
 	}
 	return parsed
 }
+
+func directoryLink(item lsLink) bool { return item.Type == 1 || item.Type == 5 }

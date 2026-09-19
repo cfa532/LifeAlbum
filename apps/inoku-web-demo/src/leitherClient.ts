@@ -1,6 +1,6 @@
 import hprose from "hprose-html5";
 import { LIFEDRIVE_APP_ID, LIFEDRIVE_APP_VERSION, LEITHER_NODE_URL, locateNode, nodeUrl, useNode, requireLeitherRuntime } from "./leitherRuntime";
-import { householdCall, householdFile } from "./householdClient";
+import { householdCall, householdFile, householdGeneration, householdScope, ContentChanged } from "./householdClient";
 import { sha256 } from "@noble/hashes/sha2.js";
 
 const API_VERSION = "v1";
@@ -145,11 +145,18 @@ function requestId() {
 // phone-signed passport. Both needed the browser to talk to Leither as the
 // owner, and the identity file needed a secure origin for WebCrypto -- which a
 // node cannot offer without routing every byte through a gateway.
+const objectVersions=new Map<string,{logical_id:string;expected_revision:string}>();
 async function run<T>(entry: string, values: Record<string, unknown> = {}, args: unknown[] = []): Promise<T> {
   const fields: Record<string, string> = {};
   for (const [key, value] of Object.entries(values)) fields[key] = String(value);
   const chunk = args[0] instanceof Uint8Array ? args[0] : undefined;
-  return householdCall<T>(entry, fields, chunk);
+  const scope=`${householdScope()}:${householdGeneration()}:${fields.storage_area??"files"}:`;
+  const path=fields.source_path??fields.trash_path??fields.path;
+  if(["object_move","object_copy","object_trash","object_purge","trash_restore"].includes(entry)&&path)Object.assign(fields,objectVersions.get(scope+path)??{});
+  const result=await householdCall<T>(entry, fields, chunk);
+  const data=result as {objects?:Array<Record<string,unknown>>;object?:Record<string,unknown>};
+  for(const row of [...(data.objects??[]),...(data.object?[data.object]:[])])if(row.logical_id&&row.revision)objectVersions.set(scope+String(row.trash_path??row.path),{logical_id:String(row.logical_id),expected_revision:String(row.revision)});
+  return result;
 }
 
 // Public entries carry no session. A share visitor has no device identity at
@@ -283,18 +290,20 @@ export async function uploadProfileAvatar(file: File, profile: { displayName: st
   return result.profile;
 }
 
+async function pagedObjects(entry:string,values:Record<string,string>) {
+  const objects:RemoteObject[]=[];let cursor="";const seen=new Set<string>();const generation=householdGeneration();
+  do {const result=await run<{objects:RemoteObject[];truncated?:boolean;next_cursor?:string}>(entry,{...values,cursor,content_generation:generation});
+    objects.push(...(result.objects??[]));cursor=result.next_cursor??"";
+    if(!cursor&&result.truncated)throw new Error("The node returned an incomplete listing.");
+    if(cursor&&seen.has(cursor))throw new Error("The node repeated a listing page.");seen.add(cursor);
+  } while(cursor);
+  return objects;
+}
 export async function listLeitherObjects(path = "/", options: { recursive?: boolean; foldersOnly?: boolean; area?: StorageArea } = {}) {
-  const result = await run<{ objects: RemoteObject[]; truncated?: boolean }>("drive_list", {
-    path, recursive: String(options.recursive ?? false), folders_only: String(options.foldersOnly ?? false),
-    storage_area: options.area ?? "files",
-  });
-  return { objects: Array.isArray(result.objects) ? result.objects : [], truncated: result.truncated === true };
+  return {objects:await pagedObjects("drive_list",{path,recursive:String(options.recursive??false),folders_only:String(options.foldersOnly??false),storage_area:options.area??"files"}),truncated:false};
 }
-
-export async function listLeitherTrash(area: StorageArea = "files") {
-  const result = await run<{ objects: RemoteObject[] }>("trash_list", { storage_area: area });
-  return Array.isArray(result.objects) ? result.objects : [];
-}
+export async function listLeitherTrash(area:StorageArea="files") {return pagedObjects("trash_list",{storage_area:area})}
+export async function searchLeither(query:string,area:StorageArea="files") {return {objects:await pagedObjects("drive_search",{query,storage_area:area}),truncated:false}}
 
 export async function uploadToLeither(
   file: File,
@@ -302,6 +311,7 @@ export async function uploadToLeither(
   onProgress?: (progress: number) => void,
 ): Promise<RemoteObject> {
   requireLeitherRuntime();
+  const generation=householdGeneration();
   const begun = await run<{
     upload_id: string;
     scratch_mid: string;
@@ -309,7 +319,7 @@ export async function uploadToLeither(
     chunk_size: number;
     min_chunk_size?: number;
     max_chunk_size?: number;
-  }>("upload_begin", {
+  }>("upload_begin", { content_generation:generation,
     parent_path: item.parentPath,
     name: file.name,
     size: String(file.size),
@@ -337,7 +347,7 @@ export async function uploadToLeither(
     while (offset < file.size) {
       const bytes = new Uint8Array(await file.slice(offset, Math.min(file.size, offset + chunkSize)).arrayBuffer());
       const chunkStartedAt = performance.now();
-      const written = await run<{ next_offset: number }>("upload_write", {
+      const written = await run<{ next_offset: number }>("upload_write", { content_generation:generation,
         upload_id: uploadId,
         offset: String(offset),
       }, [bytes]);
@@ -354,7 +364,7 @@ export async function uploadToLeither(
       }
       onProgress?.(Math.max(2, Math.min(95, Math.round((offset / Math.max(1, file.size)) * 95))));
     }
-    const completed = await run<{ object: RemoteObject }>("upload_complete", {
+    const completed = await run<{ object: RemoteObject }>("upload_complete", { content_generation:generation,
       upload_id: uploadId,
       scratch_mid: scratchMid,
       target_path: begun.target_path,
@@ -365,7 +375,7 @@ export async function uploadToLeither(
     onProgress?.(100);
     return completed.object;
   } catch (error) {
-    try { await run("upload_abort", { upload_id: uploadId, scratch_mid: scratchMid }); } catch { /* best-effort cleanup */ }
+    try { await run("upload_abort", { content_generation:generation, upload_id: uploadId, scratch_mid: scratchMid }); } catch { /* best-effort cleanup */ }
     throw error;
   }
 }

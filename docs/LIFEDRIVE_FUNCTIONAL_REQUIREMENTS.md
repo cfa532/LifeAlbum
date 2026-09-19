@@ -1,5 +1,7 @@
 # LifeDrive Phase I Functional Requirements
 
+> Storage update (2026-09-19): [Hybrid Storage](LIFEDRIVE_HYBRID_STORAGE.md) is authoritative for household storage: the database catalog, per-request transactions with batched backups, migration and client reconciliation. Conflicting file-tree and roll descriptions below are historical.
+
 **Status:** Implementation baseline
 **Applies to:** Vue web, Swift/UIKit iOS, Kotlin Android, and LifeDriveServerApp
 **Storage authority:** File-type MiMei only

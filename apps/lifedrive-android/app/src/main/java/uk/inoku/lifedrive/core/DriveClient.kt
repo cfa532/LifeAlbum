@@ -35,11 +35,17 @@ fun mime(name: String) = MimeTypeMap.getSingleton().getMimeTypeFromExtension(nam
 fun kind(name: String) = when { mime(name).startsWith("image/") -> "image"; mime(name).startsWith("video/") -> "video"; mime(name).startsWith("audio/") -> "audio"; mime(name).startsWith("text/") -> "text"; else -> "file" }
 
 class DriveClient(private val context: Context, val identity: Credential, val area: String = "files") {
+    private val objectVersions = java.util.concurrent.ConcurrentHashMap<String, Map<String, String>>()
     val household = HouseholdClient(identity, context)
     suspend fun call(op: String, values: Map<String, String> = emptyMap(), chunk: ByteArray? = null): JSONObject {
         check(IdentityStore(context).load()?.scope == identity.scope) { "This request belongs to another identity." }
         if (identity.transport == "legacy") check(area == "files") { "Pair a household node to use separate backup storage." }
-        val result = household.call(op, values + ("storage_area" to area), chunk)
+        val path = values["source_path"] ?: values["trash_path"] ?: values["path"]
+        val expected = if (op in listOf("object_move", "object_copy", "object_trash", "object_purge", "trash_restore")) path?.let { objectVersions[it] }.orEmpty() else emptyMap()
+        val result = household.call(op, values + expected + mapOf("storage_area" to area, "operation_id" to (values["operation_id"] ?: java.util.UUID.randomUUID().toString())), chunk)
+        (result.rows("objects") + listOfNotNull(result.optJSONObject("object"))).forEach { row ->
+            if (row.has("logical_id") && row.has("revision")) objectVersions[row.optString("trash_path", row.optString("path"))] = mapOf("logical_id" to row.getString("logical_id"), "expected_revision" to row.getString("revision"))
+        }
         if (identity.transport != "legacy" && (area == "backups" || op in listOf("drive_open", "drive_list", "access_check", "trash_list", "upload_begin", "upload_complete"))) {
             check(result.optString("storage_area") == area) { "Update your LifeDrive node to use separate Files and backup storage." }
         }
@@ -47,10 +53,16 @@ class DriveClient(private val context: Context, val identity: Credential, val ar
     }
     suspend fun list(trash: Boolean = false): List<DriveObject> {
         if (identity.transport == "legacy" && area == "backups") return emptyList()
-        val result = call(if (trash) "trash_list" else "drive_list")
-        check(!result.optBoolean("truncated")) { "The node returned an incomplete file list. Try again after updating the node." }
-        check(result.has("objects")) { "The node did not return a file listing." }
-        return result.rows("objects").map { DriveObject(it, area) }
+        val objects = mutableListOf<DriveObject>(); val seen = mutableSetOf<String>(); var cursor = ""
+        do {
+            val result = call(if (trash) "trash_list" else "drive_list", if (cursor.isEmpty()) emptyMap() else mapOf("cursor" to cursor))
+            check(result.has("objects")) { "The node did not return a file listing." }
+            objects += result.rows("objects").map { DriveObject(it, area) }
+            cursor = result.optString("next_cursor")
+            check(cursor.isNotEmpty() || !result.optBoolean("truncated")) { "The node returned an incomplete listing." }
+            check(cursor.isEmpty() || seen.add(cursor)) { "The node repeated a listing page." }
+        } while (cursor.isNotEmpty())
+        return objects
     }
     suspend fun range(item: DriveObject, start: Long, count: Int): ByteArray {
         check(start >= 0 && count in 1..(1024 * 1024))
@@ -135,7 +147,7 @@ class DriveClient(private val context: Context, val identity: Credential, val ar
                        replacing: String = "", progress: suspend (Long, Long) -> Unit = { _, _ -> }): DriveObject {
         validName(name)
         val target = childOf(parent, name); val size = file.length()
-        val prefs = context.getSharedPreferences("uploads-${identity.scope}-$area", Context.MODE_PRIVATE)
+        val prefs = context.getSharedPreferences("uploads-${identity.scope}-$area-g${household.contentGeneration}", Context.MODE_PRIVATE)
         var begun: JSONObject? = null
         if (checkpointKey != null) prefs.getString(checkpointKey, null)?.let { text ->
             val saved = JSONObject(text)
@@ -151,7 +163,7 @@ class DriveClient(private val context: Context, val identity: Credential, val ar
             }
         }
         val handle = begun ?: call("upload_begin", mapOf("parent_path" to parent, "name" to name, "size" to size.toString(),
-            "upload_token" to b64(randomBytes(24)), "node_staging" to if (area == "backups") "1" else "0"))
+            "expected_content_id" to replacing, "upload_token" to b64(randomBytes(24)), "node_staging" to if (area == "backups") "1" else "0"))
         val uploadID = handle.getString("upload_id")
         if (checkpointKey != null) check(prefs.edit().putString(checkpointKey, JSONObject(handle.toString()).put("target_path", target).put("size", size).toString()).commit())
         var offset = handle.optLong("next_offset"); check(offset in 0..size)
@@ -181,7 +193,7 @@ class DriveClient(private val context: Context, val identity: Credential, val ar
                     if (completed.optString("state") == "finalizing") { delay(pause); pause = minOf(2000, pause * 2) }
                 } while (completed.optString("state") == "finalizing")
                 val item = DriveObject(completed.getJSONObject("object"), area)
-                check(item.path == target && item.size == size) { "The node did not confirm the saved file" }; item
+                check((item.path == target || (handle.optString("target_parent_id").isNotEmpty() && item.raw.optString("logical_parent_id") == handle.optString("target_parent_id") && item.name == name)) && item.size == size) { "The node did not confirm the saved file" }; item
             }
             if (checkpointKey != null) prefs.edit().remove(checkpointKey).commit()
             return result

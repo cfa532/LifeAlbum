@@ -47,6 +47,7 @@ class AppModel(val context: Context) {
     var sortAscending by mutableStateOf(preferences.getBoolean("sortAscending", false))
     var searchContents by mutableStateOf(preferences.getBoolean("searchContents", false))
     var pendingPaths by mutableStateOf<Set<String>>(emptySet()); private set
+    var contentGeneration by mutableLongStateOf(0L); private set
     private var generation = 0L
     private var revision = 0L
     private var activeJob: Job? = null
@@ -61,10 +62,23 @@ class AppModel(val context: Context) {
     var isForeground by mutableStateOf(false); private set
     private val writeMutex = Mutex()
     init {
+        ContentReset.changed = { credential, mode -> reconcileReset(credential, mode) }
         loadObservedTimes()
         try { identity = store.load(); pairing = identity == null; restoreCache() }
         catch (_: Exception) { message = "The saved identity could not be opened. Its Android Keystore key is unavailable." }
         observeUploads(); resumeUploads()
+    }
+    private fun reconcileReset(credential: Credential, mode: String) {
+        if (identity?.scope != credential.scope) return
+        contentGeneration = ContentReset.generation(context, credential)
+        generation++; revision++
+        activeJob?.cancel(); refreshJob?.cancel()
+        pendingPaths = emptySet(); objects = emptyList(); backups = emptyList(); trash = emptyList(); backupTrash = emptyList()
+        shares = emptyList(); deliveries = emptyList(); hasFilesListing = false
+        firstSeen.clear(); persistObservedTimes()
+        toast = if (mode == "empty") "Drive reset. Tap Sync now to rebuild backups." else "Drive reset. Refreshing files and rebuilding enabled backups."
+        context.contentResolver.notifyChange(DocumentsContract.buildRootsUri("${context.packageName}.documents"), null)
+        scope.launch { delay(100); refreshListings(visible = true) }
     }
     fun client(area: String = "files") = DriveClient(context, identity ?: error("Connect to your node first."), area)
     fun settings() = context.getSharedPreferences("sync-${identity?.scope ?: "unpaired"}", Context.MODE_PRIVATE)
@@ -161,8 +175,10 @@ class AppModel(val context: Context) {
     private fun cache() = context.getSharedPreferences("metadata-${identity?.scope}", Context.MODE_PRIVATE)
     private fun restoreCache() {
         if (identity == null) return
+        contentGeneration = ContentReset.generation(context, identity!!)
         runCatching {
             val cached = JSONObject(cache().getString("snapshot", "{}")!!)
+            if (cached.optLong("generation", 0) != contentGeneration) return
             objects = cached.rows("files").map { DriveObject(it) }; backups = cached.rows("backups").map { DriveObject(it, "backups") }
             noteSeen(objects); noteSeen(backups)
             trash = cached.rows("trash").map { DriveObject(it) }; backupTrash = cached.rows("backupTrash").map { DriveObject(it, "backups") }
@@ -173,7 +189,7 @@ class AppModel(val context: Context) {
     }
     private fun saveCache() {
         if (identity == null) return
-        cache().edit().putString("snapshot", obj("files" to JSONArray(objects.map { it.raw }), "backups" to JSONArray(backups.map { it.raw }),
+        cache().edit().putString("snapshot", obj("generation" to contentGeneration, "files" to JSONArray(objects.map { it.raw }), "backups" to JSONArray(backups.map { it.raw }),
             "trash" to JSONArray(trash.map { it.raw }), "backupTrash" to JSONArray(backupTrash.map { it.raw }),
             "hasFilesListing" to hasFilesListing,
             "devices" to JSONArray(devices), "members" to JSONArray(members), "profile" to profile, "storage" to storage, "version" to serverVersion).toString()).apply()
@@ -298,6 +314,7 @@ class AppModel(val context: Context) {
     private fun setListing(area: String, values: List<DriveObject>, deleted: Boolean = false) {
         if (area == "backups") { if (deleted) backupTrash = values else backups = values } else { if (deleted) trash = values else objects = values }
     }
+    private fun objectExpectation(item: DriveObject?): Map<String,String> = if (item?.raw?.has("revision") == true) mapOf("logical_id" to item.raw.getString("logical_id"), "expected_revision" to item.raw.getString("revision")) else emptyMap()
     fun mutate(op: String, area: String, values: Map<String, String>, item: DriveObject? = null) = exclusive {
         writeMutex.withLock {
             val c = client(if (op == "backup_copy_to_files") "files" else area); val expected = generation
@@ -318,7 +335,7 @@ class AppModel(val context: Context) {
                 "trash_restore", "object_purge" -> setListing(area, deleted.filterNot { it.id == item.id }, true)
             }
             try {
-                withContext(Dispatchers.IO) { c.call(op, values) }
+                withContext(Dispatchers.IO) { c.call(op, values + objectExpectation(item)) }
                 committed = true
                 if (expected == generation) {
                     val listingClient = client(area)
@@ -346,7 +363,7 @@ class AppModel(val context: Context) {
                 if (action == "Move") check(destination != item.path && !destination.startsWith(item.path + "/")) { "A folder cannot be moved into itself." }
                 pendingPaths = setOf(item.id); revision++
                 val c = client(if (action == "Copy to Files") "files" else item.area)
-                withContext(Dispatchers.IO) { c.call(op, mapOf(key to item.readPath, "destination_parent" to destination, "name" to item.name)) }
+                withContext(Dispatchers.IO) { c.call(op, mapOf(key to item.readPath, "destination_parent" to destination, "name" to item.name) + objectExpectation(item)) }
                 if (op == "trash_restore") noteChanged(listOf(item))
                 completed++
             }

@@ -7,6 +7,30 @@ export type HouseholdBinding = { user_id: string; device_id: string; node_id: st
 export type Invitation = { type: string; transport?: string; transport_key?: string; version: number; request_id: string; secret: string; node_id: string; endpoint: string; app_id: string; expires: number };
 type Saved = { privateKey: Uint8Array; publicKey: string; invitation: Invitation; binding?: HouseholdBinding; expiresAt?: number };
 let saved: Saved | undefined;
+export class ContentChanged extends Error { constructor() { super("The drive changed. Refresh it before retrying; local files are preserved."); } }
+let observedScope = "", observedGeneration = "0";
+export function householdScope() { const b=saved?.binding;return b?`${b.node_id}:${b.user_id}:${b.drive_mid}`:""; }
+function newer(a:string,b:string) { return a.length>b.length || (a.length===b.length&&a>b); }
+export function householdGeneration():string {
+  const scope=householdScope();if(!scope)return "0";
+  // One immutable marker per reset avoids concurrent tabs overwriting a
+  // larger generation with a smaller one. Markers contain no credentials.
+  const prefix=`lifedrive.generation:${scope}:`;let generation="0";
+  for(let i=0;i<localStorage.length;i++){const key=localStorage.key(i)??"";if(key.startsWith(prefix)){const value=key.slice(prefix.length);if(/^(0|[1-9][0-9]{0,19})$/.test(value)&&newer(value,generation))generation=value}}
+  if(observedScope!==scope){observedScope=scope;observedGeneration=generation}
+  else if(newer(generation,observedGeneration)){observedGeneration=generation;dispatchEvent(new CustomEvent("lifedrive-content-reset",{detail:{scope,generation}}))}
+  return generation;
+}
+addEventListener("storage",event=>{if(event.key?.startsWith("lifedrive.generation:"))householdGeneration()});
+function acceptGeneration(result:{content_generation?:string;content_reset_mode?:string},sent:string){
+  // Replies without a generation (refusals before the device is identified,
+  // such as a revoked device) are not fenced; their own error must surface.
+  if(!householdScope()||result.content_generation===undefined)return;
+  const received=result.content_generation;if(!/^(0|[1-9][0-9]{0,19})$/.test(received))throw new Error("Invalid drive generation");
+  const current=householdGeneration();
+  if(newer(received,current)){localStorage.setItem(`lifedrive.generation:${householdScope()}:${received}`,result.content_reset_mode??"rebuild");householdGeneration();throw new ContentChanged()}
+  if(received!==current||sent!==current)throw new ContentChanged();
+}
 const sessionScope = `${LIFEDRIVE_APP_ID}:${new URLSearchParams(location.search).get("n") || location.origin}`;
 const sessionStore = "sessions";
 export class HouseholdSessionEnded extends Error {
@@ -82,8 +106,9 @@ export async function forgetHouseholdDevice() {
   if (saved === current) saved = undefined;
 }
 
-async function acceptResponse<T>(current: Saved, result: {success?: boolean; data?: unknown; session_expires_at?: number; error?: {code?: string}}): Promise<T> {
+async function acceptResponse<T>(current: Saved, result: {success?: boolean; data?: unknown; session_expires_at?: number; content_generation?:string; content_reset_mode?:string; error?: {code?: string}}, sent:string): Promise<T> {
   if (saved !== current) throw new Error("This browser’s pairing changed. Please try again.");
+  acceptGeneration(result,sent);
   if (result.success !== true) {
     const code = result.error?.code || "The node refused this request.";
     if (current.binding && (code === "device access revoked or not enrolled" || code === "browser access revoked")) {
@@ -132,6 +157,10 @@ export async function finishBrowserPairing() {
   return result;
 }
 export async function householdCall<T = Record<string, unknown>>(op: string, values: Record<string, string> = {}, chunk?: Uint8Array): Promise<T> {
+  try { return await householdCallOnce<T>(op,values,chunk) }
+  catch(error){if(error instanceof ContentChanged && ["identity.get","content.state"].includes(op))return householdCallOnce<T>(op,values,chunk);throw error}
+}
+async function householdCallOnce<T>(op:string,values:Record<string,string>,chunk?:Uint8Array):Promise<T> {
   const current = saved;
   if (!current) throw new Error("Pair this browser from your mobile app first.");
   if (current.binding && current.expiresAt && current.expiresAt <= Date.now()) {
@@ -142,6 +171,9 @@ export async function householdCall<T = Record<string, unknown>>(op: string, val
   }
   const endpoint = new URL(current.invitation.endpoint);
   if (current.invitation.transport !== "leither" && (endpoint.protocol !== "https:" || endpoint.origin !== location.origin)) throw new Error("Open this household’s secure address before importing its invitation.");
+  const sent=householdGeneration();
+  if(values.content_generation!==undefined&&values.content_generation!==sent)throw new ContentChanged();
+  values={...values,content_generation:sent,operation_id:values.operation_id??householdNonce()};
   const body: Record<string, unknown> = { op, values, node_id: current.invitation.node_id, nonce: householdNonce(), time: Math.floor(Date.now() / 1000) };
   if (chunk) {
     let binary = ""; for (let offset = 0; offset < chunk.length; offset += 16384) binary += String.fromCharCode(...chunk.subarray(offset, offset + 16384));
@@ -153,13 +185,13 @@ export async function householdCall<T = Record<string, unknown>>(op: string, val
     await useNode(current.invitation.node_id);
     const sealed = sealHousehold(current.invitation.node_id,current.invitation.transport_key??"",{body:raw,device_key:current.publicKey,signature:base64url(signature)});
     const result=sealed.open(await runPublic<{nonce:string;data:string}>("household_request", {packet:sealed.packet}));
-    return acceptResponse<T>(current, result);
+    return acceptResponse<T>(current, result, sent);
   }
   const response = await fetch(`${endpoint.origin}/v1/request`, { method: "POST", credentials: "omit", redirect: "error", cache: "no-store",
     headers: { "Content-Type": "application/json", "X-LifeDrive-Key": current.publicKey, "X-LifeDrive-Signature": base64url(new Uint8Array(signature)) }, body: raw });
   const result = await response.json();
   if (!response.ok) result.success = false;
-  return acceptResponse<T>(current, result);
+  return acceptResponse<T>(current, result, sent);
 }
 export async function pairHousehold(text: string, label: string) {
   if (text.length > 65536) throw new Error("Invitation is too large.");

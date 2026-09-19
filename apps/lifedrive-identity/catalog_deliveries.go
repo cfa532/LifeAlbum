@@ -1,0 +1,188 @@
+package main
+
+import (
+	"errors"
+	"sort"
+	"strings"
+)
+
+// Upload-link deliveries are held as catalog records referencing their bytes
+// until the owner accepts or discards them.
+func (rt *runtime) catalogHoldUpload(u *user, share managedShare, id string, upload linkUpload) (string, error) {
+	op := "hold:" + id
+	var held map[string]any
+	if err := rt.readCatalog(u, func(ix *catalogIndex) error {
+		var e error
+		held, e = ix.receipt(op, "")
+		return e
+	}); err != nil {
+		return "", err
+	}
+	if held != nil {
+		return str(held, "pending_path"), nil
+	}
+	sid, err := rt.login(u)
+	if err != nil {
+		return "", err
+	}
+	h, err := rt.rpc.MMOpen(sid, upload.Scratch, "cur")
+	if err != nil {
+		return "", err
+	}
+	size, err := rt.rpc.MFGetSize(h)
+	_ = rt.rpc.MMClose(h)
+	if err != nil || size != upload.Size {
+		return "", errors.New("incomplete delivery")
+	}
+	// Commit only this isolated uploaded file, never the user's directory tree.
+	if _, err = rt.rpc.MMBackup(sid, upload.Scratch, "received file"); err != nil {
+		return "", err
+	}
+	stat, err := rt.rpc.FilesStat(sid, mimeiURL(upload.Scratch, "last", "/"))
+	if err != nil {
+		return "", err
+	}
+	cid := statHash(stat)
+	if !validSharedCID(cid) {
+		return "", errors.New("invalid received content")
+	}
+	stem, ext := upload.Name, ""
+	if i := strings.LastIndex(stem, "."); i > 0 {
+		stem, ext = stem[:i], stem[i:]
+	}
+	name := stem + "-" + id[:8] + ext
+	if cleanName(name) == "" {
+		name = id + "-file"
+	}
+	path := pendingRoot + "/" + share.Token + "/" + name
+	result, err := rt.writeCatalog(u, op, "", func(tx *catalogTx) (map[string]any, error) {
+		tx.putDelivery(catalogDelivery{Path: path, Token: share.Token, CID: cid, Name: name, Size: size, Arrived: now()})
+		return map[string]any{"pending_path": path}, nil
+	})
+	if err != nil {
+		return "", err
+	}
+	// The catalog now references the bytes; the scratch copy can go.
+	_, _ = rt.rpc.MMDelVers(sid, upload.Scratch)
+	return str(result, "pending_path"), nil
+}
+
+func (rt *runtime) catalogDeliveryList(u *user, destinations map[string]string) ([]map[string]any, error) {
+	out := []map[string]any{}
+	err := rt.readCatalog(u, func(ix *catalogIndex) error {
+		paths := make([]string, 0, len(ix.deliveries))
+		for path := range ix.deliveries {
+			paths = append(paths, path)
+		}
+		sort.Strings(paths)
+		for _, path := range paths {
+			d := ix.deliveries[path]
+			out = append(out, map[string]any{"pending_path": d.Path, "path": d.Path, "object_id": d.Path, "display_name": d.Name,
+				"kind": kindOf(d.Name, false, ""), "plaintext_size": d.Size, "token": d.Token,
+				"destination": destinations[d.Token], "discard_at": d.Arrived + deliveryRetentionSeconds})
+		}
+		return nil
+	})
+	return out, err
+}
+
+// Reports handled=false when the path is not a catalog delivery, so the
+// caller can clean up a delivery held by the legacy tree.
+func (rt *runtime) catalogRejectDelivery(u *user, path string) (bool, error) {
+	op := "discard:" + digest(path)
+	known := false
+	if err := rt.readCatalog(u, func(ix *catalogIndex) error {
+		_, held := ix.deliveries[path]
+		r, _ := ix.receipt(op, "")
+		known = held || r != nil
+		return nil
+	}); err != nil || !known {
+		return true, err
+	}
+	_, err := rt.writeCatalog(u, op, "", func(tx *catalogTx) (map[string]any, error) {
+		d, ok := tx.ix.deliveries[path]
+		if !ok {
+			return nil, errors.New("pending delivery not found")
+		}
+		tx.deleteDelivery(d)
+		return map[string]any{"discarded": true}, nil
+	})
+	return true, err
+}
+
+// Accepting attaches the delivered bytes to Files and drops the delivery in
+// one transaction. A retry with the same delivery path returns the first
+// result even after the delivery record is gone.
+func (rt *runtime) catalogAcceptDelivery(u *user, path, destination, name string) (string, error) {
+	op := "delivery:" + digest(path)
+	var legacy *lsLink
+	var held bool
+	if err := rt.readCatalog(u, func(ix *catalogIndex) error {
+		_, held = ix.deliveries[path]
+		return nil
+	}); err != nil {
+		return "", err
+	}
+	if !held {
+		// A delivery held by the legacy tree before this drive was upgraded.
+		sid, err := rt.login(u)
+		if err != nil {
+			return "", err
+		}
+		if rows, err := rt.rpc.FilesLs(sid, mimeiURL(u.DriveMID, "last", parentPath(path))); err == nil {
+			for _, row := range rows {
+				if row.Name == baseName(path) {
+					row := row
+					legacy = &row
+				}
+			}
+		}
+	}
+	result, err := rt.writeCatalog(u, op, "", func(tx *catalogTx) (map[string]any, error) {
+		parent, err := catalogResolve(tx, "files", destination)
+		if err != nil || parent.Kind != "folder" {
+			return nil, errors.New("destination folder not found")
+		}
+		var cid string
+		var size int64
+		if d, ok := tx.ix.deliveries[path]; ok {
+			cid, size = d.CID, d.Size
+			tx.deleteDelivery(d)
+		} else if legacy != nil && !directoryLink(*legacy) && validSharedCID(legacy.Hash) {
+			cid, size = legacy.Hash, int64(legacy.Size)
+		} else {
+			return nil, errors.New("pending delivery not found")
+		}
+		target := ""
+		for attempt := 1; attempt <= maxNameAttempts; attempt++ {
+			if candidate := numberedName(name, attempt); tx.child(parent.ID, candidate) == "" {
+				target = joinPath(destination, candidate)
+				break
+			}
+		}
+		if target == "" {
+			return nil, errors.New("destination has too many matching names")
+		}
+		o, err := tx.attach("files", target, parent.ID, cid, kindOf(name, false, ""), size, "")
+		if err != nil {
+			return nil, err
+		}
+		view, err := catalogView(tx, o)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"object": view, "path": target}, nil
+	})
+	if err != nil {
+		return "", err
+	}
+	if legacy != nil {
+		// The catalog now references the bytes; remove the legacy holding copy.
+		owner := *u
+		owner.CatalogMID = ""
+		if err := rt.pendingReject(&owner, path); err != nil {
+			return "", err
+		}
+	}
+	return str(result, "path"), nil
+}

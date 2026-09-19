@@ -22,6 +22,17 @@ type loginReply struct {
 	Uid string
 }
 type leitherRPC struct {
+	MMDelRef func(string, string, ...string) (int, error)
+	MMGetRef func(string, string, string) (map[string]int, error)
+	Begin    func(string, int) error
+	Commit   func(string) error
+	Rollback func(string) error
+	Get      func(string, string) (any, error)
+	Hget     func(string, string, string) (any, error)
+	Hset     func(string, string, string, any) (int64, error)
+	Hdel     func(string, string, ...string) (int64, error)
+	Hscan    func(string, string, string, string, int, bool) ([]catalogPair, error)
+
 	LoginWithPPT func(string) (*loginReply, error)
 	Logout       func(string, string) error
 	GetVar       func(string, string, ...string) (any, error)
@@ -85,10 +96,6 @@ type runtime struct {
 	// Guards `sessions` alone. Requests no longer hold the service lock across
 	// a Leither call, so two of them can be logging in at the same time, and a
 	// Go map does not survive that.
-	// listingsMu guards listings, the backup folder listing cache; see
-	// folderNames.
-	listingsMu      sync.Mutex
-	listings        map[string]cachedListing
 	sessionsMu      sync.Mutex
 	sessions        map[string]session
 	storageMu       sync.Mutex
@@ -96,6 +103,8 @@ type runtime struct {
 	uploadBackups   map[string]*uploadBackupJob
 	postersOnce     sync.Once
 	posters         *posterCache
+	catalogsMu      sync.Mutex
+	catalogs        map[string]*userCatalog
 }
 
 // prepare runs before the service accepts requests, so its compatibility
@@ -411,6 +420,9 @@ func (rt *runtime) identity(u *user) error {
 	return nil
 }
 func (rt *runtime) entry(u *user, entry string, values map[string]string, chunk []byte) (map[string]any, error) {
+	if catalogOperation(entry) {
+		return rt.catalogEntry(u, entry, values)
+	}
 	if entry == "ipfs_pin" {
 		return rt.pinSharedFile(u, values)
 	}

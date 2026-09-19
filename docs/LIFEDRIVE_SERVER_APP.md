@@ -1,5 +1,7 @@
 # LifeDrive Server Application Design
 
+> Storage update (2026-09-19): [Hybrid Storage](LIFEDRIVE_HYBRID_STORAGE.md) is authoritative for household storage: the database catalog, per-request transactions with batched backups, migration and client reconciliation. Conflicting file-tree and roll descriptions below are historical.
+
 **Status:** Phase I architecture baseline  
 **Component name:** LifeDriveServerApp  
 **Runtime:** Leither application server  

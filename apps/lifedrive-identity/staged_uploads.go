@@ -3,10 +3,8 @@ package main
 import (
 	"errors"
 	"io"
-	"log"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 )
@@ -36,21 +34,55 @@ func (s *service) activeUploadCount() int {
 	return count
 }
 
-// Called with s.mu held, after authentication. No Leither calls occur here.
+// Called with s.mu held, after authentication; catalog lookups release it.
 func (s *service) stagedUpload(u *user, d *device, area string, r request) (any, error) {
 	id := r.Values["upload_id"]
 	s.lastIngress = time.Now()
 	if r.Op == "upload_begin" {
+		for oldID, a := range s.uploads {
+			if !a.Accepted && a.Expires < now() && !s.uploadBusy[oldID] {
+				s.discardUpload(oldID, s.state.Users[a.UserID], a)
+				delete(s.uploads, oldID)
+			}
+		}
 		name := cleanName(r.Values["name"])
 		size := parseInt64(r.Values["size"], -1)
 		parent, err := normalizeDirectory(r.Values["parent_path"])
 		if err != nil || name == "" || size < 0 {
 			return nil, errors.New("invalid upload")
 		}
+		// Bind an existing destination folder by its stable ID, so renaming or
+		// moving it during the transfer does not misplace the file. A backup
+		// folder that does not exist yet is created at commit.
+		owner := *u
+		owner.Devices = nil
+		s.mu.Unlock()
+		parentID := ""
+		lookupErr := s.runtime.readCatalog(&owner, func(ix *catalogIndex) error {
+			folder, e := catalogResolve(ix, area, parent)
+			if e == nil && folder.Kind == "folder" {
+				parentID = folder.ID
+			} else if area == "files" {
+				return errors.New("upload destination folder not found")
+			}
+			return nil
+		})
+		s.mu.Lock()
+		if lookupErr != nil {
+			return nil, lookupErr
+		}
+		if s.fatal || u.State != "active" || !active(d) {
+			return nil, errors.New("device access revoked")
+		}
 		target := joinPath(parent, name)
-		// A lost acceptance reply must not enqueue the same backup twice.
+		token := r.Values["upload_token"]
+		if len(token) > 256 {
+			return nil, errors.New("invalid upload token")
+		}
+		// A lost acceptance reply must not enqueue the same backup twice. A
+		// client that names its transfer is matched on that name as well.
 		for existingID, a := range s.uploads {
-			if a.Local && !a.Complete && a.UserID == u.ID && a.DeviceID == d.ID && a.Area == area && a.Target == target && a.Size == size && (a.Accepted || a.Expires >= now()) {
+			if a.Local && !a.Complete && a.UploadToken == token && a.UserID == u.ID && a.DeviceID == d.ID && a.Area == area && a.Target == target && a.Size == size && a.ExpectedCID == r.Values["expected_content_id"] && a.TargetParentID == parentID && a.ContentGeneration == u.ContentGeneration && a.Failed == "" && (a.Accepted || a.Expires >= now()) {
 				return stagedBeginReply(existingID, a), nil
 			}
 		}
@@ -91,7 +123,7 @@ func (s *service) stagedUpload(u *user, d *device, area string, r request) (any,
 		if err != nil {
 			return nil, err
 		}
-		a := upload{UserID: u.ID, DeviceID: d.ID, Area: area, Target: target, Size: size, Local: true, Expires: now() + uploadIdleSeconds(area)}
+		a := upload{UploadToken: token, ContentGeneration: u.ContentGeneration, UserID: u.ID, DeviceID: d.ID, Area: area, Target: target, TargetParentID: parentID, ExpectedCID: r.Values["expected_content_id"], Size: size, Local: true, Expires: now() + uploadIdleSeconds(area)}
 		s.uploads[id] = a
 		if err := s.saveUploads(); err != nil {
 			return nil, err
@@ -99,6 +131,16 @@ func (s *service) stagedUpload(u *user, d *device, area string, r request) (any,
 		return stagedBeginReply(id, a), nil
 	}
 	a, ok := s.uploads[id]
+	if !ok && (r.Op == "upload_complete" || r.Op == "upload_write") {
+		result, err := s.catalogUploadReceipt(u, d.ID, id)
+		if err != nil {
+			return nil, err
+		}
+		if str(result, "storage_area") != area {
+			return nil, errors.New("upload belongs to another area")
+		}
+		return result, nil
+	}
 	if !ok || !a.Local || a.UserID != u.ID || a.DeviceID != d.ID || a.Area != area || (!a.Accepted && a.Expires < now()) {
 		return nil, errors.New("upload expired or belongs to another device")
 	}
@@ -141,7 +183,11 @@ func (s *service) stagedUpload(u *user, d *device, area string, r request) (any,
 		}
 		result := map[string]any{"upload_id": id, "next_offset": a.Offset, "received": n, "storage_area": area}
 		if a.Accepted {
-			for key, value := range stagedCompletionReply(id, a) {
+			committed, err := s.finishAccepted(u, id)
+			if err != nil {
+				return nil, err
+			}
+			for key, value := range committed {
 				result[key] = value
 			}
 		}
@@ -156,7 +202,7 @@ func (s *service) stagedUpload(u *user, d *device, area string, r request) (any,
 				return nil, err
 			}
 		}
-		return stagedCompletionReply(id, a), nil
+		return s.finishAccepted(u, id)
 	case "upload_abort":
 		// Accepted data belongs to the node queue, not the client's transfer task.
 		if !a.Accepted {
@@ -172,10 +218,32 @@ func (s *service) stagedUpload(u *user, d *device, area string, r request) (any,
 	return nil, errors.New("unsupported staged upload operation")
 }
 
+// The node took responsibility for an accepted file; a catalog commit that
+// fails for a transient reason leaves it staged (listed and readable here) for
+// the worker to commit. Only a conflict is reported as a failure.
+func (s *service) finishAccepted(u *user, id string) (map[string]any, error) {
+	result, err := s.finishCatalogUpload(u, id)
+	if err == nil || errors.Is(err, errCatalogUploadConflict) {
+		return result, err
+	}
+	s.wakeCommits()
+	a, ok := s.uploads[id]
+	if !ok {
+		return nil, err
+	}
+	return stagedCompletionReply(id, a), nil
+}
+
 func (s *service) acceptStagedUpload(id string, a *upload, values map[string]string) error {
 	stat, err := os.Stat(s.runtime.stagedPath(id))
 	if err != nil || stat.Size() != a.Size || a.Offset != a.Size {
 		return errors.New("incomplete upload")
+	}
+	if expected := values["expected_content_id"]; expected != "" {
+		if a.ExpectedCID != "" && expected != a.ExpectedCID {
+			return errors.New("replacement expectation changed")
+		}
+		a.ExpectedCID = expected
 	}
 	a.Accepted = true
 	a.AcceptedAt = now()
@@ -199,7 +267,7 @@ func stagedState(a upload) string {
 }
 
 func stagedBeginReply(id string, a upload) map[string]any {
-	return map[string]any{"upload_id": id, "target_path": a.Target, "next_offset": a.Offset,
+	return map[string]any{"upload_id": id, "target_path": a.Target, "target_parent_id": a.TargetParentID, "next_offset": a.Offset,
 		"chunk_size": uploadMaxChunkSize, "min_chunk_size": uploadMinChunkSize, "max_chunk_size": uploadMaxChunkSize,
 		"node_staging": 1, "storage_area": a.Area, "expires_in_seconds": uploadIdleSeconds(a.Area)}
 }
@@ -264,415 +332,11 @@ func (s *service) includeStagedUploads(result map[string]any, uid, area string, 
 	result["objects"] = objects
 }
 
-func (s *service) hasStagedDirectory(uid, area, root string) bool {
-	if root == "/" || root == "" {
-		return false
-	}
-	for _, a := range s.uploads {
-		if a.Local && a.Accepted && !a.Complete && a.UserID == uid && a.Area == area && strings.HasPrefix(a.Target, root+"/") {
-			return true
-		}
-	}
-	return false
-}
-
-// One conversion worker bounds CPU/I/O, resumes after restart and retries
-// without the phone polling. Upload reception does not take its drive gate.
-func (s *service) processStagedUploads() {
-	// Reclaim a crash between creating an ingress file and journaling it.
-	s.mu.Lock()
-	live := map[string]bool{}
-	for id, a := range s.uploads {
-		if a.Local {
-			live[digest(id)] = true
-		}
-	}
-	entries, _ := os.ReadDir(filepath.Join(s.cfg.StateDir, "incoming"))
-	for _, entry := range entries {
-		if !entry.IsDir() && len(entry.Name()) == 64 && !live[entry.Name()] {
-			_ = os.Remove(filepath.Join(s.cfg.StateDir, "incoming", entry.Name()))
-		}
-	}
-	s.mu.Unlock()
-	for {
-		s.mu.Lock()
-		ids := []string{}
-		if !s.fatal {
-			for id, a := range s.uploads {
-				if !a.Local {
-					continue
-				}
-				if a.Complete {
-					_ = os.Remove(s.runtime.stagedPath(id))
-				}
-				if a.Complete || !a.Accepted {
-					if a.Expires < now() {
-						_ = os.Remove(s.runtime.stagedPath(id))
-						delete(s.uploads, id)
-					}
-				} else if a.Failed == "" {
-					ids = append(ids, id)
-				}
-			}
-			_ = s.saveUploads()
-		}
-		s.mu.Unlock()
-		for _, batch := range stagedBatches(s, ids) {
-			s.mu.Lock()
-			due := s.commitDue(batch, time.Now())
-			s.mu.Unlock()
-			if !due || !s.waitForIngressIdle(batch[0], ingressWaitLimit) {
-				continue
-			}
-			s.convertStagedBatch(batch)
-		}
-		s.mu.Lock()
-		s.clearCommitRequests()
-		s.mu.Unlock()
-		time.Sleep(15 * time.Second)
-	}
-}
-
-// Queued uploads are committed to their drive in batches. Every MFSetCid pins
-// the whole drive tree recursively, which took 51 seconds for a 12,210-block
-// backup drive and grows with every file. Committing one version per file made
-// a backlog of photos cost one full-tree pin each, past the RPC deadline, so
-// conversions failed and were retried indefinitely. A batch copies all of its
-// files into the working tree and pins once.
-const (
-	stagedBatchFiles = 64
-	stagedBatchBytes = int64(512 * 1024 * 1024)
-)
-
-// stagedBatches groups converting uploads by account, storage area and device
-// (each device commits to its own backup container), in a stable order,
-// bounded by stagedBatchFiles and stagedBatchBytes.
-func stagedBatches(s *service, ids []string) [][]string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	sort.Slice(ids, func(i, j int) bool {
-		a, b := s.uploads[ids[i]], s.uploads[ids[j]]
-		if keyA, keyB := a.UserID+"\x00"+a.Area+"\x00"+a.DeviceID, b.UserID+"\x00"+b.Area+"\x00"+b.DeviceID; keyA != keyB {
-			return keyA < keyB
-		}
-		return a.Target < b.Target
-	})
-	batches := [][]string{}
-	var current []string
-	var bytes int64
-	group := ""
-	for _, id := range ids {
-		a := s.uploads[id]
-		key := a.UserID + "\x00" + a.Area + "\x00" + a.DeviceID
-		if len(current) > 0 && (key != group || len(current) >= stagedBatchFiles || bytes+a.Size > stagedBatchBytes) {
-			batches = append(batches, current)
-			current, bytes = nil, 0
-		}
-		group = key
-		current = append(current, id)
-		bytes += a.Size
-	}
-	if len(current) > 0 {
-		batches = append(batches, current)
-	}
-	// Take one batch from each device in turn, so a phone with a large backlog
-	// does not hold every other device's backups until it has finished.
-	groups := [][][]string{}
-	index := map[string]int{}
-	for _, batch := range batches {
-		a := s.uploads[batch[0]]
-		key := a.UserID + "\x00" + a.Area + "\x00" + a.DeviceID
-		i, ok := index[key]
-		if !ok {
-			i = len(groups)
-			index[key] = i
-			groups = append(groups, nil)
-		}
-		groups[i] = append(groups[i], batch)
-	}
-	ordered := make([][]string, 0, len(batches))
-	for round := 0; len(ordered) < len(batches); round++ {
-		for _, group := range groups {
-			if round < len(group) {
-				ordered = append(ordered, group[round])
-			}
-		}
-	}
-	return ordered
-}
-
-// stagedItem is one upload of a batch, written into the drive's working tree.
-type stagedItem struct {
-	id     string
-	upload upload
-	cid    string
-}
-
-func (s *service) convertStagedBatch(ids []string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	first, ok := s.uploads[ids[0]]
-	u := s.state.Users[first.UserID]
-	if s.fatal || !ok || u == nil || u.State != "active" {
-		return
-	}
-	owner, err := storageUser(u, first.Area)
-	if err != nil {
-		return
-	}
-	legacy := ""
-	if first.Area == "backups" {
-		// Backups commit to the uploading device's own container. Uploads
-		// committed to the legacy container by earlier builds are still
-		// recognised there.
-		legacy = owner.DriveMID
-		provisioning := "device:" + first.DeviceID
-		if !s.commitAllowed(provisioning, time.Now()) {
-			return
-		}
-		mid, err := s.ensureDeviceContainer(u, first.DeviceID)
-		s.recordCommit(provisioning, err == nil, err != nil, time.Now())
-		if err != nil {
-			// Leither forgets every session when it restarts; retry with a
-			// fresh one.
-			s.runtime.forget(owner)
-			log.Printf("LifeDrive device backup container unavailable; retained for retry error=%q", err.Error())
-			return
-		}
-		if s.fatal || u.State != "active" {
-			return
-		}
-		owner = containerOwner(u, mid)
-	}
-	if !s.commitAllowed(owner.DriveMID, time.Now()) {
-		return
-	}
-	// Only this container's gate: a batch can take minutes, and Files
-	// operations use their own. Revocation takes both, so it still waits.
-	unlock := s.lockDrive(owner.DriveMID)
-	defer unlock()
-	// Revocation can run while waiting for the drive gate.
-	pending := map[string]upload{}
-	for _, id := range ids {
-		a, ok := s.uploads[id]
-		if ok && !s.fatal && a.Accepted && !a.Complete && a.Failed == "" && u.State == "active" && active(u.Devices[a.DeviceID]) {
-			pending[id] = a
-		}
-	}
-	if len(pending) == 0 {
-		return
-	}
-	s.mu.Unlock()
-	started := time.Now()
-	result := s.importStagedBatch(ids, pending, owner, legacy)
-	s.mu.Lock()
-	s.recordCommit(owner.DriveMID, result.version != "", len(result.retry) > 0 && len(result.done) == 0, time.Now())
-	if legacy != "" && result.version != "" {
-		s.retainDeviceVersions(u, first.DeviceID, owner.DriveMID, result.version)
-	}
-	// Diagnostics contain no user paths, file contents or credentials.
-	for id, failure := range result.retry {
-		log.Printf("LifeDrive queued upload conversion deferred; retained for retry size=%d error=%q", pending[id].Size, redactTarget(failure.Error(), pending[id].Target))
-	}
-	if len(result.retry) > 0 {
-		// Retry with a fresh authority session next time.
-		s.runtime.forget(owner)
-	}
-	changed := false
-	for id, failure := range result.rejected {
-		current, live := s.uploads[id]
-		if !live {
-			continue
-		}
-		current.Failed = failure.Error()
-		s.uploads[id] = current
-		changed = true
-		log.Printf("LifeDrive queued upload conversion failed; kept, not retried size=%d error=%q", pending[id].Size, failure.Error())
-	}
-	saved := []string{}
-	for id, cid := range result.done {
-		current, live := s.uploads[id]
-		if !live {
-			continue
-		}
-		current.Complete = true
-		current.ImportedCID = cid
-		current.Expires = now() + uploadIdleSeconds(current.Area)
-		s.uploads[id] = current
-		saved = append(saved, id)
-		changed = true
-	}
-	if len(saved) > 0 {
-		log.Printf("LifeDrive queued upload batch committed files=%d deferred=%d failed=%d duration_ms=%d", len(saved), len(result.retry), len(result.rejected), time.Since(started).Milliseconds())
-	}
-	if changed && s.saveUploads() == nil {
-		for _, id := range saved {
-			_ = os.Remove(s.runtime.stagedPath(id))
-		}
-	}
-}
-
-// batchResult sorts a batch's uploads by outcome: committed (with content
-// ID), retried on a later pass, or rejected for good.
-type batchResult struct {
-	done     map[string]string
-	retry    map[string]error
-	rejected map[string]error
-	// version is the container version committed, if any.
-	version string
-}
-
-var errTargetConflict = errors.New("lifedrive.file.already_exists")
-
-// importStagedBatch adds every pending upload to the drive's working tree and
-// commits them as one version. Caller holds the drive gate and not s.mu.
-//
-// Each file is one IpfsAdd of the received file plus a lazy FilesCopy (see
-// importStagedFile); only the batch commit pins the drive tree.
-func (s *service) importStagedBatch(ids []string, pending map[string]upload, owner *user, legacy string) batchResult {
-	rt := s.runtime
-	result := batchResult{done: map[string]string{}, retry: map[string]error{}, rejected: map[string]error{}}
-	retryAll := func(items []stagedItem, err error) batchResult {
-		for _, item := range items {
-			result.retry[item.id] = err
-		}
-		return result
-	}
-	sid, err := rt.login(owner)
-	if err != nil {
-		for id := range pending {
-			result.retry[id] = err
-		}
-		return result
-	}
-	items := []stagedItem{}
-	for _, id := range ids {
-		a, ok := pending[id]
-		if !ok {
-			continue
-		}
-		// An earlier commit may have landed after its reply was lost, in this
-		// container or, before devices had their own, the legacy one.
-		if a.ImportedCID != "" && (rt.committedFile(sid, owner, a, a.ImportedCID) ||
-			legacy != "" && legacy != owner.DriveMID && rt.committedFile(sid, containerOwner(owner, legacy), a, a.ImportedCID)) {
-			result.done[id] = a.ImportedCID
-			continue
-		}
-		items = append(items, stagedItem{id: id, upload: a})
-	}
-	if len(items) == 0 {
-		return result
-	}
-	// A quick node-Files listing first: when Leither's Files tree is
-	// unresponsive, every call below would wait out its full deadline.
-	if err := rt.probeFiles(sid); err != nil {
-		return retryAll(items, err)
-	}
-	stopDrain := make(chan struct{})
-	defer close(stopDrain)
-	go rt.drainMessages(sid, stopDrain)
-	// Rebuild the private tree from last under the drive gate, add the whole
-	// batch, then flush and commit once.
-	if err := rt.resetUploadStage(sid, owner); err != nil {
-		return retryAll(items, err)
-	}
-	written := []stagedItem{}
-	for _, item := range items {
-		target := item.upload.Target
-		cid, err := s.importStagedFile(sid, item.id, item.upload)
-		if err != nil {
-			result.retry[item.id] = publishFailed("add", err, target, owner.DriveMID)
-			continue
-		}
-		targetWork := workPath(owner, target)
-		if _, err := rt.rpc.FilesStat(sid, targetWork); err == nil {
-			// The tree was just rebuilt from last, so the path is committed.
-			// The same content there means this upload is already stored;
-			// different content will not change on a retry.
-			if rt.committedFile(sid, owner, item.upload, cid) {
-				result.done[item.id] = cid
-			} else {
-				result.rejected[item.id] = errTargetConflict
-			}
-			continue
-		}
-		if _, err := rt.ensureDirectory(sid, workPath(owner, parentPath(target))); err != nil {
-			result.retry[item.id] = publishFailed("ensure_directory", err, target, owner.DriveMID)
-			continue
-		}
-		if err := rt.rpc.FilesCopy(sid, "ipfs/"+cid, targetWork, false); err != nil {
-			result.retry[item.id] = publishFailed("copy", err, target, owner.DriveMID)
-			continue
-		}
-		// Record the content ID before committing, so a commit whose reply is
-		// lost is recognised on the next pass instead of being written again.
-		s.mu.Lock()
-		current, live := s.uploads[item.id]
-		if live {
-			current.ImportedCID = cid
-			s.uploads[item.id] = current
-			err = s.saveUploads()
-		}
-		s.mu.Unlock()
-		if !live || err != nil {
-			result.retry[item.id] = errors.New("upload no longer active")
-			continue
-		}
-		item.cid = cid
-		written = append(written, item)
-	}
-	if len(written) == 0 {
-		_ = rt.resetUploadStage(sid, owner)
-		return result
-	}
-	rootCID, err := rt.rpc.FilesFlush(sid, workRoot(owner))
-	if err != nil {
-		_ = rt.resetUploadStage(sid, owner)
-		return retryAll(written, publishFailed("flush", err, "", owner.DriveMID))
-	}
-	version, err := rt.rpc.MFSetCid(sid, owner.DriveMID, rootCID)
-	if err != nil {
-		// The commit may still land after a timeout; the next pass reconciles
-		// it through each upload's recorded ImportedCID.
-		_ = rt.resetUploadStage(sid, owner)
-		return retryAll(written, publishFailed("set_cid", err, "", owner.DriveMID))
-	}
-	result.version = version
-	for _, item := range written {
-		// Read the committed tree back before reporting the file as stored.
-		if _, err := rt.rpc.FilesStat(sid, mimeiURL(owner.DriveMID, "last", item.upload.Target)); err != nil {
-			result.retry[item.id] = publishFailed("read_back", err, item.upload.Target, owner.DriveMID)
-			continue
-		}
-		result.done[item.id] = item.cid
-	}
-	return result
-}
-
-// committedFile reports whether the drive's last version already holds cid,
-// at this upload's size, at its target.
-func (rt *runtime) committedFile(sid string, owner *user, a upload, cid string) bool {
-	links, err := rt.rpc.FilesLs(sid, mimeiURL(owner.DriveMID, "last", parentPath(a.Target)))
-	if err != nil {
-		return false
-	}
-	for _, link := range links {
-		if link.Name == baseName(a.Target) && link.Hash == cid && int64(link.Size) == a.Size {
-			return true
-		}
-	}
-	return false
-}
-
 // importStagedFile imports one accepted upload into IPFS from node ingress and
 // returns its content ID. This service and Leither share the node's disk, so
 // IpfsAdd reads the received file directly and no bytes cross the RPC; it
-// returns once the add is done. The caller places the file with a lazy
-// FilesCopy, and the drive commit keeps it: nothing is pinned per file.
-//
-// The copy source is "ipfs/<cid>" without a leading slash. Leither resolves
-// "/ipfs/<cid>" inside the node's own Files tree and answers "file does not
-// exist" (verified on V0.24.23).
+// returns once the add is done. The catalog then references the CID, which
+// is what keeps the imported blocks.
 func (s *service) importStagedFile(sid, id string, a upload) (string, error) {
 	path := s.runtime.stagedPath(id)
 	stat, err := os.Stat(path)
@@ -687,16 +351,6 @@ func (s *service) importStagedFile(sid, id string, a upload) (string, error) {
 		return "", errors.New("missing imported content id")
 	}
 	return cid, nil
-}
-
-// redactTarget removes an upload's path and name from a logged cause.
-func redactTarget(reason, target string) string {
-	for _, private := range []string{target, parentPath(target), baseName(target)} {
-		if private != "" && private != "/" {
-			reason = strings.ReplaceAll(reason, private, "<path>")
-		}
-	}
-	return reason
 }
 
 // Authenticated previews/downloads can read accepted originals while the node
@@ -778,31 +432,4 @@ func (s *service) stagedMutationPending(uid, area string, r request) bool {
 		}
 	}
 	return false
-}
-
-// ingressWaitLimit bounds how long a batch defers to incoming transfers.
-// Waiting for a quiet phone without a limit let a device that uploads
-// continuously starve conversion, so nothing it sent was ever committed.
-const ingressWaitLimit = 2 * time.Minute
-
-// Incoming bytes take priority: start a batch once the phone has stopped
-// sending for 15 seconds, or after limit, whichever comes first. It returns
-// false if the upload no longer needs converting. No service mutex or drive
-// gate is held while waiting.
-func (s *service) waitForIngressIdle(id string, limit time.Duration) bool {
-	deadline := time.Now().Add(limit)
-	for {
-		s.mu.Lock()
-		a, ok := s.uploads[id]
-		stopped := s.fatal || !ok || !a.Accepted || a.Complete || a.Failed != ""
-		idle := time.Since(s.lastIngress) >= 15*time.Second
-		s.mu.Unlock()
-		if stopped {
-			return false
-		}
-		if idle || time.Now().After(deadline) {
-			return true
-		}
-		time.Sleep(time.Second)
-	}
 }

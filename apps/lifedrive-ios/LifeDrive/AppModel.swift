@@ -15,6 +15,7 @@ final class AppModel: ObservableObject {
         case ready
     }
 
+    @Published private(set) var contentGeneration: UInt64 = 0
     @Published private(set) var stage: Stage = .checking
     @Published private(set) var identity: DeviceIdentity?
     @Published private(set) var objects: [DriveObject] = []
@@ -111,6 +112,7 @@ final class AppModel: ObservableObject {
     func start() async {
         guard !hasStarted else { return }
         hasStarted = true
+        ContentReset.changed = { [weak self] credential, mode in self?.reconcileReset(credential, mode: mode) }
         guard let stored = DeviceIdentityStore.current() else {
             stage = .unpaired
             return
@@ -340,13 +342,34 @@ final class AppModel: ObservableObject {
         message = "This phone no longer holds a LifeDrive identity."
     }
 
+    private func reconcileReset(_ credential: HouseholdCredential, mode: String) {
+        guard let stored = identity, stored.household?.userID == credential.userID,
+              stored.nodeID == credential.nodeID else { return }
+        contentGeneration = ContentReset.generation(credential)
+        listingRevision += 1; refreshSequence += 1
+        foregroundRefresh?.cancel(); uploadWorker?.cancel()
+        fileChanges = [:]; objects = []; backupObjects = []; trashed = []; backupTrash = []; shares = []; pending = []
+        observedTimes = [:]; persistObservedTimes()
+        DriveListingCache.forget(nodeID: stored.cacheIdentity)
+        for index in uploadQueue.indices { uploadQueue[index].checkpoint = nil; uploadQueue[index].checkpointGeneration = contentGeneration }
+        PendingUploads.save(uploadQueue, scope: stored.cacheIdentity)
+        autoSync.resetServerState(mode: mode, generation: contentGeneration)
+        showToast(mode == "empty" ? "Drive reset. Backups are paused until you tap Sync now." : "Drive reset. Refreshing your files and rebuilding enabled backups.")
+        Task { [weak self] in await self?.adopt(stored) }
+    }
+
     private func adopt(_ stored: DeviceIdentity) async {
         foregroundRefresh?.cancel()
         refreshSequence += 1
         cancelSettingsLoad()
         cancelDevicesLoad()
         identity = stored
+        contentGeneration = stored.household.map(ContentReset.generation) ?? 0
         uploadQueue = PendingUploads.load(scope: stored.cacheIdentity)
+        for index in uploadQueue.indices where (uploadQueue[index].checkpointGeneration ?? 0) != contentGeneration {
+            uploadQueue[index].checkpoint = nil; uploadQueue[index].checkpointGeneration = contentGeneration
+        }
+        PendingUploads.save(uploadQueue, scope: stored.cacheIdentity)
         let cached = NodeInfoCache.load(for: stored)
         storage = cached.storage
         profile = cached.profile
@@ -858,8 +881,7 @@ final class AppModel: ObservableObject {
     /// toolbar does them.
     ///
     /// Sequential, like `upload` and for the same reason: the node commits the
-    /// drive tree once per mutation, so sending these together would have
-    /// several commits racing for one tree.
+    /// catalog once per mutation; sequential requests keep this batch ordered.
 
     func move(_ objects: [DriveObject], to parentPath: String) async {
         await relocate(objects, to: parentPath, copying: false, notifySuccess: false)
@@ -1143,6 +1165,7 @@ final class AppModel: ObservableObject {
         guard let client, let scope = identity?.cacheIdentity, !uploadQueue.isEmpty else { return }
         await autoSync.beginUserWrite()
         defer { autoSync.endUserWrite() }
+        let expectedGeneration = contentGeneration
         var committed = false
         while let job = uploadQueue.first, !Task.isCancelled, scope == identity?.cacheIdentity {
             let file = PendingUploads.stagedFile(job, scope: scope)
@@ -1157,17 +1180,22 @@ final class AppModel: ObservableObject {
                 let stored = try await client.upload(
                     file, into: job.parentPath, kind: job.kind, resuming: job.checkpoint,
                     checkpoint: { [weak self] checkpoint in
-                        await self?.saveUploadCheckpoint(checkpoint, for: job.id, scope: scope)
+                        await self?.saveUploadCheckpoint(checkpoint, for: job.id, scope: scope, generation: expectedGeneration)
                     },
                     progress: { fraction in
-                        Task { @MainActor [weak self] in self?.transfers[name] = fraction }
+                        Task { @MainActor [weak self] in
+                            guard let self, self.contentGeneration == expectedGeneration else { return }
+                            self.transfers[name] = fraction
+                        }
                     })
+                guard expectedGeneration == contentGeneration, !Task.isCancelled else { break }
                 if let stored {
                     if ["image", "video"].contains(stored.previewKind) {
                         await ThumbnailStore.shared.enqueueLocalPreview(for: stored, source: file)
                     } else {
                         await FileCache.shared.adopt(file, as: stored)
                     }
+                    guard expectedGeneration == contentGeneration, !Task.isCancelled else { break }
                     // The node already described what it committed, so the row
                     // does not have to wait behind a three-call refresh to
                     // exist. The refresh after the loop is what the listing
@@ -1185,14 +1213,16 @@ final class AppModel: ObservableObject {
                     break
                 }
                 report(error)
-                finishUpload(job, scope: scope)
+                break // Keep unsent bytes and the job until the user retries or removes it.
             }
         }
         if committed { await refresh() }
     }
 
-    private func saveUploadCheckpoint(_ checkpoint: UploadCheckpoint?, for id: UUID, scope: String) {
+    private func saveUploadCheckpoint(_ checkpoint: UploadCheckpoint?, for id: UUID, scope: String, generation: UInt64) {
+        guard generation == contentGeneration else { return }
         guard scope == identity?.cacheIdentity, let index = uploadQueue.firstIndex(where: { $0.id == id }) else { return }
+        uploadQueue[index].checkpointGeneration = generation
         uploadQueue[index].checkpoint = checkpoint
         PendingUploads.save(uploadQueue, scope: scope)
     }

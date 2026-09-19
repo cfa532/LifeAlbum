@@ -62,13 +62,15 @@ class IdentityStore(context: Context) {
     @Synchronized fun remove(account: String) { prefs.edit().remove(account).commit() }
 }
 
-class HouseholdClient(val credential: Credential, context: Context) {
+class HouseholdClient(val credential: Credential, private val context: Context) {
+    val contentGeneration = ContentReset.generation(context, credential)
     val resolver = NodeResolver(context, credential.node, credential.endpoint)
     suspend fun call(op: String, values: Map<String, String> = emptyMap(), chunk: ByteArray? = null): JSONObject {
         currentCoroutineContext().ensureActive()
         if (credential.transport == "legacy") return LegacySession.call(credential, resolver, op, values, chunk)
+        if (contentGeneration != ContentReset.generation(context, credential)) throw ContentResetException()
         val body = obj("op" to op, "node_id" to credential.node, "time" to System.currentTimeMillis() / 1000,
-            "nonce" to b64(randomBytes(24)), "values" to JSONObject(values))
+            "nonce" to b64(randomBytes(24)), "values" to JSONObject(values + ("content_generation" to contentGeneration.toString())))
         chunk?.let { body.put("chunk", Base64.getEncoder().encodeToString(it)) }
         val bytes = body.toString().toByteArray()
         val key = Ed25519PrivateKeyParameters(credential.seed, 0)
@@ -84,6 +86,7 @@ class HouseholdClient(val credential: Credential, context: Context) {
                 fingerprint = credential.fingerprint).toString(Charsets.UTF_8))
         }
         currentCoroutineContext().ensureActive()
+        ContentReset.accept(context, credential, contentGeneration, reply)
         return checked(reply)
     }
     companion object {

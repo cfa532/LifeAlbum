@@ -68,6 +68,12 @@ actor DriveClient {
     /// repeating a dead sid.
     private func run(_ entry: String, _ values: [String: String] = [:], arguments: [HproseValue] = [],
                      timeout: TimeInterval = 45) async throws -> [String: HproseValue] {
+        var values = values
+        if values["operation_id"] == nil { values["operation_id"] = UUID().uuidString }
+        if ["object_move", "object_copy", "object_trash", "object_purge", "trash_restore"].contains(entry),
+           let path = values["source_path"] ?? values["trash_path"] ?? values["path"], let expected = objectVersions[path] {
+            for (key, value) in expected { values[key] = value }
+        }
         do {
             return try await attempt(entry, values, arguments: arguments, timeout: timeout)
         } catch let error as LifeDriveError where error.isAuthenticationFailure {
@@ -132,6 +138,13 @@ actor DriveClient {
             scoped["storage_area"] = storageArea
             let result = try await household.call(entry, scoped, chunk: chunk)
             guard !(storageArea == "backups" || ["drive_open", "drive_list", "access_check", "trash_list", "upload_begin", "upload_complete"].contains(entry)) || result["storage_area"]?.stringValue == storageArea else { throw HouseholdError("Update your LifeDrive node to use separate Files and backup storage.") }
+            let rows = (result["objects"]?.listValue ?? []) + (result["object"].map { [$0] } ?? [])
+            for row in rows {
+                if let id = row["logical_id"]?.stringValue, let revision = row["revision"]?.stringValue,
+                   let path = row["trash_path"]?.stringValue ?? row["path"]?.stringValue {
+                    objectVersions[path] = ["logical_id": id, "expected_revision": revision]
+                }
+            }
             return result
         }
         guard storageArea == "files" else { throw HouseholdError("Pair a household node to use separate backup storage.") }
@@ -192,18 +205,28 @@ actor DriveClient {
         _ = try await run("backup_copy_to_files", ["source_path": path, "destination_parent": parent, "name": name])
     }
 
+    private var objectVersions: [String: [String: String]] = [:]
+    private func pagedListing(_ entry: String, requireComplete: Bool) async throws -> [DriveObject] {
+        var cursor = "", seen = Set<String>(), objects: [DriveObject] = []
+        repeat {
+            let record = try await run(entry, cursor.isEmpty ? [:] : ["cursor": cursor])
+            if entry == "drive_list" { stagesBackupsOnNode = storageArea == "backups" && record["node_staging"]?.intValue == 1 }
+            let rows = record["objects"]?.listValue ?? []
+            objects.append(contentsOf: rows.compactMap { tagged($0) })
+            cursor = record["next_cursor"]?.stringValue ?? ""
+            if cursor.isEmpty && requireComplete && record["truncated"]?.boolValue == true { throw HouseholdError("The node returned an incomplete listing.") }
+            if !cursor.isEmpty && !seen.insert(cursor).inserted { throw HouseholdError("The node repeated a listing page.") }
+            try Task.checkCancellation()
+        } while !cursor.isEmpty
+        return objects
+    }
+
     func list(requireComplete: Bool = false) async throws -> [DriveObject] {
-        let record = try await run("drive_list")
-        stagesBackupsOnNode = storageArea == "backups" && record["node_staging"]?.intValue == 1
-        if requireComplete && record["truncated"]?.boolValue == true {
-            throw HouseholdError("The node returned an incomplete file list. Auto sync needs a complete listing before it can safely continue.")
-        }
-        return (record["objects"]?.listValue ?? []).compactMap { tagged($0) }
+        return try await pagedListing("drive_list", requireComplete: requireComplete)
     }
 
     func listTrash() async throws -> [DriveObject] {
-        let record = try await run("trash_list")
-        return (record["objects"]?.listValue ?? []).compactMap { tagged($0) }
+        return try await pagedListing("trash_list", requireComplete: true)
     }
 
     /// Shared, authenticated poster. A pending reply queues work on the node;
@@ -354,6 +377,7 @@ actor DriveClient {
         } else {
             begun = try await run("upload_begin", [
                 "parent_path": parentPath, "name": name, "size": String(size), "upload_token": freshToken(),
+                "expected_content_id": replacingContentID ?? "",
                 "node_staging": storageArea == "backups" ? "1" : "0",
             ])
         }

@@ -254,13 +254,17 @@ func (s *service) linkUploadComplete(owner *user, r *managedShare, viewer string
 	// already exists rather than writing over it, so a second file of the same
 	// name on this link is numbered instead.
 	target := ""
-	for attempt := 1; attempt <= maxNameAttempts; attempt++ {
-		target = joinPath(holding, numberedName(up.Name, attempt))
-		_, err = s.runtime.entry(owner, "upload_complete", map[string]string{
-			"upload_id": up.Handle, "scratch_mid": up.Scratch, "target_path": target, "size": fmt.Sprint(up.Size),
-		}, nil)
-		if err == nil || err.Error() != "lifedrive.file.already_exists" {
-			break
+	if owner.CatalogMID != "" {
+		target, err = s.runtime.catalogHoldUpload(owner, *r, id, up)
+	} else {
+		for attempt := 1; attempt <= maxNameAttempts; attempt++ {
+			target = joinPath(holding, numberedName(up.Name, attempt))
+			_, err = s.runtime.entry(owner, "upload_complete", map[string]string{
+				"upload_id": up.Handle, "scratch_mid": up.Scratch, "target_path": target, "size": fmt.Sprint(up.Size),
+			}, nil)
+			if err == nil || err.Error() != "lifedrive.file.already_exists" {
+				break
+			}
 		}
 	}
 	s.mu.Lock()
@@ -514,6 +518,13 @@ func (s *service) pendingEntry(u *user, d *device, r request) (map[string]any, e
 
 func (rt *runtime) pendingList(u *user, destinations map[string]string, discardAt map[string]int64) (map[string]any, error) {
 	deliveries := []map[string]any{}
+	if u.CatalogMID != "" {
+		var err error
+		deliveries, err = rt.catalogDeliveryList(u, destinations)
+		if err != nil {
+			return nil, err
+		}
+	}
 	sid, err := rt.login(u)
 	if err != nil {
 		return nil, err
@@ -555,6 +566,10 @@ func (rt *runtime) pendingList(u *user, destinations map[string]string, discardA
 // Keeps a delivery. The name stays as delivered, suffix and all: accepting is
 // not the moment to give up the protection that suffix gives.
 func (rt *runtime) pendingAccept(u *user, path, destination, name string) (string, error) {
+	if u.CatalogMID != "" {
+		return rt.catalogAcceptDelivery(u, path, destination, name)
+	}
+
 	sid, err := rt.login(u)
 	if err != nil {
 		return "", err
@@ -592,6 +607,12 @@ func (rt *runtime) pendingAccept(u *user, path, destination, name string) (strin
 // Discards a delivery outright rather than trashing it: the trash is for things
 // the owner once had, and this is a thing they have just declined to have.
 func (rt *runtime) pendingReject(u *user, path string) error {
+	if u.CatalogMID != "" {
+		handled, err := rt.catalogRejectDelivery(u, path)
+		if handled || err != nil {
+			return err
+		}
+	}
 	sid, err := rt.login(u)
 	if err != nil {
 		return err
@@ -614,6 +635,16 @@ func (rt *runtime) pendingReject(u *user, path string) error {
 
 // Whether a committed Files folder exists, for an upload link's destination.
 func (rt *runtime) folderExists(u *user, path string) bool {
+	if u.CatalogMID != "" {
+		found := false
+		err := rt.readCatalog(u, func(ix *catalogIndex) error {
+			o, err := catalogResolve(ix, "files", path)
+			found = err == nil && o.Kind == "folder"
+			return nil
+		})
+		return err == nil && found
+	}
+
 	if path == "/" {
 		return true
 	}

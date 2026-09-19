@@ -9,8 +9,8 @@ import {
 } from "lucide-vue-next";
 import { deleteFileBlob, getFileBlob, LIFEDRIVE_APP_ID, loadDriveState, putFileBlob, saveDriveState } from "./driveStorage";
 import { forgetHousehold, isNodeId, linkedNodeId, needsPlainHTTP, nodeUrl } from "./leitherRuntime";
-import { copyBackupToFiles, copyOnLeither, createShareOnLeither, fileContentUrl, uploadOverLink, openShare as resolveShareToken, openShareOnNode, shareContentUrl, createFolderOnLeither, getLeitherHealth, getOwnerProfile, getStorageSettings, LEITHER_NODE_URL, listLeitherObjects, listLeitherTrash, listSharesOnLeither, moveOnLeither, pinSharedFile, purgeOnLeither, readFromLeither, restoreOnLeither, revokeShareOnLeither, setOwnerProfile, setStorageMax, trashOnLeither, videoPoster, type RemoteObject, type ShareRecordRemote, type StorageArea, type StorageSettings, uploadProfileAvatar, uploadToLeither, randomId, listPendingDeliveries, acceptPendingDelivery, rejectPendingDelivery, type PendingDelivery } from "./leitherClient";
-import { beginBrowserPairing, finishBrowserPairing, forgetHouseholdDevice, householdBinding, householdCall, loadHousehold, HouseholdSessionEnded, type HouseholdBinding } from "./householdClient";
+import { copyBackupToFiles, copyOnLeither, createShareOnLeither, fileContentUrl, uploadOverLink, openShare as resolveShareToken, openShareOnNode, shareContentUrl, createFolderOnLeither, getLeitherHealth, getOwnerProfile, getStorageSettings, LEITHER_NODE_URL, listLeitherObjects, searchLeither, listLeitherTrash, listSharesOnLeither, moveOnLeither, pinSharedFile, purgeOnLeither, readFromLeither, restoreOnLeither, revokeShareOnLeither, setOwnerProfile, setStorageMax, trashOnLeither, videoPoster, type RemoteObject, type ShareRecordRemote, type StorageArea, type StorageSettings, uploadProfileAvatar, uploadToLeither, randomId, listPendingDeliveries, acceptPendingDelivery, rejectPendingDelivery, type PendingDelivery } from "./leitherClient";
+import { beginBrowserPairing, finishBrowserPairing, forgetHouseholdDevice, householdBinding, householdCall, loadHousehold, HouseholdSessionEnded, householdGeneration, householdScope, ContentChanged, type HouseholdBinding } from "./householdClient";
 import { defaultBrowserName } from "./browserName";
 import QRCode from "qrcode";
 import FilePagination from "./FilePagination.vue";
@@ -22,7 +22,7 @@ type Item = { id:string; name:string; kind:Kind; parentId:string|null; sizeBytes
 type Transfer = { id:string; name:string; detail:string; progress:number; status:"active"|"paused"|"failed"|"complete"; kind:Kind };
 type ShareRecord = { token:string; itemId:string; createdAt:number; expiresAt:number; maxDownloads:number; downloads:number; password?:string };
 type UserProfile = { mid:string; displayName:string; bio:string; avatarDataUrl:string; updatedAt:number };
-type State = { version:number; items:Item[]; transfers:Transfer[]; shares?:ShareRecord[]; profiles?:Record<string,UserProfile> };
+type State = { contentScope?:string; contentGeneration?:string; recovered?:Item[]; version:number; items:Item[]; transfers:Transfer[]; shares?:ShareRecord[]; profiles?:Record<string,UserProfile> };
 type UploadCandidate = { file:File; parentPath:string; parentId:string|null };
 type DroppedFile = { file:File; relativePath:string };
 type UpdateManifest = { product:string; version:string; releasedAt:string; command:string };
@@ -43,6 +43,8 @@ const saved = loadDriveState<State>();
 const legacyDemoItems=new Set(["recipe","notes"]),legacyDemoTransfers=new Set(["t1","t2","t3","t4"]);
 const initialItems=(saved?.items??seedItems).filter(item=>!legacyDemoItems.has(item.id));
 const initialTransfers=(saved?.transfers??seedTransfers).filter(transfer=>!legacyDemoTransfers.has(transfer.id)).map(transfer=>transfer.status==="active"||transfer.status==="paused"?{...transfer,status:"failed" as const,detail:"Interrupted before completion"}:transfer);
+let cacheScope=saved?.contentScope??"",cacheGeneration=saved?.contentGeneration??"0";
+const recovered=ref<Item[]>(saved?.recovered??[]);
 const items=ref(initialItems), transfers=ref(initialTransfers), shares=ref(saved?.shares??[]), profiles=ref(saved?.profiles??{});
 const connectionState=ref<"connecting"|"connected"|"offline">("connecting"), remoteObjects=ref<Record<string,RemoteObject>>({});
 // The browser opens LifeDrive only after the phone approves it. This is that
@@ -151,7 +153,8 @@ const filePage=computed(()=>Math.min(requestedFilePage.value,filePageCount.value
 const pagedFolderItems=computed(()=>folderItems.value.slice((filePage.value-1)*filePageSize.value,filePage.value*filePageSize.value));
 const pageSelected=computed(()=>pagedFolderItems.value.length>0&&pagedFolderItems.value.every(item=>selectedIds.value.has(item.id)));
 const selectedItems=computed(()=>folderItems.value.filter(item=>selectedIds.value.has(item.id)));
-const searchItems=computed(()=>{const q=query.value.trim().toLowerCase();return sorted(items.value.filter(i=>!i.trashedAt&&(kindFilter.value==="all"||i.kind===kindFilter.value)&&(protectionFilter.value==="all"||(protectionFilter.value==="protected")===i.protected)&&(!q||i.name.toLowerCase().includes(q)||i.detail.toLowerCase().includes(q)||contentMatches.value.has(i.id))))});
+const indexedSearch=ref<{query:string;ids:Set<string>}|null>(null);
+const searchItems=computed(()=>{const q=query.value.trim().toLowerCase();return sorted(items.value.filter(i=>!i.trashedAt&&(!indexedSearch.value||indexedSearch.value.query!==q||searchContents.value||!i.remoteId||indexedSearch.value.ids.has(i.remoteId))&&(kindFilter.value==="all"||i.kind===kindFilter.value)&&(protectionFilter.value==="all"||(protectionFilter.value==="protected")===i.protected)&&(!q||i.name.toLowerCase().includes(q)||i.detail.toLowerCase().includes(q)||contentMatches.value.has(i.id))))});
 const trashItems=computed(()=>sorted(items.value.filter(i=>i.trashedAt&&!items.value.find(p=>p.id===i.parentId)?.trashedAt)));
 const thumbnailItems=computed(()=>activeView.value==="files"?pagedFolderItems.value:activeView.value==="search"?searchItems.value:[]);
 const modalItem=computed(()=>items.value.find(i=>i.id===modalItemId.value)??null);
@@ -182,8 +185,8 @@ const ownerAvatarDataUrl=computed(()=>activeProfile.value?.avatarDataUrl||"");
 const ownerInitials=computed(()=>ownerDisplayName.value.trim().split(/\s+/).map(part=>part[0]).join("").slice(0,2).toUpperCase()||"LO");
 const profileDraftInitials=computed(()=>profileDisplayName.value.trim().split(/\s+/).map(part=>part[0]).join("").slice(0,2).toUpperCase()||ownerInitials.value);
 
-saveDriveState({version:4,items:items.value,transfers:transfers.value,shares:shares.value,profiles:demoMode?profiles.value:{}});
-watch([items,transfers,shares,profiles],()=>saveDriveState({version:4,items:items.value,transfers:transfers.value,shares:shares.value,profiles:demoMode?profiles.value:{}}),{deep:true});
+saveDriveState({version:4,contentScope:cacheScope,contentGeneration:cacheGeneration,recovered:recovered.value,items:items.value,transfers:transfers.value,shares:shares.value,profiles:demoMode?profiles.value:{}});
+watch([items,transfers,shares,profiles,recovered],()=>saveDriveState({version:4,contentScope:cacheScope,contentGeneration:cacheGeneration,recovered:recovered.value,items:items.value,transfers:transfers.value,shares:shares.value,profiles:demoMode?profiles.value:{}}),{deep:true});
 watch([folderId,sortBy,sortAscending,filePageSize],()=>{requestedFilePage.value=1},{flush:"sync"});
 watch(filePageCount,count=>{requestedFilePage.value=Math.min(requestedFilePage.value,count)});
 watch(filePage,()=>{closeFloatingMenus();selected.value=null;if(itemClickTimer){clearTimeout(itemClickTimer);itemClickTimer=undefined}});
@@ -191,6 +194,7 @@ watch(()=>thumbnailItems.value.map(item=>`${item.id}:${item.kind}:${item.remoteI
 watch(modal,(next,previous)=>{if(previous==="preview"&&next!=="preview")releasePreviewUrl()});
 watch(folderId,()=>clearSelection());
 watch([query,searchContents,activeView],()=>void searchFileContents());
+watch([query,searchContents],()=>{if(activeView.value==="search")void loadSearchListing()});
 watch([activeView,folderId],([view],[previousView])=>{
   if(view==="search"&&view!==previousView)void loadSearchListing();
   if(view==="trash"&&view!==previousView)void loadTrashListing();
@@ -406,7 +410,7 @@ async function ensureItemBlob(item:Item):Promise<Blob|null>{
   if(item.blobId){const cached=await getFileBlob(item.blobId);if(cached)return cached}
   if(isShareRequest())return null;
   const remote=item.remoteId?remoteObjects.value[item.remoteId]:undefined;if(!remote)return null;
-  try{const blob=await readFromLeither(remote),blobId=`remote_${remote.object_id}`;await putFileBlob(blobId,blob);item.blobId=blobId;return blob}catch{return null}
+  try{const blob=await readFromLeither(remote),blobId=`remote_${randomId()}`;await putFileBlob(blobId,blob);item.blobId=blobId;return blob}catch{return null}
 }
 function remoteParentPath(path:string){return path.slice(0,path.lastIndexOf("/"))||"/"}
 function listingSnapshot(){return new Map(items.value.map(item=>[item.id,{...item}]))}
@@ -498,13 +502,16 @@ async function syncFromLeither(){
 }
 async function loadSearchListing(){
   if(demoMode||authState.value!=="authenticated")return;
-  const run=++searchListingRun,snapshot=listingSnapshot();searchLoading.value=true;
+  const run=++searchListingRun,snapshot=listingSnapshot(),q=query.value.trim(),indexed=!!q&&!searchContents.value;searchLoading.value=true;
+  if(indexed){await new Promise(resolve=>window.setTimeout(resolve,250));if(run!==searchListingRun)return}
   try{
-    const listing=await listLeitherObjects("/",{recursive:true});
+    const listing=indexed?await searchLeither(q):await listLeitherObjects("/",{recursive:true});
     if(run!==searchListingRun||activeView.value!=="search"||authState.value!=="authenticated")return;
-    mergeRemoteListing(listing.objects,"/",true,false,!listing.truncated,snapshot);
+    mergeRemoteListing(listing.objects,"/",true,false,!indexed&&!listing.truncated,snapshot);
+    indexedSearch.value=indexed?{query:q.toLowerCase(),ids:new Set(listing.objects.map(object=>object.object_id))}:null;
+    if(searchContents.value)void searchFileContents();
     if(listing.truncated)notify("Search is limited to the items returned by the node.",6500);
-  }catch{if(run===searchListingRun)notify("Could not load the whole drive for search. Showing saved results.")}
+  }catch{if(run===searchListingRun)notify("Could not refresh search. Showing saved results.")}
   finally{if(run===searchListingRun)searchLoading.value=false}
 }
 async function loadFolderChoices(){
@@ -553,7 +560,21 @@ async function reopenPairing(){
     authError.value=error instanceof HouseholdSessionEnded?error.message:"LifeDrive could not reach your node. This browser is still paired; try again when the node is available.";
   }finally{authBusy.value=false}
 }
+function reconcileContentReset(){
+  const scope=householdScope(),generation=householdGeneration();if(!scope||(scope===cacheScope&&generation===cacheGeneration))return;
+  const known=new Set(recovered.value.map(item=>item.id));
+  for(const item of items.value)if(item.blobId&&!known.has(item.id))recovered.value.push({...item,remoteId:undefined,parentId:null,trashedAt:null,trashPath:undefined,protected:false,detail:"Saved in this browser before the drive changed"});
+  items.value=[];shares.value=[];remoteObjects.value={};sharedLinks.value=[];pendingDeliveries.value=[];
+  folderListingRun++;searchListingRun++;folderChoicesRun++;trashListingRun++;syncedRun++;contentSearchRun++;thumbnailRun++;
+  syncedFolders.value=[];backupTrash.value=[];syncedObjects.value=[];syncedPath.value="";syncedThumbs.value={};
+  folderId.value=null;selected.value=null;modal.value=null;modalItemId.value=null;backupPreview.value=null;clearSelection();releasePreviewUrl();
+  cacheScope=scope;cacheGeneration=generation;
+  saveDriveState({version:4,contentScope:scope,contentGeneration:generation,recovered:recovered.value,items:[],transfers:transfers.value,shares:[],profiles:{}});
+  notify("Drive updated. Local copies and unsent files are preserved below.",6500);
+}
+function contentResetEvent(){reconcileContentReset();if(authState.value==="authenticated")setTimeout(()=>{void syncFromLeither()},0)}
 async function adoptPairing(binding:HouseholdBinding){
+  reconcileContentReset();
   ownerSession.value={uid:binding.user_id,deviceLabel:binding.label||"This browser",publicUsername:binding.display_name};
   pairedBinding.value=binding;ownerMid.value=binding.drive_mid;nodeId.value=binding.node_id;pairingStored.value=false;authState.value="authenticated";
   await Promise.all([loadOwnerProfile(),syncFromLeither(),loadNodeHealth(),loadPendingDeliveries()]);
@@ -671,6 +692,7 @@ async function saveProfile(){
 async function signOutOwner(){stopPairing();stopInvitePoll();if(!demoMode)await forgetHouseholdDevice();forgetHousehold();pairLabel.value=defaultBrowserName();pairedBinding.value=null;devices.value=[];pendingDevices.value=[];members.value=[];sharedLinks.value=[];pendingDeliveries.value=[];ownerMid.value="";ownerSession.value=null;profile.value=null;storageSettings.value=null;storageLimitGb.value="";storageRestartRequired.value=false;authState.value="required";modal.value=null;selected.value=null;clearSelection();authError.value=""}
 async function runUploads(candidates:UploadCandidate[]){
   if(uploadRunning.value||!candidates.length)return false;
+  const uploadGeneration=householdGeneration();
   uploadRunning.value=true;
   const jobs=candidates.map(candidate=>{const kind=fileKind(candidate.file.name,candidate.file.type);return{...candidate,kind,transfer:{id:`t_${randomId()}`,name:candidate.file.name,detail:`${formatSize(candidate.file.size)} · Waiting to upload`,progress:1,status:"active",kind} as Transfer}});
   transfers.value.unshift(...jobs.map(job=>job.transfer));
@@ -686,6 +708,7 @@ async function runUploads(candidates:UploadCandidate[]){
         const ts=Date.now();
         local={id:objectId,name:file.name,kind,parentId,sizeBytes:file.size,size:formatSize(file.size),modified:"Just now",modifiedAt:ts,detail:"Saved locally · Sending to LifeDrive",accent:accent(kind),protected:false,blobId,mimeType:file.type};items.value.unshift(local);
         updateTransfer(transfer.id,{detail:`${formatSize(file.size)} · Sending to LifeDrive`});
+        if(uploadGeneration!==householdGeneration()){recovered.value.push({...local,parentId:null});items.value=items.value.filter(item=>item.id!==local!.id);throw new ContentChanged()}
         const remote=await uploadToLeither(file,{parentPath,kind},progress=>updateTransfer(transfer.id,{progress,detail:`${formatSize(file.size)} · ${progress>=95?"Finalizing on your server":"Sending to LifeDrive"}`}));
         remoteObjects.value[remote.object_id]=remote;Object.assign(local,{detail:"Stored on LifeDrive · Direct Leither File path",protected:true,remoteId:remote.object_id});connectionState.value="connected";
         updateTransfer(transfer.id,{status:"complete",progress:100,detail:`${formatSize(file.size)} · Stored on LifeDrive`});completed++;
@@ -1320,10 +1343,11 @@ function keydown(e:KeyboardEvent){
   if(e.key==="Escape"){modal.value=null;selected.value=null;menuId.value=null;addMenu.value=false;clearSelection()}
 }
 onMounted(()=>{
+  addEventListener("lifedrive-content-reset",contentResetEvent);
   addEventListener("keydown",keydown);addEventListener("hashchange",openSharedItem);addEventListener("beforeunload",warnBeforeUnload);
   void openSharedItem();
   if(shareVisit.value)connectionState.value="offline";else{void loadInstalledVersion();void loadOfficialVersion();void bootstrapOwner()}
-});onBeforeUnmount(()=>{thumbnailRun++;contentSearchRun++;stopPairing();stopInvitePoll();removeEventListener("keydown",keydown);removeEventListener("hashchange",openSharedItem);removeEventListener("beforeunload",warnBeforeUnload);if(toastTimer)clearTimeout(toastTimer);if(itemClickTimer)clearTimeout(itemClickTimer);releasePreviewUrl();for(const url of Object.values(thumbnailUrls.value))URL.revokeObjectURL(url)});
+});onBeforeUnmount(()=>{removeEventListener("lifedrive-content-reset",contentResetEvent);thumbnailRun++;contentSearchRun++;stopPairing();stopInvitePoll();removeEventListener("keydown",keydown);removeEventListener("hashchange",openSharedItem);removeEventListener("beforeunload",warnBeforeUnload);if(toastTimer)clearTimeout(toastTimer);if(itemClickTimer)clearTimeout(itemClickTimer);releasePreviewUrl();for(const url of Object.values(thumbnailUrls.value))URL.revokeObjectURL(url)});
 </script>
 
 <template>
@@ -1428,6 +1452,7 @@ onMounted(()=>{
       <header class="topbar"><button class="icon-button mobile-menu" aria-label="Open menu" @click="mobileMenu=true"><Menu :size="21"/></button><label class="global-search"><Search :size="18"/><input ref="searchInput" v-model="query" type="search" placeholder="Search your drive" aria-label="Search your drive" @focus="activeView='search'"/><kbd>⌘ K</kbd></label><div class="topbar-actions"><button v-if="updateAvailable" class="update-available-button" aria-label="Update available" @click="modal='update'"><ArrowUpFromLine :size="16"/><span>Update available</span></button><span class="connection-pill" :class="connectionState"><span></span>{{connectionLabel}}</span><button class="icon-button" aria-label="Help" @click="modal='help'"><CircleHelp :size="19"/></button><button class="avatar avatar-button" :class="{'avatar-has-image':ownerAvatarDataUrl}" aria-label="Open profile" @click="openProfile"><img v-if="ownerAvatarDataUrl" :src="ownerAvatarDataUrl" alt=""/><template v-else>{{ownerInitials}}</template></button></div></header>
       <div class="content-scroll">
         <section v-if="activeView==='files'" class="page page-files" @dragenter.prevent="onDriveDragEnter" @dragover.prevent="onDriveDragOver" @dragleave="onDriveDragLeave" @drop.prevent="onDriveDrop">
+          <details v-if="recovered.length" class="search-filter-panel"><summary>Saved on this browser · {{recovered.length}} local copies</summary><p>These files were preserved when the drive changed. Download a copy to keep it or upload it again.</p><button v-for="item in recovered" :key="item.id" class="text-button" @click="download(item)">{{item.name}} · Download</button></details>
           <div v-if="driveDropActive" class="drive-drop-overlay"><span><Upload :size="38"/></span><strong>Drop to upload to {{currentFolder?.name??'Files'}}</strong><p>Files upload immediately. Folder structure is preserved.</p></div>
           <div class="files-topbar"><div class="files-title"><div><p class="eyebrow">MY DRIVE</p><h1>{{currentFolder?.name??'Files'}}</h1></div><button class="local-save-status" @click="modal='info'"><ShieldCheck :size="16"/><span>{{storageStatusLabel}}</span><ChevronRight :size="14"/></button></div><div class="welcome-actions"><div class="add-action-wrap" @click.stop><button class="primary-button" @click="addMenu=!addMenu"><Plus :size="18"/>Add <ChevronDown :size="15"/></button><div v-if="addMenu" class="add-menu"><button @click="openUpload"><Upload :size="17"/>Upload files</button><button @click="modal='folder';addMenu=false"><Folder :size="17"/>New folder</button><button @click="openRequestFiles(currentFolder)"><Link2 :size="17"/>Request files here</button></div></div></div></div>
           <div ref="filesHeading" class="browser-heading compact-browser-heading" tabindex="-1"><div class="breadcrumbs"><button @click="folderId=null">Home</button><template v-for="c in crumbs" :key="c.id"><ChevronRight :size="14"/><button @click="folderId=c.id">{{c.name}}</button></template><span class="folder-count">{{folderItems.length}} item{{folderItems.length===1?'':'s'}}</span></div><div class="browser-tools"><button class="icon-button" :disabled="folderLoading" aria-label="Refresh this folder" title="Refresh" @click="syncFromLeither()"><RefreshCw :size="16" :class="{'preview-spinner':connectionState==='connecting'}"/></button><button class="select-mode-button" :class="{active:selectionMode}" @click="selectionMode?clearSelection():beginSelection()">{{selectionMode?'Cancel':'Select'}}</button><label class="sort-control"><SlidersHorizontal :size="16"/><select v-model="sortBy" aria-label="Sort files"><option>Recently modified</option><option>Name</option><option>Size</option><option>Type</option></select></label><button class="icon-button" :aria-label="sortAscending?'Sort ascending':'Sort descending'" :title="sortAscending?'Ascending':'Descending'" @click="sortAscending=!sortAscending"><ArrowUpNarrowWide v-if="sortAscending" :size="16"/><ArrowDownWideNarrow v-else :size="16"/></button><div class="view-toggle"><button aria-label="Grid view" :class="{active:viewMode==='grid'}" @click="viewMode='grid'"><Grid2X2 :size="17"/></button><button aria-label="List view" :class="{active:viewMode==='list'}" @click="viewMode='list'"><LayoutList :size="18"/></button></div></div></div>

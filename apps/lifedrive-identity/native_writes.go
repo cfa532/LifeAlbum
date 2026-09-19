@@ -231,13 +231,19 @@ func (rt *runtime) moveOrCopy(sid string, u *user, values map[string]string, cop
 		return map[string]any{"source_path": source, "destination_path": destination, "changed": false}, nil
 	}
 	// Moving a folder inside itself would detach the subtree from the drive.
-	if values["source_mid"] == "" && (destinationParent == source || strings.HasPrefix(destinationParent, source+"/")) {
+	if values["source_mid"] == "" && values["source_cid"] == "" && (destinationParent == source || strings.HasPrefix(destinationParent, source+"/")) {
 		return nil, fmt.Errorf("lifedrive.folder.cycle")
 	}
 	sourceWork, destinationWork := workPath(u, source), workPath(u, destination)
 	// source_mid is injected only by the authenticated service, never a client.
 	if copying && values["source_mid"] != "" {
 		sourceWork = mimeiURL(values["source_mid"], "last", source)
+	}
+	if copying && values["source_cid"] != "" {
+		if !validSharedCID(values["source_cid"]) {
+			return nil, fmt.Errorf("invalid copy source")
+		}
+		sourceWork = "ipfs/" + values["source_cid"]
 	}
 	if _, err := rt.rpc.FilesStat(sid, sourceWork); err != nil {
 		return nil, fmt.Errorf("%s", failure)
@@ -430,6 +436,9 @@ func normalizeTrashPath(value string) (string, string, error) {
 	parts, err := splitCleanPath(value)
 	if err != nil || len(parts) != 2 || parts[0] != ".lifedrive-trash" {
 		return "", "", fmt.Errorf("invalid trash path")
+	}
+	if shareToken(parts[1]) || compactCatalogID(parts[1]) {
+		return "/" + strings.Join(parts, "/"), "/" + parts[1], nil
 	}
 	original, err := percentDecode(parts[1])
 	if err != nil || !strings.HasPrefix(original, "/") {

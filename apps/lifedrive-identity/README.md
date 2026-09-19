@@ -235,7 +235,8 @@ permissions and the committed-data boundary are unchanged.
 
 ## Durable backup ingress
 
-Clients opt backup transfers into `node_staging=1` on `upload_begin`. The service
+All new Backups transfers use node staging on `upload_begin`; clients can still
+send `node_staging=1`. The service
 writes each chunk to a mode-0600 file below its private `state_dir/incoming`,
 fsyncs it, then persists the acknowledged offset in `uploads.json`. Completion
 acknowledges `storage_state=staged` only after all declared bytes and the accepted
@@ -256,8 +257,8 @@ acknowledging missing bytes.
 Listings and authorized range reads include accepted local files during
 conversion. Moving, copying or deleting their source path (or an enclosing
 folder) waits until conversion has finished. Revocation/recovery use the drive
-gate and remove the corresponding private ingress files. Existing non-opt-in
-uploads retain their previous behavior. Publishing these changes requires an
+gate and remove the corresponding private ingress files. Existing scratch uploads can finish through their previous path; all new
+Backups uploads use durable staging. Publishing these changes requires an
 updated identity-service binary as well as the iOS app.
 
 Ingress has priority over conversion. `drive_list` advertises `node_staging=1`;
@@ -306,3 +307,45 @@ together. The browser recipient uses the existing shared-link page. Household
 upload/request-files links are still separate, unsupported operations and are
 not exposed by the household Sharing screen. No deployment or live-node
 verification is implied by a local build.
+
+
+## Hybrid catalog storage (2026-09-19)
+
+The current household storage contract is [Hybrid Storage](../../docs/LIFEDRIVE_HYBRID_STORAGE.md).
+Each user has one private database MiMei, the catalog, with one compact row per
+file or folder. File bytes are IPFS content that the catalog references with
+`MMAddRef`. This service is the only writer: directory, search, trash and
+reference indexes are rebuilt from the rows in memory and never stored twice.
+
+Writes commit a database transaction in their request. The catalog worker backs
+catalogs up in batches, when writes pause or at most 30 s after they start,
+because `MMBackup` time grows with the row count. File bytes are read through
+Leither's loopback `/ipfs/` gateway, since household sessions may not open
+`ipfs/<cid>` over RPC. The legacy `backup_commit_mode` key is ignored.
+
+The first content request for a legacy drive migrates it in the background: the
+Files tree and the union of the legacy backup containers, resumable, with one
+backup at the end. Requests meanwhile fail with `lifedrive.catalog.migrating`.
+The state file moves to version 2 first, so do not downgrade to a binary that
+cannot read version 2. Legacy containers stay intact.
+
+`measure_catalog_test.go` (build tag `measure`) holds the live Leither probes
+behind these choices; they use a throwaway identity and scratch MiMeis.
+
+### Operator content reset
+
+`-config <private-config> -inspect-drive-content` reports content counts and
+version counts without printing names, paths, credentials or file contents.
+
+For an explicitly authorized reset, stop only `lifedrive-identity.service` and
+run the installed hybrid-aware binary with
+`-config <private-config> -reset-drive-content <exact-node-id>`. This removes
+Files/Backups history, trash, published shares, queued uploads, held deliveries
+and cached posters. It preserves users, device pairings, identity/authority
+material, routes and application files. A fsynced reset marker blocks service
+startup until the same command completes; do not remove it to bypass a failed
+reset. The command verifies empty committed roots, one remaining empty
+version per legacy container, and an empty backed-up catalog. It does not force repository-wide garbage
+collection or erase other devices' local originals. Use `-reset-mode rebuild` (the default) to let enabled backups rebuild,
+or `-reset-mode empty` to pause them until explicit client resume.
+The reset advances the content generation and releases every catalog reference.

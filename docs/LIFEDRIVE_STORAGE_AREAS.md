@@ -1,5 +1,7 @@
 # Separate Files and Backups storage
 
+> Storage update (2026-09-19): [Hybrid Storage](LIFEDRIVE_HYBRID_STORAGE.md) is authoritative for household storage: the database catalog, per-request transactions with batched backups, migration and client reconciliation. Conflicting file-tree and roll descriptions below are historical.
+
 Implemented on 2026-09-10 following the user's clarification that Files is a
 standalone storage area and approval to discard old testing data without a
 migration.

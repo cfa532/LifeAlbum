@@ -1,5 +1,7 @@
 # LifeDrive implementation and staging status
 
+> Local development update (2026-09-19): [Hybrid Storage](LIFEDRIVE_HYBRID_STORAGE.md) is implemented and tested in the working tree, and its catalog code was exercised live on minipc with a throwaway identity. It has not been deployed and no drive has been migrated; the published/staging evidence below predates it.
+
 Last verified: 2026-09-12. This page separates the current development build from
 the published installer and older session snapshots. See the
 [documentation index](README.md) for architecture, runbooks and historical evidence.

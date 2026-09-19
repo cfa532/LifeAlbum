@@ -23,14 +23,19 @@ enum DriveListingCache {
         root.appendingPathComponent("\(nodeID).json")
     }
 
+    private struct Snapshot: Codable { let generation: UInt64; let objects: [DriveObject] }
+    private static var generation: UInt64 { HouseholdStore.load().map(ContentReset.generation) ?? 0 }
+
     static func load(nodeID: String) -> [DriveObject] {
-        guard let data = try? Data(contentsOf: file(nodeID)),
-              let objects = try? JSONDecoder().decode([DriveObject].self, from: data) else { return [] }
-        return objects
+        guard let data = try? Data(contentsOf: file(nodeID)) else { return [] }
+        if let snapshot = try? JSONDecoder().decode(Snapshot.self, from: data) {
+            return snapshot.generation == generation ? snapshot.objects : []
+        }
+        return generation == 0 ? (try? JSONDecoder().decode([DriveObject].self, from: data)) ?? [] : []
     }
 
     static func save(_ objects: [DriveObject], nodeID: String) {
-        guard let data = try? JSONEncoder().encode(objects) else { return }
+        guard let data = try? JSONEncoder().encode(Snapshot(generation: generation, objects: objects)) else { return }
         try? data.write(to: file(nodeID), options: .atomic)
     }
 

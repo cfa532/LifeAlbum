@@ -23,6 +23,7 @@ func storageUser(u *user, area string) (*user, error) {
 		return nil, err
 	}
 	owner := *u
+	owner.CatalogArea = area
 	owner.Devices = nil
 	if area == "backups" {
 		owner.DriveMID = u.BackupMID
@@ -63,7 +64,11 @@ func (rt *runtime) provisionBackups(u *user) error {
 
 // Used only during provisioning, before accepting requests for the container.
 func (rt *runtime) initializeContainer(sid string, owner *user) error {
-	if _, err := rt.rpc.FilesStat(sid, mimeiURL(owner.DriveMID, "last", "/")); err != nil {
+	versions, err := rt.containerVersions(sid, owner.DriveMID)
+	if err != nil {
+		return err
+	}
+	if len(versions) == 0 {
 		if _, err := rt.ensureDirectory(sid, workRoot(owner)); err != nil {
 			return err
 		}
@@ -71,6 +76,6 @@ func (rt *runtime) initializeContainer(sid string, owner *user) error {
 			return err
 		}
 	}
-	_, err := rt.driveOpen(sid, owner)
+	_, err = rt.driveOpen(sid, owner)
 	return err
 }

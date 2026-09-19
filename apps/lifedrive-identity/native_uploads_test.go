@@ -33,7 +33,6 @@ func TestUploadReplacementCommitBoundary(t *testing.T) {
 			published, stage := "old", scenario.staged
 			commitAttempted := false
 			rt := &runtime{}
-			configureStagingCleanup(t, rt)
 			missing := errors.New("not found")
 			rt.rpc.MFGetSize = func(string) (int64, error) { return scenario.size, nil }
 			rt.rpc.FilesStat = func(_ string, p string) (any, error) {
@@ -57,8 +56,8 @@ func TestUploadReplacementCommitBoundary(t *testing.T) {
 			}
 			rt.rpc.FilesMkdir = func(string, string, bool) error { return nil }
 			rt.rpc.FilesRm = func(sid string, p string, _ bool, flush bool) error {
-				if sid != "node-maintenance" || flush || !strings.HasPrefix(p, workRoot(u)) {
-					t.Fatal("cleanup must use local maintenance authority only on unpublished staging")
+				if sid != "session" || flush || !strings.HasPrefix(p, workRoot(u)) {
+					t.Fatal("cleanup must use the user's own session only on unpublished staging")
 				}
 				if p == workPath(u, "/backup.dat") && !commitAttempted && published != "old" {
 					t.Fatal("published file changed before commit")

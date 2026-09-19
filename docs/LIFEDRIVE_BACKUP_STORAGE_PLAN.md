@@ -263,6 +263,22 @@ load average to 19 with 31% iowait during uploads.
 
 ## 8. Current state (2026-09-17)
 
+Rechecked on V0.24.27 (2026-09-19, minipc):
+
+- **FilesRm is no longer administrator-only.** A household session that
+  created a tree under `/lifedrive-work` can remove it again (mkdir, recursive
+  `FilesRm`, verified gone, 1 ms). The identity-service workaround that
+  borrowed a local administrator passport for staging cleanup has been removed.
+- **The commit pin is still whole-tree.** V0.24.24+ skips the pin only when
+  the exact root CID is already recursively pinned (`IpfsPinAdd skipped …
+  already recursive-pinned`). Committing a changed root still re-pins
+  everything: a probe copied the Mate 30 container (19,756 blocks) and
+  committed after adding one empty directory -- `MFSetCid` took 3m44.5s, and
+  2m26.4s on the next change. Section 7 items 1 and 5 remain open; the commit
+  policy, per-device containers and 3-minute commit deadline all remain
+  necessary.
+
+
 - minipc runs this implementation; previous binaries are kept under
   `lifedrive-identity-linux-amd64.backup-<timestamp>`.
 - minipc runs the `IpfsAdd` import with the message drain.

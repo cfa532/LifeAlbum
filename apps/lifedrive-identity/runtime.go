@@ -134,10 +134,12 @@ func newRuntime(cfg config) *runtime {
 	client.UseService(&rt.rpc)
 	// Finalizing a large staged video can outlast ordinary metadata/chunk RPCs,
 	// and MFSetCid pins the whole drive tree recursively (51 seconds for a
-	// 12,210-block backup drive, growing with the drive), and IpfsAdd imports a
-	// whole received file. Give only these calls a longer deadline, within the
-	// HTTP server's five-minute response window; do not slow failure detection
-	// for other operations.
+	// 12,210-block backup drive, growing with the drive; still true on V0.24.27,
+	// which measured 3m44s for a 19,756-block tree on 2026-09-19 -- only an
+	// identical, already-pinned CID is skipped), and IpfsAdd imports a whole
+	// received file. Give only these calls a longer deadline, within the HTTP
+	// server's five-minute response window; do not slow failure detection for
+	// other operations.
 	commitClient := core.NewClient(strings.TrimRight(cfg.Upstream, "/") + "/webapi/")
 	commitClient.Timeout = 3 * time.Minute
 	var commitRPC struct {

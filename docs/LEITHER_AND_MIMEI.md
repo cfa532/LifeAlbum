@@ -323,6 +323,11 @@ pins them as part of the whole tree: 19,616 blocks took 3 m 31 s.
 
 #### Node Files tree performance
 
+- Rechecked on V0.24.27 (2026-09-19, minipc): `FilesRm` no longer requires a
+  node-administrator session; the session that created a tree under
+  `/lifedrive-work` may remove it. `MFSetCid` on a changed root still pins the
+  whole tree (19,756 blocks took 3m44.5s); only an identical, already-pinned
+  root CID is skipped (`IpfsPinAdd skipped … already recursive-pinned`).
 - `FilesStat` on a directory walks its subtree to total the size. On the
   12,210-block drive, `FilesStat("mm://<mid>:last/")` did not return within 45 s.
   Existence checks should list the parent with `FilesLs` instead.

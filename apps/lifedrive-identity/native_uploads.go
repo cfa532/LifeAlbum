@@ -298,7 +298,7 @@ func (rt *runtime) publishUpload(sid string, u *user, values map[string]string, 
 		}
 	}
 	if expected != "" {
-		if err := rt.removeUploadStage(u, targetWork, false); err != nil {
+		if err := rt.removeUploadStage(sid, u, targetWork, false); err != nil {
 			return nil, publishFailed("remove_stage", err, target, u.DriveMID, scratch)
 		}
 	}
@@ -317,12 +317,12 @@ func (rt *runtime) publishUpload(sid string, u *user, values map[string]string, 
 	}
 	rootCID, err := rt.rpc.FilesFlush(sid, workRoot(u))
 	if err != nil {
-		rt.rollback(sid, u, func() { _ = rt.removeUploadStage(u, targetWork, true) })
+		rt.rollback(sid, u, func() { _ = rt.removeUploadStage(sid, u, targetWork, true) })
 		return nil, publishFailed("flush", err, target, u.DriveMID, scratch)
 	}
 	version, err := rt.rpc.MFSetCid(sid, u.DriveMID, rootCID)
 	if err != nil {
-		rt.rollback(sid, u, func() { _ = rt.removeUploadStage(u, targetWork, true) })
+		rt.rollback(sid, u, func() { _ = rt.removeUploadStage(sid, u, targetWork, true) })
 		return nil, publishFailed("set_cid", err, target, u.DriveMID, scratch)
 	}
 	// Read the committed tree back before reporting the file as stored.
@@ -368,7 +368,7 @@ func (rt *runtime) resetUploadStage(sid string, u *user) error {
 		return err
 	}
 	if exists, err := rt.childExists(sid, parentPath(workRoot(u)), baseName(workRoot(u))); err == nil && exists {
-		if err := rt.removeUploadStage(u, workRoot(u), true); err != nil {
+		if err := rt.removeUploadStage(sid, u, workRoot(u), true); err != nil {
 			return err
 		}
 	}

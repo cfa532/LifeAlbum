@@ -32,6 +32,29 @@
                 <data android:scheme="https" android:host="inoku.uk" android:pathPrefix="/share/" />
             </intent-filter>
         </activity>
+        <!-- The system share sheet and every "open with" chooser offer LifeDrive
+             through these filters; received files become background uploads
+             into Shared/<sending app>, as on iOS. -->
+        <activity android:name=".platform.ShareReceiverActivity" android:exported="true"
+            android:theme="@style/Theme.LifeDrive.ShareReceiver" android:excludeFromRecents="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity>
         <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.exports"
             android:exported="false" android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/export_paths" />

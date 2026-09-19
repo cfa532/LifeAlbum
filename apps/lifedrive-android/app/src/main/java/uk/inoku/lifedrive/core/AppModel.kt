@@ -43,7 +43,8 @@ class AppModel(val context: Context) {
     private var uploadObserver: Job? = null
     var incomingLink by mutableStateOf<Uri?>(null)
     var grid by mutableStateOf(preferences.getBoolean("grid", true))
-    var sort by mutableStateOf(preferences.getString("sort", "Name") ?: "Name")
+    var sort by mutableStateOf(preferences.getString("sort", "Date") ?: "Date")
+    var sortAscending by mutableStateOf(preferences.getBoolean("sortAscending", false))
     var searchContents by mutableStateOf(preferences.getBoolean("searchContents", false))
     var pendingPaths by mutableStateOf<Set<String>>(emptySet()); private set
     private var generation = 0L
@@ -60,13 +61,62 @@ class AppModel(val context: Context) {
     var isForeground by mutableStateOf(false); private set
     private val writeMutex = Mutex()
     init {
+        loadObservedTimes()
         try { identity = store.load(); pairing = identity == null; restoreCache() }
         catch (_: Exception) { message = "The saved identity could not be opened. Its Android Keystore key is unavailable." }
         observeUploads(); resumeUploads()
     }
     fun client(area: String = "files") = DriveClient(context, identity ?: error("Connect to your node first."), area)
     fun settings() = context.getSharedPreferences("sync-${identity?.scope ?: "unpaired"}", Context.MODE_PRIVATE)
-    fun setDisplay() { preferences.edit().putBoolean("grid", grid).putString("sort", sort).putBoolean("searchContents", searchContents).apply() }
+    fun setDisplay() { preferences.edit().putBoolean("grid", grid).putString("sort", sort).putBoolean("sortAscending", sortAscending).putBoolean("searchContents", searchContents).apply() }
+
+    // The date order mirrors iOS: Leither listings carry no modification
+    // times, so recency is this phone's own record of when a path first
+    // appeared, advanced when one of this phone's changes lands on it.
+    // Anything never seen counts as the oldest. Keys carry the storage area
+    // so the backup tree and the files tree never share a stamp.
+    private val seenPreferences = context.getSharedPreferences("observed-times", Context.MODE_PRIVATE)
+    private var firstSeen = mutableMapOf<String, Long>()
+    private fun observedKey(item: DriveObject) = "${if (item.area == "backups") "backups:" else "files:"}${item.path}"
+    private fun observedTime(item: DriveObject) = firstSeen[observedKey(item)] ?: Long.MIN_VALUE
+    private fun loadObservedTimes() {
+        firstSeen = runCatching {
+            val stored = JSONObject(seenPreferences.getString("times", "{}")!!)
+            stored.keys().asSequence().associateWith { stored.getLong(it) }.toMutableMap()
+        }.getOrDefault(mutableMapOf())
+    }
+    private fun persistObservedTimes() {
+        seenPreferences.edit().putString("times", JSONObject(firstSeen.toMap()).toString()).apply()
+    }
+    /** First-seen only: restamping every listing would reshuffle the order on each refresh. */
+    private fun noteSeen(items: List<DriveObject>) {
+        val now = System.currentTimeMillis()
+        var touched = false
+        for (item in items) {
+            val key = observedKey(item)
+            if (key !in firstSeen) { firstSeen[key] = now; touched = true }
+        }
+        if (touched) persistObservedTimes()
+    }
+    /** A change of ours just landed, so its results are the newest things on the drive from this phone's point of view. */
+    private fun noteChanged(items: List<DriveObject>) {
+        val now = System.currentTimeMillis()
+        items.forEach { firstSeen[observedKey(it)] = now }
+        persistObservedTimes()
+    }
+
+    /** The Files ordering, as on iOS: folders first, then the chosen key in
+     * the chosen direction, with a case-insensitive name tiebreak. */
+    fun compareFiles(left: DriveObject, right: DriveObject): Int {
+        if (left.folder != right.folder) return if (left.folder) -1 else 1
+        val ascending = when (sort) {
+            "Size" -> if (left.size != right.size) left.size.compareTo(right.size) else left.name.compareTo(right.name, true)
+            "Type" -> { val leftKind = kind(left.name); val rightKind = kind(right.name); if (leftKind != rightKind) leftKind.compareTo(rightKind) else left.name.compareTo(right.name, true) }
+            "Date" -> { val leftTime = observedTime(left); val rightTime = observedTime(right); if (leftTime != rightTime) leftTime.compareTo(rightTime) else left.name.compareTo(right.name, true) }
+            else -> left.name.compareTo(right.name, true)
+        }
+        return if (sortAscending) ascending else -ascending
+    }
     fun work(block: suspend () -> Unit): Job = scope.launch {
         val expected = generation
         try { block() } catch (e: CancellationException) { throw e }
@@ -98,6 +148,7 @@ class AppModel(val context: Context) {
             CoverCache.forget(context, held.scope)
             TextPeek.forget(context, held.scope)
             File(context.filesDir, "upload-queue/${held.scope}").deleteRecursively()
+            seenPreferences.edit().clear().commit(); firstSeen.clear()
             if (held.transport == "legacy") withContext(Dispatchers.IO) { LegacySession.close(held, NodeResolver(context, held.node)) }
         }
         store.forget(); identity = null
@@ -113,6 +164,7 @@ class AppModel(val context: Context) {
         runCatching {
             val cached = JSONObject(cache().getString("snapshot", "{}")!!)
             objects = cached.rows("files").map { DriveObject(it) }; backups = cached.rows("backups").map { DriveObject(it, "backups") }
+            noteSeen(objects); noteSeen(backups)
             trash = cached.rows("trash").map { DriveObject(it) }; backupTrash = cached.rows("backupTrash").map { DriveObject(it, "backups") }
             hasFilesListing = cached.optBoolean("hasFilesListing", objects.isNotEmpty())
             devices = cached.rows("devices"); members = cached.rows("members")
@@ -154,10 +206,10 @@ class AppModel(val context: Context) {
             try {
                 val listed = withContext(Dispatchers.IO) { files.list() }
                 if (expected != generation || before != revision || pendingPaths.isNotEmpty()) return@launch
-                objects = listed; hasFilesListing = true; saveCache()
+                objects = listed; hasFilesListing = true; noteSeen(listed); saveCache()
                 val others = withContext(Dispatchers.IO) { coroutineScope { listOf(async { files.list(true) }, async { backup.list() }, async { backup.list(true) }).awaitAll() } }
                 if (expected == generation && before == revision && pendingPaths.isEmpty()) {
-                    trash = others[0]; backups = others[1]; backupTrash = others[2]
+                    trash = others[0]; backups = others[1]; noteSeen(others[1]); backupTrash = others[2]
                     saveCache()
                     context.contentResolver.notifyChange(DocumentsContract.buildRootsUri("${context.packageName}.documents"), null)
                 }
@@ -272,7 +324,7 @@ class AppModel(val context: Context) {
                     val listingClient = client(area)
                     val updated = withContext(Dispatchers.IO) { listingClient.list() }
                     val updatedTrash = withContext(Dispatchers.IO) { listingClient.list(true) }
-                    if (expected == generation) { setListing(area, updated); setListing(area, updatedTrash, true); saveCache() }
+                    if (expected == generation) { setListing(area, updated); setListing(area, updatedTrash, true); noteSeen(updated); if (op == "trash_restore" && item != null) noteChanged(listOf(item)); saveCache() }
                     if (op in listOf("object_copy", "backup_copy_to_files")) toast = "Copied to ${values["destination_parent"]}"
                 }
             } catch (e: Exception) {
@@ -295,6 +347,7 @@ class AppModel(val context: Context) {
                 pendingPaths = setOf(item.id); revision++
                 val c = client(if (action == "Copy to Files") "files" else item.area)
                 withContext(Dispatchers.IO) { c.call(op, mapOf(key to item.readPath, "destination_parent" to destination, "name" to item.name)) }
+                if (op == "trash_restore") noteChanged(listOf(item))
                 completed++
             }
             if (action.startsWith("Copy")) toast = "Copied $completed items"
@@ -339,7 +392,11 @@ class AppModel(val context: Context) {
     }
     fun resumeUploads() {
         val held = identity ?: return
-        work { Uploads.resume(context, held) }
+        work {
+            val shared = uk.inoku.lifedrive.platform.PendingShares.drain(context, held)
+            if (shared > 0) toast = "Uploading $shared shared file${if (shared == 1) "" else "s"}…"
+            Uploads.resume(context, held)
+        }
     }
     private fun observeUploads() {
         uploadObserver?.cancel()

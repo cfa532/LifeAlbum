@@ -1,1 +1,6 @@
-<paths><cache-path name="exports" path="exports/" /></paths>
+<paths>
+    <cache-path name="exports" path="exports/" />
+    <!-- PendingShares hands its staged copies to the upload queue as content
+         URIs, the same shape every other upload reads. -->
+    <files-path name="pending-shares" path="pending-shares/" />
+</paths>

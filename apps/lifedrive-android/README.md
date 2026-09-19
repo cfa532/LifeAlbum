@@ -53,6 +53,7 @@ not configured; the APK uses Android's local development signing identity.
 | Incoming shared links | `lifedrive://ipfs/...`, `lifedrive://share/...`, and matching HTTPS links; public resolution and pin/import to the user's node |
 | Settings | Device name, node/version, username, storage usage/limit, forget identity, transfer retry controls |
 | System Files integration | Opt-in Android DocumentsProvider: browse, read, create files/folders, and replace content with expected-version protection |
+| Receiving shared files | `ShareReceiverActivity` answers `SEND`, `SEND_MULTIPLE` and `VIEW content:` for any type, so the system share sheet and every "open with" chooser offer LifeDrive. Files are taken while the share grant is open behind a small progress card, then queued as ordinary background uploads into `Shared/<sending app>` — the referrer names the sender, mapped like the iOS bundle identifiers, with `Shared` itself when it does not. An unpaired phone stages the files (`PendingShares`) and drains them into the queue on the next open. The node creates the folders. |
 
 Platform labels use “My Android” and “Android Files”; stored backup source
 directories remain `Photos` and `Files`, so either phone platform can browse

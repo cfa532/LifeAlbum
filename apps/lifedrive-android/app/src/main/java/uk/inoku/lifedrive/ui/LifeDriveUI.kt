@@ -308,7 +308,7 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
     val visible = all.filter { item ->
         if (query.isNotBlank()) !item.folder && (path == "/" || item.path.startsWith("$path/")) && (item.name.contains(query, true) || item.id in contentMatches)
         else deleted || item.parent == path
-    }.sortedWith(compareBy<DriveObject> { !it.folder }.thenComparator { a, b -> when (model.sort) { "Size" -> b.size.compareTo(a.size).takeIf { it != 0 } ?: a.name.compareTo(b.name, true); "Type" -> a.mime.compareTo(b.mime).takeIf { it != 0 } ?: a.name.compareTo(b.name, true); else -> a.name.compareTo(b.name, true) } })
+    }.sortedWith(Comparator { a, b -> model.compareFiles(a, b) })
     fun goBack() { if (query.isNotEmpty()) query = "" else if (deleted && !initialTrash) deleted = false else if (path != initialPath) path = parentOf(path) else back?.invoke() }
     BackHandler(query.isNotEmpty() || path != initialPath || (deleted && !initialTrash)) { goBack() }
     // Browsing sits on the plain background, as the iOS file list does; grouped
@@ -318,7 +318,10 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
     Column(Modifier.fillMaxSize()) {
         PageBar(if (deleted) { if (area == "backups") "Backup Trash" else "Trash" } else if (path == "/") "Files" else path.substringAfterLast('/'),
             if (back != null || path != initialPath || deleted || query.isNotEmpty()) ::goBack else null, page) {
-            if ((model.refreshInFlight && !model.refreshing) || searching) CircularProgressIndicator(Modifier.padding(12.dp).size(20.dp), strokeWidth = 2.dp)
+            // Only content search shows a spinner here. The quiet revalidation
+            // refresh that runs when the app comes forward works silently;
+            // pull-to-refresh already has its own indicator.
+            if (searching) CircularProgressIndicator(Modifier.padding(12.dp).size(20.dp), strokeWidth = 2.dp)
             if (!deleted && area == "files") {
                 IconButton(onClick = { photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }, enabled = model.identity != null && !model.busy) { Icon(Icons.Outlined.AddPhotoAlternate, "Upload photos and videos") }
                 IconButton(onClick = { uploader.launch(arrayOf("*/*")) }, enabled = model.identity != null && !model.busy) { Icon(Icons.Outlined.NoteAdd, "Upload files") }
@@ -327,14 +330,23 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
                 IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "File options") }
                 DropdownMenu(menu, { menu = false }) {
                     DropdownMenuItem(text = { Text("Search") }, onClick = { menu = false; searchDialog = true }, leadingIcon = { Icon(Icons.Outlined.Search, null) })
+                    HorizontalDivider()
+                    // The same sectioning as iOS: bare sort rows, then view and
+                    // selection together, then the folder actions. Tapping the
+                    // row that already orders the list flips its direction.
+                    listOf("Date" to Icons.Outlined.Schedule, "Name" to Icons.Outlined.SortByAlpha, "Size" to Icons.Outlined.Straighten, "Type" to Icons.Outlined.Category).forEach { (sort, icon) ->
+                        DropdownMenuItem(text = { Text(sort) }, leadingIcon = { Icon(icon, null) },
+                            trailingIcon = { if (model.sort == sort) Icon(if (model.sortAscending) Icons.Outlined.ArrowUpward else Icons.Outlined.ArrowDownward, if (model.sortAscending) "Ascending" else "Descending") },
+                            onClick = {
+                                if (model.sort == sort) model.sortAscending = !model.sortAscending
+                                else model.sort = sort
+                                model.setDisplay(); menu = false
+                            })
+                    }
+                    HorizontalDivider()
                     DropdownMenuItem(text = { Text(if (model.grid) "List view" else "Grid view") },
                         leadingIcon = { Icon(if (model.grid) Icons.AutoMirrored.Outlined.List else Icons.Outlined.GridView, null) },
                         onClick = { model.grid = !model.grid; model.setDisplay(); menu = false })
-                    listOf("Name" to Icons.Outlined.SortByAlpha, "Size" to Icons.Outlined.Straighten, "Type" to Icons.Outlined.Category).forEach { (sort, icon) ->
-                        DropdownMenuItem(text = { Text("Sort by $sort") }, leadingIcon = { Icon(icon, null) },
-                            trailingIcon = { if (model.sort == sort) Icon(Icons.Outlined.Check, "Selected", tint = MaterialTheme.colorScheme.primary) },
-                            onClick = { model.sort = sort; model.setDisplay(); menu = false })
-                    }
                     DropdownMenuItem(text = { Text("Select") }, leadingIcon = { Icon(Icons.Outlined.CheckBox, null) }, enabled = visible.isNotEmpty(), onClick = { selecting = true; menu = false })
                     if (!deleted && area == "files") {
                         HorizontalDivider()

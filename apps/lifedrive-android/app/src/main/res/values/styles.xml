@@ -8,4 +8,12 @@
         <item name="android:colorAccent">#007AFF</item>
         <item name="android:windowActionModeOverlay">true</item>
     </style>
+    <!-- A dimmed transparent overlay: the share receiver shows a small progress
+         card while it copies what was shared, then finishes back to the sender. -->
+    <style name="Theme.LifeDrive.ShareReceiver">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">true</item>
+        <item name="android:windowAnimationStyle">@android:style/Animation.Dialog</item>
+    </style>
 </resources>

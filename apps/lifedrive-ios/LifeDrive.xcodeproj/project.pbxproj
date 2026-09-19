@@ -17,6 +17,8 @@
 		B3000006 /* LifeDrive/Core/NodeEndpoint.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000006 /* LifeDrive/Core/NodeEndpoint.swift */; };
 		B3000007 /* LifeDrive/Core/QRLoginEnvelope.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000007 /* LifeDrive/Core/QRLoginEnvelope.swift */; };
 		B3000008 /* LifeDrive/Models/DriveModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000008 /* LifeDrive/Models/DriveModels.swift */; };
+		D1000002 /* LifeDriveShare.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = D1000001 /* LifeDriveShare.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		D3000000 /* Shared/SharedInbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2000000 /* Shared/SharedInbox.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -26,6 +28,13 @@
 			proxyType = 1;
 			remoteGlobalIDString = B1000040;
 			remoteInfo = LifeDriveFileProvider;
+		};
+		D1000004 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A1000000 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = D1000040;
+			remoteInfo = LifeDriveShare;
 		};
 /* End PBXContainerItemProxy section */
 
@@ -37,6 +46,7 @@
 			dstSubfolderSpec = 13;
 			files = (
 				B1000002 /* LifeDriveFileProvider.appex in Embed App Extensions */,
+				D1000002 /* LifeDriveShare.appex in Embed App Extensions */,
 			);
 			name = "Embed App Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -55,6 +65,8 @@
 		B2000006 /* LifeDrive/Core/NodeEndpoint.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LifeDrive/Core/NodeEndpoint.swift; sourceTree = SOURCE_ROOT; };
 		B2000007 /* LifeDrive/Core/QRLoginEnvelope.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LifeDrive/Core/QRLoginEnvelope.swift; sourceTree = SOURCE_ROOT; };
 		B2000008 /* LifeDrive/Models/DriveModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LifeDrive/Models/DriveModels.swift; sourceTree = SOURCE_ROOT; };
+		D1000001 /* LifeDriveShare.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = LifeDriveShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		D2000000 /* Shared/SharedInbox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Shared/SharedInbox.swift; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -71,6 +83,13 @@
 				Info.plist,
 			);
 			target = B1000040 /* LifeDriveFileProvider */;
+		};
+		D1000011 /* Exceptions for "LifeDriveShare" folder in "LifeDriveShare" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = D1000040 /* LifeDriveShare */;
 		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
@@ -96,6 +115,14 @@
 			path = Shared;
 			sourceTree = "<group>";
 		};
+		D1000010 /* LifeDriveShare */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				D1000011 /* Exceptions for "LifeDriveShare" folder in "LifeDriveShare" target */,
+			);
+			path = LifeDriveShare;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -113,6 +140,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		D1000042 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -123,6 +157,7 @@
 				B1000010 /* LifeDriveFileProvider */,
 				B1000012 /* Shared */,
 				B1000013 /* Shared app sources */,
+				D1000010 /* LifeDriveShare */,
 				A1000031 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -132,6 +167,7 @@
 			children = (
 				A1000001 /* LifeDrive.app */,
 				B1000001 /* LifeDriveFileProvider.appex */,
+				D1000001 /* LifeDriveShare.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -148,6 +184,7 @@
 				B2000006 /* LifeDrive/Core/NodeEndpoint.swift */,
 				B2000007 /* LifeDrive/Core/QRLoginEnvelope.swift */,
 				B2000008 /* LifeDrive/Models/DriveModels.swift */,
+				D2000000 /* Shared/SharedInbox.swift */,
 			);
 			name = "Shared app sources";
 			sourceTree = "<group>";
@@ -168,6 +205,7 @@
 			);
 			dependencies = (
 				B1000005 /* PBXTargetDependency */,
+				D1000005 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				A1000010 /* LifeDrive */,
@@ -197,6 +235,26 @@
 			name = LifeDriveFileProvider;
 			productName = LifeDriveFileProvider;
 			productReference = B1000001 /* LifeDriveFileProvider.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		D1000040 /* LifeDriveShare */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = D1000050 /* Build configuration list for PBXNativeTarget "LifeDriveShare" */;
+			buildPhases = (
+				D1000041 /* Sources */,
+				D1000042 /* Frameworks */,
+				D1000043 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				D1000010 /* LifeDriveShare */,
+			);
+			name = LifeDriveShare;
+			productName = LifeDriveShare;
+			productReference = D1000001 /* LifeDriveShare.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
@@ -230,6 +288,7 @@
 			targets = (
 				A1000040 /* LifeDrive */,
 				B1000040 /* LifeDriveFileProvider */,
+				D1000040 /* LifeDriveShare */,
 			);
 		};
 /* End PBXProject section */
@@ -243,6 +302,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		B1000043 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D1000043 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -275,6 +341,14 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		D1000041 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				D3000000 /* Shared/SharedInbox.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -282,6 +356,11 @@
 			isa = PBXTargetDependency;
 			target = B1000040 /* LifeDriveFileProvider */;
 			targetProxy = B1000004 /* PBXContainerItemProxy */;
+		};
+		D1000005 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = D1000040 /* LifeDriveShare */;
+			targetProxy = D1000004 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -422,6 +501,52 @@
 			};
 			name = Release;
 		};
+		D1000051 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Signing/LifeDriveShare.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 27;
+				DEVELOPMENT_TEAM = 96LBXG78A7;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = LifeDriveShare/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 0.7.25;
+				PRODUCT_BUNDLE_IDENTIFIER = uk.inoku.lifedrive.share;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		D1000052 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Signing/LifeDriveShare.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 27;
+				DEVELOPMENT_TEAM = 96LBXG78A7;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = LifeDriveShare/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 0.7.25;
+				PRODUCT_BUNDLE_IDENTIFIER = uk.inoku.lifedrive.share;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -448,6 +573,15 @@
 			buildConfigurations = (
 				B1000051 /* Debug */,
 				B1000052 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		D1000050 /* Build configuration list for PBXNativeTarget "LifeDriveShare" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				D1000051 /* Debug */,
+				D1000052 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

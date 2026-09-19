@@ -4,6 +4,9 @@ struct SettingsView: View {
     @EnvironmentObject private var model: AppModel
     @State private var editor: SettingsEditorDraft?
     @State private var confirmingForget = false
+    @State private var showInFiles = false
+    @State private var filesBusy = true
+    @State private var filesError: String?
     /// Renewed each time the page appears, so the form is rebuilt scrolled to
     /// the top -- large title included -- instead of where it was left.
     @State private var formID = UUID()
@@ -46,6 +49,12 @@ struct SettingsView: View {
                  ? "The key is removed from this phone's Keychain. Your recovery file can pair it again."
                  : "To reconnect you will need an invitation from another paired device, or the node operator.")
         }
+        .alert("Files integration",
+               isPresented: Binding(get: { filesError != nil }, set: { if !$0 { filesError = nil } })) {
+            Button("OK", role: .cancel) { filesError = nil }
+        } message: {
+            Text(filesError ?? "")
+        }
     }
 
     private var settingsForm: some View {
@@ -83,6 +92,35 @@ struct SettingsView: View {
                     NavigationLink { SharingView() } label: {
                         LabeledContent("Sharing", value: model.pending.isEmpty ? "" : "\(model.pending.count) to approve")
                     }
+                }
+            }
+
+            // Household-only, like the capability it gates: the file provider
+            // reads the household credential from the shared Keychain group.
+            if let credential = model.identity?.household {
+                Section {
+                    Toggle("Show LifeDrive in Apple Files", isOn: Binding(get: { showInFiles }, set: { value in
+                        filesBusy = true
+                        Task {
+                            do {
+                                try await FilesIntegration.shared.setEnabled(value, credential: credential)
+                                showInFiles = value
+                            } catch {
+                                filesError = error.localizedDescription
+                                showInFiles = await FilesIntegration.shared.enabled(for: credential)
+                            }
+                            filesBusy = false
+                        }
+                    }))
+                    .disabled(filesBusy)
+                    .task {
+                        showInFiles = await FilesIntegration.shared.enabled(for: credential)
+                        filesBusy = false
+                    }
+                } header: {
+                    Text("Files integration")
+                } footer: {
+                    Text("Adds LifeDrive as a location in the Files app, where you can browse, open and save your drive. It runs independently of Auto sync.")
                 }
             }
 

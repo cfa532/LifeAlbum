@@ -2,6 +2,28 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<!-- The plain single entry is deliberate: picking LifeDrive in the
+	     Open-In menu opens it directly and saves the file. An Owner-rank
+	     entry over concrete content types was tried to reach the share
+	     sheet's suggestion row and was worse both ways -- undeclared UTI
+	     identifiers made LaunchServices drop the registration entirely, and
+	     the Owner presentation added an intermediate page before LifeDrive
+	     opened. -->
+	<key>CFBundleDocumentTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>All files</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>public.data</string>
+			</array>
+		</dict>
+	</array>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>

@@ -13,8 +13,6 @@ struct AutoSyncView: View {
     @State private var consentScope: UUID?
     @State private var folderScope: UUID?
     @State private var help: HelpSection?
-    @State private var showInFiles = false
-    @State private var filesBusy = true
 
     private enum HelpSection: String, Identifiable {
         case photos, files
@@ -75,28 +73,6 @@ struct AutoSyncView: View {
 
             Section {
                 Toggle("Wi-Fi only", isOn: Binding(get: { sync.wifiOnly }, set: { sync.setWiFiOnly($0) }))
-                // Adds LifeDrive as a location in Apple's Files app. A stopped
-                // background backup still shows in the status line above.
-                if let credential = model.identity?.household {
-                    Toggle("Show LifeDrive in Apple Files", isOn: Binding(get: { showInFiles }, set: { value in
-                        filesBusy = true
-                        Task {
-                            do {
-                                try await FilesIntegration.shared.setEnabled(value, credential: credential)
-                                showInFiles = value
-                            } catch {
-                                sync.error = error.localizedDescription
-                                showInFiles = await FilesIntegration.shared.enabled(for: credential)
-                            }
-                            filesBusy = false
-                        }
-                    }))
-                    .disabled(filesBusy)
-                    .task {
-                        showInFiles = await FilesIntegration.shared.enabled(for: credential)
-                        filesBusy = false
-                    }
-                }
             }
 
             Section("Destination") {

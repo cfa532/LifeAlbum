@@ -134,7 +134,6 @@ final class AppModel: ObservableObject {
         }
 #endif
         await adopt(stored)
-        resumeUploads()
 #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("--files-integration-check") {
             await FilesIntegrationCheck.run(identity: stored)
@@ -312,6 +311,7 @@ final class AppModel: ObservableObject {
         uploadWorker?.cancel()
         uploadQueue = []
         if let scope = identity?.cacheIdentity { PendingUploads.forget(scope: scope) }
+        SharedInbox.clear()
         await client?.signOut()
         if let nodeID = identity?.cacheIdentity {
             DriveListingCache.forget(nodeID: nodeID)
@@ -394,6 +394,10 @@ final class AppModel: ObservableObject {
             reportRefresh(error, automatically: true)
             if isForeground && Self.isConnectionFailure(error) { scheduleForegroundRefresh() }
         }
+        // The launch-time scenePhase event fires before the identity has
+        // loaded, so files the share extension left while the app was closed
+        // start here rather than waiting for the next foreground transition.
+        importSharedInbox()
     }
 
     // MARK: - Reading
@@ -408,19 +412,55 @@ final class AppModel: ObservableObject {
         refreshSequence += 1
         if active {
             scheduleForegroundRefresh()
-            resumeUploads()
+            importSharedInbox()
         }
     }
 
-    /// Continues uploads an interruption stopped. A worker still unwinding from
-    /// that interruption finishes first, so the retry starts a fresh pass.
-    private func resumeUploads() {
-        guard !uploadQueue.isEmpty else { return }
+    /// Stages what the share extension received while this app was closed,
+    /// then continues any upload an interruption stopped. A worker still
+    /// unwinding from that interruption finishes first, so the retry starts a
+    /// fresh pass that sees these files too.
+    private func importSharedInbox() {
+        guard !SharedInbox.isEmpty || !uploadQueue.isEmpty else { return }
         let unwinding = uploadWorker
         Task { [weak self] in
             await unwinding?.value
-            await self?.runUploads()
+            await self?.stageSharedInbox()
         }
+    }
+
+    /// Each file another app shared becomes an ordinary queued upload into
+    /// the folder named after that app; the node creates the folder.
+    private func stageSharedInbox() async {
+        guard let scope = identity?.cacheIdentity else { return }
+        var imported = 0
+        for record in SharedInbox.load() {
+            // A crash between saving the queue and clearing the inbox leaves
+            // both copies; the queue already holds this file.
+            if uploadQueue.contains(where: { $0.parentPath == "/" + record.folder && $0.name == record.name }) {
+                SharedInbox.remove(record)
+                continue
+            }
+            let source = SharedInbox.fileURL(for: record)
+            guard FileManager.default.fileExists(atPath: source.path) else {
+                SharedInbox.remove(record)
+                continue
+            }
+            do {
+                uploadQueue.append(try PendingUploads.stage(source, into: "/" + record.folder,
+                                                            kind: driveKind(for: record.name), scope: scope))
+                PendingUploads.save(uploadQueue, scope: scope)
+                imported += 1
+                SharedInbox.remove(record)
+            } catch {
+                // The shared copy stays; a later foreground pass retries.
+                report(error)
+            }
+        }
+        if imported > 0 {
+            showToast("Uploading \(imported) shared file\(imported == 1 ? "" : "s")…")
+        }
+        await runUploads()
     }
 
     private func scheduleForegroundRefresh() {
@@ -1075,6 +1115,29 @@ final class AppModel: ObservableObject {
         uploadQueue.removeAll { $0.id == job.id }
         PendingUploads.save(uploadQueue, scope: scope)
         PendingUploads.discard(job, scope: scope)
+    }
+
+    // MARK: - Receiving
+
+    /// A file another app handed over through the system Open-In list. iOS
+    /// copies it into this app's Inbox and opens LifeDrive, so the file joins
+    /// the share inbox and uploads like any share. Unlike the share sheet,
+    /// this flow never names the sending app, so the folder is the generic
+    /// one.
+    func openedDocument(at url: URL) {
+        do {
+            _ = try SharedInbox.receive(url, folder: SharedInbox.folderName(hostBundleID: nil))
+        } catch {
+            showToast("LifeDrive could not save the opened file: \(error.localizedDescription)")
+            return
+        }
+        // The Inbox copy is this app's to clean once the shared one exists.
+        try? FileManager.default.removeItem(at: url)
+        guard identity != nil else {
+            showToast("Saved. It uploads once this phone is paired.")
+            return
+        }
+        importSharedInbox()
     }
 
     // MARK: - Sharing

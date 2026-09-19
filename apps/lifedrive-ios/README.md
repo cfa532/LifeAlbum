@@ -280,7 +280,7 @@ and [cancellable photo-resource requests](https://developer.apple.com/documentat
 
 The development build embeds a replicated File Provider extension. For a
 household identity, open **Settings → Files integration → Show LifeDrive in
-Files**, then enable LifeDrive in the Files app's Browse → ⋯ → Edit list.
+Apple Files**, then enable LifeDrive in the Files app's Browse → ⋯ → Edit list.
 The location supports browsing the personal drive, opening/downloading files,
 and saving new files and folders with their original names. This opt-in is
 independent of Auto sync and its Wi-Fi policy; transfers from Files can use
@@ -309,6 +309,51 @@ before removing the domain. Existing app-only identity records are preserved.
 See [implementation and device handoff](../../docs/LIFEDRIVE_IOS_FILES_PROVIDER.md)
 for signing requirements, limitations and remaining checks.
 
+## Receiving shared files
+
+Two system entry points feed one inbox. A share extension (`LifeDriveShare`,
+`uk.inoku.lifedrive.share`) puts LifeDrive in the system share sheet for files,
+images and videos; choosing it copies what was shared into the app-group
+container and shows what was kept. (The extension's activation rule is the
+string `TRUE`, inside `NSExtensionAttributes`. A typed rule counting
+files/images/movies never matched WeChat, whose attachments carry proprietary
+type identifiers that count as none of the three; a rule placed outside
+`NSExtensionAttributes` matches nothing at all. Non-file shares reach the
+extension and are told there is nothing to save.) The app also declares one
+`CFBundleDocumentTypes` entry — `public.data` at Alternate rank — which puts
+LifeDrive in the "Open file in other apps" menu, where picking it opens
+LifeDrive directly and saves the file. This plain configuration is
+deliberate: an Owner-rank entry over concrete content types was tried to
+reach the share sheet's suggestion row and was worse both ways — undeclared
+UTI identifiers made LaunchServices drop the registration entirely, and with
+Owner rank the system inserted an intermediate page before LifeDrive opened.
+
+Neither entry point touches the network from the extension or the open: the
+next time LifeDrive runs — brought back to the front, or launched — the app
+stages those files as ordinary queued uploads and sends them through the
+existing resumable transfer path. Every received file lands under `Shared` in
+the drive. The share sheet names its host, so those files go one level deeper,
+into `Shared/WeChat`, `Shared/Photos` and so on — known publishers through a
+fixed map, unknown ones by the last component of their bundle identifier. The
+Open-In menu hands over a bare copy with no sender identity (iOS offers none
+there to a SwiftUI app), so those files stay in `Shared` itself. The node
+creates the folders on first upload. Forgetting the identity drops files still
+waiting in the inbox, matching how interrupted manual uploads are treated.
+
+The share sheet's host name comes from `NSExtensionContext`'s undocumented
+`_hostBundleIdentifier` property, the only signal iOS offers there. For the
+Open-In menu nothing exists to read: SwiftUI's `onOpenURL` carries only the
+URL, and the app-delegate `open` callback that carries `sourceApplication` is
+documented as not being called for scene-based apps. (A device probe built to
+verify this never got far enough — a helper app's URL open was not delivered
+by CoreDevice launching, so the question is settled from documentation, not
+measurement.) The `_hostBundleIdentifier` use would not pass App Store review;
+this app is sideloaded.
+
+This change has build and bundle validation plus one on-device Open-In pass
+(WeChat → LifeDrive → `Shared`); the share-sheet path, per-app subfolders and
+the background-to-foreground upload have not been exercised on a device.
+
 ## Building
 
 ```bash
@@ -319,9 +364,11 @@ xcodebuild -project apps/lifedrive-ios/LifeDrive.xcodeproj -scheme LifeDrive \
 No package manager and no dependencies. The Xcode project uses a synchronized
 file-system group, so a new file under `LifeDrive/` joins the app target by
 existing; `Info.plist` is the one membership exception. `LifeDriveFileProvider/`
-is a separate embedded extension target, `Shared/` belongs to both targets,
-and selected existing Core/Models files are explicitly compiled into the
-extension. Signing entitlements live under `Signing/`.
+and `LifeDriveShare/` are separate embedded extension targets, `Shared/`
+belongs to the app and the file provider, and selected existing Core/Models
+files plus `Shared/SharedInbox.swift` are explicitly compiled into the
+extensions that need them.
+Signing entitlements live under `Signing/`.
 
 Keep normal code signing enabled when installing simulator builds. Building with
 `CODE_SIGNING_ALLOWED=NO` omits the simulator application-identifier entitlement,

@@ -11,7 +11,11 @@ struct LifeDriveApp: App {
                 .environmentObject(model)
                 .task { await model.start() }
                 .onOpenURL { url in
-                    if let link = SharedFileLink(url: url) { model.sharedFileLink = link }
+                    if url.isFileURL {
+                        model.openedDocument(at: url)
+                    } else if let link = SharedFileLink(url: url) {
+                        model.sharedFileLink = link
+                    }
                 }
                 .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
                     if let url = activity.webpageURL, let link = SharedFileLink(url: url) {

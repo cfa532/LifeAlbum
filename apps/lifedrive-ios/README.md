@@ -351,8 +351,12 @@ measurement.) The `_hostBundleIdentifier` use would not pass App Store review;
 this app is sideloaded.
 
 This change has build and bundle validation plus one on-device Open-In pass
-(WeChat → LifeDrive → `Shared`); the share-sheet path, per-app subfolders and
-the background-to-foreground upload have not been exercised on a device.
+(WeChat → LifeDrive → `Shared`), and one simulator share-sheet pass: an app
+presenting the system sheet with a JPEG showed LifeDrive in the
+app-suggestion row. The share-sheet path on a physical device, per-app
+subfolders and the background-to-foreground upload have not been exercised; a
+phone that has seen many reinstalls may also need a reboot before its stale
+extension index shows the extension.
 
 ## Building
 

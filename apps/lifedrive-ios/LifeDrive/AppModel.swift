@@ -120,6 +120,8 @@ final class AppModel: ObservableObject {
         // spinner through a sign-in, an access check, drive_open and a listing
         // to be told what it already knew.
         objects = DriveListingCache.load(nodeID: stored.cacheIdentity)
+        loadObservedTimes()
+        noteSeen(objects)
 #if DEBUG
         // Own the diagnostic task independently of startup-view cancellation
         // and File Provider's background enumeration refresh.
@@ -328,6 +330,8 @@ final class AppModel: ObservableObject {
         foregroundRefresh?.cancel()
         refreshSequence += 1
         fileChanges.removeAll()
+        observedTimes = [:]
+        UserDefaults.standard.removeObject(forKey: Self.observedTimesStoreKey)
         listingRevision += 1
         deviceNameRevision += 1
         renamingDevices.removeAll()
@@ -360,6 +364,7 @@ final class AppModel: ObservableObject {
         autoSync.didReadBackups = { [weak self] listed in
             guard let self, self.sameDevice(as: stored) else { return }
             self.listingRevision += 1
+            self.noteSeen(listed)
             self.backupObjects = self.applyingFileChanges(to: listed, backups: true)
         }
         autoSync.didStoreBackup = { [weak self] object in
@@ -367,6 +372,7 @@ final class AppModel: ObservableObject {
             // Invalidate reads begun before this commit so they cannot erase
             // the new row. This does not wait for a full-library sync to finish.
             self.listingRevision += 1
+            self.noteChanged([object])
             self.backupObjects.removeAll { $0.path == object.path }
             self.backupObjects.append(object)
             self.backupObjects = self.applyingFileChanges(to: self.backupObjects, backups: true)
@@ -498,6 +504,7 @@ final class AppModel: ObservableObject {
                 // or erase a newly created folder. Pending edits also overlay reads
                 // started while their requests are still running.
                 guard isCurrent() else { return }
+                noteSeen(listed)
                 objects = applyingFileChanges(to: listed)
                 if let nodeID = identity?.cacheIdentity { DriveListingCache.save(listed, nodeID: nodeID) }
                 if let credential = identity?.household {
@@ -511,8 +518,9 @@ final class AppModel: ObservableObject {
                     async let backupDeleted = backupClient.listTrash()
                     let backups = try await backupListing
                     let deletedBackups = try await backupDeleted
-                    guard isCurrent() else { return }
-                    backupObjects = applyingFileChanges(to: backups, backups: true)
+                guard isCurrent() else { return }
+                noteSeen(backups)
+                backupObjects = applyingFileChanges(to: backups, backups: true)
                     backupTrash = applyingTrashChanges(to: deletedBackups, backups: true)
                 }
                 let deliveries = try? await client.pendingDeliveries()
@@ -562,15 +570,77 @@ final class AppModel: ObservableObject {
         return false
     }
 
-    /// The same choices the web client offers in its files toolbar.
+    /// The same choices the web client offers in its files toolbar, led by the
+    /// date order it also opens on.
     enum SortOrder: String, CaseIterable, Identifiable {
+        case date = "Date"
         case name = "Name"
         case size = "Size"
         case kind = "Type"
         var id: String { rawValue }
     }
 
-    @Published var sortOrder: SortOrder = .name
+    @Published var sortOrder: SortOrder = .date
+
+    /// Most recent first: a drive reads from the top with what just arrived,
+    /// like the recency order the web client opens on. The Files menu shows
+    /// the direction with an up or down arrow; tapping that row flips it.
+    @Published var sortAscending = false
+
+    /// Leither's file listing carries no modification times, so recency is
+    /// this phone's own record: the moment a path first appeared in a listing,
+    /// advanced whenever one of this phone's changes lands on it. Anything
+    /// never seen counts as the oldest, so a long-standing library keeps a
+    /// stable name order beneath everything recent. Keys carry the storage
+    /// area so the backup tree and the files tree never share a stamp.
+    private static func observedTimeKey(_ path: String, backups: Bool) -> String {
+        (backups ? "backups:" : "files:") + path
+    }
+    private static let observedTimesStoreKey = "lifedrive.observedTimes"
+    private var observedTimes: [String: Date] = [:]
+
+    private func observedTime(_ object: DriveObject) -> Date {
+        observedTimes[Self.observedTimeKey(object.path, backups: object.isBackup)] ?? .distantPast
+    }
+
+    /// First-seen only: restamping a known path on every listing would
+    /// reshuffle the date order each time the drive was refreshed.
+    private func noteSeen(_ listed: [DriveObject]) {
+        let now = Date()
+        var touched = false
+        for object in listed {
+            let key = Self.observedTimeKey(object.path, backups: object.isBackup)
+            if observedTimes[key] == nil {
+                observedTimes[key] = now
+                touched = true
+            }
+        }
+        if touched { persistObservedTimes() }
+    }
+
+    /// A change of ours just landed, so its results are the newest things on
+    /// the drive from this phone's point of view.
+    private func noteChanged(_ objects: [DriveObject]) {
+        guard !objects.isEmpty else { return }
+        let now = Date()
+        for object in objects {
+            observedTimes[Self.observedTimeKey(object.path, backups: object.isBackup)] = now
+        }
+        persistObservedTimes()
+    }
+
+    private func loadObservedTimes() {
+        guard observedTimes.isEmpty,
+              let data = UserDefaults.standard.data(forKey: Self.observedTimesStoreKey),
+              let stored = try? JSONDecoder().decode([String: Date].self, from: data) else { return }
+        observedTimes = stored
+    }
+
+    private func persistObservedTimes() {
+        if let data = try? JSONEncoder().encode(observedTimes) {
+            UserDefaults.standard.set(data, forKey: Self.observedTimesStoreKey)
+        }
+    }
 
     /// Folders first in every order, as the web client lists them: a folder is a
     /// place rather than a thing, so sorting it among files by size reads as
@@ -609,21 +679,36 @@ final class AppModel: ObservableObject {
         return try await FileContentSearch.shared.contains(query, in: object, at: local)
     }
 
-    private func sortedFiles(_ files: [DriveObject]) -> [DriveObject] {
-        files.sorted { left, right in
-            if left.isFolder != right.isFolder { return left.isFolder }
-            switch sortOrder {
-            case .name:
-                return left.displayName.localizedStandardCompare(right.displayName) == .orderedAscending
-            case .size:
-                return left.size == right.size
-                    ? left.displayName.localizedStandardCompare(right.displayName) == .orderedAscending
-                    : left.size > right.size
-            case .kind:
-                return left.kind == right.kind
-                    ? left.displayName.localizedStandardCompare(right.displayName) == .orderedAscending
-                    : left.kind < right.kind
+    /// Ascending order for the chosen key; equal keys fall back to name, in
+    /// either direction, so alphabetization stays stable.
+    private func ascendingOrder(_ left: DriveObject, _ right: DriveObject) -> ComparisonResult {
+        switch sortOrder {
+        case .date:
+            let leftTime = observedTime(left), rightTime = observedTime(right)
+            if leftTime != rightTime {
+                return leftTime < rightTime ? .orderedAscending : .orderedDescending
             }
+            return left.displayName.localizedStandardCompare(right.displayName)
+        case .name:
+            return left.displayName.localizedStandardCompare(right.displayName)
+        case .size:
+            if left.size != right.size {
+                return left.size < right.size ? .orderedAscending : .orderedDescending
+            }
+            return left.displayName.localizedStandardCompare(right.displayName)
+        case .kind:
+            if left.kind != right.kind {
+                return left.kind < right.kind ? .orderedAscending : .orderedDescending
+            }
+            return left.displayName.localizedStandardCompare(right.displayName)
+        }
+    }
+
+    private func sortedFiles(_ files: [DriveObject]) -> [DriveObject] {
+        let direction: ComparisonResult = sortAscending ? .orderedAscending : .orderedDescending
+        return files.sorted { left, right in
+            if left.isFolder != right.isFolder { return left.isFolder }
+            return ascendingOrder(left, right) == direction
         }
     }
 
@@ -1089,6 +1174,7 @@ final class AppModel: ObservableObject {
                     // settles to; this is just what it shows meanwhile.
                     objects.removeAll { $0.path == stored.path }
                     objects.append(stored)
+                    noteChanged([stored])
                     committed = true
                 }
                 finishUpload(job, scope: scope)
@@ -1480,6 +1566,7 @@ final class AppModel: ObservableObject {
     private func finishFileChange(_ token: UUID, succeeded: Bool) {
         guard let change = fileChanges.removeValue(forKey: token) else { return }
         listingRevision += 1
+        if succeeded { noteChanged(change.added) }
         var listed = change.backups ? backupObjects : objects
         var deleted = change.backups ? backupTrash : trashed
         if !succeeded {

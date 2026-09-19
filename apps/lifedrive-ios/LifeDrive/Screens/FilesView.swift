@@ -352,9 +352,27 @@ struct FilesView: View {
                     Label("Search", systemImage: "magnifyingglass")
                 }
                 Divider()
-                Picker("Sort", selection: $model.sortOrder) {
-                    ForEach(AppModel.SortOrder.allCases) { Text($0.rawValue).tag($0) }
+                ForEach(AppModel.SortOrder.allCases) { order in
+                    Button {
+                        // Tapping the row that already orders the list flips
+                        // its direction; any other row takes over the sort.
+                        if model.sortOrder == order {
+                            model.sortAscending.toggle()
+                        } else {
+                            model.sortOrder = order
+                        }
+                    } label: {
+                        HStack {
+                            Text(order.rawValue)
+                            Spacer()
+                            if model.sortOrder == order {
+                                Image(systemName: model.sortAscending ? "arrow.up" : "arrow.down")
+                                    .accessibilityLabel(model.sortAscending ? "Ascending" : "Descending")
+                            }
+                        }
+                    }
                 }
+                Divider()
                 Button {
                     gridView.toggle()
                 } label: {

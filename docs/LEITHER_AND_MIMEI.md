@@ -1,7 +1,7 @@
 # Leither and MiMei Technical Foundation
 
 **Status:** Application-independent technical reference
-**Leither CLI reviewed:** V0.24.02, API contract version 1; commit, pin and node-Files behavior rechecked on V0.24.23 (2026-09-16, section 5.6)  
+**Leither CLI reviewed:** V0.24.02, API contract version 1; commit, pin and node-Files behavior rechecked on V0.24.23 (2026-09-16, section 5.6) and on V0.24.27 (2026-09-19, section 5.7)  
 **Online documentation reviewed:** `vzhan.cn/#doc.html`, August 2026
 **Source repository reviewed:** `github.com/3and4/Leither`, August 2026
 **Reference implementation reviewed:** TweetBackendApp JavaScript and Go MApps, plus TweetWeb's browser RPC client
@@ -323,11 +323,6 @@ pins them as part of the whole tree: 19,616 blocks took 3 m 31 s.
 
 #### Node Files tree performance
 
-- Rechecked on V0.24.27 (2026-09-19, minipc): `FilesRm` no longer requires a
-  node-administrator session; the session that created a tree under
-  `/lifedrive-work` may remove it. `MFSetCid` on a changed root still pins the
-  whole tree (19,756 blocks took 3m44.5s); only an identical, already-pinned
-  root CID is skipped (`IpfsPinAdd skipped … already recursive-pinned`).
 - `FilesStat` on a directory walks its subtree to total the size. On the
   12,210-block drive, `FilesStat("mm://<mid>:last/")` did not return within 45 s.
   Existence checks should list the parent with `FilesLs` instead.
@@ -337,6 +332,61 @@ pins them as part of the whole tree: 19,616 blocks took 3 m 31 s.
   listings still answered in 353 ms. Anything built on `FilesCopy`, `FilesFlush`
   or work-tree paths stalls node-wide in that state.
 - `Leither.log` rotated a 270 MB file every 2–3 minutes during this period.
+
+### 5.7 Improvements and Open Costs Rechecked on V0.24.27
+
+Rechecked on minipc on 2026-09-19, after the node moved from V0.24.23
+(2026-09-16) through V0.24.26 to V0.24.27 (installed 2026-09-19 15:06 CST).
+Two behaviors improved; the commit cost that motivated LifeDrive's commit
+policy did not. The LifeDrive consequences are recorded in
+[LifeDrive Backup Storage Plan](LIFEDRIVE_BACKUP_STORAGE_PLAN.md).
+
+#### `FilesRm` no longer requires a node-administrator session
+
+V0.24.23 refused `FilesRm` for every session but the node administrator's,
+even for a tree the calling household session had created under
+`/lifedrive-work`. LifeDrive's identity service had to borrow a short-lived
+local administrator passport solely to remove its own unpublished staging
+trees. On V0.24.27 a household session creates a tree under `/lifedrive-work`
+and recursively removes it with the same session: verified with a probe that
+logged in through the household authority certificate, created
+`/lifedrive-work/<probe>/nested`, and removed the tree in 1 ms. The
+administrator passport workaround was removed from the identity service in
+LifeDrive 0.7.37.
+
+#### An identical, already-pinned root CID skips the pin
+
+Since the 2026-09-18 upgrade, committing a root CID that is already
+recursively pinned no longer re-walks the tree. The log records it directly:
+
+```text
+[p2p][I] IpfsPinAdd skipped 1/1 CIDs already recursive-pinned
+[p2p][I] IpfsPinAdd done: 1/1 CIDs pinned OK dur=0s
+```
+
+A repeated or retried commit of an unchanged tree is therefore free, where
+V0.24.23 re-pinned every block on every commit. Retries that previously
+doubled the pin load now cost nothing.
+
+#### A changed root still pins the whole tree
+
+The skip compares root CIDs; it is not incremental pinning. A probe copied
+the Mate 30 backup container's `last` (19,756 blocks) into a fresh MiMei and
+committed:
+
+| Commit | Root CID | Measured | Server log |
+|---|---|---|---|
+| First, identical to the already-pinned source root | unchanged | 3 ms | skip path |
+| After adding one empty directory | changed | 3m44.5s | `pin add OK … blocks=19756 dur=3m44.534s` |
+| After adding a second directory | changed | 2m26.4s | `pin add OK … blocks=19756 dur=2m26.404s` |
+
+Small containers now show repeat commits of ~1,000-block trees at 128–164 ms
+(first commit after idle ~7 s), consistent with a per-block walk rather than
+a diff against the previous version. Commit cost therefore still grows with
+the whole MiMei, LifeDrive's quiet-hours commit policy, per-device containers
+and 3-minute commit deadline remain necessary, and incremental pinning (pin
+only the new blocks of a changed root, or pin asynchronously) remains an
+open request to the Leither team.
 
 ## 6. MiMei References
 

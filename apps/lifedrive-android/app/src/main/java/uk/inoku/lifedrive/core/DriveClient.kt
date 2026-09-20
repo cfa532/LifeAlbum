@@ -34,6 +34,16 @@ fun validName(name: String): String {
 fun mime(name: String) = MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase()) ?: "application/octet-stream"
 fun kind(name: String) = when { mime(name).startsWith("image/") -> "image"; mime(name).startsWith("video/") -> "video"; mime(name).startsWith("audio/") -> "audio"; mime(name).startsWith("text/") -> "text"; else -> "file" }
 
+fun validContentID(cid: String): Boolean {
+    val base58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+    return when {
+        cid.startsWith("Qm") -> cid.length == 46 && cid.all { it in base58 }
+        cid.startsWith("b") -> cid.length in 10..128 && cid.drop(1).all { it in "abcdefghijklmnopqrstuvwxyz234567" }
+        cid.startsWith("z") -> cid.length in 10..128 && cid.drop(1).all { it in base58 }
+        else -> false
+    }
+}
+
 class ListingChangedException : IllegalStateException("Files are still changing. Pull to refresh again shortly.")
 
 class DriveClient(private val context: Context, val identity: Credential, val area: String = "files") {
@@ -77,52 +87,37 @@ class DriveClient(private val context: Context, val identity: Credential, val ar
         }
         throw ListingChangedException()
     }
-    suspend fun range(item: DriveObject, start: Long, count: Int): ByteArray {
-        check(start >= 0 && count in 1..(1024 * 1024))
-        if (identity.transport == "legacy") {
-            val out = java.io.ByteArrayOutputStream()
-            while (out.size() < count) {
-                val amount = minOf(524288, count - out.size())
-                val reply = call("file_read", mapOf("path" to item.readPath, "start" to (start + out.size()).toString(), "count" to amount.toString()))
-                val bytes = java.util.Base64.getDecoder().decode(reply.getString("bytes")); check(bytes.size == amount) { "Incomplete file range" }; out.write(bytes)
-            }
-            return out.toByteArray()
+    suspend fun range(item: DriveObject, start: Long, count: Int): ByteArray = ranges(item)(start, count)
+
+    suspend fun previewRange(item: DriveObject, start: Long, count: Int): ByteArray {
+        check(count in 1..524288)
+        return ranges(item)(start, count)
+    }
+
+    private suspend fun signedRange(item: DriveObject, start: Long, count: Int): ByteArray {
+        val out = java.io.ByteArrayOutputStream(count)
+        while (out.size() < count) {
+            val amount = minOf(524288, count - out.size())
+            val reply = call("file_read", mapOf("path" to item.readPath, "content_id" to item.cid,
+                "start" to (start + out.size()).toString(), "count" to amount.toString()))
+            val bytes = java.util.Base64.getDecoder().decode(reply.getString("bytes"))
+            check(bytes.size == amount) { "Incomplete file range" }
+            out.write(bytes)
         }
-        val started = android.os.SystemClock.elapsedRealtime()
-        val url = fileURL(item)
-        val authorized = android.os.SystemClock.elapsedRealtime()
-        val data = fetch(url, start, count)
-        if (uk.inoku.lifedrive.BuildConfig.DEBUG) android.util.Log.d("LifeDriveRange", "Read $start+$count: ticket ${authorized - started}ms, data ${android.os.SystemClock.elapsedRealtime() - authorized}ms")
-        return data
+        return out.toByteArray()
     }
-    /** A ticketed address for the file's bytes. The node honors the ticket for five minutes. */
-    private suspend fun fileURL(item: DriveObject): Uri {
-        check(IdentityStore(context).load()?.scope == identity.scope) { "This file belongs to another identity." }
-        val issued = household.call("file.ticket", mapOf("path" to item.readPath, "storage_area" to area))
-        return if (identity.transport != "leither" && issued.optString("url").isNotEmpty()) {
-            val supplied = Uri.parse(issued.getString("url")); val origin = Uri.parse(identity.endpoint)
-            check(supplied.scheme == origin.scheme && supplied.host == origin.host && supplied.port == origin.port) { "Invalid file ticket origin" }; supplied
-        } else Uri.parse(household.resolver.current() + "/entry").buildUpon().appendQueryParameter("aid", APP_ID)
-            .appendQueryParameter("ver", "last").appendQueryParameter("entry", "household_file").appendQueryParameter("ticket", issued.getString("ticket")).build()
-    }
-    private suspend fun fetch(url: Uri, start: Long, count: Int): ByteArray {
-        val data = Http.request(url.toString(), headers = mapOf("Range" to "bytes=$start-${start + count - 1}"),
-            fingerprint = if (identity.transport == "leither") null else identity.fingerprint, maxBytes = count)
-        check(data.size == count) { "Incomplete file range" }
-        return data
+
+    private suspend fun contentRange(item: DriveObject, start: Long, count: Int): ByteArray {
+        val url = Uri.parse(household.resolver.current()).buildUpon().appendPath("ipfs").appendPath(item.cid).build()
+        return Http.request(url.toString(), headers = mapOf("Range" to "bytes=$start-${start + count - 1}"),
+            maxBytes = count, expectedRange = start..(start + count - 1))
     }
     suspend fun download(item: DriveObject, target: File, progress: suspend (Long, Long) -> Unit = { _, _ -> }) {
         target.parentFile?.mkdirs()
         try { target.outputStream().use { downloadTo(item, it, progress) } }
         catch (e: Exception) { target.delete(); throw e }
     }
-    /**
-     * Fetches the whole file as iOS does: one ticket, reused until shortly
-     * before it expires, and the listing's size as the length. There is no
-     * separate file_get_info and no confirming listing afterwards; each was a
-     * trip through the node's interpreter, and together they made opening a
-     * 165 KB photo take about three seconds.
-     */
+    /** Reads immutable content directly from the node, without a ticket or metadata probe. */
     suspend fun downloadTo(item: DriveObject, output: OutputStream, progress: suspend (Long, Long) -> Unit = { _, _ -> }) {
         check(!item.folder)
         val size = item.size; check(size >= 0)
@@ -135,25 +130,32 @@ class DriveClient(private val context: Context, val identity: Credential, val ar
             output.write(bytes); offset += bytes.size; progress(offset, size)
         }
     }
-    /**
-     * Reads ranges of one file with one ticket, renewed shortly before its five
-     * minutes run out. A ticket per range was a trip through the node's
-     * interpreter for every megabyte.
-     */
+    /** CID reads bypass the application interpreter; pending ingress still uses signed reads. */
     fun ranges(item: DriveObject): suspend (Long, Int) -> ByteArray {
-        if (identity.transport == "legacy") return { start, count -> range(item, start, count) }
+        val direct = identity.transport == "leither" && validContentID(item.cid)
         val lock = kotlinx.coroutines.sync.Mutex()
-        var url: Uri? = null
-        var issuedAt = 0L
+        var checkedIdentity = false
         return { start, count ->
-            check(start >= 0 && count in 1..(1024 * 1024))
-            val current = lock.withLock {
-                if (url == null || android.os.SystemClock.elapsedRealtime() - issuedAt > 240_000) {
-                    url = fileURL(item); issuedAt = android.os.SystemClock.elapsedRealtime()
+            check(start >= 0 && count in 1..(1024 * 1024) && start <= item.size && count <= item.size - start)
+            currentCoroutineContext().ensureActive()
+            lock.withLock {
+                if (!checkedIdentity) {
+                    check(IdentityStore(context).load()?.scope == identity.scope) { "This file belongs to another identity." }
+                    checkedIdentity = true
                 }
-                url!!
             }
-            fetch(current, start, count)
+            if (household.contentGeneration != ContentReset.generation(context, identity)) throw ContentResetException()
+            val started = android.os.SystemClock.elapsedRealtime()
+            val bytes = if (direct) {
+                try { contentRange(item, start, count) } catch (e: java.io.IOException) {
+                    currentCoroutineContext().ensureActive()
+                    household.resolver.retire()
+                    contentRange(item, start, count)
+                }
+            } else signedRange(item, start, count)
+            if (uk.inoku.lifedrive.BuildConfig.DEBUG) android.util.Log.d("LifeDriveRange",
+                "Read $start+$count: ${if (direct) "CID" else "signed"} ${android.os.SystemClock.elapsedRealtime() - started}ms")
+            bytes
         }
     }
     suspend fun upload(file: File, parent: String, name: String = file.name, checkpointKey: String? = null,

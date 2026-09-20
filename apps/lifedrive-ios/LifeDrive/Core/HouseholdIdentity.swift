@@ -182,80 +182,50 @@ actor HouseholdClient {
         return result.mapValues(Self.value)
     }
 
-    func fileURL(_ path: String, area: String = "files") async throws -> URL? {
-        if credential.transportMode == "leither" {
-            var url = URLComponents(); url.scheme = "lifedrive-household"; url.host = "file"
-            url.queryItems = [URLQueryItem(name: "node", value: credential.nodeID), URLQueryItem(name: "user", value: credential.userID),
-                              URLQueryItem(name: "path", value: path), URLQueryItem(name: "storage_area", value: area)]
-            return url.url
+    /// Listed CIDs go straight to Leither's range-capable gateway, without a ticket.
+    func fileURL(_ path: String, area: String = "files", contentID: String = "") async throws -> URL? {
+        if credential.transportMode == "leither", DriveClient.validSharedCID(contentID),
+           let node = await resolver.current() {
+            return node.appendingPathComponent("ipfs").appendingPathComponent(contentID)
         }
-        let result = try await call("file.ticket", ["path": path, "storage_area": area])
-        if let url = result["url"]?.stringValue { return URL(string: url) }
-        guard let token = result["ticket"]?.stringValue, let node = await resolver.current(),
-              var url = URLComponents(string: node.absoluteString + "/entry") else { return nil }
-        url.queryItems = [URLQueryItem(name: "aid", value: LifeDrive.appID), URLQueryItem(name: "ver", value: "last"),
-                          URLQueryItem(name: "entry", value: "household_file"), URLQueryItem(name: "ticket", value: token)]
+        // Accepted ingress may not have a CID yet. Keep that path signed.
+        var url = URLComponents(); url.scheme = "lifedrive-household"; url.host = "file"
+        url.queryItems = [URLQueryItem(name: "node", value: credential.nodeID), URLQueryItem(name: "user", value: credential.userID),
+                          URLQueryItem(name: "path", value: path), URLQueryItem(name: "storage_area", value: area),
+                          URLQueryItem(name: "content_id", value: contentID)]
         return url.url
     }
 
-    /// One span of a file, in one request.
-    ///
-    /// This used to be `file_read` over the encrypted envelope, once per 512KB.
-    /// Each of those is a `household_request`, and each `household_request`
-    /// occupies Leither's interpreter for its whole duration, so a video pulled
-    /// hundreds of interpreter entries and starved every other screen -- My
-    /// devices timed out behind a screen of thumbnails. The ticket route serves
-    /// the same bytes over ordinary HTTP with a Range, so a span costs one entry
-    /// however large it is.
-    ///
-    /// The ticket stays inside this call. It is minted per span and never
-    /// reaches AVPlayer, so there is still no five-minute bearer URL held open
-    /// for a long video, and the node still authorizes every span.
-    func fileRange(_ path: String, start: Int64, count: Int64, area: String = "files") async throws -> Data {
-        do {
-            return try await readRange(path, start: start, count: count, area: area, fresh: false)
-        } catch is HouseholdError {
-            // A ticket the node no longer honours: mint one and read again.
-            return try await readRange(path, start: start, count: count, area: area, fresh: true)
+    func fileRange(_ path: String, start: Int64, count: Int64, area: String = "files", contentID: String = "") async throws -> Data {
+        guard start >= 0, count > 0, start <= Int64.max - count else { throw HouseholdError("Invalid file range.") }
+        if credential.transportMode == "leither", DriveClient.validSharedCID(contentID) {
+            guard let url = try await fileURL(path, area: area, contentID: contentID) else {
+                throw HouseholdError("Your node could not be reached.")
+            }
+            var request = URLRequest(url: url)
+            request.setValue("bytes=\(start)-\(start + count - 1)", forHTTPHeaderField: "Range")
+            let (data, response) = try await Self.reads.data(for: request)
+            let http = response as? HTTPURLResponse
+            let range = http?.value(forHTTPHeaderField: "Content-Range")?.split(separator: "/") ?? []
+            guard http?.statusCode == 206, range.count == 2,
+                  range[0] == "bytes \(start)-\(start + count - 1)",
+                  let size = Int64(range[1]), size >= start + count, data.count == Int(count) else {
+                throw HouseholdError("The node returned an incomplete or different file range.")
+            }
+            return data
         }
-    }
-
-    /// Asks the node for a ticket and builds the address its bytes are read from.
-    func ticketAddress(of path: String, area: String) async throws -> URL {
-        let issued = try await call("file.ticket", ["path": path, "storage_area": area])
-        guard let token = issued["ticket"]?.stringValue, let node = await resolver.current(),
-              var components = URLComponents(string: node.absoluteString + "/entry") else {
-            throw HouseholdError("Your node could not be reached.")
+        var data = Data()
+        while Int64(data.count) < count {
+            try Task.checkCancellation()
+            let amount = min(524_288, count - Int64(data.count))
+            let result = try await call("file_read", ["path": path, "storage_area": area, "content_id": contentID,
+                "start": String(start + Int64(data.count)), "count": String(amount)])
+            let part: Data?
+            if case .bytes(let bytes) = result["bytes"] { part = bytes }
+            else { part = result["bytes"]?.stringValue.flatMap { Data(base64Encoded: $0) } }
+            guard let part, part.count == Int(amount) else { throw HouseholdError("Incomplete file range.") }
+            data.append(part)
         }
-        components.queryItems = [URLQueryItem(name: "aid", value: LifeDrive.appID),
-                                 URLQueryItem(name: "ver", value: "last"),
-                                 URLQueryItem(name: "entry", value: "household_file"),
-                                 URLQueryItem(name: "ticket", value: token)]
-        guard let url = components.url else { throw HouseholdError("Your node could not be reached.") }
-        return url
-    }
-
-    private func readRange(_ path: String, start: Int64, count: Int64, area: String, fresh: Bool) async throws -> Data {
-        let url = try await FileTicketCache.shared.address(of: path, area: area, from: self, fresh: fresh)
-        var request = URLRequest(url: url)
-        request.setValue("bytes=\(start)-\(start + count - 1)", forHTTPHeaderField: "Range")
-        request.timeoutInterval = 60
-        // The ticket makes every one of these URLs unique already, which is the
-        // usual reason for putting a timestamp on a MiMei URL. Said outright
-        // anyway: a cache that returned the wrong span here would corrupt a
-        // video rather than merely serve something stale, and the entry answers
-        // 200 to a Range, which is exactly the shape a cache mishandles.
-        request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
-        // One session for every span, so a film does not pay for a fresh
-        // connection each megabyte.
-        let (data, response) = try await Self.reads.data(for: request)
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
-            if !fresh { await FileTicketCache.shared.forget(path: path, area: area) }
-            throw HouseholdError("This file could not be read.")
-        }
-        // The entry writes a body and cannot set a status or Content-Range, so
-        // the length asked for is the only check that the right span came back.
-        guard data.count == Int(count) else { throw HouseholdError("Incomplete file range.") }
         return data
     }
 
@@ -436,39 +406,7 @@ actor FileShapeCache {
     }
 }
 
-/// One ticket per file rather than one per range, as the Android client
-/// already does. A ticket is a signed request, and every signed request makes
-/// the node fsync its nonce journal -- about 50 ms on an ordinary disk -- so
-/// minting one per megabyte cost a video more than reading its bytes did.
-///
-/// The node still checks the account, the device and the drive generation on
-/// every range it serves, so revoking a device still stops playback; what a
-/// reused ticket gives up is proof of the device key on each range, for the
-/// four minutes it is held.
-actor FileTicketCache {
-    static let shared = FileTicketCache()
-    private var held: [String: (url: URL, at: Date)] = [:]
-    private static let lifetime: TimeInterval = 240
-
-    func address(of path: String, area: String, from broker: HouseholdClient, fresh: Bool) async throws -> URL {
-        let key = HouseholdStore.cacheKey(area + ":" + path)
-        if !fresh, let known = held[key], Date().timeIntervalSince(known.at) < Self.lifetime { return known.url }
-        let url = try await broker.ticketAddress(of: path, area: area)
-        held[key] = (url, Date())
-        if held.count > 64 {
-            held = held.filter { Date().timeIntervalSince($0.value.at) < Self.lifetime }
-        }
-        return url
-    }
-
-    func forget(path: String, area: String) {
-        held[HouseholdStore.cacheKey(area + ":" + path)] = nil
-    }
-}
-
-/// Adapts authenticated, bounded file reads to the existing cache and AVPlayer
-/// loader. A fresh proof accompanies every range; no five-minute bearer URL is
-/// kept for a long video, and revocation is checked between chunks.
+/// Adapts signed reads for pending ingress and non-Leither identity endpoints.
 final class HouseholdFileProtocol: URLProtocol, @unchecked Sendable {
     private var work: Task<Void, Never>?
     override class func canInit(with request: URLRequest) -> Bool { request.url?.scheme == "lifedrive-household" }
@@ -504,7 +442,8 @@ final class HouseholdFileProtocol: URLProtocol, @unchecked Sendable {
                 client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
                 if request.httpMethod != "HEAD", end >= start {
                     try Task.checkCancellation()
-                    let bytes = try await broker.fileRange(path, start: start, count: end-start+1, area: area)
+                    let contentID = parts.queryItems?.first(where: { $0.name == "content_id" })?.value ?? ""
+                    let bytes = try await broker.fileRange(path, start: start, count: end-start+1, area: area, contentID: contentID)
                     try Task.checkCancellation(); client?.urlProtocol(self, didLoad: bytes)
                 }
                 client?.urlProtocolDidFinishLoading(self)

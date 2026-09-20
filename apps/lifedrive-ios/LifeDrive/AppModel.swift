@@ -751,7 +751,7 @@ final class AppModel: ObservableObject {
     }
 
     func fileURL(for object: DriveObject) async -> URL? {
-        await client(for: object)?.fileURL(for: object.readPath)
+        await client(for: object)?.fileURL(for: object.readPath, contentID: object.contentID)
     }
 
     /// Where to draw a cover from: the copy on this phone when there is one,
@@ -790,7 +790,7 @@ final class AppModel: ObservableObject {
 
     /// The same copy, for a viewer already on screen that reports a failure
     /// itself: an alert raised behind a full-screen cover is never seen. A copy
-    /// already here is returned without asking the node for a ticket.
+    /// already here is returned without asking the node for bytes.
     func cachedCopy(of object: DriveObject) async throws -> URL {
         if let finished = await FileCache.shared.completedCopy(of: object) { return finished }
         guard let remote = await fileURL(for: object) else {
@@ -822,7 +822,7 @@ final class AppModel: ObservableObject {
     /// as the player lives.
     /// Nil when the node cannot be asked where the file lives; the player,
     /// already on screen, says so. A video already here whole plays without
-    /// asking the node for a ticket.
+    /// asking the node for bytes.
     func videoStream(for object: DriveObject) async -> VideoStream? {
         if let finished = await FileCache.shared.completedCopy(of: object) {
             return VideoStream(object: object, finished: finished)

@@ -10,15 +10,19 @@ import kotlinx.coroutines.channels.Channel
 class NodeResolver(context: Context, private val node: String, private val initial: String = "") {
     private val prefs = context.getSharedPreferences("node-routes", Context.MODE_PRIVATE)
     suspend fun current(): String {
+        val cached = prefs.getString(node, null)
         val work = synchronized(jobs) {
+            // Range reads must not launch gateway discovery for every chunk.
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (cached != null && now - (lastDiscovery[node] ?: -60_000L) < 60_000L) return cached
             jobs[node]?.takeIf { it.isActive } ?: discovery.async {
                 discover()?.also { prefs.edit().putString(node, it).apply() }
-            }.also { jobs[node] = it }
+            }.also { jobs[node] = it; lastDiscovery[node] = now }
         }
-        prefs.getString(node, null)?.let { return it }
+        cached?.let { return it }
         return work.await() ?: error("Your node could not be reached.")
     }
-    fun retire() { prefs.edit().remove(node).apply() }
+    fun retire() { prefs.edit().remove(node).apply(); lastDiscovery.remove(node) }
     private suspend fun discover(): String? = supervisorScope {
         val results = Channel<String>(Channel.UNLIMITED)
         val tasks = mutableListOf<Job>()
@@ -52,6 +56,7 @@ class NodeResolver(context: Context, private val node: String, private val initi
     companion object {
         private val discovery = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         private val jobs = ConcurrentHashMap<String, Deferred<String?>>()
+        private val lastDiscovery = ConcurrentHashMap<String, Long>()
         private fun valid(value: String): Boolean = runCatching {
             val uri = URI(value); val host = uri.host?.removeSurrounding("[", "]") ?: return false
             if (uri.scheme !in listOf("http", "https") || uri.userInfo != null || uri.query != null || uri.fragment != null || uri.path.orEmpty() !in listOf("", "/")) return false

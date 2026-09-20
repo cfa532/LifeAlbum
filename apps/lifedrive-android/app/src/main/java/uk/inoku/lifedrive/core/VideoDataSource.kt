@@ -80,7 +80,7 @@ class VideoDataSource(
         try {
             // No identity check here: this runs for every small demuxer read, and a
             // Keystore decrypt per read starved the decoder. The range reader checks
-            // the active identity whenever it issues a ticket.
+            // the active identity when opening the content reader.
             check(position >= 0)
             val start = position / chunk * chunk
             val requested = request(start)

@@ -60,6 +60,9 @@ final class VideoStream: Identifiable {
         let measured: Shape?
         if let remembered = await store.shape {
             measured = remembered
+        } else if remote.path == "/ipfs/" + object.contentID, DriveClient.validSharedCID(object.contentID) {
+            // The listing already supplies the shape of immutable CID bytes.
+            measured = (object.size, UTType(mimeType: object.mediaType)?.identifier ?? UTType.data.identifier, true)
         } else {
             measured = try? await CachingResourceLoader.measure(remote: remote, declaredType: object.mediaType)
         }
@@ -122,23 +125,8 @@ final class CachingResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unc
     /// What the drive said this file is, used when the node's reply does not say.
     private let declaredType: String
     private lazy var session = HouseholdStore.transport(for: remote)
-    /// One round trip per chunk, so a request for the rest of a film does not
-    /// become one enormous response that cannot be handed over progressively.
-    ///
-    /// A megabyte. Eight was tried and made things worse.
-    ///
-    /// The node serves a span inside one MApp entry, and that entry occupies
-    /// Leither's single interpreter until the whole span has been read out of
-    /// the service 512KB at a time. Eight megabytes is sixteen round trips
-    /// holding it, so every other request -- opening My devices, listing a
-    /// folder -- waited behind one video. Measured: waits of five seconds or
-    /// more went from 1.9% of dispatches to 8.4%, nine of them over thirty
-    /// seconds, the worst forty-five.
-    ///
-    /// Counting entries said the opposite, which is what made eight look like
-    /// an improvement. Entries are not the cost; how long each one holds the
-    /// interpreter is. A megabyte is two round trips, short enough that other
-    /// work interleaves between spans.
+    /// Keep each response bounded and cache it before serving the next span.
+    /// CID ranges are served directly by Leither, outside the app interpreter.
     private static let chunk: Int64 = 1 << 20
 
     private var served: [ObjectIdentifier: Task<Void, Never>] = [:]

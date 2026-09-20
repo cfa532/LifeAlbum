@@ -250,18 +250,11 @@ actor DriveClient {
         return (data, 0, false)
     }
 
-    /// A file is fetched over HTTP, not through RPC.
-    ///
-    /// Leither serves a MiMei at `/mm/<mid>:<version>/<path>` with byte ranges,
-    /// so this streams, seeks and resumes; the RPC path moved every byte through
-    /// hprose frames, which for a video was hundreds of sequential round trips
-    /// that nothing could cache. The read carries no session, because the
-    /// drive's default right is read -- the accepted trade is that drive
-    /// contents are readable by anyone holding the drive id, while every write
-    /// stays gated.
-    func fileURL(for path: String, version: String = "last") async -> URL? {
+    /// Household catalog files use the node's immutable /ipfs/<cid> gateway.
+    /// Legacy drives retain their /mm/<mid>:<version>/<path> URL.
+    func fileURL(for path: String, version: String = "last", contentID: String = "") async -> URL? {
         if let household {
-            return try? await household.fileURL(path, area: storageArea)
+            return try? await household.fileURL(path, area: storageArea, contentID: contentID)
         }
         guard !driveMID.isEmpty, let node = await endpoint.current() else { return nil }
         let encoded = path.split(separator: "/").map {
@@ -273,20 +266,21 @@ actor DriveClient {
     // MARK: - Writing
 
     /// Bounded reads for the Files extension, tied to this client's credential.
-    func readRange(_ path: String, offset: Int64, count: Int64) async throws -> Data {
+    func readRange(_ path: String, offset: Int64, count: Int64, contentID: String = "") async throws -> Data {
         guard offset >= 0, count > 0, count <= 1 << 20 else {
             throw HouseholdError("This file cannot be read through Files.")
         }
-        if let household { return try await household.fileRange(path, start: offset, count: count, area: storageArea) }
+        if let household { return try await household.fileRange(path, start: offset, count: count, area: storageArea, contentID: contentID) }
         let result = try await run("file_read", ["path": path, "start": String(offset), "count": String(min(count, 524_288))])
         guard case .bytes(let bytes) = result["bytes"] else { throw HouseholdError("The node could not read this file range.") }
         return bytes
     }
 
-    /// Signed, bounded RPC reads avoid a full-body HTTP download if an
-    /// intermediary ignores Range. The node caps this endpoint at 512 KiB.
-    func readPreviewRange(_ path: String, offset: Int64, count: Int64) async throws -> Data {
+    /// Bounded preview ranges use the listed CID directly. Pending ingress and
+    /// legacy files retain the signed 512 KiB read path.
+    func readPreviewRange(_ path: String, offset: Int64, count: Int64, contentID: String = "") async throws -> Data {
         guard offset >= 0, count > 0, count <= 524_288 else { throw HouseholdError("Invalid preview range.") }
+        if let household { return try await household.fileRange(path, start: offset, count: count, area: storageArea, contentID: contentID) }
         let result = try await run("file_read", ["path": path, "start": String(offset), "count": String(count)])
         let bytes: Data?
         if case .bytes(let data) = result["bytes"] { bytes = data }

@@ -77,10 +77,11 @@ requests can run together, with at most one video so images have a slot. During
 backup, one visible preview can run; speculative work waits. iOS 18+ uses actual
 scroll visibility, rather than treating every materialized lazy row as visible.
 
-Remote previews use authenticated RPC ranges of at most 512 KiB. Images first
+Remote previews use direct CID ranges of at most 512 KiB (signed reads for
+pending ingress or legacy files). Images first
 extract a complete EXIF thumbnail when present. A visible image without one is
-read into a temporary file, decoded at thumbnail size, and removed on completion,
-failure or cancellation. This fixes the 0.7.24 two-megabyte cutoff and partial
+read into a temporary file and decoded at thumbnail size. A completed original
+is retained in the bounded file cache; incomplete reads are removed. This fixes the 0.7.24 two-megabyte cutoff and partial
 ImageIO decodes being cached as blank/incomplete previews. The v3 cache namespace
 regenerates those older derivatives. Speculative neighbors remain capped at
 512 KiB. Videos use an AVFoundation resource loader with a 2 MiB visible budget,
@@ -91,6 +92,19 @@ EXIF inputs, and temporary-file cleanup. See the
 [verification record](../../docs/LIFEDRIVE_PREVIEW_FIX_2026-09-12.md).
 Cover work never deletes Photos-library originals, selected source files or
 explicitly downloaded files.
+
+## Direct media reads
+
+Native previews, full-image downloads, video playback and File Provider reads
+use the listed immutable CID at the node's `/ipfs/` gateway. These reads no longer
+request file tickets or relay bytes through `household_file`. Accepted uploads
+without a CID and non-Leither connections retain signed reads. Listings, writes
+and shared-link management keep their existing authorization.
+
+The video loader uses the listed size and media type for CID files instead of
+probing the node again before playback. Node discovery is throttled to once a
+minute while a saved route exists. A photo original downloaded for a cover is
+retained in the bounded file cache so opening it can use the same bytes.
 
 ## Node-first backup ingestion
 

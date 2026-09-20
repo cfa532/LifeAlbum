@@ -6,6 +6,7 @@ actor NodeEndpoint {
     private var resolved: URL?
     private var resolving: Task<URL?, Never>?
     private var resolutionID: UUID?
+    private var lastDiscovery: TimeInterval = -60
 
     init(nodeID: String) {
         self.nodeID = nodeID
@@ -17,9 +18,11 @@ actor NodeEndpoint {
 
     func current() async -> URL? {
         guard !Task.isCancelled else { return nil }
-        // Use the last address immediately, but always start or join a fresh
-        // discovery race. The winner replaces it for subsequent requests.
-        if resolving == nil {
+        // Keep discovery off the per-range media path. A failed route can
+        // still retire immediately instead of waiting for the refresh interval.
+        let now = ProcessInfo.processInfo.systemUptime
+        if resolving == nil && (resolved == nil || now - lastDiscovery >= 60) {
+            lastDiscovery = now
             let request = UUID()
             resolutionID = request
             resolving = Task {
@@ -46,6 +49,7 @@ actor NodeEndpoint {
     func retire() {
         // Let an already-running race replace the failed cached route.
         resolved = nil
+        lastDiscovery = -60
         UserDefaults.standard.removeObject(forKey: Self.cacheKey(nodeID))
     }
 

@@ -383,19 +383,23 @@ class AppModel(val context: Context) {
         if (identity?.scope == held.scope) toast = "Saved ${item.name}"
     }
     /** Where a file's finished local copy is kept, whether or not it is there yet. */
-    fun localCopyFile(held: Credential, item: DriveObject) =
-        File(context.cacheDir, "drive-${held.scope}/${hex(sha("${item.area}:${item.readPath}:${item.cid}".toByteArray()))}/${validName(item.name)}")
+    fun localCopyFile(held: Credential, item: DriveObject) = MediaLocalFiles.file(context, held, item)
     suspend fun localCopy(item: DriveObject): File = withContext(Dispatchers.IO) {
         val held = identity ?: error("Connect to your node first")
-        val file = localCopyFile(held, item)
-        val dir = file.parentFile!!.apply { mkdirs() }
-        if (!file.exists() || file.length() != item.size) {
-            val partial = File(dir, ".download-${b64(randomBytes(8))}")
-            DriveClient(context, held, item.area).download(item, partial) { done, total -> withContext(Dispatchers.Main) { transfer = "Downloading ${item.name} · ${percent(done, total)}%" } }
-            check(store.load()?.scope == held.scope) { "This file belongs to another identity" }
-            check(partial.renameTo(file)) { "Could not keep the downloaded file" }
+        MediaLocalFiles.lock(held, item).withLock {
+            val file = localCopyFile(held, item)
+            val dir = file.parentFile!!.apply { mkdirs() }
+            if (!file.exists() || file.length() != item.size) {
+                val partial = File(dir, ".download-${b64(randomBytes(8))}")
+                try {
+                    DriveClient(context, held, item.area).download(item, partial) { done, total -> withContext(Dispatchers.Main) { transfer = "Downloading ${item.name} · ${percent(done, total)}%" } }
+                    check(store.load()?.scope == held.scope) { "This file belongs to another identity" }
+                    check(partial.renameTo(file)) { "Could not keep the downloaded file" }
+                } finally { partial.delete() }
+            }
+            file.setLastModified(System.currentTimeMillis())
+            file
         }
-        file
     }
     fun upload(uris: List<Uri>, parent: String) = work {
         val held = identity ?: error("Connect to your node first")

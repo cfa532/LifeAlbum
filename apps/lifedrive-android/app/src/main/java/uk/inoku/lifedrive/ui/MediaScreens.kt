@@ -60,6 +60,7 @@ import com.google.zxing.BarcodeFormat
 import com.google.zxing.common.HybridBinarizer
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.sync.withLock
 import me.saket.telephoto.zoomable.zoomable
 import uk.inoku.lifedrive.core.*
 import uk.inoku.lifedrive.platform.*
@@ -145,7 +146,7 @@ object Covers {
             }
             return withContext(Dispatchers.IO) {
                 CoverCache.load(model.context, held.scope, item)?.let { return@withContext it }
-                val cover = try { fetch(model, item) } catch (e: CancellationException) { throw e } catch (_: Exception) {
+                val cover = try { fetch(model, held, item, prefetch) } catch (e: CancellationException) { throw e } catch (_: Exception) {
                     if (!prefetch) synchronized(lock) { retries[key] = System.currentTimeMillis() + 60_000 }
                     null
                 }
@@ -164,15 +165,15 @@ object Covers {
     }
 
     /** A poster the node has not made yet returns null without counting as a failure. */
-    private suspend fun fetch(model: AppModel, item: DriveObject): Bitmap? {
-        val c = model.client(item.area)
+    private suspend fun fetch(model: AppModel, held: Credential, item: DriveObject, prefetch: Boolean): Bitmap? {
+        val c = DriveClient(model.context, held, item.area)
         if (item.mime.startsWith("video/")) {
             val result = c.call("video_poster", mapOf("path" to item.readPath, "content_id" to item.cid))
             if (result.optString("status") != "ready" || result.optString("content_id") != item.cid) return null
             val bytes = Base64.getDecoder().decode(result.getString("bytes")); check(bytes.size <= 128 * 1024)
             return BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
         }
-        return imageCover(c, item)
+        return imageCover(model, held, c, item, prefetch)
     }
 }
 
@@ -216,21 +217,57 @@ private const val CoverWash = 0.06f
  * otherwise from the complete file, as on iOS. A truncated JPEG decodes without
  * error into a partly blank picture, so a prefix is never decoded as the image.
  */
-private suspend fun imageCover(client: DriveClient, item: DriveObject): Bitmap? {
+private suspend fun imageCover(model: AppModel, held: Credential, client: DriveClient, item: DriveObject, prefetch: Boolean): Bitmap? {
     if (item.size <= 0 || item.size > 64L * 1024 * 1024) return null
-    val chunk = 1024L * 1024
-    // A JPEG's EXIF thumbnail sits in its APP1 segment, which the format caps at
-    // 64 KB; on 29 of 30 Mate 30 camera photos it ended 14-53 KB in.
-    val prefix = client.range(item, 0, minOf(item.size, 64L * 1024).toInt())
-    val exif = exifSegment(prefix)?.let { runCatching { android.media.ExifInterface(it.inputStream()) }.getOrNull() }
-    val orientation = exif?.getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1) ?: 1
-    runCatching { exif?.thumbnailBitmap }.getOrNull()?.let { return oriented(it, orientation) }
-    val bytes = if (prefix.size.toLong() == item.size) prefix else java.io.ByteArrayOutputStream(item.size.toInt()).apply {
-        write(prefix)
-        while (size() < item.size) { currentCoroutineContext().ensureActive(); write(client.range(item, size().toLong(), minOf(item.size - size(), chunk).toInt())) }
-    }.toByteArray()
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }; BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-    val image = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = maxOf(1, maxOf(bounds.outWidth, bounds.outHeight) / 240) }) ?: return null
+    return MediaLocalFiles.lock(held, item).withLock {
+        val target = model.localCopyFile(held, item)
+        if (target.isFile && target.length() == item.size) {
+            target.setLastModified(System.currentTimeMillis())
+            return@withLock decodedCover(target)
+        }
+        val read = client.ranges(item)
+        // Small shared photos need one read. Larger camera originals usually
+        // contain an EXIF thumbnail in their first 64 KiB.
+        val first = if (item.size <= 256 * 1024) item.size else 64L * 1024
+        val prefix = read(0, first.toInt())
+        val exif = exifSegment(prefix)?.let { runCatching { android.media.ExifInterface(it.inputStream()) }.getOrNull() }
+        val orientation = exif?.getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1) ?: 1
+        if (first < item.size) {
+            runCatching { exif?.thumbnailBitmap }.getOrNull()?.let { return@withLock oriented(it, orientation) }
+            if (prefetch && item.size > 512 * 1024) return@withLock null
+        }
+        target.parentFile!!.mkdirs()
+        val temporary = File.createTempFile(".preview-", null, target.parentFile)
+        try {
+            temporary.outputStream().use { output ->
+                output.write(prefix)
+                var offset = first
+                while (offset < item.size) {
+                    currentCoroutineContext().ensureActive()
+                    val part = read(offset, minOf(item.size - offset, 1024 * 1024L).toInt())
+                    output.write(part); offset += part.size
+                }
+            }
+            val cover = decodedCover(temporary) ?: return@withLock null
+            currentCoroutineContext().ensureActive()
+            if (model.identity?.scope != held.scope) return@withLock null
+            if (validContentID(item.cid)) {
+                check(temporary.renameTo(target)) { "Could not keep the preview's original" }
+                MediaLocalFiles.prune(model.context, held, target)
+            }
+            cover
+        } finally { temporary.delete() }
+    }
+}
+
+private fun decodedCover(file: File): Bitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(file.path, bounds)
+    val image = BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply {
+        inSampleSize = maxOf(1, maxOf(bounds.outWidth, bounds.outHeight) / 240)
+    }) ?: return null
+    val orientation = runCatching { android.media.ExifInterface(file.path)
+        .getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1) }.getOrDefault(1)
     return oriented(image, orientation)
 }
 

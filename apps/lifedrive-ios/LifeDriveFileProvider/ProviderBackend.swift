@@ -51,7 +51,7 @@ actor ProviderBackend {
             try Task.checkCancellation()
             _ = try FilesAccess.load(domain.identifier)
             let count = min(1 << 20, object.size - offset)
-            let bytes = try await drive.readRange(object.path, offset: offset, count: count)
+            let bytes = try await drive.readRange(object.path, offset: offset, count: count, contentID: object.contentID)
             try Task.checkCancellation()
             guard bytes.count == Int(count) else { throw NSFileProviderError(.serverUnreachable) }
             try output.write(contentsOf: bytes)
@@ -179,7 +179,7 @@ actor ProviderBackend {
             _ = try FilesAccess.load(domain.identifier)
             let count = min(1 << 20, object.size - offset)
             let local = try handle.read(upToCount: Int(count)) ?? Data()
-            let remote = try await drive.readRange(object.path, offset: offset, count: count)
+            let remote = try await drive.readRange(object.path, offset: offset, count: count, contentID: object.contentID)
             guard local.count == Int(count), remote == local else { return false }
             offset += count
             progress.completedUnitCount = Int64(Double(offset) / Double(max(1, object.size)) * 1000)

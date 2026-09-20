@@ -57,7 +57,7 @@ actor FileCache {
             try FileManager.default.copyItem(at: cached, to: copy.file)
             touch(cached)
         } else {
-            guard let remote = await client.fileURL(for: object.path) else {
+            guard let remote = await client.fileURL(for: object.readPath, contentID: object.contentID) else {
                 throw HouseholdError("LifeDrive could not find this file on your node.")
             }
             try Task.checkCancellation()
@@ -81,7 +81,8 @@ actor FileCache {
     /// The phone had the bytes; without this it fetched them straight back to
     /// draw the cover, and again to preview the file -- two downloads of
     /// something it had itself sent moments earlier.
-    func adopt(_ file: URL, as object: DriveObject) {
+    func adopt(_ file: URL, as object: DriveObject, expectedScope: String? = nil) {
+        if let expectedScope, expectedScope != HouseholdStore.cacheKey("media") { return }
         let destination = location(for: object)
         guard !FileManager.default.fileExists(atPath: destination.path) else {
             touch(destination)

@@ -169,9 +169,13 @@ actor ThumbnailStore {
 
     private func remoteImage(of object: DriveObject, client: DriveClient, prefetch: Bool) async -> UIImage? {
         guard object.size > 0 else { return nil }
+        if let cached = await FileCache.shared.completedCopy(of: object) {
+            return await Self.preview(at: cached, kind: "image")
+        }
+        let expectedScope = HouseholdStore.cacheKey("media")
         // A JPEG/PNG/HEIC is not guaranteed to contain an embedded thumbnail.
         // For visible photos, finish a temporary original when necessary, then
-        // decode a small derivative and remove it. Never populate FileCache.
+        // decode a small derivative and retain the complete original for opening.
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("lifedrive-preview-\(UUID())", isDirectory: true)
         let file = directory.appendingPathComponent("image")
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -189,7 +193,7 @@ actor ThumbnailStore {
             // 29 of 30 camera photos measured it ended 14-53 KB in). Larger
             // subsequent ranges avoid a signed round trip for every 128 KiB.
             let count = min(offset == 0 ? 64 * 1024 : 512 * 1024, limit - offset)
-            guard let part = try? await client.readPreviewRange(object.readPath, offset: offset, count: count),
+            guard let part = try? await client.readPreviewRange(object.readPath, offset: offset, count: count, contentID: object.contentID),
                   !part.isEmpty, part.count <= Int(count) else { return nil }
             do { try handle.write(contentsOf: part) } catch { return nil }
             offset += Int64(part.count)
@@ -213,7 +217,11 @@ actor ThumbnailStore {
             }
         }
         guard offset == object.size, !Task.isCancelled else { return nil }
-        return await Self.preview(at: file, kind: "image")
+        let image = await Self.preview(at: file, kind: "image")
+        if image != nil, !Task.isCancelled, DriveClient.validSharedCID(object.contentID) {
+            await FileCache.shared.adopt(file, as: object, expectedScope: expectedScope)
+        }
+        return image
     }
 
     private nonisolated static func partialVideo(of object: DriveObject, client: DriveClient, byteLimit: Int, prefetch: Bool) async -> UIImage? {
@@ -280,7 +288,7 @@ private actor PreviewRangeBudget {
         let length = min(count, remaining, 256 * 1024, Int(min(object.size - offset, Int64(Int.max))))
         guard length > 0 else { throw CancellationError() }
         remaining -= length
-        let data = try await client.readPreviewRange(object.readPath, offset: offset, count: Int64(length))
+        let data = try await client.readPreviewRange(object.readPath, offset: offset, count: Int64(length), contentID: object.contentID)
         guard !data.isEmpty, data.count <= length else { throw CancellationError() }
         return data
     }

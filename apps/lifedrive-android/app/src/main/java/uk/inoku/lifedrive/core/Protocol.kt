@@ -100,10 +100,13 @@ object Hprose {
     }
 }
 
+class HttpStatusException(val status: Int) : IllegalStateException("The node returned HTTP $status.")
+
 object Http {
     private val requests = java.util.concurrent.Executors.newFixedThreadPool(12)
     suspend fun request(url: String, body: ByteArray? = null, headers: Map<String, String> = emptyMap(),
-                        fingerprint: String? = null, timeout: Int = 60_000, maxBytes: Int = 16 * 1024 * 1024): ByteArray = withContext(Dispatchers.IO) {
+                        fingerprint: String? = null, timeout: Int = 60_000, maxBytes: Int = 16 * 1024 * 1024,
+                        expectedRange: LongRange? = null): ByteArray = withContext(Dispatchers.IO) {
         val connection = URL(url).openConnection() as HttpURLConnection
         connection.instanceFollowRedirects = false
         connection.connectTimeout = minOf(timeout, 8000); connection.readTimeout = timeout
@@ -127,12 +130,19 @@ object Http {
             if (!continuation.isActive) return@submit
             headers.forEach { (k, v) -> connection.setRequestProperty(k, v) }
             if (body != null) { connection.requestMethod = "POST"; connection.doOutput = true; connection.setFixedLengthStreamingMode(body.size); connection.outputStream.use { it.write(body) } }
-            check(connection.responseCode in 200..299) { "The node returned HTTP ${connection.responseCode}." }
+            val status = connection.responseCode
+            if (status !in 200..299) throw HttpStatusException(status)
+            if (expectedRange != null) {
+                val range = connection.getHeaderField("Content-Range").orEmpty()
+                check(status == 206 && range.substringBefore('/') == "bytes ${expectedRange.first}-${expectedRange.last}" &&
+                    (range.substringAfter('/', "").toLongOrNull() ?: 0) > expectedRange.last) { "The node returned another file range" }
+            }
             val result = connection.inputStream.use { input ->
                 val out = ByteArrayOutputStream(); val buffer = ByteArray(32768)
                 while (true) { if (!continuation.isActive) throw CancellationException(); val n = input.read(buffer); if (n < 0) break; check(out.size() + n <= maxBytes) { "Node response exceeded its size limit" }; out.write(buffer, 0, n) }
                 out.toByteArray()
             }
+            if (expectedRange != null) check(result.size.toLong() == expectedRange.last - expectedRange.first + 1) { "Incomplete file range" }
             continuation.resume(result)
         } catch (e: Exception) { if (continuation.isActive) continuation.resumeWithException(e) }
         finally { connection.disconnect() }

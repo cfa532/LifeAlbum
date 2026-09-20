@@ -60,6 +60,21 @@ directories remain `Photos` and `Files`, so either phone platform can browse
 the other's archives. Android cannot read another application's private files.
 Folder access must be granted with the system folder picker.
 
+## Media reads
+
+Listed photo, video and file CIDs are read directly from the node's `/ipfs/`
+gateway with validated HTTP byte ranges. Native media reads no longer request
+file tickets or pass file bytes through `household_file`. Pending ingress without
+an IPFS CID and non-Leither connections retain signed reads. Directory listings,
+mutations and poster-generation requests still use the identity service.
+
+Node discovery refreshes at most once a minute while a saved route exists;
+failed CID connections retire that route immediately. When creating a photo
+cover requires downloading the complete original, the app keeps that original
+for the full-image viewer in a bounded cache. Preview and viewer downloads of
+the same image share a lock. Speculative previews without an embedded thumbnail
+do not download originals larger than 512 KiB.
+
 ## Background transfers
 
 Files restores the account-scoped listing before any network refresh, including

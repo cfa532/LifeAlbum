@@ -60,8 +60,8 @@ object Uploads {
         }
     }
 
-    private fun enqueue(context: Context, scope: String, job: String) {
-        WorkManager.getInstance(context).enqueueUniqueWork(name(scope, job), ExistingWorkPolicy.KEEP,
+    private fun enqueue(context: Context, scope: String, job: String, policy: ExistingWorkPolicy = ExistingWorkPolicy.KEEP) {
+        WorkManager.getInstance(context).enqueueUniqueWork(name(scope, job), policy,
             OneTimeWorkRequestBuilder<UploadWorker>()
                 .setInputData(workDataOf("scope" to scope, "job" to job))
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
@@ -70,12 +70,19 @@ object Uploads {
     }
 
     // Every queued job restarts when LifeDrive comes to the foreground, as on iOS,
-    // including jobs that were paused or exhausted their retries. KEEP leaves a
-    // job that is still scheduled or running alone.
+    // including jobs that were paused or exhausted their retries. A failed job
+    // waiting in backoff gets a fresh attempt; active and newly queued work stays.
     suspend fun resume(context: Context, credential: Credential) = withContext(Dispatchers.IO) {
         queueLock.withLock {
+            val manager = WorkManager.getInstance(context)
             for (directory in queue(context, credential.scope).listFiles().orEmpty().sortedBy { it.lastModified() }) {
-                if (File(directory, ".metadata.json").exists()) enqueue(context, credential.scope, directory.name)
+                if (!File(directory, ".metadata.json").exists()) continue
+                check(IdentityStore(context).load()?.scope == credential.scope) { "The active identity changed" }
+                val work = manager.getWorkInfosForUniqueWork(name(credential.scope, directory.name)).get()
+                val retryWaiting = work.none { it.state == WorkInfo.State.RUNNING } &&
+                    work.any { it.state == WorkInfo.State.ENQUEUED && it.runAttemptCount > 0 }
+                enqueue(context, credential.scope, directory.name,
+                    if (retryWaiting) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP)
             }
         }
     }
@@ -148,6 +155,10 @@ class UploadWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
             val held = credential()
             report("Waiting to upload…")
             val finished = withTimeoutOrNull(8 * 60_000L) { Uploads.transferLock.withLock {
+                // A replaced retry can finish before cancellation reaches it.
+                // Its successor must not reopen a payload already uploaded.
+                if (!metadata.exists()) return@withLock
+                File(directory, ".last-error").delete()
                 val job = JSONObject(metadata.readText())
                 report("Preparing ${job.getString("name")}…")
                 val file = Uploads.preparePayload(applicationContext, directory, job)

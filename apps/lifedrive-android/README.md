@@ -53,7 +53,7 @@ not configured; the APK uses Android's local development signing identity.
 | Incoming shared links | `lifedrive://ipfs/...`, `lifedrive://share/...`, and matching HTTPS links; public resolution and pin/import to the user's node |
 | Settings | Device name, node/version, username, storage usage/limit, forget identity, transfer retry controls |
 | System Files integration | Opt-in Android DocumentsProvider: browse, read, create files/folders, and replace content with expected-version protection |
-| Receiving shared files | `ShareReceiverActivity` answers `SEND`, `SEND_MULTIPLE` and `VIEW content:` for any type, so the system share sheet and every "open with" chooser offer LifeDrive. Files are taken while the share grant is open behind a small progress card, then queued as ordinary background uploads into `Shared/<sending app>` — the referrer names the sender, mapped like the iOS bundle identifiers, with `Shared` itself when it does not. An unpaired phone stages the files (`PendingShares`) and drains them into the queue on the next open. The node creates the folders. |
+| Receiving shared files | `ShareReceiverActivity` answers `SEND`, `SEND_MULTIPLE` and `VIEW content:` for any type, so the system share sheet and every "open with" chooser offer LifeDrive. Files are taken while the share grant is open behind a small progress card, then queued as ordinary background uploads into `Shared/<sending app>` — the referrer names the sender, mapped like the iOS bundle identifiers, with `Shared` itself when it does not. An unpaired phone stages the files (`PendingShares`) and drains them into the queue on the next open. Before starting an upload, the client asks the node to create the destination and its parent folders if needed. This also covers retries of already-queued shares. |
 
 Platform labels use “My Android” and “Android Files”; stored backup source
 directories remain `Photos` and `Files`, so either phone platform can browse
@@ -64,10 +64,15 @@ Folder access must be granted with the system folder picker.
 
 Files restores the account-scoped listing before any network refresh, including
 an empty saved listing and cached Trash/Backups. Like iOS, returning to the
-foreground schedules a quiet refresh after one second; pull-to-refresh remains
-immediate. Cached rows stay visible while revalidating or offline. Completed
+foreground schedules a quiet refresh after one second, including when there is
+no saved listing yet. Startup does not show a loading spinner; pull-to-refresh
+remains immediate and shows its progress indicator. Cached rows stay visible
+while revalidating or offline. Completed
 upload jobs are remembered so old successes do not trigger a new reload/toast on
-every launch. Covers use bounded memory and disk caches keyed by account, storage
+every launch. If uploads or backups change the catalog between listing pages,
+the client discards the partial listing and retries from the first page, up to
+three attempts. Continued changes retain the saved listing with a brief notice.
+Covers use bounded memory and disk caches keyed by account, storage
 area, path and content ID, so unchanged thumbnails survive process restarts.
 Text-file grid cards show up to six opening lines, read from at most 2 KiB and
 cached by account and content ID. Plain text, Markdown, CSV, JSON, configuration
@@ -79,7 +84,9 @@ busy state. Picker read access is retained until a private durable copy is ready
 Jobs survive navigation and app process recreation, wait for connectivity, and
 retain confirmed upload offsets. As on iOS, there is no pause or manual resume:
 every queued job restarts when LifeDrive returns to the foreground, including jobs
-that exhausted their automatic retries.
+that exhausted their automatic retries. Failed jobs waiting in retry backoff get
+a fresh attempt on return; active transfers and newly queued work are kept.
+Saved payloads and upload checkpoints remain available across these retries.
 Photos and selected-folder backups are separate jobs with the configured Wi-Fi
 policy. Changing or stopping backup jobs does not cancel manual Files uploads.
 

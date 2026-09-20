@@ -34,6 +34,8 @@ fun validName(name: String): String {
 fun mime(name: String) = MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase()) ?: "application/octet-stream"
 fun kind(name: String) = when { mime(name).startsWith("image/") -> "image"; mime(name).startsWith("video/") -> "video"; mime(name).startsWith("audio/") -> "audio"; mime(name).startsWith("text/") -> "text"; else -> "file" }
 
+class ListingChangedException : IllegalStateException("Files are still changing. Pull to refresh again shortly.")
+
 class DriveClient(private val context: Context, val identity: Credential, val area: String = "files") {
     private val objectVersions = java.util.concurrent.ConcurrentHashMap<String, Map<String, String>>()
     val household = HouseholdClient(identity, context)
@@ -53,16 +55,27 @@ class DriveClient(private val context: Context, val identity: Credential, val ar
     }
     suspend fun list(trash: Boolean = false): List<DriveObject> {
         if (identity.transport == "legacy" && area == "backups") return emptyList()
-        val objects = mutableListOf<DriveObject>(); val seen = mutableSetOf<String>(); var cursor = ""
-        do {
-            val result = call(if (trash) "trash_list" else "drive_list", if (cursor.isEmpty()) emptyMap() else mapOf("cursor" to cursor))
-            check(result.has("objects")) { "The node did not return a file listing." }
-            objects += result.rows("objects").map { DriveObject(it, area) }
-            cursor = result.optString("next_cursor")
-            check(cursor.isNotEmpty() || !result.optBoolean("truncated")) { "The node returned an incomplete listing." }
-            check(cursor.isEmpty() || seen.add(cursor)) { "The node repeated a listing page." }
-        } while (cursor.isNotEmpty())
-        return objects
+        repeat(3) { attempt ->
+            // A cursor belongs to one catalog revision. After a concurrent
+            // upload or backup, discard every old page and restart from page one.
+            val objects = mutableListOf<DriveObject>(); val seen = mutableSetOf<String>(); var cursor = ""
+            try {
+                do {
+                    val result = call(if (trash) "trash_list" else "drive_list", if (cursor.isEmpty()) emptyMap() else mapOf("cursor" to cursor))
+                    check(result.has("objects")) { "The node did not return a file listing." }
+                    objects += result.rows("objects").map { DriveObject(it, area) }
+                    cursor = result.optString("next_cursor")
+                    check(cursor.isNotEmpty() || !result.optBoolean("truncated")) { "The node returned an incomplete listing." }
+                    check(cursor.isEmpty() || seen.add(cursor)) { "The node repeated a listing page." }
+                } while (cursor.isNotEmpty())
+                return objects
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                if (e.message != "catalog_cursor_changed: restart listing") throw e
+                if (attempt < 2) delay(250L * (attempt + 1))
+            }
+        }
+        throw ListingChangedException()
     }
     suspend fun range(item: DriveObject, start: Long, count: Int): ByteArray {
         check(start >= 0 && count in 1..(1024 * 1024))
@@ -162,8 +175,17 @@ class DriveClient(private val context: Context, val identity: Credential, val ar
                 }
             }
         }
-        val handle = begun ?: call("upload_begin", mapOf("parent_path" to parent, "name" to name, "size" to size.toString(),
-            "expected_content_id" to replacing, "upload_token" to b64(randomBytes(24)), "node_staging" to if (area == "backups") "1" else "0"))
+        val handle = begun ?: run {
+            // Shares can name a folder that has never been used on this drive.
+            // folder_create ensures its ancestors too and accepts existing folders.
+            // Do this only before a new upload: a resumed handle already binds
+            // its destination, even if that folder has since been renamed.
+            if (area == "files" && (parent == "/Shared" || parent.startsWith("/Shared/"))) {
+                call("folder_create", mapOf("parent_path" to parentOf(parent), "name" to validName(parent.substringAfterLast('/'))))
+            }
+            call("upload_begin", mapOf("parent_path" to parent, "name" to name, "size" to size.toString(),
+                "expected_content_id" to replacing, "upload_token" to b64(randomBytes(24)), "node_staging" to if (area == "backups") "1" else "0"))
+        }
         val uploadID = handle.getString("upload_id")
         if (checkpointKey != null) check(prefs.edit().putString(checkpointKey, JSONObject(handle.toString()).put("target_path", target).put("size", size).toString()).commit())
         var offset = handle.optLong("next_offset"); check(offset in 0..size)

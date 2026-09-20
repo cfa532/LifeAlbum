@@ -201,8 +201,9 @@ class AppModel(val context: Context) {
         if (active) foregroundRefresh = scope.launch {
             // Match iOS: display the cached list immediately, then give the
             // connection a moment to recover before silently revalidating it.
+            // Startup stays quiet even when no saved listing is available yet.
             delay(1_000)
-            if (isForeground && !refreshInFlight) refreshListings(visible = !hasFilesListing)
+            if (isForeground && !refreshInFlight) refreshListings(visible = false)
             // A request made with an invitation from another device shows up
             // when this device manager comes back to the app.
             if (isForeground && identity?.manager == true && identity?.transport != "legacy") loadDevices()
@@ -235,7 +236,8 @@ class AppModel(val context: Context) {
                     val connectionFailure = e is java.net.SocketException || e is java.net.SocketTimeoutException ||
                         e is java.net.UnknownHostException || e.message in setOf("Your node could not be reached.",
                             "The node returned HTTP 502.", "The node returned HTTP 503.", "The node returned HTTP 504.")
-                    if (!refreshing && connectionFailure) toast = "Couldn’t refresh. Showing saved files."
+                    if (e is ListingChangedException) toast = e.message
+                    else if (!refreshing && connectionFailure && hasFilesListing) toast = "Couldn’t refresh. Showing saved files."
                     else message = e.message ?: "The file list could not be refreshed."
                 }
             }

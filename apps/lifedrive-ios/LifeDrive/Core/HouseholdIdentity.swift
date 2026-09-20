@@ -115,7 +115,26 @@ actor HouseholdClient {
         transport = URLSession(configuration: config, delegate: HouseholdTLS(credential.fingerprint), delegateQueue: nil)
     }
 
+    func probeNode() async throws {
+        if credential.transportMode == "leither" {
+            guard let node = await resolver.current() else { throw URLError(.cannotFindHost) }
+            do {
+                let reply = try await HproseClient(endpoint: node, timeout: 8).invoke("GetVar", [.string(""), .string("hostid")])
+                guard reply.stringValue == credential.nodeID else { throw URLError(.cannotConnectToHost) }
+            } catch { await resolver.retire(); throw error }
+        } else {
+            guard let url = URL(string: credential.endpoint + "/v1/request") else { throw URLError(.badURL) }
+            _ = try await transport.data(for: URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8))
+        }
+    }
+
     func call(_ op: String, _ values: [String: String] = [:], chunk: Data? = nil) async throws -> [String: HproseValue] {
+        try await NodeConnection.shared.request(node: credential.nodeID, readOnly: NodeConnection.readOnly(op)) {
+            try await self.callOnce(op, values, chunk: chunk)
+        }
+    }
+
+    private func callOnce(_ op: String, _ values: [String: String], chunk: Data?) async throws -> [String: HproseValue] {
 
         guard credential.userID.isEmpty || contentGeneration == ContentReset.generation(credential) else { throw CancellationError() }
         var values = values
@@ -143,7 +162,7 @@ actor HouseholdClient {
                 let sealed = try HouseholdEnvelope(node: credential.nodeID, serverKey: serverKey, proof: [
                     "body": String(decoding: bytes, as: UTF8.self), "device_key": encodeBase64URL(key.publicKey.rawRepresentation),
                     "signature": encodeBase64URL(try key.signature(for: signed))])
-                let envelope = try await HproseClient(endpoint: node, timeout: 60).runMApp("household_request", request: ["packet": sealed.packet])
+                let envelope = try await HproseClient(endpoint: node, timeout: 60, reachabilityNodeID: credential.nodeID).runMApp("household_request", request: ["packet": sealed.packet])
                 let result = try sealed.open(envelope)
                 try await ContentReset.accept(result, credential: credential, sent: contentGeneration)
                 guard result["success"] as? Bool == true, let data = result["data"] as? [String: Any] else {
@@ -155,15 +174,7 @@ actor HouseholdClient {
             } catch is CancellationError {
                 throw CancellationError()
             } catch HproseError.transport(let message) {
-                try Task.checkCancellation()
-                let identity = try? await HproseClient(endpoint: node, timeout: 4)
-                    .invoke("GetVar", [.string(""), .string("hostid")])
-                try Task.checkCancellation()
-                if identity?.stringValue == credential.nodeID {
-                    throw HouseholdError("Your node is reachable, but LifeDrive did not respond. Try again shortly.", isConnectionFailure: true)
-                }
-                await resolver.retire()
-                throw HouseholdError("Your LifeDrive did not respond. Check that the node is reachable and try again. \(message)", isConnectionFailure: true)
+                throw HouseholdError(message, isConnectionFailure: true)
             }
         }
         guard let url = URL(string: credential.endpoint + "/v1/request"), url.scheme == "https" else { throw HouseholdError("A secure node address is required.") }
@@ -173,6 +184,7 @@ actor HouseholdClient {
         request.setValue(encodeBase64URL(key.publicKey.rawRepresentation), forHTTPHeaderField: "X-LifeDrive-Key")
         request.setValue(encodeBase64URL(try key.signature(for: signed)), forHTTPHeaderField: "X-LifeDrive-Signature")
         let (data, response) = try await transport.data(for: request)
+        await NodeConnection.shared.responded(credential.nodeID)
         guard let reply = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw HouseholdError("The node returned an unreadable reply.") }
         try await ContentReset.accept(reply, credential: credential, sent: contentGeneration)
         guard (response as? HTTPURLResponse)?.statusCode == 200, reply["success"] as? Bool == true,
@@ -204,7 +216,10 @@ actor HouseholdClient {
             }
             var request = URLRequest(url: url)
             request.setValue("bytes=\(start)-\(start + count - 1)", forHTTPHeaderField: "Range")
-            let (data, response) = try await Self.reads.data(for: request)
+            let readRequest = request
+            let (data, response) = try await NodeConnection.shared.request(node: credential.nodeID, readOnly: true) {
+                try await Self.reads.data(for: readRequest)
+            }
             let http = response as? HTTPURLResponse
             let range = http?.value(forHTTPHeaderField: "Content-Range")?.split(separator: "/") ?? []
             guard http?.statusCode == 206, range.count == 2,

@@ -102,6 +102,7 @@ struct DevicesView: View {
         }
         .navigationTitle("My devices")
         .navigationBarTitleDisplayMode(.inline)
+        .nodeOfflineBar()
         .onAppear { model.loadDevices() }
         .refreshable { model.loadDevices() }
         // After inviting a device, watch for its approval request, which

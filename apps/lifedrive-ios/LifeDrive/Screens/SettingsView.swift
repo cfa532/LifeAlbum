@@ -20,6 +20,7 @@ struct SettingsView: View {
         .navigationTitle("Settings")
         // The same compact heading as Files and Synced.
         .navigationBarTitleDisplayMode(.inline)
+        .nodeOfflineBar()
         .sheet(item: $editor) { draft in
             Group {
                 switch draft.content {

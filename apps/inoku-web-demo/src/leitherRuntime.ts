@@ -306,9 +306,16 @@ async function findNode(nodeId: string): Promise<string> {
 // a LAN address or .local, which is how an owner reaches their own node from
 // inside the house. Anything else means the client is shared rather than the
 // owner's node, and the node has to be found.
+const resolvingNodes = new Map<string, Promise<string>>();
 export async function useNode(nodeId: string): Promise<void> {
   if (isNodeAddress(window.location.hostname)) return;
-  resolvedNodeUrl = isNodeId(nodeId) ? await findNode(nodeId) : "";
+  if (!isNodeId(nodeId)) { resolvedNodeUrl = ""; return; }
+  let pending = resolvingNodes.get(nodeId);
+  if (!pending) {
+    pending = findNode(nodeId).finally(() => resolvingNodes.delete(nodeId));
+    resolvingNodes.set(nodeId, pending);
+  }
+  resolvedNodeUrl = await pending;
 }
 
 export function nodeUrl(): string {

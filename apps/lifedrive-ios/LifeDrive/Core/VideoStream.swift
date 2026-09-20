@@ -33,7 +33,7 @@ final class VideoStream: Identifiable {
         loader = nil
     }
 
-    init(object: DriveObject, remote: URL) async {
+    init(object: DriveObject, remote: URL, nodeID: String) async {
         id = object.id
         if let finished = await FileCache.shared.completedCopy(of: object) {
             asset = AVURLAsset(url: finished)
@@ -64,7 +64,7 @@ final class VideoStream: Identifiable {
             // The listing already supplies the shape of immutable CID bytes.
             measured = (object.size, UTType(mimeType: object.mediaType)?.identifier ?? UTType.data.identifier, true)
         } else {
-            measured = try? await CachingResourceLoader.measure(remote: remote, declaredType: object.mediaType)
+            measured = try? await CachingResourceLoader.measure(remote: remote, declaredType: object.mediaType, nodeID: nodeID)
         }
         // Caching rests entirely on the node serving parts of a file. Without
         // that, the loader's only way to answer a request for the rest of a
@@ -85,7 +85,7 @@ final class VideoStream: Identifiable {
                 return
             }
             let caching = CachingResourceLoader(remote: remote, store: store,
-                                                declaredType: object.mediaType)
+                                                declaredType: object.mediaType, nodeID: nodeID)
             asset = AVURLAsset(url: disguised)
             asset.resourceLoader.setDelegate(caching, queue: caching.queue)
             loader = caching
@@ -93,7 +93,7 @@ final class VideoStream: Identifiable {
         }
         await store.note(shape)
         let caching = CachingResourceLoader(remote: remote, store: store,
-                                            declaredType: object.mediaType)
+                                            declaredType: object.mediaType, nodeID: nodeID)
         asset = AVURLAsset(url: disguised)
         asset.resourceLoader.setDelegate(caching, queue: caching.queue)
         loader = caching
@@ -121,6 +121,7 @@ final class CachingResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unc
     let queue = DispatchQueue(label: "lifedrive.video-loader")
 
     private let remote: URL
+    private let nodeID: String
     private let store: VideoPartialStore
     /// What the drive said this file is, used when the node's reply does not say.
     private let declaredType: String
@@ -131,8 +132,9 @@ final class CachingResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unc
 
     private var served: [ObjectIdentifier: Task<Void, Never>] = [:]
 
-    init(remote: URL, store: VideoPartialStore, declaredType: String) {
+    init(remote: URL, store: VideoPartialStore, declaredType: String, nodeID: String) {
         self.remote = remote
+        self.nodeID = nodeID
         self.store = store
         self.declaredType = declaredType
     }
@@ -206,9 +208,12 @@ final class CachingResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unc
     }
 
     private func fetch(from offset: Int64, count: Int64) async throws -> Data {
-        var request = URLRequest(url: remote)
+        var request = URLRequest(url: remote, cachePolicy: .reloadIgnoringLocalCacheData)
         request.setValue("bytes=\(offset)-\(offset + count - 1)", forHTTPHeaderField: "Range")
-        let (data, response) = try await session.data(for: request)
+        let readRequest = request, transport = session
+        let (data, response) = try await NodeConnection.shared.request(node: nodeID, readOnly: true) {
+            try await transport.data(for: readRequest)
+        }
         // A node that ignored the Range answered with the whole file. Keeping
         // only the part that was asked for is what makes that survivable.
         if (response as? HTTPURLResponse)?.statusCode == 200, data.count > Int(count) {
@@ -223,18 +228,21 @@ final class CachingResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unc
     /// of it. Asked once and remembered, because AVPlayer asks repeatedly.
     private func measure() async throws -> Shape {
         if let known = await store.shape { return known }
-        let shape = try await Self.measure(remote: remote, declaredType: declaredType)
+        let shape = try await Self.measure(remote: remote, declaredType: declaredType, nodeID: nodeID)
         await store.note(shape)
         return shape
     }
 
     /// The same question, asked before a stream has decided how to play -- see
     /// VideoStream.
-    static func measure(remote: URL, declaredType: String) async throws -> Shape {
+    static func measure(remote: URL, declaredType: String, nodeID: String) async throws -> Shape {
         let session = HouseholdStore.transport(for: remote)
-        var probe = URLRequest(url: remote)
+        var probe = URLRequest(url: remote, cachePolicy: .reloadIgnoringLocalCacheData)
         probe.setValue("bytes=0-1", forHTTPHeaderField: "Range")
-        let (bytes, response) = try await session.bytes(for: probe)
+        let readRequest = probe
+        let (bytes, response) = try await NodeConnection.shared.request(node: nodeID, readOnly: true) {
+            try await session.bytes(for: readRequest)
+        }
         // The headers are the whole point of this call; nothing is read from
         // the body, and cancelling stops a node that answered 200 from sending
         // an entire film to answer a two-byte question.

@@ -113,9 +113,15 @@ import java.io.File
 }
 
 @Composable fun PageBar(title: String, back: (() -> Unit)? = null, container: Color = MaterialTheme.colorScheme.background, actions: @Composable RowScope.() -> Unit = {}) {
+    Column {
     CenterAlignedTopAppBar(title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium) },
         navigationIcon = { if (back != null) IconButton(onClick = back) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } }, actions = actions,
         colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = container, scrolledContainerColor = container))
+    if (NodeConnection.offline) Text("Offline", modifier = Modifier.fillMaxWidth()
+        .background(MaterialTheme.colorScheme.tertiaryContainer).padding(vertical = 8.dp),
+        color = MaterialTheme.colorScheme.onTertiaryContainer, textAlign = TextAlign.Center,
+        style = MaterialTheme.typography.labelMedium)
+    }
 }
 
 /** An iOS-style inset grouped section: optional header and footer, rows separated by hairlines. */

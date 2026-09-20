@@ -190,3 +190,23 @@ private struct ApprovalButton: View {
         .accessibilityHint("Shows the match code to confirm before approving")
     }
 }
+
+private struct NodeOfflineBar: ViewModifier {
+    @ObservedObject private var connection = NodeConnection.shared
+    func body(content: Content) -> some View {
+        content.safeAreaInset(edge: .top, spacing: 0) {
+            if connection.offline {
+                Text("Offline")
+                    .font(.footnote.weight(.semibold))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                    .foregroundStyle(Color.primary)
+                    .background(Color.orange.opacity(0.18))
+                    .accessibilityAddTraits(.updatesFrequently)
+            }
+        }
+    }
+}
+extension View {
+    func nodeOfflineBar() -> some View { modifier(NodeOfflineBar()) }
+}

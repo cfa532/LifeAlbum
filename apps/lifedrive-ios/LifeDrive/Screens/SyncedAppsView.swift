@@ -40,6 +40,7 @@ struct SyncedAppsView: View {
             }
             .navigationTitle("Synced")
             .navigationBarTitleDisplayMode(.inline)
+            .nodeOfflineBar()
             .refreshable { await model.refresh() }
             .task { await model.refresh(automatically: true) }
             .toolbar {
@@ -157,6 +158,7 @@ private struct SyncAppBackupsView: View {
         }
         .navigationTitle(app.name)
         .navigationBarTitleDisplayMode(.inline)
+        .nodeOfflineBar()
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Sync now") { sync.syncNow() }

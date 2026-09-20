@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 
 /// One HTTP transport for everything the app asks a node.
 ///
@@ -9,8 +10,9 @@ import Foundation
 struct HproseClient: Sendable {
     let endpoint: URL
     var timeout: TimeInterval = 45
+    var reachabilityNodeID: String?
 
-    init(endpoint: URL, timeout: TimeInterval = 45) {
+    init(endpoint: URL, timeout: TimeInterval = 45, reachabilityNodeID: String? = nil) {
         // Callers hold a node origin; the RPC lives under /webapi/.
         //
         // The trailing slash is not cosmetic. Leither answers /webapi with a 307
@@ -24,6 +26,7 @@ struct HproseClient: Sendable {
         if origin.hasSuffix("/webapi") { origin.removeLast("/webapi".count) }
         self.endpoint = URL(string: origin + "/webapi/") ?? endpoint
         self.timeout = timeout
+        self.reachabilityNodeID = reachabilityNodeID
     }
 
     func invoke(_ method: String, _ arguments: [HproseValue]) async throws -> HproseValue {
@@ -50,6 +53,7 @@ struct HproseClient: Sendable {
         } catch {
             throw HproseError.transport(error.localizedDescription)
         }
+        if let reachabilityNodeID { await NodeConnection.shared.responded(reachabilityNodeID) }
         return try HproseReader.result(from: data)
     }
 
@@ -160,4 +164,117 @@ struct LifeDriveError: LocalizedError {
     }
 
     var errorDescription: String? { code }
+}
+
+/// Node reachability is independent of authentication and file availability.
+/// Shared with the file provider so every client uses the same request policy.
+@MainActor
+final class NodeConnection: ObservableObject {
+    static let shared = NodeConnection()
+    @Published private(set) var offline = false
+    private var nodeID = ""
+    private var generation = 0
+    private var replies = 0
+    private var nextCheck = Date.distantPast
+    private var probe: (@Sendable () async throws -> Void)?
+    private var pending: Task<Void, Never>?
+    private var timer: Task<Void, Never>?
+    private var active = false
+    var recovered: (() -> Void)?
+
+    func configure(nodeID: String, probe: @escaping @Sendable () async throws -> Void) {
+        if self.nodeID == nodeID { self.probe = probe; return }
+        reset()
+        self.nodeID = nodeID; self.probe = probe
+        Task { await check() }
+    }
+    func reset() {
+        generation += 1; pending?.cancel(); pending = nil; timer?.cancel()
+        nodeID = ""; probe = nil; offline = false; nextCheck = .distantPast
+    }
+    func setActive(_ value: Bool) { active = value; schedule() }
+    func responded(_ node: String) {
+        guard !nodeID.isEmpty, node == nodeID else { return }
+        replies += 1
+        let wasOffline = offline
+        offline = false; timer?.cancel()
+        if wasOffline { recovered?() }
+    }
+    private func schedule() {
+        timer?.cancel()
+        guard active, offline, !nodeID.isEmpty else { return }
+        let delay = max(0, nextCheck.timeIntervalSinceNow)
+        timer = Task {
+            do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+            await check()
+        }
+    }
+    func check(attempts: Int = 2) async {
+        if let pending { await pending.value; return }
+        guard let probe, !nodeID.isEmpty else { return }
+        let run = generation, before = replies, node = nodeID
+        let task = Task {
+            var reached = false
+            for attempt in 0..<attempts {
+                do {
+                    if attempt > 0 { try await Task.sleep(for: .seconds(2)) }
+                    try Task.checkCancellation()
+                    try await probe()
+                    reached = true; break
+                } catch is CancellationError { return }
+                catch { }
+            }
+            guard !Task.isCancelled, run == generation else { return }
+            if reached { responded(node) }
+            else if before == replies { offline = true }
+            nextCheck = Date().addingTimeInterval(300)
+            pending = nil; schedule()
+        }
+        pending = task
+        await task.value
+    }
+    func request<T: Sendable>(node: String, readOnly: Bool,
+                              action: @Sendable () async throws -> T) async throws -> T {
+        let run = generation, before = replies
+        do {
+            let result = try await action()
+            if run == generation { responded(node) }
+            return result
+        } catch {
+            guard Self.connectionFailure(error), run == generation else { throw error }
+            if readOnly {
+                try await Task.sleep(for: .seconds(2))
+                guard run == generation else { throw CancellationError() }
+                do {
+                    let result = try await action()
+                    if run == generation { responded(node) }
+                    return result
+                } catch {
+                    guard Self.connectionFailure(error) else { throw error }
+                }
+            }
+            try Task.checkCancellation()
+            if run == generation, node == nodeID, before == replies { await check(attempts: 1) }
+            throw error
+        }
+    }
+    nonisolated static func connectionFailure(_ error: Error) -> Bool {
+        if error is CancellationError { return false }
+        if let error = error as? URLError {
+            return [.timedOut, .networkConnectionLost, .notConnectedToInternet, .cannotConnectToHost,
+                    .cannotFindHost, .dnsLookupFailed, .dataNotAllowed, .internationalRoamingOff].contains(error.code)
+        }
+        if let error = error as? HouseholdError { return error.isConnectionFailure }
+        if let error = error as? LifeDriveError {
+            return ["lifedrive.device.offline", "lifedrive.node.unresolved", "lifedrive.node.unreachable"].contains(error.code)
+        }
+        if let error = error as? HproseError {
+            switch error { case .offline, .transport: return true; default: return false }
+        }
+        return false
+    }
+    nonisolated static func readOnly(_ op: String) -> Bool {
+        ["identity.get", "content.state", "drive_list", "trash_list", "drive_search", "health", "profile_get",
+         "storage_get", "devices.list", "household.members", "share_list", "pending_list", "file_read", "file.ticket", "access_check", "upload_status"].contains(op)
+    }
 }

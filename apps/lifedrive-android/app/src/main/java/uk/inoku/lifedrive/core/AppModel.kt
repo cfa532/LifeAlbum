@@ -66,6 +66,7 @@ class AppModel(val context: Context) {
         loadObservedTimes()
         try { identity = store.load(); pairing = identity == null; restoreCache() }
         catch (_: Exception) { message = "The saved identity could not be opened. Its Android Keystore key is unavailable." }
+        configureNodeConnection()
         observeUploads(); resumeUploads()
     }
     private fun reconcileReset(credential: Credential, mode: String) {
@@ -79,6 +80,12 @@ class AppModel(val context: Context) {
         toast = if (mode == "empty") "Drive reset. Tap Sync now to rebuild backups." else "Drive reset. Refreshing files and rebuilding enabled backups."
         context.contentResolver.notifyChange(DocumentsContract.buildRootsUri("${context.packageName}.documents"), null)
         scope.launch { delay(100); refreshListings(visible = true) }
+    }
+    private fun configureNodeConnection() {
+        val held = identity ?: return
+        val connection = HouseholdClient(held, context)
+        NodeConnection.configure(held.scope) { connection.probeNode() }
+        NodeConnection.recovered = { refreshListings(visible = false); loadSettings(); loadDevices() }
     }
     fun client(area: String = "files") = DriveClient(context, identity ?: error("Connect to your node first."), area)
     fun settings() = context.getSharedPreferences("sync-${identity?.scope ?: "unpaired"}", Context.MODE_PRIVATE)
@@ -145,7 +152,7 @@ class AppModel(val context: Context) {
     fun pair(text: String, name: String, label: String) = exclusive {
         check(identity == null) { "Forget the current identity before importing another invitation." }
         val paired = withContext(Dispatchers.IO) { HouseholdClient.pair(context, text, name, label) { code -> withContext(Dispatchers.Main) { verificationCode = code } } }
-        identity = paired; generation++; pairing = false; restoreCache(); refresh(); loadSettings(); observeUploads(); resumeUploads()
+        identity = paired; generation++; pairing = false; configureNodeConnection(); restoreCache(); refresh(); loadSettings(); observeUploads(); resumeUploads()
     }
     suspend fun forget() {
         generation++; revision++
@@ -165,7 +172,7 @@ class AppModel(val context: Context) {
             seenPreferences.edit().clear().commit(); firstSeen.clear()
             if (held.transport == "legacy") withContext(Dispatchers.IO) { LegacySession.close(held, NodeResolver(context, held.node)) }
         }
-        store.forget(); identity = null
+        store.forget(); identity = null; NodeConnection.reset()
         objects = emptyList(); backups = emptyList(); trash = emptyList(); backupTrash = emptyList()
         devices = emptyList(); pendingDevices = emptyList(); members = emptyList(); shares = emptyList(); deliveries = emptyList()
         profile = JSONObject(); storage = JSONObject(); serverVersion = ""; pendingPaths = emptySet(); busy = false
@@ -197,16 +204,17 @@ class AppModel(val context: Context) {
     fun setForegroundActive(active: Boolean) {
         if (isForeground == active) return
         isForeground = active
+        NodeConnection.setActive(active)
         foregroundRefresh?.cancel()
         if (active) foregroundRefresh = scope.launch {
             // Match iOS: display the cached list immediately, then give the
             // connection a moment to recover before silently revalidating it.
             // Startup stays quiet even when no saved listing is available yet.
             delay(1_000)
-            if (isForeground && !refreshInFlight) refreshListings(visible = false)
+            if (isForeground && !NodeConnection.offline && !refreshInFlight) refreshListings(visible = false)
             // A request made with an invitation from another device shows up
             // when this device manager comes back to the app.
-            if (isForeground && identity?.manager == true && identity?.transport != "legacy") loadDevices()
+            if (isForeground && !NodeConnection.offline && identity?.manager == true && identity?.transport != "legacy") loadDevices()
         }
     }
     fun refresh() { foregroundRefresh?.cancel(); refreshListings(visible = true) }
@@ -295,7 +303,7 @@ class AppModel(val context: Context) {
         approvalWatch = scope.launch {
             while (pendingDevices.isEmpty() && identity?.scope == expected && System.currentTimeMillis() < until) {
                 delay(4000)
-                loadDevices()
+                if (isForeground && !NodeConnection.offline) loadDevices()
             }
         }
     }

@@ -22,6 +22,7 @@ actor DriveClient {
     private let session: LeitherSession
     private let endpoint: NodeEndpoint
     private let nodeID: String
+    let reachabilityNodeID: String
     private let household: HouseholdClient?
     private let storageArea: String
     private(set) var stagesBackupsOnNode = false
@@ -48,6 +49,7 @@ actor DriveClient {
         storageArea = backups ? "backups" : "files"
         let cacheID = identity.cacheIdentity + (backups ? ".backups" : ".files")
         nodeID = cacheID
+        reachabilityNodeID = identity.nodeID
         household = identity.household.map(HouseholdClient.init)
         endpoint = NodeEndpoint(nodeID: identity.nodeID)
         session = LeitherSession(endpoint: endpoint)
@@ -74,35 +76,27 @@ actor DriveClient {
            let path = values["source_path"] ?? values["trash_path"] ?? values["path"], let expected = objectVersions[path] {
             for (key, value) in expected { values[key] = value }
         }
+        let fields = values
         do {
-            return try await attempt(entry, values, arguments: arguments, timeout: timeout)
+            if household != nil { return try await attempt(entry, fields, arguments: arguments, timeout: timeout) }
+            return try await NodeConnection.shared.request(node: reachabilityNodeID, readOnly: NodeConnection.readOnly(entry)) {
+                try await self.attempt(entry, fields, arguments: arguments, timeout: timeout)
+            }
         } catch let error as LifeDriveError where error.isAuthenticationFailure {
             await session.invalidate()
             throw error
-        } catch HproseError.transport(let reason) {
-            // A phone's connections die far more often than its node moves.
-            // URLSession pools them, a cellular network drops an idle one
-            // without telling anyone, and URLSession never retries a POST by
-            // itself -- so the same address on a new connection is usually all
-            // this needs. Retiring first threw away an address that was working
-            // a second earlier and paid a gateway lookup plus a round of LAN
-            // probes that cannot succeed off the LAN, and the lookup itself
-            // rides the same broken connection. Only a second transport failure
-            // means the address, rather than the connection, is the problem.
-            for retireFirst in [false, true] {
-                if retireFirst { await endpoint.retire() }
-                do {
-                    return try await attempt(entry, values, arguments: arguments, timeout: timeout)
-                } catch HproseError.transport {
-                    continue
-                } catch let other as HproseError {
-                    throw Self.failure(other, afterTransport: reason)
-                }
-            }
-            throw LifeDriveError(code: "lifedrive.node.unreachable", detail: reason)
         } catch let error as HproseError {
             throw Self.failure(error, afterTransport: nil)
         }
+    }
+
+    func probeNode() async throws {
+        if let household { try await household.probeNode(); return }
+        guard let node = await endpoint.current() else { throw URLError(.cannotFindHost) }
+        do {
+            let reply = try await HproseClient(endpoint: node, timeout: 8).invoke("GetVar", [.string(""), .string("hostid")])
+            guard reply.stringValue == reachabilityNodeID else { throw URLError(.cannotConnectToHost) }
+        } catch { await endpoint.retire(); throw error }
     }
 
     /// What a failure from the node means to the app.
@@ -152,7 +146,7 @@ actor DriveClient {
         guard let node = await endpoint.current() else { throw LifeDriveError.node("lifedrive.node.unresolved") }
         var request = values
         request["sid"] = sid
-        return try await HproseClient(endpoint: node, timeout: timeout)
+        return try await HproseClient(endpoint: node, timeout: timeout, reachabilityNodeID: reachabilityNodeID)
             .runMApp(entry, request: request, arguments: arguments)
     }
 

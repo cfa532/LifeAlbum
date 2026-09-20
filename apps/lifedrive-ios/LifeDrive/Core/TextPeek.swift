@@ -39,7 +39,7 @@ actor TextPeek {
         return extensions.contains((object.displayName as NSString).pathExtension.lowercased())
     }
 
-    func snippet(for object: DriveObject, at url: URL) async -> String? {
+    func snippet(for object: DriveObject, at url: URL, nodeID: String) async -> String? {
         let key = HouseholdStore.cacheKey(object.storageKey)
         if let kept = kept[key] { return kept }
         if failed.contains(key) { return nil }
@@ -48,7 +48,7 @@ actor TextPeek {
             return stored
         }
 
-        guard let head = await head(of: url), let text = Self.opening(of: head) else {
+        guard let head = await head(of: url, nodeID: nodeID), let text = Self.opening(of: head) else {
             failed.insert(key)
             return nil
         }
@@ -59,16 +59,19 @@ actor TextPeek {
 
     /// The first bytes, however the file is reachable. A cached copy is already
     /// on this phone, and a Range header means nothing to a file URL.
-    private func head(of url: URL) async -> Data? {
+    private func head(of url: URL, nodeID: String) async -> Data? {
         if url.isFileURL {
             guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
             defer { try? handle.close() }
             return try? handle.read(upToCount: Self.headBytes)
         }
-        var request = URLRequest(url: url)
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
         request.timeoutInterval = 15
         request.setValue("bytes=0-\(Self.headBytes - 1)", forHTTPHeaderField: "Range")
-        guard let (data, _) = try? await HouseholdStore.transport(for: url).data(for: request) else { return nil }
+        let readRequest = request
+        guard let (data, _) = try? await NodeConnection.shared.request(node: nodeID, readOnly: true, action: {
+            try await HouseholdStore.transport(for: url).data(for: readRequest)
+        }) else { return nil }
         return data.prefix(Self.headBytes)
     }
 

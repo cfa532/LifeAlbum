@@ -27,7 +27,7 @@ actor FileCache {
     }()
 
     /// Returns the cached copy, downloading it only if it is not already here.
-    func localCopy(of object: DriveObject, from remote: URL) async throws -> URL {
+    func localCopy(of object: DriveObject, from remote: URL, nodeID: String) async throws -> URL {
         let destination = location(for: object)
         if FileManager.default.fileExists(atPath: destination.path) {
             touch(destination)
@@ -35,7 +35,9 @@ actor FileCache {
         }
         try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(),
                                                 withIntermediateDirectories: true)
-        let (downloaded, response) = try await HouseholdStore.transport(for: remote).download(from: remote)
+        let (downloaded, response) = try await NodeConnection.shared.request(node: nodeID, readOnly: true) {
+            try await HouseholdStore.transport(for: remote).download(for: URLRequest(url: remote, cachePolicy: .reloadIgnoringLocalCacheData))
+        }
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else { throw HouseholdError("File access was refused.") }
         let attributes = try FileManager.default.attributesOfItem(atPath: downloaded.path)
         guard (attributes[.size] as? NSNumber)?.int64Value == object.size else { throw HouseholdError("The download was incomplete.") }
@@ -61,7 +63,9 @@ actor FileCache {
                 throw HouseholdError("LifeDrive could not find this file on your node.")
             }
             try Task.checkCancellation()
-            let (downloaded, response) = try await HouseholdStore.transport(for: remote).download(from: remote)
+            let (downloaded, response) = try await NodeConnection.shared.request(node: client.reachabilityNodeID, readOnly: true) {
+                try await HouseholdStore.transport(for: remote).download(for: URLRequest(url: remote, cachePolicy: .reloadIgnoringLocalCacheData))
+            }
             defer { try? FileManager.default.removeItem(at: downloaded) }
             guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
                 throw HouseholdError("The node refused this download. Try again after reconnecting.")

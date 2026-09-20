@@ -4585,3 +4585,14 @@ button:disabled {
   line-height: 1.45;
   resize: vertical;
 }
+
+.offline-bar {
+  flex-shrink: 0;
+  padding: 8px 16px;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 600;
+  color: #704b08;
+  background: #fff3cd;
+  border-bottom: 1px solid #ead49b;
+}

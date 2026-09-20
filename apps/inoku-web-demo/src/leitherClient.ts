@@ -1,3 +1,4 @@
+import { NodeTransportError, nodeResponded, nodeRequest } from "./nodeConnection";
 import hprose from "hprose-html5";
 import { LIFEDRIVE_APP_ID, LIFEDRIVE_APP_VERSION, LEITHER_NODE_URL, locateNode, nodeUrl, useNode, requireLeitherRuntime } from "./leitherRuntime";
 import { householdCall, householdFile, householdGeneration, householdScope, ContentChanged } from "./householdClient";
@@ -161,7 +162,17 @@ async function run<T>(entry: string, values: Record<string, unknown> = {}, args:
 
 // Public entries carry no session. A share visitor has no device identity at
 // all, so runPublic must not touch the pairing.
+export async function probeLeitherNode(nodeID: string) {
+  refuseCredentials();
+  await useNode(nodeID);
+  requireLeitherRuntime();
+  const rpc = hprose.Client.create(`${nodeUrl()}/webapi/`, ["GetVar"]);
+  rpc.timeout = 8000;
+  if (await rpc.GetVar("", "hostid") !== nodeID) throw new NodeTransportError("Node unavailable");
+}
+
 export async function runPublic<T>(entry: string, values: Record<string, unknown> = {}): Promise<T> {
+  if (!nodeUrl()) throw new NodeTransportError("Node unavailable");
   requireLeitherRuntime();
   const request = {
     aid: LIFEDRIVE_APP_ID,
@@ -170,7 +181,15 @@ export async function runPublic<T>(entry: string, values: Record<string, unknown
     request_id: requestId(),
     ...values,
   };
-  const envelope = (await client().RunMApp(entry, request, [])) as Envelope<T>;
+  let envelope: Envelope<T>;
+  const scope = householdScope();
+  try { envelope = (await client().RunMApp(entry, request, [])) as Envelope<T>; }
+  catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (message !== "error" && !/timeout/i.test(message)) { nodeResponded(scope); throw error; }
+    throw new NodeTransportError(message);
+  }
+  nodeResponded(scope);
   if (!envelope || envelope.success !== true || envelope.data === undefined) {
     throw new Error(envelope?.error?.code || "lifedrive.remote.unavailable");
   }
@@ -530,7 +549,7 @@ export async function fileContentUrl(object: RemoteObject, area: StorageArea = "
 }
 
 export async function readFromLeither(object: RemoteObject, area: StorageArea = "files"): Promise<Blob> {
-  const response = await fetch(await fileContentUrl(object, area), { credentials: "omit" });
+  const response = await fetchNodeFile(await fileContentUrl(object, area));
   if (!response.ok) throw new Error(`lifedrive.file.read_failed:${response.status}`);
   const blob = await response.blob();
   if (blob.size !== object.plaintext_size) throw new Error("lifedrive.file.incomplete_read");
@@ -573,4 +592,15 @@ export async function openShareOnNode(nodeId: string, token: string, password = 
     throw new Error(payload?.error?.code || "lifedrive.remote.unavailable");
   }
   return payload.data;
+}
+
+export async function fetchNodeFile(url: string): Promise<Response> {
+  const scope = householdScope();
+  return nodeRequest(true, async () => {
+    let response: Response;
+    try { response = await fetch(url, { credentials: "omit", cache: "no-store", signal: AbortSignal.timeout(45000) }); }
+    catch (error) { throw new NodeTransportError(String(error)); }
+    nodeResponded(scope);
+    return response;
+  });
 }

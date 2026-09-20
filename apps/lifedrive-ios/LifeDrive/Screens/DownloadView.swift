@@ -71,6 +71,7 @@ struct DownloadView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .navigationTitle("Download")
                     .navigationBarTitleDisplayMode(.inline)
+                    .nodeOfflineBar()
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) {
                             Button(failure == nil ? "Cancel" : "Close") { dismiss() }

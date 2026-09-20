@@ -89,6 +89,7 @@ struct BrowserPairingView: View {
             }
         }
         .navigationTitle("Pair a browser")
+        .nodeOfflineBar()
         .navigationDestination(isPresented: $scanning) { HouseholdBrowserScanner() }
         .task { await locate() }
     }
@@ -134,6 +135,7 @@ private struct HouseholdBrowserScanner: View {
             }
         }
         .navigationTitle("Scan browser code")
+        .nodeOfflineBar()
         .onDisappear { requestTask?.cancel() }
     }
 

@@ -106,7 +106,7 @@ object Http {
     private val requests = java.util.concurrent.Executors.newFixedThreadPool(12)
     suspend fun request(url: String, body: ByteArray? = null, headers: Map<String, String> = emptyMap(),
                         fingerprint: String? = null, timeout: Int = 60_000, maxBytes: Int = 16 * 1024 * 1024,
-                        expectedRange: LongRange? = null): ByteArray = withContext(Dispatchers.IO) {
+                        expectedRange: LongRange? = null, onResponse: (suspend () -> Unit)? = null): ByteArray = withContext(Dispatchers.IO) {
         val connection = URL(url).openConnection() as HttpURLConnection
         connection.instanceFollowRedirects = false
         connection.connectTimeout = minOf(timeout, 8000); connection.readTimeout = timeout
@@ -124,13 +124,15 @@ object Http {
             // The invitation pins the exact leaf certificate, including self-signed LAN nodes.
             connection.hostnameVerifier = javax.net.ssl.HostnameVerifier { _, _ -> true }
         }
-        suspendCancellableCoroutine { continuation ->
+        val received = java.util.concurrent.atomic.AtomicBoolean(false)
+        try { suspendCancellableCoroutine<ByteArray> { continuation ->
         val future = requests.submit {
         try {
             if (!continuation.isActive) return@submit
             headers.forEach { (k, v) -> connection.setRequestProperty(k, v) }
             if (body != null) { connection.requestMethod = "POST"; connection.doOutput = true; connection.setFixedLengthStreamingMode(body.size); connection.outputStream.use { it.write(body) } }
             val status = connection.responseCode
+            received.set(true)
             if (status !in 200..299) throw HttpStatusException(status)
             if (expectedRange != null) {
                 val range = connection.getHeaderField("Content-Range").orEmpty()
@@ -148,9 +150,9 @@ object Http {
         finally { connection.disconnect() }
         }
         continuation.invokeOnCancellation { connection.disconnect(); future.cancel(true) }
-        }
+        } } finally { if (received.get()) onResponse?.invoke() }
     }
-    suspend fun rpc(origin: String, method: String, args: List<Any?>, timeout: Int = 60_000): Any? = Hprose.result(request(origin.trimEnd('/') + "/webapi/", Hprose.call(method, args), mapOf("Content-Type" to "application/hprose"), timeout = timeout))
-    suspend fun run(origin: String, entry: String, values: Map<String, String>, arguments: List<Any> = emptyList()): JSONObject = checked(rpc(origin, "RunMApp", listOf(entry,
-        mapOf("aid" to APP_ID, "ver" to "last", "api_version" to "v1", "request_id" to "android_${b64(randomBytes(12))}") + values, arguments)) as? JSONObject ?: error("Invalid node response"))
+    suspend fun rpc(origin: String, method: String, args: List<Any?>, timeout: Int = 60_000, onResponse: (suspend () -> Unit)? = null): Any? = Hprose.result(request(origin.trimEnd('/') + "/webapi/", Hprose.call(method, args), mapOf("Content-Type" to "application/hprose"), timeout = timeout, onResponse = onResponse))
+    suspend fun run(origin: String, entry: String, values: Map<String, String>, arguments: List<Any> = emptyList(), onResponse: (suspend () -> Unit)? = null): JSONObject = checked(rpc(origin, "RunMApp", listOf(entry,
+        mapOf("aid" to APP_ID, "ver" to "last", "api_version" to "v1", "request_id" to "android_${b64(randomBytes(12))}") + values, arguments), onResponse = onResponse) as? JSONObject ?: error("Invalid node response"))
 }

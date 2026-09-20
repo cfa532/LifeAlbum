@@ -115,6 +115,7 @@ struct FilesView: View {
                 // reflows on the way in and again on the way out, moving the
                 // first row about fifty points under a toolbar that stays put.
                 .navigationBarTitleDisplayMode(.inline)
+                .nodeOfflineBar()
                 .refreshable { await model.refresh() }
                 .toolbar { toolbar }
                 .safeAreaInset(edge: .top, spacing: 0) {
@@ -1600,6 +1601,7 @@ struct FolderPickerView: View {
         }
         .navigationTitle(move.copy ? "Copy to Files" : "Move")
         .navigationBarTitleDisplayMode(.inline)
+        .nodeOfflineBar()
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             ToolbarItem(placement: .confirmationAction) {
@@ -1833,7 +1835,7 @@ struct FileCover: View {
                     do { try await Task.sleep(for: .seconds(3)) } catch { return }
                 }
             } else if let url = await model.coverURL(for: object) {
-                peek = await TextPeek.shared.snippet(for: object, at: url)
+                peek = await TextPeek.shared.snippet(for: object, at: url, nodeID: model.identity?.nodeID ?? "")
             }
         }
     }

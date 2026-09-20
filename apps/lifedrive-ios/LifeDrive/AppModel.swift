@@ -209,7 +209,7 @@ final class AppModel: ObservableObject {
             while let self, self.pendingDevices.isEmpty, self.sameDevice(as: expected),
                   Date() < started.addingTimeInterval(600) {
                 do { try await Task.sleep(for: .seconds(4)) } catch { return }
-                self.loadDevices()
+                if self.isForeground && !NodeConnection.shared.offline { self.loadDevices() }
             }
         }
     }
@@ -329,6 +329,7 @@ final class AppModel: ObservableObject {
         backupClient = nil
         backupObjects = []; backupTrash = []
         identity = nil
+        NodeConnection.shared.reset()
         foregroundRefresh?.cancel()
         refreshSequence += 1
         fileChanges.removeAll()
@@ -380,6 +381,14 @@ final class AppModel: ObservableObject {
         pendingDevices = []
         let drive = DriveClient(identity: stored)
         client = drive
+        NodeConnection.shared.configure(nodeID: stored.nodeID) { try await drive.probeNode() }
+        NodeConnection.shared.recovered = { [weak self] in
+            Task { [weak self] in
+                await self?.refresh(automatically: true)
+                self?.loadDevices()
+                self?.loadSettings()
+            }
+        }
         autoSync.didUpload = { [weak self] in await self?.refresh(automatically: true) }
         let backups = DriveClient(identity: stored, backups: true)
         backupClient = backups
@@ -421,7 +430,7 @@ final class AppModel: ObservableObject {
             guard !Task.isCancelled, sameDevice(as: stored) else { return }
             stage = .ready
             reportRefresh(error, automatically: true)
-            if isForeground && Self.isConnectionFailure(error) { scheduleForegroundRefresh() }
+
         }
         // The launch-time scenePhase event fires before the identity has
         // loaded, so files the share extension left while the app was closed
@@ -437,10 +446,11 @@ final class AppModel: ObservableObject {
     func setForegroundActive(_ active: Bool) {
         guard isForeground != active else { return }
         isForeground = active
+        NodeConnection.shared.setActive(active)
         foregroundRefresh?.cancel()
         refreshSequence += 1
         if active {
-            scheduleForegroundRefresh()
+            if !NodeConnection.shared.offline { scheduleForegroundRefresh() }
             importSharedInbox()
         }
     }
@@ -515,50 +525,37 @@ final class AppModel: ObservableObject {
         func isCurrent() -> Bool {
             !Task.isCancelled && revision == listingRevision && sequence == refreshSequence && sameDevice(as: expected)
         }
-        // Only this read operation is retried. A timed-out write may already
-        // have committed on the node and must not be replayed here.
-        for attempt in 0..<2 {
+        // Connectivity retries are handled by the shared request policy.
+        guard isCurrent() else { return }
+        do {
+            async let listing = client.list()
+            async let deleted = client.listTrash()
+            let listed = try await listing
+            // A read started before a write must not bring deleted rows back.
             guard isCurrent() else { return }
-            do {
-                async let listing = client.list()
-                async let deleted = client.listTrash()
-                let listed = try await listing
-                // A read started before a write must not bring deleted rows back
-                // or erase a newly created folder. Pending edits also overlay reads
-                // started while their requests are still running.
-                guard isCurrent() else { return }
-                noteSeen(listed)
-                objects = applyingFileChanges(to: listed)
-                if let nodeID = identity?.cacheIdentity { DriveListingCache.save(listed, nodeID: nodeID) }
-                if let credential = identity?.household {
-                    await FilesIntegration.shared.signalChanges(for: credential)
-                }
-                let listedTrash = try? await deleted
-                guard isCurrent() else { return }
-                if let listedTrash { trashed = applyingTrashChanges(to: listedTrash, backups: false) }
-                if let backupClient {
-                    async let backupListing = backupClient.list()
-                    async let backupDeleted = backupClient.listTrash()
-                    let backups = try await backupListing
-                    let deletedBackups = try await backupDeleted
+            noteSeen(listed)
+            objects = applyingFileChanges(to: listed)
+            if let nodeID = identity?.cacheIdentity { DriveListingCache.save(listed, nodeID: nodeID) }
+            if let credential = identity?.household { await FilesIntegration.shared.signalChanges(for: credential) }
+            let listedTrash = try? await deleted
+            guard isCurrent() else { return }
+            if let listedTrash { trashed = applyingTrashChanges(to: listedTrash, backups: false) }
+            if let backupClient {
+                async let backupListing = backupClient.list()
+                async let backupDeleted = backupClient.listTrash()
+                let backups = try await backupListing
+                let deletedBackups = try await backupDeleted
                 guard isCurrent() else { return }
                 noteSeen(backups)
                 backupObjects = applyingFileChanges(to: backups, backups: true)
-                    backupTrash = applyingTrashChanges(to: deletedBackups, backups: true)
-                }
-                let deliveries = try? await client.pendingDeliveries()
-                guard isCurrent() else { return }
-                if let deliveries { pending = deliveries }
-                return
-            } catch {
-                guard isCurrent(), !Self.wasCancelled(error) else { return }
-                if attempt == 0 && Self.isConnectionFailure(error) {
-                    do { try await Task.sleep(for: .seconds(2)) } catch { return }
-                    continue
-                }
-                reportRefresh(error, automatically: automatically)
-                return
+                backupTrash = applyingTrashChanges(to: deletedBackups, backups: true)
             }
+            let deliveries = try? await client.pendingDeliveries()
+            guard isCurrent() else { return }
+            if let deliveries { pending = deliveries }
+        } catch {
+            guard isCurrent(), !Self.wasCancelled(error) else { return }
+            reportRefresh(error, automatically: automatically)
         }
     }
 
@@ -696,7 +693,7 @@ final class AppModel: ObservableObject {
         } else {
             guard let remote = await fileURL(for: object) else { return nil }
             try Task.checkCancellation()
-            local = try await FileCache.shared.localCopy(of: object, from: remote)
+            local = try await FileCache.shared.localCopy(of: object, from: remote, nodeID: identity?.nodeID ?? "")
         }
         try Task.checkCancellation()
         return try await FileContentSearch.shared.contains(query, in: object, at: local)
@@ -781,7 +778,7 @@ final class AppModel: ObservableObject {
             return nil
         }
         do {
-            return try await FileCache.shared.localCopy(of: object, from: remote)
+            return try await FileCache.shared.localCopy(of: object, from: remote, nodeID: identity?.nodeID ?? "")
         } catch {
             if !Self.wasCancelled(error) { message = "That file could not be read from your node." }
             return nil
@@ -796,7 +793,7 @@ final class AppModel: ObservableObject {
         guard let remote = await fileURL(for: object) else {
             throw HouseholdError("LifeDrive does not know where that file lives.")
         }
-        return try await FileCache.shared.localCopy(of: object, from: remote)
+        return try await FileCache.shared.localCopy(of: object, from: remote, nodeID: identity?.nodeID ?? "")
     }
 
     /// A stable export copy, independent of preview-cache eviction.
@@ -828,7 +825,7 @@ final class AppModel: ObservableObject {
             return VideoStream(object: object, finished: finished)
         }
         guard let remote = await fileURL(for: object) else { return nil }
-        return await VideoStream(object: object, remote: remote)
+        return await VideoStream(object: object, remote: remote, nodeID: identity?.nodeID ?? "")
     }
 
     // MARK: - Writing

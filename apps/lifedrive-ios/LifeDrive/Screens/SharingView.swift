@@ -34,6 +34,7 @@ struct SharingView: View {
         }
         .navigationTitle("Sharing")
         .navigationBarTitleDisplayMode(.inline)
+        .nodeOfflineBar()
         .refreshable { await model.refresh(); await model.loadShares() }
         .task { await model.loadShares() }
         .sheet(isPresented: $composingUploadLink) {
@@ -80,6 +81,7 @@ struct SharingView: View {
                 }
                 .navigationTitle("Where should it go?")
                 .navigationBarTitleDisplayMode(.inline)
+                .nodeOfflineBar()
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button("Cancel") { choosingFolderFor = nil } }
                     ToolbarItem(placement: .confirmationAction) {

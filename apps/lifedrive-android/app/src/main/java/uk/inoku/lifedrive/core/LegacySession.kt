@@ -54,7 +54,7 @@ object LegacySession {
             Http.run(origin, "ipfs_import", values + ("sid" to session))
             return obj("pinned" to true)
         }
-        try { return Http.run(resolver.current(), op, values.filterKeys { it != "storage_area" } + ("sid" to sid(credential, resolver)), chunk?.let { listOf(it) } ?: emptyList()) }
+        try { return Http.run(resolver.current(), op, values.filterKeys { it != "storage_area" } + ("sid" to sid(credential, resolver)), chunk?.let { listOf(it) } ?: emptyList(), onResponse = { NodeConnection.responded(credential.scope) }) }
         catch (e: Exception) { if (listOf("auth", "session", "invalid_sid", "expired").any { e.message?.contains(it) == true }) sessions.remove(credential.scope); throw e }
     }
     suspend fun close(credential: Credential, resolver: NodeResolver) {

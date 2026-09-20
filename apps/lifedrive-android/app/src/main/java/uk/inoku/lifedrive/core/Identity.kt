@@ -65,7 +65,21 @@ class IdentityStore(context: Context) {
 class HouseholdClient(val credential: Credential, private val context: Context) {
     val contentGeneration = ContentReset.generation(context, credential)
     val resolver = NodeResolver(context, credential.node, credential.endpoint)
+    suspend fun probeNode() {
+        if (credential.transport in listOf("leither", "legacy")) {
+            try {
+                check(Http.rpc(resolver.current(), "GetVar", listOf("", "hostid"), 8000)?.toString() == credential.node) { "Your node could not be reached." }
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { resolver.retire(); throw e }
+        } else {
+            try { Http.request(credential.endpoint + "/v1/request", fingerprint = credential.fingerprint, timeout = 8000) }
+            catch (_: HttpStatusException) { /* An HTTP refusal still proves node access. */ }
+        }
+    }
     suspend fun call(op: String, values: Map<String, String> = emptyMap(), chunk: ByteArray? = null): JSONObject {
+        return NodeConnection.request(credential.scope, NodeConnection.readOnly(op)) { callOnce(op, values, chunk) }
+    }
+    private suspend fun callOnce(op: String, values: Map<String, String>, chunk: ByteArray?): JSONObject {
         currentCoroutineContext().ensureActive()
         if (credential.transport == "legacy") return LegacySession.call(credential, resolver, op, values, chunk)
         if (contentGeneration != ContentReset.generation(context, credential)) throw ContentResetException()
@@ -79,11 +93,12 @@ class HouseholdClient(val credential: Credential, private val context: Context) 
         val publicKey = b64(key.generatePublicKey().encoded)
         val reply = if (credential.transport == "leither") {
             val envelope = Envelope(credential.node, credential.transportKey, obj("body" to body.toString(), "device_key" to publicKey, "signature" to b64(signature)))
-            envelope.open(Http.run(resolver.current(), "household_request", mapOf("packet" to envelope.packet)))
+            envelope.open(Http.run(resolver.current(), "household_request", mapOf("packet" to envelope.packet),
+                onResponse = { NodeConnection.responded(credential.scope) }))
         } else {
             JSONObject(Http.request(credential.endpoint + "/v1/request", bytes,
                 mapOf("Content-Type" to "application/json", "X-LifeDrive-Key" to publicKey, "X-LifeDrive-Signature" to b64(signature)),
-                fingerprint = credential.fingerprint).toString(Charsets.UTF_8))
+                fingerprint = credential.fingerprint, onResponse = { NodeConnection.responded(credential.scope) }).toString(Charsets.UTF_8))
         }
         currentCoroutineContext().ensureActive()
         ContentReset.accept(context, credential, contentGeneration, reply)

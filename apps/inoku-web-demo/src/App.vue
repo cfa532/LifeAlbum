@@ -9,9 +9,10 @@ import {
 } from "lucide-vue-next";
 import { deleteFileBlob, getFileBlob, LIFEDRIVE_APP_ID, loadDriveState, putFileBlob, saveDriveState } from "./driveStorage";
 import { forgetHousehold, isNodeId, linkedNodeId, needsPlainHTTP, nodeUrl } from "./leitherRuntime";
-import { copyBackupToFiles, copyOnLeither, createShareOnLeither, fileContentUrl, uploadOverLink, openShare as resolveShareToken, openShareOnNode, shareContentUrl, createFolderOnLeither, getLeitherHealth, getOwnerProfile, getStorageSettings, LEITHER_NODE_URL, listLeitherObjects, searchLeither, listLeitherTrash, listSharesOnLeither, moveOnLeither, pinSharedFile, purgeOnLeither, readFromLeither, restoreOnLeither, revokeShareOnLeither, setOwnerProfile, setStorageMax, trashOnLeither, videoPoster, type RemoteObject, type ShareRecordRemote, type StorageArea, type StorageSettings, uploadProfileAvatar, uploadToLeither, randomId, listPendingDeliveries, acceptPendingDelivery, rejectPendingDelivery, type PendingDelivery } from "./leitherClient";
-import { beginBrowserPairing, finishBrowserPairing, forgetHouseholdDevice, householdBinding, householdCall, loadHousehold, HouseholdSessionEnded, householdGeneration, householdScope, ContentChanged, type HouseholdBinding } from "./householdClient";
+import { fetchNodeFile, copyBackupToFiles, copyOnLeither, createShareOnLeither, fileContentUrl, uploadOverLink, openShare as resolveShareToken, openShareOnNode, shareContentUrl, createFolderOnLeither, getLeitherHealth, getOwnerProfile, getStorageSettings, LEITHER_NODE_URL, listLeitherObjects, searchLeither, listLeitherTrash, listSharesOnLeither, moveOnLeither, pinSharedFile, purgeOnLeither, readFromLeither, restoreOnLeither, revokeShareOnLeither, setOwnerProfile, setStorageMax, trashOnLeither, videoPoster, type RemoteObject, type ShareRecordRemote, type StorageArea, type StorageSettings, uploadProfileAvatar, uploadToLeither, randomId, listPendingDeliveries, acceptPendingDelivery, rejectPendingDelivery, type PendingDelivery } from "./leitherClient";
+import { beginBrowserPairing, finishBrowserPairing, forgetHouseholdDevice, householdBinding, householdCall, loadHousehold, HouseholdSessionEnded, householdGeneration, householdScope, ContentChanged, startNodeConnection, type HouseholdBinding } from "./householdClient";
 import { defaultBrowserName } from "./browserName";
+import { checkNode, nodeConnection, stopNodeConnection } from "./nodeConnection";
 import QRCode from "qrcode";
 import FilePagination from "./FilePagination.vue";
 
@@ -46,7 +47,7 @@ const initialTransfers=(saved?.transfers??seedTransfers).filter(transfer=>!legac
 let cacheScope=saved?.contentScope??"",cacheGeneration=saved?.contentGeneration??"0";
 const recovered=ref<Item[]>(saved?.recovered??[]);
 const items=ref(initialItems), transfers=ref(initialTransfers), shares=ref(saved?.shares??[]), profiles=ref(saved?.profiles??{});
-const connectionState=ref<"connecting"|"connected"|"offline">("connecting"), remoteObjects=ref<Record<string,RemoteObject>>({});
+const connectionState=computed(()=>demoMode?"local":nodeConnection.value==="online"?"connected":nodeConnection.value==="offline"?"offline":"connecting"), remoteObjects=ref<Record<string,RemoteObject>>({});
 // The browser opens LifeDrive only after the phone approves it. This is that
 // pairing, in the terms the UI shows.
 type OwnerSession={uid:string;deviceLabel:string;publicUsername:string};
@@ -333,7 +334,12 @@ async function refreshThumbnails(){
 function releaseObjectUrl(url:string){if(url.startsWith("blob:"))URL.revokeObjectURL(url)}
 // Resolves once the browser holds the whole picture, so swapping it in for the
 // cover never shows a half-drawn image.
-function loadImage(url:string){return new Promise<void>((resolve,reject)=>{const image=new Image();image.onload=()=>resolve();image.onerror=()=>reject(new Error("image"));image.src=url})}
+async function loadImage(url:string){
+  try {
+    await new Promise<void>((resolve,reject)=>{const image=new Image();image.onload=()=>resolve();image.onerror=()=>reject(new Error("image"));image.src=url});
+  }catch(error){if(/^https?:/.test(url))await checkNode();throw error}
+}
+function mediaUnavailable(){videoLoading.value=false;void checkNode();notify("This video could not be loaded from LifeDrive.")}
 // A photo's or video's cover, to show the moment its preview opens.
 function previewPoster(item:Item|null|undefined){return item&&["image","video"].includes(item.kind)?thumbnailUrls.value[item.id]??"":""}
 async function openPreview(item:Item){
@@ -344,6 +350,7 @@ async function openPreview(item:Item){
   // A photo's cover shows until the full picture has loaded in the background.
   const remote=item.remoteId?remoteObjects.value[item.remoteId]:undefined;
   if(remote&&!isTextFile(item)){
+    if(nodeConnection.value==="offline")void checkNode();
     try{
       const url=await fileContentUrl(remote);
       if(item.kind==="image")await loadImage(url);
@@ -483,18 +490,18 @@ function mergeRemoteListing(remote:RemoteObject[],path:string,recursive=false,fo
 async function syncFromLeither(){
   if(demoMode||authState.value!=="authenticated")return;
   const run=++folderListingRun,parentId=folderId.value,path=folderPath(currentFolder.value),snapshot=listingSnapshot();
-  folderLoading.value=true;folderLoadError.value="";connectionState.value="connecting";
+  folderLoading.value=true;folderLoadError.value="";
   try{
     const listing=await listLeitherObjects(path);
     if(run!==folderListingRun||folderId.value!==parentId||folderPath(currentFolder.value)!==path||authState.value!=="authenticated")return;
     // Also filter responses from older nodes that ignore the shallow-list flag.
     const direct=listing.objects.filter(object=>remoteParentPath(object.path)===path);
     mergeRemoteListing(direct,path,false,false,!listing.truncated,snapshot);
-    connectionState.value="connected";
+
     if(listing.truncated)notify("This folder listing is incomplete because the node’s listing limit was reached.",6500);
   }catch{
     if(run!==folderListingRun||folderId.value!==parentId||folderPath(currentFolder.value)!==path||authState.value!=="authenticated")return;
-    connectionState.value="offline";
+
     folderLoadError.value="Could not refresh this folder. Showing any saved items.";
     notify(folderLoadError.value);
     if(!householdBinding()){ownerSession.value=null;pairingStored.value=false;authState.value="required"}
@@ -544,7 +551,7 @@ async function loadNodeHealth(){
 }
 
 async function bootstrapOwner(){
-  if(demoMode){ownerMid.value="demo-lifeDrive-file-mimei";authState.value="authenticated";connectionState.value="offline";await loadOwnerProfile();return}
+  if(demoMode){ownerMid.value="demo-lifeDrive-file-mimei";authState.value="authenticated";await loadOwnerProfile();return}
   await reopenPairing();
 }
 // A browser keeps its approved pairing across visits. Reopening asks the node
@@ -553,10 +560,14 @@ async function bootstrapOwner(){
 async function reopenPairing(){
   authBusy.value=true;authState.value="checking";authError.value="";
   try{
-    if(!await loadHousehold()){authState.value="required";return}
+    const cachedBinding=await loadHousehold();
+    if(!cachedBinding){authState.value="required";return}
+    startNodeConnection();
+    await adoptPairing(cachedBinding, false);
     await adoptPairing(await householdCall<HouseholdBinding>("identity.get"));
   }catch(error){
-    pairingStored.value=Boolean(householdBinding());authState.value="required";
+    pairingStored.value=Boolean(householdBinding());
+    authState.value=pairingStored.value?"authenticated":"required";
     authError.value=error instanceof HouseholdSessionEnded?error.message:"LifeDrive could not reach your node. This browser is still paired; try again when the node is available.";
   }finally{authBusy.value=false}
 }
@@ -573,11 +584,11 @@ function reconcileContentReset(){
   notify("Drive updated. Local copies and unsent files are preserved below.",6500);
 }
 function contentResetEvent(){reconcileContentReset();if(authState.value==="authenticated")setTimeout(()=>{void syncFromLeither()},0)}
-async function adoptPairing(binding:HouseholdBinding){
+async function adoptPairing(binding:HouseholdBinding, refresh=true){
   reconcileContentReset();
   ownerSession.value={uid:binding.user_id,deviceLabel:binding.label||"This browser",publicUsername:binding.display_name};
   pairedBinding.value=binding;ownerMid.value=binding.drive_mid;nodeId.value=binding.node_id;pairingStored.value=false;authState.value="authenticated";
-  await Promise.all([loadOwnerProfile(),syncFromLeither(),loadNodeHealth(),loadPendingDeliveries()]);
+  if(refresh)await Promise.all([loadOwnerProfile(),syncFromLeither(),loadNodeHealth(),loadPendingDeliveries()]);
 }
 // Said plainly and early. A secure page can reach no node, so every attempt
 // below would fail the same way with a different sentence.
@@ -710,9 +721,9 @@ async function runUploads(candidates:UploadCandidate[]){
         updateTransfer(transfer.id,{detail:`${formatSize(file.size)} · Sending to LifeDrive`});
         if(uploadGeneration!==householdGeneration()){recovered.value.push({...local,parentId:null});items.value=items.value.filter(item=>item.id!==local!.id);throw new ContentChanged()}
         const remote=await uploadToLeither(file,{parentPath,kind},progress=>updateTransfer(transfer.id,{progress,detail:`${formatSize(file.size)} · ${progress>=95?"Finalizing on your server":"Sending to LifeDrive"}`}));
-        remoteObjects.value[remote.object_id]=remote;Object.assign(local,{detail:"Stored on LifeDrive · Direct Leither File path",protected:true,remoteId:remote.object_id});connectionState.value="connected";
+        remoteObjects.value[remote.object_id]=remote;Object.assign(local,{detail:"Stored on LifeDrive · Direct Leither File path",protected:true,remoteId:remote.object_id});
         updateTransfer(transfer.id,{status:"complete",progress:100,detail:`${formatSize(file.size)} · Stored on LifeDrive`});completed++;
-      }catch(error){const code=error instanceof Error?error.message:"lifedrive.remote.unavailable";if(local)local.detail="Saved locally · LifeDrive upload failed";updateTransfer(transfer.id,{status:"failed",detail:`${local?"Saved locally · ":""}Upload failed · ${code}`});connectionState.value="offline";failed++}
+      }catch(error){const code=error instanceof Error?error.message:"lifedrive.remote.unavailable";if(local)local.detail="Saved locally · LifeDrive upload failed";updateTransfer(transfer.id,{status:"failed",detail:`${local?"Saved locally · ":""}Upload failed · ${code}`});failed++}
     }
   }finally{void refreshThumbnails();uploadRunning.value=false}
   if(!failed)notify(`${completed} file${completed===1?"":"s"} uploaded to LifeDrive.`);
@@ -764,8 +775,8 @@ async function createFolder(){
   const name=folderName.value.trim();if(!name)return;
   const local:Item={id:`fld_${randomId()}`,name,kind:"folder",parentId:folderId.value,sizeBytes:0,size:"Empty folder",modified:"Just now",modifiedAt:Date.now(),detail:"Saved locally · Sending to LifeDrive",accent:"folder-new",protected:false};
   items.value.unshift(local);folderName.value="";modal.value=null;
-  try{const {object:remote,changed}=await createFolderOnLeither(name,folderPath(currentFolder.value));remoteObjects.value[remote.object_id]=remote;Object.assign(local,{detail:"Stored on LifeDrive · Direct Leither File path",protected:true,remoteId:remote.object_id});connectionState.value="connected";notify(changed?`${name} created on LifeDrive.`:`${name} was already in your LifeDrive.`)}
-  catch(error){const code=error instanceof Error?error.message:"lifedrive.remote.unavailable";local.detail="Saved locally · LifeDrive folder creation failed";connectionState.value="offline";notify(`${name} was saved locally. LifeDrive refused it: ${code}`)}
+  try{const {object:remote,changed}=await createFolderOnLeither(name,folderPath(currentFolder.value));remoteObjects.value[remote.object_id]=remote;Object.assign(local,{detail:"Stored on LifeDrive · Direct Leither File path",protected:true,remoteId:remote.object_id});notify(changed?`${name} created on LifeDrive.`:`${name} was already in your LifeDrive.`)}
+  catch(error){const code=error instanceof Error?error.message:"lifedrive.remote.unavailable";local.detail="Saved locally · LifeDrive folder creation failed";notify(`${name} was saved locally. LifeDrive refused it: ${code}`)}
 }
 async function download(item:Item){
   if(item.kind==="folder")return openFolder(item);
@@ -1073,7 +1084,7 @@ function pollForPendingDevice(until:number){
   stopInvitePoll();
   invitePollTimer=window.setTimeout(async()=>{
     if(pendingDevices.value.length||Date.now()>until||activeView.value!=="settings")return;
-    await loadDevices();pollForPendingDevice(until);
+    if(nodeConnection.value!=="offline"&&document.visibilityState==="visible")await loadDevices();pollForPendingDevice(until);
   },4000);
 }
 // The invitation is the same file the phone shares: open it on the new device
@@ -1172,6 +1183,7 @@ async function openBackupObject(object:RemoteObject){
   backupPreview.value=object;backupPreviewUrl.value="";videoLoading.value=remoteKind(object.kind)==="video";modal.value="backupPreview";
   // With a cover the preview stays open on it, and a failed load is a notice.
   try{
+    if(nodeConnection.value==="offline")void checkNode();
     const url=await fileContentUrl(object,"backups");
     if(remoteKind(object.kind)==="image")await loadImage(url);
     if(backupPreview.value?.path===object.path)backupPreviewUrl.value=url;
@@ -1327,7 +1339,7 @@ async function searchFileContents(){
       if(item.trashedAt||item.kind==="folder"||!isTextFile(item)||item.sizeBytes>20*1024*1024||!item.remoteId)continue;
       const remote=remoteObjects.value[item.remoteId];if(!remote)continue;
       try{
-        const response=await fetch(await fileContentUrl(remote),{credentials:"omit"});
+        const response=await fetchNodeFile(await fileContentUrl(remote));
         if(!response.ok)continue;
         const text=(await response.text()).toLowerCase();
         if(run!==contentSearchRun)return;
@@ -1342,12 +1354,22 @@ function keydown(e:KeyboardEvent){
   if(modal.value==="preview"&&(e.key==="ArrowLeft"||e.key==="ArrowRight")){e.preventDefault();navigatePreview(e.key==="ArrowLeft"?-1:1)}
   if(e.key==="Escape"){modal.value=null;selected.value=null;menuId.value=null;addMenu.value=false;clearSelection()}
 }
+function nodeRecovered(){if(authState.value==="authenticated")refreshCurrentListing()}
+function refreshCurrentListing(){
+  if(activeView.value==="synced")void loadSynced();
+  else if(activeView.value==="settings"){void loadStorageSettings();void loadDevices()}
+  else if(activeView.value==="sharing"){void loadShares();void loadPendingDeliveries()}
+  else if(activeView.value==="trash")void loadTrashListing();
+  else if(activeView.value==="search")void loadSearchListing();
+  else void syncFromLeither();
+}
 onMounted(()=>{
+  addEventListener("lifedrive-node-recovered",nodeRecovered);
   addEventListener("lifedrive-content-reset",contentResetEvent);
   addEventListener("keydown",keydown);addEventListener("hashchange",openSharedItem);addEventListener("beforeunload",warnBeforeUnload);
   void openSharedItem();
-  if(shareVisit.value)connectionState.value="offline";else{void loadInstalledVersion();void loadOfficialVersion();void bootstrapOwner()}
-});onBeforeUnmount(()=>{removeEventListener("lifedrive-content-reset",contentResetEvent);thumbnailRun++;contentSearchRun++;stopPairing();stopInvitePoll();removeEventListener("keydown",keydown);removeEventListener("hashchange",openSharedItem);removeEventListener("beforeunload",warnBeforeUnload);if(toastTimer)clearTimeout(toastTimer);if(itemClickTimer)clearTimeout(itemClickTimer);releasePreviewUrl();for(const url of Object.values(thumbnailUrls.value))URL.revokeObjectURL(url)});
+  if(!shareVisit.value){void loadInstalledVersion();void loadOfficialVersion();void bootstrapOwner()}
+});onBeforeUnmount(()=>{stopNodeConnection();removeEventListener("lifedrive-node-recovered",nodeRecovered);removeEventListener("lifedrive-content-reset",contentResetEvent);thumbnailRun++;contentSearchRun++;stopPairing();stopInvitePoll();removeEventListener("keydown",keydown);removeEventListener("hashchange",openSharedItem);removeEventListener("beforeunload",warnBeforeUnload);if(toastTimer)clearTimeout(toastTimer);if(itemClickTimer)clearTimeout(itemClickTimer);releasePreviewUrl();for(const url of Object.values(thumbnailUrls.value))URL.revokeObjectURL(url)});
 </script>
 
 <template>
@@ -1449,13 +1471,14 @@ onMounted(()=>{
       <div class="sidebar-spacer"></div><section class="storage-card"><div class="storage-title"><span>Local storage</span><span>{{formatSize(usedBytes)}} in this browser</span></div><div class="storage-track"><span :style="{width:`${Math.min(100,usedBytes/1e7)}%`}"></span></div><button @click="go('settings')">View storage <ChevronRight :size="14"/></button></section>
     </aside><div v-if="mobileMenu" class="sidebar-scrim" @click="mobileMenu=false"></div>
     <main class="main-shell">
-      <header class="topbar"><button class="icon-button mobile-menu" aria-label="Open menu" @click="mobileMenu=true"><Menu :size="21"/></button><label class="global-search"><Search :size="18"/><input ref="searchInput" v-model="query" type="search" placeholder="Search your drive" aria-label="Search your drive" @focus="activeView='search'"/><kbd>⌘ K</kbd></label><div class="topbar-actions"><button v-if="updateAvailable" class="update-available-button" aria-label="Update available" @click="modal='update'"><ArrowUpFromLine :size="16"/><span>Update available</span></button><span class="connection-pill" :class="connectionState"><span></span>{{connectionLabel}}</span><button class="icon-button" aria-label="Help" @click="modal='help'"><CircleHelp :size="19"/></button><button class="avatar avatar-button" :class="{'avatar-has-image':ownerAvatarDataUrl}" aria-label="Open profile" @click="openProfile"><img v-if="ownerAvatarDataUrl" :src="ownerAvatarDataUrl" alt=""/><template v-else>{{ownerInitials}}</template></button></div></header>
+      <header class="topbar"><button class="icon-button mobile-menu" aria-label="Open menu" @click="mobileMenu=true"><Menu :size="21"/></button><label class="global-search"><Search :size="18"/><input ref="searchInput" v-model="query" type="search" placeholder="Search your drive" aria-label="Search your drive" @focus="activeView='search'"/><kbd>⌘ K</kbd></label><div class="topbar-actions"><button v-if="updateAvailable" class="update-available-button" aria-label="Update available" @click="modal='update'"><ArrowUpFromLine :size="16"/><span>Update available</span></button><span v-if="connectionState!=='offline'" class="connection-pill" :class="connectionState"><span></span>{{connectionLabel}}</span><button class="icon-button" aria-label="Help" @click="modal='help'"><CircleHelp :size="19"/></button><button class="avatar avatar-button" :class="{'avatar-has-image':ownerAvatarDataUrl}" aria-label="Open profile" @click="openProfile"><img v-if="ownerAvatarDataUrl" :src="ownerAvatarDataUrl" alt=""/><template v-else>{{ownerInitials}}</template></button></div></header>
+      <div v-if="connectionState==='offline'" class="offline-bar" role="status">Offline</div>
       <div class="content-scroll">
         <section v-if="activeView==='files'" class="page page-files" @dragenter.prevent="onDriveDragEnter" @dragover.prevent="onDriveDragOver" @dragleave="onDriveDragLeave" @drop.prevent="onDriveDrop">
           <details v-if="recovered.length" class="search-filter-panel"><summary>Saved on this browser · {{recovered.length}} local copies</summary><p>These files were preserved when the drive changed. Download a copy to keep it or upload it again.</p><button v-for="item in recovered" :key="item.id" class="text-button" @click="download(item)">{{item.name}} · Download</button></details>
           <div v-if="driveDropActive" class="drive-drop-overlay"><span><Upload :size="38"/></span><strong>Drop to upload to {{currentFolder?.name??'Files'}}</strong><p>Files upload immediately. Folder structure is preserved.</p></div>
           <div class="files-topbar"><div class="files-title"><div><p class="eyebrow">MY DRIVE</p><h1>{{currentFolder?.name??'Files'}}</h1></div><button class="local-save-status" @click="modal='info'"><ShieldCheck :size="16"/><span>{{storageStatusLabel}}</span><ChevronRight :size="14"/></button></div><div class="welcome-actions"><div class="add-action-wrap" @click.stop><button class="primary-button" @click="addMenu=!addMenu"><Plus :size="18"/>Add <ChevronDown :size="15"/></button><div v-if="addMenu" class="add-menu"><button @click="openUpload"><Upload :size="17"/>Upload files</button><button @click="modal='folder';addMenu=false"><Folder :size="17"/>New folder</button><button @click="openRequestFiles(currentFolder)"><Link2 :size="17"/>Request files here</button></div></div></div></div>
-          <div ref="filesHeading" class="browser-heading compact-browser-heading" tabindex="-1"><div class="breadcrumbs"><button @click="folderId=null">Home</button><template v-for="c in crumbs" :key="c.id"><ChevronRight :size="14"/><button @click="folderId=c.id">{{c.name}}</button></template><span class="folder-count">{{folderItems.length}} item{{folderItems.length===1?'':'s'}}</span></div><div class="browser-tools"><button class="icon-button" :disabled="folderLoading" aria-label="Refresh this folder" title="Refresh" @click="syncFromLeither()"><RefreshCw :size="16" :class="{'preview-spinner':connectionState==='connecting'}"/></button><button class="select-mode-button" :class="{active:selectionMode}" @click="selectionMode?clearSelection():beginSelection()">{{selectionMode?'Cancel':'Select'}}</button><label class="sort-control"><SlidersHorizontal :size="16"/><select v-model="sortBy" aria-label="Sort files"><option>Recently modified</option><option>Name</option><option>Size</option><option>Type</option></select></label><button class="icon-button" :aria-label="sortAscending?'Sort ascending':'Sort descending'" :title="sortAscending?'Ascending':'Descending'" @click="sortAscending=!sortAscending"><ArrowUpNarrowWide v-if="sortAscending" :size="16"/><ArrowDownWideNarrow v-else :size="16"/></button><div class="view-toggle"><button aria-label="Grid view" :class="{active:viewMode==='grid'}" @click="viewMode='grid'"><Grid2X2 :size="17"/></button><button aria-label="List view" :class="{active:viewMode==='list'}" @click="viewMode='list'"><LayoutList :size="18"/></button></div></div></div>
+          <div ref="filesHeading" class="browser-heading compact-browser-heading" tabindex="-1"><div class="breadcrumbs"><button @click="folderId=null">Home</button><template v-for="c in crumbs" :key="c.id"><ChevronRight :size="14"/><button @click="folderId=c.id">{{c.name}}</button></template><span class="folder-count">{{folderItems.length}} item{{folderItems.length===1?'':'s'}}</span></div><div class="browser-tools"><button class="icon-button" :disabled="folderLoading" aria-label="Refresh this folder" title="Refresh" @click="syncFromLeither()"><RefreshCw :size="16" :class="{'preview-spinner':folderLoading}"/></button><button class="select-mode-button" :class="{active:selectionMode}" @click="selectionMode?clearSelection():beginSelection()">{{selectionMode?'Cancel':'Select'}}</button><label class="sort-control"><SlidersHorizontal :size="16"/><select v-model="sortBy" aria-label="Sort files"><option>Recently modified</option><option>Name</option><option>Size</option><option>Type</option></select></label><button class="icon-button" :aria-label="sortAscending?'Sort ascending':'Sort descending'" :title="sortAscending?'Ascending':'Descending'" @click="sortAscending=!sortAscending"><ArrowUpNarrowWide v-if="sortAscending" :size="16"/><ArrowDownWideNarrow v-else :size="16"/></button><div class="view-toggle"><button aria-label="Grid view" :class="{active:viewMode==='grid'}" @click="viewMode='grid'"><Grid2X2 :size="17"/></button><button aria-label="List view" :class="{active:viewMode==='list'}" @click="viewMode='list'"><LayoutList :size="18"/></button></div></div></div>
           <FilePagination v-if="folderItems.length>25" :page="filePage" :page-size="filePageSize" :total="folderItems.length" @page="changeFilePage" @page-size="changeFilePageSize"/>
           <div v-if="selectionMode" class="selection-toolbar"><strong>{{selectedItems.length}} selected</strong><button class="text-button" @click="selectPage">{{pageSelected?'Deselect page':'Select page'}}</button><span></span><button :disabled="!selectedItems.length" @click="openBatchMove"><Move :size="16"/>Move</button><button :disabled="!selectedItems.length" @click="copySelected"><Copy :size="16"/>Copy</button><button class="selection-delete" :disabled="!selectedItems.length" @click="trashSelected"><Trash2 :size="16"/>Move to Trash</button></div>
           <div v-if="folderItems.length&&viewMode==='grid'" class="file-grid"><article v-for="item in pagedFolderItems" :key="item.id" class="file-card" tabindex="0" :aria-selected="selectionMode?selectedIds.has(item.id):undefined" :class="{selected:selectionMode?selectedIds.has(item.id):selected?.id===item.id,selecting:selectionMode}" @click="handleItemClick(item)" @dblclick.stop="handleItemDoubleClick(item)" @keydown.enter="handleItemActivate(item)"><div class="thumbnail" :class="[item.accent,fileVisualClass(item.name,item.kind,item.mimeType)]" :data-file-badge="fileBadge(item.name,item.kind,item.mimeType)"><button v-if="selectionMode" class="selection-check" :class="{checked:selectedIds.has(item.id)}" :aria-label="`${selectedIds.has(item.id)?'Deselect':'Select'} ${item.name}`" @click.stop="toggleSelection(item)"><Check v-if="selectedIds.has(item.id)" :size="15"/></button><img v-if="thumbnailUrls[item.id]" class="content-thumbnail" :src="thumbnailUrls[item.id]" :alt="item.name"/><component :is="fileIcon(item.name,item.kind,item.mimeType)" v-else-if="['folder','pdf','file'].includes(item.kind)" :size="48"/><span v-else-if="item.kind==='image'" class="landscape-shape"></span><span v-else-if="item.kind==='audio'" class="audio-wave"><i v-for="n in 9" :key="n"></i></span><span v-if="['video','audio'].includes(item.kind)" class="media-cover-play"><Play :size="21" fill="currentColor"/></span><button v-if="!selectionMode" class="card-menu visible" :aria-label="`More actions for ${item.name}`" @click.stop="menuId=menuId===item.id?null:item.id"><Ellipsis :size="18"/></button></div><div v-if="!selectionMode&&menuId===item.id" class="item-action-menu card-action-menu" role="menu" @click.stop="menuId=null"><button v-if="item.kind==='folder'" @click="openFolder(item)">Open</button><button @click="openShare(item)"><Link2 :size="16"/>Share</button><button v-if="item.kind==='folder'" @click="openRequestFiles(item)"><Upload :size="16"/>Request files</button><button v-if="item.kind!=='folder'" @click="download(item)">Download</button><button @click="openRename(item)">Rename</button><button @click="openMove(item)"><Move :size="16"/>Move</button><button @click="copyItem(item)"><Copy :size="16"/>Copy</button><button class="danger-menu-item" @click="trashItem(item)"><Trash2 :size="16"/>Move to Trash</button></div><div class="file-card-copy"><strong>{{item.name}}</strong><span>{{item.size}} · {{item.modified}}</span></div><span class="status-dot" :class="item.protected?'protected':'pending'"></span></article></div>
@@ -1580,7 +1603,7 @@ onMounted(()=>{
         <div class="preview-stage">
           <div v-if="previewLoading&&!previewPoster(modalItem)" class="preview-placeholder"><RefreshCw class="preview-spinner" :size="32"/><strong>Opening preview…</strong></div>
           <img v-else-if="modalItem?.kind==='image'&&(previewUrl||previewPoster(modalItem))" class="preview-image" :src="previewUrl||previewPoster(modalItem)" :alt="modalItem.name"/>
-          <video v-else-if="modalItem?.kind==='video'&&(previewUrl||previewPoster(modalItem))" class="preview-video" :src="previewUrl||undefined" :poster="previewPoster(modalItem)||undefined" controls autoplay @loadstart="videoLoading=true" @waiting="videoLoading=true" @stalled="videoLoading=true" @playing="videoLoading=false" @canplay="videoLoading=false" @error="videoLoading=false;previewUrl&&notify('This video could not be loaded from LifeDrive.')"></video>
+          <video v-else-if="modalItem?.kind==='video'&&(previewUrl||previewPoster(modalItem))" class="preview-video" :src="previewUrl||undefined" :poster="previewPoster(modalItem)||undefined" controls autoplay @loadstart="videoLoading=true" @waiting="videoLoading=true" @stalled="videoLoading=true" @playing="videoLoading=false" @canplay="videoLoading=false" @error="previewUrl&&mediaUnavailable()"></video>
           <div v-else-if="modalItem?.kind==='audio'&&previewUrl" class="preview-audio"><span :class="modalItem.accent"><FileAudio :size="54"/></span><h3>{{modalItem.name}}</h3><audio :src="previewUrl" controls autoplay></audio></div>
           <iframe v-else-if="modalItem?.kind==='pdf'&&previewUrl" class="preview-pdf" :src="previewUrl" :title="modalItem.name"></iframe>
           <pre v-else-if="previewText!==null" class="preview-text">{{previewText}}</pre>
@@ -1595,7 +1618,7 @@ onMounted(()=>{
         <div class="preview-stage">
           <div v-if="!backupPreviewUrl&&!backupPoster(backupPreview)" class="preview-placeholder"><RefreshCw class="preview-spinner" :size="32"/><strong>Opening preview…</strong></div>
           <img v-else-if="backupPreview&&remoteKind(backupPreview.kind)==='image'" class="preview-image" :src="backupPreviewUrl||backupPoster(backupPreview)" :alt="backupPreview.display_name"/>
-          <video v-else-if="backupPreview&&remoteKind(backupPreview.kind)==='video'" class="preview-video" :src="backupPreviewUrl||undefined" :poster="backupPoster(backupPreview)||undefined" controls autoplay @loadstart="videoLoading=true" @waiting="videoLoading=true" @stalled="videoLoading=true" @playing="videoLoading=false" @canplay="videoLoading=false" @error="videoLoading=false;backupPreviewUrl&&notify('This video could not be loaded from LifeDrive.')"></video>
+          <video v-else-if="backupPreview&&remoteKind(backupPreview.kind)==='video'" class="preview-video" :src="backupPreviewUrl||undefined" :poster="backupPoster(backupPreview)||undefined" controls autoplay @loadstart="videoLoading=true" @waiting="videoLoading=true" @stalled="videoLoading=true" @playing="videoLoading=false" @canplay="videoLoading=false" @error="backupPreviewUrl&&mediaUnavailable()"></video>
           <div v-else-if="backupPreview&&remoteKind(backupPreview.kind)==='audio'" class="preview-audio"><span><FileAudio :size="54"/></span><h3>{{backupPreview.display_name}}</h3><audio :src="backupPreviewUrl" controls autoplay></audio></div>
           <iframe v-else-if="backupPreview&&remoteKind(backupPreview.kind)==='pdf'" class="preview-pdf" :src="backupPreviewUrl" :title="backupPreview.display_name"></iframe>
           <div v-else class="preview-placeholder"><h3>{{backupPreview?.display_name}}</h3><p>This file type does not have a browser preview. You can download it to open it in another app.</p></div>

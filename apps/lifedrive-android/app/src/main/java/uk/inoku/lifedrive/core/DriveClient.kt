@@ -109,8 +109,10 @@ class DriveClient(private val context: Context, val identity: Credential, val ar
 
     private suspend fun contentRange(item: DriveObject, start: Long, count: Int): ByteArray {
         val url = Uri.parse(household.resolver.current()).buildUpon().appendPath("ipfs").appendPath(item.cid).build()
-        return Http.request(url.toString(), headers = mapOf("Range" to "bytes=$start-${start + count - 1}"),
-            maxBytes = count, expectedRange = start..(start + count - 1))
+        return NodeConnection.request(identity.scope, true) {
+            Http.request(url.toString(), headers = mapOf("Range" to "bytes=$start-${start + count - 1}"),
+                maxBytes = count, expectedRange = start..(start + count - 1), onResponse = { NodeConnection.responded(identity.scope) })
+        }
     }
     suspend fun download(item: DriveObject, target: File, progress: suspend (Long, Long) -> Unit = { _, _ -> }) {
         target.parentFile?.mkdirs()
@@ -147,11 +149,7 @@ class DriveClient(private val context: Context, val identity: Credential, val ar
             if (household.contentGeneration != ContentReset.generation(context, identity)) throw ContentResetException()
             val started = android.os.SystemClock.elapsedRealtime()
             val bytes = if (direct) {
-                try { contentRange(item, start, count) } catch (e: java.io.IOException) {
-                    currentCoroutineContext().ensureActive()
-                    household.resolver.retire()
-                    contentRange(item, start, count)
-                }
+                contentRange(item, start, count)
             } else signedRange(item, start, count)
             if (uk.inoku.lifedrive.BuildConfig.DEBUG) android.util.Log.d("LifeDriveRange",
                 "Read $start+$count: ${if (direct) "CID" else "signed"} ${android.os.SystemClock.elapsedRealtime() - started}ms")

@@ -1,8 +1,9 @@
+import { configureNodeConnection, nodeRequest, NodeTransportError, nodeResponded, stopNodeConnection } from "./nodeConnection";
 // Persist only this browser's approved session, never the phone's identity.
 import { sealHousehold } from "./householdTransport";
 import { ed25519 } from "@noble/curves/ed25519.js";
 import { useNode, nodeUrl, LIFEDRIVE_APP_ID } from "./leitherRuntime";
-import { runPublic } from "./leitherClient";
+import { probeLeitherNode, runPublic } from "./leitherClient";
 export type HouseholdBinding = { user_id: string; device_id: string; node_id: string; endpoint: string; drive_mid: string; identity_mid: string; display_name: string; label?: string; administrator: boolean; manage_devices: boolean };
 export type Invitation = { type: string; transport?: string; transport_key?: string; version: number; request_id: string; secret: string; node_id: string; endpoint: string; app_id: string; expires: number };
 type Saved = { privateKey: Uint8Array; publicKey: string; invitation: Invitation; binding?: HouseholdBinding; expiresAt?: number };
@@ -103,7 +104,7 @@ export async function forgetHouseholdDevice() {
   const current = saved;
   await storedSession("delete", current);
   current?.privateKey.fill(0);
-  if (saved === current) saved = undefined;
+  if (saved === current) { saved = undefined; stopNodeConnection(); }
 }
 
 async function acceptResponse<T>(current: Saved, result: {success?: boolean; data?: unknown; session_expires_at?: number; content_generation?:string; content_reset_mode?:string; error?: {code?: string}}, sent:string): Promise<T> {
@@ -156,8 +157,26 @@ export async function finishBrowserPairing() {
   if (result.user_id) { current.binding = result; await store(current); }
   return result;
 }
+export function startNodeConnection() {
+  const current = saved;
+  if (!current?.binding) return;
+  configureNodeConnection(householdScope(), async () => {
+    if (current.invitation.transport === "leither") await probeLeitherNode(current.invitation.node_id);
+    else {
+      // Any HTTP response from the paired endpoint proves it is accessible.
+      await fetch(`${new URL(current.invitation.endpoint).origin}/v1/request`, {
+        credentials: "omit", cache: "no-store", signal: AbortSignal.timeout(8000),
+      });
+    }
+  });
+}
+function readOnlyNodeOperation(op: string) {
+  return ["identity.get", "content.state", "drive_list", "trash_list", "drive_search", "health", "profile_get",
+    "storage_get", "devices.list", "household.members", "share_list", "pending_list", "file_read", "file.ticket", "access_check", "upload_status"].includes(op);
+}
 export async function householdCall<T = Record<string, unknown>>(op: string, values: Record<string, string> = {}, chunk?: Uint8Array): Promise<T> {
-  try { return await householdCallOnce<T>(op,values,chunk) }
+  startNodeConnection();
+  try { return await nodeRequest(readOnlyNodeOperation(op), () => householdCallOnce<T>(op,values,chunk)) }
   catch(error){if(error instanceof ContentChanged && ["identity.get","content.state"].includes(op))return householdCallOnce<T>(op,values,chunk);throw error}
 }
 async function householdCallOnce<T>(op:string,values:Record<string,string>,chunk?:Uint8Array):Promise<T> {
@@ -187,8 +206,11 @@ async function householdCallOnce<T>(op:string,values:Record<string,string>,chunk
     const result=sealed.open(await runPublic<{nonce:string;data:string}>("household_request", {packet:sealed.packet}));
     return acceptResponse<T>(current, result, sent);
   }
-  const response = await fetch(`${endpoint.origin}/v1/request`, { method: "POST", credentials: "omit", redirect: "error", cache: "no-store",
-    headers: { "Content-Type": "application/json", "X-LifeDrive-Key": current.publicKey, "X-LifeDrive-Signature": base64url(new Uint8Array(signature)) }, body: raw });
+  let response: Response;
+  try { response = await fetch(`${endpoint.origin}/v1/request`, { method: "POST", credentials: "omit", redirect: "error", cache: "no-store",
+    headers: { "Content-Type": "application/json", "X-LifeDrive-Key": current.publicKey, "X-LifeDrive-Signature": base64url(new Uint8Array(signature)) }, body: raw, signal: AbortSignal.timeout(60000) }); }
+  catch (error) { throw new NodeTransportError(String(error)); }
+  nodeResponded(householdScope());
   const result = await response.json();
   if (!response.ok) result.success = false;
   return acceptResponse<T>(current, result, sent);

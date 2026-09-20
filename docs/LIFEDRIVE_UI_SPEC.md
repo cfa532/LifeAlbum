@@ -93,7 +93,7 @@ Every major screen supports these states explicitly:
 | Loading first content | Skeleton rows/cards, not an empty white screen |
 | Refreshing cached content | Existing content remains visible with refresh indicator |
 | Empty | Purpose-specific explanation and primary next action |
-| Offline | Persistent non-blocking banner; cached content remains usable |
+| Offline | A persistent bar immediately below the page header says **Offline**; cached content remains usable |
 | Authentication required | Protected overlay or sign-in route; transfer state retained |
 | Degraded protection | Amber status with explanation and retry/detail action |
 | Fatal error | Error summary, retry, safe diagnostic ID, and navigation escape |
@@ -642,3 +642,20 @@ Auto sync and its source backup browser, separately from **Last completed**.
 Label progress as a source date; do not present upload time as the age of the
 content or imply an entire date range is complete after a partial failure.
 Undated items are processed first and never assigned fabricated dates.
+
+### Node reachability
+
+Offline means the paired LifeDrive node cannot be accessed. Internet connectivity,
+missing files, authentication refusals, and application errors are separate states.
+On startup, display cached content immediately and check the node; retry a failed
+check once after two seconds before showing the Offline bar. Reachability probes
+are bounded and concurrent checks share the same pending work.
+
+While offline, check every five minutes while the app is active. On foreground
+return, perform an overdue check. A user action requiring backend data attempts
+access immediately. Read-only requests retry once after a connection failure;
+failed writes use a harmless node probe instead of being submitted twice. Failed
+access is confirmed with a node probe so an application error cannot mark an
+accessible node offline. Any node response restores online status, removes the
+bar, and refreshes displayed data. Older failed requests must not override newer
+successful responses. Changing or forgetting the paired node resets monitoring.

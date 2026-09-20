@@ -278,6 +278,7 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
     var legacyCode by remember { mutableStateOf<String?>(null) }
     var action by remember { mutableStateOf("") }; var selected by remember { mutableStateOf<DriveObject?>(null) }
     var preview by remember { mutableStateOf<DriveObject?>(null) }
+    var previewItems by remember { mutableStateOf<List<DriveObject>>(emptyList()) }
     var export by remember { mutableStateOf<File?>(null) }
     val uploadNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     fun uploadSelected(uris: List<Uri>) {
@@ -377,7 +378,7 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
                 if (query.isNotEmpty()) Icons.Outlined.Search else if (deleted) Icons.Outlined.DeleteOutline else Icons.Outlined.Inbox)
         }
         else {
-            val open: (DriveObject) -> Unit = { if (selecting) chosen = if (it.id in chosen) chosen - it.id else chosen + it.id else if (it.folder && !deleted) { path = it.path; query = "" } else if (!it.folder) preview = it }
+            val open: (DriveObject) -> Unit = { if (selecting) chosen = if (it.id in chosen) chosen - it.id else chosen + it.id else if (it.folder && !deleted) { path = it.path; query = "" } else if (!it.folder) { previewItems = visible.filter(Covers::kind); preview = it } }
             val choose: (DriveObject, String) -> Unit = { item, choice -> selected = item; action = choice }
             // Covers fill their column. A fixed 104 dp cover (the iOS size) left two
             // columns with wide gutters on 360 dp phones, where three did not fit.
@@ -453,7 +454,7 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
             }
         }
     }
-    preview?.let { PreviewScreen(model, it) { preview = null } }
+    preview?.let { PreviewScreen(model, it, previewItems) { preview = null; previewItems = emptyList() } }
     sharing?.let { ShareComposer(model, it) { sharing = null } }
     if (batchAction.isNotEmpty()) BatchDialog(model, all.filter { it.id in chosen }, batchAction) { batchAction = ""; chosen = emptySet(); selecting = false }
     if (legacyScan) androidx.compose.ui.window.Dialog(onDismissRequest = { legacyScan = false }, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {

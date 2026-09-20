@@ -57,8 +57,7 @@ struct FilesView: View {
     @State private var openingFile: String?
     @State private var chosen: Set<String> = []
     @State private var previewing: URL?
-    @State private var playing: ShownMedia?
-    @State private var showing: ShownMedia?
+    @State private var viewing: MediaGallerySession?
     @State private var searchText = ""
     @State private var searchDraft = ""
     @State private var enteringSearch = false
@@ -279,17 +278,8 @@ struct FilesView: View {
                 NavigationStack { FolderPickerView(move: move, area: move.copy ? .files : area) }
             }
             .quickLookPreview($previewing)
-            // Video gets a player rather than a preview, so it streams instead
-            // of being downloaded whole first.
-            .onChange(of: playing == nil) { _, closed in
-                // Newly cached bytes can supply a fallback cover on old nodes.
-                if closed { model.mediaArrived() }
-            }
-            .fullScreenCover(item: $playing) { shown in
-                VideoPlayerScreen(shown: shown)
-            }
-            .fullScreenCover(item: $showing) { shown in
-                ImageScreen(shown: shown)
+            .fullScreenCover(item: $viewing, onDismiss: { model.mediaArrived() }) { session in
+                MediaGalleryScreen(session: session)
             }
     }
 
@@ -663,11 +653,8 @@ struct FilesView: View {
     private func open(_ object: DriveObject) {
         Task {
             if object.kind == "video" || object.kind == "image" {
-                // The screen opens at once on the cover, and the photo or the
-                // stream loads behind it. Waiting for the file first left the
-                // tap answered only by a spinner on the tile.
-                let shown = ShownMedia(object: object, cover: await ThumbnailStore.shared.readyCover(for: object))
-                if object.kind == "video" { playing = shown } else { showing = shown }
+                // Snapshot the current folder/search order so refreshes cannot move the viewer.
+                viewing = MediaGallerySession(initial: object, items: items.filter { !$0.isFolder && ($0.kind == "image" || $0.kind == "video") })
                 return
             }
             openingFile = object.path
@@ -1005,6 +992,250 @@ struct ShownMedia: Identifiable {
     var id: String { object.id }
 }
 
+private struct MediaGallerySession: Identifiable {
+    let id = UUID()
+    let initial: DriveObject
+    let items: [DriveObject]
+}
+
+/// Native paging keeps the outgoing and incoming pages on screen throughout a drag.
+private struct MediaGalleryScreen: View {
+    let items: [DriveObject]
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var index: Int
+
+    init(session: MediaGallerySession) {
+        let items = session.items.contains(where: { $0.id == session.initial.id }) ? session.items : [session.initial]
+        self.items = items
+        _index = State(initialValue: items.firstIndex(where: { $0.id == session.initial.id }) ?? 0)
+    }
+
+    var body: some View {
+        MediaGalleryPager(items: items, model: model, index: $index)
+            .ignoresSafeArea()
+            .overlay(alignment: .topLeading) {
+                Button { dismiss() } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 30))
+                        .foregroundStyle(.white.opacity(0.9), .black.opacity(0.35))
+                        .frame(width: 60, height: 60)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Close viewer")
+                .padding(5)
+            }
+            .overlay(alignment: .topTrailing) {
+                if items.count > 1 {
+                    HStack(spacing: 20) {
+                        Button { move(-1) } label: { Image(systemName: "chevron.left").frame(width: 44, height: 44) }
+                            .disabled(index == 0).accessibilityLabel("Previous item")
+                        Button { move(1) } label: { Image(systemName: "chevron.right").frame(width: 44, height: 44) }
+                            .disabled(index == items.count - 1).accessibilityLabel("Next item")
+                    }
+                    .foregroundStyle(.white)
+                    .background(.black.opacity(0.35), in: Capsule())
+                    .padding(14)
+                }
+            }
+            .overlay(alignment: .bottom) {
+                if let toast = model.toast { ToastLabel(text: toast) }
+            }
+    }
+
+    private func move(_ step: Int) {
+        guard items.indices.contains(index + step) else { return }
+        index += step
+    }
+}
+
+private struct MediaGalleryPager: UIViewControllerRepresentable {
+    let items: [DriveObject]
+    let model: AppModel
+    @Binding var index: Int
+
+    func makeUIViewController(context: Context) -> MediaPagingController {
+        MediaPagingController(items: items, model: model, index: index) { index = $0 }
+    }
+
+    func updateUIViewController(_ controller: MediaPagingController, context: Context) {
+        controller.selected = { index = $0 }
+        controller.show(index)
+    }
+}
+
+/// Only the current page and its two neighbours are retained. UIKit moves their
+/// existing views directly; no decoding or SwiftUI reconstruction happens per frame.
+private final class MediaPagingController: UIViewController, UIScrollViewDelegate {
+    private let items: [DriveObject]
+    private let model: AppModel
+    private let paging = MediaPagingScrollView()
+    private var pages: [Int: UIHostingController<MediaGalleryPage>] = [:]
+    private var states: [Int: MediaPageState] = [:]
+    private var current: Int
+    private var destination: Int
+    private var pageSize: CGSize = .zero
+    var selected: (Int) -> Void
+
+    init(items: [DriveObject], model: AppModel, index: Int, selected: @escaping (Int) -> Void) {
+        self.items = items
+        self.model = model
+        current = index
+        destination = index
+        self.selected = selected
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .black
+        paging.backgroundColor = .black
+        paging.delegate = self
+        paging.isPagingEnabled = true
+        paging.showsHorizontalScrollIndicator = false
+        paging.showsVerticalScrollIndicator = false
+        paging.contentInsetAdjustmentBehavior = .never
+        paging.panGestureRecognizer.maximumNumberOfTouches = 1
+        paging.canBeginPaging = { [weak self] point in
+            guard let self else { return false }
+            if self.items[self.current].kind == "video" {
+                return point.y > self.view.safeAreaInsets.top + 64 && point.y < self.paging.bounds.height - self.view.safeAreaInsets.bottom - 100
+            }
+            return true
+        }
+        view.addSubview(paging)
+        retainPages(around: current)
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        let resized = pageSize != view.bounds.size
+        paging.frame = view.bounds
+        pageSize = view.bounds.size
+        paging.contentSize = CGSize(width: pageSize.width * CGFloat(items.count), height: pageSize.height)
+        layoutPages()
+        if resized {
+            // Rotation keeps the selected item aligned instead of stopping between pages.
+            paging.setContentOffset(CGPoint(x: CGFloat(current) * pageSize.width, y: 0), animated: false)
+            destination = current
+        }
+    }
+
+    func show(_ index: Int) {
+        guard items.indices.contains(index), index != destination, !paging.isDragging, !paging.isDecelerating else { return }
+        // Finish one button transition before starting the next, retaining its origin.
+        guard destination == current else { return }
+        destination = index
+        retainPages(around: index, retaining: current)
+        paging.setContentOffset(CGPoint(x: CGFloat(index) * pageSize.width, y: 0), animated: !UIAccessibility.isReduceMotionEnabled)
+        if UIAccessibility.isReduceMotionEnabled { settled(notify: false) }
+    }
+
+    private func retainPages(around index: Int, retaining origin: Int? = nil) {
+        var wanted = Set(max(0, index - 1)...min(items.count - 1, index + 1))
+        if let origin { wanted.insert(origin) }
+        for key in Array(pages.keys) where !wanted.contains(key) {
+            states[key]?.active = false
+            let page = pages.removeValue(forKey: key)!
+            page.willMove(toParent: nil)
+            page.view.removeFromSuperview()
+            page.removeFromParent()
+            states[key] = nil
+        }
+        for key in wanted where pages[key] == nil {
+            let state = MediaPageState(active: key == current)
+            states[key] = state
+            let page = UIHostingController(rootView: MediaGalleryPage(object: items[key], model: model, state: state))
+            page.view.backgroundColor = .black
+            addChild(page)
+            paging.addSubview(page.view)
+            page.didMove(toParent: self)
+            pages[key] = page
+        }
+        layoutPages()
+    }
+
+    private func layoutPages() {
+        for (index, page) in pages {
+            page.view.frame = CGRect(x: CGFloat(index) * pageSize.width, y: 0, width: pageSize.width, height: pageSize.height)
+        }
+    }
+
+    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) { destination = current }
+
+    func scrollViewWillEndDragging(_ scrollView: UIScrollView, withVelocity velocity: CGPoint, targetContentOffset: UnsafeMutablePointer<CGPoint>) {
+        guard pageSize.width > 0 else { return }
+        // A flick advances at most one item; both possible targets are already mounted.
+        let proposed = Int((targetContentOffset.pointee.x / pageSize.width).rounded())
+        let target = min(min(items.count - 1, current + 1), max(max(0, current - 1), proposed))
+        targetContentOffset.pointee.x = CGFloat(target) * pageSize.width
+    }
+
+    func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) { settled() }
+    func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) { settled() }
+    func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
+        if !decelerate { settled() }
+    }
+
+    private func settled(notify: Bool = true) {
+        guard pageSize.width > 0 else { return }
+        current = min(items.count - 1, max(0, Int((paging.contentOffset.x / pageSize.width).rounded())))
+        destination = current
+        for (index, state) in states { state.active = index == current }
+        retainPages(around: current)
+        if notify { selected(current) }
+    }
+}
+
+private final class MediaPagingScrollView: UIScrollView {
+    var canBeginPaging: (CGPoint) -> Bool = { _ in true }
+
+    override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard gestureRecognizer === panGestureRecognizer else { return super.gestureRecognizerShouldBegin(gestureRecognizer) }
+        let velocity = panGestureRecognizer.velocity(in: self)
+        let point = panGestureRecognizer.location(in: self)
+        guard abs(velocity.x) > abs(velocity.y), canBeginPaging(CGPoint(x: point.x - bounds.minX, y: point.y)) else { return false }
+        var target = hitTest(point, with: nil)
+        while let current = target, current !== self {
+            if current is UIControl { return false }
+            if let image = current as? ZoomingImageView, image.zoomScale > image.minimumZoomScale + 0.001 { return false }
+            target = current.superview
+        }
+        return super.gestureRecognizerShouldBegin(gestureRecognizer)
+    }
+}
+
+private final class MediaPageState: ObservableObject {
+    @Published var active: Bool
+    init(active: Bool) { self.active = active }
+}
+
+private struct MediaGalleryPage: View {
+    let object: DriveObject
+    let model: AppModel
+    @ObservedObject var state: MediaPageState
+    @State private var cover: UIImage?
+
+    var body: some View {
+        Group {
+            if object.kind == "video" {
+                VideoPlayerScreen(shown: ShownMedia(object: object, cover: cover), active: state.active)
+            } else {
+                ImageScreen(shown: ShownMedia(object: object, cover: cover), active: state.active)
+            }
+        }
+        .environmentObject(model)
+        .task {
+            let ready = await ThumbnailStore.shared.readyCover(for: object)
+            guard !Task.isCancelled else { return }
+            cover = ready
+        }
+    }
+}
+
 /// Full-screen viewing for a photograph.
 ///
 /// Its own screen rather than QuickLook because QuickLook opens black and stays
@@ -1014,44 +1245,36 @@ struct ShownMedia: Identifiable {
 /// and says so in a toast.
 private struct ImageScreen: View {
     let shown: ShownMedia
+    let active: Bool
 
     @EnvironmentObject private var model: AppModel
-    @Environment(\.dismiss) private var dismiss
     @State private var full: UIImage?
     @State private var loading = true
 
     var body: some View {
-        // The picture centres itself; the button is laid over the top corner
-        // rather than sharing an alignment with it, which pinned the photograph
-        // to the top of the screen.
         ZStack {
             Color.black.ignoresSafeArea()
             picture
-            if loading && full == nil && shown.cover == nil {
+            if active && loading && full == nil && shown.cover == nil {
                 ProgressView().controlSize(.large).tint(.white)
             }
         }
-        .overlay(alignment: .topLeading) {
-            Button {
-                dismiss()
-            } label: {
-                Image(systemName: "xmark.circle.fill")
-                    .font(.system(size: 30))
-                    .foregroundStyle(.white.opacity(0.9), .black.opacity(0.35))
-            }
-            .padding(20)
-        }
-        .overlay(alignment: .bottom) {
-            if let toast = model.toast { ToastLabel(text: toast) }
-        }
-        .animation(.snappy, value: model.toast)
-        .task {
+        .task(id: active) {
+            guard full == nil else { return }
+            loading = true
             defer { loading = false }
             let file: URL
             do {
-                file = try await model.cachedCopy(of: shown.object)
+                if active {
+                    file = try await model.cachedCopy(of: shown.object)
+                } else if let cached = await FileCache.shared.completedCopy(of: shown.object) {
+                    file = cached
+                } else {
+                    return
+                }
+                try Task.checkCancellation()
             } catch {
-                if !Task.isCancelled {
+                if active && !Task.isCancelled {
                     model.showToast(shown.cover == nil ? "This picture could not be loaded from your node."
                                                        : "The full picture could not be loaded from your node.")
                 }
@@ -1064,16 +1287,14 @@ private struct ImageScreen: View {
                 return UIImage(data: data)?.preparingForDisplay()
             }.value
             guard !Task.isCancelled else { return }
-            if let decoded { full = decoded } else { model.showToast("This picture could not be shown.") }
+            if let decoded { full = decoded } else if active { model.showToast("This picture could not be shown.") }
         }
     }
 
     @ViewBuilder
     private var picture: some View {
-        if let image = full ?? shown.cover {
-            ZoomableImage(image: image)
-                .ignoresSafeArea()
-        }
+        ZoomableImage(image: full ?? shown.cover)
+            .ignoresSafeArea()
     }
 }
 
@@ -1081,7 +1302,7 @@ private struct ImageScreen: View {
 /// own photo zooming, with deceleration and bounce at the edges, which a
 /// SwiftUI scale effect had neither of and could not pan at all.
 private struct ZoomableImage: UIViewRepresentable {
-    let image: UIImage
+    let image: UIImage?
 
     func makeUIView(context: Context) -> ZoomingImageView { ZoomingImageView(image: image) }
 
@@ -1092,8 +1313,6 @@ private struct ZoomableImage: UIViewRepresentable {
 
 final class ZoomingImageView: UIScrollView, UIScrollViewDelegate {
     private let imageView = UIImageView()
-    /// The picture's size at zoom 1, fitted to the view. Kept so replacing the
-    /// cover with the full photo, the same shape, keeps the current zoom.
     private var fitted: CGSize = .zero
 
     var image: UIImage? {
@@ -1101,7 +1320,7 @@ final class ZoomingImageView: UIScrollView, UIScrollViewDelegate {
         set { imageView.image = newValue; setNeedsLayout() }
     }
 
-    init(image: UIImage) {
+    init(image: UIImage?) {
         super.init(frame: .zero)
         delegate = self
         minimumZoomScale = 1
@@ -1120,6 +1339,13 @@ final class ZoomingImageView: UIScrollView, UIScrollViewDelegate {
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        // At fitted size the outer pager owns dragging. Pinch and double-tap
+        // remain native; once zoomed, this scroll view owns panning instead.
+        if gestureRecognizer === panGestureRecognizer && zoomScale <= minimumZoomScale + 0.001 { return false }
+        return super.gestureRecognizerShouldBegin(gestureRecognizer)
+    }
 
     override func layoutSubviews() {
         super.layoutSubviews()
@@ -1168,9 +1394,9 @@ final class ZoomingImageView: UIScrollView, UIScrollViewDelegate {
 /// and says so in a toast.
 private struct VideoPlayerScreen: View {
     let shown: ShownMedia
+    let active: Bool
 
     @EnvironmentObject private var model: AppModel
-    @Environment(\.dismiss) private var dismiss
     // Held, not built in body. Constructing the player inside body made a new
     // one on every re-render, which is why playback would not have survived one.
     @State private var player: AVPlayer?
@@ -1186,10 +1412,8 @@ private struct VideoPlayerScreen: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
             Color.black.ignoresSafeArea()
-            if let player {
-                VideoPlayer(player: player)
-                    .ignoresSafeArea()
-            }
+            GalleryVideoPlayer(player: player)
+                .ignoresSafeArea()
             if !playing || buffering {
                 if !playing, let cover = shown.cover {
                     Image(uiImage: cover)
@@ -1201,27 +1425,18 @@ private struct VideoPlayerScreen: View {
                 }
                 // The cover is a still of the film, not progress: the spinner
                 // sits above it so loading is visible either way.
-                if buffering && !failed {
+                if active && buffering && !failed {
                     ProgressView().controlSize(.large).tint(.white)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .allowsHitTesting(false)
                 }
             }
-            Button {
-                player?.pause()
-                dismiss()
-            } label: {
-                Image(systemName: "xmark.circle.fill")
-                    .font(.system(size: 30))
-                    .foregroundStyle(.white.opacity(0.9), .black.opacity(0.35))
-            }
-            .padding(20)
         }
-        .overlay(alignment: .bottom) {
-            if let toast = model.toast { ToastLabel(text: toast) }
-        }
-        .animation(.snappy, value: model.toast)
-        .task {
+        .task(id: active) {
+            guard active else { return }
+            playing = false
+            buffering = true
+            failed = false
             // Playback, so a film is not silenced by the ring switch the way a
             // notification sound should be.
             try? AVAudioSession.sharedInstance().setCategory(.playback)
@@ -1246,6 +1461,12 @@ private struct VideoPlayerScreen: View {
             defer {
                 observations.forEach { $0.invalidate() }
                 changed.finish()
+                player.pause()
+                player.replaceCurrentItem(with: nil)
+                if self.player === player {
+                    self.player = nil
+                    self.stream = nil
+                }
             }
             player.play()
             for await _ in changes {
@@ -1262,12 +1483,44 @@ private struct VideoPlayerScreen: View {
                 }
             }
         }
-        .onDisappear { player?.pause() }
+        .onChange(of: active) { _, active in
+            if !active {
+                player?.pause()
+                playing = false
+                buffering = false
+            }
+        }
+        .onDisappear {
+            player?.pause()
+            player?.replaceCurrentItem(with: nil)
+            player = nil
+            stream = nil
+        }
     }
 
     private func fail() {
         failed = true
         model.showToast("This video could not be loaded from your node.")
+    }
+}
+
+/// Native playback controls sit inside the pager; no competing swipe recognizer.
+private struct GalleryVideoPlayer: UIViewControllerRepresentable {
+    let player: AVPlayer?
+
+    func makeUIViewController(context: Context) -> AVPlayerViewController {
+        let controller = AVPlayerViewController()
+        controller.player = player
+        return controller
+    }
+
+    func updateUIViewController(_ controller: AVPlayerViewController, context: Context) {
+        if controller.player !== player { controller.player = player }
+    }
+
+    static func dismantleUIViewController(_ controller: AVPlayerViewController, coordinator: ()) {
+        controller.player?.pause()
+        controller.player = nil
     }
 }
 

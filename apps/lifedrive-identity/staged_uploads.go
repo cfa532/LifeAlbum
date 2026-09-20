@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -16,11 +18,21 @@ func (rt *runtime) stagedPath(id string) string {
 	return filepath.Join(rt.cfg.StateDir, "incoming", digest(id))
 }
 
+// The upload journal is rewritten only when it differs from what is on disk.
+// Reads and other unrelated requests then cost no fsync here.
 func (s *service) saveUploads() error {
-	if err := atomicJSON(filepath.Join(s.cfg.StateDir, "uploads.json"), s.uploads); err != nil {
+	data, err := json.MarshalIndent(s.uploads, "", "  ")
+	if err == nil && bytes.Equal(data, s.uploadsOnDisk) {
+		return nil
+	}
+	if err == nil {
+		err = atomicBytes(filepath.Join(s.cfg.StateDir, "uploads.json"), data)
+	}
+	if err != nil {
 		s.fatal = true
 		return errors.New("upload recovery storage unavailable")
 	}
+	s.uploadsOnDisk = data
 	return nil
 }
 

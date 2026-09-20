@@ -332,6 +332,12 @@ cannot read version 2. Legacy containers stay intact.
 `measure_catalog_test.go` (build tag `measure`) holds the live Leither probes
 behind these choices; they use a throwaway identity and scratch MiMeis.
 
+Every signed request fsyncs the nonce journal, about 50 ms on an ordinary
+disk, so the upload journal is rewritten only when it has actually changed and
+clients hold one file ticket per file rather than one per range. Measured on
+minipc: reads from the loopback gateway cost 3-6 ms per 512 KB at any offset,
+while the ticketed path through the application entry carried about 2.4 MB/s.
+
 ### Operator content reset
 
 `-config <private-config> -inspect-drive-content` reports content counts and

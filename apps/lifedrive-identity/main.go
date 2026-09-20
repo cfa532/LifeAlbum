@@ -45,17 +45,19 @@ type config struct {
 	IsolatedUpstream bool `json:"isolated_upstream"`
 }
 type service struct {
-	tunnelKey        *ecdh.PrivateKey
-	mu               sync.Mutex
-	cfg              config
-	state            *state
-	runtime          *runtime
-	fingerprint      string
-	uploads          map[string]upload
-	tickets          map[string]ticket
-	fatal            bool
-	driveLocks       map[string]*sync.Mutex
-	uploadBusy       map[string]bool
+	tunnelKey   *ecdh.PrivateKey
+	mu          sync.Mutex
+	cfg         config
+	state       *state
+	runtime     *runtime
+	fingerprint string
+	uploads     map[string]upload
+	tickets     map[string]ticket
+	fatal       bool
+	driveLocks  map[string]*sync.Mutex
+	uploadBusy  map[string]bool
+	// The upload journal as last written, so an unchanged one is not rewritten.
+	uploadsOnDisk    []byte
 	uploadAdmissions int
 	lastIngress      time.Time
 	// commitWake wakes the catalog worker when there is work for it.
@@ -230,6 +232,7 @@ func start(path string, issue bool) error {
 		if json.Unmarshal(stored, &s.uploads) != nil {
 			return errors.New("invalid upload recovery state")
 		}
+		s.uploadsOnDisk = stored
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
@@ -355,9 +358,8 @@ func (s *service) handle(w http.ResponseWriter, r *http.Request) {
 		}
 		reply(w, status, value)
 	}
-	if saveErr := atomicJSON(filepath.Join(s.cfg.StateDir, "uploads.json"), s.uploads); saveErr != nil {
-		s.fatal = true
-		failure(w, errors.New("upload recovery storage unavailable"))
+	if saveErr := s.saveUploads(); saveErr != nil {
+		failure(w, saveErr)
 		return
 	}
 	if err != nil {

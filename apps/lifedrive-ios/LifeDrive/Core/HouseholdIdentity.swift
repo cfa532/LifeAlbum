@@ -96,6 +96,11 @@ final class HouseholdTLS: NSObject, URLSessionDelegate, URLSessionTaskDelegate, 
 }
 
 actor HouseholdClient {
+    static let reads: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 60
+        return URLSession(configuration: config)
+    }()
     let credential: HouseholdCredential
     private let contentGeneration: UInt64
     private let resolver: NodeEndpoint
@@ -207,6 +212,16 @@ actor HouseholdClient {
     /// reaches AVPlayer, so there is still no five-minute bearer URL held open
     /// for a long video, and the node still authorizes every span.
     func fileRange(_ path: String, start: Int64, count: Int64, area: String = "files") async throws -> Data {
+        do {
+            return try await readRange(path, start: start, count: count, area: area, fresh: false)
+        } catch is HouseholdError {
+            // A ticket the node no longer honours: mint one and read again.
+            return try await readRange(path, start: start, count: count, area: area, fresh: true)
+        }
+    }
+
+    /// Asks the node for a ticket and builds the address its bytes are read from.
+    func ticketAddress(of path: String, area: String) async throws -> URL {
         let issued = try await call("file.ticket", ["path": path, "storage_area": area])
         guard let token = issued["ticket"]?.stringValue, let node = await resolver.current(),
               var components = URLComponents(string: node.absoluteString + "/entry") else {
@@ -217,6 +232,11 @@ actor HouseholdClient {
                                  URLQueryItem(name: "entry", value: "household_file"),
                                  URLQueryItem(name: "ticket", value: token)]
         guard let url = components.url else { throw HouseholdError("Your node could not be reached.") }
+        return url
+    }
+
+    private func readRange(_ path: String, start: Int64, count: Int64, area: String, fresh: Bool) async throws -> Data {
+        let url = try await FileTicketCache.shared.address(of: path, area: area, from: self, fresh: fresh)
         var request = URLRequest(url: url)
         request.setValue("bytes=\(start)-\(start + count - 1)", forHTTPHeaderField: "Range")
         request.timeoutInterval = 60
@@ -226,8 +246,11 @@ actor HouseholdClient {
         // video rather than merely serve something stale, and the entry answers
         // 200 to a Range, which is exactly the shape a cache mishandles.
         request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
-        let (data, response) = try await URLSession(configuration: .ephemeral).data(for: request)
+        // One session for every span, so a film does not pay for a fresh
+        // connection each megabyte.
+        let (data, response) = try await Self.reads.data(for: request)
         guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+            if !fresh { await FileTicketCache.shared.forget(path: path, area: area) }
             throw HouseholdError("This file could not be read.")
         }
         // The entry writes a body and cannot set a status or Content-Range, so
@@ -410,6 +433,36 @@ actor FileShapeCache {
             known = known.filter { Date().timeIntervalSince($0.value.at) < Self.lifetime }
         }
         return shape
+    }
+}
+
+/// One ticket per file rather than one per range, as the Android client
+/// already does. A ticket is a signed request, and every signed request makes
+/// the node fsync its nonce journal -- about 50 ms on an ordinary disk -- so
+/// minting one per megabyte cost a video more than reading its bytes did.
+///
+/// The node still checks the account, the device and the drive generation on
+/// every range it serves, so revoking a device still stops playback; what a
+/// reused ticket gives up is proof of the device key on each range, for the
+/// four minutes it is held.
+actor FileTicketCache {
+    static let shared = FileTicketCache()
+    private var held: [String: (url: URL, at: Date)] = [:]
+    private static let lifetime: TimeInterval = 240
+
+    func address(of path: String, area: String, from broker: HouseholdClient, fresh: Bool) async throws -> URL {
+        let key = HouseholdStore.cacheKey(area + ":" + path)
+        if !fresh, let known = held[key], Date().timeIntervalSince(known.at) < Self.lifetime { return known.url }
+        let url = try await broker.ticketAddress(of: path, area: area)
+        held[key] = (url, Date())
+        if held.count > 64 {
+            held = held.filter { Date().timeIntervalSince($0.value.at) < Self.lifetime }
+        }
+        return url
+    }
+
+    func forget(path: String, area: String) {
+        held[HouseholdStore.cacheKey(area + ":" + path)] = nil
     }
 }
 

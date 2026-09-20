@@ -131,6 +131,13 @@ func atomicJSON(path string, value any) error {
 	if err != nil {
 		return err
 	}
+	return atomicBytes(path, data)
+}
+
+// Every fsynced replace costs about 50 ms on an ordinary disk, so a journal
+// that has not changed is not rewritten: a read pays for its own durability,
+// not for restating what is already on disk.
+func atomicBytes(path string, data []byte) error {
 	f, err := os.CreateTemp(filepath.Dir(path), ".identity-*")
 	if err != nil {
 		return err

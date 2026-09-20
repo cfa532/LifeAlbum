@@ -693,3 +693,71 @@ func TestProbeBackupDuringWrites(t *testing.T) {
 	}
 	_ = rt.rpc.MMClose(h)
 }
+
+// How the loopback gateway serves ranges: cost at the start of a file versus
+// deep inside it, and what a 1 MB client span costs as two 512 KB reads.
+func TestProbeGatewayRanges(t *testing.T) {
+	rt, sid, _ := measureRuntime(t)
+	dir, err := os.MkdirTemp("/tmp", "lifedrive-range-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	_ = os.Chmod(dir, 0755)
+	const size = 48 << 20
+	payload := make([]byte, size)
+	for i := range payload {
+		payload[i] = byte(i * 7)
+	}
+	file := filepath.Join(dir, "clip.bin")
+	if err := os.WriteFile(file, payload, 0644); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	cid, err := rt.rpc.IpfsAdd(sid, file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("IpfsAdd of %d MB took %s", size>>20, time.Since(start).Round(time.Millisecond))
+	read := func(offset, count int64) time.Duration {
+		begin := time.Now()
+		b, err := rt.readContent(cid, offset, count)
+		took := time.Since(begin)
+		if err != nil || int64(len(b)) != count {
+			t.Fatalf("read at %d: %d bytes err=%v", offset, len(b), err)
+		}
+		return took
+	}
+	for _, offset := range []int64{0, 1 << 20, 8 << 20, 24 << 20, 40 << 20} {
+		first := read(offset, 512<<10)
+		second := read(offset+(512<<10), 512<<10)
+		t.Logf("offset %2d MB: two 512 KB reads = %s + %s (one 1 MB client span)",
+			offset>>20, first.Round(time.Millisecond), second.Round(time.Millisecond))
+	}
+	// Sequential streaming of the first 8 MB, the way playback starts.
+	begin := time.Now()
+	for offset := int64(0); offset < 8<<20; offset += 512 << 10 {
+		read(offset, 512<<10)
+	}
+	t.Logf("sequential first 8 MB in 512 KB reads: %s", time.Since(begin).Round(time.Millisecond))
+	begin = time.Now()
+	for offset := int64(0); offset < 8<<20; offset += 4 << 20 {
+		read(offset, 4<<20)
+	}
+	t.Logf("same 8 MB in 4 MB reads: %s", time.Since(begin).Round(time.Millisecond))
+}
+
+// What one MApp entry costs, since every client span is served inside one.
+func TestProbeMAppEntryCost(t *testing.T) {
+	rt, _, cfg := measureRuntime(t)
+	times := []time.Duration{}
+	for i := 0; i < 10; i++ {
+		start := time.Now()
+		_, err := rt.rpc.RunMApp("health", map[string]string{"aid": cfg.AppID, "ver": rt.appVersion(), "entry": "health"}, []any{})
+		if err != nil {
+			t.Fatalf("health: %v", err)
+		}
+		times = append(times, time.Since(start).Round(time.Millisecond))
+	}
+	t.Logf("MApp health entries: %v", times)
+}

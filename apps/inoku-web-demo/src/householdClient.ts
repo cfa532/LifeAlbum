@@ -215,10 +215,23 @@ export async function finishHouseholdBinding() {
   if (result.user_id) { saved.binding = result; await store(saved); }
   return result;
 }
+// One ticket per file, held while the node still honours it. Each ticket is a
+// signed request and the node fsyncs its nonce journal for every one, so a
+// video that minted one per range paid more for tickets than for bytes.
+const tickets=new Map<string,{url:string;at:number}>();
+const ticketLife=240_000;
 export async function householdFile(path: string, area: "files" | "backups" = "files") {
+  const key=`${householdScope()}:${householdGeneration()}:${area}:${path}`;
+  const held=tickets.get(key);
+  if(held&&Date.now()-held.at<ticketLife)return held.url;
   const result = await householdCall<{url?:string;ticket?:string}>("file.ticket", {path, storage_area: area});
-  if(result.url)return result.url;
-  if(!result.ticket)throw new Error("No file ticket returned");
-  const query=new URLSearchParams({aid:LIFEDRIVE_APP_ID,ver:"last",entry:"household_file",ticket:result.ticket});
-  return `${nodeUrl()}/entry?${query}`;
+  let url=result.url;
+  if(!url){
+    if(!result.ticket)throw new Error("No file ticket returned");
+    const query=new URLSearchParams({aid:LIFEDRIVE_APP_ID,ver:"last",entry:"household_file",ticket:result.ticket});
+    url=`${nodeUrl()}/entry?${query}`;
+  }
+  if(tickets.size>64)tickets.clear();
+  tickets.set(key,{url,at:Date.now()});
+  return url;
 }

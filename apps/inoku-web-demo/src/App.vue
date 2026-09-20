@@ -132,7 +132,7 @@ const installedServerVersion=ref(""), installedManifest=ref<UpdateManifest|null>
 const profileDisplayName=ref(""), profileBio=ref(""), profileAvatarDataUrl=ref(""), profileAvatarFile=ref<File|null>(null), profileAvatarError=ref("");
 const profileFileInput=ref<HTMLInputElement|null>(null);
 const driveDropActive=ref(false);let driveDragDepth=0;
-const fileInput=ref<HTMLInputElement|null>(null), linkUploadInput=ref<HTMLInputElement|null>(null), searchInput=ref<HTMLInputElement|null>(null), thumbnailUrls=ref<Record<string,string>>({}), thumbnailSources:Record<string,string>={},previewUrl=ref(""), previewText=ref<string|null>(null), previewLoading=ref(false); let toastTimer:number|undefined, itemClickTimer:number|undefined, thumbnailRun=0;
+const fileInput=ref<HTMLInputElement|null>(null), linkUploadInput=ref<HTMLInputElement|null>(null), searchInput=ref<HTMLInputElement|null>(null), thumbnailUrls=ref<Record<string,string>>({}), thumbnailSources:Record<string,string>={},previewUrl=ref(""), previewText=ref<string|null>(null), previewLoading=ref(false), videoLoading=ref(false); let toastTimer:number|undefined, itemClickTimer:number|undefined, thumbnailRun=0;
 
 const nav=computed(()=>[
   {id:"files" as View,label:"Files",icon:Files},{id:"search" as View,label:"Search",icon:Search},{id:"synced" as View,label:"Synced",icon:Layers},
@@ -191,7 +191,7 @@ watch([folderId,sortBy,sortAscending,filePageSize],()=>{requestedFilePage.value=
 watch(filePageCount,count=>{requestedFilePage.value=Math.min(requestedFilePage.value,count)});
 watch(filePage,()=>{closeFloatingMenus();selected.value=null;if(itemClickTimer){clearTimeout(itemClickTimer);itemClickTimer=undefined}});
 watch(()=>thumbnailItems.value.map(item=>`${item.id}:${item.kind}:${item.remoteId??""}:${thumbnailSource(item)}`).join("|"),refreshThumbnails,{immediate:true});
-watch(modal,(next,previous)=>{if(previous==="preview"&&next!=="preview")releasePreviewUrl()});
+watch(modal,(next,previous)=>{if(next!=="preview"&&next!=="backupPreview")videoLoading.value=false;if(previous==="preview"&&next!=="preview")releasePreviewUrl()});
 watch(folderId,()=>clearSelection());
 watch([query,searchContents,activeView],()=>void searchFileContents());
 watch([query,searchContents],()=>{if(activeView.value==="search")void loadSearchListing()});
@@ -338,7 +338,7 @@ function loadImage(url:string){return new Promise<void>((resolve,reject)=>{const
 function previewPoster(item:Item|null|undefined){return item&&["image","video"].includes(item.kind)?thumbnailUrls.value[item.id]??"":""}
 async function openPreview(item:Item){
   if(item.kind==="folder")return openFolder(item);
-  selected.value=null;menuId.value=null;modalItemId.value=item.id;releasePreviewUrl();previewLoading.value=true;modal.value="preview";
+  selected.value=null;menuId.value=null;modalItemId.value=item.id;releasePreviewUrl();previewLoading.value=true;videoLoading.value=item.kind==="video";modal.value="preview";
   // Media and documents stream from the drive: a film starts at once and seeks.
   // Text is read whole to show it, and a local file mid-upload has only a Blob.
   // A photo's cover shows until the full picture has loaded in the background.
@@ -1169,7 +1169,7 @@ async function loadSyncedThumbnails(run:number){
 function backupPoster(object:RemoteObject|null){return object&&["image","video"].includes(remoteKind(object.kind))?syncedThumbs.value[object.path]??"":""}
 async function openBackupObject(object:RemoteObject){
   if(object.kind==="folder")return openSynced(object.path);
-  backupPreview.value=object;backupPreviewUrl.value="";modal.value="backupPreview";
+  backupPreview.value=object;backupPreviewUrl.value="";videoLoading.value=remoteKind(object.kind)==="video";modal.value="backupPreview";
   // With a cover the preview stays open on it, and a failed load is a notice.
   try{
     const url=await fileContentUrl(object,"backups");
@@ -1580,11 +1580,12 @@ onMounted(()=>{
         <div class="preview-stage">
           <div v-if="previewLoading&&!previewPoster(modalItem)" class="preview-placeholder"><RefreshCw class="preview-spinner" :size="32"/><strong>Opening preview…</strong></div>
           <img v-else-if="modalItem?.kind==='image'&&(previewUrl||previewPoster(modalItem))" class="preview-image" :src="previewUrl||previewPoster(modalItem)" :alt="modalItem.name"/>
-          <video v-else-if="modalItem?.kind==='video'&&(previewUrl||previewPoster(modalItem))" class="preview-video" :src="previewUrl||undefined" :poster="previewPoster(modalItem)||undefined" controls autoplay @error="previewUrl&&notify('This video could not be loaded from LifeDrive.')"></video>
+          <video v-else-if="modalItem?.kind==='video'&&(previewUrl||previewPoster(modalItem))" class="preview-video" :src="previewUrl||undefined" :poster="previewPoster(modalItem)||undefined" controls autoplay @loadstart="videoLoading=true" @waiting="videoLoading=true" @stalled="videoLoading=true" @playing="videoLoading=false" @canplay="videoLoading=false" @error="videoLoading=false;previewUrl&&notify('This video could not be loaded from LifeDrive.')"></video>
           <div v-else-if="modalItem?.kind==='audio'&&previewUrl" class="preview-audio"><span :class="modalItem.accent"><FileAudio :size="54"/></span><h3>{{modalItem.name}}</h3><audio :src="previewUrl" controls autoplay></audio></div>
           <iframe v-else-if="modalItem?.kind==='pdf'&&previewUrl" class="preview-pdf" :src="previewUrl" :title="modalItem.name"></iframe>
           <pre v-else-if="previewText!==null" class="preview-text">{{previewText}}</pre>
           <div v-else class="preview-placeholder" :class="[modalItem?.accent,fileVisualClass(modalItem?.name??'',modalItem?.kind??'file',modalItem?.mimeType)]" :data-file-badge="fileBadge(modalItem?.name??'',modalItem?.kind??'file',modalItem?.mimeType)"><component :is="fileIcon(modalItem?.name??'',modalItem?.kind??'file',modalItem?.mimeType)" :size="84"/><h3>{{modalItem?.name}}</h3><p v-if="modalItem?.demo">This sample shows how the preview opens. Its original file bytes are not stored in the demo.</p><p v-else>This file type does not have a browser preview. You can download it to open it in another app.</p><button v-if="modalItem" class="preview-download" @click="download(modalItem)"><Download :size="18"/>Download file</button></div>
+          <div v-if="videoLoading&&modalItem?.kind==='video'" class="preview-video-loading" role="status" aria-label="Loading video"><RefreshCw class="preview-spinner" :size="32"/></div>
           <button v-if="previewItems.length>1" class="preview-nav preview-previous" aria-label="Previous file" @click="navigatePreview(-1)"><ArrowLeft :size="24"/></button><button v-if="previewItems.length>1" class="preview-nav preview-next" aria-label="Next file" @click="navigatePreview(1)"><ArrowRight :size="24"/></button>
         </div>
         <footer class="preview-footer"><span>{{previewItems.findIndex(item=>item.id===modalItem?.id)+1}} of {{previewItems.length}} in {{modalItem?itemLocation(modalItem):'Home'}}</span><span>← → to browse · Esc to close</span></footer>
@@ -1594,10 +1595,11 @@ onMounted(()=>{
         <div class="preview-stage">
           <div v-if="!backupPreviewUrl&&!backupPoster(backupPreview)" class="preview-placeholder"><RefreshCw class="preview-spinner" :size="32"/><strong>Opening preview…</strong></div>
           <img v-else-if="backupPreview&&remoteKind(backupPreview.kind)==='image'" class="preview-image" :src="backupPreviewUrl||backupPoster(backupPreview)" :alt="backupPreview.display_name"/>
-          <video v-else-if="backupPreview&&remoteKind(backupPreview.kind)==='video'" class="preview-video" :src="backupPreviewUrl||undefined" :poster="backupPoster(backupPreview)||undefined" controls autoplay @error="backupPreviewUrl&&notify('This video could not be loaded from LifeDrive.')"></video>
+          <video v-else-if="backupPreview&&remoteKind(backupPreview.kind)==='video'" class="preview-video" :src="backupPreviewUrl||undefined" :poster="backupPoster(backupPreview)||undefined" controls autoplay @loadstart="videoLoading=true" @waiting="videoLoading=true" @stalled="videoLoading=true" @playing="videoLoading=false" @canplay="videoLoading=false" @error="videoLoading=false;backupPreviewUrl&&notify('This video could not be loaded from LifeDrive.')"></video>
           <div v-else-if="backupPreview&&remoteKind(backupPreview.kind)==='audio'" class="preview-audio"><span><FileAudio :size="54"/></span><h3>{{backupPreview.display_name}}</h3><audio :src="backupPreviewUrl" controls autoplay></audio></div>
           <iframe v-else-if="backupPreview&&remoteKind(backupPreview.kind)==='pdf'" class="preview-pdf" :src="backupPreviewUrl" :title="backupPreview.display_name"></iframe>
           <div v-else class="preview-placeholder"><h3>{{backupPreview?.display_name}}</h3><p>This file type does not have a browser preview. You can download it to open it in another app.</p></div>
+          <div v-if="videoLoading&&backupPreview&&remoteKind(backupPreview.kind)==='video'" class="preview-video-loading" role="status" aria-label="Loading video"><RefreshCw class="preview-spinner" :size="32"/></div>
         </div>
       </section>
       <section v-else-if="modal==='upload'" class="modal-card" role="dialog"><div class="modal-header"><div><p class="eyebrow">ADD TO {{currentFolder?.name?.toUpperCase()??'HOME'}}</p><h2>Upload files</h2></div><button class="icon-button" aria-label="Close" @click="modal=null"><X :size="19"/></button></div><input ref="fileInput" class="visually-hidden" type="file" multiple @change="onFileInput"/><div class="drop-zone" @dragover.prevent @drop.prevent="onDrop"><Upload :size="25"/><strong>Drop files here</strong><p>or choose from your device</p><button class="secondary-button" @click="chooseFiles">Choose files</button></div><div class="prepared-files"><div v-for="f in pendingFiles" :key="`${f.name}-${f.size}`" class="prepared-file"><span class="prepared-file-icon" :class="fileVisualClass(f.name,fileKind(f),f.type)" :data-file-badge="fileBadge(f.name,fileKind(f),f.type)"><component :is="fileIcon(f.name,fileKind(f),f.type)" :size="25"/></span><div><strong>{{f.name}}</strong><small>{{formatSize(f.size)}} · Ready</small></div><Check :size="18"/></div></div><div class="modal-footer"><button class="secondary-button" @click="modal=null">Cancel</button><button class="primary-button" :disabled="uploadRunning||!pendingFiles.length" @click="upload">Upload {{pendingFiles.length||''}} file{{pendingFiles.length===1?'':'s'}}</button></div></section>

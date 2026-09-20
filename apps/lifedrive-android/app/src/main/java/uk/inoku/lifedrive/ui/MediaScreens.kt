@@ -415,7 +415,7 @@ private class StreamPlayer(context: Context, model: AppModel, item: DriveObject,
     private var videoWidth = 0
     private var videoHeight = 0
     private val held = model.identity ?: error("Pair this phone first")
-    // The poster covers the surface until the first frame is drawn, and stands in for the spinner meanwhile.
+    // The poster covers the surface until the first frame is drawn; the spinner draws above it.
     private val posterView = poster?.let { android.widget.ImageView(context).apply { setImageBitmap(it); scaleType = android.widget.ImageView.ScaleType.FIT_CENTER } }
     private val source = VideoDataSource(context, held, item, model.localCopyFile(held, item)) { waiting ->
         main.post {
@@ -467,9 +467,10 @@ private class StreamPlayer(context: Context, model: AppModel, item: DriveObject,
             override fun surfaceDestroyed(holder: SurfaceHolder) { release() }
         })
     }
+    // The poster is a still of the film, not progress, so the spinner shows
+    // above it while the node's bytes are still arriving.
     private fun updateSpinner() {
-        val posterShown = posterView?.visibility == VISIBLE
-        spinner.visibility = if (!released && !posterShown && (preparing || (wantsPlayback && (buffering || reading || seeking)))) VISIBLE else GONE
+        spinner.visibility = if (!released && (preparing || (wantsPlayback && (buffering || reading || seeking)))) VISIBLE else GONE
     }
     private fun updateVideoSize(width: Int, height: Int) {
         if (width <= 0 || height <= 0 || (videoWidth == width && videoHeight == height)) return

@@ -4299,6 +4299,17 @@ button:disabled {
   animation: preview-spin 900ms linear infinite;
 }
 
+/* A video shows its cover while the bytes are still arriving, so the spinner
+   sits above that cover rather than replacing it. */
+.preview-video-loading {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  color: #fff;
+}
+
 /* Looking for a node is progress, not a fault, so it reads as the quiet line
    it is rather than borrowing the error box's alarm. */
 .qr-locating {

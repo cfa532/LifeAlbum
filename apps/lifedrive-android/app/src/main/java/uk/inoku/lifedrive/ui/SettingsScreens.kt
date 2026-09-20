@@ -56,11 +56,11 @@ import java.util.Date
                     SettingRow("Limit", "${model.storage.optLong("storage_max_gb")} GB", editable = true, action = { editor = "Storage limit" })
                     if (model.storage.optBoolean("restart_required")) Note("Restart Leither to apply the new limit", error = true)
                 }
-                Group { ActionRow("Forget this identity", destructive = true) { forget = true } }
+                Group { ActionRow("Forget this device", destructive = true) { forget = true } }
             }
         } }
     }
-    if (forget) Confirm("Forget this identity?", "Remove this phone’s saved identity and stop backups. Files on the node stay there. Copies exported to other apps stay on this phone.", "Forget", { model.work { model.forget() } }, { forget = false })
+    if (forget) Confirm("Forget this device?", "Remove this phone’s saved identity and stop backups. Files on the node stay there. Copies exported to other apps stay on this phone.", "Forget", { model.work { model.forget() } }, { forget = false })
     if (editor.isNotEmpty()) EditDialog(editor, when (editor) { "Device name" -> model.identity?.label.orEmpty(); "Username" -> model.profile.optString("display_name"); else -> model.storage.optLong("storage_max_gb").toString() }, save = { value ->
         when (editor) {
             "Device name" -> if (value.toByteArray().size <= 240 && value.none { it == '\n' || it == '\r' || it == '\u0000' }) model.manage("devices.rename", mapOf("device_id" to model.identity!!.device, "label" to value)) else model.message = "Enter a shorter device name on one line."

@@ -1178,6 +1178,9 @@ private struct VideoPlayerScreen: View {
     // bytes to the cache. Letting it go would stall playback mid-frame.
     @State private var stream: VideoStream?
     @State private var playing = false
+    // Separate from playing: the cover gives way to the film for good, while
+    // the spinner comes back whenever playback is waiting for bytes.
+    @State private var buffering = true
     @State private var failed = false
 
     var body: some View {
@@ -1187,17 +1190,21 @@ private struct VideoPlayerScreen: View {
                 VideoPlayer(player: player)
                     .ignoresSafeArea()
             }
-            if !playing {
-                if let cover = shown.cover {
+            if !playing || buffering {
+                if !playing, let cover = shown.cover {
                     Image(uiImage: cover)
                         .resizable()
                         .scaledToFit()
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .ignoresSafeArea()
                         .allowsHitTesting(false)
-                } else if !failed {
+                }
+                // The cover is a still of the film, not progress: the spinner
+                // sits above it so loading is visible either way.
+                if buffering && !failed {
                     ProgressView().controlSize(.large).tint(.white)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .allowsHitTesting(false)
                 }
             }
             Button {
@@ -1246,7 +1253,13 @@ private struct VideoPlayerScreen: View {
                     fail()
                     return
                 }
-                if player.timeControlStatus == .playing { playing = true }
+                if player.timeControlStatus == .playing {
+                    playing = true
+                    buffering = false
+                } else {
+                    // Waiting for bytes, not paused by the viewer.
+                    buffering = player.timeControlStatus == .waitingToPlayAtSpecifiedRate
+                }
             }
         }
         .onDisappear { player?.pause() }

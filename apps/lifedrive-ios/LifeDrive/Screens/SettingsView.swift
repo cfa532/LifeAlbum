@@ -41,7 +41,7 @@ struct SettingsView: View {
             model.loadSettings()
         }
         .refreshable { model.loadSettings() }
-        .confirmationDialog("Forget this identity?", isPresented: $confirmingForget, titleVisibility: .visible) {
+        .confirmationDialog("Forget this device?", isPresented: $confirmingForget, titleVisibility: .visible) {
             Button("Forget", role: .destructive) { Task { await model.forgetIdentity() } }
             Button("Cancel", role: .cancel) {}
         } message: {
@@ -162,8 +162,11 @@ struct SettingsView: View {
                 Text("Storage")
             }
 
-            Section {
-                Button("Forget this identity", role: .destructive) { confirmingForget = true }
+            // Nothing to forget until this phone holds an identity.
+            if model.identity != nil {
+                Section {
+                    Button("Forget this device", role: .destructive) { confirmingForget = true }
+                }
             }
         }
     }

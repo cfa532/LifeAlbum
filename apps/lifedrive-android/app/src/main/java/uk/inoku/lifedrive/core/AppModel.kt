@@ -283,12 +283,11 @@ class AppModel(val context: Context) {
                 }
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
-                if (expected == generation) {
-                    val connectionFailure = e is java.net.SocketException || e is java.net.SocketTimeoutException ||
-                        e is java.net.UnknownHostException || e.message in setOf(L("Your node could not be reached."),
-                            L("The node returned HTTP 502."), L("The node returned HTTP 503."), L("The node returned HTTP 504."))
+                // Background revalidation must not interrupt browsing a saved
+                // listing. Manual refresh and an unavailable initial listing
+                // still report the error; a failed read never replaces rows.
+                if (expected == generation && (refreshing || !hasFilesListing)) {
                     if (e is ListingChangedException) toast = e.message
-                    else if (!refreshing && connectionFailure && hasFilesListing) toast = L("Couldn’t refresh. Showing saved files.")
                     else message = e.message ?: L("The file list could not be refreshed.")
                 }
             }
@@ -333,9 +332,11 @@ class AppModel(val context: Context) {
                 }
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
-                if (expected == generation) {
-                    if (automatically && hasBackupListing) toast = L("Couldn’t refresh. Showing saved backups.")
-                    else message = e.message ?: L("The backup list could not be refreshed.")
+                // Uploads may change the catalog while it is being paged.
+                // Keep the last complete list quietly until a later refresh;
+                // do not mark the new catalog token as successfully loaded.
+                if (expected == generation && (!automatically || !hasBackupListing)) {
+                    message = e.message ?: L("The backup list could not be refreshed.")
                 }
             } finally {
                 if (expected == generation) {

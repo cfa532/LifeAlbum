@@ -292,6 +292,8 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
         if (area == "backups") model.refreshBackups(automatically = !initialTrash)
     }
     var path by rememberSaveable(initialPath, area) { mutableStateOf(initialPath) }
+    val gridState = rememberLazyGridState()
+    val listState = rememberLazyListState()
     var deleted by rememberSaveable(initialTrash) { mutableStateOf(initialTrash) }
     var menu by remember { mutableStateOf(false) }
     var searchDialog by remember { mutableStateOf(false) }; var query by rememberSaveable { mutableStateOf("") }
@@ -371,6 +373,11 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
                         DropdownMenuItem(text = { Text(L(sort)) }, leadingIcon = { Icon(icon, null) },
                             trailingIcon = { if (model.sort == sort) Icon(if (model.sortAscending) Icons.Outlined.ArrowUpward else Icons.Outlined.ArrowDownward, if (model.sortAscending) L("Ascending") else L("Descending")) },
                             onClick = {
+                                // A deliberate reorder keeps the viewport's index and offset,
+                                // overriding key-based anchoring for this remeasure only.
+                                // Normal listing refreshes still follow stable file keys.
+                                if (model.grid) gridState.requestScrollToItem(gridState.firstVisibleItemIndex, gridState.firstVisibleItemScrollOffset)
+                                else listState.requestScrollToItem(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
                                 if (model.sort == sort) model.sortAscending = !model.sortAscending
                                 else model.sort = sort
                                 model.setDisplay(); menu = false
@@ -411,13 +418,13 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
             // Covers fill their column. A fixed 104 dp cover (the iOS size) left two
             // columns with wide gutters on 360 dp phones, where three did not fit.
             if (model.grid) {
-                val state = rememberLazyGridState()
+                val state = gridState
                 NeighborCovers(model, visible) { state.layoutInfo.visibleItemsInfo.map { it.index } }
                 LazyVerticalGrid(GridCells.Adaptive(96.dp), Modifier.weight(1f), state, contentPadding = PaddingValues(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 items(visible, key = { it.id }) { item -> Box { FileTile(model, item, true, deleted, { open(item) }) { choose(item, it) }; if (selecting) Checkbox(item.id in chosen, { open(item) }, Modifier.align(Alignment.TopEnd)) } }
                 }
             } else {
-                val state = rememberLazyListState()
+                val state = listState
                 NeighborCovers(model, visible) { state.layoutInfo.visibleItemsInfo.map { it.index } }
                 LazyColumn(Modifier.weight(1f), state, contentPadding = PaddingValues(horizontal = 16.dp)) {
                 items(visible, key = { it.id }) { item ->

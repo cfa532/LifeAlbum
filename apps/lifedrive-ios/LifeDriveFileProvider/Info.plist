@@ -6,7 +6,7 @@
 	<key>CFBundleLocalizations</key>
 	<array><string>en</string><string>zh-Hans</string><string>zh-Hant</string><string>ja</string></array>
 	<key>CFBundleDisplayName</key>
-	<string>LeDrive</string>
+	<string>LePan</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -42,6 +42,6 @@
 		<string>$(PRODUCT_MODULE_NAME).FileProviderExtension</string>
 	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>LeDrive connects to your personal node to read and save files.</string>
+	<string>LePan connects to your personal node to read and save files.</string>
 </dict>
 </plist>

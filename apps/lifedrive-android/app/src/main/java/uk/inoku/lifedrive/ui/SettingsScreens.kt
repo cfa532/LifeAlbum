@@ -60,6 +60,17 @@ import java.util.Date
                 }
                 Group { ActionRow(L("Forget this device"), destructive = true) { forget = true } }
             }
+            Group {
+                ActionRow(L("Help and support"), Icons.Outlined.HelpOutline) {
+                    model.context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://cfa532.github.io/lepan/support.html")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+                ActionRow(L("Privacy policy"), Icons.Outlined.PrivacyTip) {
+                    model.context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://cfa532.github.io/lepan/privacy.html")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+                ActionRow(L("Delete your data"), Icons.Outlined.DeleteOutline) {
+                    model.context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://cfa532.github.io/lepan/delete-data.html")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+            }
         } }
     }
     if (forget) Confirm(L("Forget this device?"), L("Remove this phone’s saved identity and stop backups. Files on the node stay there. Copies exported to other apps stay on this phone."), L("Forget"), { model.work { model.forget() } }, { forget = false })
@@ -253,7 +264,7 @@ import java.util.Date
         footer = L("Your node automatically saves and shares new backups with your other nodes."), busy = syncing) {
         SettingRow(if (source == "Photos") L("Latest photo backed up") else L("Latest file backed up"),
             if (latest == 0L) L("Nothing yet") else DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(latest)), valueLines = 2)
-        SettingRow(L("Status"), prefs.getString("status-$source", L("Sync is off.")).orEmpty(), valueLines = 4)
+        SettingRow(L("Status"), backupStatus(prefs, source), valueLines = 4)
         prefs.getString("error-$source", null)?.let { Note(it, error = true) }
     }
 }
@@ -273,7 +284,7 @@ import java.util.Date
         Text(L("Status"), style = MaterialTheme.typography.bodyLarge)
         Spacer(Modifier.width(16.dp).weight(1f))
         if (running) { CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp); Spacer(Modifier.width(8.dp)) }
-        Text(prefs.getString("status-$source", L("Sync is off.")).orEmpty(), color = MaterialTheme.colorScheme.onSurfaceVariant,
+        Text(backupStatus(prefs, source), color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodyLarge, textAlign = androidx.compose.ui.text.style.TextAlign.End, maxLines = 4)
     }
     val latest = prefs.getLong("latest-$source", 0)
@@ -320,7 +331,7 @@ import java.util.Date
     Column { PageBar(L("Auto sync"), back) { SyncControl(model, enabled = photos || files) }
         Column(Modifier.verticalScroll(rememberScrollState())) {
             Group(L("Photos"), help = { help = "Photos" }) {
-                ToggleRow(L("Sync photos and videos"), photos) { if (it) consent = "Photos" else { photos = false; prefs.edit().putBoolean("Photos", false).putString("status-Photos", L("Sync is off.")).remove("error-Photos").commit(); Backups.schedule(model.context, credential) } }
+                ToggleRow(L("Sync photos and videos"), photos) { if (it) consent = "Photos" else { photos = false; prefs.edit().putBoolean("Photos", false).putBackupStatus("Photos", "Sync is off.").remove("error-Photos").commit(); Backups.schedule(model.context, credential) } }
                 if (Build.VERSION.SDK_INT >= 34 && photos && ContextCompat.checkSelfPermission(model.context, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) == android.content.pm.PackageManager.PERMISSION_GRANTED && ContextCompat.checkSelfPermission(model.context, Manifest.permission.READ_MEDIA_IMAGES) != android.content.pm.PackageManager.PERMISSION_GRANTED) Note(L("Only selected photos can sync"), error = true)
                 if (photos && !locations) {
                     Note(L("Photo locations are removed from backups until LifeDrive may read them."), error = true)
@@ -330,7 +341,7 @@ import java.util.Date
                 SourceStatus(model, "Photos", photos)
             }
             Group(L("Android Files"), help = { help = "Files" }) {
-                ToggleRow(L("Sync selected folders"), files) { if (it) consent = "Files" else { files = false; prefs.edit().putBoolean("Files", false).putString("status-Files", L("Sync is off.")).remove("error-Files").commit(); Backups.schedule(model.context, credential) } }
+                ToggleRow(L("Sync selected folders"), files) { if (it) consent = "Files" else { files = false; prefs.edit().putBoolean("Files", false).putBackupStatus("Files", "Sync is off.").remove("error-Files").commit(); Backups.schedule(model.context, credential) } }
                 folders.forEach { uri -> Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Outlined.Folder, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primary); Spacer(Modifier.width(14.dp))
                     Text(DocumentFile.fromTreeUri(model.context, Uri.parse(uri))?.name ?: L("Folder"), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)

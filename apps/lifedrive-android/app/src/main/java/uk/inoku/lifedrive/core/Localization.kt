@@ -32,5 +32,15 @@ object Localization {
             args.getOrNull(match.groupValues[1].toInt())?.toString() ?: if (match.groupValues[1].toInt() < args.size) "" else match.value
         }
     }
+    /** Older releases saved translated status text. Recover exact messages where possible. */
+    fun savedText(value: String): String {
+        for (language in catalogs.keys()) {
+            val catalog = catalogs.optJSONObject(language) ?: continue
+            for (key in catalog.keys()) {
+                if (!key.contains(Regex("\\{\\d+\\}")) && catalog.optString(key) == value) return text(key, emptyArray())
+            }
+        }
+        return value
+    }
 }
 fun L(key: String, vararg args: Any?): String = Localization.text(key, args)

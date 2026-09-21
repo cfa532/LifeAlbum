@@ -163,6 +163,12 @@ struct SettingsView: View {
                 Text(L("Storage"))
             }
 
+            Section {
+                Link(L("Support"), destination: URL(string: "https://cfa532.github.io/lepan/support.html")!)
+                Link(L("Privacy policy"), destination: URL(string: "https://cfa532.github.io/lepan/privacy.html")!)
+                Link(L("Delete your data"), destination: URL(string: "https://cfa532.github.io/lepan/delete-data.html")!)
+            }
+
             // Nothing to forget until this phone holds an identity.
             if model.identity != nil {
                 Section {

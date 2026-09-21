@@ -125,6 +125,13 @@ struct PairingView: View {
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                     .padding(.top, 8)
+
+                HStack {
+                    Link(L("Privacy policy"), destination: URL(string: "https://cfa532.github.io/lepan/privacy.html")!)
+                    Spacer()
+                    Link(L("Support"), destination: URL(string: "https://cfa532.github.io/lepan/support.html")!)
+                }
+                .font(.caption)
             }
             .padding(24)
         }

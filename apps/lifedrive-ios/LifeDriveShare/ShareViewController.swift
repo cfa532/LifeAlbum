@@ -54,16 +54,10 @@ final class ShareViewController: UIViewController {
         Task { await receive() }
     }
 
-    /// The one signal about where the share came from. A missing value simply
-    /// files everything under a generic folder instead of failing the share.
-    private var hostBundleIdentifier: String? {
-        let selector = NSSelectorFromString("_hostBundleIdentifier")
-        guard let context = extensionContext, context.responds(to: selector) else { return nil }
-        return context.perform(selector).takeUnretainedValue() as? String
-    }
-
     private func receive() async {
-        let folder = SharedInbox.folderName(hostBundleID: hostBundleIdentifier)
+        // iOS provides no public API for identifying the sending app.
+        // Keep all incoming shares in the same user-visible folder.
+        let folder = SharedInbox.folderName(hostBundleID: nil)
         let attachments = (extensionContext?.inputItems ?? []).compactMap { ($0 as? NSExtensionItem)?.attachments ?? [] }
             .flatMap { $0 }
         guard !attachments.isEmpty else {

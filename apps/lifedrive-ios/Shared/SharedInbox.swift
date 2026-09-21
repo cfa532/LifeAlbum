@@ -70,10 +70,9 @@ enum SharedInbox {
     /// The Open-In menu hands over a bare copied file with no sender, so those
     /// land in `Shared` itself.
     ///
-    /// `NSExtensionContext` has no public way to name the hosting app; the
-    /// undocumented `_hostBundleIdentifier` property is the only signal, so a
-    /// missing or unrecognized value falls back to the bundle ID's last
-    /// component rather than failing the share.
+    /// The share extension passes nil because iOS has no public API for
+    /// identifying its host. Explicit sender identifiers, when available from
+    /// supported entry points, retain the existing folder mapping.
     static func folderName(hostBundleID: String?) -> String {
         let known = [
             "com.apple.DocumentsApp": "Files",

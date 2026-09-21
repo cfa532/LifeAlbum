@@ -343,12 +343,9 @@ for signing requirements, limitations and remaining checks.
 Two system entry points feed one inbox. A share extension (`LifeDriveShare`,
 `uk.inoku.lifedrive.share`) puts LifeDrive in the system share sheet for files,
 images and videos; choosing it copies what was shared into the app-group
-container and shows what was kept. (The extension's activation rule is the
-string `TRUE`, inside `NSExtensionAttributes`. A typed rule counting
-files/images/movies never matched WeChat, whose attachments carry proprietary
-type identifiers that count as none of the three; a rule placed outside
-`NSExtensionAttributes` matches nothing at all. Non-file shares reach the
-extension and are told there is nothing to save.) The app also declares one
+container and shows what was kept. The App Store activation rule accepts up to 100 file, image or movie
+attachments. Apps that expose only proprietary, nonconforming type identifiers
+may not show the extension; use Open-In for those files. The app also declares one
 `CFBundleDocumentTypes` entry — `public.data` at Alternate rank — which puts
 LifeDrive in the "Open file in other apps" menu, where picking it opens
 LifeDrive directly and saves the file. This plain configuration is
@@ -361,23 +358,15 @@ Neither entry point touches the network from the extension or the open: the
 next time LifeDrive runs — brought back to the front, or launched — the app
 stages those files as ordinary queued uploads and sends them through the
 existing resumable transfer path. Every received file lands under `Shared` in
-the drive. The share sheet names its host, so those files go one level deeper,
-into `Shared/WeChat`, `Shared/Photos` and so on — known publishers through a
-fixed map, unknown ones by the last component of their bundle identifier. The
-Open-In menu hands over a bare copy with no sender identity (iOS offers none
-there to a SwiftUI app), so those files stay in `Shared` itself. The node
+the drive. Both the share sheet and Open-In save to `Shared`; iOS does not provide a
+public sender identifier to the share extension. The node
 creates the folders on first upload. Forgetting the identity drops files still
 waiting in the inbox, matching how interrupted manual uploads are treated.
 
-The share sheet's host name comes from `NSExtensionContext`'s undocumented
-`_hostBundleIdentifier` property, the only signal iOS offers there. For the
-Open-In menu nothing exists to read: SwiftUI's `onOpenURL` carries only the
-URL, and the app-delegate `open` callback that carries `sourceApplication` is
-documented as not being called for scene-based apps. (A device probe built to
-verify this never got far enough — a helper app's URL open was not delivered
-by CoreDevice launching, so the question is settled from documentation, not
-measurement.) The `_hostBundleIdentifier` use would not pass App Store review;
-this app is sideloaded.
+For App Store distribution, the share extension uses only public APIs. iOS
+provides no public sender identifier for a share extension, so incoming files
+now land directly in `Shared`, just like Open-In. Existing sender subfolders
+and queued records remain intact. No undocumented host lookup is performed.
 
 This change has build and bundle validation plus one on-device Open-In pass
 (WeChat → LifeDrive → `Shared`), and one simulator share-sheet pass: an app

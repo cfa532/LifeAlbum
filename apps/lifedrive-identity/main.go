@@ -26,20 +26,21 @@ import (
 )
 
 type config struct {
-	AppVersion    string `json:"app_version,omitempty"`
-	Transport     string `json:"transport,omitempty"`
-	Listen        string `json:"listen"`
-	PublicURL     string `json:"public_url"`
-	TLSCert       string `json:"tls_cert"`
-	TLSKey        string `json:"tls_key"`
-	StateDir      string `json:"state_dir"`
-	LeitherRoot   string `json:"leither_root"`
-	LeitherBinary string `json:"leither_binary"`
-	Upstream      string `json:"upstream"`
-	NodeID        string `json:"node_id"`
-	AppID         string `json:"app_id"`
-	PrivateRight  uint64 `json:"private_right"`
-	WebRoot       string `json:"web_root"`
+	ReviewEnrollment bool   `json:"review_enrollment,omitempty"`
+	AppVersion       string `json:"app_version,omitempty"`
+	Transport        string `json:"transport,omitempty"`
+	Listen           string `json:"listen"`
+	PublicURL        string `json:"public_url"`
+	TLSCert          string `json:"tls_cert"`
+	TLSKey           string `json:"tls_key"`
+	StateDir         string `json:"state_dir"`
+	LeitherRoot      string `json:"leither_root"`
+	LeitherBinary    string `json:"leither_binary"`
+	Upstream         string `json:"upstream"`
+	NodeID           string `json:"node_id"`
+	AppID            string `json:"app_id"`
+	PrivateRight     uint64 `json:"private_right"`
+	WebRoot          string `json:"web_root"`
 	// Household mode is not enabled without an operator-established network
 	// boundary blocking clients from every raw Leither/content endpoint.
 	IsolatedUpstream bool `json:"isolated_upstream"`
@@ -114,6 +115,7 @@ func main() {
 	configureRoot := flag.String("configure-node", "", "prepare local Leither transport configuration")
 	configPath := flag.String("config", "", "private configuration file")
 	issueSetup := flag.Bool("issue-setup", false, "write a new one-time setup invitation to stdout, then exit")
+	issueReview := flag.String("issue-review", "", "issue a reusable invitation for a new isolated demo user; review_enrollment must be enabled")
 	inspectContent := flag.Bool("inspect-drive-content", false, "report content container counts and version history without reading file contents")
 	resetContent := flag.String("reset-drive-content", "", "delete all LifeDrive Files, Backups, shares and uploads on this exact node ID; service must be stopped")
 	resetMode := flag.String("reset-mode", "rebuild", "after reset: rebuild existing backups, or empty until each device resumes")
@@ -143,11 +145,14 @@ func main() {
 		}
 		return
 	}
-	if err := start(*configPath, *issueSetup); err != nil {
+	if *issueSetup && *issueReview != "" {
+		log.Fatal("choose setup or review enrollment")
+	}
+	if err := start(*configPath, *issueSetup, *issueReview); err != nil {
 		log.Fatal(err)
 	}
 }
-func start(path string, issue bool) error {
+func start(path string, issue bool, reviewName string) error {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return err
@@ -246,6 +251,9 @@ func start(path string, issue bool) error {
 			return err
 		}
 		return json.NewEncoder(os.Stdout).Encode(result)
+	}
+	if reviewName != "" {
+		return s.issueReview(reviewName)
 	}
 	go s.catalogWorker()
 	go s.expireShares()
@@ -563,7 +571,7 @@ func (s *service) dispatch(key string, r request) (any, error) {
 			return nil, errors.New("device manager permission required")
 		}
 		for id, i := range s.state.Invitations {
-			if i.Expires < now() && i.State != "reserved" {
+			if !(i.Review && i.Expires == 0) && i.Expires < now() && i.State != "reserved" {
 				delete(s.state.Invitations, id)
 			}
 		}
@@ -686,6 +694,9 @@ func (s *service) accept(key string, r request) (any, error) {
 	inv := s.state.Invitations[v["request_id"]]
 	if inv == nil || inv.SecretHash != digest(v["secret"]) {
 		return nil, errors.New("invalid invitation")
+	}
+	if inv.Review {
+		return s.acceptReview(inv, key, r)
 	}
 	expected := map[string]string{"setup.claim": "setup", "member.accept": "member", "devices.request_binding": "device"}[r.Op]
 	if inv.Kind != expected || (inv.PublicKey != "" && inv.PublicKey != key) {

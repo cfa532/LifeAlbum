@@ -138,7 +138,7 @@ class UploadWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
         manager.createNotificationChannel(NotificationChannel("uploads", L("LifeDrive uploads"), NotificationManager.IMPORTANCE_LOW))
         val open = PendingIntent.getActivity(applicationContext, 0, Intent(applicationContext, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val note = NotificationCompat.Builder(applicationContext, "uploads").setSmallIcon(R.drawable.ic_lifedrive)
-            .setContentTitle("LifeDrive · Uploads").setContentText(status).setContentIntent(open)
+            .setContentTitle("${L("LifeDrive")} · ${L("Uploads")}").setContentText(status).setContentIntent(open)
             .setOngoing(true).setOnlyAlertOnce(true).setProgress(100, progress, progress == 0)
             .addAction(0, L("Pause"), WorkManager.getInstance(applicationContext).createCancelPendingIntent(id)).build()
         return note

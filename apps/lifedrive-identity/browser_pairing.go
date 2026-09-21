@@ -36,7 +36,7 @@ func (s *service) pairBrowser(u *user, d *device, v map[string]string) (any, err
 		return nil, errors.New("generate a new browser code")
 	}
 	for id, invite := range s.state.Invitations {
-		if invite.Expires < now() && invite.State != "reserved" {
+		if !(invite.Review && invite.Expires == 0) && invite.Expires < now() && invite.State != "reserved" {
 			delete(s.state.Invitations, id)
 		}
 	}

@@ -1454,6 +1454,14 @@ final class AppModel: ObservableObject {
                 guard stillCurrent() else { return }
                 serverVersion = value
             case .storage:
+                // Node-wide storage settings are available only to administrators.
+                // Ordinary paired users can still open Settings and edit their profile.
+                if expected.household?.administrator == false {
+                    guard stillCurrent() else { return }
+                    storage = nil
+                    saveNodeInfo()
+                    return
+                }
                 let value = try await client.storage()
                 guard stillCurrent() else { return }
                 storage = value

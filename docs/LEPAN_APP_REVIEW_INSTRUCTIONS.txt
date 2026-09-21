@@ -1,0 +1,84 @@
+LePan — App Review Access and Review Guide
+For Apple App Review and Google Play review
+Updated: 21 September 2026
+
+REVIEW ACCESS
+
+LePan is a file storage and backup app that connects to a user's storage node.
+We provide an online demo node, AV1, and a dedicated review identity. Reviewers
+do not need to install a server, purchase a subscription, or use a personal
+account. The app is free and has no advertisements or in-app purchases.
+
+Required attachment: LePan-Store-Review.identity.json
+Contact for access or privacy questions: cfa532@yahoo.com
+
+The same attachment works on iOS and Android and can be imported on multiple
+review devices. It gives access to shared demo storage; each installation
+creates its own device key. No password, SMS code, or approval from another
+device is required. This dedicated review invitation has no scheduled expiry.
+Internet access is required. Please keep this access attachment private.
+
+SIGN IN
+
+1. Save LePan-Store-Review.identity.json on the review phone or tablet: use
+   Files on iOS or Downloads on Android. Keep the complete JSON file unchanged.
+2. Open LePan. On the setup screen, enter "Store reviewer" in "Your name".
+3. Enter a distinctive name under "This device's name", such as
+   "Apple Review iPhone" or "Google Play Review Pixel".
+4. Tap "Choose identity file" and select the saved JSON attachment.
+5. Wait for the connection to complete and the Files screen to appear.
+   This is a newly created demo drive, so Files and Synced may initially be empty.
+
+Alternative: copy the entire JSON file contents, then tap "Paste node identity"
+on iOS or "Paste invitation" on Android. Allow the system paste prompt if shown.
+The file is the sign-in credential; it is not a document to upload into the drive.
+
+SUGGESTED REVIEW STEPS
+
+1. File storage and preview
+   In Files, create a folder with a unique review name. Use the add-photo or
+   add-file button to select a small sample photo or document from the device.
+   Wait for the upload, then open the uploaded item. Refresh the view or reopen
+   the app to confirm it remains available on the node.
+
+2. File organization and recovery
+   Use the item's actions to rename, copy, or move it. Move your sample item to
+   Trash, open Trash, and restore it. Please only change items you created, as
+   Apple and Google reviewers share this demo drive.
+
+3. Optional automatic backup
+   Open Settings > Auto sync. Enable photo or folder backup and choose sample
+   content using the available system permission controls. The permission and
+   consent screens explain what will be copied to the node. Open Synced to
+   inspect progress and the resulting backup folders. Keep the app open for the
+   first backup. You can stop synchronization or disable it in Auto sync.
+   Use non-personal sample content on the review device.
+
+4. Device management
+   Open Settings > My devices to view the connected devices and the current
+   device. Use distinct names if reviewing on more than one device. Other
+   entries may belong to another reviewer; do not revoke those devices.
+   The review identity has ordinary file and device-management access but
+   cannot administer the server or change its global storage settings.
+
+5. Sharing
+   Select one of your sample items and use its sharing action to create a link.
+   Open that link in a browser to review the recipient experience. If a password
+   is configured, enter it when requested. Manage or revoke your link from
+   Settings > Sharing when finished.
+
+RECONNECTING AND TROUBLESHOOTING
+
+The attachment is reusable for additional review devices and fresh installations.
+"Forget this device" disconnects the local app; it does not delete files stored
+on AV1. You can import the original attachment again to reconnect. Deliberately
+revoked device keys cannot reconnect; contact us if access was revoked.
+
+If the connection fails, confirm the device has internet access and that the
+complete JSON attachment was selected. Retry once after a short delay. If an
+approval prompt appears, or the error persists, contact cfa532@yahoo.com with
+the app version, platform, and error text. Do not include private device keys.
+
+Support: https://cfa532.github.io/lepan/support.html
+Privacy: https://cfa532.github.io/lepan/privacy.html
+Data deletion: https://cfa532.github.io/lepan/delete-data.html

@@ -4,3 +4,6 @@
 local.properties
 .idea/
 *.iml
+
+# Signed bundles are generated release artifacts.
+app/release/*.aab

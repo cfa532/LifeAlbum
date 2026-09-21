@@ -92,7 +92,7 @@ object Backups {
         val prefs = context.getSharedPreferences("sync-${credential.scope}", Context.MODE_PRIVATE)
         val edit = prefs.edit().putBoolean("user-paused", true)
         for (source in listOf("Photos", "Files")) {
-            if (prefs.getBoolean(source, false)) edit.putString("status-$source", L("Sync stopped. Progress is saved; tap Sync now to continue."))
+            if (prefs.getBoolean(source, false)) edit.putBackupStatus(source, "Sync stopped. Progress is saved; tap Sync now to continue.")
         }
         edit.commit()
         stop(context, credential)
@@ -128,13 +128,13 @@ class BackupWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
             try { lock.use {
                 withTimeoutOrNull(8 * 60_000L) { performPass() } ?: run {
                     Backups.continuePass(applicationContext, validate(), source)
-                    prefs.edit().putString("status-$source", L("Backup saved its progress and will continue in the background.")).commit()
+                    prefs.edit().putBackupStatus(source, "Backup saved its progress and will continue in the background.").commit()
                     Result.success()
                 }
             } }
             catch (e: CancellationException) {
                 // Switching the source off cancels its pass; that is off, not paused.
-                prefs.edit().putString("status-$source", if (prefs.getBoolean(source, false)) L("Sync paused. Tap Sync now to resume.") else L("Sync is off.")).apply()
+                prefs.edit().putBackupStatus(source, if (prefs.getBoolean(source, false)) "Sync paused. Tap Sync now to resume." else "Sync is off.").apply()
                 throw e
             }
             catch (e: ContentResetException) { return@withContext Result.retry() }
@@ -142,12 +142,12 @@ class BackupWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
                 // The pause preference can reach validate() before WorkManager
                 // delivers cancellation. That is a user stop, not a failure.
                 if (prefs.getBoolean("user-paused", false) || !prefs.getBoolean(source, false)) {
-                    prefs.edit().putString("status-$source", if (prefs.getBoolean(source, false))
-                        L("Sync stopped. Progress is saved; tap Sync now to continue.") else L("Sync is off.")).remove("error-$source").apply()
+                    prefs.edit().putBackupStatus(source, if (prefs.getBoolean(source, false))
+                        "Sync stopped. Progress is saved; tap Sync now to continue." else "Sync is off.").remove("error-$source").apply()
                     return@withContext Result.success()
                 }
                 val retry = runAttemptCount < 5 && e !is SecurityException && runCatching { validate() }.isSuccess
-                prefs.edit().putString("status-$source", if (retry) L("Sync interrupted. Retrying automatically…") else L("Sync needs attention. Tap Sync now to retry."))
+                prefs.edit().putBackupStatus(source, if (retry) "Sync interrupted. Retrying automatically…" else "Sync needs attention. Tap Sync now to retry.")
                     .putString("error-$source", e.message ?: L("Sync could not finish")).apply()
                 if (retry) Result.retry() else Result.failure()
             } finally { applicationContext.getSystemService(NotificationManager::class.java).cancel(notificationID) }
@@ -157,13 +157,13 @@ class BackupWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
         val credential = validate()
         // An error describes the pass that hit it. Cleared here, a file that fails once
         // and then backs up no longer leaves its message behind until a perfect pass.
-        prefs.edit().putString("status-$source", L("Preparing background backup…")).remove("error-$source").apply()
+        prefs.edit().putBackupStatus(source, "Preparing background backup…").remove("error-$source").apply()
         postTransferNotification(applicationContext, notificationID, notification(L("Preparing backup…"), 0))
         val client = DriveClient(applicationContext, credential, "backups")
         client.household.call("content.state")
         if (prefs.getBoolean("reset-paused", false)) {
             if (!prefs.getBoolean("reset-resume-requested", false)) {
-                prefs.edit().putString("status-$source", L("Drive reset. Tap Sync now to rebuild backups.")).apply()
+                prefs.edit().putBackupStatus(source, "Drive reset. Tap Sync now to rebuild backups.").apply()
                 return Result.success()
             }
             client.household.call("backups.resume")
@@ -217,7 +217,10 @@ class BackupWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
                     val result = client.upload(staged, parent, name, checkpointKey = "$sourceID:$digest") { done, total ->
                         validate()
                         val status = if (done == total) L("Saving {0}…", item.name) else L("{0} · {1}% · {2} / {3} bytes", item.name, percent(done, total), done, total)
-                        prefs.edit().putString("status-$source", status).apply()
+                        val edit = prefs.edit()
+                        if (done == total) edit.putBackupStatus(source, "Saving {0}…", item.name)
+                        else edit.putBackupStatus(source, "{0} · {1}% · {2} / {3} bytes", item.name, percent(done, total), done, total)
+                        edit.apply()
                         postTransferNotification(applicationContext, notificationID, notification(status, percent(done, total)))
                     }
                     // Invalidate only after the node confirms a saved file.
@@ -237,7 +240,7 @@ class BackupWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
         }
         validate()
         prefs.edit()
-            .putString("status-$source", if (failed == 0) L("{0} copies checked. Up to date.", copied) else if (runAttemptCount < 5) L("{0} copies checked; retrying {1} automatically…", copied, failed) else L("{0} copies checked; {1} could not sync. Tap Sync now to retry.", copied, failed))
+            .putBackupStatus(source, if (failed == 0) "{0} copies checked. Up to date." else if (runAttemptCount < 5) "{0} copies checked; retrying {1} automatically…" else "{0} copies checked; {1} could not sync. Tap Sync now to retry.", copied, failed)
             .apply()
         if (failed == 0) prefs.edit().putLong("completed-$source", System.currentTimeMillis()).remove("error-$source").apply()
         return if (failed == 0) Result.success() else if (runAttemptCount < 5) Result.retry() else Result.failure()

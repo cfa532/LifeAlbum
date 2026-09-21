@@ -6,7 +6,7 @@
 	<key>CFBundleLocalizations</key>
 	<array><string>en</string><string>zh-Hans</string><string>zh-Hant</string><string>ja</string></array>
 	<key>CFBundleDisplayName</key>
-	<string>LeDrive</string>
+	<string>LePan</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -21,17 +21,17 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>NSExtension</key>
 	<dict>
-		<!-- TRUE rather than a typed rule, and inside NSExtensionAttributes:
-			 WeChat hands over attachments typed only with its proprietary
-			 identifiers, which count as neither file, image nor movie, so a
-			 typed rule never matched and the extension never appeared in the
-			 share sheet. A rule outside NSExtensionAttributes matches nothing
-			 at all. Non-file shares reach the extension and are told there is
-			 nothing to save. -->
+		<!-- Match supported file, image and movie attachments using public rules. -->
 		<key>NSExtensionAttributes</key>
 		<dict>
 			<key>NSExtensionActivationRule</key>
-			<string>TRUE</string>
+			<dict>
+				<key>NSExtensionActivationSupportsFileWithMaxCount</key><integer>100</integer>
+				<key>NSExtensionActivationSupportsImageWithMaxCount</key><integer>100</integer>
+				<key>NSExtensionActivationSupportsMovieWithMaxCount</key><integer>100</integer>
+				<key>NSExtensionActivationDictionaryVersion</key><integer>2</integer>
+				<key>NSExtensionActivationUsesStrictMatching</key><false/>
+			</dict>
 		</dict>
 		<key>NSExtensionPointIdentifier</key>
 		<string>com.apple.share-services</string>

@@ -34,6 +34,7 @@ type device struct {
 	BackupVersions []string `json:"backup_versions,omitempty"`
 }
 type user struct {
+	Review            bool   `json:"review,omitempty"`
 	CatalogMID        string `json:"catalog_mid,omitempty"`
 	CatalogArea       string `json:"-"`
 	ContentGeneration uint64 `json:"content_generation,omitempty"`
@@ -64,6 +65,7 @@ type user struct {
 	Devices           map[string]*device `json:"devices"`
 }
 type invitation struct {
+	Review     bool   `json:"review,omitempty"`
 	ID         string `json:"id"`
 	Kind       string `json:"kind"`
 	SecretHash string `json:"secret_hash"`

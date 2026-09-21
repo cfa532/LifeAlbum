@@ -1,5 +1,9 @@
 # LifeDrive for Android
 
+The Google Play brand is **LePan**, localized as **乐盘** in Chinese. See
+[store naming and setup](../../docs/LEPAN_STORE_SETUP.md) for the exact locale
+mapping and shared release configuration.
+
 Native Kotlin/Jetpack Compose counterpart to `../lifedrive-ios`, using the iOS
 source at `56dac67a33f23e80e7e364e2a664d92da0890544` as the reference. It connects
 to the same LifeDrive application and household identity service. It does not

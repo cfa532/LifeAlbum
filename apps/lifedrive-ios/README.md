@@ -1,5 +1,8 @@
 # LifeDrive for iOS
 
+The App Store brand is **LePan**. See [store naming and setup](../../docs/LEPAN_STORE_SETUP.md)
+for the exact English and Chinese listing names and shared release configuration.
+
 The phone client, and the sibling of `apps/inoku-web-demo`. It browses and manages
 the user's drive, keeps its independent device key in Keychain, and approves
 browser pairing by scanning a QR code. Household browsers use their own temporary

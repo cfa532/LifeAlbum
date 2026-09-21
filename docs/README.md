@@ -6,6 +6,8 @@ and dated verification records. Current status and historical evidence are index
 
 ## Start here: current implementation
 
+- [LePan store naming and setup](LEPAN_STORE_SETUP.md) — Exact app names by store and language, pricing, public support links and reviewer setup.
+
 - [Hybrid storage](LIFEDRIVE_HYBRID_STORAGE.md) — Current household implementation: one database catalog row per object plus immutable CIDs, per-request transactions with batched backups, and measured Leither costs. Implemented and tested locally; not yet deployed.
 
 - [User manual](LIFEDRIVE_USER_MANUAL.md) — Installing and upgrading LifeDrive on a node, users and devices, and recovering a lost identity.

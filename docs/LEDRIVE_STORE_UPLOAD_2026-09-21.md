@@ -76,6 +76,8 @@ No public release or store approval is implied by a successful binary upload.
 
 ## Final store names
 
+The maintained naming configuration is in [LePan store naming and setup](LEPAN_STORE_SETUP.md).
+
 The user's final naming choices were saved successfully:
 
 | Store | Default (English) | Simplified Chinese | Traditional Chinese | Hong Kong Chinese |
@@ -91,8 +93,9 @@ The user's final naming choices were saved successfully:
   per the user's brand decision. Apple's earlier rejection of **乐盘** in
   Simplified Chinese does not apply to the successfully saved Traditional
   Chinese localization.
-- These are saved listing names, not app-review approval. Neither app has
-  been submitted for review or publicly released.
+- These names were saved before submission. Both apps were subsequently
+  submitted on September 21; see the completed submission sections below.
+  Saved names and submission do not constitute app-review approval.
 
 ## Google Play screenshots
 

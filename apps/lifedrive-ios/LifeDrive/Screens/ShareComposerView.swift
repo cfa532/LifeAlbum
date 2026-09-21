@@ -32,15 +32,15 @@ struct ShareComposerView: View {
         Form {
             if let created, let createdURL {
                 Section {
-                    Label("Share link created", systemImage: "checkmark.circle.fill")
+                    Label(L("Share link created"), systemImage: "checkmark.circle.fill")
                     Text(object?.displayName ?? chosenDestination)
-                    Text("Expires \(expires.formatted()) · \(created.maxViewers) \(isUploadLink ? "files" : "downloads")")
+                    Text(L("Expires {0} · {1} {2}", expires.formatted(), created.maxViewers, isUploadLink ? L("files") : L("downloads")))
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 if needsPassword {
-                    Section("Password") {
+                    Section(L("Password")) {
                         Text(password).textSelection(.enabled)
-                        Button(copiedPassword ? "Copied" : "Copy password") {
+                        Button(copiedPassword ? L("Copied") : L("Copy password")) {
                             UIPasteboard.general.string = password
                             copiedPassword = true
                         }
@@ -48,15 +48,15 @@ struct ShareComposerView: View {
                 }
                 Section {
                     Text(createdURL.absoluteString).font(.footnote).textSelection(.enabled)
-                    Button(copiedLink ? "Copied" : "Copy link") {
+                    Button(copiedLink ? L("Copied") : L("Copy link")) {
                         UIPasteboard.general.string = createdURL.absoluteString
                         copiedLink = true
                     }
-                    ShareLink(item: createdURL) { Label("Share link", systemImage: "square.and.arrow.up") }
+                    ShareLink(item: createdURL) { Label(L("Share link"), systemImage: "square.and.arrow.up") }
                 } header: {
-                    Text("Share link")
+                    Text(L("Share link"))
                 } footer: {
-                    Text("Anyone with the link\(needsPassword ? " and password" : "") can open it until its expiry or opening limit. Copies already saved cannot be recalled.")
+                    Text(L("Anyone with the link{0} can open it until its expiry or opening limit. Copies already saved cannot be recalled.", needsPassword ? L(" and password") : ""))
                 }
             } else {
                 settings.disabled(publishing)
@@ -65,14 +65,14 @@ struct ShareComposerView: View {
                     Button {
                         Task { await publish() }
                     } label: {
-                        if publishing { ProgressView("Creating share link…") }
-                        else { Text("Create share link") }
+                        if publishing { ProgressView(L("Creating share link…")) }
+                        else { Text(L("Create share link")) }
                     }
                     .disabled(publishing || !settingsValid || model.client == nil)
                 }
             }
         }
-        .navigationTitle(isUploadLink ? "Request files" : "Share")
+        .navigationTitle(isUploadLink ? L("Request files") : L("Share"))
         .onAppear {
             if let destination { chosenDestination = destination }
             if isUploadLink && password.isEmpty { maxUses = 5; generatePassword() }
@@ -80,7 +80,7 @@ struct ShareComposerView: View {
         .interactiveDismissDisabled(publishing)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
-                Button(created == nil ? "Cancel" : "Done") { dismiss() }.disabled(publishing)
+                Button(created == nil ? L("Cancel") : L("Done")) { dismiss() }.disabled(publishing)
             }
         }
     }
@@ -88,41 +88,41 @@ struct ShareComposerView: View {
     private var settings: some View {
         Group {
             if let object {
-                Section("Sharing") {
+                Section(L("Sharing")) {
                     Label(object.displayName, systemImage: object.isFolder ? "folder" : "doc")
                 }
             } else {
-                Section("Files land in") {
-                    Picker("Folder", selection: $chosenDestination) {
+                Section(L("Files land in")) {
+                    Picker(L("Folder"), selection: $chosenDestination) {
                         ForEach(model.folderPaths, id: \.self) { path in
-                            Text(path == "/" ? "Drive root" : path).tag(path)
+                            Text(path == "/" ? L("Drive root") : path).tag(path)
                         }
                     }
-                    TextField("Maximum file size (MB)", value: $sizeLimitMB, format: .number)
+                    TextField(L("Maximum file size (MB)"), value: $sizeLimitMB, format: .number)
                         .keyboardType(.numberPad)
                 }
             }
             Section {
-                DatePicker("Expiry date", selection: $expires, in: Date()..., displayedComponents: [.date, .hourAndMinute])
-                LabeledContent(isUploadLink ? "File limit" : "Download limit") {
+                DatePicker(L("Expiry date"), selection: $expires, in: Date()..., displayedComponents: [.date, .hourAndMinute])
+                LabeledContent(isUploadLink ? L("File limit") : L("Download limit")) {
                     TextField("1–10000", value: $maxUses, format: .number)
                         .keyboardType(.numberPad).multilineTextAlignment(.trailing)
                 }
             }
             Section {
                 if !isUploadLink {
-                    Toggle("Require a password", isOn: $passwordEnabled)
+                    Toggle(L("Require a password"), isOn: $passwordEnabled)
                         .onChange(of: passwordEnabled) { _, enabled in
                             if enabled && password.isEmpty { generatePassword() }
                         }
                 }
                 if needsPassword {
-                    TextField("Password (4–64 characters)", text: $password)
+                    TextField(L("Password (4–64 characters)"), text: $password)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
-                    Button("Generate password", systemImage: "arrow.clockwise") { generatePassword() }
+                    Button(L("Generate password"), systemImage: "arrow.clockwise") { generatePassword() }
                 }
             } footer: {
-                Text("Passwords are case-sensitive. The password and expiry control opening the link; copies already saved cannot be recalled.")
+                Text(L("Passwords are case-sensitive. The password and expiry control opening the link; copies already saved cannot be recalled."))
             }
         }
     }
@@ -147,7 +147,7 @@ struct ShareComposerView: View {
                 maxViewers: maxUses, password: needsPassword ? password : "",
                 maxBytes: isUploadLink ? Int64(sizeLimitMB) * 1_048_576 : 0)
             guard let url = URL(string: await model.shareLink(for: record)) else {
-                throw HouseholdError("The link was created. Open Sharing to copy it once your node reconnects.")
+                throw HouseholdError(L("The link was created. Open Sharing to copy it once your node reconnects."))
             }
             createdURL = url
             created = record

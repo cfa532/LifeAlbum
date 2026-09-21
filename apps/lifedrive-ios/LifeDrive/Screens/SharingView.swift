@@ -32,7 +32,7 @@ struct SharingView: View {
             waiting
             links
         }
-        .navigationTitle("Sharing")
+        .navigationTitle(L("Sharing"))
         .navigationBarTitleDisplayMode(.inline)
         .nodeOfflineBar()
         .refreshable { await model.refresh(); await model.loadShares() }
@@ -40,52 +40,52 @@ struct SharingView: View {
         .sheet(isPresented: $composingUploadLink) {
             NavigationStack { ShareComposerView(object: nil, destination: nil) }
         }
-        .confirmationDialog("Discard this file?",
+        .confirmationDialog(L("Discard this file?"),
                             isPresented: Binding(get: { discarding != nil }, set: { if !$0 { discarding = nil } }),
                             titleVisibility: .visible) {
-            Button("Discard", role: .destructive) {
+            Button(L("Discard"), role: .destructive) {
                 if let delivery = discarding { Task { await model.rejectDelivery(delivery) } }
                 discarding = nil
             }
-            Button("Cancel", role: .cancel) { discarding = nil }
+            Button(L("Cancel"), role: .cancel) { discarding = nil }
         } message: {
-            Text("It is deleted rather than moved to the trash.")
+            Text(L("It is deleted rather than moved to the trash."))
         }
         // A swipe was deliberate enough on its own; a button sitting on the row
         // is not, and revoking a link cannot be undone.
-        .confirmationDialog("Revoke this link?",
+        .confirmationDialog(L("Revoke this link?"),
                             isPresented: Binding(get: { revoking != nil }, set: { if !$0 { revoking = nil } }),
                             titleVisibility: .visible) {
-            Button("Revoke", role: .destructive) {
+            Button(L("Revoke"), role: .destructive) {
                 if let share = revoking { Task { await model.revokeShare(share) } }
                 revoking = nil
             }
-            Button("Cancel", role: .cancel) { revoking = nil }
+            Button(L("Cancel"), role: .cancel) { revoking = nil }
         } message: {
-            Text("Anyone holding it stops being able to use it.")
+            Text(L("Anyone holding it stops being able to use it."))
         }
         .sheet(item: $choosingFolderFor) { delivery in
             NavigationStack {
                 Form {
                     Section {
-                        Picker("Folder", selection: $destination) {
+                        Picker(L("Folder"), selection: $destination) {
                             ForEach(model.folderPaths, id: \.self) { path in
-                                Text(path == "/" ? "Drive root" : path).tag(path)
+                                Text(path == "/" ? L("Drive root") : path).tag(path)
                             }
                         }
                         .pickerStyle(.inline)
                         .labelsHidden()
                     } footer: {
-                        Text("The link that accepted this file no longer exists, so LifeDrive does not know where it was meant to go.")
+                        Text(L("The link that accepted this file no longer exists, so LifeDrive does not know where it was meant to go."))
                     }
                 }
-                .navigationTitle("Where should it go?")
+                .navigationTitle(L("Where should it go?"))
                 .navigationBarTitleDisplayMode(.inline)
                 .nodeOfflineBar()
                 .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { choosingFolderFor = nil } }
+                    ToolbarItem(placement: .cancellationAction) { Button(L("Cancel")) { choosingFolderFor = nil } }
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("Keep") {
+                        Button(L("Keep")) {
                             let target = destination
                             Task { await model.acceptDelivery(delivery, destination: target) }
                             choosingFolderFor = nil
@@ -109,7 +109,7 @@ struct SharingView: View {
                         Text(delivery.displayName).font(.callout.weight(.medium)).lineLimit(2)
                         Text(caption(for: delivery)).font(.caption).foregroundStyle(.secondary)
                         HStack {
-                            Button("Keep") {
+                            Button(L("Keep")) {
                                 if delivery.destination.isEmpty {
                                     // The link that admitted it is gone, so
                                     // nothing records where it should go.
@@ -121,7 +121,7 @@ struct SharingView: View {
                             }
                             .buttonStyle(.borderedProminent)
                             .controlSize(.small)
-                            Button("Discard", role: .destructive) { discarding = delivery }
+                            Button(L("Discard"), role: .destructive) { discarding = delivery }
                                 .buttonStyle(.bordered)
                                 .controlSize(.small)
                             Spacer()
@@ -130,9 +130,9 @@ struct SharingView: View {
                     .padding(.vertical, 4)
                 }
             } header: {
-                Text("Needs your approval (\(model.pending.count))")
+                Text(L("Needs your approval ({0})", model.pending.count))
             } footer: {
-                Text("Anyone with an upload link can send a file. Nothing reaches your drive until you keep it.")
+                Text(L("Anyone with an upload link can send a file. Nothing reaches your drive until you keep it."))
             }
         }
     }
@@ -147,19 +147,19 @@ struct SharingView: View {
             Button {
                 composingUploadLink = true
             } label: {
-                Label("Ask someone to send you files", systemImage: "tray.and.arrow.down")
+                Label(L("Ask someone to send you files"), systemImage: "tray.and.arrow.down")
             }
             linkList(model.shares.filter(\.isUploadLink))
         } header: {
-            Text("Request links")
+            Text(L("Request links"))
         } footer: {
-            Text("A request link lets someone with no LifeDrive account send files into one folder. It always needs a password. What they send waits above until you keep it.")
+            Text(L("A request link lets someone with no LifeDrive account send files into one folder. It always needs a password. What they send waits above until you keep it."))
         }
 
-        Section("Links you shared") {
+        Section(L("Links you shared")) {
             linkList(model.shares.filter { !$0.isUploadLink })
             if !model.shares.contains(where: { !$0.isUploadLink }) {
-                Text("No links yet. Hold a file or folder and choose Share.")
+                Text(L("No links yet. Hold a file or folder and choose Share."))
                     .font(.footnote).foregroundStyle(.secondary)
             }
         }
@@ -200,7 +200,7 @@ struct SharingView: View {
                         Text(title(for: share)).font(.callout.weight(.medium)).lineLimit(1)
                         Spacer()
                         if share.exhausted {
-                            Text("Used up").font(.caption2).foregroundStyle(.orange)
+                            Text(L("Used up")).font(.caption2).foregroundStyle(.orange)
                         }
                     }
                     if let nodeID = model.identity?.nodeID {
@@ -220,10 +220,10 @@ struct SharingView: View {
                                 copied = share.token
                             }
                         } label: {
-                            Label(copied == share.token ? "Copied" : "Copy link", systemImage: "doc.on.doc")
+                            Label(copied == share.token ? L("Copied") : L("Copy link"), systemImage: "doc.on.doc")
                         }
                         Button(role: .destructive) { revoking = share } label: {
-                            Label("Revoke", systemImage: "xmark.circle")
+                            Label(L("Revoke"), systemImage: "xmark.circle")
                         }
                     }
                     .font(.caption)
@@ -235,24 +235,24 @@ struct SharingView: View {
     private func caption(for delivery: PendingDelivery) -> String {
         let size = ByteCountFormatter.string(fromByteCount: delivery.size, countStyle: .file)
         let origin = delivery.destination.isEmpty
-            ? "\(size) · the link that sent it is gone"
-            : "\(size) · for \(delivery.destination)"
+            ? L("{0} · the link that sent it is gone", size)
+            : L("{0} · for {1}", size, delivery.destination)
         guard let discardAt = delivery.discardAt else { return origin }
-        return "\(origin) · discarded \(discardAt.formatted(date: .abbreviated, time: .omitted)) unless kept"
+        return L("{0} · discarded {1} unless kept", origin, discardAt.formatted(date: .abbreviated, time: .omitted))
     }
 
     /// The record's path is a location, not a name: an upload link into the
     /// drive root is just "/". Say what the link is and where it leads.
     private func title(for share: ShareRecord) -> String {
-        let name = share.path == "/" ? "Files" : (share.path as NSString).lastPathComponent
+        let name = share.path == "/" ? L("Files") : (share.path as NSString).lastPathComponent
         // Listed under "Request links", so a request link only needs its folder.
-        return share.isUploadLink ? "Into \(name)" : name
+        return share.isUploadLink ? L("Into {0}", name) : name
     }
 
     private func detail(for share: ShareRecord) -> String {
         let limit = share.isUploadLink
-            ? "\(share.viewersUsed) of \(share.maxViewers) files"
-            : "\(share.viewersUsed) of \(share.maxViewers) opens"
-        return "\(limit) · expires \(share.expiresAt.prefix(10))\(share.passwordProtected ? " · password" : "")"
+            ? L("{0} of {1} files", share.viewersUsed, share.maxViewers)
+            : L("{0} of {1} opens", share.viewersUsed, share.maxViewers)
+        return L("{0} · expires {1}{2}", limit, share.expiresAt.prefix(10), share.passwordProtected ? L(" · password") : "")
     }
 }

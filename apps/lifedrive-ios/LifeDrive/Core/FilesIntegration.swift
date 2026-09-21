@@ -35,13 +35,13 @@ actor FilesIntegration {
                 }
                 let health = try await DriveClient(identity: active.identity).householdCall("health")
                 guard health["file_provider_writes"]?.intValue == 1 else {
-                    throw HouseholdError("Update your LifeDrive node before enabling Files integration.")
+                    throw HouseholdError(L("Update your LifeDrive node before enabling Files integration."))
                 }
                 try FilesAccess.save(active)
                 do {
                     let domains = try await NSFileProviderManager.domains()
                     if !domains.contains(where: { $0.identifier == id }) {
-                        try await NSFileProviderManager.add(NSFileProviderDomain(identifier: id, displayName: "LifeDrive"))
+                        try await NSFileProviderManager.add(NSFileProviderDomain(identifier: id, displayName: L("LifeDrive")))
                     }
                 } catch {
                     try? FilesAccess.revoke(id)
@@ -67,7 +67,7 @@ actor FilesIntegration {
     }
 
     func signalChanges(for credential: HouseholdCredential) async {
-        let domain = NSFileProviderDomain(identifier: FilesAccess.domainID(for: credential), displayName: "LifeDrive")
+        let domain = NSFileProviderDomain(identifier: FilesAccess.domainID(for: credential), displayName: L("LifeDrive"))
         guard (try? FilesAccess.load(domain.identifier)) != nil,
               let manager = NSFileProviderManager(for: domain) else { return }
         try? await manager.signalEnumerator(for: .workingSet)

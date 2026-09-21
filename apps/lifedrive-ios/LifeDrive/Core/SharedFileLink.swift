@@ -78,8 +78,8 @@ struct SharedFileLink: Identifiable, Equatable, Sendable {
             return ReceivedSharedFile(name: name, url: nil, cid: cid, isFolder: false, isUploadLink: false)
         }
         let endpoint = NodeEndpoint(nodeID: nodeID)
-        guard let node = await endpoint.current() else { throw HouseholdError("The sender’s node could not be reached.") }
-        guard let token else { throw HouseholdError("Invalid share link.") }
+        guard let node = await endpoint.current() else { throw HouseholdError(L("The sender’s node could not be reached.")) }
+        guard let token else { throw HouseholdError(L("Invalid share link.")) }
         // Resolve on the sender's node without using the recipient's credentials.
         let record = try await HproseClient(endpoint: node).runMApp("share_open", request: [
             "token": token, "viewer": viewerToken(),
@@ -89,13 +89,13 @@ struct SharedFileLink: Identifiable, Equatable, Sendable {
         // carries the visitor's password to each chunk; this app has no upload
         // form for somebody else's link.
         if record["share"]?.mapValue?["kind"]?.stringValue == "upload" {
-            return ReceivedSharedFile(name: record["name"]?.stringValue ?? "Upload link",
+            return ReceivedSharedFile(name: record["name"]?.stringValue ?? L("Upload link"),
                 url: Self.browserURL(token: token, nodeID: nodeID), cid: nil, isFolder: false, isUploadLink: true)
         }
         guard let mid = record["share_mid"]?.stringValue, mid.count == 27, Self.urlToken(mid),
               let name = record["name"]?.stringValue, !name.isEmpty,
               name != ".", name != "..", !name.contains("/"), !name.contains("\\") else {
-            throw HouseholdError("This share no longer contains an available file.")
+            throw HouseholdError(L("This share no longer contains an available file."))
         }
         var cid = (record["content_id"]?.stringValue).flatMap { Self.validCID($0) ? $0 : nil }
         if cid == nil {

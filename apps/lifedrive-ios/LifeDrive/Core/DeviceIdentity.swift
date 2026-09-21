@@ -39,11 +39,11 @@ enum DeviceIdentityError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .invalidFile: return "That is not a valid LifeDrive device identity."
-        case .wrongApplication: return "That identity belongs to a different LifeDrive."
-        case .missingNode: return "That identity was issued before LifeDrive addressed nodes by id. Create a new one on your node."
-        case .notPaired: return "This phone is not holding a LifeDrive identity."
-        case .keychain(let status): return "The Keychain refused the device key (\(status))."
+        case .invalidFile: return L("That is not a valid LifeDrive device identity.")
+        case .wrongApplication: return L("That identity belongs to a different LifeDrive.")
+        case .missingNode: return L("That identity was issued before LifeDrive addressed nodes by id. Create a new one on your node.")
+        case .notPaired: return L("This phone is not holding a LifeDrive identity.")
+        case .keychain(let status): return L("The Keychain refused the device key ({0}).", status)
         }
     }
 }

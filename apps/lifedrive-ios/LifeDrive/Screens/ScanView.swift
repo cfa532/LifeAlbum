@@ -35,7 +35,7 @@ struct ScanView: View {
 
             if working {
                 Color.black.opacity(0.45).ignoresSafeArea()
-                ProgressView("Sending the pass…")
+                ProgressView(L("Sending the pass…"))
                     .padding(20)
                     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
             } else if let failure {
@@ -44,10 +44,10 @@ struct ScanView: View {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .font(.system(size: 46))
                         .foregroundStyle(.orange)
-                    Text("That scan did not go through").font(.title3.weight(.semibold))
+                    Text(L("That scan did not go through")).font(.title3.weight(.semibold))
                     Text(failure)
                         .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                    Button("Try again") {
+                    Button(L("Try again")) {
                         self.failure = nil
                         handled = false
                     }
@@ -60,7 +60,7 @@ struct ScanView: View {
                 VStack {
                     address
                     Spacer()
-                    Text("Point this at the code on the LifeDrive sign-in page.")
+                    Text(L("Point this at the code on the LifeDrive sign-in page."))
                         .font(.footnote)
                         .padding(10)
                         .background(.regularMaterial, in: Capsule())
@@ -68,7 +68,7 @@ struct ScanView: View {
                 }
             }
         }
-        .navigationTitle("Scan to sign in")
+        .navigationTitle(L("Scan to sign in"))
         .navigationBarTitleDisplayMode(.inline)
     }
 
@@ -88,13 +88,13 @@ struct ScanView: View {
     private var address: some View {
         if let link {
             VStack(alignment: .leading, spacing: 8) {
-                Text("On your computer, open")
+                Text(L("On your computer, open"))
                     .font(.footnote.weight(.medium))
                     .foregroundStyle(.secondary)
                 if household != nil {
-                    Picker("Address", selection: $useHousehold) {
-                        Text("Public").tag(false)
-                        Text("Local network").tag(true)
+                    Picker(L("Address"), selection: $useHousehold) {
+                        Text(L("Public")).tag(false)
+                        Text(L("Local network")).tag(true)
                     }
                     .pickerStyle(.segmented)
                     .onChange(of: useHousehold) { _, _ in copied = false }
@@ -109,13 +109,13 @@ struct ScanView: View {
                         UIPasteboard.general.string = link.absoluteString
                         copied = true
                     } label: {
-                        Label(copied ? "Copied" : "Copy link",
+                        Label(copied ? L("Copied") : L("Copy link"),
                               systemImage: copied ? "checkmark" : "doc.on.doc")
                             .font(.footnote)
                     }
                     .buttonStyle(.bordered)
                     ShareLink(item: link) {
-                        Label("Send", systemImage: "square.and.arrow.up").font(.footnote)
+                        Label(L("Send"), systemImage: "square.and.arrow.up").font(.footnote)
                     }
                     .buttonStyle(.bordered)
                 }
@@ -147,7 +147,7 @@ struct ScanView: View {
             case .sent:
                 // Nothing left to do here, so the screen leaves rather than
                 // asking to be dismissed. The confirmation follows it out.
-                model.showToast("Sent to that browser — it should sign in right away.")
+                model.showToast(L("Sent to that browser — it should sign in right away."))
                 dismiss()
             case .failed(let message):
                 failure = message

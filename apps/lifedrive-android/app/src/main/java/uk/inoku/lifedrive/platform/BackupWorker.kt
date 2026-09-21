@@ -1,5 +1,7 @@
 package uk.inoku.lifedrive.platform
 
+import uk.inoku.lifedrive.core.L
+
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.ContentUris
@@ -10,14 +12,31 @@ import androidx.core.app.NotificationCompat
 import androidx.documentfile.provider.DocumentFile
 import androidx.work.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import uk.inoku.lifedrive.R
 import uk.inoku.lifedrive.core.*
 import java.io.File
 import java.util.concurrent.TimeUnit
 
 object Backups {
+    private val scheduling = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val queueLock = Mutex()
     fun tag(scope: String) = "backups-$scope"
-    fun schedule(context: Context, credential: Credential, now: Boolean = false) {
+    private fun constraints(prefs: android.content.SharedPreferences) = Constraints.Builder()
+        .setRequiredNetworkType(if (prefs.getBoolean("wifi", true)) NetworkType.UNMETERED else NetworkType.CONNECTED)
+        .setRequiresStorageNotLow(true).build()
+    private fun request(context: Context, credential: Credential, source: String, delaySeconds: Long = 0): OneTimeWorkRequest =
+        OneTimeWorkRequestBuilder<BackupWorker>()
+            .setInputData(workDataOf("scope" to credential.scope, "source" to source))
+            .setConstraints(constraints(context.getSharedPreferences("sync-${credential.scope}", Context.MODE_PRIVATE)))
+            .setInitialDelay(delaySeconds, TimeUnit.SECONDS)
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+            .addTag(credential.scope).addTag(tag(credential.scope)).build()
+
+    fun resume(context: Context, credential: Credential) = schedule(context, credential, resume = true)
+
+    fun schedule(context: Context, credential: Credential, now: Boolean = false, resume: Boolean = false) {
         val prefs = context.getSharedPreferences("sync-${credential.scope}", Context.MODE_PRIVATE)
         if (now) prefs.edit().remove("user-paused").commit()
         else if (prefs.getBoolean("user-paused", false)) { stop(context, credential); return }
@@ -26,17 +45,39 @@ object Backups {
         for (source in listOf("Photos", "Files")) {
             val name = "backup-${credential.scope}-$source"
             if (!prefs.getBoolean(source, false)) { manager.cancelUniqueWork(name); manager.cancelUniqueWork("$name-now"); continue }
-            val constraints = Constraints.Builder().setRequiredNetworkType(if (prefs.getBoolean("wifi", true)) NetworkType.UNMETERED else NetworkType.CONNECTED).setRequiresStorageNotLow(true).build()
             val data = workDataOf("scope" to credential.scope, "source" to source)
             manager.enqueueUniquePeriodicWork(name, ExistingPeriodicWorkPolicy.UPDATE,
                 PeriodicWorkRequestBuilder<BackupWorker>(6, TimeUnit.HOURS).setInitialDelay(6, TimeUnit.HOURS)
-                    .setInputData(data).setConstraints(constraints).setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+                    .setInputData(data).setConstraints(constraints(prefs)).setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
                     .addTag(credential.scope).addTag(tag(credential.scope)).build())
-            if (now) manager.enqueueUniqueWork("$name-now", ExistingWorkPolicy.KEEP,
-                OneTimeWorkRequestBuilder<BackupWorker>().setInputData(data).setConstraints(constraints)
-                    .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
-                    .addTag(credential.scope).addTag(tag(credential.scope)).build())
+            if (now || resume) scheduling.launch {
+                try { queueLock.withLock {
+                    if (!prefs.getBoolean(source, false) || prefs.getBoolean("user-paused", false) ||
+                        (prefs.getBoolean("reset-paused", false) && !prefs.getBoolean("reset-resume-requested", false)) ||
+                        IdentityStore(context).load()?.scope != credential.scope) return@withLock
+                    val work = manager.getWorkInfosForUniqueWork("$name-now").get()
+                    val periodic = manager.getWorkInfosForUniqueWork(name).get()
+                    // Opening the app or tapping Sync now can recover old backoff,
+                    // but must not interrupt a pass that is already uploading.
+                    if ((work + periodic).any { it.state == WorkInfo.State.RUNNING }) return@withLock
+                    val retryWaiting = work.any { it.state == WorkInfo.State.ENQUEUED && it.runAttemptCount > 0 }
+                    manager.enqueueUniqueWork("$name-now", if (retryWaiting) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP,
+                        request(context, credential, source)).result.get()
+                } } catch (e: CancellationException) { throw e }
+                catch (e: Exception) { prefs.edit().putString("error-$source", e.message ?: L("Sync could not finish")).apply() }
+            }
         }
+    }
+
+    // Reaching the normal time budget is successful partial work, not a failed
+    // attempt. Persist a fresh successor before finishing this worker so each
+    // slice starts with zero failure backoff, even after process recreation.
+    internal suspend fun continuePass(context: Context, credential: Credential, source: String) = queueLock.withLock {
+        val prefs = context.getSharedPreferences("sync-${credential.scope}", Context.MODE_PRIVATE)
+        check(prefs.getBoolean(source, false) && !prefs.getBoolean("user-paused", false) &&
+            IdentityStore(context).load()?.scope == credential.scope) { L("Sync stopped") }
+        WorkManager.getInstance(context).enqueueUniqueWork("backup-${credential.scope}-$source-now",
+            ExistingWorkPolicy.APPEND_OR_REPLACE, request(context, credential, source, delaySeconds = 10)).result.get()
     }
     fun stop(context: Context, credential: Credential) {
         // Backup preferences must never pause manual Files uploads.
@@ -51,7 +92,7 @@ object Backups {
         val prefs = context.getSharedPreferences("sync-${credential.scope}", Context.MODE_PRIVATE)
         val edit = prefs.edit().putBoolean("user-paused", true)
         for (source in listOf("Photos", "Files")) {
-            if (prefs.getBoolean(source, false)) edit.putString("status-$source", "Sync stopped. Progress is saved; tap Sync now to continue.")
+            if (prefs.getBoolean(source, false)) edit.putString("status-$source", L("Sync stopped. Progress is saved; tap Sync now to continue."))
         }
         edit.commit()
         stop(context, credential)
@@ -67,15 +108,15 @@ class BackupWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
     private val prefs = context.getSharedPreferences("sync-$account", Context.MODE_PRIVATE)
     private val notificationID get() = (account + source).hashCode()
     private fun validate(): Credential {
-        check(!isStopped && !prefs.getBoolean("user-paused", false) && prefs.getBoolean(source, false)) { "Sync stopped" }
-        return IdentityStore(applicationContext).load()?.takeIf { it.scope == account } ?: error("The active identity changed")
+        check(!isStopped && !prefs.getBoolean("user-paused", false) && prefs.getBoolean(source, false)) { L("Sync stopped") }
+        return IdentityStore(applicationContext).load()?.takeIf { it.scope == account } ?: error(L("The active identity changed"))
     }
     private fun notification(text: String, progress: Int): android.app.Notification {
         val manager = applicationContext.getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(NotificationChannel("backup", "LifeDrive backups", NotificationManager.IMPORTANCE_LOW))
+        manager.createNotificationChannel(NotificationChannel("backup", L("LifeDrive backups"), NotificationManager.IMPORTANCE_LOW))
         val note = NotificationCompat.Builder(applicationContext, "backup").setSmallIcon(R.drawable.ic_lifedrive)
-            .setContentTitle("LifeDrive · $source").setContentText(text).setOngoing(true).setOnlyAlertOnce(true)
-            .setProgress(100, progress, progress == 0).addAction(0, "Cancel", WorkManager.getInstance(applicationContext).createCancelPendingIntent(id)).build()
+            .setContentTitle("${L("LifeDrive")} · ${L(source)}").setContentText(text).setOngoing(true).setOnlyAlertOnce(true)
+            .setProgress(100, progress, progress == 0).addAction(0, L("Cancel"), WorkManager.getInstance(applicationContext).createCancelPendingIntent(id)).build()
         return note
     }
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
@@ -86,13 +127,14 @@ class BackupWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
             if (lock == null) return@withContext Result.success()
             try { lock.use {
                 withTimeoutOrNull(8 * 60_000L) { performPass() } ?: run {
-                    prefs.edit().putString("status-$source", "Backup saved its progress and will continue in the background.").apply()
-                    Result.retry()
+                    Backups.continuePass(applicationContext, validate(), source)
+                    prefs.edit().putString("status-$source", L("Backup saved its progress and will continue in the background.")).commit()
+                    Result.success()
                 }
             } }
             catch (e: CancellationException) {
                 // Switching the source off cancels its pass; that is off, not paused.
-                prefs.edit().putString("status-$source", if (prefs.getBoolean(source, false)) "Sync paused. Tap Sync now to resume." else "Sync is off.").apply()
+                prefs.edit().putString("status-$source", if (prefs.getBoolean(source, false)) L("Sync paused. Tap Sync now to resume.") else L("Sync is off.")).apply()
                 throw e
             }
             catch (e: ContentResetException) { return@withContext Result.retry() }
@@ -101,12 +143,12 @@ class BackupWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
                 // delivers cancellation. That is a user stop, not a failure.
                 if (prefs.getBoolean("user-paused", false) || !prefs.getBoolean(source, false)) {
                     prefs.edit().putString("status-$source", if (prefs.getBoolean(source, false))
-                        "Sync stopped. Progress is saved; tap Sync now to continue." else "Sync is off.").remove("error-$source").apply()
+                        L("Sync stopped. Progress is saved; tap Sync now to continue.") else L("Sync is off.")).remove("error-$source").apply()
                     return@withContext Result.success()
                 }
                 val retry = runAttemptCount < 5 && e !is SecurityException && runCatching { validate() }.isSuccess
-                prefs.edit().putString("status-$source", if (retry) "Sync interrupted. Retrying automatically…" else "Sync needs attention. Tap Sync now to retry.")
-                    .putString("error-$source", e.message ?: "Sync could not finish").apply()
+                prefs.edit().putString("status-$source", if (retry) L("Sync interrupted. Retrying automatically…") else L("Sync needs attention. Tap Sync now to retry."))
+                    .putString("error-$source", e.message ?: L("Sync could not finish")).apply()
                 if (retry) Result.retry() else Result.failure()
             } finally { applicationContext.getSystemService(NotificationManager::class.java).cancel(notificationID) }
         }
@@ -115,13 +157,13 @@ class BackupWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
         val credential = validate()
         // An error describes the pass that hit it. Cleared here, a file that fails once
         // and then backs up no longer leaves its message behind until a perfect pass.
-        prefs.edit().putString("status-$source", "Preparing background backup…").remove("error-$source").apply()
-        postTransferNotification(applicationContext, notificationID, notification("Preparing backup…", 0))
+        prefs.edit().putString("status-$source", L("Preparing background backup…")).remove("error-$source").apply()
+        postTransferNotification(applicationContext, notificationID, notification(L("Preparing backup…"), 0))
         val client = DriveClient(applicationContext, credential, "backups")
         client.household.call("content.state")
         if (prefs.getBoolean("reset-paused", false)) {
             if (!prefs.getBoolean("reset-resume-requested", false)) {
-                prefs.edit().putString("status-$source", "Drive reset. Tap Sync now to rebuild backups.").apply()
+                prefs.edit().putString("status-$source", L("Drive reset. Tap Sync now to rebuild backups.")).apply()
                 return Result.success()
             }
             client.household.call("backups.resume")
@@ -174,7 +216,7 @@ class BackupWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
                 if (lines.firstOrNull() != "$digest:$target" || remote[target]?.size != staged.length()) {
                     val result = client.upload(staged, parent, name, checkpointKey = "$sourceID:$digest") { done, total ->
                         validate()
-                        val status = if (done == total) "Saving ${item.name}…" else "${item.name} · ${percent(done, total)}% · $done / $total bytes"
+                        val status = if (done == total) L("Saving {0}…", item.name) else L("{0} · {1}% · {2} / {3} bytes", item.name, percent(done, total), done, total)
                         prefs.edit().putString("status-$source", status).apply()
                         postTransferNotification(applicationContext, notificationID, notification(status, percent(done, total)))
                     }
@@ -185,7 +227,7 @@ class BackupWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
                     validate(); remote[result.path] = result
                 }
                 val record = "$digest:$target\n$stamp\n${staged.length()}"
-                if (receipt != record) check(prefs.edit().putString(receiptKey, record).commit()) { "Could not save the backup receipt" }
+                if (receipt != record) check(prefs.edit().putString(receiptKey, record).commit()) { L("Could not save the backup receipt") }
                 copied++
                 prefs.edit().putLong("latest-$source", maxOf(prefs.getLong("latest-$source", 0), item.date)).apply()
             } catch (e: CancellationException) { throw e }
@@ -195,7 +237,7 @@ class BackupWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
         }
         validate()
         prefs.edit()
-            .putString("status-$source", if (failed == 0) "$copied copies checked. Up to date." else if (runAttemptCount < 5) "$copied copies checked; retrying $failed automatically…" else "$copied copies checked; $failed could not sync. Tap Sync now to retry.")
+            .putString("status-$source", if (failed == 0) L("{0} copies checked. Up to date.", copied) else if (runAttemptCount < 5) L("{0} copies checked; retrying {1} automatically…", copied, failed) else L("{0} copies checked; {1} could not sync. Tap Sync now to retry.", copied, failed))
             .apply()
         if (failed == 0) prefs.edit().putLong("completed-$source", System.currentTimeMillis()).remove("error-$source").apply()
         return if (failed == 0) Result.success() else if (runAttemptCount < 5) Result.retry() else Result.failure()
@@ -215,36 +257,36 @@ class BackupWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
                     val date = rows.getLong(2).takeIf { it > 0 } ?: rows.getLong(3) * 1000
                     files += SourceFile(ContentUris.withAppendedId(collection, rows.getLong(0)), validName(rows.getString(1)), date, "", rows.getLong(4), rows.getLong(3) * 1000)
                 }
-            } ?: error("Photo access is unavailable. Enable Photos access in Android Settings.")
+            } ?: error(L("Photo access is unavailable. Enable Photos access in Android Settings."))
         }
-        check(accessible) { "Photo access was removed. Enable photo sync again after allowing access." }
+        check(accessible) { L("Photo access was removed. Enable photo sync again after allowing access.") }
         return files
     }
     private fun folders(): List<SourceFile> {
         val files = mutableListOf<SourceFile>()
         val roots = prefs.getStringSet("folders", emptySet()).orEmpty()
-        check(roots.isNotEmpty()) { "Choose a folder to start Files sync." }
+        check(roots.isNotEmpty()) { L("Choose a folder to start Files sync.") }
         val visited = mutableSetOf<String>()
         fun walk(folder: DocumentFile, path: String, depth: Int) {
             validate()
-            check(depth <= 64 && files.size < 100000) { "The selected folder is too large to enumerate safely." }
-            check(folder.canRead()) { "Folder access was removed. Choose the folder again." }
+            check(depth <= 64 && files.size < 100000) { L("The selected folder is too large to enumerate safely.") }
+            check(folder.canRead()) { L("Folder access was removed. Choose the folder again.") }
             if (!visited.add(folder.uri.toString())) return
             val children = android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(folder.uri, android.provider.DocumentsContract.getDocumentId(folder.uri))
             applicationContext.contentResolver.query(children, arrayOf("document_id", "_display_name", "mime_type", "last_modified", "_size"), null, null, null)?.use { rows ->
                 while (rows.moveToNext()) {
-                    val name = validName(rows.getString(1) ?: error("A file has no name"))
+                    val name = validName(rows.getString(1) ?: error(L("A file has no name")))
                     val uri = android.provider.DocumentsContract.buildDocumentUriUsingTree(folder.uri, rows.getString(0))
                     if (rows.getString(2) == android.provider.DocumentsContract.Document.MIME_TYPE_DIR) {
-                        walk(DocumentFile.fromSingleUri(applicationContext, uri) ?: error("A folder could not be opened"), "$path/$name", depth + 1)
+                        walk(DocumentFile.fromSingleUri(applicationContext, uri) ?: error(L("A folder could not be opened")), "$path/$name", depth + 1)
                     } else files += SourceFile(uri, name, rows.getLong(3), path, rows.getLong(4), rows.getLong(3))
                 }
-            } ?: error("The folder provider returned an incomplete listing. Try again when it is available.")
+            } ?: error(L("The folder provider returned an incomplete listing. Try again when it is available."))
         }
         for (value in roots) {
             val uri = Uri.parse(value)
-            check(uri.authority != "${applicationContext.packageName}.documents") { "LifeDrive cannot back up its own Files location." }
-            val folder = DocumentFile.fromTreeUri(applicationContext, uri) ?: error("Folder access was removed")
+            check(uri.authority != "${applicationContext.packageName}.documents") { L("LifeDrive cannot back up its own Files location.") }
+            val folder = DocumentFile.fromTreeUri(applicationContext, uri) ?: error(L("Folder access was removed"))
             walk(folder, "/${validName(folder.name ?: "Folder")}-${hex(sha(value.toByteArray())).take(8)}", 0)
         }
         return files

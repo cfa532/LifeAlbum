@@ -1,3 +1,4 @@
+import { t } from "./i18n";
 import { NodeTransportError, nodeResponded, nodeRequest } from "./nodeConnection";
 import hprose from "hprose-html5";
 import { LIFEDRIVE_APP_ID, LIFEDRIVE_APP_VERSION, LEITHER_NODE_URL, locateNode, nodeUrl, useNode, requireLeitherRuntime } from "./leitherRuntime";
@@ -168,11 +169,11 @@ export async function probeLeitherNode(nodeID: string) {
   requireLeitherRuntime();
   const rpc = hprose.Client.create(`${nodeUrl()}/webapi/`, ["GetVar"]);
   rpc.timeout = 8000;
-  if (await rpc.GetVar("", "hostid") !== nodeID) throw new NodeTransportError("Node unavailable");
+  if (await rpc.GetVar("", "hostid") !== nodeID) throw new NodeTransportError(t("Node unavailable"));
 }
 
 export async function runPublic<T>(entry: string, values: Record<string, unknown> = {}): Promise<T> {
-  if (!nodeUrl()) throw new NodeTransportError("Node unavailable");
+  if (!nodeUrl()) throw new NodeTransportError(t("Node unavailable"));
   requireLeitherRuntime();
   const request = {
     aid: LIFEDRIVE_APP_ID,
@@ -313,8 +314,8 @@ async function pagedObjects(entry:string,values:Record<string,string>) {
   const objects:RemoteObject[]=[];let cursor="";const seen=new Set<string>();const generation=householdGeneration();
   do {const result=await run<{objects:RemoteObject[];truncated?:boolean;next_cursor?:string}>(entry,{...values,cursor,content_generation:generation});
     objects.push(...(result.objects??[]));cursor=result.next_cursor??"";
-    if(!cursor&&result.truncated)throw new Error("The node returned an incomplete listing.");
-    if(cursor&&seen.has(cursor))throw new Error("The node repeated a listing page.");seen.add(cursor);
+    if(!cursor&&result.truncated)throw new Error(t("The node returned an incomplete listing."));
+    if(cursor&&seen.has(cursor))throw new Error(t("The node repeated a listing page."));seen.add(cursor);
   } while(cursor);
   return objects;
 }

@@ -35,8 +35,10 @@
 	</array>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
+	<key>CFBundleLocalizations</key>
+	<array><string>en</string><string>zh-Hans</string><string>zh-Hant</string><string>ja</string></array>
 	<key>CFBundleDisplayName</key>
-	<string>LifeDrive</string>
+	<string>LeDrive</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -52,11 +54,11 @@
 	<key>LifeDriveFilesKeychainGroup</key>
 	<string>$(AppIdentifierPrefix)uk.inoku.lifedrive.files</string>
 	<key>NSCameraUsageDescription</key>
-	<string>LifeDrive uses the camera to scan the sign-in code a browser shows, so you can open LifeDrive there without moving your key.</string>
+	<string>LeDrive uses the camera to scan the sign-in code a browser shows, so you can open LeDrive there without moving your key.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>When you enable photo sync, LifeDrive copies the photos and videos you allow to your paired node, including future items in that selection.</string>
+	<string>When you enable photo sync, LeDrive copies the photos and videos you allow to your paired node, including future items in that selection.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>LifeDrive saves photos and videos you download from your node to your iPhone photo library.</string>
+	<string>LeDrive saves photos and videos you download from your node to your iPhone photo library.</string>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
@@ -93,6 +95,6 @@
 		<true/>
 	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>LifeDrive connects directly to your own node on your home network, so your files never travel through anyone else's server.</string>
+	<string>LeDrive connects directly to your own node on your home network, so your files never travel through anyone else's server.</string>
 </dict>
 </plist>

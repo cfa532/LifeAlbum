@@ -34,7 +34,7 @@ actor ProviderBackend {
         let item = try await item(identifier)
         guard let object = item.object, !object.isFolder else { throw NSFileProviderError(.noSuchItem) }
         if let version, version.contentVersion != item.itemVersion.contentVersion {
-            throw CocoaError(.fileReadUnknown, userInfo: [NSLocalizedDescriptionKey: "The file changed on the node. Try downloading it again."])
+            throw CocoaError(.fileReadUnknown, userInfo: [NSLocalizedDescriptionKey: L("The file changed on the node. Try downloading it again.")])
         }
         guard let manager = NSFileProviderManager(for: domain) else { throw NSFileProviderError(.providerNotFound) }
         let directory = try manager.temporaryDirectoryURL()
@@ -61,7 +61,7 @@ actor ProviderBackend {
         // A remote replacement during a multi-span read must not yield a mixed
         // version. The provider itself never replaces existing files.
         let confirmed = try await self.item(identifier)
-        guard confirmed.itemVersion == item.itemVersion else { throw CocoaError(.fileReadUnknown, userInfo: [NSLocalizedDescriptionKey: "The file changed on the node. Try downloading it again."]) }
+        guard confirmed.itemVersion == item.itemVersion else { throw CocoaError(.fileReadUnknown, userInfo: [NSLocalizedDescriptionKey: L("The file changed on the node. Try downloading it again.")]) }
         try output.synchronize()
         progress.completedUnitCount = progress.totalUnitCount
         delivered = true
@@ -145,7 +145,7 @@ actor ProviderBackend {
             // Recover a completion reply lost after the node committed.
             if current.itemVersion.contentVersion != version.contentVersion {
                 if try await self.matches(contents, object: object, progress: progress) { return current }
-                throw NSFileProviderError(.cannotSynchronize, userInfo: [NSLocalizedDescriptionKey: "This file changed on the node. Keep your local copy and resolve the conflict before saving."])
+                throw NSFileProviderError(.cannotSynchronize, userInfo: [NSLocalizedDescriptionKey: L("This file changed on the node. Keep your local copy and resolve the conflict before saving.")])
             }
             let values = try contents.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
             guard values.isRegularFile == true, values.isSymbolicLink != true else { throw CocoaError(.fileReadUnsupportedScheme) }

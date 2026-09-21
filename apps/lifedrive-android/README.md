@@ -29,7 +29,13 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 No credentials, device invitations, signing keys, node configuration, or
 developer-specific SDK paths belong in the project. Use Android Studio's local
 SDK configuration or `ANDROID_HOME`. Release signing and store publication are
-not configured; the APK uses Android's local development signing identity.
+not configured; development-device APKs use Android's local development signing identity.
+For the mate30 installation, `:app:assembleRelease` builds the non-debuggable
+Release variant. Its unsigned APK is aligned and signed outside the repository
+with the same existing local development certificate as the installed app,
+then installed with `adb install -r`. This is a device release build, not a
+store-signed distribution. Android version 0.1.1 (3) contains the localization
+and backup-continuation fix; its version is independent of the node release.
 
 ## Mapping to iOS
 
@@ -125,12 +131,22 @@ Photos and selected-folder backups are separate jobs with the configured Wi-Fi
 policy. Changing or stopping backup jobs does not cancel manual Files uploads.
 
 All three use bounded eight-minute passes rather than relying on permission to
-start a foreground service from the background. A pass yields and resumes from
-its saved offsets/receipts; errors retry with exponential backoff, up to five
-retries before requiring attention. Android controls execution timing and
+start a foreground service from the background. Backup passes persist a fresh
+continuation with a ten-second minimum delay before returning success at their
+normal time limit. They resume from saved offsets/receipts without increasing
+failure backoff or using up failure retries. Actual errors retain exponential
+backoff, up to five retries before requiring attention. Opening the app and
+Sync now recover waiting backup retries while leaving running work alone.
+Explicitly stopped sync, disabled sources, drive-reset confirmation, and Wi-Fi
+preferences remain respected. Periodic scans continue to discover new media
+while the app is closed. Android controls execution timing and
 quotas. Force-stopping the app in Android Settings prevents execution until it
 is opened again. Notifications are shown when notification permission is granted;
 denial does not prevent background work.
+
+The Saved count includes receipts for the active drive-content generation;
+receipts from a prior reset do not count as current saved copies. Background
+continuations follow [WorkManager chaining](https://developer.android.com/develop/background-work/background-tasks/persistent/how-to/chain-work).
 
 ## Security and consistency
 

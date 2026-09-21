@@ -20,17 +20,17 @@ final class ShareViewController: UIViewController {
         preferredContentSize = CGSize(width: 320, height: 190)
 
         let heading = UILabel()
-        heading.text = "LifeDrive"
+        heading.text = L("LifeDrive")
         heading.font = Self.boldFont(.title3)
         heading.textAlignment = .center
 
-        statusLabel.text = "Receiving files…"
+        statusLabel.text = L("Receiving files…")
         statusLabel.font = .preferredFont(forTextStyle: .subheadline)
         statusLabel.textColor = .secondaryLabel
         statusLabel.textAlignment = .center
         statusLabel.numberOfLines = 0
 
-        doneButton.setTitle("Done", for: .normal)
+        doneButton.setTitle(L("Done"), for: .normal)
         doneButton.titleLabel?.font = Self.boldFont(.body)
         doneButton.isEnabled = false
         doneButton.addTarget(self, action: #selector(finish), for: .touchUpInside)
@@ -67,7 +67,7 @@ final class ShareViewController: UIViewController {
         let attachments = (extensionContext?.inputItems ?? []).compactMap { ($0 as? NSExtensionItem)?.attachments ?? [] }
             .flatMap { $0 }
         guard !attachments.isEmpty else {
-            setStatus("Nothing to save. LifeDrive receives files, not text or links.")
+            setStatus(L("Nothing to save. LifeDrive receives files, not text or links."))
             return
         }
         var saved = 0
@@ -76,10 +76,10 @@ final class ShareViewController: UIViewController {
             if await receive(provider, folder: folder) { saved += 1 } else { failed += 1 }
         }
         if saved > 0 {
-            setStatus("Saved \(saved) file\(saved == 1 ? "" : "s") to \(folder) in Files."
-                      + " Upload runs when LifeDrive opens." + (failed > 0 ? " \(failed) could not be read." : ""))
+            setStatus(L("Saved {0} file{1} to {2} in Files.", saved, saved == 1 ? "" : "s", folder)
+                      + L(" Upload runs when LifeDrive opens.") + (failed > 0 ? L(" {0} could not be read.", failed) : ""))
         } else {
-            setStatus("None of the shared items could be read as files.")
+            setStatus(L("None of the shared items could be read as files."))
         }
     }
 
@@ -150,7 +150,7 @@ final class ShareViewController: UIViewController {
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM-dd HH.mm.ss"
         let ext = UTType(identifier)?.preferredFilenameExtension.map { ".\($0)" } ?? ""
-        return "Shared \(formatter.string(from: Date()))\(ext)"
+        return L("Shared {0}{1}", formatter.string(from: Date()), ext)
     }
 
     private static func boldFont(_ style: UIFont.TextStyle) -> UIFont {

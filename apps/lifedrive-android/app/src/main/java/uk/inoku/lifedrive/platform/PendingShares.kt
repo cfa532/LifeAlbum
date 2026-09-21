@@ -1,5 +1,7 @@
 package uk.inoku.lifedrive.platform
 
+import uk.inoku.lifedrive.core.L
+
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -59,8 +61,8 @@ object PendingShares {
                 val partial = File(directory, ".copying")
                 context.contentResolver.openInputStream(uri)?.use { input ->
                     partial.outputStream().use { output -> input.copyTo(output) }
-                } ?: error("The shared file could not be opened")
-                check(partial.renameTo(File(directory, record.name))) { "Could not keep the shared file" }
+                } ?: error(L("The shared file could not be opened"))
+                check(partial.renameTo(File(directory, record.name))) { L("Could not keep the shared file") }
                 records.add(record)
                 stored++
             } catch (e: Exception) {

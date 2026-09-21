@@ -5,7 +5,7 @@
 
 **Underlying project and service:** LifeDrive
 
-**Brand decision (2026-09-21):** Use the **Held Memory** icon. Preserve **Happy Archive** as an approved alternative. Both original concept boards and the selected icon master are saved in [brand/ledrive](brand/ledrive/README.md). This decision supersedes the old Inoku name and icon direction; the remaining Phase I screen guidance below is historical where newer product documents differ. Full interface localization and domain rollout are separate work.
+**Brand decision (2026-09-21):** Use the **Held Memory** icon. Preserve **Happy Archive** as an approved alternative. Both original concept boards and the selected icon master are saved in [brand/ledrive](brand/ledrive/README.md). This decision supersedes the old Inoku name and icon direction; the remaining Phase I screen guidance below is historical where newer product documents differ. Web, iOS, and Android now include [English, Simplified Chinese, Traditional Chinese, and Japanese localization](../apps/localization/README.md). Domain rollout remains separate work.
 
 ## 1. Design Intent
 

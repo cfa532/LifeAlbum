@@ -27,7 +27,7 @@ struct AutoSyncView: View {
     var body: some View {
         Form {
             Section {
-                Toggle("Sync photos and videos", isOn: Binding(
+                Toggle(L("Sync photos and videos"), isOn: Binding(
                     get: { sync.photosEnabled },
                     set: { enabled in
                         if enabled { consentScope = sync.scopeID; consent = .photos }
@@ -35,19 +35,19 @@ struct AutoSyncView: View {
                     }))
                     .disabled(requestingPhotos)
                 if sync.limitedPhotos {
-                    Label("Only selected photos can sync", systemImage: "exclamationmark.triangle")
+                    Label(L("Only selected photos can sync"), systemImage: "exclamationmark.triangle")
                         .foregroundStyle(.orange)
                 }
-                Button("Photo access in iPhone Settings") {
+                Button(L("Photo access in iPhone Settings")) {
                     if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
                 }
                 sourceStatus(.photos)
             } header: {
-                sectionHeader("Photos", help: .photos)
+                sectionHeader(L("Photos"), help: .photos)
             }
 
             Section {
-                Toggle("Sync selected folders", isOn: Binding(
+                Toggle(L("Sync selected folders"), isOn: Binding(
                     get: { sync.filesEnabled },
                     set: { enabled in
                         if enabled { consentScope = sync.scopeID; consent = .files }
@@ -61,24 +61,24 @@ struct AutoSyncView: View {
                             Image(systemName: "minus.circle")
                         }
                         .buttonStyle(.borderless)
-                        .accessibilityLabel("Stop syncing \(folder.name)")
+                        .accessibilityLabel(L("Stop syncing {0}", folder.name))
                     }
                 }
-                Button("Choose folders…") { folderScope = sync.scopeID; choosingFolders = true }
+                Button(L("Choose folders…")) { folderScope = sync.scopeID; choosingFolders = true }
                 sourceStatus(.files)
             } header: {
-                sectionHeader("iOS Files", help: .files)
+                sectionHeader(L("iOS Files"), help: .files)
             }
 
 
             Section {
-                Toggle("Wi-Fi only", isOn: Binding(get: { sync.wifiOnly }, set: { sync.setWiFiOnly($0) }))
+                Toggle(L("Wi-Fi only"), isOn: Binding(get: { sync.wifiOnly }, set: { sync.setWiFiOnly($0) }))
             }
 
-            Section("Destination") {
-                LabeledContent("User", value: currentUserName)
-                LabeledContent("This device", value: model.identity?.label ?? sync.deviceName)
-                LabeledContent("Node", value: nodeID)
+            Section(L("Destination")) {
+                LabeledContent(L("User"), value: currentUserName)
+                LabeledContent(L("This device"), value: model.identity?.label ?? sync.deviceName)
+                LabeledContent(L("Node"), value: nodeID)
                     .lineLimit(1).truncationMode(.middle).textSelection(.enabled)
                 ForEach(SyncSource.allCases) { source in
                     LabeledContent(source.name, value: sync.sourceDestination(source))
@@ -86,12 +86,12 @@ struct AutoSyncView: View {
                 }
             }
         }
-        .navigationTitle("Auto sync")
+        .navigationTitle(L("Auto sync"))
         .navigationBarTitleDisplayMode(.inline)
         .nodeOfflineBar()
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button(sync.isRunning ? "Stop sync" : "Sync now") {
+                Button(sync.isRunning ? L("Stop sync") : L("Sync now")) {
                     if sync.isRunning { sync.stopSync() }
                     else { sync.syncNow() }
                 }
@@ -101,12 +101,12 @@ struct AutoSyncView: View {
         .confirmationDialog(consentTitleText,
                             isPresented: Binding(get: { consent != nil }, set: { if !$0 { consent = nil } }),
                             titleVisibility: .visible, presenting: consent) { source in
-            Button("Agree and enable") {
+            Button(L("Agree and enable")) {
                 guard consentScope == sync.scopeID else { consent = nil; return }
                 consent = nil
                 enable(source)
             }
-            Button("Cancel", role: .cancel) { consent = nil }
+            Button(L("Cancel"), role: .cancel) { consent = nil }
         } message: { source in
             Text(consentMessage(source))
         }
@@ -122,13 +122,13 @@ struct AutoSyncView: View {
             case .failure(let error): sync.error = error.localizedDescription
             }
         }
-        .alert("Auto sync", isPresented: Binding(get: { sync.error != nil }, set: { if !$0 { sync.error = nil } })) {
-            Button("OK", role: .cancel) { sync.error = nil }
+        .alert(L("Auto sync"), isPresented: Binding(get: { sync.error != nil }, set: { if !$0 { sync.error = nil } })) {
+            Button(L("OK"), role: .cancel) { sync.error = nil }
         } message: { Text(sync.error ?? "") }
         .alert(help.map(helpTitle) ?? "",
                isPresented: Binding(get: { help != nil }, set: { if !$0 { help = nil } }),
                presenting: help) { _ in
-            Button("OK", role: .cancel) {}
+            Button(L("OK"), role: .cancel) {}
         } message: { section in
             Text(helpText(section))
         }
@@ -138,16 +138,16 @@ struct AutoSyncView: View {
     @ViewBuilder
     private func sourceStatus(_ source: SyncSource) -> some View {
         let state = sync.sourceState(source)
-        LabeledContent("Status") {
+        LabeledContent(L("Status")) {
             HStack {
                 if state.isRunning { ProgressView() }
                 Text(state.message)
             }
         }
         BackupDateLabel(source: source, state: state)
-        LabeledContent("Saved", value: "\(state.savedCopies)")
+        LabeledContent(L("Saved"), value: "\(state.savedCopies)")
         if let date = state.lastCompleted {
-            LabeledContent("Last completed") { Text(date, style: .relative) }
+            LabeledContent(L("Last completed")) { Text(date, style: .relative) }
         }
     }
 
@@ -161,23 +161,23 @@ struct AutoSyncView: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
-            .accessibilityLabel("About \(title)")
+            .accessibilityLabel(L("About {0}", title))
         }
     }
 
     private func helpTitle(_ section: HelpSection) -> String {
         switch section {
-        case .photos: return "Photos"
-        case .files: return "iOS Files"
+        case .photos: return L("Photos")
+        case .files: return L("iOS Files")
         }
     }
 
     private func helpText(_ section: HelpSection) -> String {
         switch section {
         case .photos:
-            return "Copies existing and future allowed photos and videos, including iCloud originals and Live Photo videos. Original media may include location metadata."
+            return L("Copies existing and future allowed photos and videos, including iCloud originals and Live Photo videos. Original media may include location metadata.")
         case .files:
-            return "Includes files in selected folders and their subfolders. Hidden items, packages and symbolic links are skipped. Your phone does not grant access to every app’s files."
+            return L("Includes files in selected folders and their subfolders. Hidden items, packages and symbolic links are skipped. Your phone does not grant access to every app’s files.")
         }
     }
 
@@ -202,17 +202,17 @@ struct AutoSyncView: View {
 
     private func consentTitle(_ source: SyncSource) -> String {
         switch source {
-        case .photos: return "Enable photo sync?"
-        case .files: return "Enable folder sync?"
+        case .photos: return L("Enable photo sync?")
+        case .files: return L("Enable folder sync?")
         }
     }
 
     private func consentMessage(_ source: SyncSource) -> String {
         switch source {
         case .photos:
-            return "Allow LifeDrive to automatically copy all existing and future photos and videos that you permit, with their original metadata, to node \(nodeID) in \(sync.photosDestination). Sync never deletes originals. You can turn this off anytime."
+            return L("Allow LifeDrive to automatically copy all existing and future photos and videos that you permit, with their original metadata, to node {0} in {1}. Sync never deletes originals. You can turn this off anytime.", nodeID, sync.photosDestination)
         case .files:
-            return "Allow LifeDrive to automatically copy existing, new and changed files from folders you select, including subfolders, to node \(nodeID) in \(sync.filesDestination). Sync never deletes originals. You can remove folders or turn this off anytime."
+            return L("Allow LifeDrive to automatically copy existing, new and changed files from folders you select, including subfolders, to node {0} in {1}. Sync never deletes originals. You can remove folders or turn this off anytime.", nodeID, sync.filesDestination)
         }
     }
 }
@@ -225,11 +225,11 @@ struct BackupDateLabel: View {
     var body: some View {
         // A row at the same size as every other row: this is the one fact a
         // person opens this screen to read, not a caption under it.
-        LabeledContent(source == .photos ? "Latest photo backed up" : "Latest file backed up") {
+        LabeledContent(source == .photos ? L("Latest photo backed up") : L("Latest file backed up")) {
             if let date = state.latestBackedUpDate {
                 Text(date.formatted(date: .abbreviated, time: .shortened))
             } else {
-                Text("Nothing yet").foregroundStyle(.secondary)
+                Text(L("Nothing yet")).foregroundStyle(.secondary)
             }
         }
     }

@@ -28,7 +28,7 @@ data class DriveObject(val raw: JSONObject, val area: String = "files") {
 fun parentOf(path: String) = path.substringBeforeLast('/', "").ifEmpty { "/" }
 fun childOf(parent: String, name: String) = parent.trimEnd('/') + "/" + validName(name)
 fun validName(name: String): String {
-    check(name.isNotBlank() && name !in listOf(".", "..") && name.toByteArray().size <= 255 && name.none { it == '/' || it == '\\' || it.code < 32 }) { "Enter a valid filename without slashes." }
+    check(name.isNotBlank() && name !in listOf(".", "..") && name.toByteArray().size <= 255 && name.none { it == '/' || it == '\\' || it.code < 32 }) { L("Enter a valid filename without slashes.") }
     return name
 }
 fun mime(name: String) = MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase()) ?: "application/octet-stream"
@@ -44,14 +44,14 @@ fun validContentID(cid: String): Boolean {
     }
 }
 
-class ListingChangedException : IllegalStateException("Files are still changing. Pull to refresh again shortly.")
+class ListingChangedException : IllegalStateException(L("Files are still changing. Pull to refresh again shortly."))
 
 class DriveClient(private val context: Context, val identity: Credential, val area: String = "files") {
     private val objectVersions = java.util.concurrent.ConcurrentHashMap<String, Map<String, String>>()
     val household = HouseholdClient(identity, context)
     suspend fun call(op: String, values: Map<String, String> = emptyMap(), chunk: ByteArray? = null): JSONObject {
-        check(IdentityStore(context).load()?.scope == identity.scope) { "This request belongs to another identity." }
-        if (identity.transport == "legacy") check(area == "files") { "Pair a household node to use separate backup storage." }
+        check(IdentityStore(context).load()?.scope == identity.scope) { L("This request belongs to another identity.") }
+        if (identity.transport == "legacy") check(area == "files") { L("Pair a household node to use separate backup storage.") }
         val path = values["source_path"] ?: values["trash_path"] ?: values["path"]
         val expected = if (op in listOf("object_move", "object_copy", "object_trash", "object_purge", "trash_restore")) path?.let { objectVersions[it] }.orEmpty() else emptyMap()
         val result = household.call(op, values + expected + mapOf("storage_area" to area, "operation_id" to (values["operation_id"] ?: java.util.UUID.randomUUID().toString())), chunk)
@@ -59,7 +59,7 @@ class DriveClient(private val context: Context, val identity: Credential, val ar
             if (row.has("logical_id") && row.has("revision")) objectVersions[row.optString("trash_path", row.optString("path"))] = mapOf("logical_id" to row.getString("logical_id"), "expected_revision" to row.getString("revision"))
         }
         if (identity.transport != "legacy" && (area == "backups" || op in listOf("drive_open", "drive_list", "access_check", "trash_list", "upload_begin", "upload_complete"))) {
-            check(result.optString("storage_area") == area) { "Update your LifeDrive node to use separate Files and backup storage." }
+            check(result.optString("storage_area") == area) { L("Update your LifeDrive node to use separate Files and backup storage.") }
         }
         return result
     }
@@ -72,11 +72,11 @@ class DriveClient(private val context: Context, val identity: Credential, val ar
             try {
                 do {
                     val result = call(if (trash) "trash_list" else "drive_list", if (cursor.isEmpty()) emptyMap() else mapOf("cursor" to cursor))
-                    check(result.has("objects")) { "The node did not return a file listing." }
+                    check(result.has("objects")) { L("The node did not return a file listing.") }
                     objects += result.rows("objects").map { DriveObject(it, area) }
                     cursor = result.optString("next_cursor")
-                    check(cursor.isNotEmpty() || !result.optBoolean("truncated")) { "The node returned an incomplete listing." }
-                    check(cursor.isEmpty() || seen.add(cursor)) { "The node repeated a listing page." }
+                    check(cursor.isNotEmpty() || !result.optBoolean("truncated")) { L("The node returned an incomplete listing.") }
+                    check(cursor.isEmpty() || seen.add(cursor)) { L("The node repeated a listing page.") }
                 } while (cursor.isNotEmpty())
                 return objects
             } catch (e: CancellationException) { throw e }
@@ -101,7 +101,7 @@ class DriveClient(private val context: Context, val identity: Credential, val ar
             val reply = call("file_read", mapOf("path" to item.readPath, "content_id" to item.cid,
                 "start" to (start + out.size()).toString(), "count" to amount.toString()))
             val bytes = java.util.Base64.getDecoder().decode(reply.getString("bytes"))
-            check(bytes.size == amount) { "Incomplete file range" }
+            check(bytes.size == amount) { L("Incomplete file range") }
             out.write(bytes)
         }
         return out.toByteArray()
@@ -142,7 +142,7 @@ class DriveClient(private val context: Context, val identity: Credential, val ar
             currentCoroutineContext().ensureActive()
             lock.withLock {
                 if (!checkedIdentity) {
-                    check(IdentityStore(context).load()?.scope == identity.scope) { "This file belongs to another identity." }
+                    check(IdentityStore(context).load()?.scope == identity.scope) { L("This file belongs to another identity.") }
                     checkedIdentity = true
                 }
             }
@@ -167,7 +167,7 @@ class DriveClient(private val context: Context, val identity: Credential, val ar
             if (identity.transport != "legacy" && saved.optString("target_path") == target && saved.optLong("size") == size) {
                 try {
                     val status = household.call("upload_status", mapOf("upload_id" to saved.getString("upload_id"), "storage_area" to area))
-                    check(status.getLong("size") == size && status.getLong("next_offset") in 0..size) { "Invalid upload progress" }
+                    check(status.getLong("size") == size && status.getLong("next_offset") in 0..size) { L("Invalid upload progress") }
                     if (area != "backups" || status.optBoolean("node_staging")) begun = saved.put("next_offset", status.getLong("next_offset"))
                 } catch (e: CancellationException) { throw e } catch (e: Exception) {
                     if (e.message != "upload expired or belongs to another device") throw e
@@ -199,7 +199,7 @@ class DriveClient(private val context: Context, val identity: Credential, val ar
                     val bytes = ByteArray(minOf(chunkSize.toLong(), size - offset).toInt()); input.readFully(bytes)
                     val started = System.nanoTime()
                     val written = call("upload_write", mapOf("upload_id" to uploadID, "offset" to offset.toString(), "kind" to kind(name), "finish_upload" to "0"), bytes)
-                    val next = written.getLong("next_offset"); check(next == offset + bytes.size && next <= size) { "Invalid confirmed upload offset" }; offset = next
+                    val next = written.getLong("next_offset"); check(next == offset + bytes.size && next <= size) { L("Invalid confirmed upload offset") }; offset = next
                     val elapsed = (System.nanoTime() - started) / 1_000_000
                     if (elapsed < 500) chunkSize = minOf(maximum, chunkSize * 2) else if (elapsed > 3000) chunkSize = maxOf(262144, chunkSize / 2)
                     progress(offset, size)
@@ -215,7 +215,7 @@ class DriveClient(private val context: Context, val identity: Credential, val ar
                     if (completed.optString("state") == "finalizing") { delay(pause); pause = minOf(2000, pause * 2) }
                 } while (completed.optString("state") == "finalizing")
                 val item = DriveObject(completed.getJSONObject("object"), area)
-                check((item.path == target || (handle.optString("target_parent_id").isNotEmpty() && item.raw.optString("logical_parent_id") == handle.optString("target_parent_id") && item.name == name)) && item.size == size) { "The node did not confirm the saved file" }; item
+                check((item.path == target || (handle.optString("target_parent_id").isNotEmpty() && item.raw.optString("logical_parent_id") == handle.optString("target_parent_id") && item.name == name)) && item.size == size) { L("The node did not confirm the saved file") }; item
             }
             if (checkpointKey != null) prefs.edit().remove(checkpointKey).commit()
             return result

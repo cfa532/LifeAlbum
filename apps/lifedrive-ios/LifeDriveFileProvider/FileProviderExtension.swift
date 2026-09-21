@@ -126,7 +126,7 @@ func providerError(_ error: Error) -> Error {
     if (error as NSError).domain == NSFileProviderErrorDomain || (error as NSError).domain == NSCocoaErrorDomain { return error }
     if let failure = error as? LifeDriveError, failure.isAuthenticationFailure { return NSFileProviderError(.notAuthenticated) }
     if error.localizedDescription.contains("version_conflict") {
-        return NSFileProviderError(.cannotSynchronize, userInfo: [NSLocalizedDescriptionKey: "This file changed on the node. Keep your local copy and resolve the conflict before saving."])
+        return NSFileProviderError(.cannotSynchronize, userInfo: [NSLocalizedDescriptionKey: L("This file changed on the node. Keep your local copy and resolve the conflict before saving.")])
     }
     return NSError(domain: NSFileProviderErrorDomain, code: NSFileProviderError.serverUnreachable.rawValue,
                    userInfo: [NSUnderlyingErrorKey: error, NSLocalizedDescriptionKey: error.localizedDescription])

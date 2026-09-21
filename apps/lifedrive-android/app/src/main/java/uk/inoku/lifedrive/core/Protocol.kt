@@ -30,8 +30,8 @@ fun hex(bytes: ByteArray) = bytes.joinToString("") { "%02x".format(it) }
 fun obj(vararg pairs: Pair<String, Any?>) = JSONObject().apply { pairs.forEach { put(it.first, it.second ?: JSONObject.NULL) } }
 fun JSONObject.rows(key: String): List<JSONObject> = optJSONArray(key)?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } } ?: emptyList()
 fun checked(reply: JSONObject): JSONObject {
-    check(reply.optBoolean("success")) { reply.optJSONObject("error")?.optString("code") ?: "The node refused this request." }
-    return reply.optJSONObject("data") ?: error("The node returned an unreadable reply.")
+    check(reply.optBoolean("success")) { reply.optJSONObject("error")?.optString("code") ?: L("The node refused this request.") }
+    return reply.optJSONObject("data") ?: error(L("The node returned an unreadable reply."))
 }
 
 /** Hprose 2: UTF-16 string lengths and reference slots match the iOS codec. */
@@ -49,7 +49,7 @@ object Hprose {
                 is JSONObject -> { val keys = v.keys().asSequence().toList(); raw("m${keys.size}{"); keys.forEach { write(it); write(v.get(it)) }; raw("}") }
                 is Map<*, *> -> { raw("m${v.size}{"); v.forEach { (k, value) -> write(k.toString()); write(value) }; raw("}") }
                 is List<*> -> { raw("a${v.size}{"); v.forEach { write(it) }; raw("}") }
-                else -> error("Unsupported RPC value")
+                else -> error(L("Unsupported RPC value"))
             }
         }
         raw("C"); write(method); write(args); raw("z")
@@ -59,14 +59,14 @@ object Hprose {
     private class Reader(val data: ByteArray) {
         var p = 0
         val refs = mutableListOf<Any?>()
-        fun byte(): Int { check(p < data.size) { "Incomplete RPC reply" }; return data[p++].toInt() and 255 }
-        fun expect(c: Char) { check(byte() == c.code) { "Invalid RPC reply" } }
+        fun byte(): Int { check(p < data.size) { L("Incomplete RPC reply") }; return data[p++].toInt() and 255 }
+        fun expect(c: Char) { check(byte() == c.code) { L("Invalid RPC reply") } }
         fun until(c: Char): String { val start = p; while (p < data.size && data[p].toInt() != c.code) p++; check(p < data.size); val s = data.copyOfRange(start, p).toString(Charsets.UTF_8); p++; return s }
         fun count(c: Char) = until(c).let { if (it.isEmpty()) 0 else it.toInt() }.also { check(it in 0..16_777_216) }
         fun utf16(n: Int): String {
             val start = p; var units = 0
             while (units < n) {
-                val first = byte(); val bytes = when { first < 128 -> 1; first and 224 == 192 -> 2; first and 240 == 224 -> 3; first and 248 == 240 -> 4; else -> error("Invalid UTF-8") }
+                val first = byte(); val bytes = when { first < 128 -> 1; first and 224 == 192 -> 2; first and 240 == 224 -> 3; first and 248 == 240 -> 4; else -> error(L("Invalid UTF-8")) }
                 repeat(bytes - 1) { check(byte() and 192 == 128) }
                 units += if (bytes == 4) 2 else 1
             }
@@ -74,7 +74,7 @@ object Hprose {
             return data.copyOfRange(start, p).toString(Charsets.UTF_8)
         }
         fun value(depth: Int = 0): Any? {
-            check(depth < 64) { "RPC nesting limit exceeded" }
+            check(depth < 64) { L("RPC nesting limit exceeded") }
             return when (val tag = byte().toChar()) {
                 in '0'..'9' -> tag.digitToInt()
                 'n' -> null
@@ -89,18 +89,18 @@ object Hprose {
                 'r' -> refs[until(';').toInt()]
                 'a' -> { val n = count('{'); val a = JSONArray(); refs.add(a); repeat(n) { a.put(value(depth + 1) ?: JSONObject.NULL) }; expect('}'); a }
                 'm' -> { val n = count('{'); val m = JSONObject(); refs.add(m); repeat(n) { val key = value(depth + 1).toString(); val v = value(depth + 1); m.put(key, if (v is ByteArray) Base64.getEncoder().encodeToString(v) else v ?: JSONObject.NULL) }; expect('}'); m }
-                else -> error("Unsupported RPC reply tag: $tag")
+                else -> error(L("Unsupported RPC reply tag: {0}", tag))
             }
         }
         fun result(): Any? = when (byte().toChar()) {
             'R' -> value().also { expect('z') }
-            'E' -> error(value()?.toString() ?: "RPC failed")
-            else -> error("Unreadable RPC response")
+            'E' -> error(value()?.toString() ?: L("RPC failed"))
+            else -> error(L("Unreadable RPC response"))
         }
     }
 }
 
-class HttpStatusException(val status: Int) : IllegalStateException("The node returned HTTP $status.")
+class HttpStatusException(val status: Int) : IllegalStateException(L("The node returned HTTP {0}.", status))
 
 object Http {
     private val requests = java.util.concurrent.Executors.newFixedThreadPool(12)
@@ -112,12 +112,12 @@ object Http {
         connection.connectTimeout = minOf(timeout, 8000); connection.readTimeout = timeout
         connection.useCaches = false
         if (fingerprint != null) {
-            check(connection is HttpsURLConnection && fingerprint.matches(Regex("[a-f0-9]{64}"))) { "Invalid pinned node address" }
+            check(connection is HttpsURLConnection && fingerprint.matches(Regex("[a-f0-9]{64}"))) { L("Invalid pinned node address") }
             val trust = object : X509TrustManager {
                 override fun getAcceptedIssuers() = emptyArray<X509Certificate>()
-                override fun checkClientTrusted(chain: Array<X509Certificate>, auth: String) { error("Client certificates are not used") }
+                override fun checkClientTrusted(chain: Array<X509Certificate>, auth: String) { error(L("Client certificates are not used")) }
                 override fun checkServerTrusted(chain: Array<X509Certificate>, auth: String) {
-                    if (chain.isEmpty() || hex(sha(chain[0].encoded)) != fingerprint) throw java.security.cert.CertificateException("Node certificate changed")
+                    if (chain.isEmpty() || hex(sha(chain[0].encoded)) != fingerprint) throw java.security.cert.CertificateException(L("Node certificate changed"))
                 }
             }
             connection.sslSocketFactory = SSLContext.getInstance("TLS").apply { init(null, arrayOf(trust), null) }.socketFactory
@@ -137,14 +137,14 @@ object Http {
             if (expectedRange != null) {
                 val range = connection.getHeaderField("Content-Range").orEmpty()
                 check(status == 206 && range.substringBefore('/') == "bytes ${expectedRange.first}-${expectedRange.last}" &&
-                    (range.substringAfter('/', "").toLongOrNull() ?: 0) > expectedRange.last) { "The node returned another file range" }
+                    (range.substringAfter('/', "").toLongOrNull() ?: 0) > expectedRange.last) { L("The node returned another file range") }
             }
             val result = connection.inputStream.use { input ->
                 val out = ByteArrayOutputStream(); val buffer = ByteArray(32768)
-                while (true) { if (!continuation.isActive) throw CancellationException(); val n = input.read(buffer); if (n < 0) break; check(out.size() + n <= maxBytes) { "Node response exceeded its size limit" }; out.write(buffer, 0, n) }
+                while (true) { if (!continuation.isActive) throw CancellationException(); val n = input.read(buffer); if (n < 0) break; check(out.size() + n <= maxBytes) { L("Node response exceeded its size limit") }; out.write(buffer, 0, n) }
                 out.toByteArray()
             }
-            if (expectedRange != null) check(result.size.toLong() == expectedRange.last - expectedRange.first + 1) { "Incomplete file range" }
+            if (expectedRange != null) check(result.size.toLong() == expectedRange.last - expectedRange.first + 1) { L("Incomplete file range") }
             continuation.resume(result)
         } catch (e: Exception) { if (continuation.isActive) continuation.resumeWithException(e) }
         finally { connection.disconnect() }
@@ -154,5 +154,5 @@ object Http {
     }
     suspend fun rpc(origin: String, method: String, args: List<Any?>, timeout: Int = 60_000, onResponse: (suspend () -> Unit)? = null): Any? = Hprose.result(request(origin.trimEnd('/') + "/webapi/", Hprose.call(method, args), mapOf("Content-Type" to "application/hprose"), timeout = timeout, onResponse = onResponse))
     suspend fun run(origin: String, entry: String, values: Map<String, String>, arguments: List<Any> = emptyList(), onResponse: (suspend () -> Unit)? = null): JSONObject = checked(rpc(origin, "RunMApp", listOf(entry,
-        mapOf("aid" to APP_ID, "ver" to "last", "api_version" to "v1", "request_id" to "android_${b64(randomBytes(12))}") + values, arguments), onResponse = onResponse) as? JSONObject ?: error("Invalid node response"))
+        mapOf("aid" to APP_ID, "ver" to "last", "api_version" to "v1", "request_id" to "android_${b64(randomBytes(12))}") + values, arguments), onResponse = onResponse) as? JSONObject ?: error(L("Invalid node response")))
 }

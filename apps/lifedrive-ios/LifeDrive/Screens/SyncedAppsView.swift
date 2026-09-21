@@ -17,7 +17,7 @@ struct SyncedAppsView: View {
                     Label {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(app.name)
-                            Text(app.archives.isEmpty ? "No backups listed" : "\(app.archives.count) backup folder\(app.archives.count == 1 ? "" : "s")")
+                            Text(app.archives.isEmpty ? L("No backups listed") : L("{0} backup folder{1}", app.archives.count, app.archives.count == 1 ? "" : "s"))
                                 .font(.footnote).foregroundStyle(.secondary)
                         }
                     } icon: {
@@ -33,12 +33,12 @@ struct SyncedAppsView: View {
         NavigationStack {
             Group {
                 if model.identity == nil {
-                    NotConnectedView(message: "Tap here to connect to your node and browse your synced files.")
+                    NotConnectedView(message: L("Tap here to connect to your node and browse your synced files."))
                 } else {
                     appList
                 }
             }
-            .navigationTitle("Synced")
+            .navigationTitle(L("Synced"))
             .navigationBarTitleDisplayMode(.inline)
             .nodeOfflineBar()
             .refreshable { await model.refreshBackups() }
@@ -46,7 +46,7 @@ struct SyncedAppsView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     NavigationLink { TrashView(backups: true) } label: {
-                        Label("Backup Trash", systemImage: "trash")
+                        Label(L("Backup Trash"), systemImage: "trash")
                     }
                 }
                 if let identity = model.identity {
@@ -54,7 +54,7 @@ struct SyncedAppsView: View {
                         NavigationLink {
                             AutoSyncView(sync: sync, nodeID: identity.nodeID)
                         } label: {
-                            Label("Auto sync settings", systemImage: "gearshape")
+                            Label(L("Auto sync settings"), systemImage: "gearshape")
                         }
                     }
                 }
@@ -81,7 +81,7 @@ private struct SyncAppBackupsView: View {
             if let source = app.source {
                 Section {
                     BackupDateLabel(source: source, state: sync.sourceState(source))
-                    LabeledContent("Status", value: sync.sourceState(source).message)
+                    LabeledContent(L("Status"), value: sync.sourceState(source).message)
                 } header: {
                     // Where the backup is looked at, rather than in its settings.
                     // While a pass runs, the shared status carries whichever
@@ -90,7 +90,7 @@ private struct SyncAppBackupsView: View {
                     // is this source's own progress.
                     HStack(spacing: 8) {
                         if sync.isRunning {
-                            Text("Syncing…")
+                            Text(L("Syncing…"))
                             ProgressView()
                         } else {
                             Text(sync.status)
@@ -98,14 +98,14 @@ private struct SyncAppBackupsView: View {
                     }
                     .textCase(nil)
                 } footer: {
-                    Text("Your node automatically saves and shares new backups with your other nodes.")
+                    Text(L("Your node automatically saves and shares new backups with your other nodes."))
                 }
             }
             if app.archives.isEmpty {
                 ContentUnavailableView {
-                    Label("No \(app.name) backups listed", systemImage: app.systemImage)
+                    Label(L("No {0} backups listed", app.name), systemImage: app.systemImage)
                 } description: {
-                    Text("Pull to refresh copies saved on your node. To start copying from this phone, open Auto sync in Settings.")
+                    Text(L("Pull to refresh copies saved on your node. To start copying from this phone, open Auto sync in Settings."))
                 }
                 .listRowBackground(Color.clear)
             } else {
@@ -117,8 +117,8 @@ private struct SyncAppBackupsView: View {
                             Label {
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(deviceName(archive.deviceRoot))
-                                    Text(archive.deviceRoot == sync.destination ? "This device" :
-                                            archive.isLegacy ? "Earlier backup · iOS/\(app.name)" : app.name)
+                                    Text(archive.deviceRoot == sync.destination ? L("This device") :
+                                            archive.isLegacy ? L("Earlier backup · iOS/{0}", app.name) : app.name)
                                         .font(.footnote).foregroundStyle(.secondary)
                                 }
                             } icon: {
@@ -133,34 +133,34 @@ private struct SyncAppBackupsView: View {
                         // any other delete.
                         .swipeActions(edge: .trailing) {
                             Button(role: .destructive) { deleting = archive } label: {
-                                Label("Delete", systemImage: "trash")
+                                Label(L("Delete"), systemImage: "trash")
                             }
                         }
                     }
                 }
             }
         }
-        .confirmationDialog("Delete this backup folder?",
+        .confirmationDialog(L("Delete this backup folder?"),
                             isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
                             titleVisibility: .visible) {
-            Button("Move to Backup Trash", role: .destructive) {
+            Button(L("Move to Backup Trash"), role: .destructive) {
                 if let archive = deleting, let folder = model.backupObjects.first(where: { $0.path == archive.path }) {
                     Task { await model.trash(folder) }
                 }
                 deleting = nil
             }
-            Button("Cancel", role: .cancel) { deleting = nil }
+            Button(L("Cancel"), role: .cancel) { deleting = nil }
         } message: {
             Text(deleting?.deviceRoot == sync.destination
-                 ? "Everything this phone has backed up here goes to Backup Trash, and Auto sync starts the folder again on its next pass. Emptying that trash is what frees the space on your node."
-                 : "Everything in it goes to Backup Trash. Emptying that trash is what frees the space on your node.")
+                 ? L("Everything this phone has backed up here goes to Backup Trash, and Auto sync starts the folder again on its next pass. Emptying that trash is what frees the space on your node.")
+                 : L("Everything in it goes to Backup Trash. Emptying that trash is what frees the space on your node."))
         }
         .navigationTitle(app.name)
         .navigationBarTitleDisplayMode(.inline)
         .nodeOfflineBar()
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button(sync.isRunning ? "Stop sync" : "Sync now") {
+                Button(sync.isRunning ? L("Stop sync") : L("Sync now")) {
                     if sync.isRunning { sync.stopSync() }
                     else { sync.syncNow() }
                 }

@@ -3,32 +3,32 @@ import SwiftUI
 
 private struct BrowserPairingCode {
     let values: [String: String]
-    var label: String { values["label"] ?? "Browser" }
+    var label: String { values["label"] ?? L("Browser") }
 
     init(_ text: String, credential: HouseholdCredential) throws {
         guard text.utf8.count < 4096, let url = URLComponents(string: text),
               url.scheme == "lifedrive", url.host == "browser-pair", url.path == "/v1",
-              let items = url.queryItems else { throw HouseholdError("Scan the code shown by LifeDrive in your browser.") }
+              let items = url.queryItems else { throw HouseholdError(L("Scan the code shown by LifeDrive in your browser.")) }
         var fields: [String: String] = [:]
         for item in items {
-            guard fields[item.name] == nil, let value = item.value else { throw HouseholdError("Invalid browser code.") }
+            guard fields[item.name] == nil, let value = item.value else { throw HouseholdError(L("Invalid browser code.")) }
             fields[item.name] = value
         }
         guard fields["n"] == credential.nodeID, fields["a"] == LifeDrive.appID,
-              fields["t"] == credential.transportKey else { throw HouseholdError("This code belongs to a different LifeDrive node.") }
+              fields["t"] == credential.transportKey else { throw HouseholdError(L("This code belongs to a different LifeDrive node.")) }
         guard let id = fields["r"], isBase64URL(id, length: 43),
               let key = fields["k"], let publicKey = decodeBase64URL(key), publicKey.count == 32,
               let signature = fields["s"], let bytes = decodeBase64URL(signature), bytes.count == 64,
               let expiry = fields["x"], let expires = Int64(expiry),
               let label = fields["l"], !label.trimmingCharacters(in: .whitespaces).isEmpty,
               label.utf8.count <= 240, !label.contains(where: { $0 == "\n" || $0 == "\r" || $0 == "\0" }) else {
-            throw HouseholdError("Invalid browser code.")
+            throw HouseholdError(L("Invalid browser code."))
         }
         let now = Int64(Date().timeIntervalSince1970)
-        guard expires > now, expires <= now + 600 else { throw HouseholdError("This code expired. Show a new code in the browser.") }
+        guard expires > now, expires <= now + 600 else { throw HouseholdError(L("This code expired. Show a new code in the browser.")) }
         let proof = ["lifedrive-browser-pair/v1", id, credential.nodeID, LifeDrive.appID, key, expiry, label].joined(separator: "\n")
         let browser = try Curve25519.Signing.PublicKey(rawRepresentation: publicKey)
-        guard browser.isValidSignature(bytes, for: Data(proof.utf8)) else { throw HouseholdError("Invalid browser signature.") }
+        guard browser.isValidSignature(bytes, for: Data(proof.utf8)) else { throw HouseholdError(L("Invalid browser signature.")) }
         values = ["request_id": id, "public_key": key, "signature": signature, "expires": expiry, "label": label]
     }
 }
@@ -52,29 +52,29 @@ struct BrowserPairingView: View {
 
     var body: some View {
         Form {
-            Section("Open LifeDrive on your computer") {
+            Section(L("Open LifeDrive on your computer")) {
                 if let address {
                     Text(address.absoluteString).font(.footnote).textSelection(.enabled)
-                    Button(copied ? "Copied" : "Copy browser URL") {
+                    Button(copied ? L("Copied") : L("Copy browser URL")) {
                         UIPasteboard.general.url = address
                         copied = true
                     }
-                    ShareLink("Share browser URL", item: address)
+                    ShareLink(L("Share browser URL"), item: address)
                     if let node, LifeDrive.isHouseholdAddress(node) {
-                        Text("Open this address on a computer connected to the same network.").font(.footnote)
+                        Text(L("Open this address on a computer connected to the same network.")).font(.footnote)
                     }
                 } else if locating {
-                    ProgressView("Finding your node…")
+                    ProgressView(L("Finding your node…"))
                 } else {
-                    Text("Your node could not be reached.")
-                    Button("Try again") { Task { await locate() } }
+                    Text(L("Your node could not be reached."))
+                    Button(L("Try again")) { Task { await locate() } }
                 }
             }
             Section {
                 // A button with the scanner icon says what happens next; a
                 // navigation row read as one more settings page.
                 Button { scanning = true } label: {
-                    Label("Scan browser QR code", systemImage: "qrcode.viewfinder")
+                    Label(L("Scan browser QR code"), systemImage: "qrcode.viewfinder")
                         // A Form row shows a label as its title only.
                         .labelStyle(.titleAndIcon)
                         .font(.headline)
@@ -85,10 +85,10 @@ struct BrowserPairingView: View {
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets())
             } footer: {
-                Text("Open the address in your browser, then scan its QR code here and approve. The browser receives its own removable session for your personal drive.")
+                Text(L("Open the address in your browser, then scan its QR code here and approve. The browser receives its own removable session for your personal drive."))
             }
         }
-        .navigationTitle("Pair a browser")
+        .navigationTitle(L("Pair a browser"))
         .nodeOfflineBar()
         .navigationDestination(isPresented: $scanning) { HouseholdBrowserScanner() }
         .task { await locate() }
@@ -120,21 +120,21 @@ private struct HouseholdBrowserScanner: View {
                 Color.black.opacity(0.45).ignoresSafeArea()
                 VStack(spacing: 16) {
                     if working {
-                        ProgressView("Pairing browser…")
-                        Button("Cancel") { requestTask?.cancel() }
+                        ProgressView(L("Pairing browser…"))
+                        Button(L("Cancel")) { requestTask?.cancel() }
                     } else if let failure {
                         Text(failure).multilineTextAlignment(.center)
-                        Button("Scan again") { self.failure = nil; code = nil }
+                        Button(L("Scan again")) { self.failure = nil; code = nil }
                     } else if let code {
-                        Text("Pair \(code.label)?").font(.headline)
-                        Text("Keep this browser paired until it has been inactive for seven days. You can remove its access from My devices at any time.").multilineTextAlignment(.center)
-                        Button("Approve browser") { approve(code) }.buttonStyle(.borderedProminent)
-                        Button("Cancel") { self.code = nil }
+                        Text(L("Pair {0}?", code.label)).font(.headline)
+                        Text(L("Keep this browser paired until it has been inactive for seven days. You can remove its access from My devices at any time.")).multilineTextAlignment(.center)
+                        Button(L("Approve browser")) { approve(code) }.buttonStyle(.borderedProminent)
+                        Button(L("Cancel")) { self.code = nil }
                     }
                 }.padding(24).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18)).padding()
             }
         }
-        .navigationTitle("Scan browser code")
+        .navigationTitle(L("Scan browser code"))
         .nodeOfflineBar()
         .onDisappear { requestTask?.cancel() }
     }
@@ -145,10 +145,10 @@ private struct HouseholdBrowserScanner: View {
         requestTask = Task {
             defer { working = false; requestTask = nil }
             do {
-                guard let client = model.client else { throw HouseholdError("Pair this phone first.") }
+                guard let client = model.client else { throw HouseholdError(L("Pair this phone first.")) }
                 _ = try await client.householdCall("devices.pair_browser", code.values)
                 try Task.checkCancellation()
-                model.showToast("Browser paired. Your drive will open automatically.")
+                model.showToast(L("Browser paired. Your drive will open automatically."))
                 dismiss()
             } catch is CancellationError { }
             catch { failure = error.localizedDescription }

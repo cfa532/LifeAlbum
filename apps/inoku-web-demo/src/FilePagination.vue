@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from "./i18n";
 import { computed } from "vue";
 import { ChevronLeft, ChevronRight } from "lucide-vue-next";
 
@@ -17,20 +18,18 @@ function jumpToPage(event: Event) {
 </script>
 
 <template>
-  <nav class="file-pagination" aria-label="Files pagination">
-    <span class="pagination-range" role="status">{{ firstItem }}–{{ lastItem }} of {{ total }} items</span>
-    <label class="pagination-size">Per page
-      <select :value="pageSize" @change="emit('pageSize', Number(($event.target as HTMLSelectElement).value))">
+  <nav class="file-pagination" :aria-label="t(&quot;Files pagination&quot;)">
+    <span class="pagination-range" role="status">{{ t("{0}–{1} of {2} items", firstItem, lastItem, total) }}</span>
+    <label class="pagination-size">{{ t("Per page") }}<select :value="pageSize" @change="emit('pageSize', Number(($event.target as HTMLSelectElement).value))">
         <option :value="25">25</option><option :value="50">50</option><option :value="100">100</option>
       </select>
     </label>
     <div class="pagination-navigation">
-      <button class="secondary-button" :disabled="page <= 1" aria-label="Previous page" @click="emit('page', page - 1)"><ChevronLeft :size="17"/></button>
-      <label class="pagination-page">Page
-        <input :value="page" type="number" min="1" :max="pageCount" aria-label="Page number" @change="jumpToPage" @keydown.enter="jumpToPage"/>
-        <span>of {{ pageCount }}</span>
+      <button class="secondary-button" :disabled="page <= 1" :aria-label="t(&quot;Previous page&quot;)" @click="emit('page', page - 1)"><ChevronLeft :size="17"/></button>
+      <label class="pagination-page">{{ t("Page") }}<input :value="page" type="number" min="1" :max="pageCount" :aria-label="t(&quot;Page number&quot;)" @change="jumpToPage" @keydown.enter="jumpToPage"/>
+        <span>{{ t("of {0}", pageCount) }}</span>
       </label>
-      <button class="secondary-button" :disabled="page >= pageCount" aria-label="Next page" @click="emit('page', page + 1)"><ChevronRight :size="17"/></button>
+      <button class="secondary-button" :disabled="page >= pageCount" :aria-label="t(&quot;Next page&quot;)" @click="emit('page', page + 1)"><ChevronRight :size="17"/></button>
     </div>
   </nav>
 </template>

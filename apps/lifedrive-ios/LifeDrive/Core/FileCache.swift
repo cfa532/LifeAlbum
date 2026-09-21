@@ -38,9 +38,9 @@ actor FileCache {
         let (downloaded, response) = try await NodeConnection.shared.request(node: nodeID, readOnly: true) {
             try await HouseholdStore.transport(for: remote).download(for: URLRequest(url: remote, cachePolicy: .reloadIgnoringLocalCacheData))
         }
-        guard let http = response as? HTTPURLResponse, http.statusCode == 200 else { throw HouseholdError("File access was refused.") }
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200 else { throw HouseholdError(L("File access was refused.")) }
         let attributes = try FileManager.default.attributesOfItem(atPath: downloaded.path)
-        guard (attributes[.size] as? NSNumber)?.int64Value == object.size else { throw HouseholdError("The download was incomplete.") }
+        guard (attributes[.size] as? NSNumber)?.int64Value == object.size else { throw HouseholdError(L("The download was incomplete.")) }
         try? FileManager.default.removeItem(at: destination)
         try FileManager.default.moveItem(at: downloaded, to: destination)
         prune()
@@ -60,7 +60,7 @@ actor FileCache {
             touch(cached)
         } else {
             guard let remote = await client.fileURL(for: object.readPath, contentID: object.contentID) else {
-                throw HouseholdError("LifeDrive could not find this file on your node.")
+                throw HouseholdError(L("LifeDrive could not find this file on your node."))
             }
             try Task.checkCancellation()
             let (downloaded, response) = try await NodeConnection.shared.request(node: client.reachabilityNodeID, readOnly: true) {
@@ -68,13 +68,13 @@ actor FileCache {
             }
             defer { try? FileManager.default.removeItem(at: downloaded) }
             guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
-                throw HouseholdError("The node refused this download. Try again after reconnecting.")
+                throw HouseholdError(L("The node refused this download. Try again after reconnecting."))
             }
             try FileManager.default.moveItem(at: downloaded, to: copy.file)
         }
         let attributes = try FileManager.default.attributesOfItem(atPath: copy.file.path)
         guard (attributes[.size] as? NSNumber)?.int64Value == object.size else {
-            throw HouseholdError("The download was incomplete. Please try again.")
+            throw HouseholdError(L("The download was incomplete. Please try again."))
         }
         try Task.checkCancellation()
         return copy

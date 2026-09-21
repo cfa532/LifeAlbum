@@ -1,5 +1,7 @@
 package uk.inoku.lifedrive.platform
 
+import uk.inoku.lifedrive.core.L
+
 import android.content.Context
 import android.database.Cursor
 import android.database.MatrixCursor
@@ -21,26 +23,26 @@ import java.io.RandomAccessFile
 class DriveDocumentsProvider : DocumentsProvider() {
     private val rootColumns = arrayOf(Root.COLUMN_ROOT_ID, Root.COLUMN_DOCUMENT_ID, Root.COLUMN_TITLE, Root.COLUMN_FLAGS, Root.COLUMN_MIME_TYPES, Root.COLUMN_ICON)
     private val documentColumns = arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE, Document.COLUMN_FLAGS, Document.COLUMN_SIZE)
-    private val io = HandlerThread("LifeDrive documents").apply { start() }
+    private val io = HandlerThread(L("LifeDrive documents")).apply { start() }
     override fun onCreate() = true
     private fun credential(): Credential {
-        val held = IdentityStore(context!!).load() ?: throw FileNotFoundException("LifeDrive is not connected")
-        if (!context!!.getSharedPreferences("sync-${held.scope}", Context.MODE_PRIVATE).getBoolean("provider", false)) throw FileNotFoundException("LifeDrive Files integration is disabled")
+        val held = IdentityStore(context!!).load() ?: throw FileNotFoundException(L("LifeDrive is not connected"))
+        if (!context!!.getSharedPreferences("sync-${held.scope}", Context.MODE_PRIVATE).getBoolean("provider", false)) throw FileNotFoundException(L("LifeDrive Files integration is disabled"))
         return held
     }
     private fun identifier(scope: String, path: String) = b64(obj("scope" to scope, "path" to path).toString().toByteArray())
     private fun decode(id: String): Pair<Credential, String> {
         val held = credential(); val parsed = JSONObject(un64(id).toString(Charsets.UTF_8))
-        if (parsed.getString("scope") != held.scope) throw FileNotFoundException("This document belongs to another identity")
+        if (parsed.getString("scope") != held.scope) throw FileNotFoundException(L("This document belongs to another identity"))
         return held to parsed.getString("path")
     }
     private fun <T> network(block: suspend () -> T): T = try { runBlocking(Dispatchers.IO) { block() } }
-        catch (e: Exception) { throw FileNotFoundException(e.message ?: "LifeDrive node unavailable").apply { initCause(e) } }
+        catch (e: Exception) { throw FileNotFoundException(e.message ?: L("LifeDrive node unavailable")).apply { initCause(e) } }
     override fun queryRoots(projection: Array<out String>?): Cursor {
         val cursor = MatrixCursor(projection ?: rootColumns)
         val held = runCatching { credential() }.getOrNull() ?: return cursor
         cursor.newRow().add(Root.COLUMN_ROOT_ID, held.scope).add(Root.COLUMN_DOCUMENT_ID, identifier(held.scope, "/"))
-            .add(Root.COLUMN_TITLE, "LifeDrive").add(Root.COLUMN_FLAGS, Root.FLAG_SUPPORTS_CREATE or Root.FLAG_SUPPORTS_IS_CHILD)
+            .add(Root.COLUMN_TITLE, L("LifeDrive")).add(Root.COLUMN_FLAGS, Root.FLAG_SUPPORTS_CREATE or Root.FLAG_SUPPORTS_IS_CHILD)
             .add(Root.COLUMN_MIME_TYPES, "*/*").add(Root.COLUMN_ICON, uk.inoku.lifedrive.R.drawable.ic_lifedrive)
         return cursor
     }
@@ -50,9 +52,9 @@ class DriveDocumentsProvider : DocumentsProvider() {
             .add(Document.COLUMN_SIZE, if (item.folder) null else item.size)
             .add(Document.COLUMN_FLAGS, if (item.folder) Document.FLAG_DIR_SUPPORTS_CREATE else Document.FLAG_SUPPORTS_WRITE)
     }
-    private fun root() = DriveObject(obj("path" to "/", "display_name" to "LifeDrive", "kind" to "folder", "parent_path" to "root"))
+    private fun root() = DriveObject(obj("path" to "/", "display_name" to L("LifeDrive"), "kind" to "folder", "parent_path" to "root"))
     private fun info(held: Credential, path: String): DriveObject = if (path == "/") root() else network {
-        DriveClient(context!!, held).list().firstOrNull { it.path == path } ?: error("This file no longer exists")
+        DriveClient(context!!, held).list().firstOrNull { it.path == path } ?: error(L("This file no longer exists"))
     }
     override fun queryDocument(documentId: String, projection: Array<out String>?): Cursor {
         val (held, path) = decode(documentId)
@@ -82,10 +84,10 @@ class DriveDocumentsProvider : DocumentsProvider() {
     }
     override fun openDocument(documentId: String, mode: String, signal: CancellationSignal?): ParcelFileDescriptor {
         val (held, path) = decode(documentId); val item = info(held, path)
-        if (item.folder) throw FileNotFoundException("Cannot open a folder")
+        if (item.folder) throw FileNotFoundException(L("Cannot open a folder"))
         val client = DriveClient(context!!, held)
         val writable = mode.contains('w')
-        if (writable && item.cid.isEmpty()) throw FileNotFoundException("This file has no confirmed content version yet")
+        if (writable && item.cid.isEmpty()) throw FileNotFoundException(L("This file has no confirmed content version yet"))
         val directory = if (writable) File(context!!.filesDir, "provider-pending/${b64(randomBytes(12))}").apply { mkdirs() } else null
         val local = directory?.let { File(File(it, "payload").apply { mkdirs() }, validName(item.name)) }
         var expected = item.cid
@@ -98,7 +100,7 @@ class DriveDocumentsProvider : DocumentsProvider() {
         }
         val random = local?.let { RandomAccessFile(it, "rw") }
         fun validate() {
-            if (closed || signal?.isCanceled == true || runCatching { decode(documentId) }.isFailure) throw ErrnoException("LifeDrive access ended", OsConstants.EACCES)
+            if (closed || signal?.isCanceled == true || runCatching { decode(documentId) }.isFailure) throw ErrnoException(L("LifeDrive access ended"), OsConstants.EACCES)
         }
         fun commit() {
             if (!dirty || local == null) return
@@ -115,21 +117,21 @@ class DriveDocumentsProvider : DocumentsProvider() {
                 if (offset >= item.size) return 0
                 try {
                     if (offset < cachedStart || offset >= cachedStart + cached.size) {
-                        val current = info(held, path); check(current.cid == item.cid && current.size == item.size) { "File changed during read" }
+                        val current = info(held, path); check(current.cid == item.cid && current.size == item.size) { L("File changed during read") }
                         cachedStart = offset; cached = network { client.range(item, offset, minOf(1024 * 1024L, item.size - offset).toInt()) }
                     }
                     val start = (offset - cachedStart).toInt(); val count = minOf(size, cached.size - start)
                     cached.copyInto(data, 0, start, start + count); return count
-                } catch (_: Exception) { throw ErrnoException("LifeDrive read failed", OsConstants.EIO) }
+                } catch (_: Exception) { throw ErrnoException(L("LifeDrive read failed"), OsConstants.EIO) }
             }
             override fun onWrite(offset: Long, size: Int, data: ByteArray): Int {
-                validate(); if (random == null) throw ErrnoException("Read only", OsConstants.EBADF)
+                validate(); if (random == null) throw ErrnoException(L("Read only"), OsConstants.EBADF)
                 random.seek(offset); random.write(data, 0, size); dirty = true; return size
             }
-            override fun onFsync() { try { commit() } catch (_: Exception) { throw ErrnoException("LifeDrive could not save", OsConstants.EIO) } }
+            override fun onFsync() { try { commit() } catch (_: Exception) { throw ErrnoException(L("LifeDrive could not save"), OsConstants.EIO) } }
             override fun onRelease() {
                 try { if (dirty) commit(); random?.close(); directory?.deleteRecursively() }
-                catch (e: Exception) { context!!.getSharedPreferences("sync-${held.scope}", Context.MODE_PRIVATE).edit().putString("provider-error", "${item.name}: ${e.message}. Your edited copy is retained on this phone. Tap Retry Files saves in Settings.").commit() }
+                catch (e: Exception) { context!!.getSharedPreferences("sync-${held.scope}", Context.MODE_PRIVATE).edit().putString("provider-error", L("{0}: {1}. Your edited copy is retained on this phone. Tap Retry Files saves in Settings.", item.name, e.message)).commit() }
                 finally { closed = true; random?.close(); cached = ByteArray(0) }
             }
         }
@@ -142,7 +144,7 @@ suspend fun retryProviderSaves(context: Context, credential: Credential) = withC
     for (directory in root.listFiles().orEmpty()) {
         val metadata = File(directory, ".metadata.json"); if (!metadata.exists()) continue
         val record = JSONObject(metadata.readText()); if (record.optString("scope") != credential.scope) continue
-        check(IdentityStore(context).load()?.scope == credential.scope) { "Identity changed" }
+        check(IdentityStore(context).load()?.scope == credential.scope) { L("Identity changed") }
         val file = File(File(directory, "payload"), validName(record.getString("name")))
         DriveClient(context, credential).upload(file, parentOf(record.getString("path")), file.name, replacing = record.getString("expected"))
         directory.deleteRecursively()

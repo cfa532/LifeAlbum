@@ -23,9 +23,9 @@ struct RootView: View {
     }
 
     private func approvalMessage(_ request: [String: HproseValue]) -> String {
-        let label = request["label"]?.stringValue ?? "New device"
+        let label = request["label"]?.stringValue ?? L("New device")
         let code = request["verification_code"]?.stringValue ?? ""
-        return "“\(label)” is asking to use your drive. Approve only if it shows the match code \(code)."
+        return L("“{0}” is asking to use your drive. Approve only if it shows the match code {1}.", label, code)
     }
 
     /// The first device waiting for approval, when this device may approve it.
@@ -38,7 +38,7 @@ struct RootView: View {
         Group {
             switch model.stage {
             case .checking:
-                ProgressView("Opening your LifeDrive…")
+                ProgressView(L("Opening your LifeDrive…"))
             case .unpaired, .ready:
                 // An unpaired phone gets these same tabs rather than a locked
                 // setup screen. They are empty until it is paired -- every model
@@ -47,15 +47,15 @@ struct RootView: View {
                 // offered, and dismissing the setup sheet no longer leaves them
                 // with nowhere to go.
                 TabView(selection: tabSelection) {
-                    NavigationStack { FilesView(parentPath: "/", title: "Files", isRoot: true) }
-                        .tabItem { Label("Files", systemImage: "folder") }
+                    NavigationStack { FilesView(parentPath: "/", title: L("Files"), isRoot: true) }
+                        .tabItem { Label(L("Files"), systemImage: "folder") }
                         .tag(MainTab.files)
                     SyncedAppsView(sync: model.autoSync)
                         .id(syncedNavigationID)
-                        .tabItem { Label("Synced", systemImage: "square.stack.3d.up") }
+                        .tabItem { Label(L("Synced"), systemImage: "square.stack.3d.up") }
                         .tag(MainTab.synced)
                     NavigationStack { SettingsView() }
-                        .tabItem { Label("Settings", systemImage: "gearshape") }
+                        .tabItem { Label(L("Settings"), systemImage: "gearshape") }
                         .tag(MainTab.settings)
                 }.id(model.contentGeneration)
             }
@@ -103,11 +103,11 @@ struct RootView: View {
         }
         .animation(.snappy, value: model.toast)
         .animation(.snappy, value: pendingApproval?["request_id"]?.stringValue)
-        .alert("Approve this device?",
+        .alert(L("Approve this device?"),
                isPresented: Binding(get: { approving != nil }, set: { if !$0 { approving = nil } }),
                presenting: approving) { request in
-            Button("Approve") { Task { await model.approveDevice(request) } }
-            Button("Not now", role: .cancel) {}
+            Button(L("Approve")) { Task { await model.approveDevice(request) } }
+            Button(L("Not now"), role: .cancel) {}
         } message: { request in
             Text(approvalMessage(request))
         }
@@ -140,10 +140,10 @@ private extension View {
     /// without both firing: the setup sheet's copy wins while the sheet is up,
     /// because SwiftUI will not present an alert from a view a sheet covers.
     func alert(_ model: AppModel, while enabled: Bool = true) -> some View {
-        alert("LifeDrive", isPresented: Binding(
+        alert(L("LifeDrive"), isPresented: Binding(
             get: { enabled && model.message != nil },
             set: { if !$0 { model.message = nil } })) {
-            Button("OK", role: .cancel) { model.message = nil }
+            Button(L("OK"), role: .cancel) { model.message = nil }
         } message: {
             Text(model.message ?? "")
         }
@@ -161,7 +161,7 @@ struct NotConnectedView: View {
             model.pairing = true
         } label: {
             ContentUnavailableView {
-                Label("Not connected", systemImage: "externaldrive.badge.xmark")
+                Label(L("Not connected"), systemImage: "externaldrive.badge.xmark")
             } description: {
                 Text(message)
             }
@@ -178,7 +178,7 @@ private struct ApprovalButton: View {
     let request: [String: HproseValue]
     let action: () -> Void
 
-    private var label: String { request["label"]?.stringValue ?? "new device" }
+    private var label: String { request["label"]?.stringValue ?? L("new device") }
     private var code: String { request["verification_code"]?.stringValue ?? "" }
 
     var body: some View {
@@ -187,10 +187,10 @@ private struct ApprovalButton: View {
                 Image(systemName: "person.badge.shield.checkmark.fill")
                     .font(.title2)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Approve \(label)")
+                    Text(L("Approve {0}", label))
                         .font(.headline)
                         .lineLimit(1)
-                    Text("Match code \(code)")
+                    Text(L("Match code {0}", code))
                         .font(.subheadline.monospaced())
                 }
                 Spacer(minLength: 0)
@@ -208,7 +208,7 @@ private struct ApprovalButton: View {
         .padding(.horizontal, 20)
         .padding(.bottom, 72)
         .transition(.move(edge: .bottom).combined(with: .opacity))
-        .accessibilityHint("Shows the match code to confirm before approving")
+        .accessibilityHint(L("Shows the match code to confirm before approving"))
     }
 }
 
@@ -217,7 +217,7 @@ private struct NodeOfflineBar: ViewModifier {
     func body(content: Content) -> some View {
         content.safeAreaInset(edge: .top, spacing: 0) {
             if connection.offline {
-                Text("Offline")
+                Text(L("Offline"))
                     .font(.footnote.weight(.semibold))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 8)

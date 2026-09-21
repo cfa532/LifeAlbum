@@ -1,6 +1,8 @@
 @file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 package uk.inoku.lifedrive.ui
 
+import uk.inoku.lifedrive.core.L
+
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
@@ -35,6 +37,7 @@ import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.PagerSnapDistance
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.foundation.layout.*
@@ -47,6 +50,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -55,6 +59,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
 import com.google.zxing.BinaryBitmap
@@ -105,7 +113,7 @@ import kotlin.math.roundToInt
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         if (bitmap != null) Image(bitmap!!.asImageBitmap(), item.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         else CoverIcon(item, fallback, Modifier.fillMaxSize())
-        if (item.mime.startsWith("video/")) Icon(Icons.Filled.PlayCircle, "Video",
+        if (item.mime.startsWith("video/")) Icon(Icons.Filled.PlayCircle, L("Video"),
             Modifier.size((maxWidth * 0.28f).coerceAtLeast(20.dp)).background(Color.Black.copy(alpha = 0.35f), androidx.compose.foundation.shape.CircleShape), tint = Color.White)
     }
 }
@@ -257,7 +265,7 @@ private suspend fun imageCover(model: AppModel, held: Credential, client: DriveC
             currentCoroutineContext().ensureActive()
             if (model.identity?.scope != held.scope) return@withLock null
             if (validContentID(item.cid)) {
-                check(temporary.renameTo(target)) { "Could not keep the preview's original" }
+                check(temporary.renameTo(target)) { L("Could not keep the preview's original") }
                 MediaLocalFiles.prune(model.context, held, target)
             }
             cover
@@ -304,48 +312,76 @@ private fun oriented(image: Bitmap, orientation: Int): Bitmap {
     return Bitmap.createBitmap(image, 0, 0, image.width, image.height, matrix, true)
 }
 
-@Composable fun PreviewScreen(model: AppModel, initial: DriveObject, siblings: List<DriveObject> = emptyList(), dismiss: () -> Unit) {
-    // Keep the displayed order stable while background listings refresh.
-    val items = remember(initial.id) { siblings.takeIf { Covers.kind(initial) && it.any { entry -> entry.id == initial.id } } ?: listOf(initial) }
-    val pager = rememberPagerState(initialPage = items.indexOfFirst { it.id == initial.id }.coerceAtLeast(0), pageCount = { items.size })
+@Composable fun PreviewScreen(model: AppModel, session: MediaPreviewSession, dismiss: () -> Unit) {
+    // The application model retains the snapshot and settled photo across rotation.
+    // Do not save a potentially huge photo listing in Android's saved-state Bundle.
+    val items = session.items
+    val pager = rememberPagerState(initialPage = session.page, pageCount = { items.size })
     val index by remember { derivedStateOf { pager.settledPage } }
+    LaunchedEffect(pager, session) {
+        snapshotFlow { pager.settledPage }.collect { session.page = it }
+    }
     val zoomStates = remember { mutableStateMapOf<Int, me.saket.telephoto.zoomable.ZoomableState>() }
     val scope = rememberCoroutineScope()
     val navigate: (Int) -> Unit = { step ->
         if (!pager.isScrollInProgress && index + step in items.indices) scope.launch { pager.animateScrollToPage(index + step) }
     }
-    Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = true)) {
-        Surface(Modifier.fillMaxSize()) { Column {
-            // The 60 dp button includes the clear space around the unchanged back icon.
-            Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = dismiss, modifier = Modifier.size(60.dp)) {
-                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Close viewer")
-                }
-                Text(items[index].name, Modifier.weight(1f).padding(horizontal = 8.dp), maxLines = 1,
-                    overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
-                if (items.size > 1) {
-                    IconButton(onClick = { navigate(-1) }, enabled = index > 0 && !pager.isScrollInProgress) { Icon(Icons.Filled.ChevronLeft, "Previous item") }
-                    IconButton(onClick = { navigate(1) }, enabled = index < items.lastIndex && !pager.isScrollInProgress) { Icon(Icons.Filled.ChevronRight, "Next item") }
+    Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        val view = LocalView.current
+        DisposableEffect(view) {
+            // Own only the dialog window; dismissing restores the activity's normal bars.
+            val window = (view.parent as DialogWindowProvider).window
+            window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.BLACK))
+            val controller = WindowCompat.getInsetsController(window, view)
+            controller.isAppearanceLightStatusBars = false
+            controller.isAppearanceLightNavigationBars = false
+            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+            onDispose { }
+        }
+        uk.inoku.lifedrive.ui.theme.LifeDriveTheme(dark = true) {
+            Surface(Modifier.fillMaxSize(), color = Color.Black, contentColor = Color.White) {
+                Box(Modifier.fillMaxSize().clipToBounds()) {
+                    HorizontalPager(
+                        state = pager,
+                        modifier = Modifier.fillMaxSize(),
+                        beyondViewportPageCount = 1,
+                        key = { items[it].id },
+                        flingBehavior = PagerDefaults.flingBehavior(pager, pagerSnapDistance = PagerSnapDistance.atMost(1)),
+                        userScrollEnabled = items.size > 1 && (zoomStates[index]?.zoomFraction ?: 0f) <= 0.001f,
+                    ) { page ->
+                        val zoom = me.saket.telephoto.zoomable.rememberZoomableState(me.saket.telephoto.zoomable.ZoomSpec(maxZoomFactor = 6f))
+                        DisposableEffect(page, zoom) {
+                            zoomStates[page] = zoom
+                            onDispose { zoomStates.remove(page) }
+                        }
+                        // Only the settled page starts network reads or playback.
+                        PreviewContent(model, items[page], active = page == index, zoom = zoom)
+                    }
+                    Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().displayCutoutPadding().padding(5.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = dismiss, modifier = Modifier.size(60.dp)) {
+                            Icon(Icons.Filled.Cancel, L("Close viewer"), Modifier.size(30.dp)
+                                .background(Color.Black.copy(alpha = 0.35f), CircleShape), tint = Color.White.copy(alpha = 0.9f))
+                        }
+                        if (items.size > 1) {
+                            Row(Modifier.padding(9.dp).background(Color.Black.copy(alpha = 0.35f), CircleShape),
+                                horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                                IconButton(onClick = { navigate(-1) }, enabled = index > 0 && !pager.isScrollInProgress) { Icon(Icons.Filled.ChevronLeft, L("Previous item")) }
+                                IconButton(onClick = { navigate(1) }, enabled = index < items.lastIndex && !pager.isScrollInProgress) { Icon(Icons.Filled.ChevronRight, L("Next item")) }
+                            }
+                        }
+                    }
                 }
             }
-            HorizontalPager(
-                state = pager,
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                beyondViewportPageCount = 1,
-                key = { items[it].id },
-                flingBehavior = PagerDefaults.flingBehavior(pager, pagerSnapDistance = PagerSnapDistance.atMost(1)),
-                userScrollEnabled = items.size > 1 && (zoomStates[index]?.zoomFraction ?: 0f) <= 0.001f,
-            ) { page ->
-                val zoom = me.saket.telephoto.zoomable.rememberZoomableState(me.saket.telephoto.zoomable.ZoomSpec(maxZoomFactor = 6f))
-                DisposableEffect(page, zoom) {
-                    zoomStates[page] = zoom
-                    onDispose { zoomStates.remove(page) }
-                }
-                // Only a settled page starts network reads or playback. Neighbours
-                // keep covers and any already-cached original ready for the drag.
-                PreviewContent(model, items[page], active = page == index, zoom = zoom)
-            }
-        } }
+        }
+    }
+}
+
+/** Fixed bounds keep the indicator centered while the window changes shape. */
+@Composable private fun PreviewLoading() {
+    Box(Modifier.fillMaxSize().clipToBounds(), contentAlignment = Alignment.Center) {
+        CircularProgressIndicator(Modifier.requiredSize(36.dp), color = Color.White, strokeWidth = 3.dp)
     }
 }
 
@@ -371,16 +407,16 @@ private fun oriented(image: Bitmap, orientation: Int): Bitmap {
         if (active) error = null
         if (streaming || file != null) return@LaunchedEffect
         try {
-            file = if (active) model.localCopy(item) else model.identity?.let { held ->
+            file = if (active) model.localCopy(item, reportProgress = false) else model.identity?.let { held ->
                 withContext(Dispatchers.IO) { model.localCopyFile(held, item).takeIf { it.isFile && it.length() == item.size } }
             }
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
-            if (active) failed(if (cover != null) "The full picture could not be loaded from your node." else e.message ?: "The file could not be loaded.")
+            if (active) failed(if (cover != null) L("The full picture could not be loaded from your node.") else e.message ?: L("The file could not be loaded."))
         }
     }
     Box(Modifier.fillMaxSize().clipToBounds()) {
         when {
-            error != null -> EmptyState("Couldn’t open file", error!!)
+            error != null -> EmptyState(L("Couldn’t open file"), error!!)
             // Waits for the cover check, a local read, so a poster is known before playback is laid out.
             streaming -> if (active && coverChecked) {
                 MediaPlayback(model, item, cover, failed)
@@ -390,7 +426,7 @@ private fun oriented(image: Bitmap, orientation: Int): Bitmap {
                 }
             }
             file == null && cover != null -> ZoomableImage(item, cover!!, zoom)
-            file == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { if (active) CircularProgressIndicator() }
+            file == null -> if (active) PreviewLoading()
             item.mime.startsWith("image/") -> {
                 var decoded by remember { mutableStateOf(false) }
                 val bitmap by produceState<Bitmap?>(null, file) { value = withContext(Dispatchers.IO) {
@@ -401,19 +437,19 @@ private fun oriented(image: Bitmap, orientation: Int): Bitmap {
                 }; decoded = true }
                 (bitmap ?: cover.takeIf { !decoded })?.let { ZoomableImage(item, it, zoom) }
                 if (decoded && bitmap == null) Column(Modifier.padding(24.dp)) {
-                    Text("Android could not preview this image format.")
-                    TextButton(onClick = { model.exclusive { openExternal(model.context, exportCopy(model.context, file!!), item.mime) } }) { Text("Open in another app") }
+                    Text(L("Android could not preview this image format."))
+                    TextButton(onClick = { model.exclusive { openExternal(model.context, exportCopy(model.context, file!!), item.mime) } }) { Text(L("Open in another app")) }
                 }
-                if (active && !decoded && cover == null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                if (active && !decoded && cover == null) PreviewLoading()
             }
             item.mime == "application/pdf" -> PDFPreview(file!!)
             item.mime.startsWith("text/") || item.name.substringAfterLast('.').lowercase() in listOf("json", "md", "xml", "log", "yaml", "yml", "swift", "kt", "go", "py", "js", "ts") -> {
                 val text by produceState("", file) { value = withContext(Dispatchers.IO) { file!!.inputStream().use { it.readBounded(1024 * 1024).toString(Charsets.UTF_8) } } }
-                Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp)) { if (item.size > 1024 * 1024) Text("Showing the first 1 MiB.", color = MaterialTheme.colorScheme.onSurfaceVariant); androidx.compose.foundation.text.selection.SelectionContainer { Text(text) } }
+                Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp)) { if (item.size > 1024 * 1024) Text(L("Showing the first 1 MiB."), color = MaterialTheme.colorScheme.onSurfaceVariant); androidx.compose.foundation.text.selection.SelectionContainer { Text(text) } }
             }
             else -> Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                EmptyState(item.name, "Open this file with a compatible app on your phone.")
-                Button(onClick = { model.exclusive { openExternal(model.context, exportCopy(model.context, file!!), item.mime) } }) { Text("Open in another app") }
+                EmptyState(item.name, L("Open this file with a compatible app on your phone."))
+                Button(onClick = { model.exclusive { openExternal(model.context, exportCopy(model.context, file!!), item.mime) } }) { Text(L("Open in another app")) }
             }
         }
     }
@@ -441,17 +477,17 @@ private fun oriented(image: Bitmap, orientation: Int): Bitmap {
     var failure by remember(file) { mutableStateOf<String?>(null) }
     val pages by produceState(0, file) {
         try { value = withContext(Dispatchers.IO) { PdfRenderer(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)).use { it.pageCount } } }
-        catch (e: CancellationException) { throw e } catch (_: Exception) { failure = "This PDF is locked or cannot be read by Android." }
+        catch (e: CancellationException) { throw e } catch (_: Exception) { failure = L("This PDF is locked or cannot be read by Android.") }
     }
-    if (failure != null) { EmptyState("Couldn’t open PDF", failure!!); return }
+    if (failure != null) { EmptyState(L("Couldn’t open PDF"), failure!!); return }
     LazyColumn { items(pages) { index ->
         val bitmap by produceState<Bitmap?>(null, file, index) { try { value = withContext(Dispatchers.IO) {
             PdfRenderer(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)).use { renderer -> renderer.openPage(index).use { page ->
                 val width = minOf(1440, page.width * 2); val height = (width.toDouble() / page.width * page.height).toInt().coerceIn(1, 8192)
                 Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { it.eraseColor(android.graphics.Color.WHITE); page.render(it, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY) }
             } }
-        } } catch (e: CancellationException) { throw e } catch (_: Exception) { failure = "This PDF page could not be rendered." } }
-        bitmap?.let { Image(it.asImageBitmap(), "Page ${index + 1}", Modifier.fillMaxWidth().padding(vertical = 4.dp), contentScale = ContentScale.FillWidth) }
+        } } catch (e: CancellationException) { throw e } catch (_: Exception) { failure = L("This PDF page could not be rendered.") } }
+        bitmap?.let { Image(it.asImageBitmap(), L("Page {0}", index + 1), Modifier.fillMaxWidth().padding(vertical = 4.dp), contentScale = ContentScale.FillWidth) }
     } }
 }
 
@@ -476,7 +512,7 @@ private fun oriented(image: Bitmap, orientation: Int): Bitmap {
         if (visible && p != null && duration > 0) {
             IconButton(onClick = { if (playing) p.pause() else p.start(); playing = !playing; touched++ },
                 Modifier.align(Alignment.Center).size(72.dp).background(Color.Black.copy(alpha = 0.45f), CircleShape)) {
-                Icon(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (playing) "Pause" else "Play", Modifier.size(44.dp), tint = Color.White)
+                Icon(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (playing) L("Pause") else L("Play"), Modifier.size(44.dp), tint = Color.White)
             }
             Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color.Black.copy(alpha = 0.45f)).navigationBarsPadding().padding(horizontal = 16.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically) {
@@ -505,7 +541,7 @@ private class StreamPlayer(context: Context, model: AppModel, item: DriveObject,
     private val spinner = ProgressBar(context).apply {
         isIndeterminate = true
         indeterminateTintList = android.content.res.ColorStateList.valueOf(android.graphics.Color.WHITE)
-        contentDescription = "Loading video"
+        contentDescription = L("Loading video")
     }
     private val showReadSpinner = Runnable { reading = true; updateSpinner() }
     // A texture participates in the page's translation and clipping on Android 10,
@@ -515,7 +551,7 @@ private class StreamPlayer(context: Context, model: AppModel, item: DriveObject,
     private var sourceAssigned = false
     private var videoWidth = 0
     private var videoHeight = 0
-    private val held = model.identity ?: error("Pair this phone first")
+    private val held = model.identity ?: error(L("Pair this phone first"))
     // The poster covers the surface until the first frame is drawn; the spinner draws above it.
     private val posterView = poster?.let { android.widget.ImageView(context).apply { setImageBitmap(it); scaleType = android.widget.ImageView.ScaleType.FIT_CENTER } }
     private val source = VideoDataSource(context, held, item, model.localCopyFile(held, item)) { waiting ->
@@ -550,9 +586,9 @@ private class StreamPlayer(context: Context, model: AppModel, item: DriveObject,
         player.setOnSeekCompleteListener { seeking = false; updateSpinner() }
         player.setOnCompletionListener { wantsPlayback = false; seeking = false; buffering = false; updateSpinner() }
         player.setOnErrorListener { _, what, extra ->
-            android.util.Log.w("LifeDriveVideo", "Playback failed ($what, $extra)")
+            android.util.Log.w("LifeDriveVideo", L("Playback failed ({0}, {1})", what, extra))
             ready = false; preparing = false; wantsPlayback = false; updateSpinner()
-            failure("This video could not be loaded from your node. Check the connection, or download it and open it in a compatible player."); true
+            failure(L("This video could not be loaded from your node. Check the connection, or download it and open it in a compatible player.")); true
         }
         surface.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
             override fun onSurfaceTextureAvailable(texture: SurfaceTexture, width: Int, height: Int) {
@@ -568,7 +604,7 @@ private class StreamPlayer(context: Context, model: AppModel, item: DriveObject,
                         player.prepareAsync()
                     }
                 }
-                catch (e: Exception) { failure(e.message ?: "Playback could not start") }
+                catch (e: Exception) { failure(e.message ?: L("Playback could not start")) }
             }
             override fun onSurfaceTextureSizeChanged(texture: SurfaceTexture, width: Int, height: Int) { }
             override fun onSurfaceTextureUpdated(texture: SurfaceTexture) { }
@@ -624,7 +660,7 @@ private class StreamPlayer(context: Context, model: AppModel, item: DriveObject,
     var allowed by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed = it }
     LaunchedEffect(Unit) { if (!allowed) permission.launch(Manifest.permission.CAMERA) }
-    if (!allowed) { Column(Modifier.padding(24.dp)) { Text("Camera access is needed to scan the browser code."); Button(onClick = { permission.launch(Manifest.permission.CAMERA) }) { Text("Allow camera access") } }; return }
+    if (!allowed) { Column(Modifier.padding(24.dp)) { Text(L("Camera access is needed to scan the browser code.")); Button(onClick = { permission.launch(Manifest.permission.CAMERA) }) { Text(L("Allow camera access")) } }; return }
     val executor = remember { Executors.newSingleThreadExecutor() }
     val preview = remember { Preview.Builder().build() }
     val analysis = remember { ImageAnalysis.Builder().setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build() }
@@ -633,7 +669,7 @@ private class StreamPlayer(context: Context, model: AppModel, item: DriveObject,
     var cameraError by remember { mutableStateOf<String?>(null) }
     val currentScanned by rememberUpdatedState(scanned)
     DisposableEffect(Unit) { onDispose { if (provider.isDone) runCatching { provider.get().unbind(preview, analysis) }; executor.shutdown() } }
-    if (cameraError != null) { EmptyState("Camera unavailable", cameraError!!); return }
+    if (cameraError != null) { EmptyState(L("Camera unavailable"), cameraError!!); return }
     AndroidView(factory = { ctx -> PreviewView(ctx).apply {
         scaleType = PreviewView.ScaleType.FILL_CENTER
         val view = this
@@ -653,7 +689,7 @@ private class StreamPlayer(context: Context, model: AppModel, item: DriveObject,
                     } catch (_: Exception) { } finally { image.close() }
                 }
                 provider.get().bindToLifecycle(ctx as LifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
-            } catch (e: Exception) { cameraError = e.message ?: "This device has no available camera." }
+            } catch (e: Exception) { cameraError = e.message ?: L("This device has no available camera.") }
         }, ContextCompat.getMainExecutor(ctx))
     } }, modifier = Modifier.fillMaxSize())
 }

@@ -35,8 +35,8 @@ enum QRLoginEnvelope {
 
         var errorDescription: String? {
             switch self {
-            case .notALifeDriveCode: return "That code is not a LifeDrive sign-in."
-            case .wrongHousehold: return "That code is for a different LifeDrive."
+            case .notALifeDriveCode: return L("That code is not a LifeDrive sign-in.")
+            case .wrongHousehold: return L("That code is for a different LifeDrive.")
             }
         }
     }

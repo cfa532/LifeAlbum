@@ -16,6 +16,11 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
+/** Retains only file metadata across Activity recreation, never a View or bitmap. */
+class MediaPreviewSession(val items: List<DriveObject>, initialPage: Int) {
+    var page by mutableIntStateOf(initialPage)
+}
+
 class AppModel(val context: Context) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val store = IdentityStore(context)
@@ -55,6 +60,12 @@ class AppModel(val context: Context) {
     private var refreshBackupsAgain = false
     private var refreshBackupsAgainVisible = false
     var incomingLink by mutableStateOf<Uri?>(null)
+    var mediaPreview by mutableStateOf<MediaPreviewSession?>(null); private set
+    fun openPreview(item: DriveObject, siblings: List<DriveObject>) {
+        val items = siblings.takeIf { it.any { entry -> entry.id == item.id } }?.toList() ?: listOf(item)
+        mediaPreview = MediaPreviewSession(items, items.indexOfFirst { it.id == item.id })
+    }
+    fun closePreview() { mediaPreview = null }
     var grid by mutableStateOf(preferences.getBoolean("grid", true))
     var sort by mutableStateOf(preferences.getString("sort", "Date") ?: "Date")
     var sortAscending by mutableStateOf(preferences.getBoolean("sortAscending", false))
@@ -81,12 +92,13 @@ class AppModel(val context: Context) {
         ContentReset.changed = { credential, mode -> reconcileReset(credential, mode) }
         loadObservedTimes()
         try { identity = store.load(); pairing = identity == null; restoreCache() }
-        catch (_: Exception) { message = "The saved identity could not be opened. Its Android Keystore key is unavailable." }
+        catch (_: Exception) { message = L("The saved identity could not be opened. Its Android Keystore key is unavailable.") }
         configureNodeConnection()
         observeUploads(); observeBackups(); resumeUploads()
     }
     private fun reconcileReset(credential: Credential, mode: String) {
         if (identity?.scope != credential.scope) return
+        closePreview()
         contentGeneration = ContentReset.generation(context, credential)
         generation++; revision++
         activeJob?.cancel(); refreshJob?.cancel()
@@ -98,7 +110,7 @@ class AppModel(val context: Context) {
         pendingPaths = emptySet(); objects = emptyList(); backups = emptyList(); trash = emptyList(); backupTrash = emptyList()
         shares = emptyList(); deliveries = emptyList(); hasFilesListing = false
         firstSeen.clear(); persistObservedTimes()
-        toast = if (mode == "empty") "Drive reset. Tap Sync now to rebuild backups." else "Drive reset. Refreshing files and rebuilding enabled backups."
+        toast = if (mode == "empty") L("Drive reset. Tap Sync now to rebuild backups.") else L("Drive reset. Refreshing files and rebuilding enabled backups.")
         context.contentResolver.notifyChange(DocumentsContract.buildRootsUri("${context.packageName}.documents"), null)
         scope.launch { delay(100); refreshListings(visible = true) }
     }
@@ -108,7 +120,7 @@ class AppModel(val context: Context) {
         NodeConnection.configure(held.scope) { connection.probeNode() }
         NodeConnection.recovered = { refreshListings(visible = false); loadSettings(); loadDevices() }
     }
-    fun client(area: String = "files") = DriveClient(context, identity ?: error("Connect to your node first."), area)
+    fun client(area: String = "files") = DriveClient(context, identity ?: error(L("Connect to your node first.")), area)
     fun settings() = context.getSharedPreferences("sync-${identity?.scope ?: "unpaired"}", Context.MODE_PRIVATE)
     fun setDisplay() { preferences.edit().putBoolean("grid", grid).putString("sort", sort).putBoolean("sortAscending", sortAscending).putBoolean("searchContents", searchContents).apply() }
 
@@ -160,7 +172,7 @@ class AppModel(val context: Context) {
     fun work(block: suspend () -> Unit): Job = scope.launch {
         val expected = generation
         try { block() } catch (e: CancellationException) { throw e }
-        catch (e: Exception) { if (generation == expected) message = e.message ?: "The request could not be completed." }
+        catch (e: Exception) { if (generation == expected) message = e.message ?: L("The request could not be completed.") }
     }
     fun exclusive(block: suspend () -> Unit) {
         if (busy) return
@@ -169,11 +181,12 @@ class AppModel(val context: Context) {
     }
     fun cancel() { activeJob?.cancel() }
     fun pair(text: String, name: String, label: String) = exclusive {
-        check(identity == null) { "Forget the current identity before importing another invitation." }
+        check(identity == null) { L("Forget the current identity before importing another invitation.") }
         val paired = withContext(Dispatchers.IO) { HouseholdClient.pair(context, text, name, label) { code -> withContext(Dispatchers.Main) { verificationCode = code } } }
         identity = paired; generation++; pairing = false; configureNodeConnection(); restoreCache(); refresh(); loadSettings(); observeUploads(); observeBackups(); resumeUploads()
     }
     suspend fun forget() {
+        closePreview()
         generation++; revision++
         refreshJob?.cancel(); refreshJob = null; refreshInFlight = false; refreshing = false
         foregroundRefresh?.cancel()
@@ -233,6 +246,7 @@ class AppModel(val context: Context) {
         if (isForeground == active) return
         isForeground = active
         NodeConnection.setActive(active)
+        if (active) identity?.takeIf { it.transport != "legacy" }?.let { Backups.resume(context, it) }
         foregroundRefresh?.cancel()
         if (active) foregroundRefresh = scope.launch {
             // Match iOS: display the cached list immediately, then give the
@@ -271,11 +285,11 @@ class AppModel(val context: Context) {
             catch (e: Exception) {
                 if (expected == generation) {
                     val connectionFailure = e is java.net.SocketException || e is java.net.SocketTimeoutException ||
-                        e is java.net.UnknownHostException || e.message in setOf("Your node could not be reached.",
-                            "The node returned HTTP 502.", "The node returned HTTP 503.", "The node returned HTTP 504.")
+                        e is java.net.UnknownHostException || e.message in setOf(L("Your node could not be reached."),
+                            L("The node returned HTTP 502."), L("The node returned HTTP 503."), L("The node returned HTTP 504."))
                     if (e is ListingChangedException) toast = e.message
-                    else if (!refreshing && connectionFailure && hasFilesListing) toast = "Couldn’t refresh. Showing saved files."
-                    else message = e.message ?: "The file list could not be refreshed."
+                    else if (!refreshing && connectionFailure && hasFilesListing) toast = L("Couldn’t refresh. Showing saved files.")
+                    else message = e.message ?: L("The file list could not be refreshed.")
                 }
             }
             finally {
@@ -320,8 +334,8 @@ class AppModel(val context: Context) {
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
                 if (expected == generation) {
-                    if (automatically && hasBackupListing) toast = "Couldn’t refresh. Showing saved backups."
-                    else message = e.message ?: "The backup list could not be refreshed."
+                    if (automatically && hasBackupListing) toast = L("Couldn’t refresh. Showing saved backups.")
+                    else message = e.message ?: L("The backup list could not be refreshed.")
                 }
             } finally {
                 if (expected == generation) {
@@ -414,7 +428,7 @@ class AppModel(val context: Context) {
     fun manage(op: String, values: Map<String, String>) = exclusive {
         val current = identity ?: return@exclusive
         if (current.transport != "legacy") withContext(Dispatchers.IO) { client().household.call(op, values) }
-        else check(op == "devices.rename") { "Pair a household node to manage devices." }
+        else check(op == "devices.rename") { L("Pair a household node to manage devices.") }
         if (op == "devices.rename" && values["device_id"] == current.device) {
             identity = Credential(JSONObject(current.json.toString()).put("label", values["label"])); store.save(identity!!)
         }
@@ -433,7 +447,7 @@ class AppModel(val context: Context) {
             var committed = false
             values["name"]?.let(::validName)
             val relocation = if (op == "object_move") childOf(values.getValue("destination_parent"), values.getValue("name")) else null
-            if (item?.folder == true && relocation != null) check(relocation != item.path && !relocation.startsWith(item.path + "/")) { "A folder cannot be moved into itself." }
+            if (item?.folder == true && relocation != null) check(relocation != item.path && !relocation.startsWith(item.path + "/")) { L("A folder cannot be moved into itself.") }
             revision++; pendingPaths = setOfNotNull(item?.id)
             val source = item?.path.orEmpty()
             fun subtree(path: String) = path == source || path.startsWith("$source/")
@@ -453,11 +467,11 @@ class AppModel(val context: Context) {
                     val updated = withContext(Dispatchers.IO) { listingClient.list() }
                     val updatedTrash = withContext(Dispatchers.IO) { listingClient.list(true) }
                     if (expected == generation) { setListing(area, updated); setListing(area, updatedTrash, true); noteSeen(updated); if (op == "trash_restore" && item != null) noteChanged(listOf(item)); saveCache() }
-                    if (op in listOf("object_copy", "backup_copy_to_files")) toast = "Copied to ${values["destination_parent"]}"
+                    if (op in listOf("object_copy", "backup_copy_to_files")) toast = L("Copied to {0}", values["destination_parent"])
                 }
             } catch (e: Exception) {
                 if (!committed && expected == generation) { setListing(area, original); setListing(area, deleted, true) }
-                if (committed && e !is CancellationException) throw IllegalStateException("The change was saved, but its refreshed listing could not be loaded. Tap Refresh.", e)
+                if (committed && e !is CancellationException) throw IllegalStateException(L("The change was saved, but its refreshed listing could not be loaded. Tap Refresh."), e)
                 throw e
             } finally { revision++; pendingPaths = emptySet(); saveCache(); if (committed && op == "backup_copy_to_files") refresh() }
         }
@@ -471,39 +485,41 @@ class AppModel(val context: Context) {
                 currentCoroutineContext().ensureActive()
                 val op = when (action) { "Move" -> "object_move"; "Copy" -> "object_copy"; "Copy to Files" -> "backup_copy_to_files"; "Restore" -> "trash_restore"; "Delete permanently" -> "object_purge"; else -> "object_trash" }
                 val key = when (op) { "object_trash" -> "path"; "object_purge", "trash_restore" -> "trash_path"; else -> "source_path" }
-                if (action == "Move") check(destination != item.path && !destination.startsWith(item.path + "/")) { "A folder cannot be moved into itself." }
+                if (action == "Move") check(destination != item.path && !destination.startsWith(item.path + "/")) { L("A folder cannot be moved into itself.") }
                 pendingPaths = setOf(item.id); revision++
                 val c = client(if (action == "Copy to Files") "files" else item.area)
                 withContext(Dispatchers.IO) { c.call(op, mapOf(key to item.readPath, "destination_parent" to destination, "name" to item.name) + objectExpectation(item)) }
                 if (op == "trash_restore") noteChanged(listOf(item))
                 completed++
             }
-            if (action.startsWith("Copy")) toast = "Copied $completed items"
+            if (action.startsWith("Copy")) toast = L("Copied {0} items", completed)
         } catch (e: CancellationException) { throw e }
-        catch (e: Exception) { throw IllegalStateException("$completed of ${selected.size} items completed. ${e.message}", e) }
+        catch (e: Exception) { throw IllegalStateException(L("{0} of {1} items completed. {2}", completed, selected.size, e.message), e) }
         finally { pendingPaths = emptySet(); revision++; refresh() }
     }
     suspend fun downloadMedia(item: DriveObject) {
-        val held = identity ?: error("Connect to your node first")
-        transfer = "Downloading ${item.name} · 0%"
+        val held = identity ?: error(L("Connect to your node first"))
+        transfer = L("Downloading {0} · 0%", item.name)
         uk.inoku.lifedrive.platform.saveMedia(context, item, DriveClient(context, held, item.area)) { done, total ->
-            withContext(Dispatchers.Main) { transfer = "Downloading ${item.name} · ${percent(done, total)}%" }
+            withContext(Dispatchers.Main) { transfer = L("Downloading {0} · {1}%", item.name, percent(done, total)) }
         }
-        if (identity?.scope == held.scope) toast = "Saved ${item.name}"
+        if (identity?.scope == held.scope) toast = L("Saved {0}", item.name)
     }
     /** Where a file's finished local copy is kept, whether or not it is there yet. */
     fun localCopyFile(held: Credential, item: DriveObject) = MediaLocalFiles.file(context, held, item)
-    suspend fun localCopy(item: DriveObject): File = withContext(Dispatchers.IO) {
-        val held = identity ?: error("Connect to your node first")
+    suspend fun localCopy(item: DriveObject, reportProgress: Boolean = true): File = withContext(Dispatchers.IO) {
+        val held = identity ?: error(L("Connect to your node first"))
         MediaLocalFiles.lock(held, item).withLock {
             val file = localCopyFile(held, item)
             val dir = file.parentFile!!.apply { mkdirs() }
             if (!file.exists() || file.length() != item.size) {
                 val partial = File(dir, ".download-${b64(randomBytes(8))}")
                 try {
-                    DriveClient(context, held, item.area).download(item, partial) { done, total -> withContext(Dispatchers.Main) { transfer = "Downloading ${item.name} · ${percent(done, total)}%" } }
-                    check(store.load()?.scope == held.scope) { "This file belongs to another identity" }
-                    check(partial.renameTo(file)) { "Could not keep the downloaded file" }
+                    DriveClient(context, held, item.area).download(item, partial) { done, total ->
+                        if (reportProgress) withContext(Dispatchers.Main) { transfer = L("Downloading {0} · {1}%", item.name, percent(done, total)) }
+                    }
+                    check(store.load()?.scope == held.scope) { L("This file belongs to another identity") }
+                    check(partial.renameTo(file)) { L("Could not keep the downloaded file") }
                 } finally { partial.delete() }
             }
             file.setLastModified(System.currentTimeMillis())
@@ -511,16 +527,16 @@ class AppModel(val context: Context) {
         }
     }
     fun upload(uris: List<Uri>, parent: String) = work {
-        val held = identity ?: error("Connect to your node first")
-        toast = "Adding files to background uploads…"
+        val held = identity ?: error(L("Connect to your node first"))
+        toast = L("Adding files to background uploads…")
         Uploads.add(context, held, uris, parent)
-        if (identity?.scope == held.scope) toast = "Uploads queued. You can leave the app."
+        if (identity?.scope == held.scope) toast = L("Uploads queued. You can leave the app.")
     }
     fun resumeUploads() {
         val held = identity ?: return
         work {
             val shared = uk.inoku.lifedrive.platform.PendingShares.drain(context, held)
-            if (shared > 0) toast = "Uploading $shared shared file${if (shared == 1) "" else "s"}…"
+            if (shared > 0) toast = L("Uploading {0} shared file{1}…", shared, if (shared == 1) "" else "s")
             Uploads.resume(context, held)
         }
     }
@@ -544,18 +560,18 @@ class AppModel(val context: Context) {
                 uploadStatus = if (running.isNotEmpty()) {
                     val current = running.firstOrNull { it.state == WorkInfo.State.RUNNING } ?: running.first()
                     val lastError = current.tags.firstNotNullOfOrNull { pending[it]?.takeIf(String::isNotBlank) }
-                    val detail = current.progress.getString("status") ?: lastError?.let { "Retrying upload automatically. $it" }
-                        ?: "Waiting for a connection or Android to start the upload…"
+                    val detail = current.progress.getString("status") ?: lastError?.let { L("Retrying upload automatically. {0}", it) }
+                        ?: L("Waiting for a connection or Android to start the upload…")
                     if (running.size > 1) "${running.size} uploads · $detail" else detail
                 } else if (relevant.any { it.state == WorkInfo.State.FAILED || it.state == WorkInfo.State.CANCELLED }) {
-                    "Uploads stopped. They retry when you next open LifeDrive. ${pending.values.firstOrNull { it.isNotBlank() }.orEmpty()}"
+                    L("Uploads stopped. They retry when you next open LifeDrive. {0}", pending.values.firstOrNull { it.isNotBlank() }.orEmpty())
                 } else ""
                 val finished = jobs.filter { it.state == WorkInfo.State.SUCCEEDED }.map { it.id.toString() }.toSet()
                 if ((finished - completed).isNotEmpty()) {
                     // A read begun before this upload committed must not erase it.
                     revision++
                     refreshListings(visible = false)
-                    if (!firstEmission) toast = "Upload complete"
+                    if (!firstEmission) toast = L("Upload complete")
                 }
                 metadata.edit().putStringSet("observedUploads", finished).apply()
                 completed = finished
@@ -572,7 +588,7 @@ fun stageUri(context: Context, uri: Uri): File {
     context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) name = it.getString(0) }
     val dir = File(context.cacheDir, "staging/${b64(randomBytes(12))}").apply { mkdirs() }
     val target = File(dir, validName(name))
-    try { context.contentResolver.openInputStream(uri)?.use { input -> target.outputStream().use { input.copyTo(it) } } ?: error("The selected file could not be opened") }
+    try { context.contentResolver.openInputStream(uri)?.use { input -> target.outputStream().use { input.copyTo(it) } } ?: error(L("The selected file could not be opened")) }
     catch (e: Exception) { dir.deleteRecursively(); throw e }
     return target
 }

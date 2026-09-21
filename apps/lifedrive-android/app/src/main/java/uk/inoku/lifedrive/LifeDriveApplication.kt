@@ -4,6 +4,10 @@ import android.app.Application
 import uk.inoku.lifedrive.core.AppModel
 
 class LifeDriveApplication : Application() {
+    override fun attachBaseContext(base: android.content.Context) {
+        super.attachBaseContext(base)
+        uk.inoku.lifedrive.core.Localization.initialize(this)
+    }
     val model by lazy { AppModel(this) }
     override fun onCreate() {
         super.onCreate()

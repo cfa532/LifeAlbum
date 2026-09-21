@@ -1,5 +1,7 @@
 package uk.inoku.lifedrive.platform
 
+import uk.inoku.lifedrive.core.L
+
 import android.content.ClipData
 import android.content.ContentValues
 import android.content.Context
@@ -14,14 +16,14 @@ import uk.inoku.lifedrive.core.*
 import java.io.File
 
 fun shareText(context: Context, text: String) {
-    context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "Share").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), L("Share")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 }
 fun exportUri(context: Context, file: File): Uri = FileProvider.getUriForFile(context, "${context.packageName}.exports", file)
 fun shareAttachment(context: Context, file: File, mediaType: String) {
     val uri = exportUri(context, file)
     val intent = Intent(Intent.ACTION_SEND).setType(mediaType).putExtra(Intent.EXTRA_STREAM, uri)
         .apply { clipData = ClipData.newRawUri(file.name, uri) }.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    context.startActivity(Intent.createChooser(intent, "Share ${file.name}").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    context.startActivity(Intent.createChooser(intent, L("Share {0}", file.name)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 }
 suspend fun exportCopy(context: Context, file: File): File = withContext(Dispatchers.IO) {
     val dir = File(context.cacheDir, "exports/${b64(randomBytes(12))}").apply { mkdirs() }
@@ -35,13 +37,13 @@ suspend fun saveMedia(context: Context, item: DriveObject, client: DriveClient, 
         put(MediaStore.MediaColumns.RELATIVE_PATH, if (type.startsWith("video/")) "${Environment.DIRECTORY_MOVIES}/LifeDrive" else "${Environment.DIRECTORY_PICTURES}/LifeDrive")
         put(MediaStore.MediaColumns.IS_PENDING, 1)
     }
-    val uri = context.contentResolver.insert(collection, values) ?: error("Android could not create the photo or video")
+    val uri = context.contentResolver.insert(collection, values) ?: error(L("Android could not create the photo or video"))
     try {
         // Pending MediaStore files survive cache trimming; publish only after
         // the complete download and remote content-version verification.
-        context.contentResolver.openOutputStream(uri)?.use { client.downloadTo(item, it, progress) } ?: error("Android could not open the destination")
+        context.contentResolver.openOutputStream(uri)?.use { client.downloadTo(item, it, progress) } ?: error(L("Android could not open the destination"))
         currentCoroutineContext().ensureActive()
-        check(context.contentResolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null) == 1) { "Android could not finish saving" }
+        check(context.contentResolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null) == 1) { L("Android could not finish saving") }
     } catch (e: Exception) { context.contentResolver.delete(uri, null, null); throw e }
 }
 fun openExternal(context: Context, file: File, type: String) {

@@ -1,6 +1,8 @@
 @file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 package uk.inoku.lifedrive.ui
 
+import uk.inoku.lifedrive.core.L
+
 import android.content.ClipboardManager
 import android.content.Context
 import android.net.Uri
@@ -72,8 +74,8 @@ import java.io.File
     BackHandler(route.isNotEmpty()) { route = "" }
     Scaffold(containerColor = colors.background, snackbarHost = { SnackbarHost(snackbar) }, bottomBar = {
         NavigationBar(containerColor = colors.surfaceContainer) {
-            listOf(Triple("Files", Icons.Filled.Folder, Icons.Outlined.Folder), Triple("Synced", Icons.Filled.Layers, Icons.Outlined.Layers),
-                Triple("Settings", Icons.Filled.Settings, Icons.Outlined.Settings)).forEachIndexed { index, (name, selectedIcon, icon) ->
+            listOf(Triple(L("Files"), Icons.Filled.Folder, Icons.Outlined.Folder), Triple(L("Synced"), Icons.Filled.Layers, Icons.Outlined.Layers),
+                Triple(L("Settings"), Icons.Filled.Settings, Icons.Outlined.Settings)).forEachIndexed { index, (name, selectedIcon, icon) ->
                 NavigationBarItem(selected = tab == index, onClick = {
                     if (tab == 1) syncedRoute = route
                     if (index == 1 && tab == 1) {
@@ -107,7 +109,7 @@ import java.io.File
                     val foreground = model.busy && model.transfer.isNotEmpty()
                     Text(if (foreground) model.transfer else model.uploadStatus, Modifier.weight(1f).padding(horizontal = 12.dp), style = MaterialTheme.typography.bodySmall)
                     // Background uploads have no Pause, as on iOS; only foreground work can be cancelled here.
-                    if (foreground) TextButton(onClick = model::cancel) { Text("Cancel") }
+                    if (foreground) TextButton(onClick = model::cancel) { Text(L("Cancel")) }
                 }
             }
             // Floated over every page so a device manager sees the request wherever the app is, as on iOS.
@@ -115,22 +117,25 @@ import java.io.File
         }
     }
     approving?.let { request ->
-        AlertDialog(onDismissRequest = { approving = null }, title = { Text("Approve this device?") },
-            text = { Text("“${request.optString("label", "New device")}” is asking to use your drive. Approve only if it shows the match code ${request.optString("verification_code")}.") },
-            confirmButton = { TextButton(onClick = { approving = null; model.approveDevice(request) }, enabled = !model.busy) { Text("Approve") } },
-            dismissButton = { TextButton(onClick = { approving = null }) { Text("Not now") } })
+        AlertDialog(onDismissRequest = { approving = null }, title = { Text(L("Approve this device?")) },
+            text = { Text(L("“{0}” is asking to use your drive. Approve only if it shows the match code {1}.", request.optString("label", L("New device")), request.optString("verification_code"))) },
+            confirmButton = { TextButton(onClick = { approving = null; model.approveDevice(request) }, enabled = !model.busy) { Text(L("Approve")) } },
+            dismissButton = { TextButton(onClick = { approving = null }) { Text(L("Not now")) } })
     }
     if (model.pairing) ModalBottomSheet(onDismissRequest = { if (!model.busy) model.pairing = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) { PairingScreen(model) }
-    if (model.message != null) AlertDialog(onDismissRequest = { model.message = null }, title = { Text("LifeDrive") }, text = { Text(model.message!!) }, confirmButton = { TextButton(onClick = { model.message = null }) { Text("OK") } })
+    if (model.message != null) AlertDialog(onDismissRequest = { model.message = null }, title = { Text(L("LifeDrive")) }, text = { Text(model.message!!) }, confirmButton = { TextButton(onClick = { model.message = null }) { Text(L("OK")) } })
     model.incomingLink?.let { SharedLinkScreen(model, it) { model.incomingLink = null } }
+    model.mediaPreview?.let { session ->
+        key(session) { PreviewScreen(model, session, model::closePreview) }
+    }
 }
 
 @Composable fun PageBar(title: String, back: (() -> Unit)? = null, container: Color = MaterialTheme.colorScheme.background, actions: @Composable RowScope.() -> Unit = {}) {
     Column {
     CenterAlignedTopAppBar(title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium) },
-        navigationIcon = { if (back != null) IconButton(onClick = back) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } }, actions = actions,
+        navigationIcon = { if (back != null) IconButton(onClick = back) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, L("Back")) } }, actions = actions,
         colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = container, scrolledContainerColor = container))
-    if (NodeConnection.offline) Text("Offline", modifier = Modifier.fillMaxWidth()
+    if (NodeConnection.offline) Text(L("Offline"), modifier = Modifier.fillMaxWidth()
         .background(MaterialTheme.colorScheme.tertiaryContainer).padding(vertical = 8.dp),
         color = MaterialTheme.colorScheme.onTertiaryContainer, textAlign = TextAlign.Center,
         style = MaterialTheme.typography.labelMedium)
@@ -144,7 +149,7 @@ import java.io.File
             Text(title, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             if (busy) CircularProgressIndicator(Modifier.padding(start = 8.dp).size(12.dp), strokeWidth = 1.5.dp)
             // A header's help, as the iOS section headers carry a question mark.
-            if (help != null) Icon(Icons.Outlined.HelpOutline, "About $title", Modifier.padding(start = 6.dp).size(16.dp).clickable(role = Role.Button, onClick = help),
+            if (help != null) Icon(Icons.Outlined.HelpOutline, L("About {0}", title), Modifier.padding(start = 6.dp).size(16.dp).clickable(role = Role.Button, onClick = help),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLow) { Separated(content) }
@@ -234,51 +239,51 @@ import java.io.File
 }
 @Composable fun EditDialog(title: String, initial: String, hint: String = "", save: (String) -> Unit, dismiss: () -> Unit) {
     var value by remember { mutableStateOf(initial) }
-    AlertDialog(onDismissRequest = dismiss, title = { Text(title) }, text = {
-        OutlinedTextField(value, { value = it }, label = { Text(hint.ifEmpty { title }) }, singleLine = true)
-    }, confirmButton = { TextButton(onClick = { save(value); dismiss() }, enabled = value.isNotBlank()) { Text("Save") } }, dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } })
+    AlertDialog(onDismissRequest = dismiss, title = { Text(L(title)) }, text = {
+        OutlinedTextField(value, { value = it }, label = { Text(L(hint.ifEmpty { title })) }, singleLine = true)
+    }, confirmButton = { TextButton(onClick = { save(value); dismiss() }, enabled = value.isNotBlank()) { Text(L("Save")) } }, dismissButton = { TextButton(onClick = dismiss) { Text(L("Cancel")) } })
 }
 @Composable fun Confirm(title: String, message: String, action: String, confirm: () -> Unit, dismiss: () -> Unit) {
-    AlertDialog(onDismissRequest = dismiss, title = { Text(title) }, text = { Text(message) },
-        confirmButton = { TextButton(onClick = { confirm(); dismiss() }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text(action) } },
-        dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } })
+    AlertDialog(onDismissRequest = dismiss, title = { Text(L(title)) }, text = { Text(message) },
+        confirmButton = { TextButton(onClick = { confirm(); dismiss() }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text(L(action)) } },
+        dismissButton = { TextButton(onClick = dismiss) { Text(L("Cancel")) } })
 }
-fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".format(size / 1e9); size >= 1_000_000 -> "%.1f MB".format(size / 1e6); size >= 1000 -> "%.1f KB".format(size / 1e3); else -> "$size bytes" }
+fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".format(size / 1e9); size >= 1_000_000 -> "%.1f MB".format(size / 1e6); size >= 1000 -> "%.1f KB".format(size / 1e3); else -> L("{0} bytes", size) }
 
 @Composable private fun PairingScreen(model: AppModel) {
-    var name by rememberSaveable { mutableStateOf("") }; var label by rememberSaveable { mutableStateOf("My Android") }
+    var name by rememberSaveable { mutableStateOf("") }; var label by rememberSaveable { mutableStateOf(L("My Android")) }
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) model.work {
-        val text = withContext(Dispatchers.IO) { model.context.contentResolver.openInputStream(uri)?.use { it.readBounded(65537).toString(Charsets.UTF_8) } ?: error("The invitation could not be read") }
+        val text = withContext(Dispatchers.IO) { model.context.contentResolver.openInputStream(uri)?.use { it.readBounded(65537).toString(Charsets.UTF_8) } ?: error(L("The invitation could not be read")) }
         model.pair(text, name, label)
     } }
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Icon(Icons.Outlined.Shield, null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.primary)
-        Text("Set up your LifeDrive", style = MaterialTheme.typography.headlineSmall)
-        Text("Paste the invitation from your node to create your personal drive, or import an invitation from another person or one of your devices.", textAlign = TextAlign.Center,
+        Text(L("Set up your LifeDrive"), style = MaterialTheme.typography.headlineSmall)
+        Text(L("Paste the invitation from your node to create your personal drive, or import an invitation from another person or one of your devices."), textAlign = TextAlign.Center,
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("Your name") }, singleLine = true)
-        OutlinedTextField(label, { label = it }, Modifier.fillMaxWidth(), label = { Text("This device’s name") }, singleLine = true)
+        OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text(L("Your name")) }, singleLine = true)
+        OutlinedTextField(label, { label = it }, Modifier.fillMaxWidth(), label = { Text(L("This device’s name")) }, singleLine = true)
         Button(onClick = { importer.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }, enabled = !model.busy, modifier = Modifier.fillMaxWidth()) {
-            Icon(Icons.Outlined.NoteAdd, null, Modifier.size(ButtonDefaults.IconSize)); Spacer(Modifier.width(ButtonDefaults.IconSpacing)); Text("Choose identity file")
+            Icon(Icons.Outlined.NoteAdd, null, Modifier.size(ButtonDefaults.IconSize)); Spacer(Modifier.width(ButtonDefaults.IconSpacing)); Text(L("Choose identity file"))
         }
         OutlinedButton(onClick = {
             val text = model.context.getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.coerceToText(model.context)?.toString()
-            if (text.isNullOrBlank()) model.message = "Copy a LifeDrive invitation first." else model.pair(text, name, label)
+            if (text.isNullOrBlank()) model.message = L("Copy a LifeDrive invitation first.") else model.pair(text, name, label)
         }, enabled = !model.busy, modifier = Modifier.fillMaxWidth()) {
-            Icon(Icons.Outlined.ContentPaste, null, Modifier.size(ButtonDefaults.IconSize)); Spacer(Modifier.width(ButtonDefaults.IconSpacing)); Text("Paste invitation")
+            Icon(Icons.Outlined.ContentPaste, null, Modifier.size(ButtonDefaults.IconSize)); Spacer(Modifier.width(ButtonDefaults.IconSpacing)); Text(L("Paste invitation"))
         }
         if (model.busy) Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 3.dp)
-            if (model.verificationCode.isEmpty()) Text("Connecting…", style = MaterialTheme.typography.bodyMedium)
+            if (model.verificationCode.isEmpty()) Text(L("Connecting…"), style = MaterialTheme.typography.bodyMedium)
             else {
-                Text("Match code", style = MaterialTheme.typography.titleSmall)
+                Text(L("Match code"), style = MaterialTheme.typography.titleSmall)
                 Text(model.verificationCode, style = MaterialTheme.typography.headlineSmall.copy(fontFamily = FontFamily.Monospace))
-                Text("Approve this device from My devices on your other device. If no request is listed there, refresh that list.", textAlign = TextAlign.Center,
+                Text(L("Approve this device from My devices on your other device. If no request is listed there, refresh that list."), textAlign = TextAlign.Center,
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            TextButton(onClick = model::cancel) { Text("Cancel") }
+            TextButton(onClick = model::cancel) { Text(L("Cancel")) }
         }
-        Text("Need help recovering access? Contact your node operator.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        Text(L("Need help recovering access? Contact your node operator."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
     }
 }
 
@@ -299,8 +304,6 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
     var legacyScan by remember { mutableStateOf(false) }
     var legacyCode by remember { mutableStateOf<String?>(null) }
     var action by remember { mutableStateOf("") }; var selected by remember { mutableStateOf<DriveObject?>(null) }
-    var preview by remember { mutableStateOf<DriveObject?>(null) }
-    var previewItems by remember { mutableStateOf<List<DriveObject>>(emptyList()) }
     var export by remember { mutableStateOf<File?>(null) }
     val uploadNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     fun uploadSelected(uris: List<Uri>) {
@@ -315,8 +318,8 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
     val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         val file = export
         if (uri != null && file != null) model.exclusive {
-            withContext(Dispatchers.IO) { model.context.contentResolver.openOutputStream(uri)?.use { out -> file.inputStream().use { it.copyTo(out) } } ?: error("Could not open the destination") }
-            model.toast = "Saved ${file.name}"; file.parentFile?.deleteRecursively(); export = null
+            withContext(Dispatchers.IO) { model.context.contentResolver.openOutputStream(uri)?.use { out -> file.inputStream().use { it.copyTo(out) } } ?: error(L("Could not open the destination")) }
+            model.toast = L("Saved {0}", file.name); file.parentFile?.deleteRecursively(); export = null
         }
     }
     val all = model.listing(area, deleted)
@@ -346,27 +349,27 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
         onRefresh = { if (area == "backups") model.refreshBackups() else model.refresh() },
         modifier = Modifier.fillMaxSize().background(page)) {
     Column(Modifier.fillMaxSize()) {
-        PageBar(if (deleted) { if (area == "backups") "Backup Trash" else "Trash" } else if (path == "/") "Files" else path.substringAfterLast('/'),
+        PageBar(if (deleted) { if (area == "backups") L("Backup Trash") else L("Trash") } else if (path == "/") L("Files") else path.substringAfterLast('/'),
             if (back != null || path != initialPath || deleted || query.isNotEmpty()) ::goBack else null, page) {
             // Only content search shows a spinner here. The quiet revalidation
             // refresh that runs when the app comes forward works silently;
             // pull-to-refresh already has its own indicator.
             if (searching) CircularProgressIndicator(Modifier.padding(12.dp).size(20.dp), strokeWidth = 2.dp)
             if (!deleted && area == "files") {
-                IconButton(onClick = { photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }, enabled = model.identity != null && !model.busy) { Icon(Icons.Outlined.AddPhotoAlternate, "Upload photos and videos") }
-                IconButton(onClick = { uploader.launch(arrayOf("*/*")) }, enabled = model.identity != null && !model.busy) { Icon(Icons.Outlined.NoteAdd, "Upload files") }
+                IconButton(onClick = { photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }, enabled = model.identity != null && !model.busy) { Icon(Icons.Outlined.AddPhotoAlternate, L("Upload photos and videos")) }
+                IconButton(onClick = { uploader.launch(arrayOf("*/*")) }, enabled = model.identity != null && !model.busy) { Icon(Icons.Outlined.NoteAdd, L("Upload files")) }
             }
             Box {
-                IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "File options") }
+                IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, L("File options")) }
                 DropdownMenu(menu, { menu = false }) {
-                    DropdownMenuItem(text = { Text("Search") }, onClick = { menu = false; searchDialog = true }, leadingIcon = { Icon(Icons.Outlined.Search, null) })
+                    DropdownMenuItem(text = { Text(L("Search")) }, onClick = { menu = false; searchDialog = true }, leadingIcon = { Icon(Icons.Outlined.Search, null) })
                     HorizontalDivider()
                     // The same sectioning as iOS: bare sort rows, then view and
                     // selection together, then the folder actions. Tapping the
                     // row that already orders the list flips its direction.
                     listOf("Date" to Icons.Outlined.Schedule, "Name" to Icons.Outlined.SortByAlpha, "Size" to Icons.Outlined.Straighten, "Type" to Icons.Outlined.Category).forEach { (sort, icon) ->
-                        DropdownMenuItem(text = { Text(sort) }, leadingIcon = { Icon(icon, null) },
-                            trailingIcon = { if (model.sort == sort) Icon(if (model.sortAscending) Icons.Outlined.ArrowUpward else Icons.Outlined.ArrowDownward, if (model.sortAscending) "Ascending" else "Descending") },
+                        DropdownMenuItem(text = { Text(L(sort)) }, leadingIcon = { Icon(icon, null) },
+                            trailingIcon = { if (model.sort == sort) Icon(if (model.sortAscending) Icons.Outlined.ArrowUpward else Icons.Outlined.ArrowDownward, if (model.sortAscending) L("Ascending") else L("Descending")) },
                             onClick = {
                                 if (model.sort == sort) model.sortAscending = !model.sortAscending
                                 else model.sort = sort
@@ -374,15 +377,15 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
                             })
                     }
                     HorizontalDivider()
-                    DropdownMenuItem(text = { Text(if (model.grid) "List view" else "Grid view") },
+                    DropdownMenuItem(text = { Text(if (model.grid) L("List view") else L("Grid view")) },
                         leadingIcon = { Icon(if (model.grid) Icons.AutoMirrored.Outlined.List else Icons.Outlined.GridView, null) },
                         onClick = { model.grid = !model.grid; model.setDisplay(); menu = false })
-                    DropdownMenuItem(text = { Text("Select") }, leadingIcon = { Icon(Icons.Outlined.CheckBox, null) }, enabled = visible.isNotEmpty(), onClick = { selecting = true; menu = false })
+                    DropdownMenuItem(text = { Text(L("Select")) }, leadingIcon = { Icon(Icons.Outlined.CheckBox, null) }, enabled = visible.isNotEmpty(), onClick = { selecting = true; menu = false })
                     if (!deleted && area == "files") {
                         HorizontalDivider()
-                        DropdownMenuItem(text = { Text("New folder") }, leadingIcon = { Icon(Icons.Outlined.CreateNewFolder, null) }, enabled = model.identity != null && !model.busy, onClick = { menu = false; folderDialog = true })
-                        DropdownMenuItem(text = { Text("Trash") }, leadingIcon = { Icon(Icons.Outlined.DeleteOutline, null) }, onClick = { menu = false; deleted = true; query = "" })
-                        if (model.identity?.transport == "legacy") DropdownMenuItem(text = { Text("Sign a browser in") }, leadingIcon = { Icon(Icons.Outlined.QrCodeScanner, null) }, onClick = { menu = false; legacyScan = true })
+                        DropdownMenuItem(text = { Text(L("New folder")) }, leadingIcon = { Icon(Icons.Outlined.CreateNewFolder, null) }, enabled = model.identity != null && !model.busy, onClick = { menu = false; folderDialog = true })
+                        DropdownMenuItem(text = { Text(L("Trash")) }, leadingIcon = { Icon(Icons.Outlined.DeleteOutline, null) }, onClick = { menu = false; deleted = true; query = "" })
+                        if (model.identity?.transport == "legacy") DropdownMenuItem(text = { Text(L("Sign a browser in")) }, leadingIcon = { Icon(Icons.Outlined.QrCodeScanner, null) }, onClick = { menu = false; legacyScan = true })
                     }
                 }
             }
@@ -390,20 +393,20 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
         if (query.isNotEmpty()) Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("Results for “$query”", maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
-                    Text("${visible.size} matching file${if (visible.size == 1) "" else "s"} · This folder and subfolders", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (skipped > 0) Text("$skipped files could not be searched by contents.", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(L("Results for “{0}”", query), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                    Text(L("{0} matching file{1} · This folder and subfolders", visible.size, if (visible.size == 1) "" else "s"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (skipped > 0) Text(L("{0} files could not be searched by contents.", skipped), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                TextButton(onClick = { query = "" }) { Text("Clear") }
+                TextButton(onClick = { query = "" }) { Text(L("Clear")) }
             }
         }
-        if (model.identity == null) Box(Modifier.weight(1f)) { EmptyState("Not connected", "Tap here to connect to your node and see your files.", Icons.Outlined.CloudOff, onClick = { model.pairing = true }) }
+        if (model.identity == null) Box(Modifier.weight(1f)) { EmptyState(L("Not connected"), L("Tap here to connect to your node and see your files."), Icons.Outlined.CloudOff, onClick = { model.pairing = true }) }
         else if (visible.isEmpty()) Box(Modifier.weight(1f)) {
-            EmptyState(if (query.isNotEmpty()) "No results" else if (deleted) "Trash is empty" else "No files", if (query.isNotEmpty()) "Try another keyword." else if (deleted) "Deleted items will appear here." else "Files saved on your node appear here.",
+            EmptyState(if (query.isNotEmpty()) L("No results") else if (deleted) L("Trash is empty") else L("No files"), if (query.isNotEmpty()) L("Try another keyword.") else if (deleted) L("Deleted items will appear here.") else L("Files saved on your node appear here."),
                 if (query.isNotEmpty()) Icons.Outlined.Search else if (deleted) Icons.Outlined.DeleteOutline else Icons.Outlined.Inbox)
         }
         else {
-            val open: (DriveObject) -> Unit = { if (selecting) chosen = if (it.id in chosen) chosen - it.id else chosen + it.id else if (it.folder && !deleted) { path = it.path; query = "" } else if (!it.folder) { previewItems = visible.filter(Covers::kind); preview = it } }
+            val open: (DriveObject) -> Unit = { if (selecting) chosen = if (it.id in chosen) chosen - it.id else chosen + it.id else if (it.folder && !deleted) { path = it.path; query = "" } else if (!it.folder) { model.openPreview(it, visible.filter(Covers::kind)) } }
             val choose: (DriveObject, String) -> Unit = { item, choice -> selected = item; action = choice }
             // Covers fill their column. A fixed 104 dp cover (the iOS size) left two
             // columns with wide gutters on 360 dp phones, where three did not fit.
@@ -430,22 +433,22 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
         // Selection actions sit in their own bar above the tabs, as on iOS.
         if (selecting) Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(if (chosen.isEmpty()) "Select items" else "${chosen.size} selected", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                IconButton(onClick = { chosen = visible.map { it.id }.toSet() }) { Icon(Icons.Outlined.SelectAll, "Select all") }
+                Text(if (chosen.isEmpty()) L("Select items") else L("{0} selected", chosen.size), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                IconButton(onClick = { chosen = visible.map { it.id }.toSet() }) { Icon(Icons.Outlined.SelectAll, L("Select all")) }
                 val ready = chosen.isNotEmpty() && !model.busy
                 val danger = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.error)
                 if (deleted) {
-                    IconButton(onClick = { batchAction = "Restore" }, enabled = ready) { Icon(Icons.Outlined.Restore, "Restore") }
-                    IconButton(onClick = { batchAction = "Delete permanently" }, enabled = ready, colors = danger) { Icon(Icons.Outlined.DeleteForever, "Delete permanently") }
+                    IconButton(onClick = { batchAction = "Restore" }, enabled = ready) { Icon(Icons.Outlined.Restore, L("Restore")) }
+                    IconButton(onClick = { batchAction = "Delete permanently" }, enabled = ready, colors = danger) { Icon(Icons.Outlined.DeleteForever, L("Delete permanently")) }
                 } else {
                     // A link covers one file or folder, so Share needs exactly one.
-                    IconButton(onClick = { sharing = visible.firstOrNull { it.id in chosen }; selecting = false; chosen = emptySet() }, enabled = chosen.size == 1 && !model.busy) { Icon(Icons.Outlined.Link, "Share") }
-                    IconButton(onClick = { batchAction = "Move" }, enabled = ready) { Icon(Icons.AutoMirrored.Outlined.DriveFileMove, "Move") }
+                    IconButton(onClick = { sharing = visible.firstOrNull { it.id in chosen }; selecting = false; chosen = emptySet() }, enabled = chosen.size == 1 && !model.busy) { Icon(Icons.Outlined.Link, L("Share")) }
+                    IconButton(onClick = { batchAction = "Move" }, enabled = ready) { Icon(Icons.AutoMirrored.Outlined.DriveFileMove, L("Move")) }
                     val copy = if (area == "backups") "Copy to Files" else "Copy"
-                    IconButton(onClick = { batchAction = copy }, enabled = ready) { Icon(Icons.Outlined.ContentCopy, copy) }
-                    IconButton(onClick = { batchAction = "Delete" }, enabled = ready, colors = danger) { Icon(Icons.Outlined.DeleteOutline, "Delete") }
+                    IconButton(onClick = { batchAction = copy }, enabled = ready) { Icon(Icons.Outlined.ContentCopy, L(copy)) }
+                    IconButton(onClick = { batchAction = "Delete" }, enabled = ready, colors = danger) { Icon(Icons.Outlined.DeleteOutline, L("Delete")) }
                 }
-                TextButton(onClick = { selecting = false; chosen = emptySet() }) { Text("Done") }
+                TextButton(onClick = { selecting = false; chosen = emptySet() }) { Text(L("Done")) }
             }
         }
     }
@@ -453,18 +456,18 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
     if (searchDialog) {
         var text by remember { mutableStateOf(query) }
         AlertDialog(onDismissRequest = { searchDialog = false }, text = { Column {
-            OutlinedTextField(text, { text = it }, placeholder = { Text("Keywords") }, singleLine = true)
+            OutlinedTextField(text, { text = it }, placeholder = { Text(L("Keywords")) }, singleLine = true)
             if (area == "files" && !deleted) Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(model.searchContents, { model.searchContents = it; model.setDisplay() }); Text("Search file contents")
+                Checkbox(model.searchContents, { model.searchContents = it; model.setDisplay() }); Text(L("Search file contents"))
             }
-        } }, confirmButton = { TextButton(onClick = { snapshotContents = model.searchContents; query = text.trim(); searchDialog = false }) { Text("Search") } }, dismissButton = { TextButton(onClick = { searchDialog = false }) { Text("Cancel") } })
+        } }, confirmButton = { TextButton(onClick = { snapshotContents = model.searchContents; query = text.trim(); searchDialog = false }) { Text(L("Search")) } }, dismissButton = { TextButton(onClick = { searchDialog = false }) { Text(L("Cancel")) } })
     }
-    if (folderDialog) EditDialog("New folder", "", "Name", { model.mutate("folder_create", area, mapOf("parent_path" to path, "name" to it)) }, { folderDialog = false })
+    if (folderDialog) EditDialog(L("New folder"), "", "Name", { model.mutate("folder_create", area, mapOf("parent_path" to path, "name" to it)) }, { folderDialog = false })
     selected?.let { item ->
         when (action) {
-            "Rename" -> EditDialog("Rename", item.name, save = { model.mutate("object_move", area, mapOf("source_path" to item.path, "destination_parent" to item.parent, "name" to it), item) }, dismiss = { action = "" })
+            "Rename" -> EditDialog(L("Rename"), item.name, save = { model.mutate("object_move", area, mapOf("source_path" to item.path, "destination_parent" to item.parent, "name" to it), item) }, dismiss = { action = "" })
             "Move", "Copy", "Copy to Files", "Restore" -> DestinationDialog(model, item, action, { action = "" })
-            "Delete", "Delete permanently" -> Confirm(action, if (deleted) "Permanently delete ${item.name}? This cannot be undone." else "Move ${item.name} to Trash?", action, {
+            "Delete", "Delete permanently" -> Confirm(action, if (deleted) L("Permanently delete {0}? This cannot be undone.", item.name) else L("Move {0} to Trash?", item.name), action, {
                 model.mutate(if (deleted) "object_purge" else "object_trash", area, mapOf((if (deleted) "trash_path" else "path") to item.readPath), item)
             }, { action = "" })
             "Download" -> LaunchedEffect(item.id) {
@@ -479,25 +482,24 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
             }
         }
     }
-    preview?.let { PreviewScreen(model, it, previewItems) { preview = null; previewItems = emptyList() } }
     sharing?.let { ShareComposer(model, it) { sharing = null } }
     if (batchAction.isNotEmpty()) BatchDialog(model, all.filter { it.id in chosen }, batchAction) { batchAction = ""; chosen = emptySet(); selecting = false }
     if (legacyScan) androidx.compose.ui.window.Dialog(onDismissRequest = { legacyScan = false }, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxSize()) { Column { PageBar("Sign a browser in", { legacyScan = false }); Scanner { legacyCode = it; legacyScan = false } } }
+        Surface(Modifier.fillMaxSize()) { Column { PageBar(L("Sign a browser in"), { legacyScan = false }); Scanner { legacyCode = it; legacyScan = false } } }
     }
-    legacyCode?.let { code -> AlertDialog(onDismissRequest = { legacyCode = null }, title = { Text("Sign this browser in?") }, text = { Text("Only approve a browser whose code you are scanning yourself. This session lasts 15 minutes.") },
+    legacyCode?.let { code -> AlertDialog(onDismissRequest = { legacyCode = null }, title = { Text(L("Sign this browser in?")) }, text = { Text(L("Only approve a browser whose code you are scanning yourself. This session lasts 15 minutes.")) },
         confirmButton = { TextButton(onClick = { legacyCode = null; model.exclusive {
             val envelope = LegacySession.qrEnvelope(code, model.identity!!)
             withContext(Dispatchers.IO) { model.client().call("qr_login_deposit", mapOf("token" to envelope.first, "sealed" to envelope.second)) }
-            model.toast = "Sent to that browser — it should sign in right away."
-        } }) { Text("Sign in") } }, dismissButton = { TextButton(onClick = { legacyCode = null }) { Text("Cancel") } }) }
+            model.toast = L("Sent to that browser — it should sign in right away.")
+        } }) { Text(L("Sign in")) } }, dismissButton = { TextButton(onClick = { legacyCode = null }) { Text(L("Cancel")) } }) }
 }
 
 @Composable private fun FileTile(model: AppModel, item: DriveObject, grid: Boolean, deleted: Boolean, open: () -> Unit, action: (String) -> Unit) {
     var menu by remember { mutableStateOf(false) }
     val icon = when { item.folder -> Icons.Outlined.Folder; item.mime.startsWith("image/") -> Icons.Outlined.Image; item.mime.startsWith("video/") -> Icons.Outlined.PlayCircle; item.mime.startsWith("audio/") -> Icons.Outlined.MusicNote; else -> Icons.Outlined.Description }
     Box {
-        val modifier = Modifier.fillMaxWidth().combinedClickable(enabled = !model.busy, onClick = open, onLongClickLabel = "Actions for ${item.name}", onLongClick = { menu = true })
+        val modifier = Modifier.fillMaxWidth().combinedClickable(enabled = !model.busy, onClick = open, onLongClickLabel = L("Actions for {0}", item.name), onLongClick = { menu = true })
         val secondary = MaterialTheme.colorScheme.onSurfaceVariant
         if (grid) Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             FileCover(model, item, icon, Modifier.fillMaxWidth().aspectRatio(1f).clip(MaterialTheme.shapes.medium), textPreview = true)
@@ -512,7 +514,7 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
                 if (deleted) Text(item.raw.optString("original_path", item.path), maxLines = 1, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.labelMedium, color = secondary)
             }
-            IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "Actions for ${item.name}", tint = secondary) }
+            IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, L("Actions for {0}", item.name), tint = secondary) }
         }
         DropdownMenu(menu, { menu = false }) {
             val choices = if (deleted) listOf("Restore" to Icons.Outlined.Restore, "Delete permanently" to Icons.Outlined.DeleteForever) else buildList {
@@ -526,7 +528,7 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
             }
             choices.forEach { (choice, icon) ->
                 val destructive = choice.startsWith("Delete")
-                DropdownMenuItem(text = { Text(choice) }, leadingIcon = { Icon(icon, null) },
+                DropdownMenuItem(text = { Text(L(choice)) }, leadingIcon = { Icon(icon, null) },
                     colors = if (destructive) MenuDefaults.itemColors(textColor = MaterialTheme.colorScheme.error, leadingIconColor = MaterialTheme.colorScheme.error) else MenuDefaults.itemColors(),
                     enabled = !model.busy, onClick = { menu = false; action(choice) })
             }
@@ -539,10 +541,10 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
     val area = if (action == "Copy to Files") "files" else items.firstOrNull()?.area ?: "files"
     val deleting = action.startsWith("Delete")
     val folders = listOf("/") + model.listing(area).filter { it.folder && (action != "Move" || items.none { selected -> it.path == selected.path || it.path.startsWith(selected.path + "/") }) }.map { it.path }.sorted()
-    AlertDialog(onDismissRequest = dismiss, title = { Text("$action ${items.size} items?") }, text = {
-        if (deleting) Text(if (action == "Delete permanently") "These items will be permanently deleted. This cannot be undone." else "These items will move to Trash.")
+    AlertDialog(onDismissRequest = dismiss, title = { Text(L("{0} {1} items?", L(action), items.size)) }, text = {
+        if (deleting) Text(if (action == "Delete permanently") L("These items will be permanently deleted. This cannot be undone.") else L("These items will move to Trash."))
         else LazyColumn(Modifier.heightIn(max = 320.dp)) { items(folders) { path -> Row(Modifier.fillMaxWidth().clickable { destination = path }, verticalAlignment = Alignment.CenterVertically) { RadioButton(destination == path, { destination = path }); Text(path) } } }
-    }, confirmButton = { TextButton(onClick = { model.mutateMany(action, items, destination); dismiss() }) { Text(action) } }, dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } })
+    }, confirmButton = { TextButton(onClick = { model.mutateMany(action, items, destination); dismiss() }) { Text(L(action)) } }, dismissButton = { TextButton(onClick = dismiss) { Text(L("Cancel")) } })
 }
 
 @Composable private fun DestinationDialog(model: AppModel, item: DriveObject, action: String, dismiss: () -> Unit) {
@@ -550,13 +552,13 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
     var destination by remember { mutableStateOf("/") }
     var name by remember { mutableStateOf(item.name) }
     val folders = listOf("/") + model.listing(area).filter { it.folder && (action != "Move" || (it.path != item.path && !it.path.startsWith(item.path + "/"))) }.map { it.path }.sorted()
-    AlertDialog(onDismissRequest = dismiss, title = { Text(action) }, text = { Column {
-        OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true)
+    AlertDialog(onDismissRequest = dismiss, title = { Text(L(action)) }, text = { Column {
+        OutlinedTextField(name, { name = it }, label = { Text(L("Name")) }, singleLine = true)
         LazyColumn(Modifier.heightIn(max = 300.dp)) { items(folders) { folder -> Row(Modifier.fillMaxWidth().clickable { destination = folder }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) { RadioButton(destination == folder, { destination = folder }); Text(folder) } } }
     } }, confirmButton = { TextButton(onClick = {
         val op = when (action) { "Move" -> "object_move"; "Restore" -> "trash_restore"; "Copy to Files" -> "backup_copy_to_files"; else -> "object_copy" }
         model.mutate(op, item.area, mapOf((if (action == "Restore") "trash_path" else "source_path") to item.readPath, "destination_parent" to destination, "name" to name), item); dismiss()
-    }, enabled = name.isNotBlank()) { Text(action) } }, dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } })
+    }, enabled = name.isNotBlank()) { Text(L(action)) } }, dismissButton = { TextButton(onClick = dismiss) { Text(L("Cancel")) } })
 }
 
 /** A device waiting for approval, as a prominent floating button with its match code. */
@@ -566,8 +568,8 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
         Row(Modifier.padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Outlined.VerifiedUser, null, Modifier.size(28.dp))
             Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-                Text("Approve ${request.optString("label", "new device")}", style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("Match code ${request.optString("verification_code")}", style = MaterialTheme.typography.bodyMedium, fontFamily = FontFamily.Monospace)
+                Text(L("Approve {0}", request.optString("label", L("new device"))), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(L("Match code {0}", request.optString("verification_code")), style = MaterialTheme.typography.bodyMedium, fontFamily = FontFamily.Monospace)
             }
             Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null)
         }

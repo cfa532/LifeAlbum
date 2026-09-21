@@ -19,20 +19,20 @@ struct FileSearchDialog: View {
             Color.black.opacity(0.35).ignoresSafeArea()
             VStack(spacing: 0) {
                 VStack(spacing: 14) {
-                    TextField("Keywords", text: $keywords)
+                    TextField(L("Keywords"), text: $keywords)
                         .textFieldStyle(.roundedBorder)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .focused($keywordsFocused)
                         .submitLabel(.search)
                         .onSubmit { if canSearch { submit() } }
-                        .accessibilityLabel("Search keywords")
+                        .accessibilityLabel(L("Search keywords"))
                     if allowsContentSearch {
-                        Toggle("Search file contents", isOn: $includeContents)
+                        Toggle(L("Search file contents"), isOn: $includeContents)
                             .toggleStyle(SearchCheckboxStyle())
                             .font(.subheadline)
                     } else {
-                        Text("Search backup filenames")
+                        Text(L("Search backup filenames"))
                             .font(.subheadline).foregroundStyle(.secondary)
                     }
                 }
@@ -40,11 +40,11 @@ struct FileSearchDialog: View {
                 Divider()
                 HStack(spacing: 0) {
                     Button { dismiss() } label: {
-                        Text("Cancel").frame(maxWidth: .infinity, minHeight: 44)
+                        Text(L("Cancel")).frame(maxWidth: .infinity, minHeight: 44)
                     }
                     Divider().frame(height: 44)
                     Button(action: submit) {
-                        Text("Search").fontWeight(.semibold)
+                        Text(L("Search")).fontWeight(.semibold)
                             .frame(maxWidth: .infinity, minHeight: 44)
                     }
                     .disabled(!canSearch)
@@ -77,6 +77,6 @@ private struct SearchCheckboxStyle: ToggleStyle {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityValue(configuration.isOn ? "Checked" : "Unchecked")
+        .accessibilityValue(configuration.isOn ? L("Checked") : L("Unchecked"))
     }
 }

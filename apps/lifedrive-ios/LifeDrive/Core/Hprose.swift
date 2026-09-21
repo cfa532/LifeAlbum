@@ -69,10 +69,10 @@ enum HproseError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .malformedResponse: return "The node sent a reply LifeDrive could not read."
+        case .malformedResponse: return L("The node sent a reply LifeDrive could not read.")
         case .remote(let message): return message
         case .transport(let message): return message
-        case .offline: return "This phone is not connected to a network."
+        case .offline: return L("This phone is not connected to a network.")
         }
     }
 }
@@ -211,7 +211,7 @@ struct HproseReader {
         case Tag.result:
             return try reader.readValue()
         case Tag.error:
-            let message = try reader.readValue().stringValue ?? "unknown node error"
+            let message = try reader.readValue().stringValue ?? L("unknown node error")
             throw HproseError.remote(message)
         case Tag.end:
             return .null

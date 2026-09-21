@@ -24,7 +24,7 @@ final class ProviderItem: NSObject, NSFileProviderItem {
 
     var itemIdentifier: NSFileProviderItemIdentifier { Self.identifier(object?.path ?? "/") }
     var parentItemIdentifier: NSFileProviderItemIdentifier { Self.identifier(object?.parentPath ?? "/") }
-    var filename: String { object?.displayName ?? "LifeDrive" }
+    var filename: String { object?.displayName ?? L("LifeDrive") }
     var contentType: UTType {
         if object == nil || object?.isFolder == true { return .folder }
         return UTType(mimeType: object!.mediaType) ?? UTType(filenameExtension: (filename as NSString).pathExtension) ?? .data

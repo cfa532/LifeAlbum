@@ -14,7 +14,7 @@ final class BackupBackgroundExecution {
     private var completion: Completion?
     private var task: BGTask?
     private var latestFraction = 0.0
-    private var latestMessage = "Preparing your backup…"
+    private var latestMessage = L("Preparing your backup…")
     var didStart: (() -> Void)?
     var didExpire: (() -> Void)?
 
@@ -25,15 +25,15 @@ final class BackupBackgroundExecution {
     /// Routine foreground polling must not submit user-visible system jobs.
     func request() -> String {
         guard #available(iOS 26.0, *) else {
-            return "Background backup needs iOS 26 or later. Keep LifeDrive open on this iPhone."
+            return L("Background backup needs iOS 26 or later. Keep LifeDrive open on this iPhone.")
         }
-        if isRequested { return "Background backup is requested." }
+        if isRequested { return L("Background backup is requested.") }
         let id = "uk.inoku.lifedrive.backup." + UUID().uuidString
         let completion = Completion()
         identifier = id
         self.completion = completion
         latestFraction = 0
-        latestMessage = "Preparing your backup…"
+        latestMessage = L("Preparing your backup…")
         let registered = BGTaskScheduler.shared.register(forTaskWithIdentifier: id, using: .main) { [weak self] task in
             Task { @MainActor in
                 guard let self, self.identifier == id else {
@@ -62,18 +62,18 @@ final class BackupBackgroundExecution {
         guard registered else {
             identifier = nil
             self.completion = nil
-            return "Backup will continue while LifeDrive is open."
+            return L("Backup will continue while LifeDrive is open.")
         }
-        let request = BGContinuedProcessingTaskRequest(identifier: id, title: "LifeDrive backup",
+        let request = BGContinuedProcessingTaskRequest(identifier: id, title: L("LifeDrive backup"),
                                                        subtitle: latestMessage)
         request.strategy = .queue
         do {
             try BGTaskScheduler.shared.submit(request)
-            return "Waiting for iOS to allow background backup."
+            return L("Waiting for iOS to allow background backup.")
         } catch {
             identifier = nil
             self.completion = nil
-            return "Backup will continue while LifeDrive is open."
+            return L("Backup will continue while LifeDrive is open.")
         }
     }
 
@@ -84,7 +84,7 @@ final class BackupBackgroundExecution {
         latestMessage = message
         if #available(iOS 26.0, *), let task = task as? BGContinuedProcessingTask {
             task.progress.completedUnitCount = Int64(latestFraction * Double(task.progress.totalUnitCount))
-            task.updateTitle("LifeDrive backup", subtitle: message)
+            task.updateTitle(L("LifeDrive backup"), subtitle: message)
         }
     }
 
@@ -110,7 +110,7 @@ final class BackupBackgroundExecution {
             if uploadedAll {
                 continued.progress.completedUnitCount = continued.progress.totalUnitCount
             } else {
-                continued.updateTitle("LifeDrive progress saved", subtitle: "Remaining files will resume later.")
+                continued.updateTitle(L("LifeDrive progress saved"), subtitle: L("Remaining files will resume later."))
             }
         }
         // The session has either transferred its files or saved its resume

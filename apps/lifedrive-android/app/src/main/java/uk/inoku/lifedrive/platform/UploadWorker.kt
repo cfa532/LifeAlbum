@@ -1,5 +1,7 @@
 package uk.inoku.lifedrive.platform
 
+import uk.inoku.lifedrive.core.L
+
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -29,7 +31,7 @@ object Uploads {
     suspend fun add(context: Context, credential: Credential, uris: List<Uri>, parent: String) = withContext(Dispatchers.IO) {
         queueLock.withLock {
             for (uri in uris) {
-                check(IdentityStore(context).load()?.scope == credential.scope) { "The active identity changed" }
+                check(IdentityStore(context).load()?.scope == credential.scope) { L("The active identity changed") }
                 var filename = "File"
                 context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
                     if (it.moveToFirst()) filename = it.getString(0)
@@ -49,8 +51,8 @@ object Uploads {
                     if (!persistent) preparePayload(context, directory, job)
                     val metadata = File(directory, ".metadata.json")
                     val pending = File(directory, ".metadata.tmp").apply { writeText(job.toString()) }
-                    check(pending.renameTo(metadata)) { "Could not save the upload job" }
-                    check(IdentityStore(context).load()?.scope == credential.scope) { "The active identity changed" }
+                    check(pending.renameTo(metadata)) { L("Could not save the upload job") }
+                    check(IdentityStore(context).load()?.scope == credential.scope) { L("The active identity changed") }
                     enqueue(context, credential.scope, directory.name)
                 } catch (e: Exception) {
                     if (!File(directory, ".metadata.json").exists()) directory.deleteRecursively()
@@ -77,7 +79,7 @@ object Uploads {
             val manager = WorkManager.getInstance(context)
             for (directory in queue(context, credential.scope).listFiles().orEmpty().sortedBy { it.lastModified() }) {
                 if (!File(directory, ".metadata.json").exists()) continue
-                check(IdentityStore(context).load()?.scope == credential.scope) { "The active identity changed" }
+                check(IdentityStore(context).load()?.scope == credential.scope) { L("The active identity changed") }
                 val work = manager.getWorkInfosForUniqueWork(name(credential.scope, directory.name)).get()
                 val retryWaiting = work.none { it.state == WorkInfo.State.RUNNING } &&
                     work.any { it.state == WorkInfo.State.ENQUEUED && it.runAttemptCount > 0 }
@@ -118,8 +120,8 @@ object Uploads {
                         out.write(buffer, 0, count)
                     }
                 }
-            } ?: error("The selected file could not be opened. Select it again to upload.")
-            check(partial.renameTo(file)) { "Could not keep the selected file" }
+            } ?: error(L("The selected file could not be opened. Select it again to upload."))
+            check(partial.renameTo(file)) { L("Could not keep the selected file") }
             return file
         } finally { partial.delete() }
     }
@@ -129,16 +131,16 @@ class UploadWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
     private val account = inputData.getString("scope").orEmpty()
     private val jobID = inputData.getString("job").orEmpty()
     private fun credential() = IdentityStore(applicationContext).load()?.takeIf { it.scope == account }
-        ?: error("The active identity changed")
+        ?: error(L("The active identity changed"))
 
     private fun notification(status: String, progress: Int): android.app.Notification {
         val manager = applicationContext.getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(NotificationChannel("uploads", "LifeDrive uploads", NotificationManager.IMPORTANCE_LOW))
+        manager.createNotificationChannel(NotificationChannel("uploads", L("LifeDrive uploads"), NotificationManager.IMPORTANCE_LOW))
         val open = PendingIntent.getActivity(applicationContext, 0, Intent(applicationContext, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val note = NotificationCompat.Builder(applicationContext, "uploads").setSmallIcon(R.drawable.ic_lifedrive)
             .setContentTitle("LifeDrive · Uploads").setContentText(status).setContentIntent(open)
             .setOngoing(true).setOnlyAlertOnce(true).setProgress(100, progress, progress == 0)
-            .addAction(0, "Pause", WorkManager.getInstance(applicationContext).createCancelPendingIntent(id)).build()
+            .addAction(0, L("Pause"), WorkManager.getInstance(applicationContext).createCancelPendingIntent(id)).build()
         return note
     }
     private suspend fun report(status: String, progress: Int = 0) {
@@ -153,7 +155,7 @@ class UploadWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
         if (!metadata.exists()) return@withContext Result.success()
         try {
             val held = credential()
-            report("Waiting to upload…")
+            report(L("Waiting to upload…"))
             val finished = withTimeoutOrNull(8 * 60_000L) { Uploads.transferLock.withLock {
                 // A replaced retry can finish before cancellation reaches it.
                 // Its successor must not reopen a payload already uploaded.
@@ -166,7 +168,7 @@ class UploadWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
                 credential()
                 DriveClient(applicationContext, held).upload(file, job.getString("parent"), checkpointKey = directory.name) { done, total ->
                     credential()
-                    report(if (done == total) "Saving ${file.name}…" else "Uploading ${file.name} · ${percent(done, total)}%", percent(done, total))
+                    report(if (done == total) "Saving ${file.name}…" else L("Uploading {0} · {1}%", file.name, percent(done, total)), percent(done, total))
                 }
                 credential()
                 directory.deleteRecursively()
@@ -177,7 +179,7 @@ class UploadWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
         catch (e: Exception) {
             val retry = runAttemptCount < 5 && e !is SecurityException && e !is IllegalArgumentException && runCatching { credential() }.isSuccess
             val reason = e.message.orEmpty().take(300)
-            val status = if (retry) "Retrying upload automatically. $reason" else "Upload stopped. It retries when you next open LifeDrive. $reason"
+            val status = if (retry) L("Retrying upload automatically. {0}", reason) else L("Upload stopped. It retries when you next open LifeDrive. {0}", reason)
             // Keep the reason when WorkManager clears transient progress between retries.
             if (directory.exists()) runCatching { File(directory, ".last-error").writeText(reason) }
             setProgress(workDataOf("status" to status))

@@ -29,7 +29,7 @@ data class Credential(val json: JSONObject) {
     val seed get() = un64(json.getString("seed"))
     val user get() = json.optString("user_id")
     val device get() = json.optString("device_id")
-    val label get() = json.optString("label", "My Android")
+    val label get() = json.optString("label", L("My Android"))
     val admin get() = json.optBoolean("administrator")
     val manager get() = admin || json.optBoolean("manage_devices")
     val scope get() = hex(sha("$APP_ID:$node:$user:${json.optString("drive_mid")}:$device".toByteArray()))
@@ -56,7 +56,7 @@ class IdentityStore(context: Context) {
     }
     @Synchronized fun save(credential: Credential, account: String = "active") {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding"); cipher.init(Cipher.ENCRYPT_MODE, key()); cipher.updateAAD(account.toByteArray())
-        check(prefs.edit().putString(account, b64(cipher.iv + cipher.doFinal(credential.json.toString().toByteArray()))).commit()) { "Could not save device identity" }
+        check(prefs.edit().putString(account, b64(cipher.iv + cipher.doFinal(credential.json.toString().toByteArray()))).commit()) { L("Could not save device identity") }
     }
     @Synchronized fun forget() { check(prefs.edit().clear().commit()) }
     @Synchronized fun remove(account: String) { prefs.edit().remove(account).commit() }
@@ -68,7 +68,7 @@ class HouseholdClient(val credential: Credential, private val context: Context) 
     suspend fun probeNode() {
         if (credential.transport in listOf("leither", "legacy")) {
             try {
-                check(Http.rpc(resolver.current(), "GetVar", listOf("", "hostid"), 8000)?.toString() == credential.node) { "Your node could not be reached." }
+                check(Http.rpc(resolver.current(), "GetVar", listOf("", "hostid"), 8000)?.toString() == credential.node) { L("Your node could not be reached.") }
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { resolver.retire(); throw e }
         } else {
@@ -106,25 +106,25 @@ class HouseholdClient(val credential: Credential, private val context: Context) 
     }
     companion object {
         suspend fun pair(context: Context, text: String, displayName: String, label: String, waiting: suspend (String) -> Unit): Credential {
-            check(text.toByteArray().size < 65536) { "Invitation is too large" }
+            check(text.toByteArray().size < 65536) { L("Invitation is too large") }
             val invite = JSONObject(text)
             val kind = invite.optString("type")
             if (kind == "lifedrive-device-identity") return LegacySession.install(context, invite)
-            check(kind in listOf("lifedrive-node-setup", "lifedrive-household-invite", "lifedrive-user-identity") && invite.optInt("version") == 1 && invite.optString("app_id") == APP_ID) { "This is not a valid node or user invitation." }
+            check(kind in listOf("lifedrive-node-setup", "lifedrive-household-invite", "lifedrive-user-identity") && invite.optInt("version") == 1 && invite.optString("app_id") == APP_ID) { L("This is not a valid node or user invitation.") }
             val uri = Uri.parse(invite.getString("endpoint"))
-            check(uri.host != null && uri.userInfo == null && uri.query == null && uri.fragment == null && uri.path.orEmpty() in listOf("", "/")) { "Invalid node address" }
-            check(invite.getString("node_id").matches(Regex("[A-Za-z0-9_-]{27}"))) { "Invalid node ID" }
+            check(uri.host != null && uri.userInfo == null && uri.query == null && uri.fragment == null && uri.path.orEmpty() in listOf("", "/")) { L("Invalid node address") }
+            check(invite.getString("node_id").matches(Regex("[A-Za-z0-9_-]{27}"))) { L("Invalid node ID") }
             if (invite.optString("transport") == "leither") {
-                check(uri.scheme in listOf("http", "https") && un64(invite.getString("transport_key")).size == 32) { "Invalid node transport" }
-            } else check(uri.scheme == "https" && invite.getString("certificate_sha256").matches(Regex("[A-Fa-f0-9]{64}"))) { "A pinned secure node address is required" }
-            check(label.isNotBlank() && label.toByteArray().size <= 240 && label.none { it == '\n' || it == '\r' || it == '\u0000' }) { "Enter a shorter device name on one line." }
+                check(uri.scheme in listOf("http", "https") && un64(invite.getString("transport_key")).size == 32) { L("Invalid node transport") }
+            } else check(uri.scheme == "https" && invite.getString("certificate_sha256").matches(Regex("[A-Fa-f0-9]{64}"))) { L("A pinned secure node address is required") }
+            check(label.isNotBlank() && label.toByteArray().size <= 240 && label.none { it == '\n' || it == '\r' || it == '\u0000' }) { L("Enter a shorter device name on one line.") }
             val id = invite.getString("request_id"); val secret = invite.getString("secret")
-            check(id.isNotBlank() && secret.isNotBlank()) { "Incomplete invitation" }
+            check(id.isNotBlank() && secret.isNotBlank()) { L("Incomplete invitation") }
             val store = IdentityStore(context); val account = "pending-${hex(sha(id.toByteArray()))}"
             val pending = store.load(account) ?: Credential(obj("node_id" to invite.getString("node_id"), "endpoint" to invite.getString("endpoint"),
                 "transport" to invite.optString("transport"), "transport_key" to invite.optString("transport_key"), "certificate_sha256" to invite.optString("certificate_sha256").lowercase(),
                 "seed" to b64(randomBytes(32)), "label" to label))
-            check(pending.node == invite.getString("node_id") && pending.transportKey == invite.optString("transport_key") && pending.fingerprint == invite.optString("certificate_sha256").lowercase() && pending.endpoint == invite.getString("endpoint").trimEnd('/')) { "Invitation identity changed" }
+            check(pending.node == invite.getString("node_id") && pending.transportKey == invite.optString("transport_key") && pending.fingerprint == invite.optString("certificate_sha256").lowercase() && pending.endpoint == invite.getString("endpoint").trimEnd('/')) { L("Invitation identity changed") }
             store.save(pending, account)
             val client = HouseholdClient(pending, context)
             val op = when (kind) { "lifedrive-node-setup" -> "setup.claim"; "lifedrive-household-invite" -> "member.accept"; else -> "devices.request_binding" }
@@ -135,7 +135,7 @@ class HouseholdClient(val credential: Credential, private val context: Context) 
                     result = client.call("devices.binding_status", mapOf("request_id" to id))
                 }
             }
-            listOf("user_id", "device_id", "drive_mid", "identity_mid").forEach { check(result.optString(it).isNotBlank()) { "The node has not completed setup" }; pending.json.put(it, result.getString(it)) }
+            listOf("user_id", "device_id", "drive_mid", "identity_mid").forEach { check(result.optString(it).isNotBlank()) { L("The node has not completed setup") }; pending.json.put(it, result.getString(it)) }
             listOf("display_name", "administrator", "manage_devices").forEach { if (result.has(it)) pending.json.put(it, result.get(it)) }
             currentCoroutineContext().ensureActive()
             store.save(pending); store.remove(account)
@@ -169,14 +169,14 @@ private class Envelope(node: String, serverKey: String, proof: JSONObject) {
 fun browserCode(text: String, credential: Credential): Map<String, String> {
     check(text.toByteArray().size < 4096)
     val uri = Uri.parse(text)
-    check(uri.scheme == "lifedrive" && uri.host == "browser-pair" && uri.path == "/v1" && uri.userInfo == null) { "Scan the code shown by LifeDrive in your browser." }
+    check(uri.scheme == "lifedrive" && uri.host == "browser-pair" && uri.path == "/v1" && uri.userInfo == null) { L("Scan the code shown by LifeDrive in your browser.") }
     val fields = uri.queryParameterNames.associateWith { check(uri.getQueryParameters(it).size == 1); uri.getQueryParameter(it).orEmpty() }
-    check(fields["n"] == credential.node && fields["a"] == APP_ID && fields["t"] == credential.transportKey) { "This code belongs to a different LifeDrive node." }
+    check(fields["n"] == credential.node && fields["a"] == APP_ID && fields["t"] == credential.transportKey) { L("This code belongs to a different LifeDrive node.") }
     val id = fields.getValue("r"); val key = fields.getValue("k"); val expiry = fields.getValue("x"); val label = fields.getValue("l"); val signature = fields.getValue("s")
-    check(id.matches(Regex("[A-Za-z0-9_-]{43}")) && un64(key).size == 32 && un64(signature).size == 64 && label.isNotBlank() && label.toByteArray().size <= 240 && label.none { it == '\n' || it == '\r' || it == '\u0000' }) { "Invalid browser code" }
+    check(id.matches(Regex("[A-Za-z0-9_-]{43}")) && un64(key).size == 32 && un64(signature).size == 64 && label.isNotBlank() && label.toByteArray().size <= 240 && label.none { it == '\n' || it == '\r' || it == '\u0000' }) { L("Invalid browser code") }
     val now = System.currentTimeMillis() / 1000
-    check(expiry.toLong() in (now + 1)..(now + 600)) { "This code expired. Show a new code in the browser." }
+    check(expiry.toLong() in (now + 1)..(now + 600)) { L("This code expired. Show a new code in the browser.") }
     val proof = listOf("lifedrive-browser-pair/v1", id, credential.node, APP_ID, key, expiry, label).joinToString("\n").toByteArray()
-    check(Ed25519Signer().run { init(false, Ed25519PublicKeyParameters(un64(key), 0)); update(proof, 0, proof.size); verifySignature(un64(signature)) }) { "Invalid browser signature" }
+    check(Ed25519Signer().run { init(false, Ed25519PublicKeyParameters(un64(key), 0)); update(proof, 0, proof.size); verifySignature(un64(signature)) }) { L("Invalid browser signature") }
     return mapOf("request_id" to id, "public_key" to key, "signature" to signature, "expires" to expiry, "label" to label)
 }

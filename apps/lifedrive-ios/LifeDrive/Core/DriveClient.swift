@@ -131,7 +131,7 @@ actor DriveClient {
             var scoped = values
             scoped["storage_area"] = storageArea
             let result = try await household.call(entry, scoped, chunk: chunk)
-            guard !(storageArea == "backups" || ["drive_open", "drive_list", "access_check", "trash_list", "upload_begin", "upload_complete"].contains(entry)) || result["storage_area"]?.stringValue == storageArea else { throw HouseholdError("Update your LifeDrive node to use separate Files and backup storage.") }
+            guard !(storageArea == "backups" || ["drive_open", "drive_list", "access_check", "trash_list", "upload_begin", "upload_complete"].contains(entry)) || result["storage_area"]?.stringValue == storageArea else { throw HouseholdError(L("Update your LifeDrive node to use separate Files and backup storage.")) }
             let rows = (result["objects"]?.listValue ?? []) + (result["object"].map { [$0] } ?? [])
             for row in rows {
                 if let id = row["logical_id"]?.stringValue, let revision = row["revision"]?.stringValue,
@@ -141,7 +141,7 @@ actor DriveClient {
             }
             return result
         }
-        guard storageArea == "files" else { throw HouseholdError("Pair a household node to use separate backup storage.") }
+        guard storageArea == "files" else { throw HouseholdError(L("Pair a household node to use separate backup storage.")) }
         let sid = try await session.sessionID()
         guard let node = await endpoint.current() else { throw LifeDriveError.node("lifedrive.node.unresolved") }
         var request = values
@@ -158,7 +158,7 @@ actor DriveClient {
     }
 
     func householdCall(_ op: String, _ values: [String: String] = [:]) async throws -> [String: HproseValue] {
-        guard let household else { throw HouseholdError("Pair a household node to manage devices.") }
+        guard let household else { throw HouseholdError(L("Pair a household node to manage devices.")) }
         return try await household.call(op, values)
     }
 
@@ -208,8 +208,8 @@ actor DriveClient {
             let rows = record["objects"]?.listValue ?? []
             objects.append(contentsOf: rows.compactMap { tagged($0) })
             cursor = record["next_cursor"]?.stringValue ?? ""
-            if cursor.isEmpty && requireComplete && record["truncated"]?.boolValue == true { throw HouseholdError("The node returned an incomplete listing.") }
-            if !cursor.isEmpty && !seen.insert(cursor).inserted { throw HouseholdError("The node repeated a listing page.") }
+            if cursor.isEmpty && requireComplete && record["truncated"]?.boolValue == true { throw HouseholdError(L("The node returned an incomplete listing.")) }
+            if !cursor.isEmpty && !seen.insert(cursor).inserted { throw HouseholdError(L("The node repeated a listing page.")) }
             try Task.checkCancellation()
         } while !cursor.isEmpty
         return objects
@@ -233,13 +233,13 @@ actor DriveClient {
                     reply["status"]?.stringValue == "pending")
         }
         guard reply["content_id"]?.stringValue == object.contentID else {
-            throw HouseholdError("This video's contents have changed.")
+            throw HouseholdError(L("This video's contents have changed."))
         }
         let data: Data?
         if case .bytes(let bytes) = reply["bytes"] { data = bytes }
         else { data = reply["bytes"]?.stringValue.flatMap { Data(base64Encoded: $0) } }
         guard let data, !data.isEmpty, data.count <= 128 * 1024 else {
-            throw HouseholdError("The node returned an invalid video poster.")
+            throw HouseholdError(L("The node returned an invalid video poster."))
         }
         return (data, 0, false)
     }
@@ -262,24 +262,24 @@ actor DriveClient {
     /// Bounded reads for the Files extension, tied to this client's credential.
     func readRange(_ path: String, offset: Int64, count: Int64, contentID: String = "") async throws -> Data {
         guard offset >= 0, count > 0, count <= 1 << 20 else {
-            throw HouseholdError("This file cannot be read through Files.")
+            throw HouseholdError(L("This file cannot be read through Files."))
         }
         if let household { return try await household.fileRange(path, start: offset, count: count, area: storageArea, contentID: contentID) }
         let result = try await run("file_read", ["path": path, "start": String(offset), "count": String(min(count, 524_288))])
-        guard case .bytes(let bytes) = result["bytes"] else { throw HouseholdError("The node could not read this file range.") }
+        guard case .bytes(let bytes) = result["bytes"] else { throw HouseholdError(L("The node could not read this file range.")) }
         return bytes
     }
 
     /// Bounded preview ranges use the listed CID directly. Pending ingress and
     /// legacy files retain the signed 512 KiB read path.
     func readPreviewRange(_ path: String, offset: Int64, count: Int64, contentID: String = "") async throws -> Data {
-        guard offset >= 0, count > 0, count <= 524_288 else { throw HouseholdError("Invalid preview range.") }
+        guard offset >= 0, count > 0, count <= 524_288 else { throw HouseholdError(L("Invalid preview range.")) }
         if let household { return try await household.fileRange(path, start: offset, count: count, area: storageArea, contentID: contentID) }
         let result = try await run("file_read", ["path": path, "start": String(offset), "count": String(count)])
         let bytes: Data?
         if case .bytes(let data) = result["bytes"] { bytes = data }
         else { bytes = result["bytes"]?.stringValue.flatMap { Data(base64Encoded: $0) } }
-        guard let bytes, bytes.count <= Int(count) else { throw HouseholdError("Invalid preview response.") }
+        guard let bytes, bytes.count <= Int(count) else { throw HouseholdError(L("Invalid preview response.")) }
 #if DEBUG
         previewReadBytes += bytes.count
 #endif
@@ -325,7 +325,7 @@ actor DriveClient {
         try Task.checkCancellation()
         try validateAccess()
         if storageArea == "backups" && !stagesBackupsOnNode {
-            throw HouseholdError("Update your LifeDrive node to enable upload-first backups.")
+            throw HouseholdError(L("Update your LifeDrive node to enable upload-first backups."))
         }
         let handle = try FileHandle(forReadingFrom: fileURL)
         defer { try? handle.close() }
@@ -344,7 +344,7 @@ actor DriveClient {
                 ])
                 guard status["size"]?.intValue == size,
                       let offset = status["next_offset"]?.intValue, offset >= 0, offset <= size else {
-                    throw HouseholdError("The node returned invalid upload progress.")
+                    throw HouseholdError(L("The node returned invalid upload progress."))
                 }
                 if storageArea != "backups" || status["node_staging"]?.boolValue == true {
                     resumedOffset = offset
@@ -494,11 +494,11 @@ actor DriveClient {
 
     /// Retain immutable blocks on the recipient's node. No phone upload is involved.
     func pinSharedCID(_ cid: String, name: String) async throws {
-        guard Self.validSharedCID(cid) else { throw HouseholdError("Invalid IPFS CID.") }
+        guard Self.validSharedCID(cid) else { throw HouseholdError(L("Invalid IPFS CID.")) }
         if let household {
             let result = try await household.call("ipfs_pin", ["cid": cid, "name": name])
             guard result["pinned"]?.boolValue == true else {
-                throw HouseholdError("The node did not confirm that this file was pinned.")
+                throw HouseholdError(L("The node did not confirm that this file was pinned."))
             }
         } else {
             let sid = try await session.sessionID()
@@ -507,7 +507,7 @@ actor DriveClient {
                 .string(sid), .bool(true), .string("/ipfs/" + cid),
             ])
             do { _ = try await run("ipfs_import", ["cid": cid, "name": name]) }
-            catch { throw HouseholdError("The CID was pinned, but could not be added to Files. Update your node or choose another name, then retry. \(error.localizedDescription)") }
+            catch { throw HouseholdError(L("The CID was pinned, but could not be added to Files. Update your node or choose another name, then retry. {0}", error.localizedDescription)) }
         }
     }
 

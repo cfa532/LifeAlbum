@@ -1,3 +1,4 @@
+import { t } from "./i18n";
 import { configureNodeConnection, nodeRequest, NodeTransportError, nodeResponded, stopNodeConnection } from "./nodeConnection";
 // Persist only this browser's approved session, never the phone's identity.
 import { sealHousehold } from "./householdTransport";
@@ -8,7 +9,7 @@ export type HouseholdBinding = { user_id: string; device_id: string; node_id: st
 export type Invitation = { type: string; transport?: string; transport_key?: string; version: number; request_id: string; secret: string; node_id: string; endpoint: string; app_id: string; expires: number };
 type Saved = { privateKey: Uint8Array; publicKey: string; invitation: Invitation; binding?: HouseholdBinding; expiresAt?: number };
 let saved: Saved | undefined;
-export class ContentChanged extends Error { constructor() { super("The drive changed. Refresh it before retrying; local files are preserved."); } }
+export class ContentChanged extends Error { constructor() { super(t("The drive changed. Refresh it before retrying; local files are preserved.")); } }
 let observedScope = "", observedGeneration = "0";
 export function householdScope() { const b=saved?.binding;return b?`${b.node_id}:${b.user_id}:${b.drive_mid}`:""; }
 function newer(a:string,b:string) { return a.length>b.length || (a.length===b.length&&a>b); }
@@ -27,7 +28,7 @@ function acceptGeneration(result:{content_generation?:string;content_reset_mode?
   // Replies without a generation (refusals before the device is identified,
   // such as a revoked device) are not fenced; their own error must surface.
   if(!householdScope()||result.content_generation===undefined)return;
-  const received=result.content_generation;if(!/^(0|[1-9][0-9]{0,19})$/.test(received))throw new Error("Invalid drive generation");
+  const received=result.content_generation;if(!/^(0|[1-9][0-9]{0,19})$/.test(received))throw new Error(t("Invalid drive generation"));
   const current=householdGeneration();
   if(newer(received,current)){localStorage.setItem(`lifedrive.generation:${householdScope()}:${received}`,result.content_reset_mode??"rebuild");householdGeneration();throw new ContentChanged()}
   if(received!==current||sent!==current)throw new ContentChanged();
@@ -35,7 +36,7 @@ function acceptGeneration(result:{content_generation?:string;content_reset_mode?
 const sessionScope = `${LIFEDRIVE_APP_ID}:${new URLSearchParams(location.search).get("n") || location.origin}`;
 const sessionStore = "sessions";
 export class HouseholdSessionEnded extends Error {
-  constructor() { super("This browser’s session expired or was removed. Scan a new code with your phone to pair again."); }
+  constructor() { super(t("This browser’s session expired or was removed. Scan a new code with your phone to pair again.")); }
 }
 
 async function sessionDatabase(): Promise<IDBDatabase> {
@@ -43,7 +44,7 @@ async function sessionDatabase(): Promise<IDBDatabase> {
     const request = indexedDB.open("lifedrive-browser-sessions-v1", 1);
     request.onupgradeneeded = () => request.result.createObjectStore(sessionStore);
     request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(new Error("This browser could not open its saved session. Allow site storage to stay paired."));
+    request.onerror = () => reject(new Error(t("This browser could not open its saved session. Allow site storage to stay paired.")));
   });
 }
 
@@ -65,7 +66,7 @@ async function storedSession(mode: "read" | "save" | "refresh" | "delete", value
       } else if (mode === "delete" && (!value || result?.publicKey === value.publicKey)) records.delete(sessionScope);
     };
     transaction.oncomplete = () => { database.close(); resolve(result); };
-    transaction.onabort = transaction.onerror = () => { database.close(); reject(new Error("This browser could not save its session. Allow site storage to stay paired.")); };
+    transaction.onabort = transaction.onerror = () => { database.close(); reject(new Error(t("This browser could not save its session. Allow site storage to stay paired."))); };
   });
 }
 function base64url(bytes: Uint8Array) { let binary="";for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(binary).replaceAll("+","-").replaceAll("/","_").replace(/=+$/,""); }
@@ -73,7 +74,7 @@ export function householdNonce() { return base64url(crypto.getRandomValues(new U
 async function store(value?: Saved) {
   // A QR request is not an approved session. It stays in memory until approval.
   if (value?.binding) {
-    if (!value.expiresAt) throw new Error("Update your node’s identity service to keep this browser paired for seven days of inactivity.");
+    if (!value.expiresAt) throw new Error(t("Update your node’s identity service to keep this browser paired for seven days of inactivity."));
     await storedSession("save", value);
   }
 }
@@ -108,10 +109,10 @@ export async function forgetHouseholdDevice() {
 }
 
 async function acceptResponse<T>(current: Saved, result: {success?: boolean; data?: unknown; session_expires_at?: number; content_generation?:string; content_reset_mode?:string; error?: {code?: string}}, sent:string): Promise<T> {
-  if (saved !== current) throw new Error("This browser’s pairing changed. Please try again.");
+  if (saved !== current) throw new Error(t("This browser’s pairing changed. Please try again."));
   acceptGeneration(result,sent);
   if (result.success !== true) {
-    const code = result.error?.code || "The node refused this request.";
+    const code = result.error?.code || t("The node refused this request.");
     if (current.binding && (code === "device access revoked or not enrolled" || code === "browser access revoked")) {
       if (saved === current) await forgetHouseholdDevice();
       throw new HouseholdSessionEnded();
@@ -129,10 +130,10 @@ export async function beginBrowserPairing(label: string) {
   const nodeID = new URLSearchParams(location.search).get("n");
   if (nodeID) await useNode(nodeID);
   const info = await runPublic<{node_id:string;app_id:string;transport_key:string;browser_pairing:number;browser_idle_seconds?:number}>("household_info");
-  if (info.browser_pairing !== 1 || info.app_id !== LIFEDRIVE_APP_ID || (nodeID && info.node_id !== nodeID)) throw new Error("Update the node’s household service to enable browser pairing.");
-  if (info.browser_idle_seconds !== 7*24*60*60) throw new Error("Update your node’s identity service to keep this browser paired for seven days of inactivity.");
+  if (info.browser_pairing !== 1 || info.app_id !== LIFEDRIVE_APP_ID || (nodeID && info.node_id !== nodeID)) throw new Error(t("Update the node’s household service to enable browser pairing."));
+  if (info.browser_idle_seconds !== 7*24*60*60) throw new Error(t("Update your node’s identity service to keep this browser paired for seven days of inactivity."));
   label = label.trim();
-  if (!label || label.length > 80 || new TextEncoder().encode(label).length > 240 || /[\r\n\0]/.test(label)) throw new Error("Enter a browser name of up to 80 characters.");
+  if (!label || label.length > 80 || new TextEncoder().encode(label).length > 240 || /[\r\n\0]/.test(label)) throw new Error(t("Enter a browser name of up to 80 characters."));
   await forgetHouseholdDevice();
   const privateKey = ed25519.utils.randomSecretKey();
   const publicKey = base64url(ed25519.getPublicKey(privateKey));
@@ -151,9 +152,9 @@ export async function beginBrowserPairing(label: string) {
 
 export async function finishBrowserPairing() {
   const current = saved;
-  if (!current || current.invitation.type !== "lifedrive-browser-pair") throw new Error("Show a new browser code.");
+  if (!current || current.invitation.type !== "lifedrive-browser-pair") throw new Error(t("Show a new browser code."));
   const result = await householdCall<HouseholdBinding & {status?:string}>("devices.browser_status",{request_id:current.invitation.request_id});
-  if (saved !== current) throw new Error("Browser code replaced.");
+  if (saved !== current) throw new Error(t("Browser code replaced."));
   if (result.user_id) { current.binding = result; await store(current); }
   return result;
 }
@@ -181,7 +182,7 @@ export async function householdCall<T = Record<string, unknown>>(op: string, val
 }
 async function householdCallOnce<T>(op:string,values:Record<string,string>,chunk?:Uint8Array):Promise<T> {
   const current = saved;
-  if (!current) throw new Error("Pair this browser from your mobile app first.");
+  if (!current) throw new Error(t("Pair this browser from your mobile app first."));
   if (current.binding && current.expiresAt && current.expiresAt <= Date.now()) {
     // Another tab may have used the same session while this tab was asleep.
     const latest = await storedSession("read");
@@ -189,7 +190,7 @@ async function householdCallOnce<T>(op:string,values:Record<string,string>,chunk
     else { await forgetHouseholdDevice(); throw new HouseholdSessionEnded(); }
   }
   const endpoint = new URL(current.invitation.endpoint);
-  if (current.invitation.transport !== "leither" && (endpoint.protocol !== "https:" || endpoint.origin !== location.origin)) throw new Error("Open this household’s secure address before importing its invitation.");
+  if (current.invitation.transport !== "leither" && (endpoint.protocol !== "https:" || endpoint.origin !== location.origin)) throw new Error(t("Open this household’s secure address before importing its invitation."));
   const sent=householdGeneration();
   if(values.content_generation!==undefined&&values.content_generation!==sent)throw new ContentChanged();
   values={...values,content_generation:sent,operation_id:values.operation_id??householdNonce()};
@@ -216,11 +217,11 @@ async function householdCallOnce<T>(op:string,values:Record<string,string>,chunk
   return acceptResponse<T>(current, result, sent);
 }
 export async function pairHousehold(text: string, label: string) {
-  if (text.length > 65536) throw new Error("Invitation is too large.");
+  if (text.length > 65536) throw new Error(t("Invitation is too large."));
   const invitation = JSON.parse(text) as Invitation;
-  if (invitation.type !== "lifedrive-user-identity" || invitation.version !== 1 || !invitation.request_id || !invitation.secret || !invitation.node_id) throw new Error("Use Add my device in the mobile app to create this invitation.");
+  if (invitation.type !== "lifedrive-user-identity" || invitation.version !== 1 || !invitation.request_id || !invitation.secret || !invitation.node_id) throw new Error(t("Use Add my device in the mobile app to create this invitation."));
   const endpoint = new URL(invitation.endpoint);
-  if (invitation.app_id !== LIFEDRIVE_APP_ID || (invitation.transport !== "leither" && (endpoint.protocol !== "https:" || endpoint.origin !== location.origin)) || endpoint.username || endpoint.password || endpoint.search || endpoint.hash) throw new Error("Open the secure address shown in the invitation, then import it there.");
+  if (invitation.app_id !== LIFEDRIVE_APP_ID || (invitation.transport !== "leither" && (endpoint.protocol !== "https:" || endpoint.origin !== location.origin)) || endpoint.username || endpoint.password || endpoint.search || endpoint.hash) throw new Error(t("Open the secure address shown in the invitation, then import it there."));
   if (!saved) await loadHousehold();
   if (!saved || saved.invitation.request_id !== invitation.request_id) {
     const privateKey = ed25519.utils.randomSecretKey();
@@ -232,7 +233,7 @@ export async function pairHousehold(text: string, label: string) {
   return response;
 }
 export async function finishHouseholdBinding() {
-  if (!saved) throw new Error("Import an invitation first.");
+  if (!saved) throw new Error(t("Import an invitation first."));
   const result = await householdCall<HouseholdBinding & { status?: string; verification_code?: string }>("devices.binding_status", { request_id: saved.invitation.request_id });
   if (result.user_id) { saved.binding = result; await store(saved); }
   return result;
@@ -249,7 +250,7 @@ export async function householdFile(path: string, area: "files" | "backups" = "f
   const result = await householdCall<{url?:string;ticket?:string}>("file.ticket", {path, storage_area: area});
   let url=result.url;
   if(!url){
-    if(!result.ticket)throw new Error("No file ticket returned");
+    if(!result.ticket)throw new Error(t("No file ticket returned"));
     const query=new URLSearchParams({aid:LIFEDRIVE_APP_ID,ver:"last",entry:"household_file",ticket:result.ticket});
     url=`${nodeUrl()}/entry?${query}`;
   }

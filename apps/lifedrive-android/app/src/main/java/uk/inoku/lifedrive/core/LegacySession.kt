@@ -18,12 +18,12 @@ object LegacySession {
     private val sessions = ConcurrentHashMap<String, Session>()
     private val mutex = Mutex()
     fun install(context: Context, raw: JSONObject): Credential {
-        check(raw.optInt("version") == 1 && raw.optString("key_type") == "sodiumv2" && raw.optString("app_id") == APP_ID) { "That is not a valid LifeDrive device identity." }
+        check(raw.optInt("version") == 1 && raw.optString("key_type") == "sodiumv2" && raw.optString("app_id") == APP_ID) { L("That is not a valid LifeDrive device identity.") }
         val uid = raw.getString("uid"); val node = raw.getString("node_id")
-        check(uid.matches(Regex("[A-Za-z0-9_-]{27}")) && node.matches(Regex("[A-Za-z0-9_-]{27}"))) { "Invalid identity or node ID" }
+        check(uid.matches(Regex("[A-Za-z0-9_-]{27}")) && node.matches(Regex("[A-Za-z0-9_-]{27}"))) { L("Invalid identity or node ID") }
         val secret = un64(raw.getString("private_key")); check(secret.size == 32 || secret.size == 64)
         val seed = secret.copyOfRange(0, 32); val public = Ed25519PrivateKeyParameters(seed, 0).generatePublicKey().encoded
-        check(public.contentEquals(un64(raw.getString("public_key")))) { "The identity’s public and private keys do not match." }
+        check(public.contentEquals(un64(raw.getString("public_key")))) { L("The identity’s public and private keys do not match.") }
         val label = raw.getString("label"); check(label.isNotBlank() && label.length <= 80)
         val held = Credential(obj("transport" to "legacy", "endpoint" to "", "node_id" to node, "user_id" to uid,
             "device_id" to b64(public), "label" to label, "seed" to b64(seed), "signer_info" to raw.getString("signer_info"), "public_username" to raw.optString("public_username")))
@@ -40,15 +40,15 @@ object LegacySession {
     private suspend fun sid(credential: Credential, resolver: NodeResolver): String = mutex.withLock {
         sessions[credential.scope]?.takeIf { System.currentTimeMillis() - it.at < 45 * 60_000 }?.let { return@withLock it.sid }
         val origin = resolver.current()
-        val record = Http.rpc(origin, "LoginWithPPT", listOf(passport(credential))) as? JSONObject ?: error("Invalid login reply")
+        val record = Http.rpc(origin, "LoginWithPPT", listOf(passport(credential))) as? JSONObject ?: error(L("Invalid login reply"))
         val id = record.optString("Sid", record.optString("sid")); val uid = record.optString("Uid", record.optString("uid"))
-        check(id.isNotEmpty() && uid.isNotEmpty()) { "The node did not accept this identity." }
-        if (uid != credential.user) { runCatching { Http.rpc(origin, "Logout", listOf(id, "LifeDrive rejected inconsistent key identity")) }; error("The node returned a different identity.") }
+        check(id.isNotEmpty() && uid.isNotEmpty()) { L("The node did not accept this identity.") }
+        if (uid != credential.user) { runCatching { Http.rpc(origin, "Logout", listOf(id, "LifeDrive rejected inconsistent key identity")) }; error(L("The node returned a different identity.")) }
         sessions[credential.scope] = Session(id, System.currentTimeMillis()); id
     }
     suspend fun call(credential: Credential, resolver: NodeResolver, op: String, values: Map<String, String>, chunk: ByteArray?): JSONObject {
         if (op == "ipfs_pin") {
-            val cid = values.getValue("cid"); check(uk.inoku.lifedrive.platform.validCID(cid)) { "Invalid IPFS CID" }
+            val cid = values.getValue("cid"); check(uk.inoku.lifedrive.platform.validCID(cid)) { L("Invalid IPFS CID") }
             val session = sid(credential, resolver); val origin = resolver.current()
             Http.rpc(origin, "IpfsPinAdd", listOf(session, true, "/ipfs/$cid"))
             Http.run(origin, "ipfs_import", values + ("sid" to session))
@@ -63,11 +63,11 @@ object LegacySession {
     }
     fun qrEnvelope(text: String, credential: Credential): Pair<String, String> {
         val uri = android.net.Uri.parse(text)
-        check(uri.scheme == "lifedrive" && uri.host == "qr-login" && uri.path == "/v1" && text.length < 4096) { "That code is not a LifeDrive sign-in." }
-        check(uri.queryParameterNames.all { uri.getQueryParameters(it).size == 1 }) { "Invalid browser code" }
+        check(uri.scheme == "lifedrive" && uri.host == "qr-login" && uri.path == "/v1" && text.length < 4096) { L("That code is not a LifeDrive sign-in.") }
+        check(uri.queryParameterNames.all { uri.getQueryParameters(it).size == 1 }) { L("Invalid browser code") }
         val token = uri.getQueryParameter("t").orEmpty(); val keyBytes = un64(uri.getQueryParameter("k").orEmpty())
-        check(token.matches(Regex("[A-Za-z0-9_-]{22,64}")) && keyBytes.size == 32) { "Invalid browser code" }
-        val node = uri.getQueryParameter("n").orEmpty(); check(node.isEmpty() || node == credential.node) { "That code is for a different LifeDrive." }
+        check(token.matches(Regex("[A-Za-z0-9_-]{22,64}")) && keyBytes.size == 32) { L("Invalid browser code") }
+        val node = uri.getQueryParameter("n").orEmpty(); check(node.isEmpty() || node == credential.node) { L("That code is for a different LifeDrive.") }
         val sender = org.bouncycastle.crypto.params.X25519PrivateKeyParameters(java.security.SecureRandom())
         val public = sender.generatePublicKey().encoded; val shared = ByteArray(32)
         org.bouncycastle.crypto.agreement.X25519Agreement().apply { init(sender); calculateAgreement(org.bouncycastle.crypto.params.X25519PublicKeyParameters(keyBytes, 0), shared, 0) }

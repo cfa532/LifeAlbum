@@ -4587,3 +4587,6 @@ button:disabled {
   background: #fff3cd;
   border-bottom: 1px solid #ead49b;
 }
+
+.language-choice { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:16px; color:var(--muted); font-size:13px; }
+.language-choice select { min-width:0; max-width:160px; padding:6px; border:1px solid var(--line); border-radius:8px; color:var(--ink); background:var(--surface); }

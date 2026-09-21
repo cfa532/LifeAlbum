@@ -19,7 +19,7 @@ enum FilesAccess {
     private static func query(_ identifier: NSFileProviderDomainIdentifier) throws -> [CFString: Any] {
         guard let group = Bundle.main.object(forInfoDictionaryKey: "LifeDriveFilesKeychainGroup") as? String,
               !group.isEmpty, !group.contains("$(") else {
-            throw HouseholdError("Files access is not configured in this build.")
+            throw HouseholdError(L("Files access is not configured in this build."))
         }
         return [kSecClass: kSecClassGenericPassword, kSecAttrService: service,
                 kSecAttrAccount: identifier.rawValue, kSecAttrAccessGroup: group]

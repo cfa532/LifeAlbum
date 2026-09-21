@@ -20,7 +20,7 @@ class NodeResolver(context: Context, private val node: String, private val initi
             }.also { jobs[node] = it; lastDiscovery[node] = now }
         }
         cached?.let { return it }
-        return work.await() ?: error("Your node could not be reached.")
+        return work.await() ?: error(L("Your node could not be reached."))
     }
     fun retire() { prefs.edit().remove(node).apply(); lastDiscovery.remove(node) }
     private suspend fun discover(): String? = supervisorScope {

@@ -1,3 +1,4 @@
+import { t } from "./i18n";
 export { LIFEDRIVE_APP_ID } from "./leitherRuntime";
 
 const STATE_KEY = "inoku.lifedrive.web.v1";
@@ -28,7 +29,7 @@ function openDatabase(): Promise<IDBDatabase> {
       }
     };
     request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error ?? new Error("Unable to open local file storage."));
+    request.onerror = () => reject(request.error ?? new Error(t("Unable to open local file storage.")));
   });
 }
 
@@ -38,7 +39,7 @@ export async function putFileBlob(id: string, blob: Blob): Promise<void> {
     const transaction = database.transaction(BLOB_STORE, "readwrite");
     transaction.objectStore(BLOB_STORE).put(blob, id);
     transaction.oncomplete = () => resolve();
-    transaction.onerror = () => reject(transaction.error ?? new Error("Unable to save the file."));
+    transaction.onerror = () => reject(transaction.error ?? new Error(t("Unable to save the file.")));
   });
   database.close();
 }
@@ -49,7 +50,7 @@ export async function getFileBlob(id: string): Promise<Blob | null> {
     const transaction = database.transaction(BLOB_STORE, "readonly");
     const request = transaction.objectStore(BLOB_STORE).get(id);
     request.onsuccess = () => resolve((request.result as Blob | undefined) ?? null);
-    request.onerror = () => reject(request.error ?? new Error("Unable to read the file."));
+    request.onerror = () => reject(request.error ?? new Error(t("Unable to read the file.")));
   });
   database.close();
   return value;
@@ -61,7 +62,7 @@ export async function deleteFileBlob(id: string): Promise<void> {
     const transaction = database.transaction(BLOB_STORE, "readwrite");
     transaction.objectStore(BLOB_STORE).delete(id);
     transaction.oncomplete = () => resolve();
-    transaction.onerror = () => reject(transaction.error ?? new Error("Unable to remove the file."));
+    transaction.onerror = () => reject(transaction.error ?? new Error(t("Unable to remove the file.")));
   });
   database.close();
 }

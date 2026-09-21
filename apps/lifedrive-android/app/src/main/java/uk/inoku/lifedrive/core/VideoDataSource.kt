@@ -33,7 +33,7 @@ class VideoDataSource(
     private val chunk = 1024 * 1024L
 
     private fun request(start: Long): Deferred<ByteArray> = synchronized(lock) {
-        check(!closed) { "Playback closed" }
+        check(!closed) { L("Playback closed") }
         cached[start]?.let { return@synchronized CompletableDeferred(it) }
         pending[start]?.let { return@synchronized it }
         // Lazy start keeps completion from racing insertion into pending.
@@ -64,7 +64,7 @@ class VideoDataSource(
                     delay(minOf(1000L shl attempt, 4000L))
                 }
             }
-            error("Unreachable")
+            error(L("Unreachable"))
         }
         VideoPieces.write(pieces, start, bytes)
         return bytes
@@ -88,7 +88,7 @@ class VideoDataSource(
             val bytes = try { runBlocking { requested.await() } } finally { waiting(false) }
             val within = (position - start).toInt()
             val count = minOf(size, bytes.size - within)
-            check(count > 0) { "Incomplete video range" }
+            check(count > 0) { L("Incomplete video range") }
             bytes.copyInto(buffer, offset, within, within + count)
             // At most one speculative range, even after a distant seek.
             val next = start + chunk
@@ -96,7 +96,7 @@ class VideoDataSource(
             return count
         } catch (e: Exception) {
             if (closed) return -1
-            throw IOException("Video data could not be loaded", e)
+            throw IOException(L("Video data could not be loaded"), e)
         }
     }
 

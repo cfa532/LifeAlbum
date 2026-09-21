@@ -1,0 +1,38 @@
+# LeDrive / 乐盘 localization
+
+The web, iOS, and Android clients support these languages:
+
+| Language | Locale | Consumer name |
+| --- | --- | --- |
+| English (default and fallback) | `en` | LeDrive |
+| Simplified Chinese | `zh-Hans` | 乐盘 |
+| Traditional Chinese | `zh-Hant` | 乐盘 |
+| Japanese | `ja` | LeDrive |
+
+The Traditional Chinese interface uses traditional characters, but the approved brand spelling remains **乐盘**.
+
+## Choosing a language
+
+The web client follows the browser's supported language preferences on first use. Its language selector is available before pairing and in the sidebar, and remembers the choice on that browser. Changing languages reloads the page; the selector is disabled during active file transfers. Chinese script subtags take precedence over region; Taiwan, Hong Kong, and Macau use Traditional Chinese when no script is supplied.
+
+iOS follows the device or per-app language setting. The main app, Share extension, and Files extension include localized resources, display names, and applicable permission prompts. Android follows device or per-app language preferences, with all four languages declared for Android's app-language settings. Older Android versions follow the device language. Unsupported languages fall back to English.
+
+## Updating translations
+
+Edit `catalog.json`, the shared source for all three clients. Each locale must have the same keys. English message keys are stable lookup identifiers; their displayed English values can differ (for example, the historical `LifeDrive` key displays `LeDrive`). Use `{0}`, `{1}`, etc. for values inserted into complete messages. Preserve these placeholders; CJK translations may omit placeholders used only for an English plural suffix.
+
+From the repository root, export the catalog with:
+
+```sh
+python3 apps/localization/sync.py
+```
+
+The exporter validates locale coverage and interpolation arguments, then writes the web JSON catalogs, Android catalog and app-name resources, and each iOS target's `Localizable.strings` and `InfoPlist.strings`. Commit the catalog and generated files together. UI code uses `t(key, ...values)` on web and `L(key, ...values)` in Swift/Kotlin. Translate display labels at presentation boundaries; keep sort values and action dispatch identifiers stable.
+
+User filenames, folder paths, entered names, server identifiers, deep links, and storage keys are data and must not be translated. Raw server diagnostic codes remain available for troubleshooting. Previously saved activity messages retain the language in which they were recorded; new activity uses the current language.
+
+Domain routing, package identifiers, URL schemes, and release versions are unchanged. Localization does not configure LePan.org or LeDrive.org, publish an installer, or install native builds.
+
+## Validation
+
+For this change, use static catalog validation, the web production build, the iOS Simulator build (including extensions), and Android Kotlin/resource compilation. Do not run tests unless the user asks. Device layout and system integration should also be reviewed in each supported language before a store release.

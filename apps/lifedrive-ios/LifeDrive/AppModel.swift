@@ -147,7 +147,7 @@ final class AppModel: ObservableObject {
 #endif
     }
 
-    func pair(with data: Data, displayName: String = "", deviceLabel: String = "My iPhone", recoverySecret: String = "") async {
+    func pair(with data: Data, displayName: String = "", deviceLabel: String = L("My iPhone"), recoverySecret: String = "") async {
         busy = true
         defer { busy = false; pairingCode = nil }
         do {
@@ -329,7 +329,7 @@ final class AppModel: ObservableObject {
         renamingDevices.removeAll()
         objects = []; trashed = []; shares = []; pending = []; storage = nil; profile = nil
         stage = .unpaired
-        message = "This phone no longer holds a LifeDrive identity."
+        message = L("This phone no longer holds a LifeDrive identity.")
     }
 
     private func reconcileReset(_ credential: HouseholdCredential, mode: String) {
@@ -347,7 +347,7 @@ final class AppModel: ObservableObject {
         for index in uploadQueue.indices { uploadQueue[index].checkpoint = nil; uploadQueue[index].checkpointGeneration = contentGeneration }
         PendingUploads.save(uploadQueue, scope: stored.cacheIdentity)
         autoSync.resetServerState(mode: mode, generation: contentGeneration)
-        showToast(mode == "empty" ? "Drive reset. Backups are paused until you tap Sync now." : "Drive reset. Refreshing your files and rebuilding enabled backups.")
+        showToast(mode == "empty" ? L("Drive reset. Backups are paused until you tap Sync now.") : L("Drive reset. Refreshing your files and rebuilding enabled backups."))
         Task { [weak self] in await self?.adopt(stored) }
     }
 
@@ -498,7 +498,7 @@ final class AppModel: ObservableObject {
             }
         }
         if imported > 0 {
-            showToast("Uploading \(imported) shared file\(imported == 1 ? "" : "s")…")
+            showToast(L("Uploading {0} shared file{1}…", imported, imported == 1 ? "" : "s"))
         }
         await runUploads()
     }
@@ -599,7 +599,7 @@ final class AppModel: ObservableObject {
             // A failed background refresh leaves the saved listing on screen and
             // says so once, rather than holding a banner over every screen for
             // as long as the node stays unreachable.
-            showToast("Couldn’t refresh. Showing saved files.")
+            showToast(L("Couldn’t refresh. Showing saved files."))
         } else {
             report(error)
         }
@@ -808,13 +808,13 @@ final class AppModel: ObservableObject {
     /// cache as it plays; see videoStream.
     func localCopy(of object: DriveObject) async -> URL? {
         guard let remote = await fileURL(for: object) else {
-            message = "LifeDrive does not know where that file lives."
+            message = L("LifeDrive does not know where that file lives.")
             return nil
         }
         do {
             return try await FileCache.shared.localCopy(of: object, from: remote, nodeID: identity?.nodeID ?? "")
         } catch {
-            if !Self.wasCancelled(error) { message = "That file could not be read from your node." }
+            if !Self.wasCancelled(error) { message = L("That file could not be read from your node.") }
             return nil
         }
     }
@@ -825,7 +825,7 @@ final class AppModel: ObservableObject {
     func cachedCopy(of object: DriveObject) async throws -> URL {
         if let finished = await FileCache.shared.completedCopy(of: object) { return finished }
         guard let remote = await fileURL(for: object) else {
-            throw HouseholdError("LifeDrive does not know where that file lives.")
+            throw HouseholdError(L("LifeDrive does not know where that file lives."))
         }
         return try await FileCache.shared.localCopy(of: object, from: remote, nodeID: identity?.nodeID ?? "")
     }
@@ -833,7 +833,7 @@ final class AppModel: ObservableObject {
     /// A stable export copy, independent of preview-cache eviction.
     func downloadCopy(of object: DriveObject) async throws -> DownloadedFile {
         guard let client = client(for: object), let expected = identity, !object.isFolder else {
-            throw HouseholdError("Connect to your node before downloading a file.")
+            throw HouseholdError(L("Connect to your node before downloading a file."))
         }
         let copy = try await FileCache.shared.downloadCopy(of: object, client: client)
         try Task.checkCancellation()
@@ -870,16 +870,16 @@ final class AppModel: ObservableObject {
         defer { autoSync.endUserWrite() }
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard validFileName(name) else {
-            message = "That folder name cannot be used. Choose a shorter name without slashes or reserved names."
+            message = L("That folder name cannot be used. Choose a shorter name without slashes or reserved names.")
             return
         }
         let path = (parentPath == "/" ? "" : parentPath) + "/" + name
         guard !isChangingFile(path), !isChangingFile(parentPath) else {
-            message = "Wait for the current change to finish, then try again."
+            message = L("Wait for the current change to finish, then try again.")
             return
         }
         guard !objects.contains(where: { $0.path == path }) else {
-            message = "An item with that name already exists here."
+            message = L("An item with that name already exists here.")
             return
         }
         guard let folder = DriveObject(.map([
@@ -928,7 +928,7 @@ final class AppModel: ObservableObject {
                           copying: Bool, notifySuccess: Bool = true) async {
         guard client != nil, !selection.isEmpty else { return }
         let sourceBackups = selection[0].isBackup
-        guard selection.allSatisfy({ $0.isBackup == sourceBackups }) else { message = "Select items from one storage area."; return }
+        guard selection.allSatisfy({ $0.isBackup == sourceBackups }) else { message = L("Select items from one storage area."); return }
         let targetBackups = sourceBackups && !copying
         let sourceArea: DriveArea = sourceBackups ? .backup("/") : .files
         let targetArea: DriveArea = targetBackups ? .backup("/") : .files
@@ -940,13 +940,13 @@ final class AppModel: ObservableObject {
         for object in selectedRoots(selection) {
             let newName = (name ?? object.displayName).trimmingCharacters(in: .whitespacesAndNewlines)
             guard validFileName(newName) else {
-                message = "That name cannot be used. Choose a shorter name without slashes or reserved names."
+                message = L("That name cannot be used. Choose a shorter name without slashes or reserved names.")
                 return
             }
             let destination = (parentPath == "/" ? "" : parentPath) + "/" + newName
             if !copying && destination == object.path { continue }
             guard sourceBackups != targetBackups || (parentPath != object.path && !parentPath.hasPrefix(object.path + "/")) else {
-                message = "A folder cannot be placed inside itself."
+                message = L("A folder cannot be placed inside itself.")
                 return
             }
             guard !isChangingFile(object.path, area: sourceArea), !isChangingFile(parentPath, area: targetArea), !isChangingFile(destination, area: targetArea),
@@ -954,16 +954,16 @@ final class AppModel: ObservableObject {
                       change.added.contains { $0.path.hasPrefix(object.path + "/") } ||
                       change.removedRoots.union(change.lockedRoots).contains { $0.hasPrefix(object.path + "/") }
                   }) else {
-                message = "Wait for the current change to finish, then try again."
+                message = L("Wait for the current change to finish, then try again.")
                 return
             }
             guard !targetListing.contains(where: { $0.path == destination }), destinations.insert(destination).inserted else {
-                message = "An item with that name already exists in the destination folder."
+                message = L("An item with that name already exists in the destination folder.")
                 return
             }
             let subtree = sourceListing.filter { $0.path == object.path || $0.path.hasPrefix(object.path + "/") }
             guard subtree.contains(where: { $0.path == object.path }) else {
-                message = "That item is no longer here. Refresh the folder and try again."
+                message = L("That item is no longer here. Refresh the folder and try again.")
                 return
             }
             let added = subtree.map {
@@ -983,7 +983,7 @@ final class AppModel: ObservableObject {
                 sourceChanges[item.object.path] = beginFileChange(FileChange(backups: sourceBackups, lockedRoots: [item.object.path]))
             }
         }
-        await batch(planned.map(\.object), done: copying ? (sourceBackups ? "copied to Files" : "copied") : "moved", notifySuccess: notifySuccess,
+        await batch(planned.map(\.object), done: copying ? (sourceBackups ? L("copied to Files") : L("copied")) : L("moved"), notifySuccess: notifySuccess,
                     settled: { object, succeeded in
             if let change = changes[object.path] { self.finishFileChange(change, succeeded: succeeded) }
             if let change = sourceChanges[object.path] { self.finishFileChange(change, succeeded: succeeded) }
@@ -1001,7 +1001,7 @@ final class AppModel: ObservableObject {
         guard client != nil else { return }
         guard let first = objects.first else { return }
         let backups = first.isBackup
-        guard objects.allSatisfy({ $0.isBackup == backups }) else { message = "Select items from one storage area."; return }
+        guard objects.allSatisfy({ $0.isBackup == backups }) else { message = L("Select items from one storage area."); return }
         let area: DriveArea = backups ? .backup("/") : .files
         // Trashing a parent already trashes its descendants. Send each root
         // once, and retain its own rollback even if the final refresh fails.
@@ -1012,12 +1012,12 @@ final class AppModel: ObservableObject {
                 change.removedRoots.union(change.lockedRoots).contains { $0.hasPrefix(object.path + "/") }
             }
         }) else {
-            message = "Wait for the current change to finish, then try again."
+            message = L("Wait for the current change to finish, then try again.")
             return
         }
         var changes: [String: UUID] = [:]
         for object in roots { changes[object.path] = beginTrash(object) }
-        await batch(roots, done: "moved to Trash", notifySuccess: false, settled: { object, succeeded in
+        await batch(roots, done: L("moved to Trash"), notifySuccess: false, settled: { object, succeeded in
             if let change = changes[object.path] { self.finishFileChange(change, succeeded: succeeded) }
         }) { try await $0.trash($1.path) }
     }
@@ -1064,7 +1064,7 @@ final class AppModel: ObservableObject {
         } else if completed == 0, let refusal {
             report(refusal)
         } else {
-            message = "\(completed) of \(objects.count) items \(verb). Your node refused the rest."
+            message = L("{0} of {1} items {2}. Your node refused the rest.", completed, objects.count, verb)
         }
     }
 
@@ -1088,7 +1088,7 @@ final class AppModel: ObservableObject {
         let parent = (original as NSString).deletingLastPathComponent
         let area: DriveArea = object.isBackup ? .backup("/") : .files
         guard !isChangingFile(original, area: area), !listing(in: area).contains(where: { $0.path == original }) else {
-            message = "An item already exists or is changing at the original location."
+            message = L("An item already exists or is changing at the original location.")
             return
         }
         let restored = DriveObject(relocating: object, to: original, clearTrash: true)
@@ -1140,9 +1140,9 @@ final class AppModel: ObservableObject {
         await refresh()
         guard sameDevice(as: expected) else { return }
         if completed == confirmed.count {
-            showToast("Deleted \(completed) item\(completed == 1 ? "" : "s") from \(backups ? "Backup Trash" : "Files Trash").")
+            showToast(L("Deleted {0} item{1} from {2}.", completed, completed == 1 ? "" : "s", backups ? L("Backup Trash") : L("Files Trash")))
         } else {
-            message = "Deleted \(completed) of \(confirmed.count) items. The remaining items were not confirmed deleted."
+            message = L("Deleted {0} of {1} items. The remaining items were not confirmed deleted.", completed, confirmed.count)
                 + (failure.map { " " + phrase($0) } ?? "")
         }
     }
@@ -1275,13 +1275,13 @@ final class AppModel: ObservableObject {
         do {
             _ = try SharedInbox.receive(url, folder: SharedInbox.folderName(hostBundleID: nil))
         } catch {
-            showToast("LifeDrive could not save the opened file: \(error.localizedDescription)")
+            showToast(L("LifeDrive could not save the opened file: {0}", error.localizedDescription))
             return
         }
         // The Inbox copy is this app's to clean once the shared one exists.
         try? FileManager.default.removeItem(at: url)
         guard identity != nil else {
-            showToast("Saved. It uploads once this phone is paired.")
+            showToast(L("Saved. It uploads once this phone is paired."))
             return
         }
         importSharedInbox()
@@ -1307,12 +1307,12 @@ final class AppModel: ObservableObject {
         if let object { shareClient = client(for: object) }
         else { shareClient = client }
         guard let scopedClient = shareClient else {
-            throw HouseholdError("Connect to your node before creating a share link.")
+            throw HouseholdError(L("Connect to your node before creating a share link."))
         }
         let expected = identity
         guard let created = try await scopedClient.createShare(path: path, kind: kind, expires: expires,
             maxViewers: maxViewers, password: password, maxBytes: maxBytes) else {
-            throw HouseholdError("The node did not confirm that the share link was created.")
+            throw HouseholdError(L("The node did not confirm that the share link was created."))
         }
         guard expected == identity else { throw CancellationError() }
         shares.removeAll { $0.token == created.token }
@@ -1375,7 +1375,7 @@ final class AppModel: ObservableObject {
     }
 
     func depositQRLogin(_ scanned: String) async -> QRLoginOutcome {
-        guard let client, let identity else { return .failed("This phone is not holding a LifeDrive identity.") }
+        guard let client, let identity else { return .failed(L("This phone is not holding a LifeDrive identity.")) }
         do {
             let request = try QRLoginEnvelope.parse(scanned)
             try await client.depositQRLogin(for: request, identity: identity)
@@ -1479,15 +1479,15 @@ final class AppModel: ObservableObject {
 
     /// Returns an error for the editor to show without dismissing the draft.
     func setStorageLimit(gb: Int) async -> String? {
-        guard let client, let expected = identity else { return "Connect to a node before changing its storage limit." }
+        guard let client, let expected = identity else { return L("Connect to a node before changing its storage limit.") }
         do {
             let saved = try await client.setStorageLimit(gb: gb)
             guard sameDevice(as: expected) else { return nil }
             storage = saved
             saveNodeInfo()
             showToast(saved.restartRequired
-                      ? "Storage limit saved. Restart Leither for it to take effect."
-                      : "Storage limit saved.", duration: .seconds(6))
+                      ? L("Storage limit saved. Restart Leither for it to take effect.")
+                      : L("Storage limit saved."), duration: .seconds(6))
             return nil
         } catch {
             return phrase(error)
@@ -1496,13 +1496,13 @@ final class AppModel: ObservableObject {
 
     /// Returns an error for the editor to show without dismissing the draft.
     func setProfile(displayName: String, bio: String) async -> String? {
-        guard let client, let expected = identity else { return "Connect to a node before changing your username." }
+        guard let client, let expected = identity else { return L("Connect to a node before changing your username.") }
         do {
             let saved = try await client.setProfile(displayName: displayName, bio: bio)
             guard sameDevice(as: expected) else { return nil }
             profile = saved
             saveNodeInfo()
-            showToast("Username saved.")
+            showToast(L("Username saved."))
             return nil
         } catch {
             return phrase(error)
@@ -1512,7 +1512,7 @@ final class AppModel: ObservableObject {
     // MARK: - Plumbing
 
     func setDeviceName(_ name: String) async -> String? {
-        guard let identity else { return "Connect to a node before changing the device name." }
+        guard let identity else { return L("Connect to a node before changing the device name.") }
         return await renameDevice(identity.household?.deviceID ?? "local", to: name)
     }
 
@@ -1539,12 +1539,12 @@ final class AppModel: ObservableObject {
 
     /// Both Settings and My devices use this optimistic rename path.
     private func renameDevice(_ deviceID: String, to value: String) async -> String? {
-        guard let expected = identity else { return "This phone is not paired." }
+        guard let expected = identity else { return L("This phone is not paired.") }
         let name = value.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, name.utf8.count <= 240, !name.contains(where: { "\0\r\n".contains($0) }) else {
-            return "Enter a shorter device name on one line."
+            return L("Enter a shorter device name on one line.")
         }
-        guard !renamingDevices.contains(deviceID) else { return "This device name is already being saved." }
+        guard !renamingDevices.contains(deviceID) else { return L("This device name is already being saved.") }
         let isSelf = expected.household?.deviceID == deviceID || expected.household == nil
         let previous = isSelf ? expected.label : devices.first { $0["id"]?.stringValue == deviceID }?["label"]?.stringValue
         renamingDevices.insert(deviceID)
@@ -1571,7 +1571,7 @@ final class AppModel: ObservableObject {
         } catch {
             guard sameDevice(as: expected) else { return nil }
             if committed {
-                return "The name was saved on the node, but could not be saved on this phone. Reopen Settings to sync it."
+                return L("The name was saved on the node, but could not be saved on this phone. Reopen Settings to sync it.")
             }
             if isSelf { identity = expected }
             if let previous { updateDeviceRow(deviceID, name: previous) }
@@ -1715,7 +1715,7 @@ final class AppModel: ObservableObject {
         // would not verify this identity's signature -- in practice an identity
         // that belongs to a different node, or one the node no longer knows.
         if case HproseError.remote(let message) = error, message.contains("checkSign") {
-            return "Your node would not accept this identity. Check it was created on the node this phone is pointed at."
+            return L("Your node would not accept this identity. Check it was created on the node this phone is pointed at.")
         }
         guard let failure = error as? LifeDriveError else { return error.localizedDescription }
         // The code becomes a sentence; the detail, when there is one, says what
@@ -1723,25 +1723,25 @@ final class AppModel: ObservableObject {
         let detail = failure.detail.map { " (\($0))" } ?? ""
         switch failure.code {
         case "lifedrive.device.offline":
-            return "You are offline. LifeDrive is showing what it last saw; pull to refresh once you are connected."
+            return L("You are offline. LifeDrive is showing what it last saw; pull to refresh once you are connected.")
         case "lifedrive.node.unresolved":
-            return "LifeDrive could not find your node's address."
+            return L("LifeDrive could not find your node's address.")
         case "lifedrive.node.unreachable":
-            return "Your node stopped answering. Pull to try again.\(detail)"
+            return L("Your node stopped answering. Pull to try again.{0}", detail)
         case "lifedrive.node.outdated":
-            return "Your node is running an older LifeDrive that does not know how to sign a browser in. Update the node, then try again."
+            return L("Your node is running an older LifeDrive that does not know how to sign a browser in. Update the node, then try again.")
         case "lifedrive.node.unreadable":
-            return "Your node sent a reply LifeDrive could not read."
+            return L("Your node sent a reply LifeDrive could not read.")
         case "lifedrive.auth.not_owner", "lifedrive.security.permission_denied":
-            return "This identity is not authorized for that LifeDrive."
+            return L("This identity is not authorized for that LifeDrive.")
         case "lifedrive.auth.identity_mismatch":
-            return "The node signed in a different identity than this phone holds."
+            return L("The node signed in a different identity than this phone holds.")
         case "lifedrive.qr_login.invalid_payload":
-            return "That sign-in code could not be sealed for the browser."
+            return L("That sign-in code could not be sealed for the browser.")
         case "lifedrive.pending.destination_unknown":
-            return "That upload link is gone. Choose a folder for this file."
+            return L("That upload link is gone. Choose a folder for this file.")
         case "lifedrive.share.password_required":
-            return "An upload link needs a password."
+            return L("An upload link needs a password.")
         default:
             return failure.code
         }

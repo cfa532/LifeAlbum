@@ -52,35 +52,35 @@ struct DevicesView: View {
     var body: some View {
         List {
             Section {
-                NavigationLink("Pair a browser") { BrowserPairingView() }
-                Button("Pair another device") { invite("devices.invite") }
-                if model.identity?.household?.administrator == true { Button("Invite another user") { invite("household.invite") } }
-            } footer: { Text("Pair your own devices with your drive, or invite another person to create their own private drive on this node.") }
+                NavigationLink(L("Pair a browser")) { BrowserPairingView() }
+                Button(L("Pair another device")) { invite("devices.invite") }
+                if model.identity?.household?.administrator == true { Button(L("Invite another user")) { invite("household.invite") } }
+            } footer: { Text(L("Pair your own devices with your drive, or invite another person to create their own private drive on this node.")) }
             if !model.pendingDevices.isEmpty {
-                Section("Waiting for approval") {
+                Section(L("Waiting for approval")) {
                     ForEach(model.pendingDevices.indices, id: \.self) { index in
                         let row = model.pendingDevices[index]
                         VStack(alignment: .leading, spacing: 8) {
-                            Text(row["label"]?.stringValue ?? "New device")
-                            Text("Match code: \(row["verification_code"]?.stringValue ?? "")").font(.headline.monospaced())
-                            Button("Approve this device") { Task { await model.approveDevice(row) } }
+                            Text(row["label"]?.stringValue ?? L("New device"))
+                            Text(L("Match code: {0}", row["verification_code"]?.stringValue ?? "")).font(.headline.monospaced())
+                            Button(L("Approve this device")) { Task { await model.approveDevice(row) } }
                         }
                     }
                 }
             }
-            Section("My devices") {
+            Section(L("My devices")) {
                 if model.devicesLoading && model.devices.isEmpty {
-                    ProgressView("Loading")
+                    ProgressView(L("Loading"))
                 }
                 ForEach(currentDevices.indices, id: \.self) { index in
                     deviceRow(currentDevices[index])
                 }
             }
             if !model.members.isEmpty {
-                Section("People on this node") {
+                Section(L("People on this node")) {
                     ForEach(model.members.indices, id: \.self) { index in
                         let row = model.members[index]
-                        LabeledContent(row["display_name"]?.stringValue ?? "Member", value: row["state"]?.stringValue ?? "")
+                        LabeledContent(row["display_name"]?.stringValue ?? L("Member"), value: L(row["state"]?.stringValue ?? ""))
                     }
                 }
             }
@@ -93,14 +93,14 @@ struct DevicesView: View {
         .overlay {
             if preparingInvitation {
                 VStack(spacing: 14) {
-                    ProgressView("Creating invitation…")
-                    Button("Cancel") { invitationTask?.cancel() }
+                    ProgressView(L("Creating invitation…"))
+                    Button(L("Cancel")) { invitationTask?.cancel() }
                 }
                 .padding(24)
                 .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
             }
         }
-        .navigationTitle("My devices")
+        .navigationTitle(L("My devices"))
         .navigationBarTitleDisplayMode(.inline)
         .nodeOfflineBar()
         .onAppear { model.loadDevices() }
@@ -111,19 +111,19 @@ struct DevicesView: View {
         // request is showing: every call is a full round trip to the node, and
         // polling for as long as the screen was open kept a phone on mobile
         // data reconnecting every few seconds.
-        .alert("Rename device", isPresented: $renaming) {
-            TextField("Device name", text: $newName)
-            Button("Save") { perform("devices.rename", ["device_id": selectedID, "label": newName]) }
-            Button("Cancel", role: .cancel) {}
+        .alert(L("Rename device"), isPresented: $renaming) {
+            TextField(L("Device name"), text: $newName)
+            Button(L("Save")) { perform("devices.rename", ["device_id": selectedID, "label": newName]) }
+            Button(L("Cancel"), role: .cancel) {}
         }
-        .confirmationDialog("Remove this device’s access?", isPresented: $removing, titleVisibility: .visible) {
-            Button("Remove access", role: .destructive) { perform("devices.revoke", ["device_id": selectedID]) }
-        } message: { Text("It will stop receiving new files and updates. Copies already downloaded stay on that device.") }
-        .confirmationDialog("Forget this device?", isPresented: $forgetting, titleVisibility: .visible) {
-            Button("Forget", role: .destructive) { perform("devices.forget", ["device_id": selectedID]) }
-        } message: { Text("It already has no access. This removes it from the list for good.") }
-        .alert("Device management", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
-            Button("OK") { error = nil }
+        .confirmationDialog(L("Remove this device’s access?"), isPresented: $removing, titleVisibility: .visible) {
+            Button(L("Remove access"), role: .destructive) { perform("devices.revoke", ["device_id": selectedID]) }
+        } message: { Text(L("It will stop receiving new files and updates. Copies already downloaded stay on that device.")) }
+        .confirmationDialog(L("Forget this device?"), isPresented: $forgetting, titleVisibility: .visible) {
+            Button(L("Forget"), role: .destructive) { perform("devices.forget", ["device_id": selectedID]) }
+        } message: { Text(L("It already has no access. This removes it from the list for good.")) }
+        .alert(L("Device management"), isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+            Button(L("OK")) { error = nil }
         } message: { Text(error ?? "") }
         .sheet(item: $invitationAttachment) { attachment in
             InvitationShareSheet(file: attachment.file) { failure in
@@ -164,9 +164,9 @@ struct DevicesView: View {
             // it read as one more grey detail rather than the one
             // thing that says which row is you.
             HStack(spacing: 8) {
-                Text(row["label"]?.stringValue ?? "Device").font(.headline)
+                Text(row["label"]?.stringValue ?? L("Device")).font(.headline)
                 if row["id"]?.stringValue == model.identity?.household?.deviceID {
-                    Text("This device")
+                    Text(L("This device"))
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 7)
@@ -174,25 +174,25 @@ struct DevicesView: View {
                         .background(.tint, in: Capsule())
                 }
             }
-            Text([row["platform"]?.stringValue ?? "", row["state"]?.stringValue ?? ""].joined(separator: " · "))
+            Text([row["platform"]?.stringValue ?? "", L(row["state"]?.stringValue ?? "")].joined(separator: " · "))
                 .foregroundStyle(.secondary)
             if let timestamp = row["last_seen"]?.intValue, timestamp > 0 {
-                Text("Last active \(Date(timeIntervalSince1970: Double(timestamp)), style: .relative) ago").font(.caption)
+                Text(L("Last active: {0}", RelativeDateTimeFormatter().localizedString(for: Date(timeIntervalSince1970: Double(timestamp)), relativeTo: Date()))).font(.caption)
             }
             if row["state"]?.stringValue == "active" {
                 HStack {
                     if model.identity?.household?.manager == true || row["id"]?.stringValue == model.identity?.household?.deviceID {
-                        Button("Rename") { selectedID = row["id"]?.stringValue ?? ""; newName = row["label"]?.stringValue ?? ""; renaming = true }
+                        Button(L("Rename")) { selectedID = row["id"]?.stringValue ?? ""; newName = row["label"]?.stringValue ?? ""; renaming = true }
                     }
                     if model.identity?.household?.manager == true {
                         if row["manage_devices"]?.boolValue != true {
-                            Button("Allow device management") { perform("devices.promote", ["device_id": row["id"]?.stringValue ?? ""]) }
+                            Button(L("Allow device management")) { perform("devices.promote", ["device_id": row["id"]?.stringValue ?? ""]) }
                         }
-                        Button("Remove access", role: .destructive) { selectedID = row["id"]?.stringValue ?? ""; removing = true }
+                        Button(L("Remove access"), role: .destructive) { selectedID = row["id"]?.stringValue ?? ""; removing = true }
                     }
                 }.buttonStyle(.borderless)
             } else if model.identity?.household?.manager == true {
-                Button("Forget") { selectedID = row["id"]?.stringValue ?? ""; forgetting = true }
+                Button(L("Forget")) { selectedID = row["id"]?.stringValue ?? ""; forgetting = true }
                     .buttonStyle(.borderless)
             }
         }.padding(.vertical, 4)

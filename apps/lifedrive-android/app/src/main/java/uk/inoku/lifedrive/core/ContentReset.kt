@@ -5,7 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
-class ContentResetException : java.io.IOException("The drive was reset. Refreshing its contents; local files are safe.")
+class ContentResetException : java.io.IOException(L("The drive was reset. Refreshing its contents; local files are safe."))
 
 /** This fence is shared by the UI, document provider and background workers. */
 object ContentReset {

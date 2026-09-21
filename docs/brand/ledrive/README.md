@@ -16,7 +16,7 @@ Selected by the user on 2026-09-21. Both concept boards are retained unchanged.
 - Consumer name for other languages: **LeDrive**.
 - Underlying project/service: **LifeDrive**. Existing package names, application IDs, deep links, storage identifiers, and user paths are not renamed by this icon change.
 
-The same symbol represents both consumer names. Interface translation, app display-name migration, and domain configuration remain separate work; this asset selection does not claim those are complete.
+The same symbol represents both consumer names. Web, iOS, and Android now include [interface translations and localized app names](../../../apps/localization/README.md) for English, Simplified Chinese, Traditional Chinese, and Japanese. Domain configuration remains separate work.
 
 ## Current application assets
 

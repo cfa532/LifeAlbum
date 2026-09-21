@@ -41,8 +41,8 @@ enum HouseholdStore {
             var item = query
             item[kSecValueData] = data
             item[kSecAttrAccessible] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-            guard SecItemAdd(item as CFDictionary, nil) == errSecSuccess else { throw HouseholdError("Could not save this device identity.") }
-        } else if status != errSecSuccess { throw HouseholdError("Could not update this device identity.") }
+            guard SecItemAdd(item as CFDictionary, nil) == errSecSuccess else { throw HouseholdError(L("Could not save this device identity.")) }
+        } else if status != errSecSuccess { throw HouseholdError(L("Could not update this device identity.")) }
     }
     static func forget() { SecItemDelete([kSecClass: kSecClassGenericPassword, kSecAttrService: service] as CFDictionary) }
 
@@ -155,10 +155,10 @@ actor HouseholdClient {
                 // could not be reached" on My devices every time it opened,
                 // while a pull to refresh, which nothing cancels, worked.
                 try Task.checkCancellation()
-                throw HouseholdError("Your node could not be reached.", isConnectionFailure: true)
+                throw HouseholdError(L("Your node could not be reached."), isConnectionFailure: true)
             }
             do {
-                guard let serverKey = credential.transportKey else { throw HouseholdError("Missing node transport key.") }
+                guard let serverKey = credential.transportKey else { throw HouseholdError(L("Missing node transport key.")) }
                 let sealed = try HouseholdEnvelope(node: credential.nodeID, serverKey: serverKey, proof: [
                     "body": String(decoding: bytes, as: UTF8.self), "device_key": encodeBase64URL(key.publicKey.rawRepresentation),
                     "signature": encodeBase64URL(try key.signature(for: signed))])
@@ -166,7 +166,7 @@ actor HouseholdClient {
                 let result = try sealed.open(envelope)
                 try await ContentReset.accept(result, credential: credential, sent: contentGeneration)
                 guard result["success"] as? Bool == true, let data = result["data"] as? [String: Any] else {
-                    throw HouseholdError((result["error"] as? [String: Any])?["code"] as? String ?? "The node refused this request.")
+                    throw HouseholdError((result["error"] as? [String: Any])?["code"] as? String ?? L("The node refused this request."))
                 }
                 var decoded = data.mapValues(Self.value)
                 if let encoded = data["bytes"] as? String, let bytes = Data(base64Encoded: encoded) { decoded["bytes"] = .bytes(bytes) }
@@ -177,7 +177,7 @@ actor HouseholdClient {
                 throw HouseholdError(message, isConnectionFailure: true)
             }
         }
-        guard let url = URL(string: credential.endpoint + "/v1/request"), url.scheme == "https" else { throw HouseholdError("A secure node address is required.") }
+        guard let url = URL(string: credential.endpoint + "/v1/request"), url.scheme == "https" else { throw HouseholdError(L("A secure node address is required.")) }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"; request.httpBody = bytes
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -185,11 +185,11 @@ actor HouseholdClient {
         request.setValue(encodeBase64URL(try key.signature(for: signed)), forHTTPHeaderField: "X-LifeDrive-Signature")
         let (data, response) = try await transport.data(for: request)
         await NodeConnection.shared.responded(credential.nodeID)
-        guard let reply = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw HouseholdError("The node returned an unreadable reply.") }
+        guard let reply = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw HouseholdError(L("The node returned an unreadable reply.")) }
         try await ContentReset.accept(reply, credential: credential, sent: contentGeneration)
         guard (response as? HTTPURLResponse)?.statusCode == 200, reply["success"] as? Bool == true,
               let result = reply["data"] as? [String: Any] else {
-            throw HouseholdError((reply["error"] as? [String: Any])?["code"] as? String ?? "The node could not complete this request.")
+            throw HouseholdError((reply["error"] as? [String: Any])?["code"] as? String ?? L("The node could not complete this request."))
         }
         return result.mapValues(Self.value)
     }
@@ -209,10 +209,10 @@ actor HouseholdClient {
     }
 
     func fileRange(_ path: String, start: Int64, count: Int64, area: String = "files", contentID: String = "") async throws -> Data {
-        guard start >= 0, count > 0, start <= Int64.max - count else { throw HouseholdError("Invalid file range.") }
+        guard start >= 0, count > 0, start <= Int64.max - count else { throw HouseholdError(L("Invalid file range.")) }
         if credential.transportMode == "leither", DriveClient.validSharedCID(contentID) {
             guard let url = try await fileURL(path, area: area, contentID: contentID) else {
-                throw HouseholdError("Your node could not be reached.")
+                throw HouseholdError(L("Your node could not be reached."))
             }
             var request = URLRequest(url: url)
             request.setValue("bytes=\(start)-\(start + count - 1)", forHTTPHeaderField: "Range")
@@ -225,7 +225,7 @@ actor HouseholdClient {
             guard http?.statusCode == 206, range.count == 2,
                   range[0] == "bytes \(start)-\(start + count - 1)",
                   let size = Int64(range[1]), size >= start + count, data.count == Int(count) else {
-                throw HouseholdError("The node returned an incomplete or different file range.")
+                throw HouseholdError(L("The node returned an incomplete or different file range."))
             }
             return data
         }
@@ -238,7 +238,7 @@ actor HouseholdClient {
             let part: Data?
             if case .bytes(let bytes) = result["bytes"] { part = bytes }
             else { part = result["bytes"]?.stringValue.flatMap { Data(base64Encoded: $0) } }
-            guard let part, part.count == Int(amount) else { throw HouseholdError("Incomplete file range.") }
+            guard let part, part.count == Int(amount) else { throw HouseholdError(L("Incomplete file range.")) }
             data.append(part)
         }
         return data
@@ -273,7 +273,7 @@ actor HouseholdClient {
               let fingerprint = invitation["certificate_sha256"] as? String,
               (invitation["transport"] as? String == "leither" || (fingerprint.count == 64 && fingerprint.allSatisfy({ $0.isHexDigit }))),
               let id = invitation["request_id"] as? String, let secret = invitation["secret"] as? String else {
-            throw HouseholdError("This is not a valid node or user invitation.")
+            throw HouseholdError(L("This is not a valid node or user invitation."))
         }
         let account = "pending-" + id
         var credential = HouseholdStore.load(account) ?? HouseholdCredential(
@@ -281,11 +281,11 @@ actor HouseholdClient {
             nodeID: node, userID: "", deviceID: "", driveMID: "", identityMID: "", label: label, displayName: displayName,
             administrator: false, manager: false, seed: Curve25519.Signing.PrivateKey().rawRepresentation)
         if let pinned = credential.transportKey, pinned != invitation["transport_key"] as? String {
-            throw HouseholdError("Invitation node transport key changed.")
+            throw HouseholdError(L("Invitation node transport key changed."))
         }
         credential.transportMode = invitation["transport"] as? String
         credential.transportKey = invitation["transport_key"] as? String
-        guard credential.nodeID == node, credential.fingerprint == fingerprint.lowercased() else { throw HouseholdError("Invitation identity changed.") }
+        guard credential.nodeID == node, credential.fingerprint == fingerprint.lowercased() else { throw HouseholdError(L("Invitation identity changed.")) }
         try HouseholdStore.save(credential, account: account)
         let client = HouseholdClient(credential)
         let op = kind == "lifedrive-node-setup" ? "setup.claim" : kind == "lifedrive-household-invite" ? "member.accept" : "devices.request_binding"
@@ -304,14 +304,14 @@ actor HouseholdClient {
             while result["user_id"] == nil {
                 if let code = result["verification_code"]?.stringValue { await waiting(code) }
                 guard Date() < deadline else {
-                    throw HouseholdError("Nobody approved this device in time. Create a new invitation on a device you already use, then import it here.")
+                    throw HouseholdError(L("Nobody approved this device in time. Create a new invitation on a device you already use, then import it here."))
                 }
                 try await Task.sleep(for: .seconds(3))
                 result = try await client.call("devices.binding_status", ["request_id": id])
             }
         }
         guard let user = result["user_id"]?.stringValue, let device = result["device_id"]?.stringValue,
-              let drive = result["drive_mid"]?.stringValue, let identity = result["identity_mid"]?.stringValue else { throw HouseholdError("The node has not completed setup.") }
+              let drive = result["drive_mid"]?.stringValue, let identity = result["identity_mid"]?.stringValue else { throw HouseholdError(L("The node has not completed setup.")) }
         credential.userID = user; credential.deviceID = device; credential.driveMID = drive; credential.identityMID = identity
         credential.displayName = result["display_name"]?.stringValue ?? displayName
         credential.administrator = result["administrator"]?.boolValue ?? false
@@ -321,21 +321,21 @@ actor HouseholdClient {
     }
 
     private static func recover(data: Data, secret: String, label: String) async throws -> DeviceIdentity {
-        guard !secret.isEmpty else { throw HouseholdError("Enter the recovery secret saved separately from this backup.") }
+        guard !secret.isEmpty else { throw HouseholdError(L("Enter the recovery secret saved separately from this backup.")) }
         guard data.count < 2 * 1024 * 1024,
               let raw = try JSONSerialization.jsonObject(with: data) as? [String: Any], raw["version"] as? Int == 1,
               let node = raw["node_id"] as? String, let user = raw["user_id"] as? String,
               let endpoint = raw["endpoint"] as? String, let url = URL(string: endpoint), (raw["transport"] as? String == "leither" || url.scheme == "https"),
               url.host != nil, url.user == nil, url.query == nil, url.fragment == nil,
               let fingerprint = raw["certificate_sha256"] as? String,
-              (raw["transport"] as? String == "leither" || (fingerprint.count == 64 && fingerprint.allSatisfy({ $0.isHexDigit }))) else { throw HouseholdError("Invalid recovery backup.") }
+              (raw["transport"] as? String == "leither" || (fingerprint.count == 64 && fingerprint.allSatisfy({ $0.isHexDigit }))) else { throw HouseholdError(L("Invalid recovery backup.")) }
         let account = "recover-" + user
         var credential = HouseholdStore.load(account) ?? HouseholdCredential(endpoint: endpoint, fingerprint: fingerprint,
             nodeID: node, userID: user, deviceID: "", driveMID: "", identityMID: "", label: label, displayName: "",
             administrator: false, manager: true, seed: Curve25519.Signing.PrivateKey().rawRepresentation)
         credential.transportMode = raw["transport"] as? String
         credential.transportKey = raw["transport_key"] as? String
-        guard credential.nodeID == node, credential.fingerprint == fingerprint else { throw HouseholdError("Recovery node changed.") }
+        guard credential.nodeID == node, credential.fingerprint == fingerprint else { throw HouseholdError(L("Recovery node changed.")) }
         try HouseholdStore.save(credential, account: account)
         let client = HouseholdClient(credential)
         let result: [String: HproseValue]
@@ -346,7 +346,7 @@ actor HouseholdClient {
                 "recovery_secret": secret, "label": label, "platform": "ios"])
         }
         guard let device = result["device_id"]?.stringValue, let drive = result["drive_mid"]?.stringValue,
-              let identity = result["identity_mid"]?.stringValue else { throw HouseholdError("Recovery has not completed.") }
+              let identity = result["identity_mid"]?.stringValue else { throw HouseholdError(L("Recovery has not completed.")) }
         credential.deviceID = device; credential.driveMID = drive; credential.identityMID = identity
         credential.displayName = result["display_name"]?.stringValue ?? ""
         credential.administrator = result["administrator"]?.boolValue ?? false
@@ -377,17 +377,17 @@ private struct HouseholdEnvelope {
             "nonce": encodeBase64URL(box.nonce.withUnsafeBytes { Data($0) }), "data": encodeBase64URL(encrypted)]), as: UTF8.self)
     }
     func open(_ envelope: [String: HproseValue]) throws -> [String: Any] {
-        guard let n = envelope["nonce"]?.stringValue, let value = envelope["data"]?.stringValue else { throw HouseholdError("Invalid node envelope.") }
+        guard let n = envelope["nonce"]?.stringValue, let value = envelope["data"]?.stringValue else { throw HouseholdError(L("Invalid node envelope.")) }
         let cipher = try Self.decode(value)
-        guard cipher.count >= 16 else { throw HouseholdError("Invalid node envelope.") }
+        guard cipher.count >= 16 else { throw HouseholdError(L("Invalid node envelope.")) }
         let box = try AES.GCM.SealedBox(nonce: AES.GCM.Nonce(data: Self.decode(n)), ciphertext: cipher.dropLast(16), tag: cipher.suffix(16))
         let plain = try AES.GCM.open(box, using: key, authenticating: aad)
-        guard let result = try JSONSerialization.jsonObject(with: plain) as? [String: Any] else { throw HouseholdError("Invalid node reply.") }
+        guard let result = try JSONSerialization.jsonObject(with: plain) as? [String: Any] else { throw HouseholdError(L("Invalid node reply.")) }
         return result
     }
     static func decode(_ value: String) throws -> Data {
         let base = value.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
-        guard let data = Data(base64Encoded: base + String(repeating: "=", count: (4-base.count%4)%4)) else { throw HouseholdError("Invalid node transport key.") }
+        guard let data = Data(base64Encoded: base + String(repeating: "=", count: (4-base.count%4)%4)) else { throw HouseholdError(L("Invalid node transport key.")) }
         return data
     }
 }
@@ -434,25 +434,25 @@ final class HouseholdFileProtocol: URLProtocol, @unchecked Sendable {
                       let credential = HouseholdStore.load(),
                       parts.queryItems?.first(where: { $0.name == "node" })?.value == credential.nodeID,
                       parts.queryItems?.first(where: { $0.name == "user" })?.value == credential.userID,
-                      let path = parts.queryItems?.first(where: { $0.name == "path" })?.value else { throw HouseholdError("This file belongs to another identity.") }
+                      let path = parts.queryItems?.first(where: { $0.name == "path" })?.value else { throw HouseholdError(L("This file belongs to another identity.")) }
                 let area = parts.queryItems?.first(where: { $0.name == "storage_area" })?.value ?? "files"
-                guard area == "files" || area == "backups" else { throw HouseholdError("Unknown storage area.") }
+                guard area == "files" || area == "backups" else { throw HouseholdError(L("Unknown storage area.")) }
                 let broker = HouseholdClient(credential)
                 let info = try await FileShapeCache.shared.shape(of: path, from: broker, area: area)
-                guard let size = info["plaintext_size"]?.intValue, size >= 0 else { throw HouseholdError("Invalid file size.") }
+                guard let size = info["plaintext_size"]?.intValue, size >= 0 else { throw HouseholdError(L("Invalid file size.")) }
                 var start: Int64 = 0, end = size - 1, status = 200
                 if let range = request.value(forHTTPHeaderField: "Range") {
-                    guard range.hasPrefix("bytes=") else { throw HouseholdError("Unsupported file range.") }
+                    guard range.hasPrefix("bytes=") else { throw HouseholdError(L("Unsupported file range.")) }
                     let pair = range.dropFirst(6).split(separator: "-", omittingEmptySubsequences: false)
-                    guard pair.count == 2, let offset = Int64(pair[0]), offset >= 0, offset < size else { throw HouseholdError("Invalid file range.") }
+                    guard pair.count == 2, let offset = Int64(pair[0]), offset >= 0, offset < size else { throw HouseholdError(L("Invalid file range.")) }
                     start = offset
-                    if !pair[1].isEmpty { guard let limit = Int64(pair[1]), limit >= offset else { throw HouseholdError("Invalid file range.") }; end = min(limit, end) }
+                    if !pair[1].isEmpty { guard let limit = Int64(pair[1]), limit >= offset else { throw HouseholdError(L("Invalid file range.")) }; end = min(limit, end) }
                     status = 206
                 }
                 var headers = ["Content-Type": info["media_type"]?.stringValue ?? "application/octet-stream",
                                "Content-Length": String(max(0, end-start+1)), "Accept-Ranges": "bytes"]
                 if status == 206 { headers["Content-Range"] = "bytes \(start)-\(end)/\(size)" }
-                guard let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: headers) else { throw HouseholdError("Invalid file response.") }
+                guard let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: headers) else { throw HouseholdError(L("Invalid file response.")) }
                 try Task.checkCancellation()
                 client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
                 if request.httpMethod != "HEAD", end >= start {
@@ -486,7 +486,7 @@ enum ContentReset {
         // identified, such as a revoked device) are not fenced; their own
         // error is what the caller must see.
         guard !credential.userID.isEmpty, let raw = reply["content_generation"] as? String else { return }
-        guard let received = UInt64(raw) else { throw HouseholdError("Invalid drive generation.") }
+        guard let received = UInt64(raw) else { throw HouseholdError(L("Invalid drive generation.")) }
         let current = generation(credential)
         if received > current {
             let mode = reply["content_reset_mode"] as? String ?? "rebuild"

@@ -22,12 +22,12 @@ struct SharedFileView: View {
                     Section {
                         Label(file.name, systemImage: file.isUploadLink ? "tray.and.arrow.down" : file.isFolder ? "folder" : "doc")
                         if file.cid != nil {
-                            TextField("Save as", text: $saveName).disabled(busy || pinned)
+                            TextField(L("Save as"), text: $saveName).disabled(busy || pinned)
                         } else if file.isUploadLink, let url = file.url {
                             // Sending into someone's request link happens in a browser.
-                            Link("Send files in your browser", destination: url)
+                            Link(L("Send files in your browser"), destination: url)
                         } else {
-                            Text("This file can’t be saved yet: the sender’s node needs updating.")
+                            Text(L("This file can’t be saved yet: the sender’s node needs updating."))
                                 .font(.footnote).foregroundStyle(.secondary)
                         }
                     }
@@ -36,7 +36,7 @@ struct SharedFileView: View {
                             Button {
                                 Task { await pin(cid) }
                             } label: {
-                                Label(pinned ? "Saved to Files" : "Save to my drive",
+                                Label(pinned ? L("Saved to Files") : L("Save to my drive"),
                                       systemImage: pinned ? "checkmark.circle.fill" : "square.and.arrow.down")
                                     .labelStyle(.titleAndIcon)
                                     .font(.headline)
@@ -49,29 +49,29 @@ struct SharedFileView: View {
                             .listRowInsets(EdgeInsets())
                         } footer: {
                             if model.client == nil {
-                                Text("Pair this phone with your node in Settings to save it.")
+                                Text(L("Pair this phone with your node in Settings to save it."))
                             }
                         }
                     }
                 } else if needsPassword {
-                    Section("Share password") {
-                        SecureField("Password", text: $password)
-                        Button("Open shared file") { attempt += 1 }.disabled(busy)
+                    Section(L("Share password")) {
+                        SecureField(L("Password"), text: $password)
+                        Button(L("Open shared file")) { attempt += 1 }.disabled(busy)
                     }
                 }
-                if busy { ProgressView(file == nil ? "Opening shared file…" : "Saving…") }
+                if busy { ProgressView(file == nil ? L("Opening shared file…") : L("Saving…")) }
                 if let failure {
                     Section {
                         Text(failure).foregroundStyle(.red)
                         if file == nil && !needsPassword {
-                            Button("Try again") { attempt += 1 }.disabled(busy)
+                            Button(L("Try again")) { attempt += 1 }.disabled(busy)
                         }
                     }
                 }
             }
-            .navigationTitle("Shared file")
+            .navigationTitle(L("Shared file"))
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(L("Close")) { dismiss() } } }
         }
         .task(id: attempt) { await resolve() }
         .onChange(of: model.identity) { _, _ in pinned = false }
@@ -96,11 +96,11 @@ struct SharedFileView: View {
     /// What the node's share codes mean to the person holding the link. A code
     /// this screen does not know keeps the node's own description.
     static func message(for code: String, fallback: String) -> String {
-        if code.contains("password_invalid") { return "That password is incorrect. Passwords are case-sensitive." }
-        if code.contains("expired") { return "This link has expired." }
-        if code.contains("exhausted") { return "This link has reached its limit." }
-        if code.contains("not_found") { return "This link is no longer available." }
-        if code.contains("node_unreachable") || code.contains("unavailable") { return "The sender’s node can’t be reached right now. Try again later." }
+        if code.contains("password_invalid") { return L("That password is incorrect. Passwords are case-sensitive.") }
+        if code.contains("expired") { return L("This link has expired.") }
+        if code.contains("exhausted") { return L("This link has reached its limit.") }
+        if code.contains("not_found") { return L("This link is no longer available.") }
+        if code.contains("node_unreachable") || code.contains("unavailable") { return L("The sender’s node can’t be reached right now. Try again later.") }
         return fallback
     }
 

@@ -10,8 +10,8 @@ enum SyncSource: String, CaseIterable, Identifiable, Sendable {
 
     var name: String {
         switch self {
-        case .photos: return "Photos"
-        case .files: return "iOS Files"
+        case .photos: return L("Photos")
+        case .files: return L("iOS Files")
         }
     }
 
@@ -36,7 +36,7 @@ enum SyncSource: String, CaseIterable, Identifiable, Sendable {
 }
 
 struct SyncSourceState {
-    var message = "Sync is off."
+    var message = L("Sync is off.")
     var isRunning = false
     var failure: String?
     var lastCompleted: Date?

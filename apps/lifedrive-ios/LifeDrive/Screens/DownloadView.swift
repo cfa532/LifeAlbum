@@ -11,7 +11,7 @@ final class DownloadedFile: Sendable {
     init(name: String) throws {
         let leaf = (name as NSString).lastPathComponent
         guard !leaf.isEmpty, leaf != ".", leaf != ".." else {
-            throw HouseholdError("This file has an invalid name.")
+            throw HouseholdError(L("This file has an invalid name."))
         }
         directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("lifedrive-download-\(UUID())", isDirectory: true)
@@ -29,7 +29,7 @@ struct DownloadView: View {
     @Environment(\.openURL) private var openURL
     @State private var downloaded: DownloadedFile?
     @State private var savingToPhotos = false
-    @State private var status = "Preparing download…"
+    @State private var status = L("Preparing download…")
     @State private var failure: String?
     @State private var permissionDenied = false
     @State private var attempt = 0
@@ -46,7 +46,7 @@ struct DownloadView: View {
         Group {
             if let downloaded, photoResourceType == nil {
                 DownloadToFilesPicker(file: downloaded.file) { saved in
-                    if saved { model.showToast("Saved to Files.") }
+                    if saved { model.showToast(L("Saved to Files.")) }
                     dismiss()
                 }
             } else {
@@ -58,23 +58,23 @@ struct DownloadView: View {
                         if let failure {
                             Text(failure).multilineTextAlignment(.center).foregroundStyle(.red)
                             if permissionDenied {
-                                Button("Open iPhone Settings") {
+                                Button(L("Open iPhone Settings")) {
                                     if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
                                 }
                             }
-                            Button("Try again") { attempt += 1 }
+                            Button(L("Try again")) { attempt += 1 }
                         } else {
                             ProgressView(status)
                         }
                     }
                     .padding(24)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .navigationTitle("Download")
+                    .navigationTitle(L("Download"))
                     .navigationBarTitleDisplayMode(.inline)
                     .nodeOfflineBar()
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) {
-                            Button(failure == nil ? "Cancel" : "Close") { dismiss() }
+                            Button(failure == nil ? L("Cancel") : L("Close")) { dismiss() }
                                 .disabled(savingToPhotos)
                         }
                     }
@@ -99,12 +99,12 @@ struct DownloadView: View {
         do {
             let type = photoResourceType
             if type != nil {
-                status = "Checking Photos access…"
+                status = L("Checking Photos access…")
                 let permission = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
                 try Task.checkCancellation()
                 guard permission == .authorized || permission == .limited else {
                     permissionDenied = true
-                    throw HouseholdError("Allow LifeDrive to add photos in iPhone Settings, then try again.")
+                    throw HouseholdError(L("Allow LifeDrive to add photos in iPhone Settings, then try again."))
                 }
             }
             guard expected?.uid == model.identity?.uid,
@@ -112,12 +112,12 @@ struct DownloadView: View {
                   expected?.household?.deviceID == model.identity?.household?.deviceID else {
                 throw CancellationError()
             }
-            status = "Downloading…"
+            status = L("Downloading…")
             let copy = try await model.downloadCopy(of: object)
             try Task.checkCancellation()
             downloaded = copy
             guard let type else { return } // The system's Files save dialog takes over.
-            status = "Saving to Photos…"
+            status = L("Saving to Photos…")
             savingToPhotos = true
             writingPhoto = true
             defer { savingToPhotos = false }
@@ -129,13 +129,13 @@ struct DownloadView: View {
                 let request = PHAssetCreationRequest.forAsset()
                 request.addResource(with: type, fileURL: copy.file, options: options)
             }
-            model.showToast("Saved to Photos.")
+            model.showToast(L("Saved to Photos."))
             dismiss()
         } catch {
             downloaded = nil
             if Task.isCancelled || error is CancellationError || (error as? URLError)?.code == .cancelled { return }
             failure = writingPhoto
-                ? "Photos could not save this file. It may use an unsupported format. \(error.localizedDescription)"
+                ? L("Photos could not save this file. It may use an unsupported format. {0}", error.localizedDescription)
                 : error.localizedDescription
         }
     }

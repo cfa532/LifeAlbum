@@ -29,10 +29,10 @@ object TextPeek {
         }
         val result = DriveClient(context, identity, item.area).call("file_read", mapOf("path" to item.readPath, "start" to "0", "count" to minOf(item.size, 2048).toString()))
         val bytes = Base64.getDecoder().decode(result.getString("bytes"))
-        check(bytes.size <= 2048) { "Text preview exceeded its size limit" }
+        check(bytes.size <= 2048) { L("Text preview exceeded its size limit") }
         val text = opening(bytes) ?: return null
         currentCoroutineContext().ensureActive()
-        check(IdentityStore(context).load()?.scope == identity.scope) { "The active identity changed" }
+        check(IdentityStore(context).load()?.scope == identity.scope) { L("The active identity changed") }
         if (item.cid.isNotEmpty()) {
             memory.put(key, text)
             runCatching {

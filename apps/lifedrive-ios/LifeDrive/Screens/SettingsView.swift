@@ -17,7 +17,7 @@ struct SettingsView: View {
         ZStack {
             settingsForm.id(formID)
         }
-        .navigationTitle("Settings")
+        .navigationTitle(L("Settings"))
         // The same compact heading as Files and Synced.
         .navigationBarTitleDisplayMode(.inline)
         .nodeOfflineBar()
@@ -42,17 +42,17 @@ struct SettingsView: View {
             model.loadSettings()
         }
         .refreshable { model.loadSettings() }
-        .confirmationDialog("Forget this device?", isPresented: $confirmingForget, titleVisibility: .visible) {
-            Button("Forget", role: .destructive) { Task { await model.forgetIdentity() } }
-            Button("Cancel", role: .cancel) {}
+        .confirmationDialog(L("Forget this device?"), isPresented: $confirmingForget, titleVisibility: .visible) {
+            Button(L("Forget"), role: .destructive) { Task { await model.forgetIdentity() } }
+            Button(L("Cancel"), role: .cancel) {}
         } message: {
             Text(model.identity?.household == nil
-                 ? "The key is removed from this phone's Keychain. Your recovery file can pair it again."
-                 : "To reconnect you will need an invitation from another paired device, or the node operator.")
+                 ? L("The key is removed from this phone's Keychain. Your recovery file can pair it again.")
+                 : L("To reconnect you will need an invitation from another paired device, or the node operator."))
         }
-        .alert("Files integration",
+        .alert(L("Files integration"),
                isPresented: Binding(get: { filesError != nil }, set: { if !$0 { filesError = nil } })) {
-            Button("OK", role: .cancel) { filesError = nil }
+            Button(L("OK"), role: .cancel) { filesError = nil }
         } message: {
             Text(filesError ?? "")
         }
@@ -61,37 +61,37 @@ struct SettingsView: View {
     private var settingsForm: some View {
         Form {
             if model.identity?.household != nil {
-                Section { NavigationLink("My devices") { DevicesView() } }
+                Section { NavigationLink(L("My devices")) { DevicesView() } }
             } else {
-                Section { Button("Set up users") { model.pairing = true } }
+                Section { Button(L("Set up users")) { model.pairing = true } }
             }
-            Section("This phone") {
+            Section(L("This phone")) {
                 if let identity = model.identity {
                     Button {
                         editor = SettingsEditorDraft(content: .deviceName(identity.label))
                     } label: {
-                        editableRow("Device name", value: identity.label)
+                        editableRow(L("Device name"), value: identity.label)
                     }
                     .buttonStyle(.plain)
-                    .accessibilityHint("Opens the device name editor")
+                    .accessibilityHint(L("Opens the device name editor"))
                 } else {
-                    LabeledContent("Device name", value: "—")
+                    LabeledContent(L("Device name"), value: "—")
                 }
-                LabeledContent("Node", value: model.identity?.nodeID ?? "—")
+                LabeledContent(L("Node"), value: model.identity?.nodeID ?? "—")
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .textSelection(.enabled)
-                LabeledContent("LifeDrive", value: model.serverVersion.isEmpty ? "—" : model.serverVersion)
+                LabeledContent(L("LifeDrive"), value: model.serverVersion.isEmpty ? "—" : model.serverVersion)
             }
 
             if let identity = model.identity {
                 Section {
-                    NavigationLink("Auto sync") {
+                    NavigationLink(L("Auto sync")) {
                         AutoSyncView(sync: model.autoSync, nodeID: identity.nodeID)
                     }
                     // Where links are managed and files sent over them approved.
                     NavigationLink { SharingView() } label: {
-                        LabeledContent("Sharing", value: model.pending.isEmpty ? "" : "\(model.pending.count) to approve")
+                        LabeledContent(L("Sharing"), value: model.pending.isEmpty ? "" : L("{0} to approve", model.pending.count))
                     }
                 }
             }
@@ -100,7 +100,7 @@ struct SettingsView: View {
             // reads the household credential from the shared Keychain group.
             if let credential = model.identity?.household {
                 Section {
-                    Toggle("Show LifeDrive in Apple Files", isOn: Binding(get: { showInFiles }, set: { value in
+                    Toggle(L("Show LifeDrive in Apple Files"), isOn: Binding(get: { showInFiles }, set: { value in
                         filesBusy = true
                         Task {
                             do {
@@ -119,9 +119,9 @@ struct SettingsView: View {
                         filesBusy = false
                     }
                 } header: {
-                    Text("Files integration")
+                    Text(L("Files integration"))
                 } footer: {
-                    Text("Adds LifeDrive as a location in the Files app, where you can browse, open and save your drive. It runs independently of Auto sync.")
+                    Text(L("Adds LifeDrive as a location in the Files app, where you can browse, open and save your drive. It runs independently of Auto sync."))
                 }
             }
 
@@ -130,43 +130,43 @@ struct SettingsView: View {
                     Button {
                         editor = SettingsEditorDraft(content: .profile(profile))
                     } label: {
-                        editableRow("Username", value: profile.displayName.isEmpty ? "Add username" : profile.displayName)
+                        editableRow(L("Username"), value: profile.displayName.isEmpty ? L("Add username") : profile.displayName)
                     }
                     .buttonStyle(.plain)
-                    .accessibilityHint("Opens the username editor")
+                    .accessibilityHint(L("Opens the username editor"))
 
                 } else if model.settingsLoading {
-                    ProgressView("Loading")
+                    ProgressView(L("Loading"))
                 } else {
-                    Button("Retry") { model.loadSettings() }
+                    Button(L("Retry")) { model.loadSettings() }
                 }
 
                 if let storage = model.storage {
                     if storage.usageAvailable {
-                        LabeledContent("Used",
+                        LabeledContent(L("Used"),
                                        value: ByteCountFormatter.string(fromByteCount: storage.usedBytes, countStyle: .file))
                     }
                     Button {
                         editor = SettingsEditorDraft(content: .storage(storage.maxGB))
                     } label: {
-                        editableRow("Limit", value: "\(storage.maxGB) GB")
+                        editableRow(L("Limit"), value: "\(storage.maxGB) GB")
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Storage limit, \(storage.maxGB) gigabytes")
-                    .accessibilityHint("Opens the storage limit editor")
+                    .accessibilityLabel(L("Storage limit, {0} gigabytes", storage.maxGB))
+                    .accessibilityHint(L("Opens the storage limit editor"))
                 }
                 if model.storage?.restartRequired == true {
-                    Label("Restart Leither to apply the new limit", systemImage: "exclamationmark.triangle")
+                    Label(L("Restart Leither to apply the new limit"), systemImage: "exclamationmark.triangle")
                         .foregroundStyle(.orange)
                 }
             } header: {
-                Text("Storage")
+                Text(L("Storage"))
             }
 
             // Nothing to forget until this phone holds an identity.
             if model.identity != nil {
                 Section {
-                    Button("Forget this device", role: .destructive) { confirmingForget = true }
+                    Button(L("Forget this device"), role: .destructive) { confirmingForget = true }
                 }
             }
         }
@@ -214,19 +214,19 @@ private struct DeviceNameEditor: View {
 
     var body: some View {
         VStack(spacing: 20) {
-            Text("Device name").font(.headline)
-            TextField("Device name", text: $name)
+            Text(L("Device name")).font(.headline)
+            TextField(L("Device name"), text: $name)
                 .textFieldStyle(.roundedBorder)
                 .focused($editing)
                 .disabled(saving)
             if !validName {
-                Text("Enter a shorter device name on one line.").font(.footnote).foregroundStyle(.red)
+                Text(L("Enter a shorter device name on one line.")).font(.footnote).foregroundStyle(.red)
             }
             if let saveError { Text(saveError).font(.footnote).foregroundStyle(.red) }
             HStack {
-                Button("Cancel", role: .cancel) { dismiss() }.disabled(saving)
+                Button(L("Cancel"), role: .cancel) { dismiss() }.disabled(saving)
                 Spacer()
-                Button(saving ? "Saving…" : "Save") {
+                Button(saving ? L("Saving…") : L("Save")) {
                     let value = name.trimmingCharacters(in: .whitespacesAndNewlines)
                     guard value != model.identity?.label else { dismiss(); return }
                     editing = false
@@ -276,14 +276,14 @@ private struct StorageLimitEditor: View {
 
     var body: some View {
         VStack(spacing: 20) {
-            Text("Storage limit").font(.headline)
+            Text(L("Storage limit")).font(.headline)
             HStack(spacing: 12) {
                 Button {
                     if let gb = parsedStorageGB, gb > 1 { storageGB = String(gb - 1) }
                 } label: {
                     Image(systemName: "minus").frame(minWidth: 24, minHeight: 32)
                 }
-                .accessibilityLabel("Decrease limit by 1 GB")
+                .accessibilityLabel(L("Decrease limit by 1 GB"))
                 .disabled(savingStorage || parsedStorageGB == nil || parsedStorageGB == 1)
 
                 TextField("GB", text: $storageGB)
@@ -291,7 +291,7 @@ private struct StorageLimitEditor: View {
                     .textFieldStyle(.roundedBorder)
                     .multilineTextAlignment(.center)
                     .focused($editingStorage)
-                    .accessibilityLabel("Storage limit in gigabytes")
+                    .accessibilityLabel(L("Storage limit in gigabytes"))
                     .disabled(savingStorage)
                 Text("GB").foregroundStyle(.secondary)
 
@@ -300,13 +300,13 @@ private struct StorageLimitEditor: View {
                 } label: {
                     Image(systemName: "plus").frame(minWidth: 24, minHeight: 32)
                 }
-                .accessibilityLabel("Increase limit by 1 GB")
+                .accessibilityLabel(L("Increase limit by 1 GB"))
                 .disabled(savingStorage || parsedStorageGB == nil || parsedStorageGB == maximumStorageGB)
             }
             .buttonStyle(.bordered)
 
             if !storageGB.isEmpty && parsedStorageGB == nil {
-                Text("Enter a whole number from 1 to \(String(maximumStorageGB)) GB.")
+                Text(L("Enter a whole number from 1 to {0} GB.", String(maximumStorageGB)))
                     .font(.footnote)
                     .foregroundStyle(.red)
             }
@@ -315,10 +315,10 @@ private struct StorageLimitEditor: View {
             }
 
             HStack {
-                Button("Cancel", role: .cancel) { dismiss() }
+                Button(L("Cancel"), role: .cancel) { dismiss() }
                     .disabled(savingStorage)
                 Spacer()
-                Button(savingStorage ? "Saving…" : "Save") {
+                Button(savingStorage ? L("Saving…") : L("Save")) {
                     guard let gb = parsedStorageGB else { return }
                     editingStorage = false
                     // Saving an unchanged draft simply closes the editor.
@@ -366,26 +366,26 @@ private struct ProfileEditor: View {
 
     var body: some View {
         VStack(spacing: 20) {
-            Text("Edit username").font(.headline)
+            Text(L("Edit username")).font(.headline)
             VStack(alignment: .leading, spacing: 8) {
-                Text("Username").font(.subheadline)
-                TextField("Username", text: $displayName)
+                Text(L("Username")).font(.subheadline)
+                TextField(L("Username"), text: $displayName)
                     .textContentType(.name)
                     .textFieldStyle(.roundedBorder)
                     .focused($editing)
                     .disabled(saving)
             }
             if !hasName {
-                Text("Enter a username.").font(.footnote).foregroundStyle(.red)
+                Text(L("Enter a username.")).font(.footnote).foregroundStyle(.red)
             }
             if let saveError {
                 Text(saveError).font(.footnote).foregroundStyle(.red)
             }
             HStack {
-                Button("Cancel", role: .cancel) { dismiss() }
+                Button(L("Cancel"), role: .cancel) { dismiss() }
                     .disabled(saving)
                 Spacer()
-                Button(saving ? "Saving…" : "Save") {
+                Button(saving ? L("Saving…") : L("Save")) {
                     editing = false
                     guard displayName != model.profile?.displayName else {
                         dismiss()

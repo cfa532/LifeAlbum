@@ -1,5 +1,7 @@
 package uk.inoku.lifedrive.platform
 
+import uk.inoku.lifedrive.core.L
+
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -43,7 +45,7 @@ import uk.inoku.lifedrive.ui.theme.LifeDriveTheme
  */
 class ShareReceiverActivity : ComponentActivity() {
 
-    private var status by mutableStateOf("Saving to LifeDrive…")
+    private var status by mutableStateOf(L("Saving to LifeDrive…"))
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -70,7 +72,7 @@ class ShareReceiverActivity : ComponentActivity() {
                 ) {
                     CircularProgressIndicator(Modifier.size(26.dp), strokeWidth = 3.dp)
                     Column {
-                        Text("LifeDrive")
+                        Text(L("LifeDrive"))
                         Text(status)
                     }
                 }
@@ -80,20 +82,20 @@ class ShareReceiverActivity : ComponentActivity() {
 
     private suspend fun receive(intent: Intent): String = withContext(Dispatchers.IO) {
         val uris = collect(intent)
-        if (uris.isEmpty()) return@withContext "Nothing to save. LifeDrive receives files, not text or links."
+        if (uris.isEmpty()) return@withContext L("Nothing to save. LifeDrive receives files, not text or links.")
         val folder = folderFor(sourcePackage())
         val credential = IdentityStore(this@ShareReceiverActivity).load()
         if (credential == null) {
             val stored = PendingShares.store(this@ShareReceiverActivity, uris, folder)
             return@withContext if (stored > 0)
-                "Saved $stored file${if (stored == 1) "" else "s"}. It uploads once LifeDrive is paired."
-            else "The shared file could not be read."
+                L("Saved {0} file{1}. It uploads once LifeDrive is paired.", stored, if (stored == 1) "" else "s")
+            else L("The shared file could not be read.")
         }
         try {
             Uploads.add(this@ShareReceiverActivity, credential, uris, folder)
-            "Saving ${uris.size} file${if (uris.size == 1) "" else "s"} to ${folder.removePrefix("/")}. You can leave this screen."
+            L("Saving {0} file{1} to {2}. You can leave this screen.", uris.size, if (uris.size == 1) "" else "s", folder.removePrefix("/"))
         } catch (e: Exception) {
-            "LifeDrive could not save the shared file. ${e.message.orEmpty()}"
+            L("LifeDrive could not save the shared file. {0}", e.message.orEmpty())
         }
     }
 

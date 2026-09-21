@@ -87,10 +87,10 @@ final class AutoSync: ObservableObject {
     var photosDestination: String { sourceDestination(.photos) }
     var filesDestination: String { sourceDestination(.files) }
     @Published private(set) var sourceStates: [SyncSource: SyncSourceState] = [:]
-    @Published private(set) var status = "Auto sync is off."
+    @Published private(set) var status = L("Auto sync is off.")
     @Published private(set) var lastCompleted: Date?
     @Published private(set) var isRunning = false
-    @Published private(set) var backgroundStatus = "Tap Sync now to allow this backup to continue in the background."
+    @Published private(set) var backgroundStatus = L("Tap Sync now to allow this backup to continue in the background.")
     @Published private(set) var limitedPhotos = false
     @Published private(set) var deviceName = ""
     /// The device folder last recorded on the node for this enrollment.
@@ -130,7 +130,7 @@ final class AutoSync: ObservableObject {
     init() {
         background.didStart = { [weak self] in
             guard let self else { return }
-            self.backgroundStatus = "Backup can continue when you lock the screen or switch apps."
+            self.backgroundStatus = L("Backup can continue when you lock the screen or switch apps.")
             if self.worker == nil { self.restart() }
         }
         background.didExpire = { [weak self] in
@@ -138,7 +138,7 @@ final class AutoSync: ObservableObject {
             // Expiration also means cancellation from the system progress UI.
             // Do not immediately resubmit or override that user action.
             self.backgroundStopped = true
-            self.backgroundStatus = "Background backup stopped. Progress is saved; tap Sync now to continue."
+            self.backgroundStatus = L("Background backup stopped. Progress is saved; tap Sync now to continue.")
             self.worker?.cancel()
             self.updateIdleStatus()
         }
@@ -162,7 +162,7 @@ final class AutoSync: ObservableObject {
     func configure(identity: DeviceIdentity, client: DriveClient) async {
         background.finish(success: false)
         backgroundStopped = false
-        backgroundStatus = "Tap Sync now to allow this backup to continue in the background."
+        backgroundStatus = L("Tap Sync now to allow this backup to continue in the background.")
         let revision = UUID()
         scopeID = revision
         self.client = nil
@@ -193,7 +193,7 @@ final class AutoSync: ObservableObject {
         deviceName = identity.label
         let displayName = identity.household?.displayName ?? ""
         userName = displayName.isEmpty ? identity.uid : displayName
-        error = stored != nil && decoded == nil ? "Saved sync settings could not be read. Auto sync is off; enable sources again to grant consent." : nil
+        error = stored != nil && decoded == nil ? L("Saved sync settings could not be read. Auto sync is off; enable sources again to grant consent.") : nil
         self.client = client
         save()
         restart()
@@ -202,7 +202,7 @@ final class AutoSync: ObservableObject {
     func forget() async {
         background.finish(success: false)
         backgroundStopped = false
-        backgroundStatus = "Tap Sync now to allow this backup to continue in the background."
+        backgroundStatus = L("Tap Sync now to allow this backup to continue in the background.")
         scopeID = UUID()
         let revision = scopeID
         client = nil
@@ -237,7 +237,7 @@ final class AutoSync: ObservableObject {
             let authorization = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
             guard storageKey == expectedKey, scopeID == expectedScope else { return }
             guard authorization == .authorized || authorization == .limited else {
-                error = "Photo access is off. Allow access in iPhone Settings to enable photo sync."
+                error = L("Photo access is off. Allow access in iPhone Settings to enable photo sync.")
                 return
             }
             limitedPhotos = authorization == .limited
@@ -273,7 +273,7 @@ final class AutoSync: ObservableObject {
                 let ownDrive = await FilesIntegration.owns(url)
                 guard expectedScope == scopeID else { return }
                 guard !ownDrive else {
-                    error = "Choose a folder outside LifeDrive. Syncing the node back into itself would create repeated copies."
+                    error = L("Choose a folder outside LifeDrive. Syncing the node back into itself would create repeated copies.")
                     continue
                 }
                 guard try url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true else { continue }
@@ -288,7 +288,7 @@ final class AutoSync: ObservableObject {
                     preferences.folders.append(SyncFolder(id: UUID(), name: url.lastPathComponent, bookmark: bookmark))
                 }
             }
-        } catch { self.error = "Could not save folder access: \(error.localizedDescription)" }
+        } catch { self.error = L("Could not save folder access: {0}", error.localizedDescription) }
         save()
         if preferences.files { requestBackgroundBackup() }
         restart()
@@ -318,7 +318,7 @@ final class AutoSync: ObservableObject {
                 do {
                     _ = try await client.householdCall("backups.resume")
                     preferences.resetPaused = false; save(); syncNow()
-                } catch { self.error = "Backups remain paused. Refresh the drive and try Sync now again." }
+                } catch { self.error = L("Backups remain paused. Refresh the drive and try Sync now again.") }
             }
             return
         }
@@ -333,7 +333,7 @@ final class AutoSync: ObservableObject {
         backgroundStopped = true
         userRequestedPass = false
         background.finish(success: false)
-        backgroundStatus = "Sync stopped. Progress is saved; tap Sync now to continue."
+        backgroundStatus = L("Sync stopped. Progress is saved; tap Sync now to continue.")
         worker?.cancel()
         updateIdleStatus()
     }
@@ -410,7 +410,7 @@ final class AutoSync: ObservableObject {
                     break
                 } catch {
                     if !Task.isCancelled {
-                        self.status = "Progress saved. Waiting to continue."
+                        self.status = L("Progress saved. Waiting to continue.")
                         for source in SyncSource.allCases where self.preferences.isEnabled(source) {
                             if source == .files && self.preferences.folders.isEmpty { continue }
                             self.sourceStates[source, default: SyncSourceState()].isRunning = false
@@ -431,30 +431,30 @@ final class AutoSync: ObservableObject {
     }
 
     private func updateIdleStatus() {
-        if preferences.resetPaused { status = "Drive reset. Tap Sync now to rebuild backups." }
-        else if !preferences.photos && !preferences.files { status = "Auto sync is off." }
+        if preferences.resetPaused { status = L("Drive reset. Tap Sync now to rebuild backups.") }
+        else if !preferences.photos && !preferences.files { status = L("Auto sync is off.") }
         else if preferences.files && preferences.folders.isEmpty && !preferences.photos {
-            status = "Choose a folder to sync."
+            status = L("Choose a folder to sync.")
         } else if backgroundStopped { status = backgroundStatus }
         else if !active && !background.isGranted {
-            status = background.isRequested ? "Waiting for iOS to start background backup." : "Backup paused. Open LifeDrive to resume the unfinished upload."
+            status = background.isRequested ? L("Waiting for iOS to start background backup.") : L("Backup paused. Open LifeDrive to resume the unfinished upload.")
         }
-        else if userWrites > 0 { status = "Waiting for your file changes to finish." }
-        else if !networkAllowed { status = "Waiting for a connection." }
-        else if preferences.wifiOnly && !onWiFi && !userRequestedPass { status = "Waiting for Wi-Fi without Low Data Mode." }
-        else { status = "Checking for changes…" }
+        else if userWrites > 0 { status = L("Waiting for your file changes to finish.") }
+        else if !networkAllowed { status = L("Waiting for a connection.") }
+        else if preferences.wifiOnly && !onWiFi && !userRequestedPass { status = L("Waiting for Wi-Fi without Low Data Mode.") }
+        else { status = L("Checking for changes…") }
         for source in SyncSource.allCases {
             var state = sourceState(source)
             state.isRunning = false
             if !preferences.isEnabled(source) {
-                state.message = "Sync is off."
+                state.message = L("Sync is off.")
             } else if source == .files && preferences.folders.isEmpty {
-                state.message = "Choose a folder to sync."
+                state.message = L("Choose a folder to sync.")
                 state.failure = nil
             } else if !canRun {
                 state.message = status
             } else {
-                state.message = "Waiting to check for changes…"
+                state.message = L("Waiting to check for changes…")
             }
             sourceStates[source] = state
         }
@@ -496,8 +496,8 @@ final class AutoSync: ObservableObject {
     private func finishBackgroundPass(success: Bool) {
         guard background.isRequested else { return }
         background.finish(success: success)
-        backgroundStatus = success ? "This backup finished. Tap Sync now to start another background backup."
-                                   : "Progress saved. Backup will continue when available."
+        backgroundStatus = success ? L("This backup finished. Tap Sync now to start another background backup.")
+                                   : L("Progress saved. Backup will continue when available.")
     }
 
     private func beginProgressItem(_ source: SyncSource, index: Int, count: Int,
@@ -526,11 +526,11 @@ final class AutoSync: ObservableObject {
         try Task.checkCancellation()
         for source in SyncSource.allCases where preferences.isEnabled(source) {
             if source == .files && preferences.folders.isEmpty { continue }
-            sourceStates[source, default: SyncSourceState()].message = "Checking saved copies on the node…"
+            sourceStates[source, default: SyncSourceState()].message = L("Checking saved copies on the node…")
         }
         let listed = try await client.list(requireComplete: true)
         guard await client.stagesBackupsOnNode else {
-            throw SyncFailure("Update your LifeDrive node to enable upload-first backups.")
+            throw SyncFailure(L("Update your LifeDrive node to enable upload-first backups."))
         }
         try Task.checkCancellation()
         didReadBackups?(listed)
@@ -566,11 +566,11 @@ final class AutoSync: ObservableObject {
                 if result.failures.isEmpty {
                     preferences.sourceLastCompleted[source.rawValue] = Date()
                     sourceProgress[source, default: SourceProgress()].fraction = 1
-                    reportProgress(source, "Up to date.")
+                    reportProgress(source, L("Up to date."))
                 } else {
                     let message = result.failures.joined(separator: "\n")
                     sourceStates[source, default: SyncSourceState()].failure = message
-                    reportProgress(source, "Progress saved. Waiting to continue.")
+                    reportProgress(source, L("Progress saved. Waiting to continue."))
                     failures.append("\(source.name): \(message)")
                 }
                 save()
@@ -580,14 +580,14 @@ final class AutoSync: ObservableObject {
         if failures.isEmpty {
             // An enabled source awaiting selection is not up to date.
             if preferences.files && preferences.folders.isEmpty {
-                status = "Choose a folder to start Files sync."
+                status = L("Choose a folder to start Files sync.")
             } else {
                 preferences.lastCompleted = Date()
                 save()
-                status = "Up to date. Checking again in one minute."
+                status = L("Up to date. Checking again in one minute.")
             }
         } else {
-            status = "Progress saved. Waiting to continue."
+            status = L("Progress saved. Waiting to continue.")
         }
         // Confirmed rows are already published individually. A broad refresh
         // must not spend the remaining background grant on unrelated metadata.
@@ -601,7 +601,7 @@ final class AutoSync: ObservableObject {
         sourceStates[source, default: SyncSourceState()].isRunning = true
         sourceStates[source, default: SyncSourceState()].failure = nil
         // Keep the last confirmed source date visible across interruptions.
-        reportProgress(source, "Checking saved copies; completed files will be skipped…")
+        reportProgress(source, L("Checking saved copies; completed files will be skipped…"))
         var remote = initialRemote
         do {
             switch source {
@@ -630,7 +630,7 @@ final class AutoSync: ObservableObject {
         if authorization != .authorized && authorization != .limited {
             preferences.photos = false
             save()
-            failures.append("Photo access was removed. Enable photo sync again after allowing access.")
+            failures.append(L("Photo access was removed. Enable photo sync again after allowing access."))
         } else {
             let fetched = PHAsset.fetchAssets(with: nil)
             // Photo age means when it was taken, not when an edit was made.
@@ -656,7 +656,7 @@ final class AutoSync: ObservableObject {
                         finishProgressItem(.photos)
                         continue
                     }
-                    reportProgress(.photos, "Preparing photo \(index + 1) of \(assets.count). Downloading its original if needed…")
+                    reportProgress(.photos, L("Preparing photo {0} of {1}. Downloading its original if needed…", index + 1, assets.count))
                     let directory = FileManager.default.temporaryDirectory.appendingPathComponent("lifedrive-sync-\(UUID())", isDirectory: true)
                     do {
                         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -666,7 +666,7 @@ final class AutoSync: ObservableObject {
                         try Task.checkCancellation()
                         // Permission may have been revoked while iCloud was downloading.
                         guard PHAsset.fetchAssets(withLocalIdentifiers: [asset.localIdentifier], options: nil).count > 0 else {
-                            throw SyncFailure("Photo access changed. Check your photo selection.")
+                            throw SyncFailure(L("Photo access changed. Check your photo selection."))
                         }
                         let filename = syncFilename(resource.originalFilename, suffix: syncDigest(Data(key.utf8)).prefix(12) + "-" + digest)
                         let upload = directory.appendingPathComponent(filename)
@@ -684,7 +684,7 @@ final class AutoSync: ObservableObject {
                         finishProgressItem(.photos)
                     } catch {
                         try Task.checkCancellation()
-                        failures.append("A photo could not sync: \(error.localizedDescription)")
+                        failures.append(L("A photo could not sync: {0}", error.localizedDescription))
                         break
                     }
                 }
@@ -719,7 +719,7 @@ final class AutoSync: ObservableObject {
                 let root = try URL(resolvingBookmarkData: folder.bookmark, options: [.withoutUI],
                                    relativeTo: nil, bookmarkDataIsStale: &stale)
                 guard root.startAccessingSecurityScopedResource() else {
-                    throw SyncFailure("Choose this folder again to restore access.")
+                    throw SyncFailure(L("Choose this folder again to restore access."))
                 }
                 opened.append(root)
                 if stale {
@@ -729,7 +729,7 @@ final class AutoSync: ObservableObject {
                         save()
                     }
                 }
-                reportProgress(.files, "Finding oldest files in \(folder.name)…")
+                reportProgress(.files, L("Finding oldest files in {0}…", folder.name))
                 for entry in try await SyncDisk.datedFiles(in: root) {
                     pending.append(PendingFile(folder: folder, root: root, file: entry.url, date: entry.date))
                 }
@@ -758,7 +758,7 @@ final class AutoSync: ObservableObject {
                 defer { try? FileManager.default.removeItem(at: snapshot.directory) }
                 try Task.checkCancellation()
                 guard snapshot.sourceDate == entry.date else {
-                    throw SyncFailure("This file changed while preparing the backup. The next scan will check the oldest files again.")
+                    throw SyncFailure(L("This file changed while preparing the backup. The next scan will check the oldest files again."))
                 }
                 if let receipt = preferences.receipts[key], receipt.revision == snapshot.digest,
                    remote[receipt.path]?.isFolder == false {
@@ -803,11 +803,11 @@ final class AutoSync: ObservableObject {
             let ancestor = current.isEmpty ? "/" : current
             current += "/" + part
             if let existing = remote[current] {
-                guard existing.isFolder else { throw SyncFailure("A file is blocking the sync folder at \(current).") }
+                guard existing.isFolder else { throw SyncFailure(L("A file is blocking the sync folder at {0}.", current)) }
             } else if !deferCreation {
                 try Task.checkCancellation()
                 guard let created = try await client.createFolder(named: String(part), in: ancestor), created.path == current else {
-                    throw SyncFailure("The node did not confirm the sync folder.")
+                    throw SyncFailure(L("The node did not confirm the sync folder."))
                 }
                 remote[current] = created
                 didStoreBackup?(created)
@@ -829,7 +829,7 @@ final class AutoSync: ObservableObject {
             await ThumbnailStore.shared.enqueueLocalPreview(for: previewObject, source: file)
         }
         if let existing = remote[path] {
-            guard !existing.isFolder else { throw SyncFailure("A folder is blocking \(file.lastPathComponent).") }
+            guard !existing.isFolder else { throw SyncFailure(L("A folder is blocking {0}.", file.lastPathComponent)) }
             if preferences.pendingUploads[source.rawValue]?.targetPath == path {
                 preferences.pendingUploads[source.rawValue] = nil
                 save()
@@ -838,7 +838,7 @@ final class AutoSync: ObservableObject {
         }
         try Task.checkCancellation()
         let scope = scopeID
-        reportProgress(source, "Connecting to your node for \(displayName)…")
+        reportProgress(source, L("Connecting to your node for {0}…", displayName))
         guard let stored = try await client.upload(file, into: parent, kind: driveKind(for: file.lastPathComponent),
             resuming: preferences.pendingUploads[source.rawValue],
             checkpoint: { [weak self] checkpoint in
@@ -846,7 +846,7 @@ final class AutoSync: ObservableObject {
             }, confirmedProgress: { [weak self] bytes, total in
                 await self?.reportUploadProgress(source, name: displayName, bytes: bytes, total: total, scope: scope)
             }, progress: { _ in }),
-              stored.path == path else { throw SyncFailure("The node did not confirm the uploaded file.") }
+              stored.path == path else { throw SyncFailure(L("The node did not confirm the uploaded file.")) }
         // No preview decoding or folder commits between transfers. The node
         // receipt also establishes the logical parent folders for browsing.
         try Task.checkCancellation()
@@ -868,12 +868,12 @@ final class AutoSync: ObservableObject {
     private func reportUploadProgress(_ source: SyncSource, name: String, bytes: Int64, total: Int64, scope: UUID) {
         guard scopeID == scope else { return }
         if bytes == total {
-            reportProgress(source, "Saving \(name) on your node…")
+            reportProgress(source, L("Saving {0} on your node…", name))
         } else {
             let copied = ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
             let size = ByteCountFormatter.string(fromByteCount: total, countStyle: .file)
             let percent = Int(Double(bytes) / Double(max(1, total)) * 100)
-            reportProgress(source, "Current file · \(name): \(percent)% (\(copied) of \(size))")
+            reportProgress(source, L("Current file · {0}: {1}% ({2} of {3})", name, percent, copied, size))
         }
         // Reserve the end of the item's range for the durable node receipt.
         let progress = sourceProgress[source, default: SourceProgress()]
@@ -914,7 +914,7 @@ private final class SyncPhotoExport: @unchecked Sendable {
 
     private init(url: URL) throws {
         guard FileManager.default.createFile(atPath: url.path, contents: nil) else {
-            throw SyncFailure("There is not enough local storage to prepare this photo.")
+            throw SyncFailure(L("There is not enough local storage to prepare this photo."))
         }
         handle = try FileHandle(forWritingTo: url)
     }
@@ -1016,7 +1016,7 @@ private actor SyncDisk {
                 options: [.skipsHiddenFiles, .skipsPackageDescendants], errorHandler: { _, error in
                     failure = error
                     return false
-                }) else { throw SyncFailure("This folder could not be read. Choose it again.") }
+                }) else { throw SyncFailure(L("This folder could not be read. Choose it again.")) }
             var files: [DatedFile] = []
             for case let url as URL in entries {
                 try Task.checkCancellation()
@@ -1047,7 +1047,7 @@ private actor SyncDisk {
                         try Task.checkCancellation()
                         let metadata = try source.resourceValues(forKeys: [.isSymbolicLinkKey, .contentModificationDateKey, .creationDateKey])
                         guard metadata.isSymbolicLink != true else {
-                            throw SyncFailure("Symbolic links are not synced.")
+                            throw SyncFailure(L("Symbolic links are not synced."))
                         }
                         sourceDate = metadata.contentModificationDate ?? metadata.creationDate
                         try FileManager.default.copyItem(at: source, to: copy)

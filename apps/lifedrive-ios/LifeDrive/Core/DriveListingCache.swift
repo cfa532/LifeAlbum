@@ -27,11 +27,16 @@ enum DriveListingCache {
     private static var generation: UInt64 { HouseholdStore.load().map(ContentReset.generation) ?? 0 }
 
     static func load(nodeID: String) -> [DriveObject] {
-        guard let data = try? Data(contentsOf: file(nodeID)) else { return [] }
+        loadSnapshot(nodeID: nodeID) ?? []
+    }
+
+    /// An empty successful listing is still a cache hit.
+    static func loadSnapshot(nodeID: String) -> [DriveObject]? {
+        guard let data = try? Data(contentsOf: file(nodeID)) else { return nil }
         if let snapshot = try? JSONDecoder().decode(Snapshot.self, from: data) {
-            return snapshot.generation == generation ? snapshot.objects : []
+            return snapshot.generation == generation ? snapshot.objects : nil
         }
-        return generation == 0 ? (try? JSONDecoder().decode([DriveObject].self, from: data)) ?? [] : []
+        return generation == 0 ? try? JSONDecoder().decode([DriveObject].self, from: data) : nil
     }
 
     static func save(_ objects: [DriveObject], nodeID: String) {

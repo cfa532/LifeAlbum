@@ -4,6 +4,23 @@ struct RootView: View {
     @EnvironmentObject private var model: AppModel
     @State private var presentedSharedFile: SharedFileLink?
     @State private var approving: [String: HproseValue]?
+    @State private var selectedTab: MainTab = .files
+    @State private var syncedNavigationID = UUID()
+
+    private enum MainTab: Hashable {
+        case files, synced, settings
+    }
+
+    private var tabSelection: Binding<MainTab> {
+        Binding(get: { selectedTab }, set: { tab in
+            // A second tap on Synced returns from any pushed backup, folder,
+            // trash, or settings screen. Switching tabs keeps its place.
+            if tab == .synced && selectedTab == .synced {
+                syncedNavigationID = UUID()
+            }
+            selectedTab = tab
+        })
+    }
 
     private func approvalMessage(_ request: [String: HproseValue]) -> String {
         let label = request["label"]?.stringValue ?? "New device"
@@ -29,13 +46,17 @@ struct RootView: View {
                 // whether to accept an invitation can see what they are being
                 // offered, and dismissing the setup sheet no longer leaves them
                 // with nowhere to go.
-                TabView {
+                TabView(selection: tabSelection) {
                     NavigationStack { FilesView(parentPath: "/", title: "Files", isRoot: true) }
                         .tabItem { Label("Files", systemImage: "folder") }
+                        .tag(MainTab.files)
                     SyncedAppsView(sync: model.autoSync)
+                        .id(syncedNavigationID)
                         .tabItem { Label("Synced", systemImage: "square.stack.3d.up") }
+                        .tag(MainTab.synced)
                     NavigationStack { SettingsView() }
                         .tabItem { Label("Settings", systemImage: "gearshape") }
+                        .tag(MainTab.settings)
                 }.id(model.contentGeneration)
             }
         }

@@ -99,6 +99,8 @@ final class AppModel: ObservableObject {
     private var fileChanges: [UUID: FileChange] = [:]
     private var listingRevision = 0
     private var refreshSequence = 0
+    private var hasBackupListing = false
+    private var backupListingRequestID: UUID?
 
     func isChangingFile(_ path: String, area: DriveArea = .files) -> Bool {
         return fileChanges.values.filter { $0.backups == !area.isFiles }.contains { change in
@@ -289,22 +291,6 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Asks the node to commit this user's queued backups now instead of in its
-    /// quiet hours, so the user's other nodes receive them sooner. Devices on the
-    /// same node already see accepted backups before any commit.
-    func commitBackupsNow() async {
-        guard let client else { return }
-        do {
-            let reply = try await client.householdCall("backups.commit")
-            let files = reply["queued_files"]?.intValue ?? 0
-            showToast(files > 0
-                      ? "\(files) backed-up file\(files == 1 ? "" : "s") will be committed shortly."
-                      : "Nothing is waiting to be committed.")
-        } catch {
-            report(error)
-        }
-    }
-
     func forgetIdentity() async {
         cancelSettingsLoad()
         if let credential = identity?.household {
@@ -319,6 +305,7 @@ final class AppModel: ObservableObject {
         await client?.signOut()
         if let nodeID = identity?.cacheIdentity {
             DriveListingCache.forget(nodeID: nodeID)
+            DriveListingCache.forget(nodeID: nodeID + ".backups")
             DriveClient.forgetDrive(nodeID: nodeID)
         }
         if let identity { NodeInfoCache.forget(identity) }
@@ -328,6 +315,8 @@ final class AppModel: ObservableObject {
         client = nil
         backupClient = nil
         backupObjects = []; backupTrash = []
+        hasBackupListing = false
+        backupListingRequestID = nil
         identity = nil
         NodeConnection.shared.reset()
         foregroundRefresh?.cancel()
@@ -352,6 +341,9 @@ final class AppModel: ObservableObject {
         fileChanges = [:]; objects = []; backupObjects = []; trashed = []; backupTrash = []; shares = []; pending = []
         observedTimes = [:]; persistObservedTimes()
         DriveListingCache.forget(nodeID: stored.cacheIdentity)
+        DriveListingCache.forget(nodeID: stored.cacheIdentity + ".backups")
+        hasBackupListing = false
+        backupListingRequestID = nil
         for index in uploadQueue.indices { uploadQueue[index].checkpoint = nil; uploadQueue[index].checkpointGeneration = contentGeneration }
         PendingUploads.save(uploadQueue, scope: stored.cacheIdentity)
         autoSync.resetServerState(mode: mode, generation: contentGeneration)
@@ -366,6 +358,12 @@ final class AppModel: ObservableObject {
         cancelDevicesLoad()
         identity = stored
         contentGeneration = stored.household.map(ContentReset.generation) ?? 0
+        let savedBackups = DriveListingCache.loadSnapshot(nodeID: stored.cacheIdentity + ".backups")
+        backupObjects = savedBackups ?? []
+        backupTrash = []
+        hasBackupListing = savedBackups != nil
+        backupListingRequestID = nil
+        noteSeen(backupObjects)
         uploadQueue = PendingUploads.load(scope: stored.cacheIdentity)
         for index in uploadQueue.indices where (uploadQueue[index].checkpointGeneration ?? 0) != contentGeneration {
             uploadQueue[index].checkpoint = nil; uploadQueue[index].checkpointGeneration = contentGeneration
@@ -398,6 +396,8 @@ final class AppModel: ObservableObject {
             self.listingRevision += 1
             self.noteSeen(listed)
             self.backupObjects = self.applyingFileChanges(to: listed, backups: true)
+            self.hasBackupListing = true
+            self.saveBackupListing()
         }
         autoSync.didStoreBackup = { [weak self] object in
             guard let self, self.sameDevice(as: stored), object.isBackup else { return }
@@ -408,6 +408,7 @@ final class AppModel: ObservableObject {
             self.backupObjects.removeAll { $0.path == object.path }
             self.backupObjects.append(object)
             self.backupObjects = self.applyingFileChanges(to: self.backupObjects, backups: true)
+            self.saveBackupListing()
         }
         // A paired phone can use its tabs even with an empty listing cache.
         // Network access checks must not hold Settings behind the startup screen.
@@ -540,16 +541,8 @@ final class AppModel: ObservableObject {
             let listedTrash = try? await deleted
             guard isCurrent() else { return }
             if let listedTrash { trashed = applyingTrashChanges(to: listedTrash, backups: false) }
-            if let backupClient {
-                async let backupListing = backupClient.list()
-                async let backupDeleted = backupClient.listTrash()
-                let backups = try await backupListing
-                let deletedBackups = try await backupDeleted
-                guard isCurrent() else { return }
-                noteSeen(backups)
-                backupObjects = applyingFileChanges(to: backups, backups: true)
-                backupTrash = applyingTrashChanges(to: deletedBackups, backups: true)
-            }
+            await refreshBackups(automatically: automatically)
+            guard isCurrent() else { return }
             let deliveries = try? await client.pendingDeliveries()
             guard isCurrent() else { return }
             if let deliveries { pending = deliveries }
@@ -557,6 +550,47 @@ final class AppModel: ObservableObject {
             guard isCurrent(), !Self.wasCancelled(error) else { return }
             reportRefresh(error, automatically: automatically)
         }
+    }
+
+    /// Opening backup screens reuses the account's saved listing. Only a cache
+    /// miss or an explicit refresh needs a browse request; sync publishes its
+    /// own confirmed listing and uploaded rows through the callbacks above.
+    func refreshBackups(automatically: Bool = false) async {
+        guard let backupClient, let expected = identity else { return }
+        if automatically && hasBackupListing { return }
+        let requestID = UUID()
+        backupListingRequestID = requestID
+        defer {
+            if backupListingRequestID == requestID { backupListingRequestID = nil }
+        }
+        let revision = listingRevision
+        func isCurrent() -> Bool {
+            !Task.isCancelled && backupListingRequestID == requestID &&
+                revision == listingRevision && sameDevice(as: expected)
+        }
+        do {
+            async let deleted = backupClient.listTrash()
+            let listed = try await backupClient.list()
+            guard isCurrent() else { return }
+            noteSeen(listed)
+            backupObjects = applyingFileChanges(to: listed, backups: true)
+            hasBackupListing = true
+            saveBackupListing()
+            let listedTrash = try await deleted
+            guard isCurrent() else { return }
+            backupTrash = applyingTrashChanges(to: listedTrash, backups: true)
+        } catch {
+            guard isCurrent(), !Self.wasCancelled(error) else { return }
+            reportRefresh(error, automatically: automatically)
+        }
+    }
+
+    private func saveBackupListing() {
+        // Never persist optimistic deletions or additions that the node may
+        // still refuse. The final settlement saves once all writes are done.
+        guard hasBackupListing, let identity,
+              !fileChanges.values.contains(where: { $0.backups }) else { return }
+        DriveListingCache.save(backupObjects, nodeID: identity.cacheIdentity + ".backups")
     }
 
     private func reportRefresh(_ error: Error, automatically: Bool) {
@@ -1611,6 +1645,7 @@ final class AppModel: ObservableObject {
         if change.backups { backupObjects = listed; backupTrash = deleted }
         else { objects = listed; trashed = deleted }
         applyPendingChanges(backups: change.backups)
+        if change.backups { saveBackupListing() }
     }
 
     private func applyingTrashChanges(to listing: [DriveObject], backups: Bool) -> [DriveObject] {

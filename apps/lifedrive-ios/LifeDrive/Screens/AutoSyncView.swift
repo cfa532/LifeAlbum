@@ -91,8 +91,11 @@ struct AutoSyncView: View {
         .nodeOfflineBar()
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button("Sync now") { sync.syncNow() }
-                    .disabled(!sync.photosEnabled && !sync.filesEnabled)
+                Button(sync.isRunning ? "Stop sync" : "Sync now") {
+                    if sync.isRunning { sync.stopSync() }
+                    else { sync.syncNow() }
+                }
+                .disabled(!sync.isRunning && !sync.photosEnabled && !sync.filesEnabled)
             }
         }
         .confirmationDialog(consentTitleText,

@@ -116,7 +116,10 @@ struct FilesView: View {
                 // first row about fifty points under a toolbar that stays put.
                 .navigationBarTitleDisplayMode(.inline)
                 .nodeOfflineBar()
-                .refreshable { await model.refresh() }
+                .refreshable {
+                    if area.isFiles { await model.refresh() }
+                    else { await model.refreshBackups() }
+                }
                 .toolbar { toolbar }
                 .safeAreaInset(edge: .top, spacing: 0) {
                     if isSearching { searchSummary }
@@ -1700,7 +1703,10 @@ struct TrashView: View {
             Text("These items and everything inside their folders will be deleted from \(title). You cannot restore them from Trash afterwards.")
         }
         .refreshable { await model.refresh() }
-        .task { await model.refresh(automatically: true) }
+        .task {
+            if backups { await model.refreshBackups() }
+            else { await model.refresh(automatically: true) }
+        }
     }
 
     @ViewBuilder

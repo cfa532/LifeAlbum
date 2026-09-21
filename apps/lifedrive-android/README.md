@@ -60,6 +60,24 @@ directories remain `Photos` and `Files`, so either phone platform can browse
 the other's archives. Android cannot read another application's private files.
 Folder access must be granted with the system folder picker.
 
+Synced restores cached backup folders, including a confirmed empty listing,
+across navigation and app restarts. Automatic foreground refreshes reuse that
+listing. Pull-to-refresh fetches the current backup tree; newly confirmed
+backup uploads invalidate the cache so the visible list updates. The saved
+invalidation markers also cover uploads completed while the app was closed.
+The cache remains scoped to the identity and content-reset generation. Actual
+backup passes still verify the node's listing before using saved receipts.
+
+In both a Synced source and Auto sync settings, **Sync now** changes to
+**Stop sync** while a backup worker is running. Stopping cancels active and
+scheduled backup jobs, retaining source consent, folder grants and upload
+checkpoints. The pause persists until an explicit sync request; manual Files
+uploads continue independently.
+
+Tapping **Synced** from another tab restores its screen. Tapping it again while
+already in Synced returns to the main source list, including from nested
+folders, Backup Trash and Auto sync settings. Navigation does not stop sync.
+
 ## Media reads
 
 Listed photo, video and file CIDs are read directly from the node's `/ipfs/`
@@ -79,8 +97,9 @@ do not download originals larger than 512 KiB.
 
 Files restores the account-scoped listing before any network refresh, including
 an empty saved listing and cached Trash/Backups. Like iOS, returning to the
-foreground schedules a quiet refresh after one second, including when there is
-no saved listing yet. Startup does not show a loading spinner; pull-to-refresh
+foreground schedules a quiet Files refresh after one second. Backups are only
+fetched when their cache is missing or a worker has confirmed new files.
+Startup does not show a loading spinner; pull-to-refresh
 remains immediate and shows its progress indicator. Cached rows stay visible
 while revalidating or offline. Completed
 upload jobs are remembered so old successes do not trigger a new reload/toast on

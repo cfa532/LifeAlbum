@@ -1,12 +1,15 @@
-# Inoku / LifeDrive Visual Design
+# LeDrive / 乐盘 Visual Design
 
 **Status:** Phase I visual baseline  
-**Consumer product name:** Inoku  
+**Consumer product name:** LeDrive; 乐盘 in both Simplified and Traditional Chinese
+
 **Underlying project and service:** LifeDrive
+
+**Brand decision (2026-09-21):** Use the **Held Memory** icon. Preserve **Happy Archive** as an approved alternative. Both original concept boards and the selected icon master are saved in [brand/ledrive](brand/ledrive/README.md). This decision supersedes the old Inoku name and icon direction; the remaining Phase I screen guidance below is historical where newer product documents differ. Full interface localization and domain rollout are separate work.
 
 ## 1. Design Intent
 
-Inoku should feel like a calm, private home for a person's important files. It is a complete standalone cloud drive, not a subordinate screen for another product and not a workplace productivity dashboard. The interface combines the trust and clarity of a modern storage product with the warmth of a personal archive.
+LeDrive / 乐盘 should feel like a calm, private home for a person's important files. It is a complete standalone cloud drive, not a subordinate screen for another product and not a workplace productivity dashboard. The interface combines the trust and clarity of a modern storage product with the warmth of a personal archive.
 
 Three qualities govern every screen:
 
@@ -18,7 +21,8 @@ Private event, timeline, topic, and theme metadata may be retained internally by
 
 ## 2. Brand Architecture
 
-- **Inoku** appears in the mobile app name, wordmark, onboarding, and consumer-facing interface.
+- **LeDrive** is the consumer name in languages other than Chinese; **乐盘** is the exact brand spelling in both Simplified and Traditional Chinese. Surrounding Traditional Chinese text uses traditional characters; the brand is not converted to 樂盤.
+- **LePan.org** is the China-market domain; **LeDrive.org** is the international domain. Both names share the same icon and product identity.
 - **LifeDrive** appears only where the underlying service, storage format, node, or technical compatibility layer must be identified.
 - Leither and MiMei terminology is kept behind status and advanced-detail surfaces.
 
@@ -26,9 +30,9 @@ Private event, timeline, topic, and theme metadata may be retained internally by
 
 ### 3.1 Logo direction
 
-The symbol is a rounded container holding a smaller seed or memory point. It can be read as a protected archive, a camera aperture, or a memory held inside a life. The form must remain legible at app-icon size and should not contain lettering.
+The selected **Held Memory** symbol is a cream, curved enclosure around one terracotta memory point on a moss-green field. Use the saved master rather than redrawing or regenerating it. It contains no lettering and is shared across both consumer names. Native launcher images use an opaque, square background; the platform supplies its outer mask.
 
-The wordmark uses a soft geometric sans-serif with open spacing. `Inoku` is written with only the first letter capitalized.
+The wordmark uses a soft geometric sans-serif with open spacing. Preserve the capitalization `LeDrive` and the exact Chinese spelling `乐盘`. The generated concept-board lettering is a reference, not a production font asset.
 
 ### 3.2 Color system
 

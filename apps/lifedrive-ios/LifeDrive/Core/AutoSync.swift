@@ -327,6 +327,17 @@ final class AutoSync: ObservableObject {
         restart()
     }
 
+    func stopSync() {
+        // Use the same resumable cancellation as the system's Stop action.
+        // Keep automatic checks from restarting the worker as it drains.
+        backgroundStopped = true
+        userRequestedPass = false
+        background.finish(success: false)
+        backgroundStatus = "Sync stopped. Progress is saved; tap Sync now to continue."
+        worker?.cancel()
+        updateIdleStatus()
+    }
+
     private func requestBackgroundBackup() {
         backgroundStopped = false
         guard active, client != nil, networkAllowed,

@@ -162,9 +162,24 @@ existing Files browser, including previews, search and Download. Browsing does
 not enable sync or request Photos/folder access. A toolbar link opens Auto sync
 settings when the user wants to configure copies from this phone.
 
-Entries come from the current private-drive listing, including cached copies
-when offline, rather than this phone's consent or local receipts. Pull to
-refresh requests the node's current listing. The browser recognizes source
+Tapping **Synced** from another tab opens its current screen. Tapping it again
+while already in Synced returns to the main app list, including from nested
+backup folders, Backup Trash, or Auto sync settings. This resets navigation
+only; cached listings and any running sync stay in place.
+
+While a sync pass is running, the toolbar shows **Stop sync** in both the
+backup browser and Auto sync settings. Stopping cancels the current pass and
+its background request, preserves upload checkpoints and source settings, and
+pauses automatic checks for this session. **Sync now** resumes the saved work.
+
+Entries come from a persistent backup listing scoped to the current account
+and node, rather than this phone's consent or local receipts. Reopening Synced
+or a source folder, returning to the foreground, and relaunching reuse that
+listing without fetching it again. An empty saved listing is also a cache hit.
+Pull to refresh requests the node's current listing; sync reads, completed
+uploads, and confirmed folder changes update the cache. Resetting the drive or
+forgetting the identity clears it. Sync still checks the node before copying
+so browsing cache entries do not replace backup verification. The browser recognizes source
 folders under `Phone sync <id>` roots plus this phone's saved destination, and
 includes older `iOS/Photos` and `iOS/Files` backups. This device appears first;
 other device roots retain their folder names because there is no shared device

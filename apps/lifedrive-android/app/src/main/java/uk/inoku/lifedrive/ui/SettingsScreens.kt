@@ -182,6 +182,7 @@ import java.util.Date
 }
 
 @Composable fun SyncedScreen(model: AppModel, settings: () -> Unit) {
+    LaunchedEffect(model.identity?.scope) { model.refreshBackups(automatically = true) }
     var source by rememberSaveable { mutableStateOf("") }; var archive by rememberSaveable { mutableStateOf("") }; var trash by rememberSaveable { mutableStateOf(false) }
     var discard by remember { mutableStateOf<DriveObject?>(null) }
     if (trash) { FilesScreen(model, area = "backups", initialTrash = true, back = { trash = false }); return }
@@ -193,11 +194,11 @@ import java.util.Date
     val sources = (listOf("Photos", "Files") + archives.map { it.name }.filter { it !in listOf("Photos", "Files") }.sorted()).distinct()
     Column { PageBar(source.ifEmpty { "Synced" }, if (source.isNotEmpty()) {{ source = "" }} else null) {
         if (source.isEmpty()) { IconButton(onClick = { trash = true }) { Icon(Icons.Outlined.DeleteOutline, "Backup Trash") }; IconButton(onClick = settings) { Icon(Icons.Outlined.Settings, "Auto sync settings") } }
-        else TextButton(onClick = { model.identity?.let { Backups.schedule(model.context, it, true) } }) { Text("Sync now") }
+        else SyncControl(model)
     }
         if (model.identity == null) EmptyState("Not connected", "Tap here to connect to your node and browse your synced files.", Icons.Outlined.CloudOff, onClick = { model.pairing = true })
         // Pull to refresh, as on iOS, instead of a toolbar button.
-        else PullToRefreshBox(isRefreshing = model.refreshing, onRefresh = model::refresh, modifier = Modifier.fillMaxSize()) { Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        else PullToRefreshBox(isRefreshing = model.refreshingBackups, onRefresh = { model.refreshBackups() }, modifier = Modifier.fillMaxSize()) { Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             if (source.isEmpty()) Group { sources.forEach { name -> SettingRow(name, icon = if (name == "Photos") Icons.Outlined.PhotoLibrary else Icons.Outlined.Folder, detail = archives.count { it.name == name }.let { if (it == 0) "No backups listed" else "$it backup folder${if (it == 1) "" else "s"}" }, action = { source = name; model.loadDevices() }) } }
             else {
                 SyncedSourceStatus(model, source)
@@ -224,6 +225,13 @@ import java.util.Date
     }
 }
 
+@Composable private fun SyncControl(model: AppModel, enabled: Boolean = model.settings().let { it.getBoolean("Photos", false) || it.getBoolean("Files", false) }) {
+    TextButton(onClick = { if (model.backupsRunning) model.stopSync() else model.syncNow() },
+        enabled = model.backupsRunning || enabled) {
+        Text(if (model.backupsRunning) "Stop sync" else "Sync now")
+    }
+}
+
 @Composable private fun SyncedFolderDelete(model: AppModel, folder: DriveObject, thisDevice: Boolean, dismiss: () -> Unit) {
     Confirm("Delete this backup folder?",
         if (thisDevice) "Everything this phone has backed up here goes to Backup Trash, and Auto sync starts the folder again on its next pass. Emptying that trash is what frees the space on your node."
@@ -237,17 +245,14 @@ import java.util.Date
     var tick by remember { mutableIntStateOf(0) }
     LaunchedEffect(source) { while (true) { delay(1000); tick++ } }
     val prefs = remember(tick, credential.scope) { model.settings() }
-    val running by remember(credential.scope) { androidx.work.WorkManager.getInstance(model.context).getWorkInfosByTagFlow(Backups.tag(credential.scope)) }
-        .collectAsState(emptyList())
-    val syncing = running.any { it.state == androidx.work.WorkInfo.State.RUNNING }
+    val syncing = model.backupsRunning
     val latest = prefs.getLong("latest-$source", 0)
-    Group(if (syncing) "Syncing…" else if (prefs.getBoolean("Photos", false) || prefs.getBoolean("Files", false)) "Auto sync is on." else "Auto sync is off.",
-        footer = "Your node commits new backups overnight. Your other nodes receive them after that, or right away when you commit now.", busy = syncing) {
+    Group(if (syncing) "Syncing…" else if (prefs.getBoolean("user-paused", false)) "Sync stopped." else if (prefs.getBoolean("Photos", false) || prefs.getBoolean("Files", false)) "Auto sync is on." else "Auto sync is off.",
+        footer = "Your node automatically saves and shares new backups with your other nodes.", busy = syncing) {
         SettingRow(if (source == "Photos") "Latest photo backed up" else "Latest file backed up",
             if (latest == 0L) "Nothing yet" else DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(latest)), valueLines = 2)
         SettingRow("Status", prefs.getString("status-$source", "Sync is off.").orEmpty(), valueLines = 4)
         prefs.getString("error-$source", null)?.let { Note(it, error = true) }
-        ActionRow("Commit now", enabled = !model.busy) { model.commitBackupsNow() }
     }
 }
 
@@ -261,9 +266,7 @@ import java.util.Date
     var tick by remember { mutableIntStateOf(0) }
     LaunchedEffect(source) { while (true) { delay(1000); tick++ } }
     val prefs = remember(tick, credential.scope) { model.settings() }
-    val jobs by remember(credential.scope) { androidx.work.WorkManager.getInstance(model.context).getWorkInfosByTagFlow(Backups.tag(credential.scope)) }
-        .collectAsState(emptyList())
-    val running = enabled && jobs.any { it.state == androidx.work.WorkInfo.State.RUNNING }
+    val running = enabled && model.backupsRunning
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("Status", style = MaterialTheme.typography.bodyLarge)
         Spacer(Modifier.width(16.dp).weight(1f))
@@ -311,7 +314,7 @@ import java.util.Date
         } catch (e: Exception) { model.message = e.message }
     } }
     val root = prefs.getString("root", "/Phone sync ${credential.scope.take(16)}").orEmpty()
-    Column { PageBar("Auto sync", back) { TextButton(onClick = ::schedule, enabled = photos || files) { Text("Sync now") } }
+    Column { PageBar("Auto sync", back) { SyncControl(model, enabled = photos || files) }
         Column(Modifier.verticalScroll(rememberScrollState())) {
             Group("Photos", help = { help = "Photos" }) {
                 ToggleRow("Sync photos and videos", photos) { if (it) consent = "Photos" else { photos = false; prefs.edit().putBoolean("Photos", false).putString("status-Photos", "Sync is off.").remove("error-Photos").commit(); Backups.schedule(model.context, credential) } }

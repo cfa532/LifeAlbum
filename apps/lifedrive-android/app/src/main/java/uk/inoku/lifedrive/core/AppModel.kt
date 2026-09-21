@@ -1,12 +1,14 @@
 package uk.inoku.lifedrive.core
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.compose.runtime.*
 import androidx.work.WorkManager
 import androidx.work.WorkInfo
 import uk.inoku.lifedrive.platform.Uploads
+import uk.inoku.lifedrive.platform.Backups
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -41,6 +43,17 @@ class AppModel(val context: Context) {
     var uploadStatus by mutableStateOf(""); private set
     var uploadsRunning by mutableStateOf(false); private set
     private var uploadObserver: Job? = null
+    var backupsRunning by mutableStateOf(false); private set
+    var refreshingBackups by mutableStateOf(false); private set
+    private var backupObserver: Job? = null
+    private var backupRefreshJob: Job? = null
+    private var backupChangeJob: Job? = null
+    private var backupPreferences: SharedPreferences? = null
+    private var backupPreferenceListener: SharedPreferences.OnSharedPreferenceChangeListener? = null
+    private var hasBackupListing = false
+    private var backupCatalogToken = ""
+    private var refreshBackupsAgain = false
+    private var refreshBackupsAgainVisible = false
     var incomingLink by mutableStateOf<Uri?>(null)
     var grid by mutableStateOf(preferences.getBoolean("grid", true))
     var sort by mutableStateOf(preferences.getString("sort", "Date") ?: "Date")
@@ -61,19 +74,27 @@ class AppModel(val context: Context) {
     // Observable so covers load only while the app is on screen, as iOS gates them on scenePhase.
     var isForeground by mutableStateOf(false); private set
     private val writeMutex = Mutex()
+    // Cache restoration runs in init, so its timestamp store must exist first.
+    private val seenPreferences = context.getSharedPreferences("observed-times", Context.MODE_PRIVATE)
+    private var firstSeen = mutableMapOf<String, Long>()
     init {
         ContentReset.changed = { credential, mode -> reconcileReset(credential, mode) }
         loadObservedTimes()
         try { identity = store.load(); pairing = identity == null; restoreCache() }
         catch (_: Exception) { message = "The saved identity could not be opened. Its Android Keystore key is unavailable." }
         configureNodeConnection()
-        observeUploads(); resumeUploads()
+        observeUploads(); observeBackups(); resumeUploads()
     }
     private fun reconcileReset(credential: Credential, mode: String) {
         if (identity?.scope != credential.scope) return
         contentGeneration = ContentReset.generation(context, credential)
         generation++; revision++
         activeJob?.cancel(); refreshJob?.cancel()
+        backupRefreshJob?.cancel(); backupRefreshJob = null; refreshingBackups = false
+        backupChangeJob?.cancel()
+        refreshBackupsAgain = false; refreshBackupsAgainVisible = false
+        hasBackupListing = false; backupCatalogToken = ""
+        refreshInFlight = false; refreshing = false
         pendingPaths = emptySet(); objects = emptyList(); backups = emptyList(); trash = emptyList(); backupTrash = emptyList()
         shares = emptyList(); deliveries = emptyList(); hasFilesListing = false
         firstSeen.clear(); persistObservedTimes()
@@ -96,8 +117,6 @@ class AppModel(val context: Context) {
     // appeared, advanced when one of this phone's changes lands on it.
     // Anything never seen counts as the oldest. Keys carry the storage area
     // so the backup tree and the files tree never share a stamp.
-    private val seenPreferences = context.getSharedPreferences("observed-times", Context.MODE_PRIVATE)
-    private var firstSeen = mutableMapOf<String, Long>()
     private fun observedKey(item: DriveObject) = "${if (item.area == "backups") "backups:" else "files:"}${item.path}"
     private fun observedTime(item: DriveObject) = firstSeen[observedKey(item)] ?: Long.MIN_VALUE
     private fun loadObservedTimes() {
@@ -152,7 +171,7 @@ class AppModel(val context: Context) {
     fun pair(text: String, name: String, label: String) = exclusive {
         check(identity == null) { "Forget the current identity before importing another invitation." }
         val paired = withContext(Dispatchers.IO) { HouseholdClient.pair(context, text, name, label) { code -> withContext(Dispatchers.Main) { verificationCode = code } } }
-        identity = paired; generation++; pairing = false; configureNodeConnection(); restoreCache(); refresh(); loadSettings(); observeUploads(); resumeUploads()
+        identity = paired; generation++; pairing = false; configureNodeConnection(); restoreCache(); refresh(); loadSettings(); observeUploads(); observeBackups(); resumeUploads()
     }
     suspend fun forget() {
         generation++; revision++
@@ -160,6 +179,12 @@ class AppModel(val context: Context) {
         foregroundRefresh?.cancel()
         refreshAgain = false; refreshAgainVisible = false; hasFilesListing = false
         uploadObserver?.cancel(); uploadStatus = ""; uploadsRunning = false
+        backupObserver?.cancel(); backupChangeJob?.cancel(); backupRefreshJob?.cancel()
+        backupRefreshJob = null; backupsRunning = false; refreshingBackups = false
+        backupPreferenceListener?.let { backupPreferences?.unregisterOnSharedPreferenceChangeListener(it) }
+        backupPreferenceListener = null; backupPreferences = null
+        hasBackupListing = false; backupCatalogToken = ""
+        refreshBackupsAgain = false; refreshBackupsAgainVisible = false
         activeJob?.cancelAndJoin()
         identity?.let { held ->
             WorkManager.getInstance(context).cancelAllWorkByTag(held.scope)
@@ -190,15 +215,18 @@ class AppModel(val context: Context) {
             noteSeen(objects); noteSeen(backups)
             trash = cached.rows("trash").map { DriveObject(it) }; backupTrash = cached.rows("backupTrash").map { DriveObject(it, "backups") }
             hasFilesListing = cached.optBoolean("hasFilesListing", objects.isNotEmpty())
+            hasBackupListing = cached.optBoolean("hasBackupListing", backups.isNotEmpty())
+            backupCatalogToken = cached.optString("backupCatalogToken")
             devices = cached.rows("devices"); members = cached.rows("members")
             profile = cached.optJSONObject("profile") ?: JSONObject(); storage = cached.optJSONObject("storage") ?: JSONObject(); serverVersion = cached.optString("version")
         }
     }
     private fun saveCache() {
-        if (identity == null) return
+        if (identity == null || pendingPaths.isNotEmpty()) return
         cache().edit().putString("snapshot", obj("generation" to contentGeneration, "files" to JSONArray(objects.map { it.raw }), "backups" to JSONArray(backups.map { it.raw }),
             "trash" to JSONArray(trash.map { it.raw }), "backupTrash" to JSONArray(backupTrash.map { it.raw }),
             "hasFilesListing" to hasFilesListing,
+            "hasBackupListing" to hasBackupListing, "backupCatalogToken" to backupCatalogToken,
             "devices" to JSONArray(devices), "members" to JSONArray(members), "profile" to profile, "storage" to storage, "version" to serverVersion).toString()).apply()
     }
     fun setForegroundActive(active: Boolean) {
@@ -220,21 +248,22 @@ class AppModel(val context: Context) {
     fun refresh() { foregroundRefresh?.cancel(); refreshListings(visible = true) }
     private fun refreshListings(visible: Boolean) {
         if (identity == null) return
+        refreshBackups(automatically = !visible)
         if (refreshInFlight) {
             refreshAgain = true; refreshAgainVisible = refreshAgainVisible || visible
             if (visible) refreshing = true
             return
         }
-        val expected = generation; val before = revision; val files = client(); val backup = client("backups")
+        val expected = generation; val before = revision; val files = client()
         refreshInFlight = true; refreshing = visible
         refreshJob = scope.launch {
             try {
                 val listed = withContext(Dispatchers.IO) { files.list() }
                 if (expected != generation || before != revision || pendingPaths.isNotEmpty()) return@launch
                 objects = listed; hasFilesListing = true; noteSeen(listed); saveCache()
-                val others = withContext(Dispatchers.IO) { coroutineScope { listOf(async { files.list(true) }, async { backup.list() }, async { backup.list(true) }).awaitAll() } }
+                val deleted = withContext(Dispatchers.IO) { files.list(true) }
                 if (expected == generation && before == revision && pendingPaths.isEmpty()) {
-                    trash = others[0]; backups = others[1]; noteSeen(others[1]); backupTrash = others[2]
+                    trash = deleted
                     saveCache()
                     context.contentResolver.notifyChange(DocumentsContract.buildRootsUri("${context.packageName}.documents"), null)
                 }
@@ -261,6 +290,78 @@ class AppModel(val context: Context) {
             }
         }
     }
+    private fun currentBackupCatalogToken(): String = settings().let {
+        it.getString("catalog-Photos", "").orEmpty() + ":" + it.getString("catalog-Files", "").orEmpty()
+    }
+
+    /** Navigation uses saved rows, including an empty listing. A confirmed
+     * upload invalidates the cache; browsing alone never does. */
+    fun refreshBackups(automatically: Boolean = false) {
+        if (identity == null) return
+        val token = currentBackupCatalogToken()
+        if (automatically && hasBackupListing && backupCatalogToken == token) return
+        if (backupRefreshJob?.isActive == true) {
+            refreshBackupsAgain = true
+            refreshBackupsAgainVisible = refreshBackupsAgainVisible || !automatically
+            return
+        }
+        val expected = generation; val before = revision; val c = client("backups")
+        refreshingBackups = !automatically
+        backupRefreshJob = scope.launch {
+            try {
+                val listed = withContext(Dispatchers.IO) { c.list() }
+                if (expected != generation || before != revision || pendingPaths.isNotEmpty()) return@launch
+                backups = listed; hasBackupListing = true; backupCatalogToken = token
+                noteSeen(listed); saveCache()
+                val deleted = withContext(Dispatchers.IO) { c.list(true) }
+                if (expected == generation && before == revision && pendingPaths.isEmpty()) {
+                    backupTrash = deleted; saveCache()
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                if (expected == generation) {
+                    if (automatically && hasBackupListing) toast = "Couldn’t refresh. Showing saved backups."
+                    else message = e.message ?: "The backup list could not be refreshed."
+                }
+            } finally {
+                if (expected == generation) {
+                    backupRefreshJob = null; refreshingBackups = false
+                    if (refreshBackupsAgain) {
+                        val show = refreshBackupsAgainVisible
+                        refreshBackupsAgain = false; refreshBackupsAgainVisible = false
+                        refreshBackups(automatically = !show)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun observeBackups() {
+        backupObserver?.cancel(); backupChangeJob?.cancel()
+        backupPreferenceListener?.let { backupPreferences?.unregisterOnSharedPreferenceChangeListener(it) }
+        val held = identity ?: return
+        backupObserver = scope.launch {
+            WorkManager.getInstance(context).getWorkInfosByTagFlow(Backups.tag(held.scope)).collect { jobs ->
+                if (identity?.scope == held.scope) backupsRunning = jobs.any { it.state == WorkInfo.State.RUNNING }
+            }
+        }
+        backupPreferences = settings()
+        backupPreferenceListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key?.startsWith("catalog-") == true && identity?.scope == held.scope && backupChangeJob?.isActive != true) {
+                backupChangeJob = scope.launch {
+                    // Coalesce simultaneous Photos/Files completions. Changes
+                    // made with the UI closed are detected from the saved token.
+                    delay(1_000)
+                    if (identity?.scope == held.scope) refreshBackups(automatically = true)
+                }
+            }
+        }
+        backupPreferenceListener?.let { backupPreferences?.registerOnSharedPreferenceChangeListener(it) }
+    }
+
+    fun syncNow() { identity?.let { Backups.schedule(context, it, true) } }
+    fun stopSync() { identity?.let { Backups.pause(context, it) } }
+
     fun loadSettings() {
         if (identity == null) return
         val expected = generation; val c = client()
@@ -358,7 +459,7 @@ class AppModel(val context: Context) {
                 if (!committed && expected == generation) { setListing(area, original); setListing(area, deleted, true) }
                 if (committed && e !is CancellationException) throw IllegalStateException("The change was saved, but its refreshed listing could not be loaded. Tap Refresh.", e)
                 throw e
-            } finally { revision++; pendingPaths = emptySet(); if (committed && op == "backup_copy_to_files") refresh() }
+            } finally { revision++; pendingPaths = emptySet(); saveCache(); if (committed && op == "backup_copy_to_files") refresh() }
         }
     }
     fun mutateMany(action: String, items: List<DriveObject>, destination: String) = exclusive {
@@ -414,12 +515,6 @@ class AppModel(val context: Context) {
         toast = "Adding files to background uploads…"
         Uploads.add(context, held, uris, parent)
         if (identity?.scope == held.scope) toast = "Uploads queued. You can leave the app."
-    }
-    /** Asks the node to commit queued backups now instead of in its quiet hours, so other nodes receive them sooner. */
-    fun commitBackupsNow() = work {
-        val reply = withContext(Dispatchers.IO) { client().household.call("backups.commit") }
-        val files = reply.optInt("queued_files")
-        toast = if (files > 0) "$files backed-up file${if (files == 1) "" else "s"} will be committed shortly." else "Nothing is waiting to be committed."
     }
     fun resumeUploads() {
         val held = identity ?: return

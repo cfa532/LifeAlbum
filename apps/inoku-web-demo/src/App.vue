@@ -15,6 +15,7 @@ import { defaultBrowserName } from "./browserName";
 import { checkNode, nodeConnection, stopNodeConnection } from "./nodeConnection";
 import QRCode from "qrcode";
 import FilePagination from "./FilePagination.vue";
+import brandIcon from "./assets/ledrive-icon.png?inline";
 
 type View = "files" | "search" | "synced" | "transfers" | "sharing" | "trash" | "settings";
 type Kind = "folder" | "image" | "audio" | "video" | "pdf" | "file";
@@ -1435,7 +1436,7 @@ onMounted(()=>{
   </div>
   <div v-else-if="authState!=='authenticated'" class="owner-auth-shell">
     <section class="owner-auth-card" aria-labelledby="owner-auth-title">
-      <div class="owner-auth-brand"><span class="brand-mark"><span class="brand-seed"></span></span><strong>Inoku</strong></div>
+      <div class="owner-auth-brand"><span class="brand-mark"><img :src="brandIcon" alt="" width="34" height="34" /></span><strong>Inoku</strong></div>
       <template v-if="authState==='checking'">
         <RefreshCw class="preview-spinner owner-auth-spinner" :size="30"/>
         <h1 id="owner-auth-title">Opening your LifeDrive…</h1>
@@ -1466,7 +1467,7 @@ onMounted(()=>{
   </div>
   <div v-else class="app-shell" @click="closeFloatingMenus">
     <aside class="sidebar" :class="{'sidebar-open':mobileMenu}">
-      <div class="brand-row"><button class="brand-mark" aria-label="Inoku home" @click="goHome"><span class="brand-seed"></span></button><button class="brand-name" @click="goHome">Inoku</button><button class="icon-button sidebar-close" aria-label="Close menu" @click="mobileMenu=false"><X :size="20"/></button></div>
+      <div class="brand-row"><button class="brand-mark" aria-label="Inoku home" @click="goHome"><img :src="brandIcon" alt="" width="34" height="34" /></button><button class="brand-name" @click="goHome">Inoku</button><button class="icon-button sidebar-close" aria-label="Close menu" @click="mobileMenu=false"><X :size="20"/></button></div>
       <nav class="primary-nav" aria-label="Primary navigation"><button v-for="n in nav" :key="n.id" class="nav-item" :class="{active:activeView===n.id}" @click="n.id==='files'?goHome():go(n.id)"><component :is="n.icon" :size="19"/><span>{{n.label}}</span><span v-if="n.badge" class="nav-badge">{{n.badge}}</span></button></nav>
       <div class="sidebar-spacer"></div><section class="storage-card"><div class="storage-title"><span>Local storage</span><span>{{formatSize(usedBytes)}} in this browser</span></div><div class="storage-track"><span :style="{width:`${Math.min(100,usedBytes/1e7)}%`}"></span></div><button @click="go('settings')">View storage <ChevronRight :size="14"/></button></section>
     </aside><div v-if="mobileMenu" class="sidebar-scrim" @click="mobileMenu=false"></div>

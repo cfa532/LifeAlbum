@@ -19,6 +19,8 @@ object Backups {
     fun tag(scope: String) = "backups-$scope"
     fun schedule(context: Context, credential: Credential, now: Boolean = false) {
         val prefs = context.getSharedPreferences("sync-${credential.scope}", Context.MODE_PRIVATE)
+        if (now) prefs.edit().remove("user-paused").commit()
+        else if (prefs.getBoolean("user-paused", false)) { stop(context, credential); return }
         if (now && prefs.getBoolean("reset-paused", false)) prefs.edit().putBoolean("reset-resume-requested", true).commit()
         val manager = WorkManager.getInstance(context)
         for (source in listOf("Photos", "Files")) {
@@ -44,6 +46,16 @@ object Backups {
             manager.cancelUniqueWork("backup-${credential.scope}-$source-now")
         }
     }
+
+    fun pause(context: Context, credential: Credential) {
+        val prefs = context.getSharedPreferences("sync-${credential.scope}", Context.MODE_PRIVATE)
+        val edit = prefs.edit().putBoolean("user-paused", true)
+        for (source in listOf("Photos", "Files")) {
+            if (prefs.getBoolean(source, false)) edit.putString("status-$source", "Sync stopped. Progress is saved; tap Sync now to continue.")
+        }
+        edit.commit()
+        stop(context, credential)
+    }
 }
 
 /** [size] and [modified] come from the provider listing; together they tell whether a file changed since its receipt. */
@@ -55,7 +67,7 @@ class BackupWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
     private val prefs = context.getSharedPreferences("sync-$account", Context.MODE_PRIVATE)
     private val notificationID get() = (account + source).hashCode()
     private fun validate(): Credential {
-        check(!isStopped && prefs.getBoolean(source, false)) { "Sync stopped" }
+        check(!isStopped && !prefs.getBoolean("user-paused", false) && prefs.getBoolean(source, false)) { "Sync stopped" }
         return IdentityStore(applicationContext).load()?.takeIf { it.scope == account } ?: error("The active identity changed")
     }
     private fun notification(text: String, progress: Int): android.app.Notification {
@@ -85,6 +97,13 @@ class BackupWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
             }
             catch (e: ContentResetException) { return@withContext Result.retry() }
             catch (e: Exception) {
+                // The pause preference can reach validate() before WorkManager
+                // delivers cancellation. That is a user stop, not a failure.
+                if (prefs.getBoolean("user-paused", false) || !prefs.getBoolean(source, false)) {
+                    prefs.edit().putString("status-$source", if (prefs.getBoolean(source, false))
+                        "Sync stopped. Progress is saved; tap Sync now to continue." else "Sync is off.").remove("error-$source").apply()
+                    return@withContext Result.success()
+                }
                 val retry = runAttemptCount < 5 && e !is SecurityException && runCatching { validate() }.isSuccess
                 prefs.edit().putString("status-$source", if (retry) "Sync interrupted. Retrying automatically…" else "Sync needs attention. Tap Sync now to retry.")
                     .putString("error-$source", e.message ?: "Sync could not finish").apply()
@@ -159,6 +178,10 @@ class BackupWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
                         prefs.edit().putString("status-$source", status).apply()
                         postTransferNotification(applicationContext, notificationID, notification(status, percent(done, total)))
                     }
+                    // Invalidate only after the node confirms a saved file.
+                    // The persisted token also covers a UI opened after this
+                    // background worker has finished or been cancelled.
+                    prefs.edit().putString("catalog-$source", java.util.UUID.randomUUID().toString()).commit()
                     validate(); remote[result.path] = result
                 }
                 val record = "$digest:$target\n$stamp\n${staged.length()}"

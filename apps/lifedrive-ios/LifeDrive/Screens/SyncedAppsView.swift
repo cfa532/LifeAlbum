@@ -41,8 +41,8 @@ struct SyncedAppsView: View {
             .navigationTitle("Synced")
             .navigationBarTitleDisplayMode(.inline)
             .nodeOfflineBar()
-            .refreshable { await model.refresh() }
-            .task { await model.refresh(automatically: true) }
+            .refreshable { await model.refreshBackups() }
+            .task { await model.refreshBackups(automatically: true) }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     NavigationLink { TrashView(backups: true) } label: {
@@ -82,7 +82,6 @@ private struct SyncAppBackupsView: View {
                 Section {
                     BackupDateLabel(source: source, state: sync.sourceState(source))
                     LabeledContent("Status", value: sync.sourceState(source).message)
-                    Button("Commit now") { Task { await model.commitBackupsNow() } }
                 } header: {
                     // Where the backup is looked at, rather than in its settings.
                     // While a pass runs, the shared status carries whichever
@@ -99,7 +98,7 @@ private struct SyncAppBackupsView: View {
                     }
                     .textCase(nil)
                 } footer: {
-                    Text("Your node commits new backups overnight. Your other nodes receive them after that, or right away when you commit now.")
+                    Text("Your node automatically saves and shares new backups with your other nodes.")
                 }
             }
             if app.archives.isEmpty {
@@ -161,14 +160,17 @@ private struct SyncAppBackupsView: View {
         .nodeOfflineBar()
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button("Sync now") { sync.syncNow() }
-                    .disabled(!sync.photosEnabled && !sync.filesEnabled)
+                Button(sync.isRunning ? "Stop sync" : "Sync now") {
+                    if sync.isRunning { sync.stopSync() }
+                    else { sync.syncNow() }
+                }
+                .disabled(!sync.isRunning && !sync.photosEnabled && !sync.filesEnabled)
             }
         }
-        .refreshable { await model.refresh() }
+        .refreshable { await model.refreshBackups() }
         .task {
             model.loadDevices()
-            await model.refresh(automatically: true)
+            await model.refreshBackups(automatically: true)
         }
     }
 

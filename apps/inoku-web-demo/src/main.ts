@@ -2,9 +2,15 @@ import { createApp } from "vue";
 import App from "./App.vue";
 import { useNode } from "./leitherRuntime";
 import "./styles.css";
+import brandIcon from "./assets/ledrive-icon.png?inline";
 
 async function mount() {
  const target=document.querySelector("#inoku-app, #app");if(!target)return;
+ // Embed the icon so both domain bootstraps and direct Leither entry URLs
+ // display it without resolving a separate asset against the wrong origin.
+ const favicon=document.querySelector<HTMLLinkElement>('link[rel="icon"]')??document.createElement("link");
+ favicon.rel="icon";favicon.type="image/png";favicon.href=brandIcon;
+ document.head.appendChild(favicon);
  target.textContent="Connecting to your LifeDrive…";
  // A recipient opens the sender's public share, even when this browser is
  // paired to a different household, so its node comes from the link.

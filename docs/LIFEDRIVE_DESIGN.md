@@ -4,7 +4,7 @@
 
 **Status:** Phase I implementation baseline
 
-**Client name:** Inoku
+**Client name:** LeDrive (other languages), 乐盘 (Simplified and Traditional Chinese). See the [selected brand assets](brand/ledrive/README.md). Existing client strings are being migrated from Inoku/LifeDrive.
 
 **Project name:** LifeDrive
 **Storage:** Leither File MiMei

@@ -33,6 +33,7 @@ import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,6 +61,9 @@ import java.io.File
     val colors = MaterialTheme.colorScheme
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var route by rememberSaveable(model.identity?.scope) { mutableStateOf("") }
+    var syncedNavigationID by rememberSaveable { mutableIntStateOf(0) }
+    var syncedRoute by rememberSaveable { mutableStateOf("") }
+    val syncedState = rememberSaveableStateHolder()
     val snackbar = remember { SnackbarHostState() }
     var approving by remember { mutableStateOf<org.json.JSONObject?>(null) }
     // The first device waiting for approval, when this device may approve it.
@@ -70,7 +74,16 @@ import java.io.File
         NavigationBar(containerColor = colors.surfaceContainer) {
             listOf(Triple("Files", Icons.Filled.Folder, Icons.Outlined.Folder), Triple("Synced", Icons.Filled.Layers, Icons.Outlined.Layers),
                 Triple("Settings", Icons.Filled.Settings, Icons.Outlined.Settings)).forEachIndexed { index, (name, selectedIcon, icon) ->
-                NavigationBarItem(selected = tab == index, onClick = { tab = index; route = "" }, icon = { Icon(if (tab == index) selectedIcon else icon, name) }, label = { Text(name) })
+                NavigationBarItem(selected = tab == index, onClick = {
+                    if (tab == 1) syncedRoute = route
+                    if (index == 1 && tab == 1) {
+                        syncedState.removeState(syncedNavigationID)
+                        syncedNavigationID++
+                        syncedRoute = ""
+                    }
+                    route = if (index == 1) syncedRoute else ""
+                    tab = index
+                }, icon = { Icon(if (tab == index) selectedIcon else icon, name) }, label = { Text(name) })
             }
         }
     }) { insets ->
@@ -83,7 +96,7 @@ import java.io.File
                 "sharing" -> SharingScreen(model) { route = "" }
                 else -> when (tab) {
                     0 -> FilesScreen(model)
-                    1 -> SyncedScreen(model) { route = "sync" }
+                    1 -> syncedState.SaveableStateProvider(syncedNavigationID) { SyncedScreen(model) { route = "sync" } }
                     2 -> SettingsScreen(model) { route = it }
                 }
             }
@@ -270,6 +283,9 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
 }
 
 @Composable fun FilesScreen(model: AppModel, initialPath: String = "/", area: String = "files", initialTrash: Boolean = false, back: (() -> Unit)? = null) {
+    LaunchedEffect(model.identity?.scope, area, initialTrash) {
+        if (area == "backups") model.refreshBackups(automatically = !initialTrash)
+    }
     var path by rememberSaveable(initialPath, area) { mutableStateOf(initialPath) }
     var deleted by rememberSaveable(initialTrash) { mutableStateOf(initialTrash) }
     var menu by remember { mutableStateOf(false) }
@@ -325,7 +341,10 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
     // Browsing sits on the plain background, as the iOS file list does; grouped
     // screens keep the tinted one.
     val page = MaterialTheme.colorScheme.surfaceContainerLowest
-    androidx.compose.material3.pulltorefresh.PullToRefreshBox(isRefreshing = model.refreshing, onRefresh = model::refresh, modifier = Modifier.fillMaxSize().background(page)) {
+    androidx.compose.material3.pulltorefresh.PullToRefreshBox(
+        isRefreshing = if (area == "backups") model.refreshingBackups else model.refreshing,
+        onRefresh = { if (area == "backups") model.refreshBackups() else model.refresh() },
+        modifier = Modifier.fillMaxSize().background(page)) {
     Column(Modifier.fillMaxSize()) {
         PageBar(if (deleted) { if (area == "backups") "Backup Trash" else "Trash" } else if (path == "/") "Files" else path.substringAfterLast('/'),
             if (back != null || path != initialPath || deleted || query.isNotEmpty()) ::goBack else null, page) {

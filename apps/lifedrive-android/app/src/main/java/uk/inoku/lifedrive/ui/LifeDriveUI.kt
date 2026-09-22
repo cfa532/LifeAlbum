@@ -47,6 +47,9 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -146,10 +149,17 @@ import java.io.File
     CenterAlignedTopAppBar(title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium) },
         navigationIcon = { if (back != null) IconButton(onClick = back) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, L("Back")) } }, actions = actions,
         colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = container, scrolledContainerColor = container))
-    if (NodeConnection.offline) Text(L("Offline"), modifier = Modifier.fillMaxWidth()
-        .background(MaterialTheme.colorScheme.tertiaryContainer).padding(vertical = 8.dp),
-        color = MaterialTheme.colorScheme.onTertiaryContainer, textAlign = TextAlign.Center,
-        style = MaterialTheme.typography.labelMedium)
+    if (NodeConnection.offline) Row(
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(Icons.Outlined.WifiOff, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+        Text(L("Offline"), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+    }
     }
 }
 

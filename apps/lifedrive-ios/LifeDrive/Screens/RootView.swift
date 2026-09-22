@@ -217,13 +217,19 @@ private struct NodeOfflineBar: ViewModifier {
     func body(content: Content) -> some View {
         content.safeAreaInset(edge: .top, spacing: 0) {
             if connection.offline {
-                Text(L("Offline"))
-                    .font(.footnote.weight(.semibold))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 8)
-                    .foregroundStyle(Color.primary)
-                    .background(Color.orange.opacity(0.18))
-                    .accessibilityAddTraits(.updatesFrequently)
+                HStack(spacing: 12) {
+                    Image(systemName: "wifi.slash")
+                        .accessibilityHidden(true)
+                    Text(L("Offline"))
+                }
+                .font(.footnote)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                .foregroundStyle(.secondary)
+                .background(Color(uiColor: .secondarySystemBackground), ignoresSafeAreaEdges: [])
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.updatesFrequently)
             }
         }
     }

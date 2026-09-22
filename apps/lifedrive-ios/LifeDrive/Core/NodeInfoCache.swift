@@ -10,8 +10,10 @@ struct NodeInfoSnapshot: Codable {
     var members: [[String: String]] = []
 
     static func displayRows(_ rows: [[String: HproseValue]]) -> [[String: String]] {
+        // Backup folders use stable identifiers rather than device labels.
+        // Keep their association so cached listings can still show the name.
         let fields: Set<String> = ["id", "label", "platform", "state", "added_at", "last_seen",
-                                   "manage_devices", "display_name"]
+                                   "manage_devices", "display_name", "sync_root"]
         return rows.map { row in
             row.filter { fields.contains($0.key) }.compactMapValues(\.stringValue)
         }

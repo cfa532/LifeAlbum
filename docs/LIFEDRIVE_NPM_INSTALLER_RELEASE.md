@@ -22,7 +22,7 @@ This runbook describes how LifeDrive's installation scripts and application bund
 npx --yes @inoku/lifedrive
 ```
 
-The npm package is self-contained. It carries the launcher, shell installer, application archive, and archive checksum. After npm downloads the package, setup does not need to download a second application archive from GitHub.
+The npm package carries the launcher, shell installer, application archive, and archive checksum. After npm downloads the package, setup does not need to download a second LifeDrive archive from GitHub. On a fresh host, the installer separately downloads the matching Leither runtime and checksum from the official `vzhan.cn` distribution; no Leither executable, generated node configuration, or keys are added to the npm payload.
 
 The two repositories have different responsibilities:
 
@@ -46,7 +46,17 @@ The release process builds this npm payload:
 └── package.json
 ```
 
-`bin/lifedrive.js` requires Node.js 18 or later, Linux or macOS, `/bin/bash`, and a running `Leither` process. It passes all arguments to `lifedrive-install.sh` and makes the packaged `dist` directory the release source.
+`bin/lifedrive.js` requires Node.js 18 or later, Linux or macOS, and `/bin/bash`. It validates the packaged assets and passes all arguments to `lifedrive-install.sh`, making the packaged `dist` directory the LifeDrive release source. Leither discovery and installation belong to the shared shell bootstrap, so the npm and standalone paths behave consistently.
+
+Fresh setup reuses running nodes, or starts a stopped node selected by `--leither-root`, the current directory, `PATH`, or the default `~/.local/share/lifedrive/leither` location. If the target is empty and Leither is missing, it reads the official release index, downloads the OS/architecture binary and SHA-256 sidecar, verifies the checksum, installs without overwriting an existing executable, initializes private state, and starts Leither through its system service manager. The default local port must be free, the managed process must use the selected executable and working directory, the HTTP version must match the CLI version, and the selected node must appear in process discovery before LifeDrive setup continues. Existing binaries older than V0.24.11 are rejected, not replaced. The official HTTP checksum is a corruption check, not an authenticated signature.
+
+`--no-install-leither`, `--upgrade`, and device-management commands require an already running node and never bootstrap a new one. Nonempty node directories without an executable are preserved for operator recovery. Invalid installer options fail before runtime installation begins.
+
+Leither boot startup is generated locally by `lifedrive-install.sh`: `/etc/systemd/system/lifedrive-leither.service` on Linux or `/Library/LaunchDaemons/uk.inoku.leither.plist` on macOS. Both run foreground `Leither run` as the invoking non-root account, under the selected node directory, with private file permissions and crash recovery. Registration uses sudo; neither configuration nor node keys belong in release assets. Linux requires a reachable systemd system manager. Linux logs go to the journal; macOS logs go to `<Leither root>/leither-service.log`. The Linux identity unit is ordered after the Leither unit when both are present.
+
+`--leither-service` performs service-only setup and exits before touching LifeDrive application files. It can enable a matching managed service without restarting it. Active processes outside that service are not adopted or killed; operators must arrange a maintenance window and disable any previous boot registration before migration. Different existing service definitions and systemd drop-ins are preserved and rejected for automatic replacement. Ordinary upgrades do not change service definitions or restart Leither. Validate service startup and reboot behavior separately before claiming runtime acceptance.
+
+Publish one cross-platform npm package with `os: ["linux", "darwin"]` and `cpu: ["x64", "arm64"]`. The Darwin binaries support Intel and Apple Silicon Macs respectively; no separate Mac npm name or release asset is needed. Keep the template version at `0.0.0-development`. `--help` works without a running Leither process. The packaged `setup-node.sh` generates the macOS launchd configuration on the target node, so no machine-specific plist is included in the archive. macOS household activation installs only the LifeDrive identity LaunchDaemon, running as the invoking Leither account; it never restarts Leither. Verify macOS deployment separately before describing it as runtime-verified.
 
 The archive expands to one `lifeDrive` directory containing:
 

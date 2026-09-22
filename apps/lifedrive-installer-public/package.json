@@ -1,12 +1,15 @@
 {
   "name": "@inoku/lifedrive",
   "version": "0.0.0-development",
-  "description": "Install or upgrade LifeDrive on a locally owned Leither server",
+  "description": "Install LifeDrive and its Leither runtime on Linux or macOS",
+  "os": ["linux", "darwin"],
+  "cpu": ["x64", "arm64"],
   "bin": {
     "lifedrive": "bin/lifedrive.js"
   },
   "files": [
     "bin/lifedrive.js",
+    "USER_MANUAL.md",
     "dist"
   ],
   "engines": {

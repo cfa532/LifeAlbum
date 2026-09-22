@@ -1,6 +1,6 @@
 [Unit]
 Description=LifeDrive household identity service
-After=network-online.target
+After=network-online.target lifedrive-leither.service
 Wants=network-online.target
 
 [Service]

@@ -1278,9 +1278,12 @@ private final class MediaPagingController: UIViewController, UIScrollViewDelegat
         case .began, .changed:
             if !movingMedia { dragChanged(true) }
             movingMedia = true
-            backdrop.alpha = 0
             paging.isScrollEnabled = false
             let distance = max(0, translation.y)
+            // Match Tweet-iOS: reveal the list through a dim backdrop as the
+            // media moves, reaching 80% opacity at 35% of the viewport height.
+            let backdropProgress = min(1, distance / max(1, view.bounds.height * 0.35))
+            backdrop.alpha = 1 - 0.2 * backdropProgress
             let progress = min(1, distance / max(1, view.bounds.height * 0.65))
             let scale = UIAccessibility.isReduceMotionEnabled ? 1 : 1 - progress * 0.25
             mediaContainer.transform = CGAffineTransform(translationX: 0, y: distance).scaledBy(x: scale, y: scale)
@@ -1289,6 +1292,7 @@ private final class MediaPagingController: UIViewController, UIScrollViewDelegat
                 UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.18, animations: {
                     self.mediaContainer.transform = CGAffineTransform(translationX: 0, y: self.view.bounds.height).scaledBy(x: 0.75, y: 0.75)
                     self.mediaContainer.alpha = 0
+                    self.backdrop.alpha = 0
                 }, completion: { _ in self.dismissViewer() })
             } else { restoreMediaPosition() }
         case .cancelled, .failed:

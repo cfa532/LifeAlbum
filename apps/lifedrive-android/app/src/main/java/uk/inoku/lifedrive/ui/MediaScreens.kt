@@ -359,7 +359,10 @@ private fun oriented(image: Bitmap, orientation: Int): Bitmap {
             try {
                 val motion = Animatable(dragOffset, Offset.VectorConverter)
                 if (exit) {
-                    motion.animateTo(Offset(0f, viewerHeight), tween(180)) { dragOffset = value }
+                    coroutineScope {
+                        launch { Animatable(backdropAlpha).animateTo(0f, tween(180)) { backdropAlpha = value } }
+                        motion.animateTo(Offset(0f, viewerHeight), tween(180)) { dragOffset = value }
+                    }
                     dismissViewer()
                 } else {
                     coroutineScope {
@@ -400,7 +403,10 @@ private fun oriented(image: Bitmap, orientation: Int): Bitmap {
                         enabled = { !settling && deletingItem == null && menuItem == null && !pager.isScrollInProgress && (zoomStates[index]?.zoomFraction ?: 0f) <= 0.001f },
                         onDrag = {
                             draggingToDismiss = true
-                            backdropAlpha = 0f
+                            // Match Tweet-iOS's dim layer: 100% to 80% over
+                            // the first 35% of the viewport's downward travel.
+                            val progress = (it.y / (viewerHeight * 0.35f).coerceAtLeast(1f)).coerceIn(0f, 1f)
+                            backdropAlpha = 1f - 0.2f * progress
                             dragOffset = it
                         }, onFinish = finishDrag,
                     )) {

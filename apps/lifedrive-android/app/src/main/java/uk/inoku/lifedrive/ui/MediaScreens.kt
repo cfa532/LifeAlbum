@@ -362,8 +362,8 @@ private fun oriented(image: Bitmap, orientation: Int): Bitmap {
         exitVisible = false
     }
     var loadedItem by remember(session) { mutableStateOf<String?>(null) }
-    val prefetcher = remember(model, session) { GalleryPreloader(model, scope) }
-    LaunchedEffect(items, index, loadedItem, model.isForeground) {
+    val prefetcher = remember(model, session, model.identity?.scope) { GalleryPreloader(model, scope) }
+    LaunchedEffect(prefetcher, items, index, loadedItem, model.isForeground) {
         if (!model.isForeground) loadedItem = null
         prefetcher.update(items, index, loadedItem, model.isForeground)
     }
@@ -448,7 +448,7 @@ private fun oriented(image: Bitmap, orientation: Int): Bitmap {
                                 zoomStates[page] = zoom
                                 onDispose { zoomStates.remove(page) }
                             }
-                            PreviewContent(model, items[page], active = page == index && model.isForeground, zoom = zoom,
+                            PreviewContent(model, items[page], prefetcher, active = page == index && model.isForeground, zoom = zoom,
                                 onLoaded = { if (page == pager.settledPage) loadedItem = items[page].id }) { position ->
                                 if (page == index && !settling && dragOffset == Offset.Zero && !pager.isScrollInProgress && !model.busy) {
                                     menuPosition = position
@@ -566,12 +566,17 @@ private fun Modifier.swipeDownToDismiss(enabled: () -> Boolean, onDrag: (Offset)
     }
 }
 
-@Composable private fun PreviewContent(model: AppModel, item: DriveObject, active: Boolean, zoom: me.saket.telephoto.zoomable.ZoomableState,
+@Composable private fun PreviewContent(model: AppModel, item: DriveObject, prefetcher: GalleryPreloader, active: Boolean, zoom: me.saket.telephoto.zoomable.ZoomableState,
                                       onLoaded: () -> Unit,
                                       onLongClick: (Offset) -> Unit) {
     val showActions by rememberUpdatedState(onLongClick)
     val mediaLoaded by rememberUpdatedState(onLoaded)
-    var file by remember(item.id, item.cid) { mutableStateOf<File?>(null) }; var error by remember(item.id, item.cid) { mutableStateOf<String?>(null) }
+    // Observe completed preloads even while this pager page is offscreen. A disk
+    // existence check alone never reruns when a preload finishes.
+    var loaded by remember(prefetcher, item.id, item.cid) { mutableStateOf<PreparedMedia?>(null) }
+    val prepared = prefetcher.ready(item) ?: loaded
+    val file = prepared?.file
+    var error by remember(item.id, item.cid) { mutableStateOf<String?>(null) }
     val streaming = item.mime.startsWith("video/") || item.mime.startsWith("audio/")
     // A photo's or video's cover, when this phone already has one, shows at once
     // while the file itself loads; only without a cover is there a spinner. A
@@ -582,19 +587,27 @@ private fun Modifier.swipeDownToDismiss(enabled: () -> Boolean, onDrag: (Offset)
     val failed: (String) -> Unit = { message ->
         if (cover != null) android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show() else error = message
     }
-    LaunchedEffect(item.id, item.cid) {
+    LaunchedEffect(prefetcher, item.id, item.cid, model.isForeground) {
+        if (!model.isForeground) return@LaunchedEffect
         if (Covers.kind(item)) {
+            // Prefer the original on disk even for an inactive/backward page.
+            // Do not flash a thumbnail while a cached full image is decoding.
+            if (item.mime.startsWith("image/")) {
+                try {
+                    prefetcher.loadCached(item)?.let { loaded = it; return@LaunchedEffect }
+                } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+            }
             cover = model.identity?.let { held -> withContext(Dispatchers.IO) { CoverCache.load(model.context, held.scope, item) } }
             coverChecked = true
         }
     }
-    LaunchedEffect(item.id, item.cid, active) {
+    LaunchedEffect(prefetcher, item.id, item.cid, active) {
         if (active) error = null
-        if (streaming || file != null) return@LaunchedEffect
+        if (streaming || !active) return@LaunchedEffect
         try {
-            file = if (active) MediaReadPriority.read { model.localCopy(item, reportProgress = false) } else model.identity?.let { held ->
-                withContext(Dispatchers.IO) { model.localCopyFile(held, item).takeIf { it.isFile && it.length() == item.size } }
-            }
+            // Join the gallery's download AND decode instead of decoding again
+            // on selection or cancelling the download when a page leaves view.
+            loaded = prefetcher.load(item)
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
             if (active) failed(if (cover != null) L("The full picture could not be loaded from your node.") else e.message ?: L("The file could not be loaded."))
         }
@@ -617,66 +630,140 @@ private fun Modifier.swipeDownToDismiss(enabled: () -> Boolean, onDrag: (Offset)
             file == null && cover != null -> ZoomableImage(item, cover!!, zoom, onLongClick)
             file == null -> if (active) PreviewLoading()
             item.mime.startsWith("image/") -> {
-                var decoded by remember { mutableStateOf(false) }
-                val bitmap by produceState<Bitmap?>(null, file) { value = withContext(Dispatchers.IO) {
-                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }; BitmapFactory.decodeFile(file!!.path, bounds)
-                    val image = BitmapFactory.decodeFile(file!!.path, BitmapFactory.Options().apply { inSampleSize = maxOf(1, maxOf(bounds.outWidth, bounds.outHeight) / 4096) })
-                    val orientation = runCatching { android.media.ExifInterface(file!!.path).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1) }.getOrDefault(1)
-                    image?.let { oriented(it, orientation) }
-                }; decoded = true }
+                val bitmap = prepared.bitmap
                 LaunchedEffect(active, bitmap) {
                     if (active && bitmap != null) mediaLoaded()
                 }
-                (bitmap ?: cover.takeIf { !decoded })?.let { ZoomableImage(item, it, zoom, onLongClick) }
-                if (decoded && bitmap == null) Column(Modifier.padding(24.dp)) {
+                bitmap?.let { ZoomableImage(item, it, zoom, onLongClick) }
+                if (bitmap == null) Column(Modifier.padding(24.dp)) {
                     Text(L("Android could not preview this image format."))
-                    TextButton(onClick = { model.exclusive { openExternal(model.context, exportCopy(model.context, file!!), item.mime) } }) { Text(L("Open in another app")) }
+                    TextButton(onClick = { model.exclusive { openExternal(model.context, exportCopy(model.context, file), item.mime) } }) { Text(L("Open in another app")) }
                 }
-                if (active && !decoded && cover == null) PreviewLoading()
             }
-            item.mime == "application/pdf" -> PDFPreview(file!!)
+            item.mime == "application/pdf" -> PDFPreview(file)
             item.mime.startsWith("text/") || item.name.substringAfterLast('.').lowercase() in listOf("json", "md", "xml", "log", "yaml", "yml", "swift", "kt", "go", "py", "js", "ts") -> {
-                val text by produceState("", file) { value = withContext(Dispatchers.IO) { file!!.inputStream().use { it.readBounded(1024 * 1024).toString(Charsets.UTF_8) } } }
+                val text by produceState("", file) { value = withContext(Dispatchers.IO) { file.inputStream().use { it.readBounded(1024 * 1024).toString(Charsets.UTF_8) } } }
                 Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp)) { if (item.size > 1024 * 1024) Text(L("Showing the first 1 MiB."), color = MaterialTheme.colorScheme.onSurfaceVariant); androidx.compose.foundation.text.selection.SelectionContainer { Text(text) } }
             }
             else -> Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 EmptyState(item.name, L("Open this file with a compatible app on your phone."))
-                Button(onClick = { model.exclusive { openExternal(model.context, exportCopy(model.context, file!!), item.mime) } }) { Text(L("Open in another app")) }
+                Button(onClick = { model.exclusive { openExternal(model.context, exportCopy(model.context, file), item.mime) } }) { Text(L("Open in another app")) }
             }
         }
     }
 }
 
-/** Keep a preload alive when its file becomes current; the viewer joins its file lock. */
+private data class PreparedMedia(val file: File, val bitmap: Bitmap?)
+
+/** Download, decode and publish the same result to preloading and visible pages. */
 private class GalleryPreloader(private val model: AppModel, private val scope: CoroutineScope) {
-    private val jobs = mutableMapOf<String, Job>()
+    private val identity = model.identity
+    private val jobs = mutableMapOf<String, Deferred<Result<PreparedMedia?>>>()
+    private val prepared = mutableStateMapOf<String, PreparedMedia>()
     private var retained = emptySet<File>()
 
-    fun stop() { jobs.values.forEach { it.cancel() }; jobs.clear() }
+    private fun key(item: DriveObject) = "${item.id}:${item.cid}:${item.size}"
+    fun ready(item: DriveObject): PreparedMedia? = prepared[key(item)]
 
-    fun update(items: List<DriveObject>, index: Int, loadedItem: String?, foreground: Boolean) {
-        val identity = model.identity
-        val current = items.getOrNull(index)
-        if (!foreground || identity == null || current == null) { stop(); return }
-        val upcoming = items.asSequence().drop(index + 1).filter(Covers::kind).take(2).toList()
-        val window = listOf(current) + upcoming
-        val wanted = window.map { "${it.id}:${it.cid}" }.toSet()
-        for (key in jobs.keys.toList()) if (key !in wanted) jobs.remove(key)?.cancel()
-        retained = window.map { model.localCopyFile(identity, it) }.toSet()
-        if (loadedItem != current.id) return
-        // Two independent jobs: a large video or failed neighbor cannot hold up the other.
-        for (item in upcoming) jobs.getOrPut("${item.id}:${item.cid}") {
-            scope.launch {
-                try {
-                    if (model.identity?.scope != identity.scope) return@launch
-                    val file = MediaReadPriority.read { model.localCopy(item, reportProgress = false) }
-                    val keep = retained
-                    withContext(Dispatchers.IO) { MediaLocalFiles.prune(model.context, identity, file, keep) }
-                } catch (e: CancellationException) { throw e } catch (e: Exception) {
-                    android.util.Log.w("LifeDrivePreload", "Media preload failed: ${e.javaClass.simpleName}")
+    fun stop() { jobs.values.forEach { it.cancel() }; jobs.clear(); prepared.clear() }
+
+    suspend fun load(item: DriveObject): PreparedMedia {
+        val ready = ready(item)
+        android.util.Log.i("LifeDrivePreload", "Media selected: prepared=${ready != null}")
+        if (ready != null) return ready
+        // A current page can join a disk-only lookup begun while it was behind
+        // the viewer. If that lookup misses, start the normal foreground read.
+        return start(item).await().getOrThrow()
+            ?: start(item).await().getOrThrow()
+            ?: error("The selected media could not be prepared")
+    }
+
+    suspend fun loadCached(item: DriveObject): PreparedMedia? {
+        ready(item)?.let { return it }
+        val held = identity ?: return null
+        // A missing original should still show its thumbnail immediately, even
+        // if a foreground download of the same item is already in progress.
+        val exists = withContext(Dispatchers.IO) {
+            model.localCopyFile(held, item).let { it.isFile && it.length() == item.size }
+        }
+        if (!exists) return null
+        return start(item, cachedOnly = true).await().getOrThrow()
+    }
+
+    // All job/map ownership stays on the UI thread; only file work and decoding
+    // run on IO. A page awaiting a preload cannot cancel the gallery-owned job.
+    private fun start(item: DriveObject, cachedOnly: Boolean = false): Deferred<Result<PreparedMedia?>> {
+        val key = key(item)
+        jobs[key]?.let { if (!it.isCompleted || key in prepared) return it }
+        val task = scope.async<Result<PreparedMedia?>>(start = CoroutineStart.LAZY) {
+            try {
+                val held = identity ?: throw CancellationException("No identity")
+                if (model.identity?.scope != held.scope) throw CancellationException("Identity changed")
+                val started = android.os.SystemClock.elapsedRealtime()
+                var downloaded = started
+                val result = MediaReadPriority.read {
+                    val file = if (cachedOnly) withContext(Dispatchers.IO) {
+                        model.localCopyFile(held, item).takeIf { it.isFile && it.length() == item.size }
+                    } else model.localCopy(item, reportProgress = false)
+                    if (file == null) return@read null
+                    downloaded = android.os.SystemClock.elapsedRealtime()
+                    withContext(Dispatchers.IO) {
+                        PreparedMedia(file, if (item.mime.startsWith("image/")) decodeGalleryImage(file) else null)
+                    }
                 }
+                currentCoroutineContext().ensureActive()
+                if (model.identity?.scope != held.scope) throw CancellationException("Identity changed")
+                if (result == null) return@async Result.success(null)
+                prepared[key] = result
+                android.util.Log.i("LifeDrivePreload", "Media ready: image=${result.bitmap != null}, file=${downloaded - started}ms, decode=${android.os.SystemClock.elapsedRealtime() - downloaded}ms")
+                val keep = retained
+                withContext(Dispatchers.IO) { MediaLocalFiles.prune(model.context, held, result.file, keep) }
+                Result.success(result)
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                android.util.Log.w("LifeDrivePreload", "Media preparation failed: ${e.javaClass.simpleName}")
+                Result.failure(e)
             }
         }
+        jobs[key] = task
+        task.start()
+        return task
+    }
+
+    fun update(items: List<DriveObject>, index: Int, loadedItem: String?, foreground: Boolean) {
+        val held = identity
+        val current = items.getOrNull(index)
+        if (!foreground || held == null || model.identity?.scope != held.scope || current == null) { stop(); return }
+        val upcoming = items.asSequence().drop(index + 1).filter(Covers::kind).take(2).toList()
+        // Keep the images just viewed decoded, and warm older originals from
+        // disk as the user swipes back. Only the next two may start downloads.
+        val previous = items.subList(0, index).asReversed().asSequence().filter(Covers::kind).take(2).toList()
+        val window = previous + current + upcoming
+        val wanted = window.map(::key).toSet()
+        for (key in jobs.keys.toList()) if (key !in wanted) jobs.remove(key)?.cancel()
+        for (key in prepared.keys.toList()) if (key !in wanted) prepared.remove(key)
+        retained = window.map { model.localCopyFile(held, it) }.toSet()
+        previous.filter { it.mime.startsWith("image/") }.forEach { start(it, cachedOnly = true) }
+        if (loadedItem != current.id) return
+        // Two independent jobs: a large video or failed neighbor cannot hold up the other.
+        upcoming.forEach { start(it) }
+    }
+}
+
+/** Bound decoded memory for current, two previous and two upcoming photos. */
+private fun decodeGalleryImage(file: File): Bitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(file.path, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    val pixelBudget = minOf(4L * 1024 * 1024, Runtime.getRuntime().maxMemory() / 96)
+    var sample = 1
+    while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 4096 ||
+        (bounds.outWidth.toLong() / sample) * (bounds.outHeight.toLong() / sample) > pixelBudget) sample *= 2
+    val image = BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
+    val orientation = runCatching { android.media.ExifInterface(file.path)
+        .getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1) }.getOrDefault(1)
+    return oriented(image, orientation).also { rotated ->
+        if (rotated !== image) image.recycle()
+        rotated.prepareToDraw()
     }
 }
 

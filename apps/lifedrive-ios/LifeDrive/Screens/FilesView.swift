@@ -1363,7 +1363,13 @@ private final class MediaPagingController: UIViewController, UIScrollViewDelegat
             states[key] = state
             // The snapshot already follows the chosen ascending/descending sort.
             let upcoming = Array(items.dropFirst(key + 1).lazy.filter { $0.kind == "image" || $0.kind == "video" }.prefix(2))
-            let page = UIHostingController(rootView: MediaGalleryPage(object: items[key], upcoming: upcoming, model: model, state: state))
+            let page = UIHostingController(rootView: MediaGalleryPage(object: items[key], upcoming: upcoming, model: model, state: state,
+                cacheReady: { [weak self] object in
+                    guard let self else { return }
+                    for (index, state) in self.states where self.items[index].storageKey == object.storageKey {
+                        state.cacheRevision += 1
+                    }
+                }))
             page.view.backgroundColor = .clear
             page.view.isOpaque = false
             addChild(page)
@@ -1426,6 +1432,7 @@ private final class MediaPagingScrollView: UIScrollView {
 
 private final class MediaPageState: ObservableObject {
     @Published var active: Bool
+    @Published var cacheRevision = 0
     init(active: Bool) { self.active = active }
 }
 
@@ -1434,18 +1441,22 @@ private struct MediaGalleryPage: View {
     let upcoming: [DriveObject]
     let model: AppModel
     @ObservedObject var state: MediaPageState
+    let cacheReady: (DriveObject) -> Void
     @State private var cover: UIImage?
 
     var body: some View {
         Group {
             if object.kind == "video" {
-                VideoPlayerScreen(shown: ShownMedia(object: object, cover: cover), active: state.active, upcoming: upcoming)
+                VideoPlayerScreen(shown: ShownMedia(object: object, cover: cover), active: state.active, upcoming: upcoming, cacheReady: cacheReady)
             } else {
-                ImageScreen(shown: ShownMedia(object: object, cover: cover), active: state.active, upcoming: upcoming)
+                ImageScreen(object: object, active: state.active, upcoming: upcoming, cacheRevision: state.cacheRevision, cacheReady: cacheReady)
             }
         }
         .environmentObject(model)
         .task {
+            // Photos decide whether a fallback is needed after checking the
+            // original cache. Video posters remain visible until playback.
+            guard object.kind == "video" else { return }
             let ready = await ThumbnailStore.shared.readyCover(for: object)
             guard !Task.isCancelled else { return }
             cover = ready
@@ -1455,16 +1466,22 @@ private struct MediaGalleryPage: View {
 
 /// Full originals share the viewer's cache. Each page owns and cancels its work.
 @MainActor
-private func preloadMedia(after current: DriveObject, upcoming: [DriveObject], model: AppModel) async {
+private func preloadMedia(after current: DriveObject, upcoming: [DriveObject], model: AppModel, cacheReady: (DriveObject) -> Void) async {
     guard let identity = model.identity else { return }
     let retained = [current] + upcoming
     for object in upcoming {
         guard !Task.isCancelled, model.identity?.cacheIdentity == identity.cacheIdentity else { return }
-        if await FileCache.shared.completedCopy(of: object) != nil { continue }
+        if await FileCache.shared.completedCopy(of: object) != nil {
+            guard !Task.isCancelled, model.identity?.cacheIdentity == identity.cacheIdentity else { return }
+            cacheReady(object)
+            continue
+        }
         guard let remote = await model.fileURL(for: object) else { continue }
         guard !Task.isCancelled, model.identity?.cacheIdentity == identity.cacheIdentity else { return }
         do {
             _ = try await FileCache.shared.localCopy(of: object, from: remote, nodeID: identity.nodeID, retaining: retained)
+            guard !Task.isCancelled, model.identity?.cacheIdentity == identity.cacheIdentity else { return }
+            cacheReady(object)
         } catch {
             // Missing neighbors are silent, and do not block the following item.
             if Task.isCancelled { return }
@@ -1472,47 +1489,60 @@ private func preloadMedia(after current: DriveObject, upcoming: [DriveObject], m
     }
 }
 
-/// Full-screen viewing for a photograph.
-///
-/// Its own screen rather than QuickLook because QuickLook opens black and stays
-/// black until it has laid the image out. The cover shows the moment the screen
-/// opens and the full picture replaces it once downloaded and decoded; only a
-/// photo without a cover shows a spinner. A failure leaves the cover in place
-/// and says so in a toast.
+private struct ImageLoadRequest: Equatable {
+    let active: Bool
+    let cacheRevision: Int
+}
+
+/// Cached originals are decoded directly; only a cache miss uses a cover while
+/// fetching the full photograph. Neighboring pages also react to preload completion.
 private struct ImageScreen: View {
-    let shown: ShownMedia
+    let object: DriveObject
     let active: Bool
     let upcoming: [DriveObject]
+    let cacheRevision: Int
+    let cacheReady: (DriveObject) -> Void
 
     @EnvironmentObject private var model: AppModel
     @State private var full: UIImage?
     @State private var loading = true
+    @State private var cover: UIImage?
+    @State private var coverRequest: ImageLoadRequest?
+
+    private var loadRequest: ImageLoadRequest { ImageLoadRequest(active: active, cacheRevision: cacheRevision) }
+    // A preload completion or selection invalidates the old fallback before
+    // the next task runs, so it cannot flash over an original now in cache.
+    private var fallbackCover: UIImage? { coverRequest == loadRequest ? cover : nil }
 
     var body: some View {
         ZStack {
             Color.clear.ignoresSafeArea()
             picture
-            if active && loading && full == nil && shown.cover == nil {
+            if active && loading && full == nil && fallbackCover == nil {
                 ProgressView().controlSize(.large).tint(.white)
             }
         }
-        .task(id: active) {
+        .task(id: loadRequest) {
             guard full == nil else { return }
+            let request = loadRequest
             loading = true
             defer { loading = false }
             let file: URL
             do {
-                if active {
-                    file = try await model.cachedCopy(of: shown.object)
-                } else if let cached = await FileCache.shared.completedCopy(of: shown.object) {
+                if let cached = await FileCache.shared.completedCopy(of: object) {
                     file = cached
                 } else {
-                    return
+                    let fallback = await ThumbnailStore.shared.readyCover(for: object)
+                    try Task.checkCancellation()
+                    cover = fallback
+                    coverRequest = request
+                    guard active else { return }
+                    file = try await model.cachedCopy(of: object)
                 }
                 try Task.checkCancellation()
             } catch {
                 if active && !Task.isCancelled {
-                    model.showToast(shown.cover == nil ? L("This picture could not be loaded from your node.")
+                    model.showToast(fallbackCover == nil ? L("This picture could not be loaded from your node.")
                                                        : L("The full picture could not be loaded from your node."))
                 }
                 return
@@ -1528,13 +1558,13 @@ private struct ImageScreen: View {
         }
         .task(id: active && full != nil) {
             guard active, full != nil else { return }
-            await preloadMedia(after: shown.object, upcoming: upcoming, model: model)
+            await preloadMedia(after: object, upcoming: upcoming, model: model, cacheReady: cacheReady)
         }
     }
 
     @ViewBuilder
     private var picture: some View {
-        ZoomableImage(image: full ?? shown.cover)
+        ZoomableImage(image: full ?? fallbackCover)
             .ignoresSafeArea()
     }
 }
@@ -1637,6 +1667,7 @@ private struct VideoPlayerScreen: View {
     let shown: ShownMedia
     let active: Bool
     let upcoming: [DriveObject]
+    let cacheReady: (DriveObject) -> Void
 
     @EnvironmentObject private var model: AppModel
     // Held, not built in body. Constructing the player inside body made a new
@@ -1727,7 +1758,7 @@ private struct VideoPlayerScreen: View {
         }
         .task(id: active && playing) {
             guard active, playing else { return }
-            await preloadMedia(after: shown.object, upcoming: upcoming, model: model)
+            await preloadMedia(after: shown.object, upcoming: upcoming, model: model, cacheReady: cacheReady)
         }
         .onChange(of: active) { _, active in
             if !active {

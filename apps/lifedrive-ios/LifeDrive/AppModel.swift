@@ -212,7 +212,7 @@ final class AppModel: ObservableObject {
             while let self, self.pendingDevices.isEmpty, self.sameDevice(as: expected),
                   Date() < started.addingTimeInterval(600) {
                 do { try await Task.sleep(for: .seconds(4)) } catch { return }
-                if self.isForeground && !NodeConnection.shared.offline { self.loadDevices() }
+                if self.isForeground && !NodeConnection.shared.offline { self.loadDevices(automatically: true) }
             }
         }
     }
@@ -224,7 +224,7 @@ final class AppModel: ObservableObject {
                                                "verification_code": request["verification_code"]?.stringValue ?? ""])
     }
 
-    func loadDevices() {
+    func loadDevices(automatically: Bool = false) {
         guard devicesTask == nil, let client else { return }
         let request = UUID()
         devicesRequestID = request
@@ -237,7 +237,7 @@ final class AppModel: ObservableObject {
                 if self?.devicesRequestID == request {
                     self?.devicesTask = nil
                     self?.devicesLoading = false
-                    if self?.deviceNameRevision != revision { self?.loadDevices() }
+                    if self?.deviceNameRevision != revision { self?.loadDevices(automatically: automatically) }
                 }
             }
             do {
@@ -264,7 +264,7 @@ final class AppModel: ObservableObject {
             } catch {
                 guard !Task.isCancelled, self?.devicesRequestID == request,
                       self?.sameDevice(as: expected) == true else { return }
-                self?.report(error)
+                self?.reportRefresh(error, automatically: automatically)
             }
         }
     }
@@ -384,8 +384,8 @@ final class AppModel: ObservableObject {
         NodeConnection.shared.recovered = { [weak self] in
             Task { [weak self] in
                 await self?.refresh(automatically: true)
-                self?.loadDevices()
-                self?.loadSettings()
+                self?.loadDevices(automatically: true)
+                self?.loadSettings(automatically: true)
             }
         }
         autoSync.didUpload = { [weak self] in await self?.refresh(automatically: true) }
@@ -428,7 +428,7 @@ final class AppModel: ObservableObject {
             }
         } catch {
             // A phone that cannot reach its node is not an unpaired phone. The
-            // identity stays; the screen says what failed and offers a retry.
+            // identity stays; reachability retries update the quiet Offline row.
             guard !Task.isCancelled, sameDevice(as: stored) else { return }
             stage = .ready
             reportRefresh(error, automatically: true)
@@ -513,7 +513,7 @@ final class AppModel: ObservableObject {
             await self.refresh(automatically: true)
             // A request made with an invitation from another device shows up
             // when this device manager comes back to the app.
-            if self.identity?.household?.manager == true { self.loadDevices() }
+            if self.identity?.household?.manager == true { self.loadDevices(automatically: true) }
         }
     }
 
@@ -597,10 +597,9 @@ final class AppModel: ObservableObject {
     private func reportRefresh(_ error: Error, automatically: Bool) {
         guard !Task.isCancelled, !Self.wasCancelled(error) else { return }
         if automatically && Self.isConnectionFailure(error) {
-            // A failed background refresh leaves the saved listing on screen and
-            // says so once, rather than holding a banner over every screen for
-            // as long as the node stays unreachable.
-            showToast(L("Couldn’t refresh. Showing saved files."))
+            // The shared request policy already retried and checked the node.
+            // Keep cached content visible; the Offline row is the only notice.
+            return
         } else {
             report(error)
         }
@@ -1254,7 +1253,7 @@ final class AppModel: ObservableObject {
                 break // Keep unsent bytes and the job until the user retries or removes it.
             }
         }
-        if committed { await refresh() }
+        if committed { await refresh(automatically: true) }
     }
 
     private func saveUploadCheckpoint(_ checkpoint: UploadCheckpoint?, for id: UUID, scope: String, generation: UInt64) {
@@ -1296,7 +1295,7 @@ final class AppModel: ObservableObject {
 
     // MARK: - Sharing
 
-    func loadShares() async {
+    func loadShares(automatically: Bool = false) async {
         guard let client else { return }
         let expected = identity
         do {
@@ -1304,7 +1303,7 @@ final class AppModel: ObservableObject {
             guard expected == identity else { return }
             shares = loaded
         } catch {
-            if expected == identity { report(error) }
+            if expected == identity { reportRefresh(error, automatically: automatically) }
         }
     }
 
@@ -1420,7 +1419,7 @@ final class AppModel: ObservableObject {
 
     /// Own the load independently of SwiftUI rebuilding or removing Settings.
     /// Each result becomes visible as it arrives; storage cannot hold up profile.
-    func loadSettings() {
+    func loadSettings(automatically: Bool = false) {
         guard settingsTask == nil, let client, let expected = identity else { return }
         let request = UUID()
         let revision = deviceNameRevision
@@ -1432,7 +1431,7 @@ final class AppModel: ObservableObject {
                 for part in SettingsPart.allCases {
                     group.addTask { @MainActor in
                         await self.loadSettingsPart(part, client: client, expected: expected,
-                                                    request: request, revision: revision)
+                                                    request: request, revision: revision, automatically: automatically)
                     }
                 }
             }
@@ -1450,7 +1449,7 @@ final class AppModel: ObservableObject {
     }
 
     private func loadSettingsPart(_ part: SettingsPart, client: DriveClient,
-                                  expected: DeviceIdentity, request: UUID, revision: Int) async {
+                                  expected: DeviceIdentity, request: UUID, revision: Int, automatically: Bool) async {
         func stillCurrent() -> Bool {
             !Task.isCancelled && settingsRequestID == request && sameDevice(as: expected)
         }
@@ -1488,7 +1487,7 @@ final class AppModel: ObservableObject {
             saveNodeInfo()
         } catch {
             guard stillCurrent() else { return }
-            report(error)
+            reportRefresh(error, automatically: automatically)
         }
     }
 

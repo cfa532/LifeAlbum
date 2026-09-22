@@ -103,7 +103,7 @@ struct DevicesView: View {
         .navigationTitle(L("My devices"))
         .navigationBarTitleDisplayMode(.inline)
         .nodeOfflineBar()
-        .onAppear { model.loadDevices() }
+        .onAppear { model.loadDevices(automatically: true) }
         .refreshable { model.loadDevices() }
         // After inviting a device, watch for its approval request, which
         // otherwise appeared only after a pull nobody knew to do. Polling is

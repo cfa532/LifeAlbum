@@ -36,7 +36,7 @@ struct SharingView: View {
         .navigationBarTitleDisplayMode(.inline)
         .nodeOfflineBar()
         .refreshable { await model.refresh(); await model.loadShares() }
-        .task { await model.loadShares() }
+        .task { await model.loadShares(automatically: true) }
         .sheet(isPresented: $composingUploadLink) {
             NavigationStack { ShareComposerView(object: nil, destination: nil) }
         }

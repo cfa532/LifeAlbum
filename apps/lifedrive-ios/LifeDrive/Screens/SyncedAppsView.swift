@@ -169,7 +169,7 @@ private struct SyncAppBackupsView: View {
         }
         .refreshable { await model.refreshBackups() }
         .task {
-            model.loadDevices()
+            model.loadDevices(automatically: true)
             await model.refreshBackups(automatically: true)
         }
     }

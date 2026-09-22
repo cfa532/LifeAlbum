@@ -36,7 +36,7 @@ import java.util.Date
 
 @Composable fun SettingsScreen(model: AppModel, navigate: (String) -> Unit) {
     var editor by remember { mutableStateOf("") }; var forget by remember { mutableStateOf(false) }
-    LaunchedEffect(model.identity?.scope) { model.loadSettings() }
+    LaunchedEffect(model.identity?.scope) { model.loadSettings(automatically = true) }
     Column { PageBar(L("Settings"))
         // Pull to reload profile, storage and version, as on iOS.
         PullToRefreshBox(isRefreshing = false, onRefresh = model::loadSettings, modifier = Modifier.fillMaxSize()) { Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
@@ -123,7 +123,7 @@ import java.util.Date
     }
     // Loaded when the screen opens and on pull, as on iOS. Polling for as long
     // as the screen stayed open sent two node requests every ten seconds.
-    LaunchedEffect(model.identity?.scope) { model.loadDevices() }
+    LaunchedEffect(model.identity?.scope) { model.loadDevices(automatically = true) }
     fun invite(op: String) = model.exclusive {
         val result = withContext(Dispatchers.IO) { model.client().household.call(op) }
         // Watched from the model, so the approve button appears on any page.

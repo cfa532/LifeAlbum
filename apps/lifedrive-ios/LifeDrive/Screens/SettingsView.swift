@@ -39,7 +39,7 @@ struct SettingsView: View {
         }
         .onAppear {
             formID = UUID()
-            model.loadSettings()
+            model.loadSettings(automatically: true)
         }
         .refreshable { model.loadSettings() }
         .confirmationDialog(L("Forget this device?"), isPresented: $confirmingForget, titleVisibility: .visible) {

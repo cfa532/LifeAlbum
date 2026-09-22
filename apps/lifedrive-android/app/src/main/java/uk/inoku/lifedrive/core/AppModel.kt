@@ -316,10 +316,9 @@ class AppModel(val context: Context) {
                 }
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
-                // Background revalidation must not interrupt browsing a saved
-                // listing. Manual refresh and an unavailable initial listing
-                // still report the error; a failed read never replaces rows.
-                if (expected == generation && (refreshing || !hasFilesListing)) {
+                // Automatic reads stay quiet even without a saved listing.
+                // NodeConnection already retried and updates the Offline row.
+                if (expected == generation && refreshing) {
                     if (e is ListingChangedException) toast = e.message
                     else message = e.message ?: L("The file list could not be refreshed.")
                 }
@@ -368,7 +367,7 @@ class AppModel(val context: Context) {
                 // Uploads may change the catalog while it is being paged.
                 // Keep the last complete list quietly until a later refresh;
                 // do not mark the new catalog token as successfully loaded.
-                if (expected == generation && (!automatically || !hasBackupListing)) {
+                if (expected == generation && !automatically) {
                     message = e.message ?: L("The backup list could not be refreshed.")
                 }
             } finally {
@@ -435,11 +434,11 @@ class AppModel(val context: Context) {
             }
         }
     }
-    fun loadSharing() {
+    fun loadSharing(automatically: Boolean = false) {
         if (identity == null) return
         val expected = generation; val c = client()
-        work { val result = withContext(Dispatchers.IO) { c.call("share_list") }; if (expected == generation) shares = result.rows("shares") }
-        work { val result = withContext(Dispatchers.IO) { c.call("pending_list") }; if (expected == generation) deliveries = result.rows("deliveries") }
+        work(reportFailure = !automatically) { val result = withContext(Dispatchers.IO) { c.call("share_list") }; if (expected == generation) shares = result.rows("shares") }
+        work(reportFailure = !automatically) { val result = withContext(Dispatchers.IO) { c.call("pending_list") }; if (expected == generation) deliveries = result.rows("deliveries") }
     }
     /**
      * Watches for the approval request a device invitation brings, whatever

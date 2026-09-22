@@ -39,7 +39,7 @@ import java.time.Instant
 @Composable fun SharingScreen(model: AppModel, back: () -> Unit) {
     var revoke by remember { mutableStateOf<JSONObject?>(null) }; var discard by remember { mutableStateOf<JSONObject?>(null) }
     var keep by remember { mutableStateOf<JSONObject?>(null) }; var compose by remember { mutableStateOf(false) }
-    LaunchedEffect(model.identity?.scope) { model.loadSharing() }
+    LaunchedEffect(model.identity?.scope) { model.loadSharing(automatically = true) }
     fun operate(op: String, values: Map<String, String>) = model.exclusive { withContext(Dispatchers.IO) { model.client().call(op, values) }; model.loadSharing(); model.refresh() }
     val requests = model.shares.filter { it.optString("kind") == "upload" }
     val shared = model.shares.filter { it.optString("kind") != "upload" }

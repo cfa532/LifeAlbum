@@ -68,6 +68,8 @@ import java.io.File
     val syncedState = rememberSaveableStateHolder()
     val snackbar = remember { SnackbarHostState() }
     var approving by remember { mutableStateOf<org.json.JSONObject?>(null) }
+    var previewActionItem by remember { mutableStateOf<DriveObject?>(null) }
+    var previewAction by remember { mutableStateOf("") }
     // The first device waiting for approval, when this device may approve it.
     val pendingApproval = model.pendingDevices.firstOrNull()?.takeIf { model.identity?.manager == true && !model.pairing }
     LaunchedEffect(model.toast) { model.toast?.let { snackbar.showSnackbar(it); model.toast = null } }
@@ -123,10 +125,19 @@ import java.io.File
             dismissButton = { TextButton(onClick = { approving = null }) { Text(L("Not now")) } })
     }
     if (model.pairing) ModalBottomSheet(onDismissRequest = { if (!model.busy) model.pairing = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) { PairingScreen(model) }
-    if (model.message != null) AlertDialog(onDismissRequest = { model.message = null }, title = { Text(L("LifeDrive")) }, text = { Text(model.message!!) }, confirmButton = { TextButton(onClick = { model.message = null }) { Text(L("OK")) } })
+    if (model.message != null && model.mediaPreview == null) AlertDialog(onDismissRequest = { model.message = null }, title = { Text(L("LifeDrive")) }, text = { Text(model.message!!) }, confirmButton = { TextButton(onClick = { model.message = null }) { Text(L("OK")) } })
     model.incomingLink?.let { SharedLinkScreen(model, it) { model.incomingLink = null } }
+    previewActionItem?.let { item ->
+        key(item.id) { FileActionDialogs(model, item, previewAction) { previewAction = "" } }
+    }
     model.mediaPreview?.let { session ->
-        key(session) { PreviewScreen(model, session, model::closePreview) }
+        key(session) {
+            PreviewScreen(model, session, model::closePreview) { item, action ->
+                previewActionItem = item
+                previewAction = action
+                model.closePreview()
+            }
+        }
     }
 }
 
@@ -306,7 +317,6 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
     var legacyScan by remember { mutableStateOf(false) }
     var legacyCode by remember { mutableStateOf<String?>(null) }
     var action by remember { mutableStateOf("") }; var selected by remember { mutableStateOf<DriveObject?>(null) }
-    var export by remember { mutableStateOf<File?>(null) }
     val uploadNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     fun uploadSelected(uris: List<Uri>) {
         if (uris.isEmpty()) return
@@ -317,13 +327,6 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
     }
     val uploader = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments(), ::uploadSelected)
     val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(), ::uploadSelected)
-    val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
-        val file = export
-        if (uri != null && file != null) model.exclusive {
-            withContext(Dispatchers.IO) { model.context.contentResolver.openOutputStream(uri)?.use { out -> file.inputStream().use { it.copyTo(out) } } ?: error(L("Could not open the destination")) }
-            model.toast = L("Saved {0}", file.name); file.parentFile?.deleteRecursively(); export = null
-        }
-    }
     val all = model.listing(area, deleted)
     LaunchedEffect(query, snapshotContents, path, area, all) {
         contentMatches = emptySet(); skipped = 0
@@ -471,23 +474,7 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
     }
     if (folderDialog) EditDialog(L("New folder"), "", "Name", { model.mutate("folder_create", area, mapOf("parent_path" to path, "name" to it)) }, { folderDialog = false })
     selected?.let { item ->
-        when (action) {
-            "Rename" -> EditDialog(L("Rename"), item.name, save = { model.mutate("object_move", area, mapOf("source_path" to item.path, "destination_parent" to item.parent, "name" to it), item) }, dismiss = { action = "" })
-            "Move", "Copy", "Copy to Files", "Restore" -> DestinationDialog(model, item, action, { action = "" })
-            "Delete", "Delete permanently" -> Confirm(action, if (deleted) L("Permanently delete {0}? This cannot be undone.", item.name) else L("Move {0} to Trash?", item.name), action, {
-                model.mutate(if (deleted) "object_purge" else "object_trash", area, mapOf((if (deleted) "trash_path" else "path") to item.readPath), item)
-            }, { action = "" })
-            "Download" -> LaunchedEffect(item.id) {
-                action = ""
-                model.exclusive {
-                    if (item.mime.startsWith("image/") || item.mime.startsWith("video/")) model.downloadMedia(item)
-                    else { export = exportCopy(model.context, model.localCopy(item)); saver.launch(item.name) }
-                }
-            }
-            "Share" -> LaunchedEffect(item.id) {
-                action = ""; sharing = item
-            }
-        }
+        key(item.id) { FileActionDialogs(model, item, action) { action = "" } }
     }
     sharing?.let { ShareComposer(model, it) { sharing = null } }
     if (batchAction.isNotEmpty()) BatchDialog(model, all.filter { it.id in chosen }, batchAction) { batchAction = ""; chosen = emptySet(); selecting = false }
@@ -523,24 +510,63 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
             }
             IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, L("Actions for {0}", item.name), tint = secondary) }
         }
-        DropdownMenu(menu, { menu = false }) {
-            val choices = if (deleted) listOf("Restore" to Icons.Outlined.Restore, "Delete permanently" to Icons.Outlined.DeleteForever) else buildList {
-                if (!item.folder) add("Download" to Icons.Outlined.FileDownload)
-                add("Rename" to Icons.Outlined.Edit)
-                add("Move" to Icons.Outlined.Folder)
-                add("Copy" to Icons.Outlined.ContentCopy)
-                if (item.area == "backups") add("Copy to Files" to Icons.Outlined.ContentCopy)
-                add("Share" to Icons.Outlined.Link)
-                add("Delete" to Icons.Outlined.DeleteOutline)
-            }
-            choices.forEach { (choice, icon) ->
-                val destructive = choice.startsWith("Delete")
-                DropdownMenuItem(text = { Text(L(choice)) }, leadingIcon = { Icon(icon, null) },
-                    colors = if (destructive) MenuDefaults.itemColors(textColor = MaterialTheme.colorScheme.error, leadingIconColor = MaterialTheme.colorScheme.error) else MenuDefaults.itemColors(),
-                    enabled = !model.busy, onClick = { menu = false; action(choice) })
-            }
+        FileItemContextMenu(model, item, menu, { menu = false }, action)
+    }
+}
+
+/** One action list for file tiles and the item shown full screen. */
+@Composable fun FileItemContextMenu(model: AppModel, item: DriveObject, expanded: Boolean, dismiss: () -> Unit, action: (String) -> Unit) {
+    val deleted = item.trash != null
+    DropdownMenu(expanded, dismiss) {
+        val choices = if (deleted) listOf("Restore" to Icons.Outlined.Restore, "Delete permanently" to Icons.Outlined.DeleteForever) else buildList {
+            if (!item.folder) add("Download" to Icons.Outlined.FileDownload)
+            add("Rename" to Icons.Outlined.Edit)
+            add("Move" to Icons.Outlined.Folder)
+            add("Copy" to Icons.Outlined.ContentCopy)
+            if (item.area == "backups") add("Copy to Files" to Icons.Outlined.ContentCopy)
+            add("Share" to Icons.Outlined.Link)
+            add("Delete" to Icons.Outlined.DeleteOutline)
+        }
+        choices.forEach { (choice, icon) ->
+            val destructive = choice.startsWith("Delete")
+            DropdownMenuItem(text = { Text(L(choice)) }, leadingIcon = { Icon(icon, null) },
+                colors = if (destructive) MenuDefaults.itemColors(textColor = MaterialTheme.colorScheme.error, leadingIconColor = MaterialTheme.colorScheme.error) else MenuDefaults.itemColors(),
+                enabled = !model.busy, onClick = { dismiss(); action(choice) })
         }
     }
+}
+
+/** Reuse the Files dialogs, confirmations and download handling from any viewer. */
+@Composable internal fun FileActionDialogs(model: AppModel, item: DriveObject, action: String,
+                                          onDeleteStarted: () -> Unit = {}, onDeleteFailed: () -> Unit = {}, dismiss: () -> Unit) {
+    val deleted = item.trash != null
+    var sharing by remember { mutableStateOf<DriveObject?>(null) }
+    var export by remember { mutableStateOf<File?>(null) }
+    val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        val file = export
+        if (uri != null && file != null) model.exclusive {
+            withContext(Dispatchers.IO) { model.context.contentResolver.openOutputStream(uri)?.use { out -> file.inputStream().use { it.copyTo(out) } } ?: error(L("Could not open the destination")) }
+            model.toast = L("Saved {0}", file.name); file.parentFile?.deleteRecursively(); export = null
+        }
+    }
+    when (action) {
+        "Rename" -> EditDialog(L("Rename"), item.name, save = { model.mutate("object_move", item.area, mapOf("source_path" to item.path, "destination_parent" to item.parent, "name" to it), item) }, dismiss = { dismiss() })
+        "Move", "Copy", "Copy to Files", "Restore" -> DestinationDialog(model, item, action, { dismiss() })
+        "Delete", "Delete permanently" -> Confirm(action, if (deleted) L("Permanently delete {0}? This cannot be undone.", item.name) else L("Move {0} to Trash?", item.name), action, {
+            model.mutate(if (deleted) "object_purge" else "object_trash", item.area, mapOf((if (deleted) "trash_path" else "path") to item.readPath), item, onOptimistic = onDeleteStarted, onRollback = onDeleteFailed)
+        }, { dismiss() })
+        "Download" -> LaunchedEffect(item.id) {
+            dismiss()
+            model.exclusive {
+                if (item.mime.startsWith("image/") || item.mime.startsWith("video/")) model.downloadMedia(item)
+                else { export = exportCopy(model.context, model.localCopy(item)); saver.launch(item.name) }
+            }
+        }
+        "Share" -> LaunchedEffect(item.id) {
+            dismiss(); sharing = item
+        }
+    }
+    sharing?.let { ShareComposer(model, it) { sharing = null } }
 }
 
 @Composable private fun BatchDialog(model: AppModel, items: List<DriveObject>, action: String, dismiss: () -> Unit) {

@@ -403,6 +403,7 @@ actor DriveClient {
                 let written = try await run("upload_write", [
                     "upload_id": uploadID, "offset": String(offset),
                     "finish_upload": finalChunk ? "1" : "0", "kind": kind,
+                    "defer_conversion": storageArea == "backups" ? "1" : "0",
                 ], arguments: [.bytes(chunk)], timeout: 600)
                 guard let next = written["next_offset"]?.intValue, next > offset, next <= size else {
                     throw LifeDriveError.node("lifedrive.upload.invalid_offset")
@@ -431,6 +432,7 @@ actor DriveClient {
                     "upload_id": uploadID, "scratch_mid": scratchMID, "target_path": targetPath,
                     "size": String(size), "mime_type": mediaType(for: name), "kind": kind,
                     "expected_content_id": replacingContentID ?? "", "defer_finalize": "1",
+                    "defer_conversion": storageArea == "backups" ? "1" : "0",
                 ], timeout: 600)
                 if completed["state"]?.stringValue == "finalizing" {
                     try await Task.sleep(for: .seconds(finalizeDelay))

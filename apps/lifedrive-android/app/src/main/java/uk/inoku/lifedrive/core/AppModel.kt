@@ -17,8 +17,29 @@ import org.json.JSONObject
 import java.io.File
 
 /** Retains only file metadata across Activity recreation, never a View or bitmap. */
-class MediaPreviewSession(val items: List<DriveObject>, initialPage: Int) {
+class MediaPreviewSession(items: List<DriveObject>, initialPage: Int) {
+    private val originalItems = items.toList()
+    var items by mutableStateOf(originalItems)
+        private set
     var page by mutableIntStateOf(initialPage)
+
+    /** False means there is no following item and the viewer should close. */
+    fun removeOptimistically(item: DriveObject): Boolean {
+        val position = items.indexOfFirst { it.id == item.id }
+        if (position < 0 || position == items.lastIndex) return false
+        page = position
+        items = items.filterNot { it.id == item.id }
+        return true
+    }
+
+    fun restore(item: DriveObject) {
+        if (items.any { it.id == item.id }) return
+        val currentID = items.getOrNull(page)?.id
+        val retained = items.map { it.id }.toSet() + item.id
+        val restored = originalItems.filter { it.id in retained }
+        page = restored.indexOfFirst { it.id == currentID }.coerceAtLeast(0)
+        items = restored
+    }
 }
 
 class AppModel(val context: Context) {
@@ -441,7 +462,8 @@ class AppModel(val context: Context) {
         if (area == "backups") { if (deleted) backupTrash = values else backups = values } else { if (deleted) trash = values else objects = values }
     }
     private fun objectExpectation(item: DriveObject?): Map<String,String> = if (item?.raw?.has("revision") == true) mapOf("logical_id" to item.raw.getString("logical_id"), "expected_revision" to item.raw.getString("revision")) else emptyMap()
-    fun mutate(op: String, area: String, values: Map<String, String>, item: DriveObject? = null) = exclusive {
+    fun mutate(op: String, area: String, values: Map<String, String>, item: DriveObject? = null,
+               onOptimistic: () -> Unit = {}, onRollback: () -> Unit = {}) = exclusive {
         writeMutex.withLock {
             val c = client(if (op == "backup_copy_to_files") "files" else area); val expected = generation
             val original = listing(area); val deleted = listing(area, true)
@@ -461,6 +483,7 @@ class AppModel(val context: Context) {
                 "trash_restore", "object_purge" -> setListing(area, deleted.filterNot { it.id == item.id }, true)
             }
             try {
+                onOptimistic()
                 withContext(Dispatchers.IO) { c.call(op, values + objectExpectation(item)) }
                 committed = true
                 if (expected == generation) {
@@ -471,7 +494,10 @@ class AppModel(val context: Context) {
                     if (op in listOf("object_copy", "backup_copy_to_files")) toast = L("Copied to {0}", values["destination_parent"])
                 }
             } catch (e: Exception) {
-                if (!committed && expected == generation) { setListing(area, original); setListing(area, deleted, true) }
+                if (!committed && expected == generation) {
+                    setListing(area, original); setListing(area, deleted, true)
+                    onRollback()
+                }
                 if (committed && e !is CancellationException) throw IllegalStateException(L("The change was saved, but its refreshed listing could not be loaded. Tap Refresh."), e)
                 throw e
             } finally { revision++; pendingPaths = emptySet(); saveCache(); if (committed && op == "backup_copy_to_files") refresh() }

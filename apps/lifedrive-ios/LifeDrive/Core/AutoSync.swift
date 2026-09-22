@@ -27,7 +27,7 @@ private struct SyncPreferences: Codable {
     var lastCompleted: Date?
     var sourceLastCompleted: [String: Date] = [:]
     var sourceLatestBackedUp: [String: Date] = [:]
-    // At most one interrupted transfer per source, in this enrollment's scope.
+    // Interrupted transfers are keyed by source and target, in this enrollment's scope.
     // Target names include the full content digest, so changed content never
     // resumes into an older file's partially written bytes.
     var pendingUploads: [String: UploadCheckpoint] = [:]
@@ -63,7 +63,13 @@ private struct SyncPreferences: Codable {
         // The old global timestamp does not prove that each source completed.
         sourceLatestBackedUp = try values.decodeIfPresent([String: Date].self, forKey: .sourceLatestBackedUp) ?? [:]
         sourceLastCompleted = try values.decodeIfPresent([String: Date].self, forKey: .sourceLastCompleted) ?? [:]
-        pendingUploads = try values.decodeIfPresent([String: UploadCheckpoint].self, forKey: .pendingUploads) ?? [:]
+        let saved = try values.decodeIfPresent([String: UploadCheckpoint].self, forKey: .pendingUploads) ?? [:]
+        pendingUploads = [:]
+        for (key, checkpoint) in saved {
+            // Upgrade the older one-checkpoint-per-source format without losing a transfer.
+            let source = key.split(separator: ":", maxSplits: 1).first.map(String.init) ?? key
+            pendingUploads[source + ":" + checkpoint.targetPath] = checkpoint
+        }
     }
 
     func isEnabled(_ source: SyncSource) -> Bool {
@@ -114,12 +120,32 @@ final class AutoSync: ObservableObject {
     private var userWrites = 0
     private let background = BackupBackgroundExecution()
     private var backgroundStopped = false
-    private struct SourceProgress {
+    private struct ItemProgress {
         var start = 0.0
         var span = 0.0
         var fraction = 0.0
     }
+    private struct SourceProgress {
+        var total = 1
+        var completed = 0
+        var items: [Int: ItemProgress] = [:]
+        var fraction: Double {
+            (Double(completed) + items.values.reduce(0) { $0 + $1.fraction }) / Double(max(1, total))
+        }
+    }
     private var sourceProgress: [SyncSource: SourceProgress] = [:]
+    private static let concurrentUploadsPerSource = 2
+
+    /// Both source pipelines update one index on the main actor; no task holds
+    /// an inout dictionary across a suspension or replaces another task's additions.
+    @MainActor private final class RemoteIndex {
+        var objects: [String: DriveObject]
+        init(_ objects: [String: DriveObject]) { self.objects = objects }
+        subscript(path: String) -> DriveObject? {
+            get { objects[path] }
+            set { objects[path] = newValue }
+        }
+    }
     private let monitor = NWPathMonitor()
     var didUpload: (() async -> Void)?
     /// Publish the committed tree and each confirmed addition immediately.
@@ -461,10 +487,14 @@ final class AutoSync: ObservableObject {
     }
 
     private func save() {
+        persistPreferences()
+        publish()
+    }
+
+    private func persistPreferences() {
         if let storageKey, let data = try? JSONEncoder().encode(preferences) {
             UserDefaults.standard.set(data, forKey: storageKey)
         }
-        publish()
     }
 
     private func publish() {
@@ -502,17 +532,55 @@ final class AutoSync: ObservableObject {
 
     private func beginProgressItem(_ source: SyncSource, index: Int, count: Int,
                                    part: Int = 0, parts: Int = 1) {
-        let span = 1.0 / Double(max(1, count)) / Double(max(1, parts))
-        let start = Double(index) / Double(max(1, count)) + Double(part) * span
-        sourceProgress[source, default: SourceProgress()].start = start
-        sourceProgress[source, default: SourceProgress()].span = span
-        sourceProgress[source, default: SourceProgress()].fraction = start
+        let span = 1.0 / Double(max(1, parts))
+        let start = Double(part) * span
+        sourceProgress[source, default: SourceProgress()].total = count
+        sourceProgress[source, default: SourceProgress()].items[index] = ItemProgress(start: start, span: span, fraction: start)
     }
 
-    private func finishProgressItem(_ source: SyncSource) {
-        let progress = sourceProgress[source, default: SourceProgress()]
-        sourceProgress[source, default: SourceProgress()].fraction = progress.start + progress.span
+    private func finishProgressItem(_ source: SyncSource, index: Int) {
+        let progress = sourceProgress[source]?.items[index] ?? ItemProgress()
+        sourceProgress[source, default: SourceProgress()].items[index]?.fraction = progress.start + progress.span
         updateBackgroundProgress()
+    }
+
+    /// Keep a small rolling window busy, including local preparation. Stop
+    /// admitting work on a failure, drain the other transfers, and advance the
+    /// oldest-first date only past a contiguous run of confirmed items.
+    private func syncConcurrently(_ source: SyncSource, count: Int, date: (Int) -> Date?,
+                                  operation: @escaping @MainActor (Int) async throws -> SourcePassResult) async throws -> SourcePassResult {
+        sourceProgress[source] = SourceProgress(total: count)
+        return try await withThrowingTaskGroup(of: (Int, SourcePassResult).self) { group in
+            var next = 0, frontier = 0
+            var confirmed: Set<Int> = []
+            var result = SourcePassResult()
+            func enqueue(_ index: Int) {
+                group.addTask { @MainActor in
+                    try Task.checkCancellation()
+                    return (index, try await operation(index))
+                }
+            }
+            while next < min(count, Self.concurrentUploadsPerSource) { enqueue(next); next += 1 }
+            while let (index, item) = try await group.next() {
+                try Task.checkCancellation()
+                result.copied += item.copied
+                result.failures += item.failures
+                if item.failures.isEmpty {
+                    sourceProgress[source, default: SourceProgress()].items[index] = nil
+                    sourceProgress[source, default: SourceProgress()].completed += 1
+                    confirmed.insert(index)
+                    var latest: Date?
+                    while confirmed.remove(frontier) != nil {
+                        if let confirmedDate = date(frontier) { latest = confirmedDate }
+                        frontier += 1
+                    }
+                    recordBackedUp(source, date: latest)
+                    updateBackgroundProgress()
+                }
+                if result.failures.isEmpty && next < count { enqueue(next); next += 1 }
+            }
+            return result
+        }
     }
 
     private func updateBackgroundProgress() {
@@ -534,9 +602,9 @@ final class AutoSync: ObservableObject {
         }
         try Task.checkCancellation()
         didReadBackups?(listed)
-        var remote = Dictionary(listed.map { ($0.path, $0) }, uniquingKeysWith: { _, last in last })
+        let remote = RemoteIndex(Dictionary(listed.map { ($0.path, $0) }, uniquingKeysWith: { _, last in last }))
         // Prepare the shared device root before either source writes below it.
-        try await ensureBackupFolder(destination, client: client, remote: &remote)
+        try await ensureBackupFolder(destination, client: client, remote: remote)
         // Tell the node which folder is this device's, so other devices can put
         // a name on it. A node without the operation leaves the folder unnamed;
         // that is no reason to stop a backup, and the next pass tries again.
@@ -546,16 +614,14 @@ final class AutoSync: ObservableObject {
                 reportedRoot = destination
             } catch {}
         }
-        let initialRemote = remote
         var copied = 0
         var failures: [String] = []
-        // One worker per source prevents a long video or slow photo provider
-        // from starving Files. Each worker remains sequential and oldest first.
+        // Each source owns a bounded pipeline, so a large video cannot starve Files.
         try await withThrowingTaskGroup(of: (SyncSource, SourcePassResult).self) { group in
             for source in SyncSource.allCases where preferences.isEnabled(source) {
                 if source == .files && preferences.folders.isEmpty { continue }
                 group.addTask { @MainActor in
-                    let result = try await self.syncSource(source, client: client, initialRemote: initialRemote)
+                    let result = try await self.syncSource(source, client: client, remote: remote)
                     return (source, result)
                 }
             }
@@ -565,7 +631,7 @@ final class AutoSync: ObservableObject {
                 sourceStates[source, default: SyncSourceState()].isRunning = false
                 if result.failures.isEmpty {
                     preferences.sourceLastCompleted[source.rawValue] = Date()
-                    sourceProgress[source, default: SourceProgress()].fraction = 1
+                    sourceProgress[source] = SourceProgress(total: 1, completed: 1)
                     reportProgress(source, L("Up to date."))
                 } else {
                     let message = result.failures.joined(separator: "\n")
@@ -596,17 +662,16 @@ final class AutoSync: ObservableObject {
     }
 
     private func syncSource(_ source: SyncSource, client: DriveClient,
-                            initialRemote: [String: DriveObject]) async throws -> SourcePassResult {
+                            remote: RemoteIndex) async throws -> SourcePassResult {
         try Task.checkCancellation()
         sourceStates[source, default: SyncSourceState()].isRunning = true
         sourceStates[source, default: SyncSourceState()].failure = nil
         // Keep the last confirmed source date visible across interruptions.
         reportProgress(source, L("Checking saved copies; completed files will be skipped…"))
-        var remote = initialRemote
         do {
             switch source {
-            case .photos: return try await syncPhotos(client, remote: &remote)
-            case .files: return try await syncFiles(client, remote: &remote)
+            case .photos: return try await syncPhotos(client, remote: remote)
+            case .files: return try await syncFiles(client, remote: remote)
             }
         } catch {
             try Task.checkCancellation()
@@ -621,16 +686,14 @@ final class AutoSync: ObservableObject {
         save()
     }
 
-    private func syncPhotos(_ client: DriveClient, remote: inout [String: DriveObject]) async throws -> SourcePassResult {
+    private func syncPhotos(_ client: DriveClient, remote: RemoteIndex) async throws -> SourcePassResult {
         let photoRoot = sourceDestination(.photos)
-        var copied = 0
-        var failures: [String] = []
         let authorization = PHPhotoLibrary.authorizationStatus(for: .readWrite)
         limitedPhotos = authorization == .limited
         if authorization != .authorized && authorization != .limited {
             preferences.photos = false
             save()
-            failures.append(L("Photo access was removed. Enable photo sync again after allowing access."))
+            return SourcePassResult(failures: [L("Photo access was removed. Enable photo sync again after allowing access.")])
         } else {
             let fetched = PHAsset.fetchAssets(with: nil)
             // Photo age means when it was taken, not when an edit was made.
@@ -639,9 +702,15 @@ final class AutoSync: ObservableObject {
                 let right = $1.creationDate ?? $1.modificationDate ?? .distantPast
                 return left == right ? $0.localIdentifier < $1.localIdentifier : left < right
             }
-            for (index, asset) in assets.enumerated() {
+            return try await syncConcurrently(.photos, count: assets.count, date: { index in
+                let asset = assets[index]
+                return asset.mediaType == .image || asset.mediaType == .video ? asset.creationDate ?? asset.modificationDate : nil
+            }) { [self] index in
+                let asset = assets[index]
+                var copied = 0
+                var failures: [String] = []
                 try Task.checkCancellation()
-                if asset.mediaType != .image && asset.mediaType != .video { continue }
+                if asset.mediaType != .image && asset.mediaType != .video { return SourcePassResult() }
                 // Save originals, including the video component of Live Photos.
                 let resources = PHAssetResource.assetResources(for: asset).filter {
                     [.photo, .video, .pairedVideo, .alternatePhoto].contains($0.type)
@@ -653,7 +722,7 @@ final class AutoSync: ObservableObject {
                     let revision = "\((asset.modificationDate ?? asset.creationDate ?? .distantPast).timeIntervalSince1970)"
                     if let receipt = preferences.receipts[key], receipt.revision == revision,
                        remote[receipt.path]?.isFolder == false {
-                        finishProgressItem(.photos)
+                        finishProgressItem(.photos, index: index)
                         continue
                     }
                     reportProgress(.photos, L("Preparing photo {0} of {1}. Downloading its original if needed…", index + 1, assets.count))
@@ -672,32 +741,28 @@ final class AutoSync: ObservableObject {
                         let upload = directory.appendingPathComponent(filename)
                         try FileManager.default.moveItem(at: original, to: upload)
                         reportProgress(.photos, "Copying \(resource.originalFilename)…")
-                        // Year/month folders keep any one directory from growing with
-                        // the whole library; a commit rewrites the directories on the
-                        // changed path. Photos already receipted keep their earlier path.
+                        // Group by capture month. Already-receipted photos keep
+                        // their earlier path rather than being uploaded again.
                         let path = try await send(upload, parent: photoRoot + datedFolder(asset.creationDate ?? asset.modificationDate), source: .photos,
-                                                  displayName: resource.originalFilename, client: client, remote: &remote)
+                                                  displayName: resource.originalFilename, client: client, remote: remote, progressIndex: index)
                         try Task.checkCancellation()
                         preferences.receipts[key] = SyncReceipt(revision: revision, path: path)
                         save()
                         copied += 1
-                        finishProgressItem(.photos)
+                        finishProgressItem(.photos, index: index)
                     } catch {
                         try Task.checkCancellation()
                         failures.append(L("A photo could not sync: {0}", error.localizedDescription))
                         break
                     }
                 }
-                // Stop this source on a refusal instead of hammering the node for every asset.
-                if !failures.isEmpty { break }
-                // All resources (including Live Photo video) must be confirmed.
-                if !resources.isEmpty { recordBackedUp(.photos, date: asset.creationDate ?? asset.modificationDate) }
+                // Only a fully confirmed asset can advance the oldest-first date.
+                return SourcePassResult(copied: copied, failures: failures)
             }
         }
-        return SourcePassResult(copied: copied, failures: failures)
     }
 
-    private func syncFiles(_ client: DriveClient, remote: inout [String: DriveObject]) async throws -> SourcePassResult {
+    private func syncFiles(_ client: DriveClient, remote: RemoteIndex) async throws -> SourcePassResult {
         struct PendingFile {
             let folder: SyncFolder
             let root: URL
@@ -705,8 +770,6 @@ final class AutoSync: ObservableObject {
             let date: Date?
         }
         let fileRoot = sourceDestination(.files)
-        var copied = 0
-        var failures: [String] = []
         var opened: [URL] = []
         defer { for url in opened { url.stopAccessingSecurityScopedResource() } }
         var pending: [PendingFile] = []
@@ -746,9 +809,11 @@ final class AutoSync: ObservableObject {
             if $0.folder.id != $1.folder.id { return $0.folder.id.uuidString < $1.folder.id.uuidString }
             return $0.file.path < $1.file.path
         }
-        for (index, entry) in pending.enumerated() {
+        let entries = pending
+        return try await syncConcurrently(.files, count: entries.count, date: { entries[$0].date }) { [self] index in
+            let entry = entries[index]
             try Task.checkCancellation()
-            beginProgressItem(.files, index: index, count: pending.count)
+            beginProgressItem(.files, index: index, count: entries.count)
             let folder = entry.folder, file = entry.file
             do {
                 let relative = String(file.path.dropFirst(entry.root.path.count + 1))
@@ -762,29 +827,25 @@ final class AutoSync: ObservableObject {
                 }
                 if let receipt = preferences.receipts[key], receipt.revision == snapshot.digest,
                    remote[receipt.path]?.isFolder == false {
-                    recordBackedUp(.files, date: entry.date)
-                    finishProgressItem(.files)
-                    continue
+                    finishProgressItem(.files, index: index)
+                    return SourcePassResult()
                 }
                 let parent = (relative as NSString).deletingLastPathComponent
                 let source = syncFilename(folder.name, suffix: folder.id.uuidString)
                 let target = fileRoot + "/" + source + (parent.isEmpty ? "" : "/" + parent)
                 reportProgress(.files, "Copying \(folder.name): \(file.lastPathComponent)…")
                 let path = try await send(snapshot.file, parent: target, source: .files,
-                                          displayName: file.lastPathComponent, client: client, remote: &remote)
+                                          displayName: file.lastPathComponent, client: client, remote: remote, progressIndex: index)
                 try Task.checkCancellation()
                 preferences.receipts[key] = SyncReceipt(revision: snapshot.digest, path: path)
                 save()
-                recordBackedUp(.files, date: entry.date)
-                copied += 1
-                finishProgressItem(.files)
+                finishProgressItem(.files, index: index)
+                return SourcePassResult(copied: 1)
             } catch {
                 try Task.checkCancellation()
-                failures.append("\(folder.name): \(error.localizedDescription)")
-                break
+                return SourcePassResult(failures: ["\(folder.name): \(error.localizedDescription)"])
             }
         }
-        return SourcePassResult(copied: copied, failures: failures)
     }
 
     /// "/YYYY/MM" in the phone's calendar for a capture date, or "" when unknown.
@@ -796,7 +857,7 @@ final class AutoSync: ObservableObject {
     }
 
     private func ensureBackupFolder(_ parent: String, client: DriveClient,
-                                    remote: inout [String: DriveObject]) async throws {
+                                    remote: RemoteIndex) async throws {
         let deferCreation = await client.stagesBackupsOnNode
         var current = ""
         for part in parent.split(separator: "/") {
@@ -816,10 +877,11 @@ final class AutoSync: ObservableObject {
     }
 
     private func send(_ file: URL, parent: String, source: SyncSource, displayName: String, client: DriveClient,
-                      remote: inout [String: DriveObject]) async throws -> String {
+                      remote: RemoteIndex, progressIndex: Int) async throws -> String {
         try Task.checkCancellation()
-        try await ensureBackupFolder(parent, client: client, remote: &remote)
+        try await ensureBackupFolder(parent, client: client, remote: remote)
         let path = parent + "/" + file.lastPathComponent
+        let checkpointKey = source.rawValue + ":" + path
         if var previewObject = DriveObject(.map([
             "path": .string(path), "display_name": .string(file.lastPathComponent),
             "parent_path": .string(parent), "kind": .string(driveKind(for: file.lastPathComponent)),
@@ -830,21 +892,21 @@ final class AutoSync: ObservableObject {
         }
         if let existing = remote[path] {
             guard !existing.isFolder else { throw SyncFailure(L("A folder is blocking {0}.", file.lastPathComponent)) }
-            if preferences.pendingUploads[source.rawValue]?.targetPath == path {
-                preferences.pendingUploads[source.rawValue] = nil
-                save()
+            if preferences.pendingUploads[checkpointKey] != nil {
+                preferences.pendingUploads[checkpointKey] = nil
+                persistPreferences()
             }
             return path // Deterministic content names recover a committed upload after a lost reply.
         }
         try Task.checkCancellation()
         let scope = scopeID
-        reportProgress(source, L("Connecting to your node for {0}…", displayName))
+        reportProgress(source, L("{0} · Preparing upload", displayName))
         guard let stored = try await client.upload(file, into: parent, kind: driveKind(for: file.lastPathComponent),
-            resuming: preferences.pendingUploads[source.rawValue],
+            resuming: preferences.pendingUploads[checkpointKey],
             checkpoint: { [weak self] checkpoint in
-                await self?.saveUploadCheckpoint(checkpoint, source: source, scope: scope)
+                await self?.saveUploadCheckpoint(checkpoint, key: checkpointKey, scope: scope)
             }, confirmedProgress: { [weak self] bytes, total in
-                await self?.reportUploadProgress(source, name: displayName, bytes: bytes, total: total, scope: scope)
+                await self?.reportUploadProgress(source, index: progressIndex, name: displayName, bytes: bytes, total: total, scope: scope)
             }, progress: { _ in }),
               stored.path == path else { throw SyncFailure(L("The node did not confirm the uploaded file.")) }
         // No preview decoding or folder commits between transfers. The node
@@ -859,13 +921,14 @@ final class AutoSync: ObservableObject {
         return path
     }
 
-    private func saveUploadCheckpoint(_ checkpoint: UploadCheckpoint?, source: SyncSource, scope: UUID) {
+    private func saveUploadCheckpoint(_ checkpoint: UploadCheckpoint?, key: String, scope: UUID) {
         guard scopeID == scope else { return }
-        preferences.pendingUploads[source.rawValue] = checkpoint
-        save()
+        preferences.pendingUploads[key] = checkpoint
+        // A transport checkpoint does not change any visible saved-copy counts.
+        persistPreferences()
     }
 
-    private func reportUploadProgress(_ source: SyncSource, name: String, bytes: Int64, total: Int64, scope: UUID) {
+    private func reportUploadProgress(_ source: SyncSource, index: Int, name: String, bytes: Int64, total: Int64, scope: UUID) {
         guard scopeID == scope else { return }
         if bytes == total {
             reportProgress(source, L("Saving {0} on your node…", name))
@@ -876,8 +939,8 @@ final class AutoSync: ObservableObject {
             reportProgress(source, L("Current file · {0}: {1}% ({2} of {3})", name, percent, copied, size))
         }
         // Reserve the end of the item's range for the durable node receipt.
-        let progress = sourceProgress[source, default: SourceProgress()]
-        sourceProgress[source, default: SourceProgress()].fraction = progress.start + progress.span * 0.95 * Double(bytes) / Double(max(1, total))
+        let progress = sourceProgress[source]?.items[index] ?? ItemProgress()
+        sourceProgress[source, default: SourceProgress()].items[index]?.fraction = progress.start + progress.span * 0.95 * Double(bytes) / Double(max(1, total))
         updateBackgroundProgress()
     }
 }

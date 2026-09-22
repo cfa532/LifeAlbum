@@ -23,7 +23,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlayCircle
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.graphics.Color
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -32,6 +31,9 @@ import androidx.camera.core.*
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.PagerSnapDistance
@@ -45,7 +47,20 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.composed
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -53,6 +68,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
@@ -81,6 +97,7 @@ import java.io.File
 import java.util.Base64
 import java.util.concurrent.Executors
 import kotlin.math.roundToInt
+import kotlin.math.abs
 
 @Composable fun FileCover(model: AppModel, item: DriveObject, fallback: ImageVector, modifier: Modifier, textPreview: Boolean = false) {
     if (textPreview && TextPeek.reads(item)) {
@@ -312,26 +329,62 @@ private fun oriented(image: Bitmap, orientation: Int): Bitmap {
     return Bitmap.createBitmap(image, 0, 0, image.width, image.height, matrix, true)
 }
 
-@Composable fun PreviewScreen(model: AppModel, session: MediaPreviewSession, dismiss: () -> Unit) {
+@Composable fun PreviewScreen(model: AppModel, session: MediaPreviewSession, dismiss: () -> Unit,
+                              action: (DriveObject, String) -> Unit) {
     // The application model retains the snapshot and settled photo across rotation.
     // Do not save a potentially huge photo listing in Android's saved-state Bundle.
     val items = session.items
-    val pager = rememberPagerState(initialPage = session.page, pageCount = { items.size })
-    val index by remember { derivedStateOf { pager.settledPage } }
+    val pager = key(items) { rememberPagerState(initialPage = session.page, pageCount = { items.size }) }
+    val index by remember(pager) { derivedStateOf { pager.settledPage } }
     LaunchedEffect(pager, session) {
-        snapshotFlow { pager.settledPage }.collect { session.page = it }
+        snapshotFlow { pager.settledPage }.collect {
+            // A retiring pager must not overwrite the next snapshot's selection.
+            if (session.items === items) session.page = it
+        }
     }
-    val zoomStates = remember { mutableStateMapOf<Int, me.saket.telephoto.zoomable.ZoomableState>() }
+    val zoomStates = remember(items) { mutableStateMapOf<Int, me.saket.telephoto.zoomable.ZoomableState>() }
+    val dismissViewer by rememberUpdatedState(dismiss)
+    var menuItem by remember { mutableStateOf<DriveObject?>(null) }
+    var menuPosition by remember { mutableStateOf(Offset.Zero) }
+    var deletingItem by remember { mutableStateOf<DriveObject?>(null) }
+    var dragOffset by remember { mutableStateOf(Offset.Zero) }
+    var settling by remember { mutableStateOf(false) }
+    var draggingToDismiss by remember { mutableStateOf(false) }
+    var backdropAlpha by remember { mutableFloatStateOf(1f) }
+    var viewerHeight by remember { mutableFloatStateOf(1f) }
     val scope = rememberCoroutineScope()
+    val finishDrag: (Boolean) -> Unit = { exit ->
+        settling = true
+        scope.launch {
+            try {
+                val motion = Animatable(dragOffset, Offset.VectorConverter)
+                if (exit) {
+                    motion.animateTo(Offset(0f, viewerHeight), tween(180)) { dragOffset = value }
+                    dismissViewer()
+                } else {
+                    coroutineScope {
+                        launch { Animatable(backdropAlpha).animateTo(1f, tween(200)) { backdropAlpha = value } }
+                        motion.animateTo(Offset.Zero, spring(dampingRatio = 0.85f, stiffness = 500f)) { dragOffset = value }
+                    }
+                    draggingToDismiss = false
+                }
+            } finally { settling = false }
+        }
+    }
     val navigate: (Int) -> Unit = { step ->
-        if (!pager.isScrollInProgress && index + step in items.indices) scope.launch { pager.animateScrollToPage(index + step) }
+        if (!settling && dragOffset == Offset.Zero && !pager.isScrollInProgress && index + step in items.indices) scope.launch { pager.animateScrollToPage(index + step) }
     }
     Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val view = LocalView.current
         DisposableEffect(view) {
             // Own only the dialog window; dismissing restores the activity's normal bars.
             val window = (view.parent as DialogWindowProvider).window
-            window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.BLACK))
+            // Reveal the live activity under the dialog, without a dim scrim or
+            // a second window animation after the media has moved offscreen.
+            window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+            window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            window.setDimAmount(0f)
+            window.setWindowAnimations(0)
             val controller = WindowCompat.getInsetsController(window, view)
             controller.isAppearanceLightStatusBars = false
             controller.isAppearanceLightNavigationBars = false
@@ -340,25 +393,74 @@ private fun oriented(image: Bitmap, orientation: Int): Bitmap {
             onDispose { }
         }
         uk.inoku.lifedrive.ui.theme.LifeDriveTheme(dark = true) {
-            Surface(Modifier.fillMaxSize(), color = Color.Black, contentColor = Color.White) {
-                Box(Modifier.fillMaxSize().clipToBounds()) {
-                    HorizontalPager(
-                        state = pager,
-                        modifier = Modifier.fillMaxSize(),
-                        beyondViewportPageCount = 1,
-                        key = { items[it].id },
-                        flingBehavior = PagerDefaults.flingBehavior(pager, pagerSnapDistance = PagerSnapDistance.atMost(1)),
-                        userScrollEnabled = items.size > 1 && (zoomStates[index]?.zoomFraction ?: 0f) <= 0.001f,
-                    ) { page ->
-                        val zoom = me.saket.telephoto.zoomable.rememberZoomableState(me.saket.telephoto.zoomable.ZoomSpec(maxZoomFactor = 6f))
-                        DisposableEffect(page, zoom) {
-                            zoomStates[page] = zoom
-                            onDispose { zoomStates.remove(page) }
+            Surface(Modifier.fillMaxSize(), color = Color.Transparent, contentColor = Color.White) {
+                // Observe touches in fixed screen coordinates while the media layer moves.
+                Box(Modifier.fillMaxSize().clipToBounds().onSizeChanged { viewerHeight = it.height.toFloat() }
+                    .swipeDownToDismiss(
+                        enabled = { !settling && deletingItem == null && menuItem == null && !pager.isScrollInProgress && (zoomStates[index]?.zoomFraction ?: 0f) <= 0.001f },
+                        onDrag = {
+                            draggingToDismiss = true
+                            backdropAlpha = 0f
+                            dragOffset = it
+                        }, onFinish = finishDrag,
+                    )) {
+                    // One stationary backdrop supplies black during normal viewing;
+                    // all media pages stay transparent around the actual image/video.
+                    Box(Modifier.matchParentSize().graphicsLayer { alpha = backdropAlpha }.background(Color.Black))
+                    // The lazy pager and its state must share a lifetime. Otherwise,
+                    // deletion can combine the old page count with new item keys.
+                    key(pager) {
+                        HorizontalPager(
+                            state = pager,
+                            modifier = Modifier.fillMaxSize().graphicsLayer {
+                                translationX = 0f
+                                translationY = dragOffset.y
+                                val scale = 1f - (dragOffset.y / (viewerHeight * 0.65f).coerceAtLeast(1f)).coerceIn(0f, 1f) * 0.25f
+                                scaleX = scale
+                                scaleY = scale
+                            },
+                            beyondViewportPageCount = 1,
+                            key = { items[it].id },
+                            flingBehavior = PagerDefaults.flingBehavior(pager, pagerSnapDistance = PagerSnapDistance.atMost(1)),
+                            userScrollEnabled = !settling && dragOffset == Offset.Zero && deletingItem == null && menuItem == null && items.size > 1 && (zoomStates[index]?.zoomFraction ?: 0f) <= 0.001f,
+                        ) { page ->
+                            val zoom = me.saket.telephoto.zoomable.rememberZoomableState(me.saket.telephoto.zoomable.ZoomSpec(maxZoomFactor = 6f))
+                            DisposableEffect(items, page, zoom) {
+                                zoomStates[page] = zoom
+                                onDispose { zoomStates.remove(page) }
+                            }
+                            // Only the settled page starts network reads or playback.
+                            PreviewContent(model, items[page], active = page == index, zoom = zoom) { position ->
+                                if (page == index && !settling && dragOffset == Offset.Zero && !pager.isScrollInProgress && !model.busy) {
+                                    menuPosition = position
+                                    menuItem = items[page]
+                                }
+                            }
                         }
-                        // Only the settled page starts network reads or playback.
-                        PreviewContent(model, items[page], active = page == index, zoom = zoom)
                     }
-                    Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().displayCutoutPadding().padding(5.dp),
+                    menuItem?.let { item ->
+                        // A small anchor puts the same Files popup beside the held point.
+                        Box(Modifier.offset { IntOffset(menuPosition.x.roundToInt(), menuPosition.y.roundToInt()) }.size(1.dp)) {
+                            FileItemContextMenu(model, item, true, { menuItem = null }) { choice ->
+                                if (choice == "Delete" || choice == "Delete permanently") deletingItem = item
+                                else action(item, choice)
+                            }
+                        }
+                    }
+                    deletingItem?.let { item ->
+                        FileActionDialogs(model, item, if (item.trash != null) "Delete permanently" else "Delete",
+                            onDeleteStarted = {
+                                if (model.mediaPreview === session && !session.removeOptimistically(item)) dismissViewer()
+                            }, onDeleteFailed = {
+                                // A dismissed or replaced viewer must not reopen on refusal.
+                                // The model separately restores the file in the Files list.
+                                if (model.mediaPreview === session) session.restore(item)
+                            }) { deletingItem = null }
+                    }
+                    if (model.message != null) AlertDialog(onDismissRequest = { model.message = null },
+                        title = { Text(L("LifeDrive")) }, text = { Text(model.message!!) },
+                        confirmButton = { TextButton(onClick = { model.message = null }) { Text(L("OK")) } })
+                    if (!draggingToDismiss) Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().displayCutoutPadding().padding(5.dp),
                         horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = dismiss, modifier = Modifier.size(60.dp)) {
                             Icon(Icons.Filled.Cancel, L("Close viewer"), Modifier.size(30.dp)
@@ -367,12 +469,56 @@ private fun oriented(image: Bitmap, orientation: Int): Bitmap {
                         if (items.size > 1) {
                             Row(Modifier.padding(9.dp).background(Color.Black.copy(alpha = 0.35f), CircleShape),
                                 horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                                IconButton(onClick = { navigate(-1) }, enabled = index > 0 && !pager.isScrollInProgress) { Icon(Icons.Filled.ChevronLeft, L("Previous item")) }
-                                IconButton(onClick = { navigate(1) }, enabled = index < items.lastIndex && !pager.isScrollInProgress) { Icon(Icons.Filled.ChevronRight, L("Next item")) }
+                                IconButton(onClick = { navigate(-1) }, enabled = index > 0 && !settling && dragOffset == Offset.Zero && !pager.isScrollInProgress) { Icon(Icons.Filled.ChevronLeft, L("Previous item")) }
+                                IconButton(onClick = { navigate(1) }, enabled = index < items.lastIndex && !settling && dragOffset == Offset.Zero && !pager.isScrollInProgress) { Icon(Icons.Filled.ChevronRight, L("Next item")) }
                             }
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/** Claim only a single-finger downward drag; children keep zoom, paging and scrolling. */
+private fun Modifier.swipeDownToDismiss(enabled: () -> Boolean, onDrag: (Offset) -> Unit,
+                                       onFinish: (Boolean) -> Unit): Modifier = composed {
+    val isEnabled by rememberUpdatedState(enabled)
+    val moved by rememberUpdatedState(onDrag)
+    val finished by rememberUpdatedState(onFinish)
+    pointerInput(Unit) {
+        val distance = 96.dp.toPx()
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            if (!isEnabled()) return@awaitEachGesture
+            var claimed = false
+            var exit = false
+            try {
+                while (true) {
+                    // Once claimed, consume before child tap/zoom handlers see movement.
+                    val event = awaitPointerEvent(if (claimed) PointerEventPass.Initial else PointerEventPass.Main)
+                    if (event.changes.size != 1) break
+                    val change = event.changes.single()
+                    if (change.id != down.id || change.isConsumed || !isEnabled()) break
+                    val delta = change.position - down.position
+                    if (!change.pressed) {
+                        if (claimed) {
+                            change.consume()
+                            exit = delta.y >= distance && delta.y > abs(delta.x) * 1.25f
+                        }
+                        break
+                    }
+                    if (!claimed && delta.getDistance() > viewConfiguration.touchSlop) {
+                        if (delta.y <= abs(delta.x) * 1.25f) break
+                        claimed = true
+                    }
+                    if (claimed) {
+                        change.consume()
+                        moved(Offset(0f, delta.y.coerceAtLeast(0f)))
+                    } else if (awaitPointerEvent(PointerEventPass.Final).changes.any { it.isConsumed }) break
+                }
+            } finally {
+                if (claimed) finished(exit)
             }
         }
     }
@@ -385,7 +531,9 @@ private fun oriented(image: Bitmap, orientation: Int): Bitmap {
     }
 }
 
-@Composable private fun PreviewContent(model: AppModel, item: DriveObject, active: Boolean, zoom: me.saket.telephoto.zoomable.ZoomableState) {
+@Composable private fun PreviewContent(model: AppModel, item: DriveObject, active: Boolean, zoom: me.saket.telephoto.zoomable.ZoomableState,
+                                      onLongClick: (Offset) -> Unit) {
+    val showActions by rememberUpdatedState(onLongClick)
     var file by remember(item.id, item.cid) { mutableStateOf<File?>(null) }; var error by remember(item.id, item.cid) { mutableStateOf<String?>(null) }
     val streaming = item.mime.startsWith("video/") || item.mime.startsWith("audio/")
     // A photo's or video's cover, when this phone already has one, shows at once
@@ -414,18 +562,22 @@ private fun oriented(image: Bitmap, orientation: Int): Bitmap {
             if (active) failed(if (cover != null) L("The full picture could not be loaded from your node.") else e.message ?: L("The file could not be loaded."))
         }
     }
-    Box(Modifier.fillMaxSize().clipToBounds()) {
+    Box(Modifier.fillMaxSize().clipToBounds().pointerInput(item.id) {
+        // Loading, failed and document previews have no media gesture handler.
+        // Zoomable images and playback handle their own long press below.
+        detectTapGestures(onLongPress = { showActions(it) })
+    }) {
         when {
             error != null -> EmptyState(L("Couldn’t open file"), error!!)
             // Waits for the cover check, a local read, so a poster is known before playback is laid out.
             streaming -> if (active && coverChecked) {
-                MediaPlayback(model, item, cover, failed)
+                MediaPlayback(model, item, cover, failed, onLongClick)
             } else {
-                Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     cover?.let { Image(it.asImageBitmap(), item.name, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
                 }
             }
-            file == null && cover != null -> ZoomableImage(item, cover!!, zoom)
+            file == null && cover != null -> ZoomableImage(item, cover!!, zoom, onLongClick)
             file == null -> if (active) PreviewLoading()
             item.mime.startsWith("image/") -> {
                 var decoded by remember { mutableStateOf(false) }
@@ -435,7 +587,7 @@ private fun oriented(image: Bitmap, orientation: Int): Bitmap {
                     val orientation = runCatching { android.media.ExifInterface(file!!.path).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1) }.getOrDefault(1)
                     image?.let { oriented(it, orientation) }
                 }; decoded = true }
-                (bitmap ?: cover.takeIf { !decoded })?.let { ZoomableImage(item, it, zoom) }
+                (bitmap ?: cover.takeIf { !decoded })?.let { ZoomableImage(item, it, zoom, onLongClick) }
                 if (decoded && bitmap == null) Column(Modifier.padding(24.dp)) {
                     Text(L("Android could not preview this image format."))
                     TextButton(onClick = { model.exclusive { openExternal(model.context, exportCopy(model.context, file!!), item.mime) } }) { Text(L("Open in another app")) }
@@ -464,12 +616,13 @@ private fun oriented(image: Bitmap, orientation: Int): Bitmap {
  * so the cover and the full photo occupy the same bounds and the zoom carries
  * over when one replaces the other.
  */
-@Composable private fun ZoomableImage(item: DriveObject, image: Bitmap, zoom: me.saket.telephoto.zoomable.ZoomableState) {
+@Composable private fun ZoomableImage(item: DriveObject, image: Bitmap, zoom: me.saket.telephoto.zoomable.ZoomableState,
+                                     onLongClick: (Offset) -> Unit) {
     LaunchedEffect(image.width * 10_000L / maxOf(1, image.height)) {
         zoom.setContentLocation(me.saket.telephoto.zoomable.ZoomableContentLocation.scaledToFitAndCenterAligned(
             androidx.compose.ui.geometry.Size(1000f * image.width / maxOf(1, image.height), 1000f)))
     }
-    Image(image.asImageBitmap(), item.name, Modifier.fillMaxSize().clipToBounds().zoomable(zoom),
+    Image(image.asImageBitmap(), item.name, Modifier.fillMaxSize().clipToBounds().zoomable(zoom, onLongClick = onLongClick),
         alignment = Alignment.Center, contentScale = ContentScale.Fit)
 }
 
@@ -496,7 +649,9 @@ private fun oriented(image: Bitmap, orientation: Int): Bitmap {
  * panel attaches to the activity's window, which lies beneath this dialog, so its
  * controls were never visible.
  */
-@Composable private fun MediaPlayback(model: AppModel, item: DriveObject, poster: Bitmap?, failure: (String) -> Unit) {
+@Composable private fun MediaPlayback(model: AppModel, item: DriveObject, poster: Bitmap?, failure: (String) -> Unit,
+                                     onLongClick: (Offset) -> Unit) {
+    val showActions by rememberUpdatedState(onLongClick)
     var player by remember { mutableStateOf<StreamPlayer?>(null) }
     var visible by remember { mutableStateOf(true) }
     var playing by remember { mutableStateOf(false) }
@@ -507,7 +662,12 @@ private fun oriented(image: Bitmap, orientation: Int): Bitmap {
     LaunchedEffect(visible, playing, touched, dragging) { if (visible && playing && dragging == null) { delay(3000); visible = false } }
     Box(Modifier.fillMaxSize()) {
         AndroidView(factory = { context -> StreamPlayer(context, model, item, poster, failure).also { player = it } }, Modifier.fillMaxSize(), onRelease = { it.release() })
-        Box(Modifier.matchParentSize().clickable(remember { MutableInteractionSource() }, null) { visible = !visible; touched++ })
+        Box(Modifier.matchParentSize().pointerInput(item.id) {
+            detectTapGestures(onTap = { visible = !visible; touched++ }, onLongPress = { showActions(it) })
+        }.semantics {
+            onClick { visible = !visible; touched++; true }
+            onLongClick(label = L("Actions for {0}", item.name)) { showActions(Offset.Zero); true }
+        })
         val p = player
         if (visible && p != null && duration > 0) {
             IconButton(onClick = { if (playing) p.pause() else p.start(); playing = !playing; touched++ },
@@ -546,7 +706,7 @@ private class StreamPlayer(context: Context, model: AppModel, item: DriveObject,
     private val showReadSpinner = Runnable { reading = true; updateSpinner() }
     // A texture participates in the page's translation and clipping on Android 10,
     // unlike the separate window surface that could lag behind a dragged page.
-    private val surface = TextureView(context)
+    private val surface = TextureView(context).apply { isOpaque = false }
     private var outputSurface: Surface? = null
     private var sourceAssigned = false
     private var videoWidth = 0
@@ -564,7 +724,7 @@ private class StreamPlayer(context: Context, model: AppModel, item: DriveObject,
         }
     }
     init {
-        setBackgroundColor(android.graphics.Color.BLACK)
+        setBackgroundColor(android.graphics.Color.TRANSPARENT)
         addView(surface, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, Gravity.CENTER))
         posterView?.let { addView(it, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, Gravity.CENTER)) }
         val spinnerSize = (48 * resources.displayMetrics.density).roundToInt()

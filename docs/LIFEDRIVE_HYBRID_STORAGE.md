@@ -110,6 +110,30 @@ fails for a transient reason, the reply is `storage_state=staged`, the file stay
 listed and readable from staging, and the worker commits it later. A name
 conflict is reported and the bytes are kept.
 
+Backup clients can opt into `defer_conversion=1` on the final `upload_write`
+or `upload_complete`. After the original and its acceptance journal are fsynced,
+the node replies with `storage_state=staged` immediately. The catalog worker
+imports these accepted originals independently of the phone's transfers, oldest
+accepted first. It yields to catalog publication and staged-file retirement
+after at most 16 files or two seconds between imports; a single running import
+is allowed to finish. Conversion stays serial to bound node load, while durable
+ingress continues without waiting for the drive mutation gate. Files uploads and
+clients that omit the flag retain completion in the request. Older nodes ignore
+the optional flag and remain compatible, but still make the phone wait for import.
+
+iOS auto sync uses a rolling window of two items per source (up to four across
+Photos and Files), including local preparation. Each transfer has a separate
+persisted checkpoint; old per-source checkpoints migrate by target path. Live
+Photo components remain sequential within their asset. Progress combines all
+active items, and the backed-up-through date advances only across consecutive
+confirmed items in source order. A failure stops new admissions for that source
+while its other in-flight item drains. Each worker cleans up its own local
+snapshot; security-scoped folder access stays open until all workers drain,
+including on cancellation.
+
+These upload-pipeline changes require a rebuilt iOS app and identity service to
+remove the conversion wait end to end; they do not require a Leither restart.
+
 A client that retries a completed upload after its journal entry was retired is
 answered from the catalog receipt (14 days). After that, the content-derived
 backup paths the phones use still recognise the file as present.

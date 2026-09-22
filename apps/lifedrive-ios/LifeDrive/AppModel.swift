@@ -45,6 +45,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var profile: OwnerProfile?
     @Published private(set) var serverVersion = ""
     @Published var busy = false
+    @Published var mediaViewerPresented = false
     @Published var message: String?
     private var foregroundRefresh: Task<Void, Never>?
     private var isForeground = false
@@ -997,7 +998,8 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func trash(_ objects: [DriveObject]) async {
+    func trash(_ objects: [DriveObject], optimistic: ((DriveObject) -> Void)? = nil,
+               settled: ((DriveObject, Bool) -> Void)? = nil) async {
         guard client != nil else { return }
         guard let first = objects.first else { return }
         let backups = first.isBackup
@@ -1016,9 +1018,13 @@ final class AppModel: ObservableObject {
             return
         }
         var changes: [String: UUID] = [:]
-        for object in roots { changes[object.path] = beginTrash(object) }
+        for object in roots {
+            changes[object.path] = beginTrash(object)
+            optimistic?(object)
+        }
         await batch(roots, done: L("moved to Trash"), notifySuccess: false, settled: { object, succeeded in
             if let change = changes[object.path] { self.finishFileChange(change, succeeded: succeeded) }
+            settled?(object, succeeded)
         }) { try await $0.trash($1.path) }
     }
 
@@ -1078,8 +1084,9 @@ final class AppModel: ObservableObject {
     /// A folder takes its contents with it. They are held flat in `objects`, so
     /// leaving them would keep the folder's children in the pickers that list
     /// every folder, pointing inside something no longer there.
-    func trash(_ object: DriveObject) async {
-        await trash([object])
+    func trash(_ object: DriveObject, optimistic: ((DriveObject) -> Void)? = nil,
+               settled: ((DriveObject, Bool) -> Void)? = nil) async {
+        await trash([object], optimistic: optimistic, settled: settled)
     }
 
     func restore(_ object: DriveObject) async {

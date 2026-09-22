@@ -195,7 +195,7 @@ func (s *service) stagedUpload(u *user, d *device, area string, r request) (any,
 		}
 		result := map[string]any{"upload_id": id, "next_offset": a.Offset, "received": n, "storage_area": area}
 		if a.Accepted {
-			committed, err := s.finishAccepted(u, id)
+			committed, err := s.finishAccepted(u, id, r.Values["defer_conversion"] == "1")
 			if err != nil {
 				return nil, err
 			}
@@ -214,7 +214,7 @@ func (s *service) stagedUpload(u *user, d *device, area string, r request) (any,
 				return nil, err
 			}
 		}
-		return s.finishAccepted(u, id)
+		return s.finishAccepted(u, id, r.Values["defer_conversion"] == "1")
 	case "upload_abort":
 		// Accepted data belongs to the node queue, not the client's transfer task.
 		if !a.Accepted {
@@ -233,7 +233,17 @@ func (s *service) stagedUpload(u *user, d *device, area string, r request) (any,
 // The node took responsibility for an accepted file; a catalog commit that
 // fails for a transient reason leaves it staged (listed and readable here) for
 // the worker to commit. Only a conflict is reported as a failure.
-func (s *service) finishAccepted(u *user, id string) (map[string]any, error) {
+func (s *service) finishAccepted(u *user, id string, deferConversion bool) (map[string]any, error) {
+	// Backup clients can move to the next transfer as soon as the bytes and
+	// acceptance journal are durable. Conversion uses the existing worker and
+	// never runs under this request. Files keeps synchronous conflict reporting.
+	if a, ok := s.uploads[id]; ok && a.Area == "backups" && deferConversion {
+		if a.Failed != "" {
+			return nil, errors.New(a.Failed)
+		}
+		s.wakeCommits()
+		return stagedCompletionReply(id, a), nil
+	}
 	result, err := s.finishCatalogUpload(u, id)
 	if err == nil || errors.Is(err, errCatalogUploadConflict) {
 		return result, err

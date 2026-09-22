@@ -5,6 +5,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"sort"
 	"time"
 )
 
@@ -110,22 +111,36 @@ func (s *service) wakeCommits() {
 	}
 }
 
-// catalogWorker finishes accepted uploads that could not commit in their own
-// request, backs catalogs up as their batches fall due, and retires staged
+// catalogWorker converts queued backups and retries accepted uploads that
+// could not commit in their request, backs catalogs up, and retires staged
 // files once a verified backup contains them. It sleeps until the next due
 // backup or retry; with nothing pending it waits for a wake-up.
 func (s *service) catalogWorker() {
 	s.sweepIngress()
 	retry := time.Second
+	var pending []string
+	failed := false
 	for {
 		s.mu.Lock()
 		if s.fatal {
 			s.mu.Unlock()
 			return
 		}
-		failed := false
-		for _, id := range s.pendingUploadIDs() {
+		if len(pending) == 0 {
+			pending = s.pendingUploadIDs()
+		}
+		// Yield to catalog publication/retirement between bounded conversion
+		// batches. A large phone backlog must not postpone backups indefinitely.
+		batchSize := min(16, len(pending))
+		batch := pending[:batchSize]
+		started := time.Now()
+		processed := 0
+		for _, id := range batch {
+			processed++
 			a := s.uploads[id]
+			if !a.Accepted || a.Complete || a.Failed != "" {
+				continue
+			}
 			u := s.state.Users[a.UserID]
 			if u == nil || u.State != "active" || !active(u.Devices[a.DeviceID]) {
 				continue
@@ -137,10 +152,19 @@ func (s *service) catalogWorker() {
 			if _, err := s.finishCatalogUpload(u, id); err != nil && !errors.Is(err, errCatalogUploadConflict) {
 				failed = true
 			}
+			// One import can exceed the slice; check between files so large
+			// media do not make publication wait for sixteen slow imports.
+			if time.Since(started) >= 2*time.Second {
+				break
+			}
 		}
+		pending = pending[processed:]
 		s.mu.Unlock()
 		next := s.runtime.publishDueCatalogs()
 		s.retirePublishedUploads()
+		if len(pending) > 0 {
+			continue
+		}
 		wait := time.Duration(0)
 		if !next.IsZero() {
 			wait = max(time.Until(next), 100*time.Millisecond)
@@ -153,6 +177,7 @@ func (s *service) catalogWorker() {
 		} else {
 			retry = time.Second
 		}
+		failed = false
 		if wait == 0 {
 			<-s.commitWake
 			continue
@@ -174,6 +199,13 @@ func (s *service) pendingUploadIDs() []string {
 			ids = append(ids, id)
 		}
 	}
+	sort.Slice(ids, func(i, j int) bool {
+		left, right := s.uploads[ids[i]], s.uploads[ids[j]]
+		if left.AcceptedAt != right.AcceptedAt {
+			return left.AcceptedAt < right.AcceptedAt
+		}
+		return ids[i] < ids[j]
+	})
 	return ids
 }
 

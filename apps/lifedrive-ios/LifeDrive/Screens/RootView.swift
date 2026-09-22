@@ -90,7 +90,7 @@ struct RootView: View {
         // one stands down while it is up: an alert attached behind a sheet never
         // appears, and a refused invitation is the one message that must be
         // read on the screen that caused it.
-        .alert(model, while: !model.pairing)
+        .alert(model, while: !model.pairing && !model.mediaViewerPresented)
         // A device waiting for approval, and a toast for things that finished
         // and got out of the way.
         .overlay(alignment: .bottom) {

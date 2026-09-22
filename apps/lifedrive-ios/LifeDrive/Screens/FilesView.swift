@@ -58,6 +58,7 @@ struct FilesView: View {
     @State private var chosen: Set<String> = []
     @State private var previewing: URL?
     @State private var viewing: MediaGallerySession?
+    @State private var viewerAction: (() -> Void)?
     @State private var searchText = ""
     @State private var searchDraft = ""
     @State private var enteringSearch = false
@@ -282,8 +283,23 @@ struct FilesView: View {
                 NavigationStack { FolderPickerView(move: move, area: move.copy ? .files : area) }
             }
             .quickLookPreview($previewing)
-            .fullScreenCover(item: $viewing, onDismiss: { model.mediaArrived() }) { session in
-                MediaGalleryScreen(session: session)
+            .fullScreenCover(item: $viewing, onDismiss: {
+                model.mediaArrived()
+                let action = viewerAction
+                viewerAction = nil
+                action?()
+            }) { session in
+                MediaGalleryScreen(session: session) { object in
+                    guard !model.isChangingFile(object.path, area: area) else { return [] }
+                    return itemActions(for: object).map { action in
+                        FileItemMenuAction(id: action.id, title: action.title, icon: action.icon, destructive: action.destructive) {
+                            // Present the existing Files dialog only after the cover closes.
+                            viewerAction = action.perform
+                            viewing = nil
+                        }
+                    }
+                }
+                .presentationBackground(.clear)
             }
     }
 
@@ -779,6 +795,7 @@ private final class FileItemPressButton: UIButton {
 /// underneath cannot take it away. It is dressed like a system menu.
 private final class FileItemActionList: UIControl {
     private weak var source: UIView?
+    private let sourceRect: CGRect?
     private let shadow = UIView()
     private let scroll = UIScrollView()
     private let stack = UIStackView()
@@ -789,8 +806,9 @@ private final class FileItemActionList: UIControl {
     private let selectionFeedback = UISelectionFeedbackGenerator()
     var firstAction: UIView? { actionButtons.first }
 
-    init(source: UIView, name: String, actions: [FileItemMenuAction]) {
+    init(source: UIView, name: String, actions: [FileItemMenuAction], sourceRect: CGRect? = nil) {
         self.source = source
+        self.sourceRect = sourceRect
         super.init(frame: .zero)
         autoresizingMask = [.flexibleWidth, .flexibleHeight]
         // A light dim, as behind a system menu: the page stays readable.
@@ -955,7 +973,7 @@ private final class FileItemActionList: UIControl {
         super.layoutSubviews()
         guard let source, source.window === window else { dismiss(); return }
         let safe = bounds.inset(by: safeAreaInsets).insetBy(dx: 12, dy: 12)
-        let anchor = source.convert(source.bounds, to: self)
+        let anchor = source.convert(sourceRect ?? source.bounds, to: self)
         let width = min(250, safe.width)
         let contentHeight = stack.systemLayoutSizeFitting(
             CGSize(width: width, height: UIView.layoutFittingCompressedSize.height),
@@ -1004,19 +1022,25 @@ private struct MediaGallerySession: Identifiable {
 
 /// Native paging keeps the outgoing and incoming pages on screen throughout a drag.
 private struct MediaGalleryScreen: View {
-    let items: [DriveObject]
+    @State private var items: [DriveObject]
+    let actions: (DriveObject) -> [FileItemMenuAction]
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var index: Int
+    private let originalItems: [DriveObject]
+    @State private var draggingToDismiss = false
 
-    init(session: MediaGallerySession) {
+    init(session: MediaGallerySession, actions: @escaping (DriveObject) -> [FileItemMenuAction]) {
         let items = session.items.contains(where: { $0.id == session.initial.id }) ? session.items : [session.initial]
-        self.items = items
+        _items = State(initialValue: items)
+        originalItems = items
+        self.actions = actions
         _index = State(initialValue: items.firstIndex(where: { $0.id == session.initial.id }) ?? 0)
     }
 
     var body: some View {
-        MediaGalleryPager(items: items, model: model, index: $index)
+        MediaGalleryPager(items: items, model: model, index: $index, dragging: $draggingToDismiss, dismiss: finishSwipeDismissal, actions: galleryActions)
+            .id(items.map(\.id))
             .ignoresSafeArea()
             .overlay(alignment: .topLeading) {
                 Button { dismiss() } label: {
@@ -1029,6 +1053,8 @@ private struct MediaGalleryScreen: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(L("Close viewer"))
                 .padding(5)
+                .opacity(draggingToDismiss ? 0 : 1)
+                .allowsHitTesting(!draggingToDismiss)
             }
             .overlay(alignment: .topTrailing) {
                 if items.count > 1 {
@@ -1041,11 +1067,51 @@ private struct MediaGalleryScreen: View {
                     .foregroundStyle(.white)
                     .background(.black.opacity(0.35), in: Capsule())
                     .padding(14)
+                    .opacity(draggingToDismiss ? 0 : 1)
+                    .allowsHitTesting(!draggingToDismiss)
                 }
             }
             .overlay(alignment: .bottom) {
                 if let toast = model.toast { ToastLabel(text: toast) }
             }
+            .onAppear { model.mediaViewerPresented = true }
+            .onDisappear { model.mediaViewerPresented = false }
+            .alert(L("LifeDrive"), isPresented: Binding(get: { model.message != nil }, set: { if !$0 { model.message = nil } })) {
+                Button(L("OK")) { model.message = nil }
+            } message: { Text(model.message ?? "") }
+    }
+
+    private func finishSwipeDismissal() {
+        // UIKit has already moved the media offscreen over the visible Files list.
+        // Remove the clear cover without a second modal slide animation.
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { dismiss() }
+    }
+
+    private func galleryActions(for object: DriveObject) -> [FileItemMenuAction] {
+        actions(object).map { action in
+            guard action.id == "trash" else { return action }
+            return FileItemMenuAction(id: action.id, title: action.title, icon: action.icon, destructive: true) {
+                Task { @MainActor in
+                    await model.trash(object, optimistic: { removed in
+                        guard let position = items.firstIndex(where: { $0.id == removed.id }) else { return }
+                        // Advance before the request; the Files list is already optimistic.
+                        guard position + 1 < items.count else { dismiss(); return }
+                        items.remove(at: position)
+                        index = position
+                    }, settled: { removed, succeeded in
+                        guard !succeeded, !items.contains(where: { $0.id == removed.id }) else { return }
+                        // Restore only the refused deletion, preserving subsequent deletes
+                        // and whichever photo the user has since navigated to.
+                        let currentID = items.indices.contains(index) ? items[index].id : nil
+                        let retained = Set(items.map(\.id)).union([removed.id])
+                        items = originalItems.filter { retained.contains($0.id) }
+                        index = items.firstIndex(where: { $0.id == currentID }) ?? 0
+                    })
+                }
+            }
+        }
     }
 
     private func move(_ step: Int) {
@@ -1058,36 +1124,54 @@ private struct MediaGalleryPager: UIViewControllerRepresentable {
     let items: [DriveObject]
     let model: AppModel
     @Binding var index: Int
+    @Binding var dragging: Bool
+    let dismiss: () -> Void
+    let actions: (DriveObject) -> [FileItemMenuAction]
 
     func makeUIViewController(context: Context) -> MediaPagingController {
-        MediaPagingController(items: items, model: model, index: index) { index = $0 }
+        let controller = MediaPagingController(items: items, model: model, index: index, selected: { index = $0 }, dismiss: dismiss, actions: actions)
+        controller.dragChanged = { dragging = $0 }
+        return controller
     }
 
     func updateUIViewController(_ controller: MediaPagingController, context: Context) {
         controller.selected = { index = $0 }
+        controller.dismissViewer = dismiss
+        controller.dragChanged = { dragging = $0 }
+        controller.actions = actions
         controller.show(index)
     }
 }
 
 /// Only the current page and its two neighbours are retained. UIKit moves their
 /// existing views directly; no decoding or SwiftUI reconstruction happens per frame.
-private final class MediaPagingController: UIViewController, UIScrollViewDelegate {
+private final class MediaPagingController: UIViewController, UIScrollViewDelegate, UIGestureRecognizerDelegate {
     private let items: [DriveObject]
     private let model: AppModel
     private let paging = MediaPagingScrollView()
+    private let mediaContainer = UIView()
+    private let backdrop = UIView()
+    private var movingMedia = false
     private var pages: [Int: UIHostingController<MediaGalleryPage>] = [:]
     private var states: [Int: MediaPageState] = [:]
     private var current: Int
     private var destination: Int
     private var pageSize: CGSize = .zero
     var selected: (Int) -> Void
+    var dismissViewer: () -> Void
+    var dragChanged: (Bool) -> Void = { _ in }
+    var actions: (DriveObject) -> [FileItemMenuAction]
+    private weak var actionList: FileItemActionList?
 
-    init(items: [DriveObject], model: AppModel, index: Int, selected: @escaping (Int) -> Void) {
+    init(items: [DriveObject], model: AppModel, index: Int, selected: @escaping (Int) -> Void, dismiss: @escaping () -> Void,
+         actions: @escaping (DriveObject) -> [FileItemMenuAction]) {
         self.items = items
         self.model = model
         current = index
         destination = index
         self.selected = selected
+        dismissViewer = dismiss
+        self.actions = actions
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -1095,8 +1179,14 @@ private final class MediaPagingController: UIViewController, UIScrollViewDelegat
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .black
-        paging.backgroundColor = .black
+        // Keep only one opaque layer, so a downward drag reveals the live list.
+        view.backgroundColor = .clear
+        view.isOpaque = false
+        backdrop.backgroundColor = .black
+        backdrop.isUserInteractionEnabled = false
+        view.addSubview(backdrop)
+        paging.backgroundColor = .clear
+        paging.isOpaque = false
         paging.delegate = self
         paging.isPagingEnabled = true
         paging.showsHorizontalScrollIndicator = false
@@ -1110,14 +1200,122 @@ private final class MediaPagingController: UIViewController, UIScrollViewDelegat
             }
             return true
         }
-        view.addSubview(paging)
+        view.clipsToBounds = true
+        view.addSubview(mediaContainer)
+        mediaContainer.addSubview(paging)
+        let swipeDown = UIPanGestureRecognizer(target: self, action: #selector(handleSwipeDown(_:)))
+        swipeDown.maximumNumberOfTouches = 1
+        swipeDown.delegate = self
+        view.addGestureRecognizer(swipeDown)
+        let hold = UILongPressGestureRecognizer(target: self, action: #selector(showActions(_:)))
+        hold.minimumPressDuration = 0.45
+        hold.numberOfTouchesRequired = 1
+        hold.delegate = self
+        view.addGestureRecognizer(hold)
         retainPages(around: current)
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        actionList?.dismiss()
+    }
+
+    @objc private func showActions(_ gesture: UILongPressGestureRecognizer) {
+        switch gesture.state {
+        case .began:
+            guard let window = view.window else { return }
+            let object = items[current]
+            let choices = actions(object)
+            guard !choices.isEmpty else { return }
+            let point = gesture.location(in: view)
+            let menu = FileItemActionList(source: view, name: object.displayName, actions: choices,
+                                          sourceRect: CGRect(origin: point, size: CGSize(width: 1, height: 1)))
+            actionList = menu
+            window.addSubview(menu)
+            menu.frame = window.bounds
+            menu.layoutIfNeeded()
+            menu.appear()
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            UIAccessibility.post(notification: .screenChanged, argument: menu.firstAction)
+        case .changed:
+            actionList?.highlightAction(at: gesture.location(in: actionList))
+        case .ended:
+            actionList?.chooseHighlightedAction()
+        case .cancelled, .failed:
+            actionList?.highlightAction(at: nil)
+        default:
+            break
+        }
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        // Leave controls and zoomed-photo panning with their native recognizers.
+        var target = touch.view
+        while let current = target, current !== view {
+            if current is UIControl { return false }
+            if gestureRecognizer is UIPanGestureRecognizer, let image = current as? ZoomingImageView,
+               image.zoomScale > image.minimumZoomScale + 0.001 || image.isZooming { return false }
+            target = current.superview
+        }
+        if items[current].kind == "video" {
+            let point = touch.location(in: view)
+            return point.y > view.safeAreaInsets.top + 64 && point.y < view.bounds.height - view.safeAreaInsets.bottom - 100
+        }
+        return true
+    }
+
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard !movingMedia, actionList == nil, !paging.isDragging, !paging.isDecelerating, destination == current else { return false }
+        if gestureRecognizer is UILongPressGestureRecognizer { return true }
+        guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return false }
+        let velocity = pan.velocity(in: view)
+        return velocity.y > abs(velocity.x) * 1.25
+    }
+
+    @objc private func handleSwipeDown(_ gesture: UIPanGestureRecognizer) {
+        let translation = gesture.translation(in: view)
+        switch gesture.state {
+        case .began, .changed:
+            if !movingMedia { dragChanged(true) }
+            movingMedia = true
+            backdrop.alpha = 0
+            paging.isScrollEnabled = false
+            let distance = max(0, translation.y)
+            let progress = min(1, distance / max(1, view.bounds.height * 0.65))
+            let scale = UIAccessibility.isReduceMotionEnabled ? 1 : 1 - progress * 0.25
+            mediaContainer.transform = CGAffineTransform(translationX: 0, y: distance).scaledBy(x: scale, y: scale)
+        case .ended:
+            if translation.y >= 96 && translation.y > abs(translation.x) * 1.25 {
+                UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.18, animations: {
+                    self.mediaContainer.transform = CGAffineTransform(translationX: 0, y: self.view.bounds.height).scaledBy(x: 0.75, y: 0.75)
+                    self.mediaContainer.alpha = 0
+                }, completion: { _ in self.dismissViewer() })
+            } else { restoreMediaPosition() }
+        case .cancelled, .failed:
+            restoreMediaPosition()
+        default: break
+        }
+    }
+
+    private func restoreMediaPosition() {
+        UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.3, delay: 0,
+                       usingSpringWithDamping: 0.85, initialSpringVelocity: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
+            self.mediaContainer.transform = .identity
+            self.backdrop.alpha = 1
+        } completion: { _ in
+            self.movingMedia = false
+            self.paging.isScrollEnabled = true
+            self.dragChanged(false)
+        }
     }
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         let resized = pageSize != view.bounds.size
-        paging.frame = view.bounds
+        backdrop.frame = view.bounds
+        mediaContainer.bounds = view.bounds
+        mediaContainer.center = CGPoint(x: view.bounds.midX, y: view.bounds.midY)
+        paging.frame = mediaContainer.bounds
         pageSize = view.bounds.size
         paging.contentSize = CGSize(width: pageSize.width * CGFloat(items.count), height: pageSize.height)
         layoutPages()
@@ -1129,7 +1327,7 @@ private final class MediaPagingController: UIViewController, UIScrollViewDelegat
     }
 
     func show(_ index: Int) {
-        guard items.indices.contains(index), index != destination, !paging.isDragging, !paging.isDecelerating else { return }
+        guard !movingMedia, items.indices.contains(index), index != destination, !paging.isDragging, !paging.isDecelerating else { return }
         // Finish one button transition before starting the next, retaining its origin.
         guard destination == current else { return }
         destination = index
@@ -1153,7 +1351,8 @@ private final class MediaPagingController: UIViewController, UIScrollViewDelegat
             let state = MediaPageState(active: key == current)
             states[key] = state
             let page = UIHostingController(rootView: MediaGalleryPage(object: items[key], model: model, state: state))
-            page.view.backgroundColor = .black
+            page.view.backgroundColor = .clear
+            page.view.isOpaque = false
             addChild(page)
             paging.addSubview(page.view)
             page.didMove(toParent: self)
@@ -1257,7 +1456,7 @@ private struct ImageScreen: View {
 
     var body: some View {
         ZStack {
-            Color.black.ignoresSafeArea()
+            Color.clear.ignoresSafeArea()
             picture
             if active && loading && full == nil && shown.cover == nil {
                 ProgressView().controlSize(.large).tint(.white)
@@ -1415,7 +1614,7 @@ private struct VideoPlayerScreen: View {
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            Color.black.ignoresSafeArea()
+            Color.clear.ignoresSafeArea()
             GalleryVideoPlayer(player: player)
                 .ignoresSafeArea()
             if !playing || buffering {
@@ -1508,12 +1707,14 @@ private struct VideoPlayerScreen: View {
     }
 }
 
-/// Native playback controls sit inside the pager; no competing swipe recognizer.
+/// Native playback controls sit inside the pager; viewer gestures exclude controls.
 private struct GalleryVideoPlayer: UIViewControllerRepresentable {
     let player: AVPlayer?
 
     func makeUIViewController(context: Context) -> AVPlayerViewController {
         let controller = AVPlayerViewController()
+        controller.view.backgroundColor = .clear
+        controller.view.isOpaque = false
         controller.player = player
         return controller
     }

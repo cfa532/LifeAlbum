@@ -1276,7 +1276,9 @@
     "Clearing cache…": "Clearing cache…",
     "Cache cleared.": "Cache cleared.",
     "Some cached files could not be removed. Try again.": "Some cached files could not be removed. Try again.",
-    "Removes downloaded media and previews from this phone. Your files, uploads, sync settings, and account are kept. Previews load again as needed.": "Removes downloaded media and previews from this phone. Your files, uploads, sync settings, and account are kept. Previews load again as needed."
+    "Removes downloaded media and previews from this phone. Your files, uploads, sync settings, and account are kept. Previews load again as needed.": "Removes downloaded media and previews from this phone. Your files, uploads, sync settings, and account are kept. Previews load again as needed.",
+    "Connect this phone to your node to use files, backups, and device settings. Choose an identity file or paste an invitation in Set up users.": "Connect this phone to your node to use files, backups, and device settings. Choose an identity file or paste an invitation in Set up users.",
+    "Node version": "Node version"
   },
   "zh-Hans": {
     " Upload runs when LifeDrive opens.": "打开乐盘后开始上传。",
@@ -2555,7 +2557,9 @@
     "Clearing cache…": "正在清除缓存…",
     "Cache cleared.": "缓存已清除。",
     "Some cached files could not be removed. Try again.": "部分缓存文件无法清除。请重试。",
-    "Removes downloaded media and previews from this phone. Your files, uploads, sync settings, and account are kept. Previews load again as needed.": "移除此手机中缓存的媒体和预览。您的文件、上传任务、同步设置和账户都会保留。需要时会重新加载预览。"
+    "Removes downloaded media and previews from this phone. Your files, uploads, sync settings, and account are kept. Previews load again as needed.": "移除此手机中缓存的媒体和预览。您的文件、上传任务、同步设置和账户都会保留。需要时会重新加载预览。",
+    "Connect this phone to your node to use files, backups, and device settings. Choose an identity file or paste an invitation in Set up users.": "将此手机连接到你的节点，即可使用文件、备份和设备设置。在“设置用户”中选择身份文件或粘贴邀请。",
+    "Node version": "节点版本"
   },
   "zh-Hant": {
     " Upload runs when LifeDrive opens.": "開啟乐盘後開始上傳。",
@@ -3834,7 +3838,9 @@
     "Clearing cache…": "正在清除快取…",
     "Cache cleared.": "快取已清除。",
     "Some cached files could not be removed. Try again.": "部分快取檔案無法清除。請重試。",
-    "Removes downloaded media and previews from this phone. Your files, uploads, sync settings, and account are kept. Previews load again as needed.": "移除此手機中快取的媒體和預覽。您的檔案、上傳工作、同步設定和帳號都會保留。需要時會重新載入預覽。"
+    "Removes downloaded media and previews from this phone. Your files, uploads, sync settings, and account are kept. Previews load again as needed.": "移除此手機中快取的媒體和預覽。您的檔案、上傳工作、同步設定和帳號都會保留。需要時會重新載入預覽。",
+    "Connect this phone to your node to use files, backups, and device settings. Choose an identity file or paste an invitation in Set up users.": "將此手機連接到你的節點，即可使用檔案、備份和裝置設定。在「設定使用者」中選擇身分檔案或貼上邀請。",
+    "Node version": "節點版本"
   },
   "ja": {
     " Upload runs when LifeDrive opens.": "LePanを開くとアップロードが始まります。",
@@ -5113,6 +5119,8 @@
     "Clearing cache…": "キャッシュを削除中…",
     "Cache cleared.": "キャッシュを削除しました。",
     "Some cached files could not be removed. Try again.": "一部のキャッシュファイルを削除できませんでした。もう一度お試しください。",
-    "Removes downloaded media and previews from this phone. Your files, uploads, sync settings, and account are kept. Previews load again as needed.": "この端末にキャッシュされたメディアとプレビューを削除します。ファイル、アップロード、同期設定、アカウントは保持されます。プレビューは必要に応じて再読み込みされます。"
+    "Removes downloaded media and previews from this phone. Your files, uploads, sync settings, and account are kept. Previews load again as needed.": "この端末にキャッシュされたメディアとプレビューを削除します。ファイル、アップロード、同期設定、アカウントは保持されます。プレビューは必要に応じて再読み込みされます。",
+    "Connect this phone to your node to use files, backups, and device settings. Choose an identity file or paste an invitation in Set up users.": "このスマートフォンをノードに接続すると、ファイル、バックアップ、デバイス設定を利用できます。「ユーザーを設定」でIDファイルを選択するか、招待を貼り付けてください。",
+    "Node version": "ノードのバージョン"
   }
 }

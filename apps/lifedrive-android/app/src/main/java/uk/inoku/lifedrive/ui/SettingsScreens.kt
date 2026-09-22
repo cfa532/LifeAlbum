@@ -2,6 +2,7 @@
 package uk.inoku.lifedrive.ui
 
 import uk.inoku.lifedrive.core.L
+import uk.inoku.lifedrive.BuildConfig
 
 import android.Manifest
 import android.content.ClipData
@@ -40,13 +41,21 @@ import java.util.Date
     Column { PageBar(L("Settings"))
         // Pull to reload profile, storage and version, as on iOS.
         PullToRefreshBox(isRefreshing = false, onRefresh = model::loadSettings, modifier = Modifier.fillMaxSize()) { Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-            Group { if (model.identity != null && model.identity?.transport != "legacy") SettingRow(L("My devices"), icon = Icons.Outlined.Devices, action = { navigate("devices") }) else if (model.identity == null) SettingRow(L("Set up users"), icon = Icons.Outlined.PersonAdd, action = { model.pairing = true }) }
-            Group(L("This phone")) {
-                SettingRow(L("Device name"), model.identity?.label ?: "—", editable = model.identity != null, action = if (model.identity != null) {{ editor = "Device name" }} else null)
-                SettingRow(L("Node"), model.identity?.node ?: "—")
-                SettingRow(L("LifeDrive"), model.serverVersion.ifEmpty { "—" })
+            if (model.identity == null) {
+                Group {
+                    Note(L("Connect this phone to your node to use files, backups, and device settings. Choose an identity file or paste an invitation in Set up users."))
+                    SettingRow(L("Set up users"), icon = Icons.Outlined.PersonAdd, action = { model.pairing = true })
+                }
             }
             if (model.identity != null) {
+                if (model.identity?.transport != "legacy") Group {
+                    SettingRow(L("My devices"), icon = Icons.Outlined.Devices, action = { navigate("devices") })
+                }
+                Group(L("This phone")) {
+                    SettingRow(L("Device name"), model.identity!!.label, editable = true, action = { editor = "Device name" })
+                    SettingRow(L("Node"), model.identity!!.node)
+                    if (model.serverVersion.isNotEmpty()) SettingRow(L("Node version"), model.serverVersion)
+                }
                 Group {
                     if (model.identity?.transport != "legacy") SettingRow(L("Auto sync"), icon = Icons.Outlined.Sync, action = { navigate("sync") })
                     SettingRow(L("Sharing"), icon = Icons.Outlined.Link, action = { navigate("sharing") })
@@ -59,6 +68,9 @@ import java.util.Date
                     if (model.storage.optBoolean("restart_required")) Note(L("Restart Leither to apply the new limit"), error = true)
                 }
                 Group { ActionRow(L("Forget this device"), destructive = true) { forget = true } }
+            }
+            Group(L("About {0}", L("LifeDrive"))) {
+                SettingRow(L("App version"), "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
             }
             Group(L("Cache")) {
                 ActionRow(L(if (model.clearingCache) "Clearing cache…" else "Clear cache"), Icons.Outlined.CleaningServices,

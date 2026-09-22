@@ -463,9 +463,12 @@ private fun oriented(image: Bitmap, orientation: Int): Bitmap {
                                 if (model.mediaPreview === session) session.restore(item)
                             }) { deletingItem = null }
                     }
-                    if (model.message != null) AlertDialog(onDismissRequest = { model.message = null },
-                        title = { Text(L("LifeDrive")) }, text = { Text(model.message!!) },
-                        confirmButton = { TextButton(onClick = { model.message = null }) { Text(L("OK")) } })
+                    // Only actions started in this viewer may interrupt it.
+                    // A listing/settings request from the underlying screen
+                    // must not turn a displayed photo into a timeout dialog.
+                    if (session.message != null) AlertDialog(onDismissRequest = { session.message = null },
+                        title = { Text(L("LifeDrive")) }, text = { Text(session.message!!) },
+                        confirmButton = { TextButton(onClick = { session.message = null }) { Text(L("OK")) } })
                     if (!draggingToDismiss) Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().displayCutoutPadding().padding(5.dp),
                         horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = dismiss, modifier = Modifier.size(60.dp)) {

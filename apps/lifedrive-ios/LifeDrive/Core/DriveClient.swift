@@ -212,7 +212,9 @@ actor DriveClient {
             if !cursor.isEmpty && !seen.insert(cursor).inserted { throw HouseholdError(L("The node repeated a listing page.")) }
             try Task.checkCancellation()
         } while !cursor.isEmpty
-        return objects
+        // Preserve the catalog row and ordering when the final page repeats
+        // an ancestor folder for a staged upload.
+        return DriveObject.uniqueListing(objects)
     }
 
     func list(requireComplete: Bool = false) async throws -> [DriveObject] {

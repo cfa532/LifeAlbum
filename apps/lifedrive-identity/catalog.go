@@ -360,11 +360,25 @@ func (rt *runtime) userCatalog(u *user) *userCatalog {
 // Caller holds writeMu. Returns a session and an open "cur" handle, loading
 // the index first if needed. The caller closes the handle.
 func (uc *userCatalog) open(rt *runtime) (string, string, error) {
-	sid, err := rt.login(&uc.owner)
-	if err != nil {
-		return "", "", err
+	var sid, h string
+	var err error
+	for attempt := 0; attempt < 2; attempt++ {
+		sid, err = rt.login(&uc.owner)
+		if err != nil {
+			return "", "", err
+		}
+		h, err = rt.rpc.MMOpen(sid, uc.owner.CatalogMID, "cur")
+		if err == nil {
+			break
+		}
+		// Leither can reject a session before our reuse window ends. Retry
+		// only this explicit pre-write authentication failure; replaying a
+		// transaction after a timeout could repeat an already saved change.
+		if err.Error() != "2:session id is not safe!" {
+			return "", "", err
+		}
+		rt.forgetSession(&uc.owner, sid)
 	}
-	h, err := rt.rpc.MMOpen(sid, uc.owner.CatalogMID, "cur")
 	if err != nil {
 		return "", "", err
 	}

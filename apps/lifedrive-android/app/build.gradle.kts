@@ -9,8 +9,8 @@ android {
         applicationId = "uk.inoku.lifedrive"
         minSdk = 29
         targetSdk = 36
-        versionCode = 8
-        versionName = "0.1.6"
+        versionCode = 10
+        versionName = "0.1.8"
     }
     buildFeatures { compose = true; buildConfig = true }
     compileOptions {

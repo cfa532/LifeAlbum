@@ -34,13 +34,15 @@ enum DriveListingCache {
     static func loadSnapshot(nodeID: String) -> [DriveObject]? {
         guard let data = try? Data(contentsOf: file(nodeID)) else { return nil }
         if let snapshot = try? JSONDecoder().decode(Snapshot.self, from: data) {
-            return snapshot.generation == generation ? snapshot.objects : nil
+            return snapshot.generation == generation ? DriveObject.uniqueListing(snapshot.objects) : nil
         }
-        return generation == 0 ? try? JSONDecoder().decode([DriveObject].self, from: data) : nil
+        guard generation == 0,
+              let objects = try? JSONDecoder().decode([DriveObject].self, from: data) else { return nil }
+        return DriveObject.uniqueListing(objects)
     }
 
     static func save(_ objects: [DriveObject], nodeID: String) {
-        guard let data = try? JSONEncoder().encode(Snapshot(generation: generation, objects: objects)) else { return }
+        guard let data = try? JSONEncoder().encode(Snapshot(generation: generation, objects: DriveObject.uniqueListing(objects))) else { return }
         try? data.write(to: file(nodeID), options: .atomic)
     }
 

@@ -493,7 +493,9 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
     var menu by remember { mutableStateOf(false) }
     val icon = when { item.folder -> Icons.Outlined.Folder; item.mime.startsWith("image/") -> Icons.Outlined.Image; item.mime.startsWith("video/") -> Icons.Outlined.PlayCircle; item.mime.startsWith("audio/") -> Icons.Outlined.MusicNote; else -> Icons.Outlined.Description }
     Box {
-        val modifier = Modifier.fillMaxWidth().combinedClickable(enabled = !model.busy, onClick = open, onLongClickLabel = L("Actions for {0}", item.name), onLongClick = { menu = true })
+        // Opening cached folders and previews does not mutate the drive. Keep
+        // browsing available while another item is being saved or deleted.
+        val modifier = Modifier.fillMaxWidth().combinedClickable(onClick = open, onLongClickLabel = L("Actions for {0}", item.name), onLongClick = { if (!model.busy) menu = true })
         val secondary = MaterialTheme.colorScheme.onSurfaceVariant
         if (grid) Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             FileCover(model, item, icon, Modifier.fillMaxWidth().aspectRatio(1f).clip(MaterialTheme.shapes.medium), textPreview = true)
@@ -508,7 +510,7 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
                 if (deleted) Text(item.raw.optString("original_path", item.path), maxLines = 1, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.labelMedium, color = secondary)
             }
-            IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, L("Actions for {0}", item.name), tint = secondary) }
+            IconButton(onClick = { menu = true }, enabled = !model.busy) { Icon(Icons.Outlined.MoreVert, L("Actions for {0}", item.name), tint = secondary) }
         }
         FileItemContextMenu(model, item, menu, { menu = false }, action)
     }

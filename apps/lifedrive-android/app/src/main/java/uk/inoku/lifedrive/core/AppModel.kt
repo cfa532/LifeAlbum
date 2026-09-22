@@ -22,6 +22,7 @@ class MediaPreviewSession(items: List<DriveObject>, initialPage: Int) {
     var items by mutableStateOf(originalItems)
         private set
     var page by mutableIntStateOf(initialPage)
+    var message by mutableStateOf<String?>(null)
 
     /** False means there is no following item and the viewer should close. */
     fun removeOptimistically(item: DriveObject): Boolean {
@@ -139,7 +140,7 @@ class AppModel(val context: Context) {
         val held = identity ?: return
         val connection = HouseholdClient(held, context)
         NodeConnection.configure(held.scope) { connection.probeNode() }
-        NodeConnection.recovered = { refreshListings(visible = false); loadSettings(); loadDevices() }
+        NodeConnection.recovered = { refreshListings(visible = false); loadSettings(automatically = true); loadDevices(automatically = true) }
     }
     fun client(area: String = "files") = DriveClient(context, identity ?: error(L("Connect to your node first.")), area)
     fun settings() = context.getSharedPreferences("sync-${identity?.scope ?: "unpaired"}", Context.MODE_PRIVATE)
@@ -190,10 +191,16 @@ class AppModel(val context: Context) {
         }
         return if (sortAscending) ascending else -ascending
     }
-    fun work(block: suspend () -> Unit): Job = scope.launch {
+    fun work(reportFailure: Boolean = true, block: suspend () -> Unit): Job = scope.launch {
         val expected = generation
+        val preview = mediaPreview
         try { block() } catch (e: CancellationException) { throw e }
-        catch (e: Exception) { if (generation == expected) message = e.message ?: L("The request could not be completed.") }
+        catch (e: Exception) {
+            if (reportFailure && generation == expected) {
+                val failure = e.message ?: L("The request could not be completed.")
+                if (preview != null && mediaPreview === preview) preview.message = failure else message = failure
+            }
+        }
     }
     fun exclusive(block: suspend () -> Unit) {
         if (busy) return
@@ -282,13 +289,13 @@ class AppModel(val context: Context) {
             if (isForeground && !NodeConnection.offline && !refreshInFlight) refreshListings(visible = false)
             // A request made with an invitation from another device shows up
             // when this device manager comes back to the app.
-            if (isForeground && !NodeConnection.offline && identity?.manager == true && identity?.transport != "legacy") loadDevices()
+            if (isForeground && !NodeConnection.offline && identity?.manager == true && identity?.transport != "legacy") loadDevices(automatically = true)
         }
     }
     fun refresh() { foregroundRefresh?.cancel(); refreshListings(visible = true) }
-    private fun refreshListings(visible: Boolean) {
+    private fun refreshListings(visible: Boolean, forceBackups: Boolean = false) {
         if (identity == null) return
-        refreshBackups(automatically = !visible)
+        refreshBackups(automatically = !visible, force = forceBackups)
         if (refreshInFlight) {
             refreshAgain = true; refreshAgainVisible = refreshAgainVisible || visible
             if (visible) refreshing = true
@@ -335,10 +342,10 @@ class AppModel(val context: Context) {
 
     /** Navigation uses saved rows, including an empty listing. A confirmed
      * upload invalidates the cache; browsing alone never does. */
-    fun refreshBackups(automatically: Boolean = false) {
+    fun refreshBackups(automatically: Boolean = false, force: Boolean = false) {
         if (identity == null) return
         val token = currentBackupCatalogToken()
-        if (automatically && hasBackupListing && backupCatalogToken == token) return
+        if (!force && automatically && hasBackupListing && backupCatalogToken == token) return
         if (backupRefreshJob?.isActive == true) {
             refreshBackupsAgain = true
             refreshBackupsAgainVisible = refreshBackupsAgainVisible || !automatically
@@ -370,7 +377,9 @@ class AppModel(val context: Context) {
                     if (refreshBackupsAgain) {
                         val show = refreshBackupsAgainVisible
                         refreshBackupsAgain = false; refreshBackupsAgainVisible = false
-                        refreshBackups(automatically = !show)
+                        // This request was already admitted before being queued.
+                        // A confirmed deletion must bypass an unchanged sync token.
+                        refreshBackups(automatically = !show, force = true)
                     }
                 }
             }
@@ -403,20 +412,20 @@ class AppModel(val context: Context) {
     fun syncNow() { identity?.let { Backups.schedule(context, it, true) } }
     fun stopSync() { identity?.let { Backups.pause(context, it) } }
 
-    fun loadSettings() {
+    fun loadSettings(automatically: Boolean = false) {
         if (identity == null) return
         val expected = generation; val c = client()
-        listOf("profile_get", "storage_get", "health").forEach { op -> work {
+        listOf("profile_get", "storage_get", "health").forEach { op -> work(reportFailure = !automatically) {
             val result = withContext(Dispatchers.IO) { c.call(op) }
             if (expected == generation) {
                 when (op) { "profile_get" -> profile = result.optJSONObject("profile") ?: JSONObject(); "storage_get" -> storage = result; else -> serverVersion = result.optString("server_version") }; saveCache()
             }
         } }
     }
-    fun loadDevices() {
+    fun loadDevices(automatically: Boolean = false) {
         if (identity == null) return
         val expected = generation; val c = client().household
-        work {
+        work(reportFailure = !automatically) {
             val result = withContext(Dispatchers.IO) { c.call("devices.list") }
             if (expected != generation) return@work
             devices = result.rows("devices"); pendingDevices = result.rows("pending"); saveCache()
@@ -445,7 +454,7 @@ class AppModel(val context: Context) {
         approvalWatch = scope.launch {
             while (pendingDevices.isEmpty() && identity?.scope == expected && System.currentTimeMillis() < until) {
                 delay(4000)
-                if (isForeground && !NodeConnection.offline) loadDevices()
+                if (isForeground && !NodeConnection.offline) loadDevices(automatically = true)
             }
         }
     }
@@ -473,6 +482,7 @@ class AppModel(val context: Context) {
             val c = client(if (op == "backup_copy_to_files") "files" else area); val expected = generation
             val original = listing(area); val deleted = listing(area, true)
             var committed = false
+            val deleting = op == "object_trash" || op == "object_purge"
             values["name"]?.let(::validName)
             val relocation = if (op == "object_move") childOf(values.getValue("destination_parent"), values.getValue("name")) else null
             if (item?.folder == true && relocation != null) check(relocation != item.path && !relocation.startsWith(item.path + "/")) { L("A folder cannot be moved into itself.") }
@@ -491,7 +501,7 @@ class AppModel(val context: Context) {
                 onOptimistic()
                 withContext(Dispatchers.IO) { c.call(op, values + objectExpectation(item)) }
                 committed = true
-                if (expected == generation) {
+                if (expected == generation && !deleting) {
                     val listingClient = client(area)
                     val updated = withContext(Dispatchers.IO) { listingClient.list() }
                     val updatedTrash = withContext(Dispatchers.IO) { listingClient.list(true) }
@@ -505,7 +515,16 @@ class AppModel(val context: Context) {
                 }
                 if (committed && e !is CancellationException) throw IllegalStateException(L("The change was saved, but its refreshed listing could not be loaded. Tap Refresh."), e)
                 throw e
-            } finally { revision++; pendingPaths = emptySet(); saveCache(); if (committed && op == "backup_copy_to_files") refresh() }
+            } finally {
+                revision++; pendingPaths = emptySet(); saveCache()
+                if (committed && expected == generation) {
+                    // The optimistic deletion is now confirmed. Reloading a
+                    // large backup catalog must not hold the global action lock.
+                    if (deleting && area == "backups") refreshBackups(automatically = true, force = true)
+                    else if (deleting) refreshListings(visible = false, forceBackups = true)
+                    else if (op == "backup_copy_to_files") refresh()
+                }
+            }
         }
     }
     fun mutateMany(action: String, items: List<DriveObject>, destination: String) = exclusive {

@@ -212,7 +212,7 @@ import java.util.Date
         if (model.identity == null) EmptyState(L("Not connected"), L("Tap here to connect to your node and browse your synced files."), Icons.Outlined.CloudOff, onClick = { model.pairing = true })
         // Pull to refresh, as on iOS, instead of a toolbar button.
         else PullToRefreshBox(isRefreshing = model.refreshingBackups, onRefresh = { model.refreshBackups() }, modifier = Modifier.fillMaxSize()) { Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-            if (source.isEmpty()) Group { sources.forEach { name -> SettingRow(if (name in listOf("Photos", "Files")) L(name) else name, icon = if (name == "Photos") Icons.Outlined.PhotoLibrary else Icons.Outlined.Folder, detail = archives.count { it.name == name }.let { if (it == 0) L("No backups listed") else L("{0} backup folder{1}", it, if (it == 1) "" else "s") }, action = { source = name; model.loadDevices() }) } }
+            if (source.isEmpty()) Group { sources.forEach { name -> SettingRow(if (name in listOf("Photos", "Files")) L(name) else name, icon = if (name == "Photos") Icons.Outlined.PhotoLibrary else Icons.Outlined.Folder, detail = archives.count { it.name == name }.let { if (it == 0) L("No backups listed") else L("{0} backup folder{1}", it, if (it == 1) "" else "s") }, action = { source = name; model.loadDevices(automatically = true) }) } }
             else {
                 SyncedSourceStatus(model, source)
                 val selected = archives.filter { it.name == source }

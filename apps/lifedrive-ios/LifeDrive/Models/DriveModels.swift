@@ -22,6 +22,16 @@ struct DriveObject: Identifiable, Hashable, Sendable, Codable {
     let trashPath: String?
 
     var id: String { (storageArea ?? "files") + ":" + (trashPath ?? path) }
+
+    /// Keep the first row for each storage area/read path. Staged-upload
+    /// ancestors may repeat catalog folders from an earlier listing page.
+    /// Names or CIDs alone are not identities: different devices and copies
+    /// of the same content must remain separate.
+    static func uniqueListing(_ objects: [DriveObject]) -> [DriveObject] {
+        var seen = Set<String>()
+        return objects.filter { seen.insert($0.id).inserted }
+    }
+
     var isFolder: Bool { kind == "folder" }
     var previewKind: String {
         if isFolder { return "folder" }

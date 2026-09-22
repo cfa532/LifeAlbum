@@ -247,6 +247,16 @@ func (rt *runtime) forget(u *user) {
 	rt.sessionsMu.Unlock()
 }
 
+// An in-flight request may fail after another request has renewed the session.
+// Remove only the rejected session, never its replacement.
+func (rt *runtime) forgetSession(u *user, sid string) {
+	rt.sessionsMu.Lock()
+	if rt.sessions[u.ID].sid == sid {
+		delete(rt.sessions, u.ID)
+	}
+	rt.sessionsMu.Unlock()
+}
+
 func (rt *runtime) login(u *user) (string, error) {
 	// Reuse the session until it actually expires. Signing a passport and
 	// logging in again costs two lpki subprocesses and a round trip, and the

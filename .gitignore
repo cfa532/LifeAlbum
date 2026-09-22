@@ -20,3 +20,9 @@ dist/
 .vinext/
 .wrangler/
 docs/.DS_Store
+.DS_Store
+apps/.DS_Store
+apps/inoku-web-demo/.DS_Store
+apps/lifedrive-android/.DS_Store
+apps/lifedrive-android/app/.DS_Store
+.DS_Store

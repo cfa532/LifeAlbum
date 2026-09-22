@@ -126,7 +126,7 @@ class BackupWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
             val lock = try { handle.channel.tryLock() } catch (_: java.nio.channels.OverlappingFileLockException) { null }
             if (lock == null) return@withContext Result.success()
             try { lock.use {
-                withTimeoutOrNull(8 * 60_000L) { performPass() } ?: run {
+                withTimeoutOrNull(8 * 60_000L) { withContext(BackgroundBackup()) { performPass() } } ?: run {
                     Backups.continuePass(applicationContext, validate(), source)
                     prefs.edit().putBackupStatus(source, "Backup saved its progress and will continue in the background.").commit()
                     Result.success()
@@ -181,6 +181,7 @@ class BackupWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
             android.Manifest.permission.ACCESS_MEDIA_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
         sources.sortedBy { it.date }.forEach { item ->
             currentCoroutineContext().ensureActive(); validate()
+            MediaReadPriority.awaitBackgroundTurn()
             // A receipt is "digest:target", the listing stamp it was confirmed with
             // and the saved copy's size, one per line. An unchanged stamp whose
             // saved copy is still on the node at that size skips

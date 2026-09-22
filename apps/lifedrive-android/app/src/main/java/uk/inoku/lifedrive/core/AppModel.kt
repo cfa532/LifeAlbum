@@ -63,6 +63,23 @@ class AppModel(val context: Context) {
     var message by mutableStateOf<String?>(null)
     var toast by mutableStateOf<String?>(null)
     var busy by mutableStateOf(false); private set
+    var clearingCache by mutableStateOf(false); private set
+
+    fun clearCache() {
+        if (clearingCache) return
+        clearingCache = true
+        work {
+            try {
+                val cleared = withContext(Dispatchers.IO) {
+                    // Evaluate every store even if one removal fails.
+                    listOf(CoverCache.clear(context), TextPeek.clear(context), MediaLocalFiles.clear(context)).all { it }
+                }
+                check(cleared) { L("Some cached files could not be removed. Try again.") }
+                toast = L("Cache cleared.")
+            } finally { clearingCache = false }
+        }
+    }
+
     var refreshing by mutableStateOf(false); private set
     var pairing by mutableStateOf(false)
     var verificationCode by mutableStateOf(""); private set
@@ -558,6 +575,7 @@ class AppModel(val context: Context) {
     /** Where a file's finished local copy is kept, whether or not it is there yet. */
     fun localCopyFile(held: Credential, item: DriveObject) = MediaLocalFiles.file(context, held, item)
     suspend fun localCopy(item: DriveObject, reportProgress: Boolean = true): File = withContext(Dispatchers.IO) {
+        val cacheGeneration = MediaLocalFiles.generation
         val held = identity ?: error(L("Connect to your node first"))
         MediaLocalFiles.lock(held, item).withLock {
             val file = localCopyFile(held, item)
@@ -569,6 +587,7 @@ class AppModel(val context: Context) {
                         if (reportProgress) withContext(Dispatchers.Main) { transfer = L("Downloading {0} · {1}%", item.name, percent(done, total)) }
                     }
                     check(store.load()?.scope == held.scope) { L("This file belongs to another identity") }
+                    if (cacheGeneration != MediaLocalFiles.generation) throw CancellationException("Cache cleared")
                     check(partial.renameTo(file)) { L("Could not keep the downloaded file") }
                 } finally { partial.delete() }
             }

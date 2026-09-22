@@ -1270,3 +1270,9 @@
 "Support" = "Support";
 "Privacy policy" = "Privacy policy";
 "Delete your data" = "Delete your data";
+"Cache" = "Cache";
+"Clear cache" = "Clear cache";
+"Clearing cache…" = "Clearing cache…";
+"Cache cleared." = "Cache cleared.";
+"Some cached files could not be removed. Try again." = "Some cached files could not be removed. Try again.";
+"Removes downloaded media and previews from this phone. Your files, uploads, sync settings, and account are kept. Previews load again as needed." = "Removes downloaded media and previews from this phone. Your files, uploads, sync settings, and account are kept. Previews load again as needed.";

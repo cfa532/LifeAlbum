@@ -8,6 +8,15 @@ import java.io.File
 
 /** Disposable previews; the identity and immutable content ID isolate each entry. */
 object CoverCache {
+    @Volatile var generation = 0L
+        private set
+
+    @Synchronized fun clear(context: Context): Boolean {
+        generation++
+        memory.evictAll()
+        return File(context.filesDir, "covers").let { !it.exists() || it.deleteRecursively() }
+    }
+
     private val memory = object : LruCache<String, Bitmap>(16 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
     }
@@ -18,7 +27,7 @@ object CoverCache {
     private fun file(context: Context, scope: String, item: DriveObject) = File(directory(context, scope), key(scope, item).substringAfter(':'))
 
     // Called on Dispatchers.IO. A file without a content ID cannot safely be reused.
-    fun load(context: Context, scope: String, item: DriveObject): Bitmap? {
+    @Synchronized fun load(context: Context, scope: String, item: DriveObject): Bitmap? {
         if (item.cid.isEmpty()) return null
         val key = key(scope, item)
         memory.get(key)?.let { return it }
@@ -32,8 +41,8 @@ object CoverCache {
         }.getOrNull()
     }
 
-    fun save(context: Context, scope: String, item: DriveObject, image: Bitmap) {
-        if (item.cid.isEmpty()) return
+    @Synchronized fun save(context: Context, scope: String, item: DriveObject, image: Bitmap, expectedGeneration: Long = generation) {
+        if (item.cid.isEmpty() || expectedGeneration != generation) return
         memory.put(key(scope, item), image)
         runCatching {
             val directory = directory(context, scope).apply { mkdirs() }

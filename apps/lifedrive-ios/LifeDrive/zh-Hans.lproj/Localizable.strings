@@ -1270,3 +1270,9 @@
 "Support" = "支持";
 "Privacy policy" = "隐私政策";
 "Delete your data" = "删除你的数据";
+"Cache" = "缓存";
+"Clear cache" = "清除缓存";
+"Clearing cache…" = "正在清除缓存…";
+"Cache cleared." = "缓存已清除。";
+"Some cached files could not be removed. Try again." = "部分缓存文件无法清除。请重试。";
+"Removes downloaded media and previews from this phone. Your files, uploads, sync settings, and account are kept. Previews load again as needed." = "移除此手机中缓存的媒体和预览。您的文件、上传任务、同步设置和账户都会保留。需要时会重新加载预览。";

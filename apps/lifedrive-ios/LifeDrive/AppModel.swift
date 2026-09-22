@@ -45,6 +45,25 @@ final class AppModel: ObservableObject {
     @Published private(set) var profile: OwnerProfile?
     @Published private(set) var serverVersion = ""
     @Published var busy = false
+    @Published private(set) var clearingCache = false
+
+    func clearCache() {
+        guard !clearingCache else { return }
+        clearingCache = true
+        Task {
+            defer { clearingCache = false }
+            var succeeded = true
+            // Clear only disposable reads; upload snapshots and export copies
+            // have separate lifetimes and must remain available to their owners.
+            do { try await ThumbnailStore.shared.clear() } catch { succeeded = false }
+            do { try await TextPeek.shared.clear() } catch { succeeded = false }
+            do { try await FileCache.shared.clear() } catch { succeeded = false }
+            URLCache.shared.removeAllCachedResponses()
+            if succeeded { showToast(L("Cache cleared.")) }
+            else { message = L("Some cached files could not be removed. Try again.") }
+        }
+    }
+
     @Published var mediaViewerPresented = false
     @Published var message: String?
     private var foregroundRefresh: Task<Void, Never>?

@@ -136,6 +136,12 @@ const profileDisplayName=ref(""), profileBio=ref(""), profileAvatarDataUrl=ref("
 const profileFileInput=ref<HTMLInputElement|null>(null);
 const driveDropActive=ref(false);let driveDragDepth=0;
 const fileInput=ref<HTMLInputElement|null>(null), linkUploadInput=ref<HTMLInputElement|null>(null), searchInput=ref<HTMLInputElement|null>(null), thumbnailUrls=ref<Record<string,string>>({}), thumbnailSources:Record<string,string>={},previewUrl=ref(""), previewText=ref<string|null>(null), previewLoading=ref(false), videoLoading=ref(false); let toastTimer:number|undefined, itemClickTimer:number|undefined, thumbnailRun=0;
+const previewRun=ref(0);
+let previewPreload:AbortController|undefined,previewPreloadStarted=false;
+// At most the current file and the next two originals; blobs are reused by the
+// actual viewer, including video, rather than relying on the HTTP range cache.
+const previewCache=new Map<string,Blob>();
+type PreviewSource={key:string;load:(signal:AbortSignal)=>Promise<Blob|null>};
 
 const nav=computed(()=>[
   {id:"files" as View,label:t("Files"),icon:Files},{id:"search" as View,label:t("Search"),icon:Search},{id:"synced" as View,label:t("Synced"),icon:Layers},
@@ -161,7 +167,11 @@ const searchItems=computed(()=>{const q=query.value.trim().toLowerCase();return 
 const trashItems=computed(()=>sorted(items.value.filter(i=>i.trashedAt&&!items.value.find(p=>p.id===i.parentId)?.trashedAt)));
 const thumbnailItems=computed(()=>activeView.value==="files"?pagedFolderItems.value:activeView.value==="search"?searchItems.value:[]);
 const modalItem=computed(()=>items.value.find(i=>i.id===modalItemId.value)??null);
-const previewItems=computed(()=>items.value.filter(item=>!item.trashedAt&&item.kind!=="folder"&&item.parentId===(modalItem.value?.parentId??null)));
+const previewItems=computed(()=>{
+  const listing=activeView.value==="search"&&searchItems.value.some(item=>item.id===modalItemId.value)
+    ?searchItems.value:sorted(items.value.filter(item=>!item.trashedAt&&item.parentId===(modalItem.value?.parentId??null)));
+  return listing.filter(item=>item.kind!=="folder");
+});
 const usedBytes=computed(()=>items.value.filter(i=>!i.trashedAt&&i.kind!=="folder").reduce((n,i)=>n+i.sizeBytes,0));
 const serverUsedBytes=computed(()=>storageSettings.value?.usage_available?Number(storageSettings.value.used_bytes)||0:usedBytes.value);
 const storageUsagePercent=computed(()=>storageSettings.value?.storage_max_bytes?Math.min(100,(serverUsedBytes.value/storageSettings.value.storage_max_bytes)*100):0);
@@ -194,7 +204,14 @@ watch([folderId,sortBy,sortAscending,filePageSize],()=>{requestedFilePage.value=
 watch(filePageCount,count=>{requestedFilePage.value=Math.min(requestedFilePage.value,count)});
 watch(filePage,()=>{closeFloatingMenus();selected.value=null;if(itemClickTimer){clearTimeout(itemClickTimer);itemClickTimer=undefined}});
 watch(()=>thumbnailItems.value.map(item=>`${item.id}:${item.kind}:${item.remoteId??""}:${thumbnailSource(item)}`).join("|"),refreshThumbnails,{immediate:true});
-watch(modal,(next,previous)=>{if(next!=="preview"&&next!=="backupPreview")videoLoading.value=false;if(previous==="preview"&&next!=="preview")releasePreviewUrl()});
+watch(modal,(next,previous)=>{
+  if(next!=="preview"&&next!=="backupPreview")videoLoading.value=false;
+  if(previous!==next&&(previous==="preview"||previous==="backupPreview")){
+    stopPreviewWork();
+    if(previous==="preview")releasePreviewUrl();else releaseBackupPreviewUrl();
+  }
+},{flush:"sync"});
+watch(authState,state=>{if(state!=="authenticated"){stopPreviewWork();previewCache.clear()}},{flush:"sync"});
 watch(folderId,()=>clearSelection());
 watch([query,searchContents,activeView],()=>void searchFileContents());
 watch([query,searchContents],()=>{if(activeView.value==="search")void loadSearchListing()});
@@ -294,6 +311,67 @@ function doubleClickItem(item:Item){
 }
 function activate(item:Item){item.kind==="folder"?openFolder(item):openPreview(item)}
 function releasePreviewUrl(){if(previewUrl.value){releaseObjectUrl(previewUrl.value);previewUrl.value=""}previewText.value=null}
+function releaseBackupPreviewUrl(){releaseObjectUrl(backupPreviewUrl.value);backupPreviewUrl.value=""}
+function stopPreviewWork(){previewRun.value++;previewPreload?.abort();previewPreload=undefined;previewPreloadStarted=false}
+function remotePreviewSource(object:RemoteObject,area:StorageArea):PreviewSource{
+  return {
+    key:JSON.stringify([householdScope(),householdGeneration(),area,object.path,object.content_id||object.modified_at,object.plaintext_size]),
+    load:async signal=>{
+      const url=await fileContentUrl(object,area);
+      if(signal.aborted)return null;
+      const response=await fetch(url,{credentials:"omit",signal});
+      if(!response.ok)throw new Error("preview.preload_failed");
+      const blob=await response.blob();
+      if(blob.size!==Number(object.plaintext_size))throw new Error("preview.incomplete_read");
+      return object.media_type?blob.slice(0,blob.size,object.media_type):blob;
+    },
+  };
+}
+function itemPreviewSource(item:Item):PreviewSource{
+  const remote=item.remoteId?remoteObjects.value[item.remoteId]:undefined;
+  if(remote)return remotePreviewSource(remote,"files");
+  return {key:JSON.stringify([householdScope(),householdGeneration(),"local",item.id,item.blobId]),load:async()=>item.blobId?getFileBlob(item.blobId):null};
+}
+function previewWindow():PreviewSource[]{
+  if(modal.value==="preview"&&modalItem.value){
+    const current=modalItem.value,index=previewItems.value.findIndex(item=>item.id===current.id);
+    const next=index<0?[]:previewItems.value.slice(index+1).filter(item=>item.kind==="image"||item.kind==="video").slice(0,2);
+    return [current,...next].map(itemPreviewSource);
+  }
+  if(modal.value==="backupPreview"&&backupPreview.value){
+    const current=backupPreview.value,index=syncedObjects.value.findIndex(item=>item.path===current.path);
+    const next=index<0?[]:syncedObjects.value.slice(index+1).filter(item=>["image","video"].includes(remoteKind(item.kind))).slice(0,2);
+    return [current,...next].map(item=>remotePreviewSource(item,"backups"));
+  }
+  return [];
+}
+function trimPreviewCache(){const keep=new Set(previewWindow().map(source=>source.key));for(const key of previewCache.keys())if(!keep.has(key))previewCache.delete(key)}
+async function preloadNextMedia(run:number){
+  if(run!==previewRun.value||previewPreloadStarted)return;
+  previewPreloadStarted=true;
+  trimPreviewCache();
+  const scope=householdScope(),generation=householdGeneration(),controller=new AbortController();
+  previewPreload=controller;
+  for(const source of previewWindow().slice(1)){
+    if(controller.signal.aborted||run!==previewRun.value)return;
+    if(previewCache.has(source.key))continue;
+    // Give an unavailable neighbor a deadline without stopping the second one.
+    const request=new AbortController(),cancel=()=>request.abort();
+    controller.signal.addEventListener("abort",cancel,{once:true});
+    const timeout=window.setTimeout(cancel,45000);
+    try{
+      const blob=await source.load(request.signal);
+      if(request.signal.aborted||run!==previewRun.value||scope!==householdScope()||generation!==householdGeneration())continue;
+      if(blob)previewCache.set(source.key,blob);
+    }catch{/* Speculative failures must never interrupt the displayed media. */}
+    finally{clearTimeout(timeout);controller.signal.removeEventListener("abort",cancel)}
+  }
+}
+function previewMediaLoaded(event:Event){
+  const media=event.currentTarget as HTMLMediaElement|HTMLImageElement;
+  const url=modal.value==="preview"?previewUrl.value:modal.value==="backupPreview"?backupPreviewUrl.value:"";
+  if(url&&media.currentSrc===url&&media.dataset.previewRun===String(previewRun.value))void preloadNextMedia(previewRun.value);
+}
 function isTextFile(item:Item){return Boolean(item.mimeType?.toLowerCase().startsWith("text/")||/\.(txt|md|markdown|json|csv|log|xml|yaml|yml)$/i.test(item.name))}
 // What a cover was made from: the file's content ID, so a replaced file gets a
 // new cover and an unchanged one keeps its own.
@@ -347,6 +425,10 @@ function previewPoster(item:Item|null|undefined){return item&&["image","video"].
 async function openPreview(item:Item){
   if(item.kind==="folder")return openFolder(item);
   selected.value=null;menuId.value=null;modalItemId.value=item.id;releasePreviewUrl();previewLoading.value=true;videoLoading.value=item.kind==="video";modal.value="preview";
+  stopPreviewWork();trimPreviewCache();
+  const run=previewRun.value,current=()=>run===previewRun.value&&modal.value==="preview"&&modalItemId.value===item.id;
+  const cached=previewCache.get(itemPreviewSource(item).key);
+  if(cached){previewUrl.value=URL.createObjectURL(cached);previewLoading.value=false;return}
   // Media and documents stream from the drive: a film starts at once and seeks.
   // Text is read whole to show it, and a local file mid-upload has only a Blob.
   // A photo's cover shows until the full picture has loaded in the background.
@@ -355,12 +437,13 @@ async function openPreview(item:Item){
     if(nodeConnection.value==="offline")void checkNode();
     try{
       const url=await fileContentUrl(remote);
+      if(!current())return;
       if(item.kind==="image")await loadImage(url);
-      if(modalItemId.value===item.id)previewUrl.value=url;
-    }catch{if(modalItemId.value===item.id)notify(previewPoster(item)?t("The full picture could not be loaded from LifeDrive."):t("This file could not be opened from LifeDrive."))}
+      if(current()){previewUrl.value=url;if(item.kind==="image")void preloadNextMedia(run)}
+    }catch{if(current())notify(previewPoster(item)?t("The full picture could not be loaded from LifeDrive."):t("This file could not be opened from LifeDrive."))}
   }
-  else{const blob=await ensureItemBlob(item);if(blob&&modalItemId.value===item.id){if(isTextFile(item))previewText.value=await blob.text();else previewUrl.value=URL.createObjectURL(blob)}}
-  if(modalItemId.value===item.id)previewLoading.value=false;
+  else{const blob=await ensureItemBlob(item);if(blob&&current()){if(isTextFile(item)){const text=await blob.text();if(current())previewText.value=text}else previewUrl.value=URL.createObjectURL(blob)}}
+  if(current())previewLoading.value=false;
 }
 function navigatePreview(direction:number){const current=modalItem.value;if(!current)return;const index=previewItems.value.findIndex(item=>item.id===current.id);if(index<0)return;const next=previewItems.value[(index+direction+previewItems.value.length)%previewItems.value.length];if(next)openPreview(next)}
 function previewDetails(){const item=modalItem.value;if(!item)return;modal.value=null;showDetails(item)}
@@ -575,6 +658,7 @@ async function reopenPairing(){
 }
 function reconcileContentReset(){
   const scope=householdScope(),generation=householdGeneration();if(!scope||(scope===cacheScope&&generation===cacheGeneration))return;
+  stopPreviewWork();previewCache.clear();
   const known=new Set(recovered.value.map(item=>item.id));
   for(const item of items.value)if(item.blobId&&!known.has(item.id))recovered.value.push({...item,remoteId:undefined,parentId:null,trashedAt:null,trashPath:undefined,protected:false,detail:t("Saved in this browser before the drive changed")});
   items.value=[];shares.value=[];remoteObjects.value={};sharedLinks.value=[];pendingDeliveries.value=[];
@@ -1182,14 +1266,19 @@ async function loadSyncedThumbnails(run:number){
 function backupPoster(object:RemoteObject|null){return object&&["image","video"].includes(remoteKind(object.kind))?syncedThumbs.value[object.path]??"":""}
 async function openBackupObject(object:RemoteObject){
   if(object.kind==="folder")return openSynced(object.path);
-  backupPreview.value=object;backupPreviewUrl.value="";videoLoading.value=remoteKind(object.kind)==="video";modal.value="backupPreview";
+  backupPreview.value=object;releaseBackupPreviewUrl();videoLoading.value=remoteKind(object.kind)==="video";modal.value="backupPreview";
+  stopPreviewWork();trimPreviewCache();
+  const run=previewRun.value,current=()=>run===previewRun.value&&modal.value==="backupPreview"&&backupPreview.value?.path===object.path;
+  const cached=previewCache.get(remotePreviewSource(object,"backups").key);
+  if(cached){backupPreviewUrl.value=URL.createObjectURL(cached);return}
   // With a cover the preview stays open on it, and a failed load is a notice.
   try{
     if(nodeConnection.value==="offline")void checkNode();
     const url=await fileContentUrl(object,"backups");
+    if(!current())return;
     if(remoteKind(object.kind)==="image")await loadImage(url);
-    if(backupPreview.value?.path===object.path)backupPreviewUrl.value=url;
-  }catch{if(backupPreview.value?.path!==object.path)return;if(!backupPoster(object))modal.value=null;notify(backupPoster(object)?t("The full picture could not be loaded from LifeDrive."):t("This backup could not be opened."))}
+    if(current()){backupPreviewUrl.value=url;if(remoteKind(object.kind)==="image")void preloadNextMedia(run)}
+  }catch{if(!current())return;if(!backupPoster(object))modal.value=null;notify(backupPoster(object)?t("The full picture could not be loaded from LifeDrive."):t("This backup could not be opened."))}
 }
 async function downloadBackup(object:RemoteObject){
   if(syncedBusy.value)return;
@@ -1371,7 +1460,7 @@ onMounted(()=>{
   addEventListener("keydown",keydown);addEventListener("hashchange",openSharedItem);addEventListener("beforeunload",warnBeforeUnload);
   void openSharedItem();
   if(!shareVisit.value){void loadInstalledVersion();void loadOfficialVersion();void bootstrapOwner()}
-});onBeforeUnmount(()=>{stopNodeConnection();removeEventListener("lifedrive-node-recovered",nodeRecovered);removeEventListener("lifedrive-content-reset",contentResetEvent);thumbnailRun++;contentSearchRun++;stopPairing();stopInvitePoll();removeEventListener("keydown",keydown);removeEventListener("hashchange",openSharedItem);removeEventListener("beforeunload",warnBeforeUnload);if(toastTimer)clearTimeout(toastTimer);if(itemClickTimer)clearTimeout(itemClickTimer);releasePreviewUrl();for(const url of Object.values(thumbnailUrls.value))URL.revokeObjectURL(url)});
+});onBeforeUnmount(()=>{stopPreviewWork();previewCache.clear();releaseBackupPreviewUrl();stopNodeConnection();removeEventListener("lifedrive-node-recovered",nodeRecovered);removeEventListener("lifedrive-content-reset",contentResetEvent);thumbnailRun++;contentSearchRun++;stopPairing();stopInvitePoll();removeEventListener("keydown",keydown);removeEventListener("hashchange",openSharedItem);removeEventListener("beforeunload",warnBeforeUnload);if(toastTimer)clearTimeout(toastTimer);if(itemClickTimer)clearTimeout(itemClickTimer);releasePreviewUrl();for(const url of Object.values(thumbnailUrls.value))URL.revokeObjectURL(url)});
 </script>
 
 <template>
@@ -1603,8 +1692,8 @@ onMounted(()=>{
         <header class="preview-header"><div><small>{{modalItem?.kind}} · {{modalItem?.size}}</small><h2>{{modalItem?.name}}</h2></div><div class="preview-header-actions"><button class="preview-action" @click="previewDetails"><Info :size="18"/>{{ t("Details") }}</button><button v-if="modalItem" class="preview-action" @click="download(modalItem)"><Download :size="18"/>{{ t("Download") }}</button><button v-if="modalItem" class="preview-action preview-more" :aria-label="t(&quot;More actions for {0}&quot;, modalItem.name)" @click.stop="menuId=menuId===modalItem.id?null:modalItem.id"><MoreHorizontal :size="20"/></button><div v-if="modalItem&&menuId===modalItem.id" class="item-action-menu preview-action-menu" @click.stop="menuId=null"><button @click="openShare(modalItem)"><Link2 :size="16"/>{{ t("Share") }}</button><button @click="openRename(modalItem)">{{ t("Rename") }}</button><button @click="openMove(modalItem)"><Move :size="16"/>{{ t("Move") }}</button><button @click="copyItem(modalItem)"><Copy :size="16"/>{{ t("Copy") }}</button><button class="danger-menu-item" @click="trashFromPreview"><Trash2 :size="16"/>{{ t("Delete — move to Trash") }}</button></div><button class="preview-close" :aria-label="t(&quot;Close preview&quot;)" @click="modal=null"><X :size="23"/></button></div></header>
         <div class="preview-stage">
           <div v-if="previewLoading&&!previewPoster(modalItem)" class="preview-placeholder"><RefreshCw class="preview-spinner" :size="32"/><strong>{{ t("Opening preview…") }}</strong></div>
-          <img v-else-if="modalItem?.kind==='image'&&(previewUrl||previewPoster(modalItem))" class="preview-image" :src="previewUrl||previewPoster(modalItem)" :alt="modalItem.name"/>
-          <video v-else-if="modalItem?.kind==='video'&&(previewUrl||previewPoster(modalItem))" class="preview-video" :src="previewUrl||undefined" :poster="previewPoster(modalItem)||undefined" controls autoplay @loadstart="videoLoading=true" @waiting="videoLoading=true" @stalled="videoLoading=true" @playing="videoLoading=false" @canplay="videoLoading=false" @error="previewUrl&&mediaUnavailable()"></video>
+          <img v-else-if="modalItem?.kind==='image'&&(previewUrl||previewPoster(modalItem))" :key="`image:${previewRun}`" :data-preview-run="previewRun" class="preview-image" :src="previewUrl||previewPoster(modalItem)" :alt="modalItem.name" @load="previewMediaLoaded"/>
+          <video v-else-if="modalItem?.kind==='video'&&(previewUrl||previewPoster(modalItem))" :key="`video:${previewRun}`" :data-preview-run="previewRun" class="preview-video" :src="previewUrl||undefined" :poster="previewPoster(modalItem)||undefined" controls autoplay @loadstart="videoLoading=true" @waiting="videoLoading=true" @stalled="videoLoading=true" @playing="videoLoading=false;previewMediaLoaded($event)" @canplay="videoLoading=false" @error="previewUrl&&mediaUnavailable()"></video>
           <div v-else-if="modalItem?.kind==='audio'&&previewUrl" class="preview-audio"><span :class="modalItem.accent"><FileAudio :size="54"/></span><h3>{{modalItem.name}}</h3><audio :src="previewUrl" controls autoplay></audio></div>
           <iframe v-else-if="modalItem?.kind==='pdf'&&previewUrl" class="preview-pdf" :src="previewUrl" :title="modalItem.name"></iframe>
           <pre v-else-if="previewText!==null" class="preview-text">{{previewText}}</pre>
@@ -1618,8 +1707,8 @@ onMounted(()=>{
         <header class="preview-header"><div><small>{{ t("Backup · {0}", formatSize(Number(backupPreview?.plaintext_size)||0)) }}</small><h2>{{backupPreview?.display_name}}</h2></div><div class="preview-header-actions"><button v-if="backupPreview" class="preview-action" :disabled="syncedBusy" @click="downloadBackup(backupPreview)"><Download :size="18"/>{{ t("Download") }}</button><button v-if="backupPreview" class="preview-action" :disabled="syncedBusy" @click="copyBackup(backupPreview)"><Copy :size="18"/>{{ t("Copy to My files") }}</button><button class="preview-close" :aria-label="t(&quot;Close preview&quot;)" @click="modal=null"><X :size="23"/></button></div></header>
         <div class="preview-stage">
           <div v-if="!backupPreviewUrl&&!backupPoster(backupPreview)" class="preview-placeholder"><RefreshCw class="preview-spinner" :size="32"/><strong>{{ t("Opening preview…") }}</strong></div>
-          <img v-else-if="backupPreview&&remoteKind(backupPreview.kind)==='image'" class="preview-image" :src="backupPreviewUrl||backupPoster(backupPreview)" :alt="backupPreview.display_name"/>
-          <video v-else-if="backupPreview&&remoteKind(backupPreview.kind)==='video'" class="preview-video" :src="backupPreviewUrl||undefined" :poster="backupPoster(backupPreview)||undefined" controls autoplay @loadstart="videoLoading=true" @waiting="videoLoading=true" @stalled="videoLoading=true" @playing="videoLoading=false" @canplay="videoLoading=false" @error="backupPreviewUrl&&mediaUnavailable()"></video>
+          <img v-else-if="backupPreview&&remoteKind(backupPreview.kind)==='image'" :key="`backup-image:${previewRun}`" :data-preview-run="previewRun" class="preview-image" :src="backupPreviewUrl||backupPoster(backupPreview)" :alt="backupPreview.display_name" @load="previewMediaLoaded"/>
+          <video v-else-if="backupPreview&&remoteKind(backupPreview.kind)==='video'" :key="`backup-video:${previewRun}`" :data-preview-run="previewRun" class="preview-video" :src="backupPreviewUrl||undefined" :poster="backupPoster(backupPreview)||undefined" controls autoplay @loadstart="videoLoading=true" @waiting="videoLoading=true" @stalled="videoLoading=true" @playing="videoLoading=false;previewMediaLoaded($event)" @canplay="videoLoading=false" @error="backupPreviewUrl&&mediaUnavailable()"></video>
           <div v-else-if="backupPreview&&remoteKind(backupPreview.kind)==='audio'" class="preview-audio"><span><FileAudio :size="54"/></span><h3>{{backupPreview.display_name}}</h3><audio :src="backupPreviewUrl" controls autoplay></audio></div>
           <iframe v-else-if="backupPreview&&remoteKind(backupPreview.kind)==='pdf'" class="preview-pdf" :src="backupPreviewUrl" :title="backupPreview.display_name"></iframe>
           <div v-else class="preview-placeholder"><h3>{{backupPreview?.display_name}}</h3><p>{{ t("This file type does not have a browser preview. You can download it to open it in another app.") }}</p></div>

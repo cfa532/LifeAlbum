@@ -164,6 +164,21 @@ struct SettingsView: View {
             }
 
             Section {
+                Button { model.clearCache() } label: {
+                    HStack {
+                        Text(L(model.clearingCache ? "Clearing cache…" : "Clear cache"))
+                        Spacer()
+                        if model.clearingCache { ProgressView() }
+                    }
+                }
+                .disabled(model.clearingCache)
+            } header: {
+                Text(L("Cache"))
+            } footer: {
+                Text(L("Removes downloaded media and previews from this phone. Your files, uploads, sync settings, and account are kept. Previews load again as needed."))
+            }
+
+            Section {
                 Link(L("Support"), destination: URL(string: "https://cfa532.github.io/lepan/support.html")!)
                 Link(L("Privacy policy"), destination: URL(string: "https://cfa532.github.io/lepan/privacy.html")!)
                 Link(L("Delete your data"), destination: URL(string: "https://cfa532.github.io/lepan/delete-data.html")!)

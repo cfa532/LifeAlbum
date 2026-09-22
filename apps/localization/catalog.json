@@ -1270,7 +1270,13 @@
     "{0} · {1}% · {2} / {3} bytes": "{0} · {1}% · {2} / {3} bytes",
     "Support": "Support",
     "Privacy policy": "Privacy policy",
-    "Delete your data": "Delete your data"
+    "Delete your data": "Delete your data",
+    "Cache": "Cache",
+    "Clear cache": "Clear cache",
+    "Clearing cache…": "Clearing cache…",
+    "Cache cleared.": "Cache cleared.",
+    "Some cached files could not be removed. Try again.": "Some cached files could not be removed. Try again.",
+    "Removes downloaded media and previews from this phone. Your files, uploads, sync settings, and account are kept. Previews load again as needed.": "Removes downloaded media and previews from this phone. Your files, uploads, sync settings, and account are kept. Previews load again as needed."
   },
   "zh-Hans": {
     " Upload runs when LifeDrive opens.": "打开乐盘后开始上传。",
@@ -2543,7 +2549,13 @@
     "{0} · {1}% · {2} / {3} bytes": "{0} · {1}% · {2} / {3} 字节",
     "Support": "支持",
     "Privacy policy": "隐私政策",
-    "Delete your data": "删除你的数据"
+    "Delete your data": "删除你的数据",
+    "Cache": "缓存",
+    "Clear cache": "清除缓存",
+    "Clearing cache…": "正在清除缓存…",
+    "Cache cleared.": "缓存已清除。",
+    "Some cached files could not be removed. Try again.": "部分缓存文件无法清除。请重试。",
+    "Removes downloaded media and previews from this phone. Your files, uploads, sync settings, and account are kept. Previews load again as needed.": "移除此手机中缓存的媒体和预览。您的文件、上传任务、同步设置和账户都会保留。需要时会重新加载预览。"
   },
   "zh-Hant": {
     " Upload runs when LifeDrive opens.": "開啟乐盘後開始上傳。",
@@ -3816,7 +3828,13 @@
     "{0} · {1}% · {2} / {3} bytes": "{0} · {1}% · {2} / {3} 位元組",
     "Support": "支援",
     "Privacy policy": "隱私權政策",
-    "Delete your data": "刪除你的資料"
+    "Delete your data": "刪除你的資料",
+    "Cache": "快取",
+    "Clear cache": "清除快取",
+    "Clearing cache…": "正在清除快取…",
+    "Cache cleared.": "快取已清除。",
+    "Some cached files could not be removed. Try again.": "部分快取檔案無法清除。請重試。",
+    "Removes downloaded media and previews from this phone. Your files, uploads, sync settings, and account are kept. Previews load again as needed.": "移除此手機中快取的媒體和預覽。您的檔案、上傳工作、同步設定和帳號都會保留。需要時會重新載入預覽。"
   },
   "ja": {
     " Upload runs when LifeDrive opens.": "LePanを開くとアップロードが始まります。",
@@ -5089,6 +5107,12 @@
     "{0} · {1}% · {2} / {3} bytes": "{0} · {1}% · {2} / {3} バイト",
     "Support": "サポート",
     "Privacy policy": "プライバシーポリシー",
-    "Delete your data": "データの削除"
+    "Delete your data": "データの削除",
+    "Cache": "キャッシュ",
+    "Clear cache": "キャッシュを削除",
+    "Clearing cache…": "キャッシュを削除中…",
+    "Cache cleared.": "キャッシュを削除しました。",
+    "Some cached files could not be removed. Try again.": "一部のキャッシュファイルを削除できませんでした。もう一度お試しください。",
+    "Removes downloaded media and previews from this phone. Your files, uploads, sync settings, and account are kept. Previews load again as needed.": "この端末にキャッシュされたメディアとプレビューを削除します。ファイル、アップロード、同期設定、アカウントは保持されます。プレビューは必要に応じて再読み込みされます。"
   }
 }

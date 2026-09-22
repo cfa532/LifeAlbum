@@ -20,6 +20,7 @@ actor FileCache {
 
     /// Enough for a browsing session on a phone. Least recently used goes first.
     private let budget: Int64 = 512 * 1024 * 1024
+    private var generation = 0
 
     private let root: URL = {
         let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
@@ -27,7 +28,10 @@ actor FileCache {
     }()
 
     /// Returns the cached copy, downloading it only if it is not already here.
-    func localCopy(of object: DriveObject, from remote: URL, nodeID: String) async throws -> URL {
+    func localCopy(of object: DriveObject, from remote: URL, nodeID: String, retaining: [DriveObject] = []) async throws -> URL {
+        try Task.checkCancellation()
+        let scope = HouseholdStore.cacheKey("media")
+        let expectedGeneration = generation
         let destination = location(for: object)
         if FileManager.default.fileExists(atPath: destination.path) {
             touch(destination)
@@ -38,12 +42,17 @@ actor FileCache {
         let (downloaded, response) = try await NodeConnection.shared.request(node: nodeID, readOnly: true) {
             try await HouseholdStore.transport(for: remote).download(for: URLRequest(url: remote, cachePolicy: .reloadIgnoringLocalCacheData))
         }
+        defer { try? FileManager.default.removeItem(at: downloaded) }
+        try Task.checkCancellation()
+        guard scope == HouseholdStore.cacheKey("media"), expectedGeneration == generation else { throw CancellationError() }
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else { throw HouseholdError(L("File access was refused.")) }
         let attributes = try FileManager.default.attributesOfItem(atPath: downloaded.path)
         guard (attributes[.size] as? NSNumber)?.int64Value == object.size else { throw HouseholdError(L("The download was incomplete.")) }
         try? FileManager.default.removeItem(at: destination)
         try FileManager.default.moveItem(at: downloaded, to: destination)
-        prune()
+        // Speculative downloads must not evict the current video or each other.
+        let retained = Set(([object] + retaining).map { location(for: $0).deletingLastPathComponent() })
+        prune(retaining: retained)
         return destination
     }
 
@@ -158,7 +167,7 @@ actor FileCache {
                                                ofItemAtPath: url.deletingLastPathComponent().path)
     }
 
-    private func prune() {
+    private func prune(retaining: Set<URL> = []) {
         let manager = FileManager.default
         guard let entries = try? manager.contentsOfDirectory(
             at: root, includingPropertiesForKeys: [.contentModificationDateKey, .totalFileAllocatedSizeKey],
@@ -175,6 +184,7 @@ actor FileCache {
         guard total > budget else { return }
         for entry in sized.sorted(by: { $0.date < $1.date }) {
             guard total > budget else { break }
+            if retaining.contains(entry.url) { continue }
             try? manager.removeItem(at: entry.url)
             total -= entry.bytes
         }
@@ -189,8 +199,11 @@ actor FileCache {
     }
 
     /// For the settings screen, and for a person who wants the space back.
-    func clear() {
-        try? FileManager.default.removeItem(at: root)
+    func clear() throws {
+        generation += 1
+        if FileManager.default.fileExists(atPath: root.path) {
+            try FileManager.default.removeItem(at: root)
+        }
     }
 
     func size() -> Int64 {

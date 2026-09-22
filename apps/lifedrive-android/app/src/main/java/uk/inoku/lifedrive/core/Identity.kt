@@ -81,6 +81,8 @@ class HouseholdClient(val credential: Credential, private val context: Context) 
     }
     private suspend fun callOnce(op: String, values: Map<String, String>, chunk: ByteArray?): JSONObject {
         currentCoroutineContext().ensureActive()
+        // Yield before timestamping/signing: waiting afterward can expire the request.
+        MediaReadPriority.awaitBackgroundTurn()
         if (credential.transport == "legacy") return LegacySession.call(credential, resolver, op, values, chunk)
         if (contentGeneration != ContentReset.generation(context, credential)) throw ContentResetException()
         val body = obj("op" to op, "node_id" to credential.node, "time" to System.currentTimeMillis() / 1000,

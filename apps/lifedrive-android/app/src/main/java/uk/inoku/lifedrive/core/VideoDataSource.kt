@@ -51,9 +51,9 @@ class VideoDataSource(
         }.also { pending[start] = it; it.start() }
     }
 
-    private suspend fun fetch(start: Long): ByteArray {
+    private suspend fun fetch(start: Long): ByteArray = MediaReadPriority.read {
         val count = minOf(chunk, item.size - start).toInt()
-        VideoPieces.read(pieces, start, count)?.let { return it }
+        VideoPieces.read(pieces, start, count)?.let { return@read it }
         val bytes = withTimeout(30_000) {
             repeat(8) { attempt ->
                 currentCoroutineContext().ensureActive()
@@ -67,7 +67,7 @@ class VideoDataSource(
             error(L("Unreachable"))
         }
         VideoPieces.write(pieces, start, bytes)
-        return bytes
+        bytes
     }
 
     @Synchronized override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {

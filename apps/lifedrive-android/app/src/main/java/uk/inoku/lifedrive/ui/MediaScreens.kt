@@ -40,8 +40,6 @@ import androidx.compose.foundation.pager.PagerSnapDistance
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.filled.Cancel
-import androidx.compose.material.icons.filled.ChevronLeft
-import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.*
@@ -101,7 +99,8 @@ import kotlin.math.abs
 
 @Composable fun FileCover(model: AppModel, item: DriveObject, fallback: ImageVector, modifier: Modifier, textPreview: Boolean = false) {
     if (textPreview && TextPeek.reads(item)) {
-        val snippet by produceState<String?>(null, item.id, item.cid, model.identity?.scope) {
+        val snippet by produceState<String?>(null, item.id, item.cid, model.identity?.scope, model.mediaPreview != null) {
+            if (model.mediaPreview != null) return@produceState
             val held = model.identity ?: return@produceState
             try {
                 value = withContext(Dispatchers.IO) { TextPeek.snippet(model.context, held, item) }
@@ -114,11 +113,11 @@ import kotlin.math.abs
         } else CoverIcon(item, fallback, modifier)
         return
     }
-    val bitmap by produceState<Bitmap?>(null, item.id, item.cid, model.identity?.scope, model.isForeground) {
+    val bitmap by produceState<Bitmap?>(null, item.id, item.cid, model.identity?.scope, model.isForeground, model.mediaPreview != null) {
         if (!Covers.kind(item)) return@produceState
         val held = model.identity ?: return@produceState
         withContext(Dispatchers.IO) { CoverCache.load(model.context, held.scope, item) }?.let { value = it; return@produceState }
-        if (!model.isForeground) return@produceState
+        if (!model.isForeground || model.mediaPreview != null) return@produceState
         // A tile flicked past is disposed before this ends, so it starts no download.
         delay(150)
         // Asking again also picks up a video poster the node finishes later.
@@ -153,6 +152,7 @@ object Covers {
     fun kind(item: DriveObject) = !item.folder && (item.mime.startsWith("image/") || item.mime.startsWith("video/"))
 
     suspend fun load(model: AppModel, item: DriveObject, prefetch: Boolean): Bitmap? {
+        val cacheGeneration = CoverCache.generation
         if (!kind(item)) return null
         val held = model.identity ?: return null
         withContext(Dispatchers.IO) { CoverCache.load(model.context, held.scope, item) }?.let { return it }
@@ -182,7 +182,7 @@ object Covers {
                 }
                 ensureActive()
                 if (cover == null || model.identity?.scope != held.scope) return@withContext null
-                CoverCache.save(model.context, held.scope, item, cover)
+                CoverCache.save(model.context, held.scope, item, cover, expectedGeneration = cacheGeneration)
                 cover
             }
         } finally {
@@ -212,8 +212,8 @@ object Covers {
  * and videos within four places of a visible item, nearest first, as iOS does.
  */
 @Composable fun NeighborCovers(model: AppModel, items: List<DriveObject>, visibleIndices: () -> List<Int>) {
-    LaunchedEffect(items, model.identity?.scope, model.isForeground) {
-        if (!model.isForeground) return@LaunchedEffect
+    LaunchedEffect(items, model.identity?.scope, model.isForeground, model.mediaPreview != null) {
+        if (!model.isForeground || model.mediaPreview != null) return@LaunchedEffect
         snapshotFlow { visibleIndices() }.collectLatest { visible ->
             delay(300)
             val shown = visible.toSet()
@@ -248,6 +248,7 @@ private const val CoverWash = 0.06f
  * error into a partly blank picture, so a prefix is never decoded as the image.
  */
 private suspend fun imageCover(model: AppModel, held: Credential, client: DriveClient, item: DriveObject, prefetch: Boolean): Bitmap? {
+    val cacheGeneration = MediaLocalFiles.generation
     if (item.size <= 0 || item.size > 64L * 1024 * 1024) return null
     return MediaLocalFiles.lock(held, item).withLock {
         val target = model.localCopyFile(held, item)
@@ -280,7 +281,7 @@ private suspend fun imageCover(model: AppModel, held: Credential, client: DriveC
             }
             val cover = decodedCover(temporary) ?: return@withLock null
             currentCoroutineContext().ensureActive()
-            if (model.identity?.scope != held.scope) return@withLock null
+            if (model.identity?.scope != held.scope || cacheGeneration != MediaLocalFiles.generation) return@withLock null
             if (validContentID(item.cid)) {
                 check(temporary.renameTo(target)) { L("Could not keep the preview's original") }
                 MediaLocalFiles.prune(model.context, held, target)
@@ -353,6 +354,20 @@ private fun oriented(image: Bitmap, orientation: Int): Bitmap {
     var backdropAlpha by remember { mutableFloatStateOf(1f) }
     var viewerHeight by remember { mutableFloatStateOf(1f) }
     val scope = rememberCoroutineScope()
+    var exitVisible by remember(session) { mutableStateOf(true) }
+    var exitInteraction by remember(session) { mutableIntStateOf(0) }
+    LaunchedEffect(index, exitInteraction) {
+        exitVisible = true
+        delay(2000)
+        exitVisible = false
+    }
+    var loadedItem by remember(session) { mutableStateOf<String?>(null) }
+    val prefetcher = remember(model, session) { GalleryPreloader(model, scope) }
+    LaunchedEffect(items, index, loadedItem, model.isForeground) {
+        if (!model.isForeground) loadedItem = null
+        prefetcher.update(items, index, loadedItem, model.isForeground)
+    }
+    DisposableEffect(prefetcher) { onDispose { prefetcher.stop() } }
     val finishDrag: (Boolean) -> Unit = { exit ->
         settling = true
         scope.launch {
@@ -373,9 +388,6 @@ private fun oriented(image: Bitmap, orientation: Int): Bitmap {
                 }
             } finally { settling = false }
         }
-    }
-    val navigate: (Int) -> Unit = { step ->
-        if (!settling && dragOffset == Offset.Zero && !pager.isScrollInProgress && index + step in items.indices) scope.launch { pager.animateScrollToPage(index + step) }
     }
     Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val view = LocalView.current
@@ -399,6 +411,7 @@ private fun oriented(image: Bitmap, orientation: Int): Bitmap {
             Surface(Modifier.fillMaxSize(), color = Color.Transparent, contentColor = Color.White) {
                 // Observe touches in fixed screen coordinates while the media layer moves.
                 Box(Modifier.fillMaxSize().clipToBounds().onSizeChanged { viewerHeight = it.height.toFloat() }
+                    .observeViewerTap { exitInteraction++ }
                     .swipeDownToDismiss(
                         enabled = { !settling && deletingItem == null && menuItem == null && !pager.isScrollInProgress && (zoomStates[index]?.zoomFraction ?: 0f) <= 0.001f },
                         onDrag = {
@@ -435,8 +448,8 @@ private fun oriented(image: Bitmap, orientation: Int): Bitmap {
                                 zoomStates[page] = zoom
                                 onDispose { zoomStates.remove(page) }
                             }
-                            // Only the settled page starts network reads or playback.
-                            PreviewContent(model, items[page], active = page == index, zoom = zoom) { position ->
+                            PreviewContent(model, items[page], active = page == index && model.isForeground, zoom = zoom,
+                                onLoaded = { if (page == pager.settledPage) loadedItem = items[page].id }) { position ->
                                 if (page == index && !settling && dragOffset == Offset.Zero && !pager.isScrollInProgress && !model.busy) {
                                     menuPosition = position
                                     menuItem = items[page]
@@ -469,22 +482,35 @@ private fun oriented(image: Bitmap, orientation: Int): Bitmap {
                     if (session.message != null) AlertDialog(onDismissRequest = { session.message = null },
                         title = { Text(L("LifeDrive")) }, text = { Text(session.message!!) },
                         confirmButton = { TextButton(onClick = { session.message = null }) { Text(L("OK")) } })
-                    if (!draggingToDismiss) Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().displayCutoutPadding().padding(5.dp),
+                    if (!draggingToDismiss && exitVisible) Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().displayCutoutPadding().padding(5.dp),
                         horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = dismiss, modifier = Modifier.size(60.dp)) {
                             Icon(Icons.Filled.Cancel, L("Close viewer"), Modifier.size(30.dp)
                                 .background(Color.Black.copy(alpha = 0.35f), CircleShape), tint = Color.White.copy(alpha = 0.9f))
                         }
-                        if (items.size > 1) {
-                            Row(Modifier.padding(9.dp).background(Color.Black.copy(alpha = 0.35f), CircleShape),
-                                horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                                IconButton(onClick = { navigate(-1) }, enabled = index > 0 && !settling && dragOffset == Offset.Zero && !pager.isScrollInProgress) { Icon(Icons.Filled.ChevronLeft, L("Previous item")) }
-                                IconButton(onClick = { navigate(1) }, enabled = index < items.lastIndex && !settling && dragOffset == Offset.Zero && !pager.isScrollInProgress) { Icon(Icons.Filled.ChevronRight, L("Next item")) }
-                            }
-                        }
                     }
                 }
             }
+        }
+    }
+}
+
+/** Observe taps without consuming the photo's zoom or the player's controls. */
+private fun Modifier.observeViewerTap(onTap: () -> Unit): Modifier = composed {
+    val tapped by rememberUpdatedState(onTap)
+    pointerInput(Unit) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            var isTap = true
+            do {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                val change = event.changes.firstOrNull { it.id == down.id }
+                if (event.changes.size != 1 || change == null ||
+                    (change.position - down.position).getDistance() > viewConfiguration.touchSlop ||
+                    change.uptimeMillis - down.uptimeMillis >= viewConfiguration.longPressTimeoutMillis) isTap = false
+                val pressed = event.changes.any { it.pressed }
+                if (!pressed && isTap) tapped()
+            } while (pressed)
         }
     }
 }
@@ -541,8 +567,10 @@ private fun Modifier.swipeDownToDismiss(enabled: () -> Boolean, onDrag: (Offset)
 }
 
 @Composable private fun PreviewContent(model: AppModel, item: DriveObject, active: Boolean, zoom: me.saket.telephoto.zoomable.ZoomableState,
+                                      onLoaded: () -> Unit,
                                       onLongClick: (Offset) -> Unit) {
     val showActions by rememberUpdatedState(onLongClick)
+    val mediaLoaded by rememberUpdatedState(onLoaded)
     var file by remember(item.id, item.cid) { mutableStateOf<File?>(null) }; var error by remember(item.id, item.cid) { mutableStateOf<String?>(null) }
     val streaming = item.mime.startsWith("video/") || item.mime.startsWith("audio/")
     // A photo's or video's cover, when this phone already has one, shows at once
@@ -564,7 +592,7 @@ private fun Modifier.swipeDownToDismiss(enabled: () -> Boolean, onDrag: (Offset)
         if (active) error = null
         if (streaming || file != null) return@LaunchedEffect
         try {
-            file = if (active) model.localCopy(item, reportProgress = false) else model.identity?.let { held ->
+            file = if (active) MediaReadPriority.read { model.localCopy(item, reportProgress = false) } else model.identity?.let { held ->
                 withContext(Dispatchers.IO) { model.localCopyFile(held, item).takeIf { it.isFile && it.length() == item.size } }
             }
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
@@ -580,7 +608,7 @@ private fun Modifier.swipeDownToDismiss(enabled: () -> Boolean, onDrag: (Offset)
             error != null -> EmptyState(L("Couldn’t open file"), error!!)
             // Waits for the cover check, a local read, so a poster is known before playback is laid out.
             streaming -> if (active && coverChecked) {
-                MediaPlayback(model, item, cover, failed, onLongClick)
+                MediaPlayback(model, item, cover, failed, onLongClick, onLoaded = { mediaLoaded() })
             } else {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     cover?.let { Image(it.asImageBitmap(), item.name, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
@@ -596,6 +624,9 @@ private fun Modifier.swipeDownToDismiss(enabled: () -> Boolean, onDrag: (Offset)
                     val orientation = runCatching { android.media.ExifInterface(file!!.path).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1) }.getOrDefault(1)
                     image?.let { oriented(it, orientation) }
                 }; decoded = true }
+                LaunchedEffect(active, bitmap) {
+                    if (active && bitmap != null) mediaLoaded()
+                }
                 (bitmap ?: cover.takeIf { !decoded })?.let { ZoomableImage(item, it, zoom, onLongClick) }
                 if (decoded && bitmap == null) Column(Modifier.padding(24.dp)) {
                     Text(L("Android could not preview this image format."))
@@ -611,6 +642,39 @@ private fun Modifier.swipeDownToDismiss(enabled: () -> Boolean, onDrag: (Offset)
             else -> Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 EmptyState(item.name, L("Open this file with a compatible app on your phone."))
                 Button(onClick = { model.exclusive { openExternal(model.context, exportCopy(model.context, file!!), item.mime) } }) { Text(L("Open in another app")) }
+            }
+        }
+    }
+}
+
+/** Keep a preload alive when its file becomes current; the viewer joins its file lock. */
+private class GalleryPreloader(private val model: AppModel, private val scope: CoroutineScope) {
+    private val jobs = mutableMapOf<String, Job>()
+    private var retained = emptySet<File>()
+
+    fun stop() { jobs.values.forEach { it.cancel() }; jobs.clear() }
+
+    fun update(items: List<DriveObject>, index: Int, loadedItem: String?, foreground: Boolean) {
+        val identity = model.identity
+        val current = items.getOrNull(index)
+        if (!foreground || identity == null || current == null) { stop(); return }
+        val upcoming = items.asSequence().drop(index + 1).filter(Covers::kind).take(2).toList()
+        val window = listOf(current) + upcoming
+        val wanted = window.map { "${it.id}:${it.cid}" }.toSet()
+        for (key in jobs.keys.toList()) if (key !in wanted) jobs.remove(key)?.cancel()
+        retained = window.map { model.localCopyFile(identity, it) }.toSet()
+        if (loadedItem != current.id) return
+        // Two independent jobs: a large video or failed neighbor cannot hold up the other.
+        for (item in upcoming) jobs.getOrPut("${item.id}:${item.cid}") {
+            scope.launch {
+                try {
+                    if (model.identity?.scope != identity.scope) return@launch
+                    val file = MediaReadPriority.read { model.localCopy(item, reportProgress = false) }
+                    val keep = retained
+                    withContext(Dispatchers.IO) { MediaLocalFiles.prune(model.context, identity, file, keep) }
+                } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                    android.util.Log.w("LifeDrivePreload", "Media preload failed: ${e.javaClass.simpleName}")
+                }
             }
         }
     }
@@ -659,8 +723,9 @@ private fun Modifier.swipeDownToDismiss(enabled: () -> Boolean, onDrag: (Offset)
  * controls were never visible.
  */
 @Composable private fun MediaPlayback(model: AppModel, item: DriveObject, poster: Bitmap?, failure: (String) -> Unit,
-                                     onLongClick: (Offset) -> Unit) {
+                                     onLongClick: (Offset) -> Unit, onLoaded: () -> Unit) {
     val showActions by rememberUpdatedState(onLongClick)
+    val mediaLoaded by rememberUpdatedState(onLoaded)
     var player by remember { mutableStateOf<StreamPlayer?>(null) }
     var visible by remember { mutableStateOf(true) }
     var playing by remember { mutableStateOf(false) }
@@ -670,7 +735,7 @@ private fun Modifier.swipeDownToDismiss(enabled: () -> Boolean, onDrag: (Offset)
     LaunchedEffect(player) { val p = player ?: return@LaunchedEffect; while (true) { playing = p.isPlaying(); duration = p.getDuration(); position = p.getCurrentPosition(); delay(250) } }
     LaunchedEffect(visible, playing, touched, dragging) { if (visible && playing && dragging == null) { delay(3000); visible = false } }
     Box(Modifier.fillMaxSize()) {
-        AndroidView(factory = { context -> StreamPlayer(context, model, item, poster, failure).also { player = it } }, Modifier.fillMaxSize(), onRelease = { it.release() })
+        AndroidView(factory = { context -> StreamPlayer(context, model, item, poster, failure, onLoaded = { mediaLoaded() }).also { player = it } }, Modifier.fillMaxSize(), onRelease = { it.release() })
         Box(Modifier.matchParentSize().pointerInput(item.id) {
             detectTapGestures(onTap = { visible = !visible; touched++ }, onLongPress = { showActions(it) })
         }.semantics {
@@ -697,7 +762,8 @@ private fun Modifier.swipeDownToDismiss(enabled: () -> Boolean, onDrag: (Offset)
 private fun clock(ms: Int) = (ms / 1000).let { if (it >= 3600) "%d:%02d:%02d".format(it / 3600, it / 60 % 60, it % 60) else "%d:%02d".format(it / 60, it % 60) }
 
 /** Full-screen playback with bounded read-ahead and explicit preparation/buffering feedback. */
-private class StreamPlayer(context: Context, model: AppModel, item: DriveObject, poster: Bitmap?, failure: (String) -> Unit) : FrameLayout(context) {
+private class StreamPlayer(context: Context, model: AppModel, item: DriveObject, poster: Bitmap?, failure: (String) -> Unit,
+                           onLoaded: () -> Unit) : FrameLayout(context) {
     private val player = MediaPlayer()
     private var ready = false
     private var released = false
@@ -743,6 +809,9 @@ private class StreamPlayer(context: Context, model: AppModel, item: DriveObject,
         player.setOnPreparedListener {
             updateVideoSize(player.videoWidth, player.videoHeight)
             ready = true; preparing = false; player.start(); updateSpinner()
+            // Preparation is the reliable loaded signal, including codecs that
+            // do not send a separate first-frame information callback.
+            if (!released) onLoaded()
         }
         player.setOnInfoListener { _, what, _ ->
             when (what) {

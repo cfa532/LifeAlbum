@@ -1270,3 +1270,9 @@
 "Support" = "サポート";
 "Privacy policy" = "プライバシーポリシー";
 "Delete your data" = "データの削除";
+"Cache" = "キャッシュ";
+"Clear cache" = "キャッシュを削除";
+"Clearing cache…" = "キャッシュを削除中…";
+"Cache cleared." = "キャッシュを削除しました。";
+"Some cached files could not be removed. Try again." = "一部のキャッシュファイルを削除できませんでした。もう一度お試しください。";
+"Removes downloaded media and previews from this phone. Your files, uploads, sync settings, and account are kept. Previews load again as needed." = "この端末にキャッシュされたメディアとプレビューを削除します。ファイル、アップロード、同期設定、アカウントは保持されます。プレビューは必要に応じて再読み込みされます。";

@@ -1029,6 +1029,8 @@ private struct MediaGalleryScreen: View {
     @State private var index: Int
     private let originalItems: [DriveObject]
     @State private var draggingToDismiss = false
+    @State private var exitVisible = true
+    @State private var exitInteraction = 0
 
     init(session: MediaGallerySession, actions: @escaping (DriveObject) -> [FileItemMenuAction]) {
         let items = session.items.contains(where: { $0.id == session.initial.id }) ? session.items : [session.initial]
@@ -1039,7 +1041,7 @@ private struct MediaGalleryScreen: View {
     }
 
     var body: some View {
-        MediaGalleryPager(items: items, model: model, index: $index, dragging: $draggingToDismiss, dismiss: finishSwipeDismissal, actions: galleryActions)
+        MediaGalleryPager(items: items, model: model, index: $index, dragging: $draggingToDismiss, dismiss: finishSwipeDismissal, tapped: revealExit, actions: galleryActions)
             .id(items.map(\.id))
             .ignoresSafeArea()
             .overlay(alignment: .topLeading) {
@@ -1053,29 +1055,21 @@ private struct MediaGalleryScreen: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(L("Close viewer"))
                 .padding(5)
-                .opacity(draggingToDismiss ? 0 : 1)
-                .allowsHitTesting(!draggingToDismiss)
-            }
-            .overlay(alignment: .topTrailing) {
-                if items.count > 1 {
-                    HStack(spacing: 20) {
-                        Button { move(-1) } label: { Image(systemName: "chevron.left").frame(width: 44, height: 44) }
-                            .disabled(index == 0).accessibilityLabel(L("Previous item"))
-                        Button { move(1) } label: { Image(systemName: "chevron.right").frame(width: 44, height: 44) }
-                            .disabled(index == items.count - 1).accessibilityLabel(L("Next item"))
-                    }
-                    .foregroundStyle(.white)
-                    .background(.black.opacity(0.35), in: Capsule())
-                    .padding(14)
-                    .opacity(draggingToDismiss ? 0 : 1)
-                    .allowsHitTesting(!draggingToDismiss)
-                }
+                .opacity(exitVisible && !draggingToDismiss ? 1 : 0)
+                .allowsHitTesting(exitVisible && !draggingToDismiss)
+                .accessibilityHidden(!exitVisible || draggingToDismiss)
             }
             .overlay(alignment: .bottom) {
                 if let toast = model.toast { ToastLabel(text: toast) }
             }
             .onAppear { model.mediaViewerPresented = true }
             .onDisappear { model.mediaViewerPresented = false }
+            .onChange(of: index) { _, _ in revealExit() }
+            .task(id: exitInteraction) {
+                do { try await Task.sleep(for: .seconds(2)) } catch { return }
+                exitVisible = false
+            }
+            .accessibilityAction(.escape) { dismiss() }
             .alert(L("LifeDrive"), isPresented: Binding(get: { model.message != nil }, set: { if !$0 { model.message = nil } })) {
                 Button(L("OK")) { model.message = nil }
             } message: { Text(model.message ?? "") }
@@ -1114,10 +1108,7 @@ private struct MediaGalleryScreen: View {
         }
     }
 
-    private func move(_ step: Int) {
-        guard items.indices.contains(index + step) else { return }
-        index += step
-    }
+    private func revealExit() { exitVisible = true; exitInteraction += 1 }
 }
 
 private struct MediaGalleryPager: UIViewControllerRepresentable {
@@ -1126,11 +1117,13 @@ private struct MediaGalleryPager: UIViewControllerRepresentable {
     @Binding var index: Int
     @Binding var dragging: Bool
     let dismiss: () -> Void
+    let tapped: () -> Void
     let actions: (DriveObject) -> [FileItemMenuAction]
 
     func makeUIViewController(context: Context) -> MediaPagingController {
         let controller = MediaPagingController(items: items, model: model, index: index, selected: { index = $0 }, dismiss: dismiss, actions: actions)
         controller.dragChanged = { dragging = $0 }
+        controller.tapped = tapped
         return controller
     }
 
@@ -1138,6 +1131,7 @@ private struct MediaGalleryPager: UIViewControllerRepresentable {
         controller.selected = { index = $0 }
         controller.dismissViewer = dismiss
         controller.dragChanged = { dragging = $0 }
+        controller.tapped = tapped
         controller.actions = actions
         controller.show(index)
     }
@@ -1160,6 +1154,7 @@ private final class MediaPagingController: UIViewController, UIScrollViewDelegat
     var selected: (Int) -> Void
     var dismissViewer: () -> Void
     var dragChanged: (Bool) -> Void = { _ in }
+    var tapped: () -> Void = { }
     var actions: (DriveObject) -> [FileItemMenuAction]
     private weak var actionList: FileItemActionList?
 
@@ -1212,6 +1207,10 @@ private final class MediaPagingController: UIViewController, UIScrollViewDelegat
         hold.numberOfTouchesRequired = 1
         hold.delegate = self
         view.addGestureRecognizer(hold)
+        let tap = UITapGestureRecognizer(target: self, action: #selector(revealControls))
+        tap.cancelsTouchesInView = false
+        tap.delegate = self
+        view.addGestureRecognizer(tap)
         retainPages(around: current)
     }
 
@@ -1266,10 +1265,18 @@ private final class MediaPagingController: UIViewController, UIScrollViewDelegat
 
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         guard !movingMedia, actionList == nil, !paging.isDragging, !paging.isDecelerating, destination == current else { return false }
-        if gestureRecognizer is UILongPressGestureRecognizer { return true }
+        if gestureRecognizer is UILongPressGestureRecognizer || gestureRecognizer is UITapGestureRecognizer { return true }
         guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return false }
         let velocity = pan.velocity(in: view)
         return velocity.y > abs(velocity.x) * 1.25
+    }
+
+    @objc private func revealControls() { tapped() }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                           shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+        // A reveal tap observes the player's tap or photo zoom without taking it over.
+        gestureRecognizer is UITapGestureRecognizer
     }
 
     @objc private func handleSwipeDown(_ gesture: UIPanGestureRecognizer) {
@@ -1354,7 +1361,9 @@ private final class MediaPagingController: UIViewController, UIScrollViewDelegat
         for key in wanted where pages[key] == nil {
             let state = MediaPageState(active: key == current)
             states[key] = state
-            let page = UIHostingController(rootView: MediaGalleryPage(object: items[key], model: model, state: state))
+            // The snapshot already follows the chosen ascending/descending sort.
+            let upcoming = Array(items.dropFirst(key + 1).lazy.filter { $0.kind == "image" || $0.kind == "video" }.prefix(2))
+            let page = UIHostingController(rootView: MediaGalleryPage(object: items[key], upcoming: upcoming, model: model, state: state))
             page.view.backgroundColor = .clear
             page.view.isOpaque = false
             addChild(page)
@@ -1422,6 +1431,7 @@ private final class MediaPageState: ObservableObject {
 
 private struct MediaGalleryPage: View {
     let object: DriveObject
+    let upcoming: [DriveObject]
     let model: AppModel
     @ObservedObject var state: MediaPageState
     @State private var cover: UIImage?
@@ -1429,9 +1439,9 @@ private struct MediaGalleryPage: View {
     var body: some View {
         Group {
             if object.kind == "video" {
-                VideoPlayerScreen(shown: ShownMedia(object: object, cover: cover), active: state.active)
+                VideoPlayerScreen(shown: ShownMedia(object: object, cover: cover), active: state.active, upcoming: upcoming)
             } else {
-                ImageScreen(shown: ShownMedia(object: object, cover: cover), active: state.active)
+                ImageScreen(shown: ShownMedia(object: object, cover: cover), active: state.active, upcoming: upcoming)
             }
         }
         .environmentObject(model)
@@ -1439,6 +1449,25 @@ private struct MediaGalleryPage: View {
             let ready = await ThumbnailStore.shared.readyCover(for: object)
             guard !Task.isCancelled else { return }
             cover = ready
+        }
+    }
+}
+
+/// Full originals share the viewer's cache. Each page owns and cancels its work.
+@MainActor
+private func preloadMedia(after current: DriveObject, upcoming: [DriveObject], model: AppModel) async {
+    guard let identity = model.identity else { return }
+    let retained = [current] + upcoming
+    for object in upcoming {
+        guard !Task.isCancelled, model.identity?.cacheIdentity == identity.cacheIdentity else { return }
+        if await FileCache.shared.completedCopy(of: object) != nil { continue }
+        guard let remote = await model.fileURL(for: object) else { continue }
+        guard !Task.isCancelled, model.identity?.cacheIdentity == identity.cacheIdentity else { return }
+        do {
+            _ = try await FileCache.shared.localCopy(of: object, from: remote, nodeID: identity.nodeID, retaining: retained)
+        } catch {
+            // Missing neighbors are silent, and do not block the following item.
+            if Task.isCancelled { return }
         }
     }
 }
@@ -1453,6 +1482,7 @@ private struct MediaGalleryPage: View {
 private struct ImageScreen: View {
     let shown: ShownMedia
     let active: Bool
+    let upcoming: [DriveObject]
 
     @EnvironmentObject private var model: AppModel
     @State private var full: UIImage?
@@ -1495,6 +1525,10 @@ private struct ImageScreen: View {
             }.value
             guard !Task.isCancelled else { return }
             if let decoded { full = decoded } else if active { model.showToast(L("This picture could not be shown.")) }
+        }
+        .task(id: active && full != nil) {
+            guard active, full != nil else { return }
+            await preloadMedia(after: shown.object, upcoming: upcoming, model: model)
         }
     }
 
@@ -1602,6 +1636,7 @@ final class ZoomingImageView: UIScrollView, UIScrollViewDelegate {
 private struct VideoPlayerScreen: View {
     let shown: ShownMedia
     let active: Bool
+    let upcoming: [DriveObject]
 
     @EnvironmentObject private var model: AppModel
     // Held, not built in body. Constructing the player inside body made a new
@@ -1689,6 +1724,10 @@ private struct VideoPlayerScreen: View {
                     buffering = player.timeControlStatus == .waitingToPlayAtSpecifiedRate
                 }
             }
+        }
+        .task(id: active && playing) {
+            guard active, playing else { return }
+            await preloadMedia(after: shown.object, upcoming: upcoming, model: model)
         }
         .onChange(of: active) { _, active in
             if !active {

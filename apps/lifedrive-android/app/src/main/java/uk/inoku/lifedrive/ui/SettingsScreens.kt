@@ -60,6 +60,12 @@ import java.util.Date
                 }
                 Group { ActionRow(L("Forget this device"), destructive = true) { forget = true } }
             }
+            Group(L("Cache")) {
+                ActionRow(L(if (model.clearingCache) "Clearing cache…" else "Clear cache"), Icons.Outlined.CleaningServices,
+                    enabled = !model.clearingCache) { model.clearCache() }
+                if (model.clearingCache) LinearProgressIndicator(Modifier.fillMaxWidth())
+                Note(L("Removes downloaded media and previews from this phone. Your files, uploads, sync settings, and account are kept. Previews load again as needed."))
+            }
             Group {
                 ActionRow(L("Help and support"), Icons.Outlined.HelpOutline) {
                     model.context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://cfa532.github.io/lepan/support.html")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

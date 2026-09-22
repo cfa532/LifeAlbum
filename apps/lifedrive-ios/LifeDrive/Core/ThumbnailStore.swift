@@ -11,6 +11,7 @@ actor ThumbnailStore {
     private static let pixelSize: CGFloat = 160
     private let cache = NSCache<NSString, UIImage>()
     private let diskRoot: URL
+    private var generation = 0
     private var loading: Set<String> = []
     private var retries: [String: Date] = [:]
     private var activeDownloads = 0
@@ -18,6 +19,7 @@ actor ThumbnailStore {
     private var visibleRequests = 0
     private var transfersActive = false
     private struct LocalJob: Sendable {
+        let generation: Int
         let key: String
         let directory: URL
         let source: URL
@@ -43,7 +45,7 @@ actor ThumbnailStore {
             return
         }
         localKeys.insert(key)
-        localQueue.append(LocalJob(key: key, directory: directory, source: pinned, kind: object.previewKind))
+        localQueue.append(LocalJob(generation: generation, key: key, directory: directory, source: pinned, kind: object.previewKind))
         startLocalWorker()
     }
 
@@ -59,7 +61,7 @@ actor ThumbnailStore {
     }
 
     private func finishLocal(_ job: LocalJob, image: UIImage?) {
-        if let image { save(image, key: job.key) }
+        if let image, job.generation == generation { save(image, key: job.key) }
         localKeys.remove(job.key)
         localWorkerRunning = false
         startLocalWorker()
@@ -74,6 +76,16 @@ actor ThumbnailStore {
     }
 
     func setTransfersActive(_ active: Bool) { transfersActive = active }
+    func clear() throws {
+        generation += 1
+        cache.removeAllObjects()
+        retries.removeAll()
+        if FileManager.default.fileExists(atPath: diskRoot.path) {
+            try FileManager.default.removeItem(at: diskRoot)
+        }
+        try FileManager.default.createDirectory(at: diskRoot, withIntermediateDirectories: true)
+    }
+
     func remotePreviewsAllowed(prefetch: Bool = false) -> Bool { !prefetch || !transfersActive }
 
     init(directory: URL? = nil) {
@@ -116,6 +128,7 @@ actor ThumbnailStore {
     }
 
     func photoLibraryThumbnail(for object: DriveObject, assetID: String) async -> UIImage? {
+        let expectedGeneration = generation
         if let cached = readyCover(for: object) { return cached }
         let key = cacheKey(for: object)
         let fetch = PHAsset.fetchAssets(withLocalIdentifiers: [assetID], options: nil)
@@ -124,11 +137,12 @@ actor ThumbnailStore {
         let image = await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in request.start(asset, continuation: continuation) }
         } onCancel: { request.cancel() }
-        if let image, !Task.isCancelled { save(image, key: key); return image }
+        if let image, !Task.isCancelled, expectedGeneration == generation { save(image, key: key); return image }
         return nil
     }
 
     func thumbnail(for object: DriveObject, at url: URL?, client: DriveClient? = nil, prefetch: Bool = false) async -> UIImage? {
+        let expectedGeneration = generation
         if let cached = readyCover(for: object) { return cached }
         guard ["image", "video"].contains(object.previewKind) else { return nil }
         let key = cacheKey(for: object)
@@ -149,7 +163,7 @@ actor ThumbnailStore {
                 do { try await Task.sleep(for: .milliseconds(100)) } catch { return nil }
             }
             if let cached = readyCover(for: object) { return cached }
-            guard !Task.isCancelled, let client else { return nil }
+            guard !Task.isCancelled, expectedGeneration == generation, let client else { return nil }
             activeDownloads += 1
             if isVideo { activeVideos += 1 }
             defer { activeDownloads -= 1; if isVideo { activeVideos -= 1 } }
@@ -159,6 +173,7 @@ actor ThumbnailStore {
                 image = await Self.partialVideo(of: object, client: client, byteLimit: prefetch ? 512 * 1024 : 2 * 1024 * 1024, prefetch: prefetch)
             }
         }
+        guard expectedGeneration == generation else { return nil }
         guard let image, !Task.isCancelled else {
             if !Task.isCancelled && !prefetch { retries[key] = Date().addingTimeInterval(60) }
             return nil
@@ -168,6 +183,7 @@ actor ThumbnailStore {
     }
 
     private func remoteImage(of object: DriveObject, client: DriveClient, prefetch: Bool) async -> UIImage? {
+        let expectedGeneration = generation
         guard object.size > 0 else { return nil }
         if let cached = await FileCache.shared.completedCopy(of: object) {
             return await Self.preview(at: cached, kind: "image")
@@ -218,7 +234,7 @@ actor ThumbnailStore {
         }
         guard offset == object.size, !Task.isCancelled else { return nil }
         let image = await Self.preview(at: file, kind: "image")
-        if image != nil, !Task.isCancelled, DriveClient.validSharedCID(object.contentID) {
+        if image != nil, !Task.isCancelled, expectedGeneration == generation, DriveClient.validSharedCID(object.contentID) {
             await FileCache.shared.adopt(file, as: object, expectedScope: expectedScope)
         }
         return image

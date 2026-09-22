@@ -19,6 +19,17 @@ actor TextPeek {
 
     private var kept: [String: String] = [:]
     private var failed: Set<String> = []
+    private var generation = 0
+
+    func clear() throws {
+        generation += 1
+        kept.removeAll()
+        failed.removeAll()
+        if FileManager.default.fileExists(atPath: diskRoot.path) {
+            try FileManager.default.removeItem(at: diskRoot)
+        }
+        try FileManager.default.createDirectory(at: diskRoot, withIntermediateDirectories: true)
+    }
 
     private let diskRoot: URL = {
         let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
@@ -40,6 +51,7 @@ actor TextPeek {
     }
 
     func snippet(for object: DriveObject, at url: URL, nodeID: String) async -> String? {
+        let expectedGeneration = generation
         let key = HouseholdStore.cacheKey(object.storageKey)
         if let kept = kept[key] { return kept }
         if failed.contains(key) { return nil }
@@ -48,7 +60,9 @@ actor TextPeek {
             return stored
         }
 
-        guard let head = await head(of: url, nodeID: nodeID), let text = Self.opening(of: head) else {
+        let head = await head(of: url, nodeID: nodeID)
+        guard expectedGeneration == generation, !Task.isCancelled else { return nil }
+        guard let head, let text = Self.opening(of: head) else {
             failed.insert(key)
             return nil
         }

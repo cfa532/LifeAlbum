@@ -245,9 +245,14 @@ class AppModel(val context: Context) {
         runCatching {
             val cached = JSONObject(cache().getString("snapshot", "{}")!!)
             if (cached.optLong("generation", 0) != contentGeneration) return
-            objects = cached.rows("files").map { DriveObject(it) }; backups = cached.rows("backups").map { DriveObject(it, "backups") }
+            // Older snapshots can contain duplicate paths from paged backup
+            // listings. Repair them before any keyed grid or list sees them,
+            // even when automatic refresh reuses the saved listing offline.
+            objects = cached.rows("files").map { DriveObject(it) }.distinctBy { it.id }
+            backups = cached.rows("backups").map { DriveObject(it, "backups") }.distinctBy { it.id }
             noteSeen(objects); noteSeen(backups)
-            trash = cached.rows("trash").map { DriveObject(it) }; backupTrash = cached.rows("backupTrash").map { DriveObject(it, "backups") }
+            trash = cached.rows("trash").map { DriveObject(it) }.distinctBy { it.id }
+            backupTrash = cached.rows("backupTrash").map { DriveObject(it, "backups") }.distinctBy { it.id }
             hasFilesListing = cached.optBoolean("hasFilesListing", objects.isNotEmpty())
             hasBackupListing = cached.optBoolean("hasBackupListing", backups.isNotEmpty())
             backupCatalogToken = cached.optString("backupCatalogToken")

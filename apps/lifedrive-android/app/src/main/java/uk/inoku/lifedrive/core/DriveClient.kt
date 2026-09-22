@@ -68,17 +68,24 @@ class DriveClient(private val context: Context, val identity: Credential, val ar
         repeat(3) { attempt ->
             // A cursor belongs to one catalog revision. After a concurrent
             // upload or backup, discard every old page and restart from page one.
-            val objects = mutableListOf<DriveObject>(); val seen = mutableSetOf<String>(); var cursor = ""
+            val objects = linkedMapOf<String, DriveObject>(); val seen = mutableSetOf<String>(); var cursor = ""
             try {
                 do {
                     val result = call(if (trash) "trash_list" else "drive_list", if (cursor.isEmpty()) emptyMap() else mapOf("cursor" to cursor))
                     check(result.has("objects")) { L("The node did not return a file listing.") }
-                    objects += result.rows("objects").map { DriveObject(it, area) }
+                    // The final page can include staged-upload parent folders
+                    // already returned by an earlier catalog page. Keep the
+                    // first (catalog) row and its revision metadata; the UI
+                    // and file actions identify one object by area/read path.
+                    result.rows("objects").forEach { row ->
+                        val item = DriveObject(row, area)
+                        objects.putIfAbsent(item.id, item)
+                    }
                     cursor = result.optString("next_cursor")
                     check(cursor.isNotEmpty() || !result.optBoolean("truncated")) { L("The node returned an incomplete listing.") }
                     check(cursor.isEmpty() || seen.add(cursor)) { L("The node repeated a listing page.") }
                 } while (cursor.isNotEmpty())
-                return objects
+                return objects.values.toList()
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
                 if (e.message != "catalog_cursor_changed: restart listing") throw e

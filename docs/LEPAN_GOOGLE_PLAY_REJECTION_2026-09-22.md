@@ -36,9 +36,34 @@ Bundle: `/private/tmp/ledrive-store-assets/LePan-0.1.13-15.aab`
 
 SHA-256: `136a4ea2a02457256f08ce71c0176b3d64af19e48d26fbe3ae2cc6118592a31e`
 
-Google says a corrected build can be resubmitted without an appeal for this
-minor violation. Submission confirmation will be recorded after the console
-accepts the new release.
+## Submission confirmed
+
+Source commit: `09bbb73` (Fix unpaired Android settings for Google Play review).
+Google accepted the signed bundle as `15 (0.1.13)`. English and three Chinese
+release notes were saved. The previous build 7 is excluded from the new release.
+
+The existing private sign-in instructions were clarified to begin with
+Settings → Set up users. The identity JSON was preserved unchanged, and the
+optional Google/partner feedback-testing switch remains off. The AV1 identity
+service was confirmed active; no live pairing tests were performed.
+
+Clicked Submit 14 changes for review and confirmed Send changes for review.
+The Publishing overview visibly changed to **Changes in review**, including
+**LePan 0.1.13 (15)** and the saved sign-in instructions. Managed publishing
+remains off, with full rollout to the existing countries after approval.
+
+Google's automatic quick checks were still running (up to 14 minutes shown).
+The console says the changes proceed to review after those checks succeed.
+This records submission, not approval or public availability. Two nonblocking
+bundle warnings remain: no deobfuscation file and no native debug symbols.
+The rejected release dashboard also showed an optimization recommendation
+with a February 2027 deadline; this release does not enable code shrinking.
+
+https://play.google.com/console/developers/5409025064841357258/app/4972427127281417133/publishing
+
+No appeal or separate reviewer message was sent. The response below is a draft
+for the user; the corrected release and updated access instructions were sent
+through the normal submission process.
 
 ## Reviewer response draft
 
@@ -52,11 +77,10 @@ The installed app version is always visible under About LePan, and the node
 version is labeled separately when available.
 
 To review the connected features, please use the dedicated review identity
-provided under App access in Play Console. Open Settings → Set up users,
+provided under Sign in details (formerly App access) in Play Console. Open Settings → Set up users,
 enter a name, copy the complete identity JSON from the access instructions,
 and tap Paste invitation. No server installation, payment, SMS code, or approval
 from another device is required. After connecting, Files, Synced, and the
 connected device settings are available.
 
-Please review the updated build. If access fails, contact cfa532@yahoo.com with
-the error message so we can resolve it promptly.
+Please review the updated build and its revised setup experience. Thank you.

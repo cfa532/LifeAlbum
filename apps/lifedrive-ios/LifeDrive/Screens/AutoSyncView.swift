@@ -73,6 +73,27 @@ struct AutoSyncView: View {
 
             Section {
                 Toggle(L("Wi-Fi only"), isOn: Binding(get: { sync.wifiOnly }, set: { sync.setWiFiOnly($0) }))
+            } footer: {
+                VStack(alignment: .leading, spacing: 8) {
+                    if PhotoBackupController.isAvailable { Text(sync.photoChangeStatus) }
+                    Text(sync.automaticBackupStatus)
+                }
+            }
+
+            Section {
+                Picker(L("Backup reminders"), selection: Binding(get: { sync.reminderDays }, set: { days in
+                    Task { await sync.setReminderDays(days) }
+                })) {
+                    Text(L("Off")).tag(0)
+                    Text(L("Daily")).tag(1)
+                    Text(L("Every three days")).tag(3)
+                    Text(L("Weekly")).tag(7)
+                }
+                Button(L("Notification settings")) {
+                    if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
+                }
+            } footer: {
+                Text(L("Reminds you when a full backup check has not completed. Successful checks reset the reminder. Stopping sync also pauses reminders."))
             }
 
             Section(L("Destination")) {

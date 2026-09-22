@@ -29,12 +29,31 @@
 			remoteGlobalIDString = B1000040;
 			remoteInfo = LifeDriveFileProvider;
 		};
+		E1000002 /* LifeDrivePhotos.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = E1000001 /* LifeDrivePhotos.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		D3000000 /* Shared/SharedInbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2000000 /* Shared/SharedInbox.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		B1000004 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A1000000 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = B1000040;
+			remoteInfo = LifeDriveFileProvider;
+		};
 		D1000004 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = A1000000 /* Project object */;
 			proxyType = 1;
 			remoteGlobalIDString = D1000040;
 			remoteInfo = LifeDriveShare;
+		};
+		E1000004 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A1000000 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = E1000040;
+			remoteInfo = LifeDrivePhotos;
 		};
 /* End PBXContainerItemProxy section */
 
@@ -51,6 +70,15 @@
 			name = "Embed App Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		E1000003 /* Embed Foundation Extensions */ = {
+            isa = PBXCopyFilesBuildPhase;
+            buildActionMask = 2147483647;
+            dstPath = "$(CONTENTS_FOLDER_PATH)/Extensions";
+            dstSubfolderSpec = 16;
+            files = (E1000002 /* LifeDrivePhotos.appex */,);
+            name = "Embed Foundation Extensions";
+            runOnlyForDeploymentPostprocessing = 0;
+        };
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
@@ -77,6 +105,18 @@
 			);
 			target = A1000040 /* LifeDrive */;
 		};
+		E1000001 /* LifeDrivePhotos.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = LifeDrivePhotos.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		D2000000 /* Shared/SharedInbox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Shared/SharedInbox.swift; sourceTree = SOURCE_ROOT; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		A1000011 /* Exceptions for "LifeDrive" folder in "LifeDrive" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = A1000040 /* LifeDrive */;
+		};
 		B1000011 /* Exceptions for "LifeDriveFileProvider" folder in "LifeDriveFileProvider" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
@@ -90,6 +130,13 @@
 				Info.plist,
 			);
 			target = D1000040 /* LifeDriveShare */;
+		};
+		E1000011 /* Exceptions for "LifeDrivePhotos" folder in "LifeDrivePhotos" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = E1000040 /* LifeDrivePhotos */;
 		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
@@ -123,6 +170,19 @@
 			path = LifeDriveShare;
 			sourceTree = "<group>";
 		};
+		E1000010 /* LifeDrivePhotos */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				E1000011 /* Exceptions for "LifeDrivePhotos" folder in "LifeDrivePhotos" target */,
+			);
+			path = LifeDrivePhotos;
+			sourceTree = "<group>";
+		};
+		E1000012 /* PhotoBackupShared */ = {
+            isa = PBXFileSystemSynchronizedRootGroup;
+            path = PhotoBackupShared;
+            sourceTree = "<group>";
+        };
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -147,6 +207,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		E1000042 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -158,6 +225,8 @@
 				B1000012 /* Shared */,
 				B1000013 /* Shared app sources */,
 				D1000010 /* LifeDriveShare */,
+				E1000010 /* LifeDrivePhotos */,
+				E1000012 /* PhotoBackupShared */,
 				A1000031 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -168,6 +237,7 @@
 				A1000001 /* LifeDrive.app */,
 				B1000001 /* LifeDriveFileProvider.appex */,
 				D1000001 /* LifeDriveShare.appex */,
+				E1000001 /* LifeDrivePhotos.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -210,6 +280,7 @@
 			fileSystemSynchronizedGroups = (
 				A1000010 /* LifeDrive */,
 				B1000012 /* Shared */,
+				E1000012 /* PhotoBackupShared */,
 			);
 			name = LifeDrive;
 			productName = LifeDrive;
@@ -257,6 +328,27 @@
 			productReference = D1000001 /* LifeDriveShare.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		E1000040 /* LifeDrivePhotos */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = E1000050 /* Build configuration list for PBXNativeTarget "LifeDrivePhotos" */;
+			buildPhases = (
+				E1000041 /* Sources */,
+				E1000042 /* Frameworks */,
+				E1000043 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				E1000010 /* LifeDrivePhotos */,
+				E1000012 /* PhotoBackupShared */,
+			);
+			name = LifeDrivePhotos;
+			productName = LifeDrivePhotos;
+			productReference = E1000001 /* LifeDrivePhotos.appex */;
+			productType = "com.apple.product-type.extensionkit-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -292,6 +384,7 @@
 				A1000040 /* LifeDrive */,
 				B1000040 /* LifeDriveFileProvider */,
 				D1000040 /* LifeDriveShare */,
+				E1000040 /* LifeDrivePhotos */,
 			);
 		};
 /* End PBXProject section */
@@ -312,6 +405,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		D1000043 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E1000043 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -352,6 +452,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		E1000041 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -364,6 +471,11 @@
 			isa = PBXTargetDependency;
 			target = D1000040 /* LifeDriveShare */;
 			targetProxy = D1000004 /* PBXContainerItemProxy */;
+		};
+		E1000005 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = E1000040 /* LifeDrivePhotos */;
+			targetProxy = E1000004 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -527,6 +639,30 @@
 			};
 			name = Debug;
 		};
+		E1000051 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.5;
+				CODE_SIGN_ENTITLEMENTS = Signing/LifeDrivePhotos.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 39;
+				DEVELOPMENT_TEAM = 96LBXG78A7;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = LifeDrivePhotos/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 0.7.25;
+				PRODUCT_BUNDLE_IDENTIFIER = uk.inoku.lifedrive.photos;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
 		D1000052 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -544,6 +680,30 @@
 				);
 				MARKETING_VERSION = 0.7.25;
 				PRODUCT_BUNDLE_IDENTIFIER = uk.inoku.lifedrive.share;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		E1000052 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.5;
+				CODE_SIGN_ENTITLEMENTS = Signing/LifeDrivePhotos.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 39;
+				DEVELOPMENT_TEAM = 96LBXG78A7;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = LifeDrivePhotos/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 0.7.25;
+				PRODUCT_BUNDLE_IDENTIFIER = uk.inoku.lifedrive.photos;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -585,6 +745,15 @@
 			buildConfigurations = (
 				D1000051 /* Debug */,
 				D1000052 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		E1000050 /* Build configuration list for PBXNativeTarget "LifeDrivePhotos" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				E1000051 /* Debug */,
+				E1000052 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

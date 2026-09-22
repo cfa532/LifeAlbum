@@ -1276,3 +1276,27 @@
 "Cache cleared." = "缓存已清除。";
 "Some cached files could not be removed. Try again." = "部分缓存文件无法清除。请重试。";
 "Removes downloaded media and previews from this phone. Your files, uploads, sync settings, and account are kept. Previews load again as needed." = "移除此手机中缓存的媒体和预览。您的文件、上传任务、同步设置和账户都会保留。需要时会重新加载预览。";
+
+/* Automatic backup and reminders */
+"iOS schedules automatic checks when background activity is available." = "iOS 会在允许后台活动时安排自动检查。";
+"Automatic checks are unavailable. Open LifeDrive to continue your backup." = "自动检查不可用。打开 LifeDrive 以继续备份。";
+"Check your backup" = "检查备份";
+"Open LifeDrive to check for new photos and finish your backup." = "打开 LifeDrive 以检查新照片并完成备份。";
+"Backup reminders" = "备份提醒";
+"Off" = "关闭";
+"Daily" = "每天";
+"Every three days" = "每三天";
+"Weekly" = "每周";
+"Notification settings" = "通知设置";
+"Reminds you when a full backup check has not completed. Successful checks reset the reminder. Stopping sync also pauses reminders." = "完整备份检查未完成时提醒您。检查成功后重新计时。停止同步也会暂停提醒。";
+"Allow notifications in iPhone Settings to receive backup reminders." = "在 iPhone 设置中允许通知，以接收备份提醒。";
+"Backup reminders could not be enabled. Try again in iPhone Settings." = "无法启用备份提醒。请在 iPhone 设置中重试。";
+"The backup reminder could not be scheduled. Turn reminders off and on to try again." = "无法安排备份提醒。请关闭提醒后重新开启。";
+
+/* Photos upload extension */
+"Photo-change backup is off." = "照片变化备份已关闭。";
+"Photo-change backup needs iOS 26.5 or later and Full Access to Photos." = "照片变化备份需要 iOS 26.5 或更高版本，并允许访问所有照片。";
+"Connecting photo-change backup to your node…" = "正在连接节点以启用照片变化备份…";
+"Your node needs the secure photo upload address at lepan.org." = "节点需要配置 lepan.org 安全照片上传地址。";
+"Photo-change backup is enabled. iOS can upload new photos while LePan is closed; timing is controlled by iOS." = "照片变化备份已启用。LePan 关闭时，iOS 也可上传新照片；上传时间由 iOS 决定。";
+"Photo-change backup could not connect. Check the node’s HTTPS setup and open LePan again." = "照片变化备份无法连接。请检查节点的 HTTPS 配置，然后重新打开 LePan。";

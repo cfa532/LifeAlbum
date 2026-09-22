@@ -11,8 +11,10 @@ struct HproseClient: Sendable {
     let endpoint: URL
     var timeout: TimeInterval = 45
     var reachabilityNodeID: String?
+    var backupTransfer: BackupTransferPolicy?
 
-    init(endpoint: URL, timeout: TimeInterval = 45, reachabilityNodeID: String? = nil) {
+    init(endpoint: URL, timeout: TimeInterval = 45, reachabilityNodeID: String? = nil,
+         backupTransfer: BackupTransferPolicy? = nil) {
         // Callers hold a node origin; the RPC lives under /webapi/.
         //
         // The trailing slash is not cosmetic. Leither answers /webapi with a 307
@@ -27,6 +29,7 @@ struct HproseClient: Sendable {
         self.endpoint = URL(string: origin + "/webapi/") ?? endpoint
         self.timeout = timeout
         self.reachabilityNodeID = reachabilityNodeID
+        self.backupTransfer = backupTransfer
     }
 
     func invoke(_ method: String, _ arguments: [HproseValue]) async throws -> HproseValue {
@@ -39,7 +42,11 @@ struct HproseClient: Sendable {
         request.httpBody = writer.stream
         let data: Data
         do {
-            (data, _) = try await URLSession.shared.data(for: request)
+            if let backupTransfer {
+                data = try await BackupUploadTransport.shared.upload(request, policy: backupTransfer)
+            } else {
+                (data, _) = try await URLSession.shared.data(for: request)
+            }
         } catch let error as URLError where error.code == .cancelled {
             // The caller went away -- SwiftUI cancels a screen's .task when the
             // screen does, so leaving a tab cancels whatever it was loading.

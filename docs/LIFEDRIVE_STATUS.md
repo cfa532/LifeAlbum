@@ -1,5 +1,7 @@
 # LifeDrive implementation and staging status
 
+> Local development update (2026-09-22): Scheduled backup checks, encrypted background transfers and opt-in reminders are saved in source. The Photos upload extension is deferred until Apple approval and excluded from the normal app build. See the [follow-up decision and remaining node wiring](LIFEDRIVE_PHOTO_UPLOAD_FOLLOWUP.md). No deployment or device validation is implied.
+
 > Local development update (2026-09-19): [Hybrid Storage](LIFEDRIVE_HYBRID_STORAGE.md) is implemented and tested in the working tree, and its catalog code was exercised live on minipc with a throwaway identity. It has not been deployed and no drive has been migrated; the published/staging evidence below predates it.
 
 Last verified: 2026-09-12. This page separates the current development build from

@@ -9,6 +9,9 @@ import SwiftUI
 /// boundary, models do not.
 @MainActor
 final class AppModel: ObservableObject {
+    static let shared = AppModel()
+    @Published var showBackupSettings = false
+    private var startupTask: Task<Void, Never>?
     enum Stage: Equatable {
         case checking
         case unpaired
@@ -132,10 +135,21 @@ final class AppModel: ObservableObject {
     // MARK: - Pairing
 
     func start() async {
+        if let startupTask { await startupTask.value; return }
+        let task = Task { await self.startOnce() }
+        startupTask = task
+        await task.value
+        if !hasStarted { startupTask = nil }
+    }
+
+    private func startOnce() async {
         guard !hasStarted else { return }
         hasStarted = true
         ContentReset.changed = { [weak self] credential, mode in self?.reconcileReset(credential, mode: mode) }
         guard let stored = DeviceIdentityStore.current() else {
+            // A locked device before its first unlock may not expose its
+            // Keychain identity yet. Allow the next foreground visit to retry.
+            hasStarted = false
             stage = .unpaired
             return
         }
@@ -372,6 +386,7 @@ final class AppModel: ObservableObject {
     }
 
     private func adopt(_ stored: DeviceIdentity) async {
+        hasStarted = true
         foregroundRefresh?.cancel()
         refreshSequence += 1
         cancelSettingsLoad()
@@ -433,6 +448,9 @@ final class AppModel: ObservableObject {
         // A paired phone can use its tabs even with an empty listing cache.
         // Network access checks must not hold Settings behind the startup screen.
         stage = .ready
+        // Background processing restores only the backup identity and workers.
+        // UI listings, profiles and health checks consume the limited grant.
+        guard UIApplication.shared.applicationState != .background else { return }
         do {
             try await drive.openDrive()
             guard !Task.isCancelled, sameDevice(as: stored) else { return }
@@ -471,6 +489,7 @@ final class AppModel: ObservableObject {
         foregroundRefresh?.cancel()
         refreshSequence += 1
         if active {
+            if !hasStarted { Task { await self.start() } }
             if !NodeConnection.shared.offline { scheduleForegroundRefresh() }
             importSharedInbox()
         }

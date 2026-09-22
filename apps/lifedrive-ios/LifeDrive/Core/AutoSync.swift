@@ -2,6 +2,7 @@ import CryptoKit
 import Foundation
 import Network
 import Photos
+import UserNotifications
 
 struct SyncFolder: Codable, Identifiable {
     let id: UUID
@@ -21,6 +22,8 @@ private struct SyncPreferences: Codable {
     var photos = false
     var files = false
     var wifiOnly = true
+    var userPaused = false
+    var reminderDays = 0
     var folders: [SyncFolder] = []
     var receipts: [String: SyncReceipt] = [:]
     var destination = "Phone sync \(UUID().uuidString.prefix(8))"
@@ -43,7 +46,7 @@ private struct SyncPreferences: Codable {
     // Photos/Files consent, bookmarks and receipts keep their original scope.
     private enum CodingKeys: String, CodingKey {
         case contentGeneration, resetPaused
-        case separateStorage, photos, files, wifiOnly, folders
+        case separateStorage, photos, files, wifiOnly, folders, userPaused, reminderDays
         case receipts, destination
         case lastCompleted, sourceLastCompleted, sourceLatestBackedUp, pendingUploads
     }
@@ -56,6 +59,8 @@ private struct SyncPreferences: Codable {
         photos = try values.decodeIfPresent(Bool.self, forKey: .photos) ?? false
         files = try values.decodeIfPresent(Bool.self, forKey: .files) ?? false
         wifiOnly = try values.decodeIfPresent(Bool.self, forKey: .wifiOnly) ?? true
+        userPaused = try values.decodeIfPresent(Bool.self, forKey: .userPaused) ?? false
+        reminderDays = try values.decodeIfPresent(Int.self, forKey: .reminderDays) ?? 0
         folders = try values.decodeIfPresent([SyncFolder].self, forKey: .folders) ?? []
         receipts = try values.decodeIfPresent([String: SyncReceipt].self, forKey: .receipts) ?? [:]
         destination = try values.decode(String.self, forKey: .destination)
@@ -87,6 +92,8 @@ final class AutoSync: ObservableObject {
     @Published private(set) var photosEnabled = false
     @Published private(set) var filesEnabled = false
     @Published private(set) var wifiOnly = true
+    @Published private(set) var reminderDays = 0
+    @Published private(set) var automaticBackupStatus = L("iOS schedules automatic checks when background activity is available.")
     @Published private(set) var folders: [SyncFolder] = []
     @Published private(set) var destination = ""
     /// Each source owns a sibling beneath the shared per-device root.
@@ -105,6 +112,9 @@ final class AutoSync: ObservableObject {
     @Published private(set) var scopeID = UUID()
     @Published var error: String?
 
+    private let photoBackup = PhotoBackupController()
+    private var photoCredential: HouseholdCredential?
+    @Published private(set) var photoChangeStatus = L("Photo-change backup is off.")
     private var preferences = SyncPreferences()
     private var storageKey: String?
     private var client: DriveClient?
@@ -120,6 +130,13 @@ final class AutoSync: ObservableObject {
     private var userWrites = 0
     private let background = BackupBackgroundExecution()
     private var backgroundStopped = false
+    private var scheduledCompletion: ((Bool) -> Void)?
+    private let reminders = BackupReminders()
+    private var photoObserver: BackupPhotoObserver?
+    private var configuredTransfers = false
+    private var transferChanges: Task<Void, Never>?
+    private var transferChangeRevision = 0
+    var reminderScope: String? { storageKey }
     private struct ItemProgress {
         var start = 0.0
         var span = 0.0
@@ -154,10 +171,15 @@ final class AutoSync: ObservableObject {
     var didStoreBackup: ((DriveObject) -> Void)?
 
     init() {
+        photoBackup.statusChanged = { [weak self] in self?.photoChangeStatus = $0 }
+        photoBackup.initialReceipts = { [weak self] in
+            (self?.preferences.receipts ?? [:]).filter { $0.key.hasPrefix(SyncSource.photos.receiptPrefix) }
+                .mapValues { PhotoBackupReceipt(revision: $0.revision, path: $0.path) }
+        }
         background.didStart = { [weak self] in
             guard let self else { return }
             self.backgroundStatus = L("Backup can continue when you lock the screen or switch apps.")
-            if self.worker == nil { self.restart() }
+            if !self.isRunning { self.restart() }
         }
         background.didExpire = { [weak self] in
             guard let self else { return }
@@ -183,9 +205,22 @@ final class AutoSync: ObservableObject {
             }
         }
         monitor.start(queue: DispatchQueue(label: "LifeDrive.auto-sync.network"))
+        photoObserver = BackupPhotoObserver { [weak self] in
+            guard let self, self.photosEnabled else { return }
+            let access = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+            if access != .authorized && access != .limited {
+                Task { await self.setPhotos(false) }
+                return
+            }
+            // PhotoKit observers notify an executing process. They do not wake
+            // a terminated app; the Photos upload extension covers that case.
+            if !self.isRunning { self.restart() }
+        }
     }
 
     func configure(identity: DeviceIdentity, client: DriveClient) async {
+        cancelScheduledBackup()
+        configuredTransfers = false
         background.finish(success: false)
         backgroundStopped = false
         backgroundStatus = L("Tap Sync now to allow this backup to continue in the background.")
@@ -194,6 +229,7 @@ final class AutoSync: ObservableObject {
         self.client = nil
         worker?.cancel()
         await worker?.value
+        await transferChanges?.value
         guard scopeID == revision else { return }
         let scope = [identity.nodeID, identity.appID, identity.uid, identity.cacheIdentity,
                      identity.household?.deviceID ?? "legacy"]
@@ -204,9 +240,14 @@ final class AutoSync: ObservableObject {
         // Labels can change and are not identities. Existing roots stay put;
         // new roots derive from enrollment identity, independently of labels.
         preferences = decoded ?? SyncPreferences(destination: "Phone sync " + String(syncDigest(Data(key.utf8)).prefix(16)))
+        backgroundStopped = preferences.userPaused
         if let credential = identity.household, preferences.contentGeneration != ContentReset.generation(credential) {
             resetServerState(mode: ContentReset.mode(credential), generation: ContentReset.generation(credential))
         }
+        let restoredScope = scopeID
+        await transferChanges?.value
+        guard scopeID == restoredScope, storageKey == key else { return }
+        configuredTransfers = false
         if !preferences.separateStorage {
             preferences.receipts = [:]
             preferences.lastCompleted = nil
@@ -221,11 +262,24 @@ final class AutoSync: ObservableObject {
         userName = displayName.isEmpty ? identity.uid : displayName
         error = stored != nil && decoded == nil ? L("Saved sync settings could not be read. Auto sync is off; enable sources again to grant consent.") : nil
         self.client = client
+        photoCredential = identity.household
+        mergePhotoReceipts()
+        let enabled = enabledTransferSources
+        let transferScope = scopeID
+        await BackupUploadTransport.shared.reconcile(activeScope: key, enabledSources: enabled)
+        guard scopeID == transferScope, storageKey == key else { return }
+        configuredTransfers = true
         save()
         restart()
     }
 
     func forget() async {
+        photoBackup.configure(scope: nil, credential: nil, generation: 0, root: "", enabled: false, wifiOnly: true)
+        photoCredential = nil
+        cancelScheduledBackup()
+        configuredTransfers = false
+        BackgroundBackupScheduler.shared.setEnabled(false)
+        reminders.configure(scope: nil, days: 0, checkedAt: nil, enabled: false)
         background.finish(success: false)
         backgroundStopped = false
         backgroundStatus = L("Tap Sync now to allow this backup to continue in the background.")
@@ -236,6 +290,7 @@ final class AutoSync: ObservableObject {
         if let forgottenKey { UserDefaults.standard.removeObject(forKey: forgottenKey) }
         worker?.cancel()
         await worker?.value
+        if let forgottenKey { await BackupUploadTransport.shared.cancel(scope: forgottenKey) }
         guard scopeID == revision else { return }
         storageKey = nil
         preferences = SyncPreferences()
@@ -250,6 +305,10 @@ final class AutoSync: ObservableObject {
     func setActive(_ value: Bool) {
         guard active != value else { return }
         active = value
+        if value && !preferences.userPaused { backgroundStopped = false }
+        if value { mergePhotoReceipts() }
+        refreshBackgroundServices()
+        if value { BackgroundBackupScheduler.shared.requestSoon() }
         // A foreground/background transition must not cancel a granted job.
         // Without a grant, retain the existing resumable suspension behavior.
         if worker == nil || !canRun { restart() }
@@ -269,6 +328,7 @@ final class AutoSync: ObservableObject {
             limitedPhotos = authorization == .limited
         }
         preferences.photos = enabled
+        if !enabled { invalidateTransfers(source: SyncSource.photos.rawValue) }
         sourceStates[.photos] = SyncSourceState()
         save()
         if enabled { requestBackgroundBackup() }
@@ -277,6 +337,7 @@ final class AutoSync: ObservableObject {
 
     func setFiles(_ enabled: Bool) {
         preferences.files = enabled
+        if !enabled { invalidateTransfers(source: SyncSource.files.rawValue) }
         sourceStates[.files] = SyncSourceState()
         save()
         if enabled { requestBackgroundBackup() }
@@ -285,6 +346,7 @@ final class AutoSync: ObservableObject {
 
     func setWiFiOnly(_ value: Bool) {
         preferences.wifiOnly = value
+        if value { invalidateTransfers() }
         save()
         restart()
     }
@@ -322,13 +384,16 @@ final class AutoSync: ObservableObject {
 
     func removeFolder(_ id: UUID) {
         preferences.folders.removeAll { $0.id == id }
+        invalidateTransfers(source: SyncSource.files.rawValue)
         preferences.receipts = preferences.receipts.filter { !$0.key.hasPrefix(SyncSource.files.receiptPrefix + "\(id):") }
         save()
         restart()
     }
 
     func resetServerState(mode: String, generation: UInt64) {
+        cancelScheduledBackup()
         scopeID = UUID()
+        invalidateTransfers()
         worker?.cancel()
         preferences.contentGeneration = generation
         preferences.resetPaused = mode == "empty"
@@ -357,15 +422,21 @@ final class AutoSync: ObservableObject {
         // Use the same resumable cancellation as the system's Stop action.
         // Keep automatic checks from restarting the worker as it drains.
         backgroundStopped = true
+        preferences.userPaused = true
+        cancelScheduledBackup()
+        invalidateTransfers()
         userRequestedPass = false
         background.finish(success: false)
         backgroundStatus = L("Sync stopped. Progress is saved; tap Sync now to continue.")
         worker?.cancel()
+        save()
         updateIdleStatus()
     }
 
     private func requestBackgroundBackup() {
         backgroundStopped = false
+        preferences.userPaused = false
+        save()
         guard active, client != nil, networkAllowed,
               preferences.photos || (preferences.files && !preferences.folders.isEmpty) else { return }
         backgroundStatus = background.request()
@@ -397,6 +468,10 @@ final class AutoSync: ObservableObject {
         userWrites += 1
         worker?.cancel()
         await worker?.value
+        if let scope = storageKey {
+            await BackupUploadTransport.shared.cancel(scope: scope)
+            try? await BackupUploadTransport.shared.drain(scope: scope)
+        }
     }
 
     func endUserWrite() {
@@ -404,8 +479,112 @@ final class AutoSync: ObservableObject {
         restart()
     }
 
+    private var enabledTransferSources: Set<String> {
+        guard !preferences.userPaused, !preferences.resetPaused else { return [] }
+        return Set(SyncSource.allCases.filter { preferences.isEnabled($0) && ($0 != .files || !preferences.folders.isEmpty) }.map(\.rawValue))
+    }
+
+    /// Drain the producer before cancelling its durable writes. Keeping the
+    /// producer gated also makes a quick off/on toggle safe: old cancellation
+    /// cannot race and cancel a newly granted transfer.
+    private func invalidateTransfers(source: String? = nil) {
+        guard let scope = storageKey else { return }
+        configuredTransfers = false
+        transferChangeRevision += 1
+        let change = transferChangeRevision
+        let revision = scopeID
+        let producer = worker
+        producer?.cancel()
+        let previous = transferChanges
+        transferChanges = Task {
+            await previous?.value
+            await producer?.value
+            await BackupUploadTransport.shared.cancel(scope: scope, source: source)
+            guard storageKey == scope, scopeID == revision, transferChangeRevision == change else { return }
+            configuredTransfers = true
+            restart()
+        }
+    }
+
+    private func transferPolicy(_ source: SyncSource) -> BackupTransferPolicy? {
+        guard let scope = storageKey else { return nil }
+        return BackupTransferPolicy(scope: scope, source: source.rawValue, wifiOnly: preferences.wifiOnly && !userRequestedPass)
+    }
+
+    private func mergePhotoReceipts() {
+        for (key, receipt) in photoBackup.receipts(scope: storageKey, generation: preferences.contentGeneration) {
+            if let saved = preferences.receipts[key], (Double(saved.revision) ?? 0) > (Double(receipt.revision) ?? 0) { continue }
+            preferences.receipts[key] = SyncReceipt(revision: receipt.revision, path: receipt.path)
+        }
+        persistPreferences()
+        publish()
+    }
+
+    private func refreshBackgroundServices() {
+        photoBackup.configure(scope: storageKey, credential: photoCredential, generation: preferences.contentGeneration,
+                              root: destination, enabled: client != nil && preferences.photos && !preferences.userPaused && !preferences.resetPaused,
+                              wifiOnly: preferences.wifiOnly)
+        let enabled = client != nil && !enabledTransferSources.isEmpty
+        BackgroundBackupScheduler.shared.setEnabled(enabled)
+        reminders.configure(scope: storageKey, days: preferences.reminderDays,
+                            checkedAt: preferences.lastCompleted, enabled: enabled)
+        photoObserver?.setEnabled(enabled && preferences.photos)
+    }
+
+    func setReminderDays(_ days: Int) async {
+        guard [0, 1, 3, 7].contains(days), storageKey != nil else { return }
+        let scope = scopeID
+        if days != 0 {
+            do {
+                let allowed = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
+                guard scopeID == scope else { return }
+                guard allowed else {
+                    error = L("Allow notifications in iPhone Settings to receive backup reminders.")
+                    return
+                }
+            } catch {
+                guard scopeID == scope else { return }
+                self.error = L("Backup reminders could not be enabled. Try again in iPhone Settings.")
+                return
+            }
+        }
+        preferences.reminderDays = days
+        save()
+    }
+
+    func backgroundSchedulingUnavailable() {
+        automaticBackupStatus = L("Automatic checks are unavailable. Open LifeDrive to continue your backup.")
+    }
+
+    func backgroundSchedulingAvailable() {
+        automaticBackupStatus = L("iOS schedules automatic checks when background activity is available.")
+    }
+
+    func reminderSchedulingFailed() {
+        error = L("The backup reminder could not be scheduled. Turn reminders off and on to try again.")
+    }
+
+    func beginScheduledBackup(completion: @escaping (Bool) -> Void) {
+        guard scheduledCompletion == nil else { completion(false); return }
+        if !preferences.userPaused { backgroundStopped = false }
+        scheduledCompletion = completion
+        guard canRun else { finishScheduledBackup(success: false); return }
+        if !isRunning { restart() }
+    }
+
+    private func finishScheduledBackup(success: Bool) {
+        let completion = scheduledCompletion
+        scheduledCompletion = nil
+        completion?(success)
+    }
+
+    func cancelScheduledBackup() {
+        finishScheduledBackup(success: false)
+        if !active && !background.isGranted { worker?.cancel() }
+    }
+
     private var canRun: Bool {
-        !preferences.resetPaused && (active || background.isGranted) && !backgroundStopped && client != nil && userWrites == 0 && networkAllowed &&
+        configuredTransfers && !preferences.resetPaused && !preferences.userPaused && (active || background.isGranted || scheduledCompletion != nil) && !backgroundStopped && client != nil && userWrites == 0 && networkAllowed &&
             (!preferences.wifiOnly || onWiFi || userRequestedPass) &&
             (preferences.photos || (preferences.files && !preferences.folders.isEmpty))
     }
@@ -413,13 +592,14 @@ final class AutoSync: ObservableObject {
     private func restart() {
         if !preferences.photos && (!preferences.files || preferences.folders.isEmpty) {
             background.finish(success: false)
+            finishScheduledBackup(success: false)
         }
         if let worker {
             worker.cancel()
             return // The old worker drains before a replacement starts.
         }
         updateIdleStatus()
-        guard canRun, let client else { return }
+        guard canRun, let client else { finishScheduledBackup(success: false); return }
         worker = Task { [weak self] in
             guard let self else { return }
             // A force-quit can leave a staged original behind. No other sync
@@ -429,12 +609,15 @@ final class AutoSync: ObservableObject {
                 self.isRunning = true
                 await ThumbnailStore.shared.setTransfersActive(true)
                 do {
+                    if let scope = self.storageKey { try await BackupUploadTransport.shared.drain(scope: scope) }
                     let success = try await self.syncPass(client)
                     if success { self.finishBackgroundPass(success: true) }
+                    self.finishScheduledBackup(success: success)
                 } catch is CancellationError {
                     await ThumbnailStore.shared.setTransfersActive(false)
                     break
                 } catch {
+                    self.finishScheduledBackup(success: false)
                     if !Task.isCancelled {
                         self.status = L("Progress saved. Waiting to continue.")
                         for source in SyncSource.allCases where self.preferences.isEnabled(source) {
@@ -447,7 +630,7 @@ final class AutoSync: ObservableObject {
                 if !Task.isCancelled { self.userRequestedPass = false }
                 await ThumbnailStore.shared.setTransfersActive(false)
                 self.isRunning = false
-                if !self.active && !self.background.isGranted { break }
+                if !self.active && !self.background.isGranted && self.scheduledCompletion == nil { break }
                 do { try await Task.sleep(for: .seconds(60)) } catch { break }
             }
             self.isRunning = false
@@ -462,7 +645,7 @@ final class AutoSync: ObservableObject {
         else if preferences.files && preferences.folders.isEmpty && !preferences.photos {
             status = L("Choose a folder to sync.")
         } else if backgroundStopped { status = backgroundStatus }
-        else if !active && !background.isGranted {
+        else if !active && !background.isGranted && scheduledCompletion == nil {
             status = background.isRequested ? L("Waiting for iOS to start background backup.") : L("Backup paused. Open LifeDrive to resume the unfinished upload.")
         }
         else if userWrites > 0 { status = L("Waiting for your file changes to finish.") }
@@ -489,6 +672,7 @@ final class AutoSync: ObservableObject {
     private func save() {
         persistPreferences()
         publish()
+        refreshBackgroundServices()
     }
 
     private func persistPreferences() {
@@ -501,6 +685,7 @@ final class AutoSync: ObservableObject {
         photosEnabled = preferences.photos
         filesEnabled = preferences.files
         wifiOnly = preferences.wifiOnly
+        reminderDays = preferences.reminderDays
         folders = preferences.folders
         destination = "/" + preferences.destination
         lastCompleted = preferences.lastCompleted
@@ -670,8 +855,14 @@ final class AutoSync: ObservableObject {
         reportProgress(source, L("Checking saved copies; completed files will be skipped…"))
         do {
             switch source {
-            case .photos: return try await syncPhotos(client, remote: remote)
-            case .files: return try await syncFiles(client, remote: remote)
+            case .photos:
+                return try await BackupTransferContext.$policy.withValue(transferPolicy(source)) {
+                    try await syncPhotos(client, remote: remote)
+                }
+            case .files:
+                return try await BackupTransferContext.$policy.withValue(transferPolicy(source)) {
+                    try await syncFiles(client, remote: remote)
+                }
             }
         } catch {
             try Task.checkCancellation()
@@ -687,6 +878,7 @@ final class AutoSync: ObservableObject {
     }
 
     private func syncPhotos(_ client: DriveClient, remote: RemoteIndex) async throws -> SourcePassResult {
+        mergePhotoReceipts()
         let photoRoot = sourceDestination(.photos)
         let authorization = PHPhotoLibrary.authorizationStatus(for: .readWrite)
         limitedPhotos = authorization == .limited
@@ -747,6 +939,8 @@ final class AutoSync: ObservableObject {
                                                   displayName: resource.originalFilename, client: client, remote: remote, progressIndex: index)
                         try Task.checkCancellation()
                         preferences.receipts[key] = SyncReceipt(revision: revision, path: path)
+                        photoBackup.record(key: key, receipt: PhotoBackupReceipt(revision: revision, path: path),
+                                           scope: storageKey, generation: preferences.contentGeneration)
                         save()
                         copied += 1
                         finishProgressItem(.photos, index: index)

@@ -477,12 +477,120 @@ tapping **Sync now** requests a user-initiated `BGContinuedProcessingTask` for
 one finite backup pass. Once iOS grants it, the worker continues when the screen
 locks or another app opens. The system progress interface receives checked-item
 and confirmed-byte progress, including durable receipt on updated nodes. Routine foreground
-polling does not create continuous background jobs. Older iOS versions retain
-foreground backup with resumable uploads.
+polling does not create continuous user-visible background jobs. iOS 17 and
+later also register a `BGProcessingTask` during app launch to check enabled
+sources without waiting for a foreground visit. A successor is requested before
+work starts, normally six hours later, with a thirty-minute earliest retry after
+an unsuccessful pass. A foreground visit or completed background transfer can
+request a check as early as fifteen minutes later. These dates are earliest
+opportunities, not promised intervals: iOS controls actual scheduling.
+
+The scheduler restores the paired identity and backup workers without fetching
+unrelated UI data. It respects Wi-Fi preferences, reset pauses, source consent,
+and a persisted **Stop sync** setting. **Sync now** or explicitly enabling a
+source resumes a stopped backup. Scheduled processing ends after one pass or
+expiration. Photo-library observers also prompt checks while the app can run;
+they do not wake a suspended or terminated app.
+
+For the Leither encrypted transport, backup chunks are staged as encrypted
+request files under Application Support and handed to a background `URLSession`.
+Already-submitted chunks can finish after normal system termination. The queue
+contains no signing keys or unencrypted media, is excluded from device backup,
+and uses protection until first device unlock. On reopening, the worker waits
+for outstanding writes before reconciling the node's offset and receipts.
+Preparing additional originals and submitting additional chunks still requires
+a foreground or system-granted execution opportunity. File providers and Photos
+may require unlocking before originals can be prepared. The older certificate-
+pinned HTTPS transport keeps its existing request path and benefits from
+scheduled processing, but does not use the new durable transfer queue.
+
+The matching `lifedrive-identity` service accepts a signed `expires_at` for
+`upload_write` into `backups` only, limited to fifteen minutes from issue time,
+and retains the replay nonce through that window. All device, generation and
+upload ownership checks remain in force. Other operations retain their 90-second
+window. Older nodes reject delayed requests after 90 seconds; progress remains
+resumable, but the service update is needed for the longer window.
+
+**Auto sync → Backup reminders** offers off, daily, every three days, and weekly.
+Reminders are opt-in local notifications and work without a push server. A
+successful full check (including no new files) resets the interval; simply
+opening the app does not. Stopping sync, disabling every usable source, reset
+pause or forgetting the identity cancels reminders. Tapping a reminder for the
+current account opens Auto sync. Text deliberately does not assert an unseen
+photo count. Notification presentation remains subject to iOS notification
+permissions, Focus and notification settings.
+
+**Deferred until Apple approval (2026-09-22):** The Photos upload prototype below
+is not embedded in the normal app build, and `PhotoBackupController.isAvailable`
+is `false`. Its node configuration and status UI are inactive. Scheduled checks,
+encrypted background transfers and reminders above remain available. See the
+[follow-up note](../../docs/LIFEDRIVE_PHOTO_UPLOAD_FOLLOWUP.md) before enabling it.
+The fixed lepan.org destination is a prototype limitation, not the deployment
+plan for users who each own their own node.
+
+`LifeDrivePhotos` is an independent ExtensionKit Photos Background Resource Upload
+extension (`com.apple.photos.background-upload`). When explicitly integrated in a future build on iOS 26.5 and later, enabling
+photo sync with **Full Access** registers it after the node authenticates the
+configured HTTPS origin and a signed HTTPS readiness request succeeds. iOS can
+launch this extension after library changes without the containing app running.
+This is the new-photo trigger; an immediate or fixed delivery time is not
+promised by Apple. Older systems and Limited Access retain the existing paths.
+Files do not have an equivalent new-photo trigger and use scheduled processing.
+
+The extension registers original image/video resources (including Live Photo
+video components) as `PHAssetResourceUploadJob`s. PhotoKit handles iCloud
+original retrieval and uploads outside the app process. Newest assets are
+considered first in bounded batches. Queued resources and completed receipts
+are shared through a locked app-group store, and only the opted-in photo
+extension receives the device signing seed in its own Keychain access group.
+Existing foreground receipts seed the extension. Failed jobs obtain fresh
+upload permits; successful jobs are acknowledged only after a signed node
+receipt confirms durable staging or catalog commit. Interrupted replies are
+reconciled before retransmission. Original-content hashes produce the same
+filenames as foreground backup so overlapping pipelines do not create duplicate
+backup entries. Wi-Fi preferences apply to upload requests and, on iOS 27,
+also to PhotoKit's service options.
+
+The declared origin is `https://lepan.org`, shared by the extension's
+`BackgroundUploadURLBase` and `PhotoBackupStore.origin`. Deep links can coexist
+at other paths; this change does not publish a deep-link association file or
+change existing link handling. The domain must route `/v1/photo-control` and
+`/v1/photo-upload/` to the configured node with iOS-trusted TLS. The native
+service's [Photos listener setup](../lifedrive-identity/README.md#photos-background-upload-listener)
+explains the four optional configuration fields. Domain registration alone is
+insufficient. No DNS, certificate, deployment or device provisioning changes
+are performed by this source change.
+
+PhotoKit sends original bytes, so this route uses direct TLS rather than the
+existing encrypted RPC envelope. Keep Cloudflare **DNS only** and terminate TLS
+on the node to retain a direct phone-to-node path; proxying through Cloudflare
+would let it terminate TLS and would impose its upload limits. The upload
+listener cannot enroll users or run ordinary drive operations. Capabilities
+are device/resource/root/generation/consent scoped and expire after 24 hours.
+Revocation and consent are rechecked before and after receiving an upload.
+Stopping sync removes local extension authority immediately and attempts node
+revocation. Previously registered jobs may finish if the node cannot yet be
+reached to revoke their permits; the extension cancels stale jobs on its next
+invocation. A content reset or device revocation is enforced on the node.
+
+The Photos endpoint supports complete-body upload. It answers the resumable
+upload OPTIONS probe with 501; it does not claim IETF draft resumability, so a
+failed large original may require retransmission. The ordinary encrypted chunk
+path remains resumable. PhotoKit execution cannot be validated in Simulator;
+a physical iPhone with the signed extension, Full Access and a configured HTTPS
+node is required. No device execution or automated tests were run for this
+change.
+
+References: [Apple background transfers](https://developer.apple.com/documentation/foundation/urlsessionconfiguration/background(withidentifier:)),
+[Photos background uploads](https://developer.apple.com/documentation/photokit/uploading-asset-resources-in-the-background),
+and [local notifications](https://developer.apple.com/documentation/usernotifications/scheduling-a-notification-locally-from-your-app).
 
 iOS controls scheduling and can expire the task; cancelling the system progress
-UI also stops the worker without immediate resubmission. Force-quitting stops
-execution. Tap **Sync now** to resume after an interruption. Checkpoints preserve
+UI also stops the worker without immediate resubmission of that user-visible
+job; a later scheduled check can resume automatic backup. Explicit **Stop sync**
+pauses automatic checks until resumed. Force-quitting the main app cancels its
+background URLSession transfers until the user reopens it; the separate Photos
+extension follows PhotoKit scheduling and must be verified on a physical device. Checkpoints preserve
 the node's confirmed offset. The September 11 native-service update retains
 unfinished backup uploads for seven days without writes; ordinary Files uploads
 retain their 30-minute expiry. Expired or lost staging cannot be recovered.

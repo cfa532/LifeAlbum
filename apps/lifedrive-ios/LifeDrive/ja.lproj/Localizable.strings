@@ -1276,3 +1276,27 @@
 "Cache cleared." = "キャッシュを削除しました。";
 "Some cached files could not be removed. Try again." = "一部のキャッシュファイルを削除できませんでした。もう一度お試しください。";
 "Removes downloaded media and previews from this phone. Your files, uploads, sync settings, and account are kept. Previews load again as needed." = "この端末にキャッシュされたメディアとプレビューを削除します。ファイル、アップロード、同期設定、アカウントは保持されます。プレビューは必要に応じて再読み込みされます。";
+
+/* Automatic backup and reminders */
+"iOS schedules automatic checks when background activity is available." = "iOSがバックグラウンド処理を許可したときに自動チェックします。";
+"Automatic checks are unavailable. Open LifeDrive to continue your backup." = "自動チェックを利用できません。LifeDriveを開いてバックアップを続けてください。";
+"Check your backup" = "バックアップを確認";
+"Open LifeDrive to check for new photos and finish your backup." = "LifeDriveを開いて新しい写真を確認し、バックアップを完了してください。";
+"Backup reminders" = "バックアップのリマインダー";
+"Off" = "オフ";
+"Daily" = "毎日";
+"Every three days" = "3日ごと";
+"Weekly" = "毎週";
+"Notification settings" = "通知設定";
+"Reminds you when a full backup check has not completed. Successful checks reset the reminder. Stopping sync also pauses reminders." = "バックアップ全体のチェックが完了していない場合に通知します。チェックの成功で通知間隔をリセットし、同期の停止で通知も一時停止します。";
+"Allow notifications in iPhone Settings to receive backup reminders." = "バックアップのリマインダーを受け取るには、iPhoneの設定で通知を許可してください。";
+"Backup reminders could not be enabled. Try again in iPhone Settings." = "バックアップのリマインダーを有効にできませんでした。iPhoneの設定で再度お試しください。";
+"The backup reminder could not be scheduled. Turn reminders off and on to try again." = "リマインダーを設定できませんでした。一度オフにしてからオンにして再度お試しください。";
+
+/* Photos upload extension */
+"Photo-change backup is off." = "写真の変更に応じたバックアップはオフです。";
+"Photo-change backup needs iOS 26.5 or later and Full Access to Photos." = "写真の変更に応じたバックアップには、iOS 26.5以降と写真へのフルアクセスが必要です。";
+"Connecting photo-change backup to your node…" = "写真の変更に応じたバックアップをノードに接続しています…";
+"Your node needs the secure photo upload address at lepan.org." = "ノードにlepan.orgの安全な写真アップロード先を設定してください。";
+"Photo-change backup is enabled. iOS can upload new photos while LePan is closed; timing is controlled by iOS." = "写真の変更に応じたバックアップが有効です。LePanを閉じていても新しい写真をアップロードできます。実行時刻はiOSが決めます。";
+"Photo-change backup could not connect. Check the node’s HTTPS setup and open LePan again." = "写真の変更に応じたバックアップに接続できません。ノードのHTTPS設定を確認して、LePanを開き直してください。";

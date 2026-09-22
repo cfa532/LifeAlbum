@@ -1276,3 +1276,27 @@
 "Cache cleared." = "Cache cleared.";
 "Some cached files could not be removed. Try again." = "Some cached files could not be removed. Try again.";
 "Removes downloaded media and previews from this phone. Your files, uploads, sync settings, and account are kept. Previews load again as needed." = "Removes downloaded media and previews from this phone. Your files, uploads, sync settings, and account are kept. Previews load again as needed.";
+
+/* Automatic backup and reminders */
+"iOS schedules automatic checks when background activity is available." = "iOS schedules automatic checks when background activity is available.";
+"Automatic checks are unavailable. Open LifeDrive to continue your backup." = "Automatic checks are unavailable. Open LifeDrive to continue your backup.";
+"Check your backup" = "Check your backup";
+"Open LifeDrive to check for new photos and finish your backup." = "Open LifeDrive to check for new photos and finish your backup.";
+"Backup reminders" = "Backup reminders";
+"Off" = "Off";
+"Daily" = "Daily";
+"Every three days" = "Every three days";
+"Weekly" = "Weekly";
+"Notification settings" = "Notification settings";
+"Reminds you when a full backup check has not completed. Successful checks reset the reminder. Stopping sync also pauses reminders." = "Reminds you when a full backup check has not completed. Successful checks reset the reminder. Stopping sync also pauses reminders.";
+"Allow notifications in iPhone Settings to receive backup reminders." = "Allow notifications in iPhone Settings to receive backup reminders.";
+"Backup reminders could not be enabled. Try again in iPhone Settings." = "Backup reminders could not be enabled. Try again in iPhone Settings.";
+"The backup reminder could not be scheduled. Turn reminders off and on to try again." = "The backup reminder could not be scheduled. Turn reminders off and on to try again.";
+
+/* Photos upload extension */
+"Photo-change backup is off." = "Photo-change backup is off.";
+"Photo-change backup needs iOS 26.5 or later and Full Access to Photos." = "Photo-change backup needs iOS 26.5 or later and Full Access to Photos.";
+"Connecting photo-change backup to your node…" = "Connecting photo-change backup to your node…";
+"Your node needs the secure photo upload address at lepan.org." = "Your node needs the secure photo upload address at lepan.org.";
+"Photo-change backup is enabled. iOS can upload new photos while LePan is closed; timing is controlled by iOS." = "Photo-change backup is enabled. iOS can upload new photos while LePan is closed; timing is controlled by iOS.";
+"Photo-change backup could not connect. Check the node’s HTTPS setup and open LePan again." = "Photo-change backup could not connect. Check the node’s HTTPS setup and open LePan again.";

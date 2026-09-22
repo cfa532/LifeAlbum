@@ -13,6 +13,7 @@ import (
 )
 
 type device struct {
+	PhotoBackupEpoch       string `json:"photo_backup_epoch,omitempty"`
 	BackupResumeGeneration uint64 `json:"backup_resume_generation,omitempty"`
 	ExpiresAt              int64  `json:"expires_at,omitempty"`
 	ID                     string `json:"id"`

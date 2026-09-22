@@ -2,7 +2,8 @@ import SwiftUI
 
 @main
 struct LifeDriveApp: App {
-    @StateObject private var model = AppModel()
+    @UIApplicationDelegateAdaptor(BackupAppDelegate.self) private var appDelegate
+    @StateObject private var model = AppModel.shared
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {

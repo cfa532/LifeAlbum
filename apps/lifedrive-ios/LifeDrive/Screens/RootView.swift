@@ -68,6 +68,15 @@ struct RootView: View {
         .sheet(isPresented: $model.pairing, onDismiss: {
             presentedSharedFile = model.sharedFileLink
         }) { PairingView().alert(model) }
+        .sheet(isPresented: Binding(get: { model.showBackupSettings && model.stage == .ready },
+                                    set: { model.showBackupSettings = $0 })) {
+            NavigationStack {
+                AutoSyncView(sync: model.autoSync, nodeID: model.identity?.nodeID ?? "")
+                    .toolbar { ToolbarItem(placement: .cancellationAction) {
+                        Button(L("Done")) { model.showBackupSettings = false }
+                    } }
+            }
+        }
         .fullScreenCover(item: $presentedSharedFile, onDismiss: {
             model.sharedFileLink = nil
         }) { link in

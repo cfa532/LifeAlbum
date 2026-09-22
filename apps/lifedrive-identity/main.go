@@ -26,21 +26,25 @@ import (
 )
 
 type config struct {
-	ReviewEnrollment bool   `json:"review_enrollment,omitempty"`
-	AppVersion       string `json:"app_version,omitempty"`
-	Transport        string `json:"transport,omitempty"`
-	Listen           string `json:"listen"`
-	PublicURL        string `json:"public_url"`
-	TLSCert          string `json:"tls_cert"`
-	TLSKey           string `json:"tls_key"`
-	StateDir         string `json:"state_dir"`
-	LeitherRoot      string `json:"leither_root"`
-	LeitherBinary    string `json:"leither_binary"`
-	Upstream         string `json:"upstream"`
-	NodeID           string `json:"node_id"`
-	AppID            string `json:"app_id"`
-	PrivateRight     uint64 `json:"private_right"`
-	WebRoot          string `json:"web_root"`
+	ReviewEnrollment   bool   `json:"review_enrollment,omitempty"`
+	AppVersion         string `json:"app_version,omitempty"`
+	Transport          string `json:"transport,omitempty"`
+	Listen             string `json:"listen"`
+	PublicURL          string `json:"public_url"`
+	TLSCert            string `json:"tls_cert"`
+	TLSKey             string `json:"tls_key"`
+	StateDir           string `json:"state_dir"`
+	LeitherRoot        string `json:"leither_root"`
+	LeitherBinary      string `json:"leither_binary"`
+	Upstream           string `json:"upstream"`
+	NodeID             string `json:"node_id"`
+	AppID              string `json:"app_id"`
+	PrivateRight       uint64 `json:"private_right"`
+	WebRoot            string `json:"web_root"`
+	PhotoUploadURL     string `json:"photo_upload_url,omitempty"`
+	PhotoUploadListen  string `json:"photo_upload_listen,omitempty"`
+	PhotoUploadTLSCert string `json:"photo_upload_tls_cert,omitempty"`
+	PhotoUploadTLSKey  string `json:"photo_upload_tls_key,omitempty"`
 	// Household mode is not enabled without an operator-established network
 	// boundary blocking clients from every raw Leither/content endpoint.
 	IsolatedUpstream bool `json:"isolated_upstream"`
@@ -66,12 +70,13 @@ type service struct {
 	migrating  map[string]bool
 }
 type request struct {
-	Op     string            `json:"op"`
-	NodeID string            `json:"node_id"`
-	Nonce  string            `json:"nonce"`
-	Time   int64             `json:"time"`
-	Values map[string]string `json:"values"`
-	Chunk  []byte            `json:"chunk,omitempty"`
+	Op        string            `json:"op"`
+	NodeID    string            `json:"node_id"`
+	Nonce     string            `json:"nonce"`
+	Time      int64             `json:"time"`
+	ExpiresAt int64             `json:"expires_at,omitempty"`
+	Values    map[string]string `json:"values"`
+	Chunk     []byte            `json:"chunk,omitempty"`
 }
 type upload struct {
 	UploadToken                                     string
@@ -255,6 +260,13 @@ func start(path string, issue bool, reviewName string) error {
 	if reviewName != "" {
 		return s.issueReview(reviewName)
 	}
+	photoServer, err := s.startPhotoUploadServer()
+	if err != nil {
+		return err
+	}
+	if photoServer != nil {
+		defer photoServer.Close()
+	}
 	go s.catalogWorker()
 	go s.expireShares()
 	go s.sweepLinkUploads()
@@ -316,7 +328,25 @@ func (s *service) handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req request
-	if json.Unmarshal(raw, &req) != nil || req.NodeID != s.cfg.NodeID || len(req.Nonce) < 24 || len(req.Nonce) > 128 || req.Time < now()-90 || req.Time > now()+30 {
+	if json.Unmarshal(raw, &req) != nil || req.NodeID != s.cfg.NodeID || len(req.Nonce) < 24 || len(req.Nonce) > 128 {
+		failure(w, errors.New("invalid or expired request"))
+		return
+	}
+	currentTime := now()
+	validUntil := req.Time + 90
+	if req.ExpiresAt != 0 {
+		// iOS may defer an already-signed background upload. Only a backup
+		// chunk may opt into this bounded window; authorization, upload-owner,
+		// content-generation and offset checks still apply at execution time.
+		if req.Op != "upload_write" || req.Values["storage_area"] != "backups" ||
+			req.Time < currentTime-900 || req.Time > currentTime+30 ||
+			req.ExpiresAt < req.Time || req.ExpiresAt > req.Time+900 {
+			failure(w, errors.New("invalid or expired request"))
+			return
+		}
+		validUntil = req.ExpiresAt
+	}
+	if req.Time > currentTime+30 || (req.ExpiresAt == 0 && req.Time < currentTime-90) || validUntil < currentTime {
 		failure(w, errors.New("invalid or expired request"))
 		return
 	}
@@ -349,7 +379,8 @@ func (s *service) handle(w http.ResponseWriter, r *http.Request) {
 		failure(w, errors.New("node busy; retry shortly"))
 		return
 	}
-	s.state.Nonces[nonceKey] = req.Time + 120
+	// Keep the nonce until after this particular signed request expires.
+	s.state.Nonces[nonceKey] = validUntil + 30
 	if err = s.save(); err != nil {
 		s.fatal = true
 		failure(w, errors.New("identity storage unavailable"))
@@ -443,6 +474,8 @@ func (s *service) dispatch(key string, r request) (any, error) {
 		return nil, errors.New("backups_paused_after_reset: tap Sync now to resume")
 	}
 	switch r.Op {
+	case "photos.configure", "photos.prepare", "photos.receipt", "photos.status":
+		return s.photoBackupOperation(u, d, r)
 	case "content.state":
 		return map[string]any{"generation": fmt.Sprint(u.ContentGeneration), "mode": u.ContentResetMode}, nil
 	case "backups.resume":

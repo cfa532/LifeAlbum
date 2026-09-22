@@ -140,9 +140,13 @@ actor HouseholdClient {
         var values = values
         values["content_generation"] = String(contentGeneration)
         let key = try Curve25519.Signing.PrivateKey(rawRepresentation: credential.seed)
+        let issuedAt = Int(Date().timeIntervalSince1970)
         var body: [String: Any] = ["op": op, "node_id": credential.nodeID,
-                                  "time": Int(Date().timeIntervalSince1970), "nonce": UUID().uuidString,
+                                  "time": issuedAt, "nonce": UUID().uuidString,
                                   "values": values]
+        let transfer = credential.transportMode == "leither" && op == "upload_write" && values["storage_area"] == "backups"
+            ? BackupTransferContext.policy : nil
+        if transfer != nil { body["expires_at"] = issuedAt + 15 * 60 }
         if let chunk { body["chunk"] = chunk.base64EncodedString() }
         let bytes = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
         var signed = Data("lifedrive-request/v1\n".utf8); signed.append(bytes)
@@ -162,7 +166,11 @@ actor HouseholdClient {
                 let sealed = try HouseholdEnvelope(node: credential.nodeID, serverKey: serverKey, proof: [
                     "body": String(decoding: bytes, as: UTF8.self), "device_key": encodeBase64URL(key.publicKey.rawRepresentation),
                     "signature": encodeBase64URL(try key.signature(for: signed))])
-                let envelope = try await HproseClient(endpoint: node, timeout: 60, reachabilityNodeID: credential.nodeID).runMApp("household_request", request: ["packet": sealed.packet])
+                // Only already-encrypted backup chunks may outlive this process.
+                // Do not put plain media, signing keys, or unrelated mutations
+                // into the system's background request queue.
+                let envelope = try await HproseClient(endpoint: node, timeout: 60, reachabilityNodeID: credential.nodeID,
+                    backupTransfer: transfer).runMApp("household_request", request: ["packet": sealed.packet])
                 let result = try sealed.open(envelope)
                 try await ContentReset.accept(result, credential: credential, sent: contentGeneration)
                 guard result["success"] as? Bool == true, let data = result["data"] as? [String: Any] else {

@@ -66,6 +66,7 @@
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
 		<string>uk.inoku.lifedrive.backup.*</string>
+		<string>uk.inoku.lifedrive.backup-check</string>
 	</array>
 	<key>UIBackgroundModes</key>
 	<array>

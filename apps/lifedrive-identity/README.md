@@ -355,3 +355,67 @@ version per legacy container, and an empty backed-up catalog. It does not force 
 collection or erase other devices' local originals. Use `-reset-mode rebuild` (the default) to let enabled backups rebuild,
 or `-reset-mode empty` to pause them until explicit client resume.
 The reset advances the content generation and releases every catalog reference.
+
+
+## Photos background upload listener
+
+**Prototype, deferred until Apple approval (2026-09-22).** The normal iOS app
+build does not embed or enable this extension. Do not configure lepan.org for
+all users: each user owns their node. The following describes the prototype,
+not a finished general deployment. Read the
+[follow-up note](../../docs/LIFEDRIVE_PHOTO_UPLOAD_FOLLOWUP.md) before enabling it.
+
+The iOS Photos extension requires a direct, publicly trusted HTTPS destination.
+It cannot send the encrypted chunk RPC format, so this optional listener receives
+original asset bodies. The default Leither RPC listener and discovery behavior
+stay the same when the following fields are absent. Add these fields to the
+existing private identity-service configuration (preserve every existing field):
+
+```json
+{
+  "photo_upload_url": "https://lepan.org",
+  "photo_upload_listen": "0.0.0.0:8443",
+  "photo_upload_tls_cert": "/node-local/path/fullchain.pem",
+  "photo_upload_tls_key": "/node-local/path/privkey.pem"
+}
+```
+
+These are configuration examples, not supplied certificates. Point lepan.org's
+Cloudflare DNS record directly at this node (**DNS only**, not the HTTP proxy),
+provide a certificate trusted by iOS, and map public TCP 443 to this listener.
+A layer-4 TLS pass-through router may share port 443 with other hostnames.
+If deep links also use this hostname, an operator-managed HTTPS router must
+route the two photo paths to this TLS listener and serve the association file
+and deep-link pages separately. The listener returns 404 for unrelated paths;
+it is not a website or deep-link server. A reverse proxy terminating TLS can
+read original photo bytes and must be within the intended trust boundary.
+Cloudflare Origin CA certificates alone are not trusted by direct iOS clients.
+Reload/restart only the identity service after its binary/configuration or
+certificate changes; never restart Leither as part of this setup.
+
+The source does not configure DNS, request certificates, open firewall ports,
+change the installer configuration or deploy this listener. The iOS extension
+currently declares exactly `https://lepan.org`; other households/destinations
+need matching app configuration and PhotoKit validation, not silent routing of
+all households through this domain.
+
+The containing app enables the device's photo consent epoch through the existing
+signed node connection. `/v1/photo-control` accepts only signed `photos.status`,
+`photos.prepare`, and `photos.receipt` requests, reusing normal device, replay and
+content-generation validation. Upload permits are HMAC authenticated, expire
+in 24 hours, and bind one resource, device, user, generation, root and consent
+epoch. `/v1/photo-upload/<id>` accepts POST under TLS 1.3, streams and hashes up
+to 64 GiB with a 30-minute request deadline, and checks current authority again
+before accepting the original. There is no request-body buffering in memory.
+Durably staged originals enter the existing catalog commit queue. Deterministic
+IDs and receipt lookup make uncertain retries idempotent. Existing failed journal
+entries are never overwritten by a retry. No upload key/certificate belongs in
+source control, distribution archives, logs or public configuration.
+
+The current endpoint implements full-body uploads, returning 501 to PhotoKit's
+resumable OPTIONS probe. Disconnected uploads may restart from the beginning.
+The extension retries expired permits through signed control requests. A complete
+setup requires installing the updated iOS app (including its provisioned Photos
+extension), updating this native binary, configuring this listener and then
+enabling photo sync with Full Access. Compilation alone does not verify PhotoKit
+scheduling on a physical device.

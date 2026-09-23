@@ -125,7 +125,10 @@ leither_version() {
   version_json=$(cd "$1" && ./Leither version --json) || return 1
   node -e '
     try {
-      const version = JSON.parse(process.argv[1]).version.replace(/^V/, "");
+      const reply = JSON.parse(process.argv[1]);
+      const reported = reply?.data?.version ?? reply?.version;
+      if (typeof reported !== "string") throw new Error("missing version");
+      const version = reported.replace(/^V/, "");
       if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error("unknown version");
       const [major, minor, patch] = version.split(".").map(Number);
       if (major === 0 && (minor < 24 || (minor === 24 && patch < 11))) throw new Error("too old");

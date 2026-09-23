@@ -121,6 +121,9 @@ final class AppModel: ObservableObject {
     }
     private var fileChanges: [UUID: FileChange] = [:]
     private var listingRevision = 0
+    // Backup receipts must not discard a Files refresh while photos sync.
+    // Manual mutations still invalidate both areas through listingRevision.
+    private var backupContentRevision = 0
     private var refreshSequence = 0
     private var hasBackupListing = false
     private var backupListingRequestID: UUID?
@@ -428,7 +431,7 @@ final class AppModel: ObservableObject {
         await autoSync.configure(identity: stored, client: backups)
         autoSync.didReadBackups = { [weak self] listed in
             guard let self, self.sameDevice(as: stored) else { return }
-            self.listingRevision += 1
+            self.backupContentRevision += 1
             self.noteSeen(listed)
             self.backupObjects = self.applyingFileChanges(to: listed, backups: true)
             self.hasBackupListing = true
@@ -438,7 +441,7 @@ final class AppModel: ObservableObject {
             guard let self, self.sameDevice(as: stored), object.isBackup else { return }
             // Invalidate reads begun before this commit so they cannot erase
             // the new row. This does not wait for a full-library sync to finish.
-            self.listingRevision += 1
+            self.backupContentRevision += 1
             self.noteChanged([object])
             self.backupObjects.removeAll { $0.path == object.path }
             self.backupObjects.append(object)
@@ -603,9 +606,10 @@ final class AppModel: ObservableObject {
             if backupListingRequestID == requestID { backupListingRequestID = nil }
         }
         let revision = listingRevision
+        let backupRevision = backupContentRevision
         func isCurrent() -> Bool {
             !Task.isCancelled && backupListingRequestID == requestID &&
-                revision == listingRevision && sameDevice(as: expected)
+                revision == listingRevision && backupRevision == backupContentRevision && sameDevice(as: expected)
         }
         do {
             async let deleted = backupClient.listTrash()

@@ -201,11 +201,25 @@ actor DriveClient {
 
     private var objectVersions: [String: [String: String]] = [:]
     private func pagedListing(_ entry: String, requireComplete: Bool) async throws -> [DriveObject] {
+        for attempt in 0..<3 {
+            do {
+                return try await listingPass(entry, requireComplete: requireComplete)
+            } catch let error as HouseholdError where error.message == "catalog_cursor_changed: restart listing" {
+                // Uploads from any device can invalidate the cursor between pages.
+                // Start again with an empty listing rather than retaining stale
+                // files or mixing rows from different catalog revisions.
+                if attempt < 2 { try await Task.sleep(for: .milliseconds(250 * (attempt + 1))) }
+            }
+        }
+        throw HouseholdError(L("Files are still changing. Pull to refresh again shortly."))
+    }
+
+    private func listingPass(_ entry: String, requireComplete: Bool) async throws -> [DriveObject] {
         var cursor = "", seen = Set<String>(), objects: [DriveObject] = []
         repeat {
             let record = try await run(entry, cursor.isEmpty ? [:] : ["cursor": cursor])
             if entry == "drive_list" { stagesBackupsOnNode = storageArea == "backups" && record["node_staging"]?.intValue == 1 }
-            let rows = record["objects"]?.listValue ?? []
+            guard let rows = record["objects"]?.listValue else { throw HouseholdError(L("The node did not return a file listing.")) }
             objects.append(contentsOf: rows.compactMap { tagged($0) })
             cursor = record["next_cursor"]?.stringValue ?? ""
             if cursor.isEmpty && requireComplete && record["truncated"]?.boolValue == true { throw HouseholdError(L("The node returned an incomplete listing.")) }

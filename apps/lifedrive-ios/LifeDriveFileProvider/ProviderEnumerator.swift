@@ -53,6 +53,7 @@ private actor EnumerationState {
     private let domain: NSFileProviderDomainIdentifier
     private var current: Snapshot?
     private var pages: Snapshot?
+    private var initialAnchorSnapshot: Snapshot?
 
     init(container: NSFileProviderItemIdentifier, backend: ProviderBackend, domain: NSFileProviderDomainIdentifier) {
         self.container = container; self.backend = backend; self.domain = domain
@@ -90,7 +91,10 @@ private actor EnumerationState {
     }
 
     func anchor() async throws -> NSFileProviderSyncAnchor {
-        if current == nil { try save(try await capture()) }
+        if current == nil {
+            try save(try await capture())
+            initialAnchorSnapshot = current
+        }
         return NSFileProviderSyncAnchor(current!.token)
     }
 
@@ -98,10 +102,17 @@ private actor EnumerationState {
         _ = try FilesAccess.load(domain)
         let offset: Int
         if page.rawValue == NSFileProviderPage.initialPageSortedByName as Data || page.rawValue == NSFileProviderPage.initialPageSortedByDate as Data {
-            // Reuse the snapshot if currentSyncAnchor ran first so its anchor
-            // describes exactly the items in this initial enumeration.
-            if current == nil { try save(try await capture()) }
-            pages = current
+            // Pair the first page with an anchor requested just before it.
+            // Consume that snapshot once: a later refresh must contact the
+            // node even when Files reuses this enumerator instance.
+            if let initialAnchorSnapshot {
+                pages = initialAnchorSnapshot
+                self.initialAnchorSnapshot = nil
+            } else {
+                let fresh = try await capture()
+                try save(fresh)
+                pages = fresh
+            }
             offset = 0
         } else {
             guard let raw = String(data: page.rawValue, encoding: .utf8) else { throw NSFileProviderError(.syncAnchorExpired) }
@@ -124,6 +135,7 @@ private actor EnumerationState {
         let previous = current ?? (try? JSONDecoder().decode(Snapshot.self, from: Data(contentsOf: snapshotURL())))
         guard let previous, previous.token == anchor.rawValue else { throw NSFileProviderError(.syncAnchorExpired) }
         let next = try await capture()
+        initialAnchorSnapshot = nil
         let old = Dictionary(previous.objects.map { ($0.path, $0) }, uniquingKeysWith: { _, last in last })
         let paths = Set(next.objects.map(\.path))
         let updated = next.objects.filter { old[$0.path] != $0 }

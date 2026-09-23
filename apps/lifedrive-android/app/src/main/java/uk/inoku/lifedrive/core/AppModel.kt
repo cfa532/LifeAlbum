@@ -87,6 +87,8 @@ class AppModel(val context: Context) {
     var uploadStatus by mutableStateOf(""); private set
     var uploadsRunning by mutableStateOf(false); private set
     private var uploadObserver: Job? = null
+    private var deviceNameRevision = 0
+    private val renamingDevices = mutableSetOf<String>()
     var backupsRunning by mutableStateOf(false); private set
     var refreshingBackups by mutableStateOf(false); private set
     private var backupObserver: Job? = null
@@ -430,6 +432,7 @@ class AppModel(val context: Context) {
 
     fun loadSettings(automatically: Boolean = false) {
         if (identity == null) return
+        if (identity?.transport != "legacy") loadDevices(automatically)
         val expected = generation; val c = client()
         listOf("profile_get", "storage_get", "health").forEach { op -> work(reportFailure = !automatically) {
             val result = withContext(Dispatchers.IO) { c.call(op) }
@@ -439,12 +442,17 @@ class AppModel(val context: Context) {
         } }
     }
     fun loadDevices(automatically: Boolean = false) {
-        if (identity == null) return
-        val expected = generation; val c = client().household
+        val held = identity ?: return
+        if (held.transport == "legacy") return
+        val expected = generation; val names = deviceNameRevision; val c = client().household
         work(reportFailure = !automatically) {
             val result = withContext(Dispatchers.IO) { c.call("devices.list") }
-            if (expected != generation) return@work
-            devices = result.rows("devices"); pendingDevices = result.rows("pending"); saveCache()
+            if (expected != generation || names != deviceNameRevision || renamingDevices.isNotEmpty()) return@work
+            devices = result.rows("devices"); pendingDevices = result.rows("pending")
+            devices.firstOrNull { it.optString("id") == held.device }?.optString("label")?.takeIf { it.isNotBlank() }?.let {
+                synchronizeDeviceName(held, it)
+            }
+            saveCache()
             if (identity?.admin == true) {
                 val group = withContext(Dispatchers.IO) { c.call("household.members") }
                 if (expected == generation) { members = group.rows("members"); saveCache() }
@@ -477,14 +485,48 @@ class AppModel(val context: Context) {
     /** Approves a device waiting in the queue, from the floating button or from My devices. */
     fun approveDevice(request: JSONObject) = manage("devices.approve",
         mapOf("request_id" to request.optString("request_id"), "verification_code" to request.optString("verification_code")))
+    private fun synchronizeDeviceName(expected: Credential, name: String) {
+        val current = identity?.takeIf { it.scope == expected.scope } ?: return
+        if (current.label == name && store.load()?.label == name) return
+        val saved = Credential(JSONObject(current.json.toString()).put("label", name))
+        store.save(saved)
+        identity = saved
+    }
+    /** Return failures to the editor so a rejected save never discards its draft. */
+    suspend fun renameDevice(deviceID: String, value: String): String? {
+        val held = identity ?: return L("This phone is not paired.")
+        val name = value.trim()
+        if (name.isEmpty() || name.toByteArray().size > 240 || name.any { it == '\n' || it == '\r' || it == '\u0000' })
+            return L("Enter a shorter device name on one line.")
+        if (!renamingDevices.add(deviceID)) return L("This device name is already being saved.")
+        val expected = generation
+        deviceNameRevision++
+        var committed = false
+        try {
+            if (held.transport != "legacy") {
+                withContext(Dispatchers.IO) { HouseholdClient(held, context).call("devices.rename", mapOf("device_id" to deviceID, "label" to name)) }
+                committed = true
+            } else check(deviceID == held.device) { L("Pair a household node to manage devices.") }
+            check(expected == generation && identity?.scope == held.scope) { L("The active identity changed") }
+            if (deviceID == held.device) synchronizeDeviceName(held, name)
+            devices = devices.map { if (it.optString("id") == deviceID) JSONObject(it.toString()).put("label", name) else it }
+            saveCache()
+            return null
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) {
+            return if (committed && expected == generation) L("The name was saved on the node, but could not be saved on this phone. Reopen Settings to sync it.")
+                else e.message ?: L("The request could not be completed.")
+        } finally {
+            renamingDevices.remove(deviceID)
+            deviceNameRevision++
+            if (expected == generation) loadDevices(automatically = true)
+        }
+    }
     fun manage(op: String, values: Map<String, String>) = exclusive {
         val current = identity ?: return@exclusive
-        if (current.transport != "legacy") withContext(Dispatchers.IO) { client().household.call(op, values) }
-        else check(op == "devices.rename") { L("Pair a household node to manage devices.") }
-        if (op == "devices.rename" && values["device_id"] == current.device) {
-            identity = Credential(JSONObject(current.json.toString()).put("label", values["label"])); store.save(identity!!)
-        }
-        if (current.transport != "legacy") loadDevices()
+        check(current.transport != "legacy") { L("Pair a household node to manage devices.") }
+        withContext(Dispatchers.IO) { HouseholdClient(current, context).call(op, values) }
+        if (identity?.scope == current.scope) loadDevices()
     }
     fun saveSetting(op: String, values: Map<String, String>) = exclusive { withContext(Dispatchers.IO) { client().call(op, values) }; loadSettings() }
     fun listing(area: String, deleted: Boolean = false): List<DriveObject> = if (area == "backups") { if (deleted) backupTrash else backups } else { if (deleted) trash else objects }

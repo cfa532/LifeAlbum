@@ -92,13 +92,40 @@ import java.util.Date
         } }
     }
     if (forget) Confirm(L("Forget this device?"), L("Remove this phone’s saved identity and stop backups. Files on the node stay there. Copies exported to other apps stay on this phone."), L("Forget"), { model.work { model.forget() } }, { forget = false })
-    if (editor.isNotEmpty()) EditDialog(editor, when (editor) { "Device name" -> model.identity?.label.orEmpty(); "Username" -> model.profile.optString("display_name"); else -> model.storage.optLong("storage_max_gb").toString() }, save = { value ->
+    if (editor == "Device name") model.identity?.let { held ->
+        DeviceNameDialog(model, held.device, held.label) { editor = "" }
+    }
+    else if (editor.isNotEmpty()) EditDialog(editor, when (editor) { "Username" -> model.profile.optString("display_name"); else -> model.storage.optLong("storage_max_gb").toString() }, save = { value ->
         when (editor) {
-            "Device name" -> if (value.toByteArray().size <= 240 && value.none { it == '\n' || it == '\r' || it == '\u0000' }) model.manage("devices.rename", mapOf("device_id" to model.identity!!.device, "label" to value)) else model.message = L("Enter a shorter device name on one line.")
             "Username" -> model.saveSetting("profile_set", mapOf("display_name" to value, "bio" to model.profile.optString("bio"), "avatar_action" to "keep"))
             else -> if ((value.toLongOrNull() ?: 0) in 1..9_223_372_036L) model.saveSetting("storage_set_limit", mapOf("storage_max_gb" to value)) else model.message = L("Enter a whole number from 1 to 9223372036 GB.")
         }
     }, dismiss = { editor = "" })
+}
+
+@Composable private fun DeviceNameDialog(model: AppModel, deviceID: String, initial: String, dismiss: () -> Unit) {
+    var value by rememberSaveable(deviceID) { mutableStateOf(initial) }
+    var saving by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    AlertDialog(onDismissRequest = { if (!saving) dismiss() }, title = { Text(L("Device name")) }, text = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(value, { value = it; error = null }, label = { Text(L("Device name")) }, singleLine = true,
+                enabled = !saving, isError = error != null)
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            if (saving) LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
+    }, confirmButton = {
+        TextButton(enabled = !saving && value.isNotBlank(), onClick = {
+            saving = true
+            scope.launch {
+                try {
+                    error = model.renameDevice(deviceID, value)
+                    if (error == null) dismiss()
+                } finally { saving = false }
+            }
+        }) { Text(L("Save")) }
+    }, dismissButton = { TextButton(enabled = !saving, onClick = dismiss) { Text(L("Cancel")) } })
 }
 
 @Composable fun DevicesScreen(model: AppModel, back: () -> Unit, browser: () -> Unit) {
@@ -175,7 +202,7 @@ import java.util.Date
             }
         } }
     }
-    rename?.let { row -> EditDialog(L("Device name"), row.optString("label"), save = { model.manage("devices.rename", mapOf("device_id" to row.optString("id"), "label" to it)) }, dismiss = { rename = null }) }
+    rename?.let { row -> DeviceNameDialog(model, row.optString("id"), row.optString("label")) { rename = null } }
     remove?.let { row -> Confirm(L("Remove access?"), L("It will stop receiving new files and updates. Copies already downloaded stay on that device."), L("Remove access"), { model.manage("devices.revoke", mapOf("device_id" to row.optString("id"))) }, { remove = null }) }
     forget?.let { row -> Confirm(L("Forget this device?"), L("It already has no access. This removes it from the list for good."), L("Forget"), { model.manage("devices.forget", mapOf("device_id" to row.optString("id"))) }, { forget = null }) }
 }

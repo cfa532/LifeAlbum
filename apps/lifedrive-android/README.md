@@ -131,6 +131,11 @@ every queued job restarts when LifeDrive returns to the foreground, including jo
 that exhausted their automatic retries. Failed jobs waiting in retry backoff get
 a fresh attempt on return; active transfers and newly queued work are kept.
 Saved payloads and upload checkpoints remain available across these retries.
+The Android share receiver shows **Preparing…** only while securing access to
+the incoming file or copying it from the sending app. Once WorkManager has
+accepted the upload, it says **Uploads queued. You can leave the app.** and
+closes the share screen. Uploads into `Shared/<sending app>` then continue
+through the same background worker as uploads selected in Files.
 Photos and selected-folder backups are separate jobs with the configured Wi-Fi
 policy. Changing or stopping backup jobs does not cancel manual Files uploads.
 

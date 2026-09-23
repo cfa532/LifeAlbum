@@ -19,9 +19,6 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -44,8 +41,6 @@ import uk.inoku.lifedrive.ui.theme.LifeDriveTheme
  * pairing.
  */
 class ShareReceiverActivity : ComponentActivity() {
-
-    private var status by mutableStateOf(L("Saving to LifeDrive…"))
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -73,7 +68,9 @@ class ShareReceiverActivity : ComponentActivity() {
                     CircularProgressIndicator(Modifier.size(26.dp), strokeWidth = 3.dp)
                     Column {
                         Text(L("LifeDrive"))
-                        Text(status)
+                        // Only the local handoff happens here. UploadWorker owns
+                        // the network transfer after the selected file is durable.
+                        Text(L("Preparing…"))
                     }
                 }
             }
@@ -93,7 +90,7 @@ class ShareReceiverActivity : ComponentActivity() {
         }
         try {
             Uploads.add(this@ShareReceiverActivity, credential, uris, folder)
-            L("Saving {0} file{1} to {2}. You can leave this screen.", uris.size, if (uris.size == 1) "" else "s", folder.removePrefix("/"))
+            L("Uploads queued. You can leave the app.")
         } catch (e: Exception) {
             L("LifeDrive could not save the shared file. {0}", e.message.orEmpty())
         }

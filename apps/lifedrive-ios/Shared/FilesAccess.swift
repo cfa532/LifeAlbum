@@ -40,7 +40,9 @@ enum FilesAccess {
     }
 
     static func save(_ credential: HouseholdCredential) throws {
-        let lookup = try query(domainID(for: credential))
+        let id = domainID(for: credential)
+        let changed = (try? load(id)) != credential
+        let lookup = try query(id)
         let attributes: [CFString: Any] = [
             kSecValueData: try JSONEncoder().encode(credential),
             kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
@@ -50,6 +52,30 @@ enum FilesAccess {
             let added = SecItemAdd(lookup.merging(attributes) { _, new in new } as CFDictionary, nil)
             guard added == errSecSuccess else { throw DeviceIdentityError.keychain(added) }
         } else if status != errSecSuccess { throw DeviceIdentityError.keychain(status) }
+        if changed { try invalidateCatalog(id) }
+    }
+
+    static func metadataDirectory(_ identifier: NSFileProviderDomainIdentifier) throws -> URL {
+        guard let group = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup) else {
+            throw NSFileProviderError(.notAuthenticated)
+        }
+        let directory = group.appendingPathComponent("FilesMetadata/" + identifier.rawValue, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        return directory
+    }
+
+    static func catalogRevision(_ identifier: NSFileProviderDomainIdentifier) throws -> Data {
+        let url = try metadataDirectory(identifier).appendingPathComponent("catalog-revision")
+        do { return try Data(contentsOf: url) }
+        catch CocoaError.fileReadNoSuchFile { return Data() }
+    }
+
+    /// Shared by the app and extension so a known change bypasses the metadata
+    /// cache, including when a catalog request was already in flight.
+    static func invalidateCatalog(_ identifier: NSFileProviderDomainIdentifier) throws {
+        let url = try metadataDirectory(identifier).appendingPathComponent("catalog-revision")
+        try Data(UUID().uuidString.utf8).write(to: url,
+            options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 
     static func revoke(_ identifier: NSFileProviderDomainIdentifier) throws {

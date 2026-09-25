@@ -334,6 +334,27 @@ Complete listings are required; a truncated response is never shown as an
 empty or complete drive. Changes are discovered during enumeration or when
 the foreground app refreshes; there is no node push subscription.
 
+Routine Files/Finder metadata requests share a complete catalog for five minutes
+per domain on each device, including across extension restarts. Concurrent
+requests join one fetch. Failed catalog requests back off for 5, 10, 20, then at
+most 30 minutes, with the cooldown also retained on disk. Unchanged catalogs
+keep their sync anchor. These are demand-driven checks, not a background timer;
+changes from other devices appear on the next enumeration after the cache
+expires. A catalog fetch can require multiple network requests for pagination
+and node discovery.
+
+Foreground app refreshes and provider writes invalidate the shared catalog.
+Downloads and writes explicitly check fresh metadata for version/collision
+safety; they still respect a failed node's cooldown. The policy applies to all
+household nodes, including minipc.inoku.uk. Updating the node alone does not
+change an installed Apple provider: install the updated app on each device.
+
+On 2026-09-25, signed Release **0.7.25 (41)** and its embedded Files extension
+were installed in place on **cPhone (iPhone 13)**. Device inventory confirmed
+build 41; the device build and signature verification passed. No tests or live
+request-rate measurements were run. No other physical Apple device or installed
+Mac copy was detected during this installation.
+
 The opted-in household credential lives in a shared, device-only Keychain
 group. Domain identifiers include the node, app, user, drive and device.
 Disabling Files or forgetting/replacing the identity revokes extension access

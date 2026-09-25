@@ -103,8 +103,8 @@ private actor EnumerationState {
         let offset: Int
         if page.rawValue == NSFileProviderPage.initialPageSortedByName as Data || page.rawValue == NSFileProviderPage.initialPageSortedByDate as Data {
             // Pair the first page with an anchor requested just before it.
-            // Consume that snapshot once: a later refresh must contact the
-            // node even when Files reuses this enumerator instance.
+            // Consume that snapshot once: a later refresh uses the shared
+            // catalog, which limits how often the node is contacted.
             if let initialAnchorSnapshot {
                 pages = initialAnchorSnapshot
                 self.initialAnchorSnapshot = nil
@@ -140,6 +140,12 @@ private actor EnumerationState {
         let paths = Set(next.objects.map(\.path))
         let updated = next.objects.filter { old[$0.path] != $0 }
         let deleted = previous.objects.filter { !paths.contains($0.path) }.map { ProviderItem.identifier($0.path) }
+        // Repeated system polls must not churn anchors or rewrite snapshots
+        // when the cached (or freshly fetched) catalog has not changed.
+        if updated.isEmpty && deleted.isEmpty {
+            current = previous
+            return ([], [], NSFileProviderSyncAnchor(previous.token))
+        }
         try save(next)
         return (updated, deleted, NSFileProviderSyncAnchor(next.token))
     }

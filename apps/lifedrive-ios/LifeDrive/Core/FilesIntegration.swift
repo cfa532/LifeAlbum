@@ -70,6 +70,7 @@ actor FilesIntegration {
         let domain = NSFileProviderDomain(identifier: FilesAccess.domainID(for: credential), displayName: L("LifeDrive"))
         guard (try? FilesAccess.load(domain.identifier)) != nil,
               let manager = NSFileProviderManager(for: domain) else { return }
+        try? FilesAccess.invalidateCatalog(domain.identifier)
         try? await manager.signalEnumerator(for: .workingSet)
     }
 }

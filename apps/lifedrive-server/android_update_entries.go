@@ -364,6 +364,49 @@ func androidPackageProviders(c *ctx, mid string) ([]androidProvider, error) {
 			}
 		}
 	}
-	sort.SliceStable(providers, func(i, j int) bool { return providers[i].score < providers[j].score })
+	sort.SliceStable(providers, func(i, j int) bool {
+		left, right := androidProviderPriority(providers[i].address), androidProviderPriority(providers[j].address)
+		if left != right {
+			return left < right
+		}
+		return providers[i].score < providers[j].score
+	})
 	return providers, nil
+}
+
+// Public IPv4 providers work both on and away from the publishing node's LAN.
+// Prefer them before score: an overlay address can have an excellent local DHT
+// score while being unroutable from an Android client that is not on that
+// overlay. LAN addresses remain useful fallbacks for home clients.
+func androidProviderPriority(address string) int {
+	host := address
+	if strings.HasPrefix(host, "[") {
+		if end := strings.Index(host, "]"); end > 1 {
+			host = host[1:end]
+		}
+		if host == "::1" || strings.HasPrefix(host, "fe80:") || strings.HasPrefix(host, "fc") || strings.HasPrefix(host, "fd") {
+			return 4
+		}
+		return 2
+	}
+	if separator := strings.LastIndex(host, ":"); separator >= 0 {
+		host = host[:separator]
+	}
+	if strings.HasPrefix(host, "192.168.") || androidProviderRange(host, "172.", 16, 31) {
+		return 1
+	}
+	if strings.HasPrefix(host, "10.") || strings.HasPrefix(host, "127.") || strings.HasPrefix(host, "169.254.") ||
+		androidProviderRange(host, "100.", 64, 127) {
+		return 3
+	}
+	return 0
+}
+
+func androidProviderRange(host, prefix string, first, last int) bool {
+	for value := first; value <= last; value++ {
+		if strings.HasPrefix(host, fmt.Sprintf("%s%d.", prefix, value)) {
+			return true
+		}
+	}
+	return false
 }

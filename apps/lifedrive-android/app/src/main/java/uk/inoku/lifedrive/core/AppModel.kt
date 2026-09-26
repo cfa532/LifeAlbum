@@ -9,6 +9,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkInfo
 import uk.inoku.lifedrive.platform.Uploads
 import uk.inoku.lifedrive.platform.Backups
+import uk.inoku.lifedrive.platform.AppUpdater
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -46,6 +47,7 @@ class MediaPreviewSession(items: List<DriveObject>, initialPage: Int) {
 class AppModel(val context: Context) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val store = IdentityStore(context)
+    val appUpdater = AppUpdater(this)
     val preferences = context.getSharedPreferences("display", Context.MODE_PRIVATE)
     var identity by mutableStateOf<Credential?>(null); private set
     var objects by mutableStateOf<List<DriveObject>>(emptyList()); private set
@@ -257,7 +259,7 @@ class AppModel(val context: Context) {
             seenPreferences.edit().clear().commit(); firstSeen.clear()
             if (held.transport == "legacy") withContext(Dispatchers.IO) { LegacySession.close(held, NodeResolver(context, held.node)) }
         }
-        store.forget(); identity = null; NodeConnection.reset()
+        store.forget(); identity = null; appUpdater.clear(); NodeConnection.reset()
         objects = emptyList(); backups = emptyList(); trash = emptyList(); backupTrash = emptyList()
         devices = emptyList(); pendingDevices = emptyList(); members = emptyList(); shares = emptyList(); deliveries = emptyList()
         profile = JSONObject(); storage = JSONObject(); serverVersion = ""; pendingPaths = emptySet(); busy = false
@@ -309,6 +311,7 @@ class AppModel(val context: Context) {
             // A request made with an invitation from another device shows up
             // when this device manager comes back to the app.
             if (isForeground && !NodeConnection.offline && identity?.manager == true && identity?.transport != "legacy") loadDevices(automatically = true)
+            if (isForeground && !NodeConnection.offline) appUpdater.check()
         }
     }
     fun refresh() { foregroundRefresh?.cancel(); refreshListings(visible = true) }
@@ -432,6 +435,7 @@ class AppModel(val context: Context) {
 
     fun loadSettings(automatically: Boolean = false) {
         if (identity == null) return
+        appUpdater.check()
         if (identity?.transport != "legacy") loadDevices(automatically)
         val expected = generation; val c = client()
         listOf("profile_get", "storage_get", "health").forEach { op -> work(reportFailure = !automatically) {

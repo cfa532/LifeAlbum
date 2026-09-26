@@ -72,6 +72,21 @@ import java.util.Date
             Group(L("About {0}", L("LifeDrive"))) {
                 SettingRow(L("App version"), "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
             }
+            if (model.appUpdater.supported && model.identity != null) Group(L("Updates")) {
+                val update = model.appUpdater.available
+                when {
+                    model.appUpdater.checking -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                    model.appUpdater.downloading -> Unit
+                    update != null -> ActionRow(L("Download update {0}", update.versionName), Icons.Outlined.SystemUpdate,
+                        enabled = !model.appUpdater.downloading) { model.appUpdater.startDownload(model.context) }
+                    else -> SettingRow(L("Status"), L("No update offered by this node"))
+                }
+                if (model.appUpdater.downloading) {
+                    LinearProgressIndicator(progress = { model.appUpdater.progress }, modifier = Modifier.fillMaxWidth())
+                    Note(L("Downloading update…"))
+                }
+                model.appUpdater.status?.let { Note(it) }
+            }
             Group(L("Cache")) {
                 ActionRow(L(if (model.clearingCache) "Clearing cache…" else "Clear cache"), Icons.Outlined.CleaningServices,
                     enabled = !model.clearingCache) { model.clearCache() }

@@ -22,6 +22,9 @@ The ordinary Go compiler may be used for syntax and type checking. Leither remai
 |---|---|---|
 | `health` | Public | Basic service liveness and architecture identity |
 | `server_capabilities` | Public | Report the installed Go-MApp and `lapi` contract required by LifeDrive |
+| `android_update_info` | Public | Report the server release's direct Android update flag, version and package MiMei |
+| `android_update_providers` | Public | Resolve providers for the one advertised Android package MiMei |
+| `android_update_publish` | Public, fixed input | Import and publish only the APK CID embedded in this server release |
 | `access_get_security_mode` | Public | Disclose the active native-security state |
 | `access_check` | Internal | Central fail-closed authorization decision boundary |
 | `drive_get_state` | Protected | Read MiMei information and version state after authorization |
@@ -46,6 +49,44 @@ The ordinary Go compiler may be used for syntax and type checking. Leither remai
 | `trash_list` | Development protected | List reversible top-level trash entries without a metadata catalog |
 | `trash_restore` | Development protected | Restore a trash entry to its original or selected parent |
 | `object_purge` | Development protected | Recursively remove one trash entry and commit the updated tree |
+
+## Direct Android updates
+
+The `direct` Android flavor follows Tweet Android's update architecture: it asks
+the installed server release for upgrade metadata, resolves a published package
+MiMei, and gives the transfer to Android `DownloadManager`. The `googlePlay`
+flavor contains neither the updater implementation nor Android's package-install
+permission.
+
+The authoritative flag and package metadata live in the published
+`lifedrive-release.json`:
+
+```json
+{
+  "androidUpdate": {
+    "enabled": true,
+    "versionCode": 18,
+    "versionName": "0.1.16",
+    "size": 12345678,
+    "sha256": "64-lowercase-hex-characters",
+    "cid": "the-apk-ipfs-cid",
+    "mission": "minor"
+  }
+}
+```
+
+For publication, put the signed APK at
+`<Leither root>/lifeDrive.android-update.apk` on the application-publishing
+node, publish the server release containing its exact size, SHA-256 and CID,
+then invoke `android_update_publish` on that node. The entry takes no package
+argument: it imports the fixed staging filename, requires its size and resulting
+CID to match the release metadata, attaches it to the deterministic package
+MiMei, and publishes that MiMei. The staging APK can be removed afterward.
+
+Clients only offer a greater Android `versionCode`. Before installation they
+verify the completed download's byte count, SHA-256, Android package name and
+version code. Android still enforces the signing identity. Set `enabled` to
+`false` until the signed APK and final metadata are ready.
 
 `access_check` derives the deterministic drive with the application author identity, then calls `MMOpen` with the browser caller's SID. Views require access to `last`; mutations and deletion require access to `cur`. The caller UID is obtained from that same SID. A missing, expired, or unauthorized session is denied without falling back to an application secret.
 

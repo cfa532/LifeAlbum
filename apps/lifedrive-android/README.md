@@ -19,22 +19,31 @@ Open this directory in Android Studio, select the `app` configuration, and use
 an Android SDK 37 installation and JDK 17 or newer. Gradle 9.5.0 and the plugin
 versions are pinned. Android Studio's bundled JDK was used for the initial build.
 
+The project has separate distribution flavors. `googlePlay` relies exclusively
+on Play for updates. Like Tweet Android's non-Play build, `direct` checks the
+paired server's release flag, resolves the advertised immutable package MiMei,
+and uses Android `DownloadManager` so a download survives backgrounding or
+process termination. It verifies size, SHA-256, package name and version code
+before opening Android's installer.
+
 ```sh
-./gradlew :app:assembleDebug :app:lintDebug
+./gradlew :app:assembleGooglePlayDebug :app:lintGooglePlayDebug
+./gradlew :app:assembleDirectDebug :app:lintDirectDebug
 ```
 
 This compiles and runs static analysis, not tests. The installable development
-APK is `app/build/outputs/apk/debug/app-debug.apk`.
+APKs are written below `app/build/outputs/apk/googlePlay/debug/` and
+`app/build/outputs/apk/direct/debug/`.
 
 ```sh
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb install -r app/build/outputs/apk/direct/debug/app-direct-debug.apk
 ```
 
 No credentials, device invitations, signing keys, node configuration, or
 developer-specific SDK paths belong in the project. Use Android Studio's local
 SDK configuration or `ANDROID_HOME`. Release signing and store publication are
 not configured; development-device APKs use Android's local development signing identity.
-For the mate30 installation, `:app:assembleRelease` builds the non-debuggable
+For the mate30 installation, `:app:assembleDirectRelease` builds the non-debuggable
 Release variant. Its unsigned APK is aligned and signed outside the repository
 with the same existing local development certificate as the installed app,
 then installed with `adb install -r`. This is a device release build, not a

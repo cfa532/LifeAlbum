@@ -153,6 +153,6 @@ object Http {
         } } finally { if (received.get()) onResponse?.invoke() }
     }
     suspend fun rpc(origin: String, method: String, args: List<Any?>, timeout: Int = 60_000, onResponse: (suspend () -> Unit)? = null): Any? = Hprose.result(request(origin.trimEnd('/') + "/webapi/", Hprose.call(method, args), mapOf("Content-Type" to "application/hprose"), timeout = timeout, onResponse = onResponse))
-    suspend fun run(origin: String, entry: String, values: Map<String, String>, arguments: List<Any> = emptyList(), onResponse: (suspend () -> Unit)? = null): JSONObject = checked(rpc(origin, "RunMApp", listOf(entry,
+    suspend fun run(origin: String, entry: String, values: Map<String, String> = emptyMap(), arguments: List<Any> = emptyList(), onResponse: (suspend () -> Unit)? = null): JSONObject = checked(rpc(origin, "RunMApp", listOf(entry,
         mapOf("aid" to APP_ID, "ver" to "last", "api_version" to "v1", "request_id" to "android_${b64(randomBytes(12))}") + values, arguments), onResponse = onResponse) as? JSONObject ?: error(L("Invalid node response")))
 }

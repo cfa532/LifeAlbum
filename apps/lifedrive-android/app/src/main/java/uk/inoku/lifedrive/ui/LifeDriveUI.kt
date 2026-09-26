@@ -130,6 +130,14 @@ import java.io.File
     if (model.pairing) ModalBottomSheet(onDismissRequest = { if (!model.busy) model.pairing = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) { PairingScreen(model) }
     if (model.message != null && model.mediaPreview == null) AlertDialog(onDismissRequest = { model.message = null }, title = { Text(L("LifeDrive")) }, text = { Text(model.message!!) }, confirmButton = { TextButton(onClick = { model.message = null }) { Text(L("OK")) } })
     model.incomingLink?.let { SharedLinkScreen(model, it) { model.incomingLink = null } }
+    model.appUpdater.available?.takeIf { !model.appUpdater.downloading }?.let { update ->
+        val context = androidx.compose.ui.platform.LocalContext.current
+        AlertDialog(onDismissRequest = model.appUpdater::dismiss,
+            title = { Text(L("Update available")) },
+            text = { Text(L("LifeDrive {0} is available. Download and install it now?", update.versionName)) },
+            confirmButton = { TextButton(onClick = { model.appUpdater.startDownload(context) }) { Text(L("Update")) } },
+            dismissButton = { TextButton(onClick = model.appUpdater::dismiss) { Text(L("Not now")) } })
+    }
     previewActionItem?.let { item ->
         key(item.id) { FileActionDialogs(model, item, previewAction) { previewAction = "" } }
     }

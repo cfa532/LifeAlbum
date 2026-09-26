@@ -5,12 +5,21 @@ plugins {
 android {
     namespace = "uk.inoku.lifedrive"
     compileSdk = 37
+    flavorDimensions += "distribution"
     defaultConfig {
         applicationId = "uk.inoku.lifedrive"
         minSdk = 29
         targetSdk = 36
-        versionCode = 17
-        versionName = "0.1.15"
+        versionCode = 18
+        versionName = "0.1.16"
+    }
+    productFlavors {
+        create("googlePlay") {
+            dimension = "distribution"
+        }
+        create("direct") {
+            dimension = "distribution"
+        }
     }
     buildTypes {
         release {

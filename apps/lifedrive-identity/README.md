@@ -376,6 +376,30 @@ succeeds.
 
 ### Configure an owner's node
 
+**Bring your own domain:** on an installed Linux/systemd/nginx node, point a
+DNS-only A record at the node and run the updated helper in its
+`lifedrive-identity` directory:
+
+```bash
+sudo bash setup-photo-https.sh --domain photos.example.com --agree-acme-terms
+```
+
+This uses the installed identity binary and discovers its root, service account
+and IPv4 HTTPS bind. Multiple binds require `--https-listen ADDRESS:443`.
+Hostnames are validated before use, and an exact name owned by another nginx
+site is rejected. The owner creates DNS with their own provider; the helper
+needs no DNS API credential. The iPhone discovers the resulting HTTPS origin
+through its paired node without a separate address setting.
+
+See [the owner setup guide](../../docs/LIFEDRIVE_OWN_DOMAIN_PHOTO_BACKUP.md) for
+network requirements, certificate renewal, domain changes and release status.
+The new helper options are source-only until the next installer release.
+
+Do this only after at least one iPhone has been paired with the node and its
+owner intends to enable photo sync. Installing a node does not need a photo DNS
+record. Pairing also does not enable the iOS PhotoKit extension; the app enables
+it only after explicit Photos consent and successful HTTPS readiness checks.
+
 The accepted managed naming scheme is `<node-id>.nodes.lepan.org`. The label is
 an unpadded lowercase base32 encoding of the exact node ID to preserve its case
 and any underscores. Print a node's stable hostname without modifying anything:
@@ -386,29 +410,35 @@ and any underscores. Print a node's stable hostname without modifying anything:
 
 Use `-configure-photo-upload auto` in the configuration command below to select
 that hostname on public port 443. This derives the address only; DNS registration,
-automated ACME issuance and ownership-verified enrollment are not implemented.
+ownership-verified enrollment and unattended DNS/ACME provisioning are not implemented.
 An operator-managed hostname remains supported using an explicit HTTPS URL.
 
-For an existing Linux/nginx node using the managed hostname, the optional
+For an existing Linux/nginx node using its own or the managed hostname, the optional
 `setup-photo-https.sh` installs an exact-host nginx route and a Let's Encrypt
 certificate, enables automatic HTTP-01 renewal, then activates the candidate
 identity binary. It backs up the existing binary/private configuration and
 restores previous routing/configuration if activation fails. It does not restart
 Leither or change other virtual hosts. Port 80 must reach this nginx for HTTP-01;
 public 443 must reach the supplied HTTPS bind. DNS must already point to the node.
-The managed route sets `server_names_hash_bucket_size 128` when nginx has no
-explicit operator setting, so the encoded hostname fits. An existing setting of
-128 or more is retained; a smaller explicit setting is reported before installing
-the route. The added directive is covered by the route's rollback.
+The managed route uses a hostname-sized `server_names_hash_bucket_size` of at
+least 128 when nginx has no explicit operator setting. An existing sufficient
+setting is retained; an insufficient explicit setting is reported before changing
+the route. The added directive is covered by rollback.
 
 ```bash
 sudo bash setup-photo-https.sh /absolute/leither-root service-user \
   /absolute/path/lifedrive-identity-linux-amd64 443 --agree-acme-terms
 ```
 
+Append `--domain photos.example.com` to this explicit form to use an owner
+hostname instead of the generated managed hostname.
+
 `--agree-acme-terms` explicitly accepts Let's Encrypt's subscriber agreement.
-The helper registers without sending a personal email address. If nginx already
-binds HTTPS to a particular local address, pass that address with `:443` instead
+The helper registers without sending a personal email address. Changing domains
+keeps the previous HTTPS route during issuance and preserves its certificate
+copies for rollback. After success, reopen each paired iPhone app to discover the
+new address; previously queued jobs against the old address may need retries.
+If nginx already binds HTTPS to a particular local address, pass that address with `:443` instead
 of bare `443`. The helper is optional operator tooling, not unattended enrollment:
 it still needs administrator access and an existing DNS record. It installs
 Certbot before changing nginx when absent. On current Ubuntu/Debian it uses

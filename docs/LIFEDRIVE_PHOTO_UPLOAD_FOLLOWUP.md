@@ -117,6 +117,20 @@ Do not turn this single observation into an immediate-wakeup guarantee or a
 maximum scheduling delay. Apple schedules work according to network, power and
 device activity. Opening LePan and using Sync now remains the manual option.
 
+## Owner-managed domains — source update
+
+The setup helper now accepts `--domain photos.example.com`, discovers an
+installed Linux identity service and its nginx IPv4 bind, and provisions that
+owner's HTTPS certificate and renewal. It accepts DNS managed by any provider;
+no `lepan.org` record or DNS API credential is needed. The old managed-hostname
+command remains available. Domain changes retain the old route during issuance
+and use separate certificate directories with rollback of the renewal hook.
+See the [owner guide](LIFEDRIVE_OWN_DOMAIN_PHOTO_BACKUP.md).
+
+This additional setup path was statically checked, not activated on MiniPC or
+validated against another live domain. It is not yet published in npm. MiniPC's
+working hostname and cPhone's installed app were not changed for this update.
+
 ## Remaining rollout work
 
 1. Publish a signed App Store update containing the Photos extension. Only
@@ -127,7 +141,11 @@ device activity. Opening LePan and using Sync now remains the manual option.
    isolation. One successful upload does not establish long-term reliability.
 3. General rollout still needs managed per-node DNS/ACME enrollment and a TLS
    pass-through tunnel for restrictive NAT, or an owner-managed HTTPS endpoint.
-   PhotoKit sends original bytes; a TLS-terminating intermediary can read them.
+   Enrollment must be lazy: node installation creates no Cloudflare record. A
+   future service may provision a hostname only after an iPhone is paired and
+   its user explicitly requests photo sync. PhotoKit background upload remains
+   disabled until the paired node confirms HTTPS readiness. PhotoKit sends
+   original bytes; a TLS-terminating intermediary can read them.
 4. Full-body uploads are implemented; IETF resumability is not. A failed large
    video may need retransmission. The ordinary encrypted chunk path is resumable.
 

@@ -581,6 +581,13 @@ preserves a matching existing configuration; a changed plan or destination
 must pass readiness before it can register new jobs. Pending jobs return
 `.processing` so PhotoKit can invoke the extension again to acknowledge receipts.
 
+Photo upload is lazy by design. A new pairing starts with Photos disabled and
+does not create DNS or enable the PhotoKit extension. The user must enable Photos
+in Auto sync and grant access; only after the paired node confirms its HTTPS
+upload endpoint does the app register background photo upload. Any future
+managed DNS service should use that paired opt-in as its provisioning trigger,
+instead of creating records during node installation.
+
 `BackgroundUploadURLBase` is `https://inoku.uk`, the existing app-link website,
 used only as PhotoKit's connectivity probe. It receives no photo bytes or device
 proofs. `lepan.org` remains available for future deep links; its DNS did not

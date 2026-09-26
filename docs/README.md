@@ -6,6 +6,8 @@ and dated verification records. Current status and historical evidence are index
 
 ## Start here: current implementation
 
+- [Use your own domain for iPhone photo backup](LIFEDRIVE_OWN_DOMAIN_PHOTO_BACKUP.md) — Owner DNS, one-command Linux HTTPS setup, renewal and address changes. Implemented in source; installer release pending.
+
 - [Photo-change upload follow-up](LIFEDRIVE_PHOTO_UPLOAD_FOLLOWUP.md) — MiniPC HTTPS and cPhone build 42 are configured; a real iOS background upload succeeded on September 26. App Store rollout, broader device validation and automatic enrollment for other nodes remain open.
 
 - [LePan store naming and setup](LEPAN_STORE_SETUP.md) — Exact app names by store and language, pricing, public support links and reviewer setup.

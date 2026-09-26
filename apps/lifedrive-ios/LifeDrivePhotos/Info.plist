@@ -9,7 +9,8 @@
 <key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
 <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
 <key>LifeDrivePhotosKeychainGroup</key><string>$(AppIdentifierPrefix)uk.inoku.lifedrive.photos</string>
-<key>BackgroundUploadURLBase</key><string>https://lepan.org</string>
+<!-- Connectivity probe only; actual upload addresses come from each paired node. -->
+<key>BackgroundUploadURLBase</key><string>https://inoku.uk</string>
 <key>NSPhotoLibraryUsageDescription</key><string>LePan backs up your photos and videos to your paired node when you enable photo sync.</string>
 <key>EXAppExtensionAttributes</key><dict>
 <key>EXExtensionPointIdentifier</key><string>com.apple.photos.background-upload</string>

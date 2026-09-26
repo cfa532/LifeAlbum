@@ -6,7 +6,7 @@ and dated verification records. Current status and historical evidence are index
 
 ## Start here: current implementation
 
-- [Photo-change upload follow-up](LIFEDRIVE_PHOTO_UPLOAD_FOLLOWUP.md) — Deferred until Apple approval; per-owner node routing, HTTPS and physical-device validation remain open. Prototype is excluded from the normal app build.
+- [Photo-change upload follow-up](LIFEDRIVE_PHOTO_UPLOAD_FOLLOWUP.md) — MiniPC HTTPS and cPhone build 42 are configured; a real iOS background upload succeeded on September 26. App Store rollout, broader device validation and automatic enrollment for other nodes remain open.
 
 - [LePan store naming and setup](LEPAN_STORE_SETUP.md) — Exact app names by store and language, pricing, public support links and reviewer setup.
 

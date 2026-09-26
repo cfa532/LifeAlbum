@@ -9,6 +9,10 @@ struct PhotoBackupConfiguration: Codable, Equatable, Sendable {
     var generation: UInt64
     var origin: String
     var wifiOnly: Bool
+    // Optional for decoding the pre-release prototype; missing bindings force
+    // fresh consent and discovery in the containing app.
+    var nodeID: String? = nil
+    var root: String? = nil
 }
 
 struct PhotoBackupReceipt: Codable, Sendable {
@@ -62,8 +66,19 @@ enum PhotoBackupFailure: LocalizedError {
 }
 
 enum PhotoBackupStore {
-    // The domain is also declared by the extension's BackgroundUploadURLBase.
-    static let origin = "https://lepan.org"
+    // Actual destinations come only from the paired node's authenticated RPC.
+    // BackgroundUploadURLBase is a separate PhotoKit connectivity check.
+    static func uploadOrigin(_ value: String) throws -> URL {
+        guard let parts = URLComponents(string: value), parts.scheme == "https",
+              let host = parts.host, !host.isEmpty, parts.user == nil, parts.password == nil,
+              parts.query == nil, parts.fragment == nil,
+              parts.percentEncodedPath.isEmpty || parts.percentEncodedPath == "/",
+              parts.port.map({ (1...65535).contains($0) }) ?? true,
+              let url = parts.url else {
+            throw PhotoBackupFailure.unavailable("The node needs a valid secure photo upload address.")
+        }
+        return url
+    }
     private static let service = "uk.inoku.lifedrive.photos"
 
     private static func directory() throws -> URL {

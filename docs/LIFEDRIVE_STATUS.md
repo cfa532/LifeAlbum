@@ -1,6 +1,6 @@
 # LifeDrive implementation and staging status
 
-> Local development update (2026-09-22): Scheduled backup checks, encrypted background transfers and opt-in reminders are saved in source. The Photos upload extension is deferred until Apple approval and excluded from the normal app build. See the [follow-up decision and remaining node wiring](LIFEDRIVE_PHOTO_UPLOAD_FOLLOWUP.md). No deployment or device validation is implied.
+> Local development update (2026-09-26): Following App Store approval, the Photos upload extension is integrated and discovers each paired node’s HTTPS destination. MiniPC’s DNS, public TLS, renewal timer and complete photo-upload route are verified. Signed build 42 is installed on cPhone, its enabled status is confirmed, and MiniPC recorded a successful iOS background upload at 08:59:24 Taipei. Broader reliability and multi-node enrollment remain open. See the [rollout status](LIFEDRIVE_PHOTO_UPLOAD_FOLLOWUP.md). The App Store version has not been updated.
 
 > Local development update (2026-09-19): [Hybrid Storage](LIFEDRIVE_HYBRID_STORAGE.md) is implemented and tested in the working tree, and its catalog code was exercised live on minipc with a throwaway identity. It has not been deployed and no drive has been migrated; the published/staging evidence below predates it.
 

@@ -139,7 +139,7 @@ private final class PhotoUploadRunner: @unchecked Sendable {
                 if known[key]?.revision == revision { continue }
                 let item = descriptor(resource, key: key, revision: revision, date: asset.creationDate ?? asset.modificationDate)
                 if active.contains(item.id) { continue }
-                guard created < batchLimit else { return progressed ? .processing : .completed }
+                guard created < batchLimit else { return progressed || !active.isEmpty ? .processing : .failure }
                 let destination = try await api.destination(for: item)
                 try PhotoBackupStore.update { state in
                     guard state.configuration == configuration else { throw CancellationError() }
@@ -156,8 +156,9 @@ private final class PhotoUploadRunner: @unchecked Sendable {
             guard state.configuration == configuration else { throw CancellationError() }
             state.lastCheck = Date()
         }
-        // PhotoKit continues to monitor changes and completed jobs after this.
-        return .completed
+        // Request another invocation when PhotoKit completes outstanding jobs,
+        // so their receipts are acknowledged even without another new photo.
+        return progressed || !active.isEmpty ? .processing : .completed
     }
 
     private static func descriptor(_ resource: PHAssetResource, key: String, revision: String, date: Date?) -> PhotoBackupResource {

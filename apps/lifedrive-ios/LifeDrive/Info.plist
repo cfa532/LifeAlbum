@@ -55,6 +55,8 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>LifeDriveFilesKeychainGroup</key>
 	<string>$(AppIdentifierPrefix)uk.inoku.lifedrive.files</string>
+	<key>LifeDrivePhotosKeychainGroup</key>
+	<string>$(AppIdentifierPrefix)uk.inoku.lifedrive.photos</string>
 	<key>NSCameraUsageDescription</key>
 	<string>LePan uses the camera to scan the sign-in code a browser shows, so you can open LePan there without moving your key.</string>
 	<key>NSPhotoLibraryUsageDescription</key>

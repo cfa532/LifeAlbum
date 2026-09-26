@@ -1297,6 +1297,6 @@
 "Photo-change backup is off." = "照片变化备份已关闭。";
 "Photo-change backup needs iOS 26.5 or later and Full Access to Photos." = "照片变化备份需要 iOS 26.5 或更高版本，并允许访问所有照片。";
 "Connecting photo-change backup to your node…" = "正在连接节点以启用照片变化备份…";
-"Your node needs the secure photo upload address at lepan.org." = "节点需要配置 lepan.org 安全照片上传地址。";
+"Your node needs a secure photo upload address. Regular backup is still available." = "节点需要配置安全的照片上传地址。普通备份仍然可用。";
 "Photo-change backup is enabled. iOS can upload new photos while LePan is closed; timing is controlled by iOS." = "照片变化备份已启用。LePan 关闭时，iOS 也可上传新照片；上传时间由 iOS 决定。";
 "Photo-change backup could not connect. Check the node’s HTTPS setup and open LePan again." = "照片变化备份无法连接。请检查节点的 HTTPS 配置，然后重新打开 LePan。";

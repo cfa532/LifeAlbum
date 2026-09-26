@@ -1297,6 +1297,6 @@
 "Photo-change backup is off." = "写真の変更に応じたバックアップはオフです。";
 "Photo-change backup needs iOS 26.5 or later and Full Access to Photos." = "写真の変更に応じたバックアップには、iOS 26.5以降と写真へのフルアクセスが必要です。";
 "Connecting photo-change backup to your node…" = "写真の変更に応じたバックアップをノードに接続しています…";
-"Your node needs the secure photo upload address at lepan.org." = "ノードにlepan.orgの安全な写真アップロード先を設定してください。";
+"Your node needs a secure photo upload address. Regular backup is still available." = "ノードに安全な写真アップロード先の設定が必要です。通常のバックアップは引き続き利用できます。";
 "Photo-change backup is enabled. iOS can upload new photos while LePan is closed; timing is controlled by iOS." = "写真の変更に応じたバックアップが有効です。LePanを閉じていても新しい写真をアップロードできます。実行時刻はiOSが決めます。";
 "Photo-change backup could not connect. Check the node’s HTTPS setup and open LePan again." = "写真の変更に応じたバックアップに接続できません。ノードのHTTPS設定を確認して、LePanを開き直してください。";

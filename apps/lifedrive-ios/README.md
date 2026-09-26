@@ -541,16 +541,16 @@ current account opens Auto sync. Text deliberately does not assert an unseen
 photo count. Notification presentation remains subject to iOS notification
 permissions, Focus and notification settings.
 
-**Deferred until Apple approval (2026-09-22):** The Photos upload prototype below
-is not embedded in the normal app build, and `PhotoBackupController.isAvailable`
-is `false`. Its node configuration and status UI are inactive. Scheduled checks,
-encrypted background transfers and reminders above remain available. See the
-[follow-up note](../../docs/LIFEDRIVE_PHOTO_UPLOAD_FOLLOWUP.md) before enabling it.
-The fixed lepan.org destination is a prototype limitation, not the deployment
-plan for users who each own their own node.
+**Resumed after App Store approval (2026-09-25):** `LifeDrivePhotos` is now
+embedded in the main app, with its separate Keychain access group. This source
+change needs a new signed app build; it does not change the already distributed
+App Store version. Development-signed 0.7.25 (42) was installed on cPhone on
+September 26; its enabled status and a successful `assetsd` upload to MiniPC
+were observed. See the [rollout status](../../docs/LIFEDRIVE_PHOTO_UPLOAD_FOLLOWUP.md)
+for timestamps and remaining validation.
 
-`LifeDrivePhotos` is an independent ExtensionKit Photos Background Resource Upload
-extension (`com.apple.photos.background-upload`). When explicitly integrated in a future build on iOS 26.5 and later, enabling
+`LifeDrivePhotos` is an ExtensionKit Photos Background Resource Upload extension
+(`com.apple.photos.background-upload`). On iOS 26.5 and later, enabling
 photo sync with **Full Access** registers it after the node authenticates the
 configured HTTPS origin and a signed HTTPS readiness request succeeds. iOS can
 launch this extension after library changes without the containing app running.
@@ -572,15 +572,24 @@ filenames as foreground backup so overlapping pipelines do not create duplicate
 backup entries. Wi-Fi preferences apply to upload requests and, on iOS 27,
 also to PhotoKit's service options.
 
-The declared origin is `https://lepan.org`, shared by the extension's
-`BackgroundUploadURLBase` and `PhotoBackupStore.origin`. Deep links can coexist
-at other paths; this change does not publish a deep-link association file or
-change existing link handling. The domain must route `/v1/photo-control` and
-`/v1/photo-upload/` to the configured node with iOS-trusted TLS. The native
-service's [Photos listener setup](../lifedrive-identity/README.md#photos-background-upload-listener)
-explains the four optional configuration fields. Domain registration alone is
-insufficient. No DNS, certificate, deployment or device provisioning changes
-are performed by this source change.
+Each paired node supplies its own HTTPS upload origin over the existing
+authenticated connection. Stored configuration includes the node and backup
+root alongside account/device scope, consent epoch and content generation.
+Discovery is repeated on a new app process and after an hour when background
+services are refreshed, allowing a node to change its address. A failed recheck
+preserves a matching existing configuration; a changed plan or destination
+must pass readiness before it can register new jobs. Pending jobs return
+`.processing` so PhotoKit can invoke the extension again to acknowledge receipts.
+
+`BackgroundUploadURLBase` is `https://inoku.uk`, the existing app-link website,
+used only as PhotoKit's connectivity probe. It receives no photo bytes or device
+proofs. `lepan.org` remains available for future deep links; its DNS did not
+resolve during the September 25 inspection. Actual `/v1/photo-control` and
+`/v1/photo-upload/` requests go directly to the paired node. The
+[node setup guide](../lifedrive-identity/README.md#configure-an-owners-node)
+provides the validated configuration command. DNS, trusted certificate
+provisioning/renewal and port reachability must be in place on each node;
+managed DNS and automatic tunnels are not implemented yet.
 
 PhotoKit sends original bytes, so this route uses direct TLS rather than the
 existing encrypted RPC envelope. Keep Cloudflare **DNS only** and terminate TLS

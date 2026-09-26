@@ -14,6 +14,7 @@
 	<array>
 		<string>$(AppIdentifierPrefix)uk.inoku.lifedrive</string>
 		<string>$(AppIdentifierPrefix)uk.inoku.lifedrive.files</string>
+		<string>$(AppIdentifierPrefix)uk.inoku.lifedrive.photos</string>
 	</array>
 </dict>
 </plist>

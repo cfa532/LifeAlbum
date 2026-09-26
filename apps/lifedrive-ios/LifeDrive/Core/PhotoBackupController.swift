@@ -5,10 +5,8 @@ import Photos
 /// this object does not need to remain alive for registered uploads to run.
 @MainActor
 final class PhotoBackupController {
-    // Deferred until Apple approval and per-owner node wiring is validated.
-    // The Photos target is also excluded from the containing app's build.
-    // See docs/LIFEDRIVE_PHOTO_UPLOAD_FOLLOWUP.md before changing either gate.
-    static let isAvailable = false
+    // Per-node readiness and full Photos consent still gate registration.
+    static let isAvailable = true
     private struct Plan: Equatable {
         var scope: String
         var credential: HouseholdCredential
@@ -35,10 +33,10 @@ final class PhotoBackupController {
             plan = Plan(scope: scope, credential: credential, generation: generation, root: root, wifiOnly: wifiOnly)
         } else { plan = nil }
         if initialized && plan == desired && credential == lastCredential &&
-            (ready || work != nil || Date().timeIntervalSince(lastAttempt) < 60) { return }
+            (work != nil || Date().timeIntervalSince(lastAttempt) < (ready ? 3600 : 60)) { return }
         let old = desired
         let existing = try? PhotoBackupStore.read().configuration
-        let reusable = plan.map { existing?.scope == $0.scope && existing?.generation == $0.generation && existing?.wifiOnly == $0.wifiOnly && existing?.origin == PhotoBackupStore.origin } ?? false
+        let reusable = plan.map { existing?.scope == $0.scope && existing?.generation == $0.generation && existing?.wifiOnly == $0.wifiOnly && existing?.nodeID == $0.credential.nodeID && existing?.root == $0.root } ?? false
         let revokeCredential = old?.credential ?? credential
         initialized = true
         lastCredential = credential
@@ -54,14 +52,6 @@ final class PhotoBackupController {
             if #available(iOS 26.5, *) { try? PHPhotoLibrary.shared().setUploadJobExtensionEnabled(false) }
         }
         lastAttempt = Date()
-        if #available(iOS 26.5, *), reusable, previous == nil,
-           PHPhotoLibrary.shared().uploadJobExtensionEnabled,
-           let savedAccess = try? PhotoBackupStore.access(), savedAccess.nodeID == credential?.nodeID,
-           savedAccess.seed == credential?.seed {
-            ready = true
-            statusChanged?(L("Photo-change backup is enabled. iOS can upload new photos while LePan is closed; timing is controlled by iOS."))
-            return
-        }
         if plan == nil {
             if enabled {
                 statusChanged?(L("Photo-change backup needs iOS 26.5 or later and Full Access to Photos."))
@@ -87,12 +77,10 @@ final class PhotoBackupController {
                 let reply = try await broker.call("photos.configure", ["enabled": "1", "epoch": epoch])
                 try Task.checkCancellation()
                 guard revision == run else { return }
-                guard reply["upload_origin"]?.stringValue == PhotoBackupStore.origin else {
-                    _ = try? await broker.call("photos.configure", ["enabled": "0"])
-                    throw PhotoBackupFailure.unavailable(L("Your node needs the secure photo upload address at lepan.org."))
-                }
+                let origin = try PhotoBackupStore.uploadOrigin(reply["upload_origin"]?.stringValue ?? "")
                 let config = PhotoBackupConfiguration(scope: plan.scope, epoch: epoch, generation: plan.generation,
-                                                       origin: PhotoBackupStore.origin, wifiOnly: plan.wifiOnly)
+                                                       origin: origin.absoluteString, wifiOnly: plan.wifiOnly,
+                                                       nodeID: plan.credential.nodeID, root: plan.root)
                 try PhotoBackupStore.saveAccess(PhotoBackupAccess(nodeID: plan.credential.nodeID, seed: plan.credential.seed))
                 let savedReceipts = initialReceipts?() ?? [:]
                 try PhotoBackupStore.update { state in
@@ -105,7 +93,10 @@ final class PhotoBackupController {
                 }
                 let api = PhotoBackupAPI(configuration: config, access: PhotoBackupAccess(nodeID: plan.credential.nodeID, seed: plan.credential.seed))
                 defer { api.close() }
-                _ = try await api.call("photos.status", values: [:])
+                let status = try await api.call("photos.status", values: [:])
+                guard status["enabled"] as? Bool == true else {
+                    throw PhotoBackupFailure.unavailable("Photo backup is not enabled on this node.")
+                }
                 guard revision == run else { return }
                 if #available(iOS 27, *) {
                     let options = PHAssetResourceUploadJobOptions()
@@ -118,9 +109,18 @@ final class PhotoBackupController {
                 statusChanged?(L("Photo-change backup is enabled. iOS can upload new photos while LePan is closed; timing is controlled by iOS."))
             } catch {
                 guard revision == run else { return }
-                try? PhotoBackupStore.update { $0.configuration = nil }
-                PhotoBackupStore.clearAccess()
-                statusChanged?(L("Photo-change backup could not connect. Check the node’s HTTPS setup and open LePan again."))
+                // An offline recheck must not discard working jobs or their
+                // credentials. Changed destinations/plans must pass readiness.
+                if !reusable || (try? PhotoBackupStore.read().configuration) != existing {
+                    try? PhotoBackupStore.update { $0.configuration = nil }
+                    PhotoBackupStore.clearAccess()
+                    if #available(iOS 26.5, *) { try? PHPhotoLibrary.shared().setUploadJobExtensionEnabled(false) }
+                }
+                if (error as? HouseholdError)?.message == "photo uploads need a direct HTTPS endpoint on this node" {
+                    statusChanged?(L("Your node needs a secure photo upload address. Regular backup is still available."))
+                } else {
+                    statusChanged?(L("Photo-change backup could not connect. Check the node’s HTTPS setup and open LePan again."))
+                }
             }
             if revision == run { work = nil }
         }

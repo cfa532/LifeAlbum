@@ -1297,6 +1297,6 @@
 "Photo-change backup is off." = "Photo-change backup is off.";
 "Photo-change backup needs iOS 26.5 or later and Full Access to Photos." = "Photo-change backup needs iOS 26.5 or later and Full Access to Photos.";
 "Connecting photo-change backup to your node…" = "Connecting photo-change backup to your node…";
-"Your node needs the secure photo upload address at lepan.org." = "Your node needs the secure photo upload address at lepan.org.";
+"Your node needs a secure photo upload address. Regular backup is still available." = "Your node needs a secure photo upload address. Regular backup is still available.";
 "Photo-change backup is enabled. iOS can upload new photos while LePan is closed; timing is controlled by iOS." = "Photo-change backup is enabled. iOS can upload new photos while LePan is closed; timing is controlled by iOS.";
 "Photo-change backup could not connect. Check the node’s HTTPS setup and open LePan again." = "Photo-change backup could not connect. Check the node’s HTTPS setup and open LePan again.";

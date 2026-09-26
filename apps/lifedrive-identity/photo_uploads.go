@@ -14,7 +14,6 @@ import (
 	"log"
 	"net"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -28,13 +27,12 @@ func (s *service) startPhotoUploadServer() (*http.Server, error) {
 	if s.cfg.PhotoUploadURL == "" && s.cfg.PhotoUploadListen == "" && s.cfg.PhotoUploadTLSCert == "" && s.cfg.PhotoUploadTLSKey == "" {
 		return nil, nil
 	}
-	origin, err := url.Parse(s.cfg.PhotoUploadURL)
-	if err != nil || origin.Scheme != "https" || origin.Host == "" || origin.User != nil || origin.RawQuery != "" || origin.Fragment != "" || (origin.Path != "" && origin.Path != "/") || s.cfg.PhotoUploadListen == "" {
-		return nil, errors.New("photo_upload_url must be an HTTPS origin with a dedicated photo_upload_listen address")
-	}
-	certificate, err := tls.LoadX509KeyPair(s.cfg.PhotoUploadTLSCert, s.cfg.PhotoUploadTLSKey)
+	origin, err := photoUploadOrigin(s.cfg.PhotoUploadURL, s.cfg.PhotoUploadListen)
 	if err != nil {
-		return nil, fmt.Errorf("photo upload TLS configuration: %w", err)
+		return nil, err
+	}
+	if _, err := photoUploadCertificate(s.cfg, origin); err != nil {
+		return nil, err
 	}
 	directory := filepath.Join(s.cfg.StateDir, "photo-incoming")
 	entries, err := os.ReadDir(directory)
@@ -53,8 +51,15 @@ func (s *service) startPhotoUploadServer() (*http.Server, error) {
 		return nil, err
 	}
 	server := &http.Server{Handler: http.HandlerFunc(s.photoUpload), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second,
-		MaxHeaderBytes: 16384, TLSConfig: &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{certificate}}}
+		MaxHeaderBytes: 16384, TLSConfig: &tls.Config{MinVersion: tls.VersionTLS13,
+			// Renewal replaces node-local files. Load the current pair on each
+			// handshake so renewal never requires restarting users' transfers.
+			GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+				return photoUploadCertificate(s.cfg, origin)
+			}}}
+	s.photoReady = true
 	go func() {
+		defer func() { s.mu.Lock(); s.photoReady = false; s.mu.Unlock() }()
 		if err := server.Serve(tls.NewListener(listener, server.TLSConfig)); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Printf("Photo upload listener stopped: %v", err)
 		}
@@ -88,7 +93,7 @@ func (s *service) photoBackupOperation(u *user, d *device, r request) (any, erro
 			d.PhotoBackupEpoch = ""
 			return map[string]any{"enabled": false}, s.save()
 		}
-		if s.cfg.PhotoUploadURL == "" {
+		if !s.photoReady {
 			return nil, errors.New("photo uploads need a direct HTTPS endpoint on this node")
 		}
 		if v["content_generation"] != fmt.Sprint(u.ContentGeneration) {
@@ -182,6 +187,10 @@ func (s *service) photoUpload(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/v1/photo-control" {
 		if r.Method != "POST" {
 			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		if err := http.NewResponseController(w).SetReadDeadline(time.Now().Add(30 * time.Second)); err != nil {
+			w.WriteHeader(http.StatusServiceUnavailable)
 			return
 		}
 		raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 16384))

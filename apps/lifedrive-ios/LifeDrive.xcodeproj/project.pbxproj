@@ -270,12 +270,14 @@
 				A1000020 /* Frameworks */,
 				A1000042 /* Resources */,
 				B1000003 /* Embed App Extensions */,
+				E1000003 /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
 				B1000005 /* PBXTargetDependency */,
 				D1000005 /* PBXTargetDependency */,
+				E1000005 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				A1000010 /* LifeDrive */,

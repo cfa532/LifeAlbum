@@ -361,45 +361,119 @@ The reset advances the content generation and releases every catalog reference.
 
 ## Photos background upload listener
 
-**Prototype, deferred until Apple approval (2026-09-22).** The normal iOS app
-build does not embed or enable this extension. Do not configure lepan.org for
-all users: each user owns their node. The following describes the prototype,
-not a finished general deployment. Read the
-[follow-up note](../../docs/LIFEDRIVE_PHOTO_UPLOAD_FOLLOWUP.md) before enabling it.
+**Resumed after App Store approval (2026-09-25).** Each phone discovers its own
+node's upload origin over the existing authenticated connection. No fixed
+hostname receives every household's photos. The newly embedded extension still
+requires a new signed iOS build; approval of the previous app does not install it.
+See the [rollout status](../../docs/LIFEDRIVE_PHOTO_UPLOAD_FOLLOWUP.md).
 
 The iOS Photos extension requires a direct, publicly trusted HTTPS destination.
-It cannot send the encrypted chunk RPC format, so this optional listener receives
-original asset bodies. The default Leither RPC listener and discovery behavior
-stay the same when the following fields are absent. Add these fields to the
-existing private identity-service configuration (preserve every existing field):
+It sends original asset bodies, so this optional listener accepts TLS only. The
+ordinary encrypted RPC path remains available without this listener and also
+continues if the optional listener fails to start. The phone enables Photos jobs
+only after the node advertises its address and an authenticated HTTPS request
+succeeds.
 
-```json
-{
-  "photo_upload_url": "https://lepan.org",
-  "photo_upload_listen": "0.0.0.0:8443",
-  "photo_upload_tls_cert": "/node-local/path/fullchain.pem",
-  "photo_upload_tls_key": "/node-local/path/privkey.pem"
-}
+### Configure an owner's node
+
+The accepted managed naming scheme is `<node-id>.nodes.lepan.org`. The label is
+an unpadded lowercase base32 encoding of the exact node ID to preserve its case
+and any underscores. Print a node's stable hostname without modifying anything:
+
+```bash
+./lifedrive-identity-linux-amd64 -config /absolute/path/identity.json -photo-upload-hostname
 ```
 
-These are configuration examples, not supplied certificates. Point lepan.org's
-Cloudflare DNS record directly at this node (**DNS only**, not the HTTP proxy),
-provide a certificate trusted by iOS, and map public TCP 443 to this listener.
-A layer-4 TLS pass-through router may share port 443 with other hostnames.
-If deep links also use this hostname, an operator-managed HTTPS router must
-route the two photo paths to this TLS listener and serve the association file
-and deep-link pages separately. The listener returns 404 for unrelated paths;
-it is not a website or deep-link server. A reverse proxy terminating TLS can
-read original photo bytes and must be within the intended trust boundary.
-Cloudflare Origin CA certificates alone are not trusted by direct iOS clients.
-Reload/restart only the identity service after its binary/configuration or
-certificate changes; never restart Leither as part of this setup.
+Use `-configure-photo-upload auto` in the configuration command below to select
+that hostname on public port 443. This derives the address only; DNS registration,
+automated ACME issuance and ownership-verified enrollment are not implemented.
+An operator-managed hostname remains supported using an explicit HTTPS URL.
 
-The source does not configure DNS, request certificates, open firewall ports,
-change the installer configuration or deploy this listener. The iOS extension
-currently declares exactly `https://lepan.org`; other households/destinations
-need matching app configuration and PhotoKit validation, not silent routing of
-all households through this domain.
+For an existing Linux/nginx node using the managed hostname, the optional
+`setup-photo-https.sh` installs an exact-host nginx route and a Let's Encrypt
+certificate, enables automatic HTTP-01 renewal, then activates the candidate
+identity binary. It backs up the existing binary/private configuration and
+restores previous routing/configuration if activation fails. It does not restart
+Leither or change other virtual hosts. Port 80 must reach this nginx for HTTP-01;
+public 443 must reach the supplied HTTPS bind. DNS must already point to the node.
+The managed route sets `server_names_hash_bucket_size 128` when nginx has no
+explicit operator setting, so the encoded hostname fits. An existing setting of
+128 or more is retained; a smaller explicit setting is reported before installing
+the route. The added directive is covered by the route's rollback.
+
+```bash
+sudo bash setup-photo-https.sh /absolute/leither-root service-user \
+  /absolute/path/lifedrive-identity-linux-amd64 443 --agree-acme-terms
+```
+
+`--agree-acme-terms` explicitly accepts Let's Encrypt's subscriber agreement.
+The helper registers without sending a personal email address. If nginx already
+binds HTTPS to a particular local address, pass that address with `:443` instead
+of bare `443`. The helper is optional operator tooling, not unattended enrollment:
+it still needs administrator access and an existing DNS record. It installs
+Certbot before changing nginx when absent. On current Ubuntu/Debian it uses
+only the distribution's deb822 source file for the package commands, preserving
+signature checks and existing repository configuration; unrelated broken
+third-party repositories do not block this installation. Certificate keys stay
+node-local, and renewal reloads nginx without restarting Leither or identity.
+The upstream TLS route retains certificate and hostname verification and allows
+a chain depth of 4 for cross-signed intermediates. Setup retries the complete
+HTTPS route after reload, requiring the expected 405 for an unsigned control
+request before reporting success.
+
+For an owner-managed certificate, a different platform or another HTTPS router:
+
+1. Choose a hostname for that node, such as `photos.owner.example`. Point it
+   directly at the owner's node (**DNS only** when using Cloudflare), and make
+   the advertised TCP port reachable. Do not reuse the deep-link hostname for
+   all users. A high public port is allowed, for example
+   `https://photos.owner.example:8443`; map it to the dedicated listener.
+2. Obtain a public certificate and full chain for that hostname using an ACME
+   client with automatic renewal. DNS-01 works when the ISP blocks ports 80/443,
+   but does not make a blocked upload port reachable. Keep its private key on
+   the node, readable only by the identity-service account. Self-signed and
+   Cloudflare Origin CA certificates are insufficient for direct iOS clients.
+3. With the updated identity binary, run the following as the service account.
+   Replace the example paths and hostname with that node's actual values:
+
+```bash
+./lifedrive-identity-linux-amd64 \
+  -config /absolute/leither-root/.lifedrive-household/identity.json \
+  -configure-photo-upload https://photos.owner.example \
+  -photo-upload-listen 0.0.0.0:8443 \
+  -photo-upload-cert /node-local/path/fullchain.pem \
+  -photo-upload-key /node-local/path/privkey.pem
+```
+
+The command validates the origin, listener address, matching key, certificate
+hostname, validity and local system trust before atomically saving the four
+`photo_upload_*` fields. Existing fields and account data are preserved. No
+private configuration or key is printed. This command does not obtain a
+certificate or change DNS/router settings.
+
+4. Restart **only LifeDrive identity** to load the binary/configuration. On
+   Linux: `sudo systemctl restart lifedrive-identity`. On macOS:
+   `sudo launchctl kickstart -k system/uk.inoku.lifedrive-identity`.
+   Do not restart Leither. After later certificate renewals, keep the renewed
+   full chain/key at the same paths: new TLS handshakes load the current pair
+   automatically. No service restart is needed for certificate renewal.
+5. In a signed app build containing `LifeDrivePhotos`, enable photo sync with
+   Full Access. The app discovers this origin automatically; users do not enter
+   a second server address. Confirm the photo-change status says enabled.
+
+For restrictive NAT, a TCP tunnel with TLS terminating on the owner's node is
+still needed. Managed DNS/ACME and automatic tunnel enrollment are not yet
+implemented. A layer-4 router may share public 443 by hostname; a reverse proxy
+terminating TLS can read the originals and must be within the owner's trust
+boundary. The Photos listener serves only `/v1/photo-control` and
+`/v1/photo-upload/`; it is not a website or deep-link server.
+
+`BackgroundUploadURLBase` uses the existing `https://inoku.uk` website solely
+for PhotoKit's connectivity check. It receives no originals or signed device
+requests. Actual uploads use the per-node address above. cPhone build 42 on
+iOS 26.6.2 completed a system-managed upload to MiniPC on September 26 with
+these differing hosts. See the rollout record for the evidence and remaining
+device-validation scope.
 
 The containing app enables the device's photo consent epoch through the existing
 signed node connection. `/v1/photo-control` accepts only signed `photos.status`,

@@ -1,76 +1,152 @@
-# Photo-change uploads: follow up after Apple approval
+# Photo-change uploads: rollout after Apple approval
 
-Decision recorded 2026-09-22: the user wants the app approved by Apple before
-continuing work on general photo-change uploads and node connectivity. Keep
-this work deferred; this note is not authorization to deploy it or change DNS.
+The user reported App Store approval/distribution of LePan on 2026-09-25 and
+asked to resume auto-backup configuration. This supersedes the September 22
+deferral. The approved app excluded the Photos extension, so server setup alone
+cannot enable photo-change launches in that installed version: a new signed
+app update is required. Build 42 is now installed on cPhone, and a real iOS
+background upload to MiniPC was observed on September 26. The App Store
+distribution has not been updated.
 
-## Current release boundary
+## Implemented in source
 
-- `LifeDrivePhotos` and the optional native Photos upload listener are saved
-  prototypes. The extension is **not a dependency of, or embedded in, the normal
-  LifeDrive app target**. Its independent Xcode target remains available.
-- `PhotoBackupController.isAvailable` is `false`. Its configuration, shared
-  receipt reads/writes, node calls and Photos-specific status UI are inactive.
-- The main app does not request the prototype's Photos Keychain access group.
-- Normal opt-in Photos/Files backup, user-started continued processing,
-  scheduled backup checks, encrypted background URLSession transfers and
-  optional local reminders remain available. None needs lepan.org routing.
-- Existing node configuration is unchanged. The optional listener does not
-  open a port without its four explicit configuration fields.
-- No DNS, certificate, installed app, running node or App Store submission was
-  changed as part of saving this work. No release/version bump was requested.
+- The main app embeds `LifeDrivePhotos` and shares its separate Photos Keychain
+  group. iOS 26.5+, Full Access, enabled photo sync and a successful authenticated
+  HTTPS readiness request are still required before registration.
+- Each phone obtains its destination from its own paired node's authenticated
+  RPC. No common upload origin is hardcoded. Persisted jobs/configuration are
+  bound to account/device scope, node, backup root, generation and consent epoch.
+- A new app process re-discovers the endpoint. Long-lived controllers recheck
+  when services refresh after an hour. A transient failure preserves matching
+  existing jobs; configuration changes require a successful readiness check.
+- The extension returns `.processing` while uploads are outstanding so it can
+  receive completion callbacks without waiting for another photo to be taken.
+- The node has a validated `-configure-photo-upload` command that preserves
+  existing private configuration, verifies the hostname/certificate/key, and
+  saves only the four optional Photos settings. A Photos listener startup
+  failure no longer stops ordinary identity/Files/encrypted backup service.
+- Certificate renewal is picked up on new TLS handshakes without restarting
+  the identity service. ACME issuance/renewal itself remains operator-managed.
+- The existing `https://inoku.uk` website is PhotoKit's connectivity probe only.
+  HTTPS HEAD returned 200 on September 25. No originals, upload permits or
+  device proofs go to that probe. Actual uploads use the paired node's origin.
+- Older iOS, Limited Access and nodes without HTTPS retain ordinary backup,
+  scheduled checks, encrypted background transfers and optional reminders.
 
-## Required architecture
+## First live node and remaining work
 
-The general product model is **each user owns their own node**. Each phone must
-upload to its paired owner's node. Do not direct all users' originals to one
-shared LePan node, and do not require each user to edit the lepan.org DNS record.
+The user accepted `<node-id>.nodes.lepan.org` for internal use. Use a lowercase,
+unpadded base32 encoding of the exact 27-character node ID for the label: native
+IDs are case-sensitive and may contain underscores, so simple lowercasing is
+unsafe. The node command `-photo-upload-hostname -config <path>` derives this
+address without changing configuration; `-configure-photo-upload auto` uses it
+once the matching DNS and certificate exist. This is deterministic address
+selection, not yet automatic DNS registration or ACME issuance.
 
-`lepan.org` is registered at Cloudflare and is intended for deep links. The
-prototype mistakenly uses it as a fixed upload destination. Its hardcoded
-`PhotoBackupStore.origin`, controller equality check, and server setup example
-must be replaced before the extension is enabled for general use.
+The user signed into Cloudflare. Its lepan.org zone was active with no DNS
+records; the first DNS-only A record is now saved and verified in the dashboard:
+`gvkfmtlzizvs2rdtkvedq3s7izsumojsg5huk322knna.nodes.lepan.org` points to MiniPC.
+The domain root/deep-link records were not changed.
 
-After Apple approval:
+MiniPC's administrator activation completed on September 26. The updated
+identity binary is installed, its dedicated TLS listener is bound to
+`127.0.0.1:8443`, and nginx has an exact-host route on `192.168.5.4:443`.
+Let's Encrypt issued the matching certificate, expiring December 24, 2026;
+Certbot's renewal timer and certificate-copy hook are installed. Leither was
+not restarted. The existing identity service and nginx remain active.
 
-1. Verify PhotoKit's `BackgroundUploadURLBase` behavior on supported physical
-   iPhones. Apple calls it network-access validation; the YAIIU author reports
-   that it can be a fixed connectivity address while actual upload jobs use
-   user-selected servers. Treat that as implementation evidence, not an Apple
-   guarantee. Do not assume wildcard domains or redirects are supported.
-2. Obtain the node's upload destination through the existing authenticated
-   pairing/discovery connection. Bind persisted jobs, credentials, receipts
-   and retries to that node, account, device and content generation.
-3. Design automatic trusted HTTPS provisioning and renewal. Possible choices
-   include an owner-supplied domain or managed per-node subdomains. No DNS or
-   certificate infrastructure has been implemented for this yet.
-4. Resolve reachability for dynamic addresses, LAN operation and restrictive
-   NAT. Any proposed tunnel should preserve TLS to the owner's node. PhotoKit
-   uploads original resource bodies: the current encrypted RPC envelope cannot
-   simply be substituted, and a TLS-terminating intermediary can read originals.
-5. Verify job completion/acknowledgement scheduling, expiration and retry,
-   duplicate suppression, Wi-Fi policy, Live Photos, large-video interruption,
-   permission changes, sign-out, Stop sync, resets and account isolation. The
-   current receiver supports full-body uploads; IETF resumability is unfinished.
-6. Re-enable deliberately: restore the main target's Photos dependency and
-   `Embed Foundation Extensions` phase; restore the Photos Keychain access
-   group and `LifeDrivePhotosKeychainGroup` Info.plist entry; provision/sign the
-   extension; enable the controller gate only after node wiring is ready.
+The public HTTPS route was independently verified on September 26 after the
+operator completed the corrected repair. An unsigned request from outside the
+node returns the expected 405, with normal certificate and hostname verification.
+The direct backend also returns 405. nginx's upstream verification depth is now
+4 for the issued cross-signed chain; certificate verification remains enabled.
+nginx and identity are active, and the certificate-renewal timer is enabled.
 
-Device execution and regression tests require a separate explicit user request
-under this repository's workflow. Compile success does not establish PhotoKit
-scheduling reliability, production routing, or Apple acceptance.
+The first repair had checked immediately after reload, reached an old nginx
+worker and rolled back too soon. The corrected repair retries for readiness.
+The reusable setup source also checks the complete frontend-to-backend route
+with bounded retries rather than checking only the direct backend.
+
+The reusable setup helper also handles the long hostname's nginx hash bucket
+and scopes Certbot installation to signed distribution sources when available,
+so the unrelated broken Ookla repository does not block setup. Certbot 2.9.0
+and six dependencies were installed without upgrading/removing existing packages
+or changing system repository configuration. Staged helper checksums match the
+local source. Operator backups remain in the node's private setup directories.
+
+A development-signed Release build 42 with the Photos extension has compiled and
+passed code-signature verification and was installed on cPhone on September 26.
+The device installer reported success for `uk.inoku.lifedrive`. It has not been
+submitted to App Store. The paired cPhone reports iOS 26.6.2, meeting the
+extension's 26.5 minimum. The build used `CURRENT_PROJECT_VERSION=42` at build
+time; the project's default build number remains 41.
+
+The existing Inoku registry only reserves web aliases; it does not verify
+ownership of a node for DNS/certificate issuance. Before opening automated
+registration, implement ownership proof, replay and abuse protection, per-node
+DNS/challenge scope and certificate renewal. Never ship the zone-wide Cloudflare
+credential to household nodes.
+
+## Observed background upload — September 26, 2026
+
+The user's 08:51 screenshot of Auto sync showed “照片变化备份已启用”
+(photo-change backup enabled), Wi-Fi only enabled and reminders off. This status
+is shown beneath the Wi-Fi switch, below the Photos and iOS Files sections.
+It is set only after authenticated node readiness and PhotoKit registration
+succeed.
+
+After the user took a new photo, read-only inspection of MiniPC's nginx access
+log found the following sequence. Times are Asia/Taipei (UTC+08:00):
+
+| Time | Observed request | Result |
+| --- | --- | --- |
+| 08:58:59 | Containing app `LifeDrive/42` → photo control | HTTP 200 |
+| 08:59:17 | Photos extension `LifeDrivePhotos/42` → photo control | HTTP 200 |
+| 08:59:24 | iOS `assetsd` → photo upload | HTTP 201 |
+| 08:59:25 | Photos extension `LifeDrivePhotos/42` → photo control | HTTP 200 |
+
+This establishes that the installed extension and iOS system uploader completed
+a photo-resource upload through MiniPC's HTTPS route. It also demonstrates that
+the separate `inoku.uk` connectivity probe and per-node upload destination work
+on this device. The follow-up control request succeeded; the access log alone
+does not identify its operation or prove PhotoKit removed the completed job.
+
+The exact asset was not matched against the user's new photo, and the capture
+time and containing-app termination state were not independently measured.
+Do not turn this single observation into an immediate-wakeup guarantee or a
+maximum scheduling delay. Apple schedules work according to network, power and
+device activity. Opening LePan and using Sync now remains the manual option.
+
+## Remaining rollout work
+
+1. Publish a signed App Store update containing the Photos extension. Only
+   cPhone has received the development-signed 0.7.25 (42) build.
+2. With explicit permission for device tests, verify repeated new-photo uploads
+   while the app is closed, PhotoKit job acknowledgement, Wi-Fi policy, Live
+   Photos, retries, permission changes, stop/sign-out/reset and node/account
+   isolation. One successful upload does not establish long-term reliability.
+3. General rollout still needs managed per-node DNS/ACME enrollment and a TLS
+   pass-through tunnel for restrictive NAT, or an owner-managed HTTPS endpoint.
+   PhotoKit sends original bytes; a TLS-terminating intermediary can read them.
+4. Full-body uploads are implemented; IETF resumability is not. A failed large
+   video may need retransmission. The ordinary encrypted chunk path is resumable.
+
+## Validation
+
+The iPhone Release build with the Photos extension, native identity Go build,
+and Linux/amd64 cross-build passed. Packaging inspection confirmed the Share and
+Files extensions remain present and `Extensions/LifeDrivePhotos.appex` is embedded
+with the expected connectivity probe and Keychain group. Plist/localization
+syntax, shell syntax and Git diff checks passed. Existing FilesView/AppIntents
+warnings remain. No automated tests were run. The user operated the installed
+app and took a photo; subsequent read-only server inspection recorded the
+successful background upload above. Public TLS, authenticated readiness and one
+real system-managed upload are confirmed; the broader device scenarios remain
+unverified.
 
 ## References
 
-Validation when saving this decision: a clean Release build for the iPhone
-target (`CODE_SIGNING_ALLOWED=NO`) and the native identity-service Go build
-passed. Inspection of the resulting app confirmed only the existing Share and
-Files extensions were embedded, with no Photos Keychain configuration. Plist,
-localization and Git diff checks passed. No tests, device installation or runtime
-verification were performed; these checks are not a no-regressions guarantee.
-
 - [Apple: uploading asset resources in the background](https://developer.apple.com/documentation/photokit/uploading-asset-resources-in-the-background)
-- [YAIIU implementation and connectivity requirement](https://github.com/FawenYo/YAIIU)
-- [Developer's report about differing destination URLs](https://github.com/immich-app/immich/discussions/23245)
+- [YAIIU connectivity requirement](https://github.com/FawenYo/YAIIU)
+- [Developer report about differing destination URLs](https://github.com/immich-app/immich/discussions/23245)
 - [Existing direct node discovery](LIFEDRIVE_REACHING_A_NODE.md)

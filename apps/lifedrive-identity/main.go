@@ -50,6 +50,7 @@ type config struct {
 	IsolatedUpstream bool `json:"isolated_upstream"`
 }
 type service struct {
+	photoReady  bool // guarded by mu once the listener starts
 	tunnelKey   *ecdh.PrivateKey
 	mu          sync.Mutex
 	cfg         config
@@ -119,6 +120,11 @@ type ticket struct {
 func main() {
 	configureRoot := flag.String("configure-node", "", "prepare local Leither transport configuration")
 	configPath := flag.String("config", "", "private configuration file")
+	photoOrigin := flag.String("configure-photo-upload", "", "configure an HTTPS photo origin, or auto for this node's nodes.lepan.org address")
+	photoHostname := flag.Bool("photo-upload-hostname", false, "print this node's managed Photos hostname without changing configuration")
+	photoListen := flag.String("photo-upload-listen", "0.0.0.0:8443", "dedicated photo TLS listener address")
+	photoCert := flag.String("photo-upload-cert", "", "absolute path to the public TLS full chain")
+	photoKey := flag.String("photo-upload-key", "", "absolute path to the node-local TLS private key")
 	issueSetup := flag.Bool("issue-setup", false, "write a new one-time setup invitation to stdout, then exit")
 	issueReview := flag.String("issue-review", "", "issue a reusable invitation for a new isolated demo user; review_enrollment must be enabled")
 	inspectContent := flag.Bool("inspect-drive-content", false, "report content container counts and version history without reading file contents")
@@ -126,6 +132,26 @@ func main() {
 	resetMode := flag.String("reset-mode", "rebuild", "after reset: rebuild existing backups, or empty until each device resumes")
 	markReset := flag.String("record-completed-reset", "", "record a previously completed content.reset event on this exact node, without deleting content")
 	flag.Parse()
+	if *photoHostname {
+		if *photoOrigin != "" || *configureRoot != "" || *issueSetup || *issueReview != "" || *inspectContent || *resetContent != "" || *markReset != "" {
+			log.Fatal("print the photo hostname separately from other maintenance operations")
+		}
+		host, err := configuredPhotoHostname(*configPath)
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println(host)
+		return
+	}
+	if *photoOrigin != "" {
+		if *configureRoot != "" || *issueSetup || *issueReview != "" || *inspectContent || *resetContent != "" || *markReset != "" {
+			log.Fatal("configure photo uploads separately from other maintenance operations")
+		}
+		if err := configurePhotoUpload(*configPath, *photoOrigin, *photoListen, *photoCert, *photoKey); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if *markReset != "" {
 		if err := resetDriveContent(*configPath, *markReset, *resetMode, true); err != nil {
 			log.Fatal(err)
@@ -262,7 +288,9 @@ func start(path string, issue bool, reviewName string) error {
 	}
 	photoServer, err := s.startPhotoUploadServer()
 	if err != nil {
-		return err
+		// An optional Photos endpoint must not take ordinary Files, pairing or
+		// encrypted backup offline if its certificate or port needs repair.
+		log.Printf("Photo uploads unavailable; ordinary service continues: %v", err)
 	}
 	if photoServer != nil {
 		defer photoServer.Close()

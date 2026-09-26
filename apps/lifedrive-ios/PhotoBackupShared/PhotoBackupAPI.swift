@@ -18,6 +18,7 @@ final class PhotoBackupAPI: NSObject, URLSessionTaskDelegate, @unchecked Sendabl
 
     func call(_ operation: String, values: [String: String]) async throws -> [String: Any] {
         try PhotoBackupStore.require(configuration)
+        guard configuration.nodeID == access.nodeID else { throw CancellationError() }
         var values = values
         values["epoch"] = configuration.epoch
         values["content_generation"] = String(configuration.generation)
@@ -26,7 +27,8 @@ final class PhotoBackupAPI: NSObject, URLSessionTaskDelegate, @unchecked Sendabl
         let bytes = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys, .withoutEscapingSlashes])
         let key = try Curve25519.Signing.PrivateKey(rawRepresentation: access.seed)
         var signed = Data("lifedrive-request/v1\n".utf8); signed.append(bytes)
-        var request = URLRequest(url: URL(string: configuration.origin + "/v1/photo-control")!)
+        let origin = try PhotoBackupStore.uploadOrigin(configuration.origin)
+        var request = URLRequest(url: origin.appendingPathComponent("v1/photo-control"))
         request.httpMethod = "POST"; request.httpBody = bytes; request.timeoutInterval = 15
         request.allowsCellularAccess = !configuration.wifiOnly
         request.allowsExpensiveNetworkAccess = !configuration.wifiOnly
@@ -47,9 +49,10 @@ final class PhotoBackupAPI: NSObject, URLSessionTaskDelegate, @unchecked Sendabl
 
     func destination(for resource: PhotoBackupResource) async throws -> URLRequest {
         let result = try await call("photos.prepare", values: resource.values)
+        let origin = try PhotoBackupStore.uploadOrigin(configuration.origin)
         guard let address = result["url"] as? String, let url = URL(string: address),
-              url.scheme == "https", url.host == URL(string: configuration.origin)?.host,
-              url.port == URL(string: configuration.origin)?.port, url.user == nil, url.password == nil,
+              url.scheme == "https", url.host == origin.host,
+              (url.port ?? 443) == (origin.port ?? 443), url.user == nil, url.password == nil,
               url.query == nil, url.fragment == nil, url.path.hasPrefix("/v1/photo-upload/"),
               let token = result["token"] as? String else {
             throw PhotoBackupFailure.unavailable("The node returned an unexpected photo upload address.")

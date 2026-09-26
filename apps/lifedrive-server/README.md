@@ -86,6 +86,16 @@ requires that same CID to exist in the node's content store, attaches it to the
 deterministic package MiMei, and publishes that MiMei. The staging APK can be
 removed afterward.
 
+The official LifeDrive publisher's package MiMei is
+`JddQDJa_hCrWIdWoO6tZ48oJ1Zd`. LifeDrive 0.7.43 published Android 0.1.17 (19)
+there with CID `QmeQphu1BcPwrYfdn7Qdm7Ss8HRa75w1FVkD3VPXQFVB7J`, size
+6,261,442 bytes, and SHA-256
+`04a2e403c4e6b6094a55a9432ec5324bcaf10ab48ed6a7e818adfe02c3ade992`.
+`android_update_providers` orders public IPv4 providers before LAN providers,
+then public IPv6 and finally overlay or other private routes. This keeps Android
+`DownloadManager` from choosing an unreachable CGNAT or VPN address when a
+direct public provider is available.
+
 Clients only offer a greater Android `versionCode`. Before installation they
 verify the completed download's byte count, SHA-256, Android package name and
 version code. Android still enforces the signing identity. Set `enabled` to

@@ -225,6 +225,22 @@ Background checks on the Pixel 9 emulator (Android 16), 2026-09-16:
   loading indicator or a repeated upload-complete toast. The connection failure
   produced the brief saved-files notice, and networking was restored afterward.
 
+Direct-update acceptance on the Huawei Mate30, 2026-09-26:
+
+- The installed direct build detected Android 0.1.17 (19) from LifeDrive 0.7.43
+  and downloaded the immutable APK through Android `DownloadManager` from the
+  package MiMei `JddQDJa_hCrWIdWoO6tZ48oJ1Zd`.
+- The downloaded 6,261,442-byte APK matched CID
+  `QmeQphu1BcPwrYfdn7Qdm7Ss8HRa75w1FVkD3VPXQFVB7J` and SHA-256
+  `04a2e403c4e6b6094a55a9432ec5324bcaf10ab48ed6a7e818adfe02c3ade992`.
+- Huawei's installer required its unverified-app acknowledgement and the
+  phone's lock-screen PIN, then replaced Android 0.1.16 (18) with 0.1.17 (19).
+  Package inspection retained the original `firstInstallTime` and recorded a
+  new `lastUpdateTime`, confirming an in-place upgrade rather than a reinstall.
+- The first transfer exposed an unreachable overlay provider being preferred
+  over the public node. LifeDrive 0.7.43 corrected provider ordering; the retry
+  selected the reachable public IPv4 provider and completed successfully.
+
 Tweet's `TweetFeedViewModel`, `TweetWorker` and `MainFeedCheckWorker` were reviewed
 as references for persistent WorkManager jobs, URI grants and independent UI
 status. LifeDrive keeps its own encrypted protocol and resumable offsets.

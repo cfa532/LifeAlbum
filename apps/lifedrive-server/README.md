@@ -77,11 +77,14 @@ The authoritative flag and package metadata live in the published
 
 For publication, put the signed APK at
 `<Leither root>/lifeDrive.android-update.apk` on the application-publishing
-node, publish the server release containing its exact size, SHA-256 and CID,
-then invoke `android_update_publish` on that node. The entry takes no package
-argument: it imports the fixed staging filename, requires its size and resulting
-CID to match the release metadata, attaches it to the deterministic package
-MiMei, and publishes that MiMei. The staging APK can be removed afterward.
+node, import it with `./Leither ipfs add lifeDrive.android-update.apk`, and
+require the returned CID to match the release manifest. Publish the server
+release containing that exact size, SHA-256 and CID, then invoke
+`android_update_publish` on that node. The entry takes no package argument: it
+requires the fixed staging file's size and SHA-256 to match the release,
+requires that same CID to exist in the node's content store, attaches it to the
+deterministic package MiMei, and publishes that MiMei. The staging APK can be
+removed afterward.
 
 Clients only offer a greater Android `versionCode`. Before installation they
 verify the completed download's byte count, SHA-256, Android package name and

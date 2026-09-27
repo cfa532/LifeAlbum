@@ -21,7 +21,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 )
 
@@ -246,7 +245,7 @@ func start(path string, issue bool, reviewName string) error {
 		return err
 	}
 	defer lock.Close()
-	if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+	if err = lockFileExclusive(lock); err != nil {
 		return errors.New("identity service is already running; stop it before issuing setup")
 	}
 	fingerprint := ""

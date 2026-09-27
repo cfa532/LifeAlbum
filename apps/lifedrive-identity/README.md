@@ -90,7 +90,7 @@ build, see [staging status](../../docs/LIFEDRIVE_STATUS.md#deployment-boundary).
 Use the [installer release runbook](../../docs/LIFEDRIVE_NPM_INSTALLER_RELEASE.md)
 for publishing; a direct service-binary update does not publish an npm upgrade.
 
-The helper discovers the running node's ID and local port, preserves the published app MID, creates private configuration under `<Leither root>/.lifedrive-household/`, and prints a ten-minute setup invitation. On Linux it installs and starts **only** `lifedrive-identity.service` through sudo, under the invoking account. On macOS it installs `/Library/LaunchDaemons/uk.inoku.lifedrive-identity.plist` through sudo, also running as the invoking account. This daemon starts at boot and survives logout; it requires Leither to be available separately. Setup confirms that its own process is listening and returns the expected node identity before displaying the invitation. Logs are stored in `<Leither root>/.lifedrive-household/identity.log`. It never restarts Leither. The advanced `install.sh <config>` path continues to print a manual command for custom configurations.
+The helper discovers the running node's ID and local port, preserves the published app MID, creates private configuration under `<Leither root>/.lifedrive-household/`, and prints a ten-minute setup invitation. On Linux it installs and starts **only** `lifedrive-identity.service` through sudo, under the invoking account. On macOS it installs `/Library/LaunchDaemons/uk.inoku.lifedrive-identity.plist` through sudo, also running as the invoking account. On Windows, `setup-node.ps1` registers the `LifeDrive Identity` SYSTEM Scheduled Task with the Leither root as its working directory and confirms its loopback health response before displaying the invitation. Each managed process starts at boot and survives logout; it requires Leither to be available separately. Setup never restarts Leither. The advanced `install.sh <config>` path continues to print a manual command for custom configurations.
 
 On macOS, inspect the daemon with `sudo launchctl print system/uk.inoku.lifedrive-identity`. After an npm upgrade, load the new executable with `sudo launchctl kickstart -k system/uk.inoku.lifedrive-identity`. To stop it for an unused invitation refresh, use `sudo launchctl bootout system/uk.inoku.lifedrive-identity` before rerunning household setup. A previously started foreground identity process must be stopped before switching to launchd. Setup refuses to replace a daemon belonging to another account or node.
 
@@ -433,10 +433,18 @@ to the photo listener for both renewal and uploads. After success, reopen each
 paired iPhone app to discover the address; queued work for an old hostname may
 need to retry.
 
-The same ACME implementation is operating-system independent. The release
-contains a PowerShell setup helper for a Windows identity service, while the
-Windows service/binary packaging is tracked separately from this certificate
-work. Linux and macOS use the Bash helper above.
+The same ACME implementation is operating-system independent. Linux and macOS
+use the Bash helper above. On an installed Windows node, open Administrator
+PowerShell in `lifedrive-identity` and run:
+
+```powershell
+.\setup-photo-https.ps1 -Domain photos.example.com -AgreeAcmeTerms
+```
+
+The helper restarts only the `LifeDrive Identity` Scheduled Task and adds a
+Windows Firewall rule for its private listener (8443 by default). The router
+still forwards public TCP 443 to that port. Port 80 and identity control port
+4811 are not opened.
 
 Existing nodes using nginx or another certificate manager remain supported. To
 keep using operator-managed PEM files:

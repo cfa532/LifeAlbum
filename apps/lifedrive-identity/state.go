@@ -160,15 +160,10 @@ func atomicBytes(path string, data []byte) error {
 	if closeErr != nil {
 		return closeErr
 	}
-	if err = os.Rename(name, path); err != nil {
+	if err = replaceFile(name, path); err != nil {
 		return err
 	}
-	dir, err := os.Open(filepath.Dir(path))
-	if err != nil {
-		return err
-	}
-	defer dir.Close()
-	return dir.Sync()
+	return syncDirectory(filepath.Dir(path))
 }
 func loadState(path, node string) (*state, error) {
 	s := &state{Version: 1, NodeID: node, Users: map[string]*user{}, Invitations: map[string]*invitation{}, Nonces: map[string]int64{}}

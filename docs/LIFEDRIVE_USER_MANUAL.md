@@ -17,11 +17,11 @@ A LifeDrive node needs:
 
 | Requirement | Notes |
 |---|---|
-| A Linux or macOS computer | Fresh setup installs Leither if missing, or reuses an existing node. Intel/AMD64 and Apple Silicon/ARM64 are supported. |
+| A Linux, macOS, or Windows computer | Fresh setup installs Leither if missing, or reuses an existing node. Linux/macOS support AMD64 and ARM64; Windows uses the official x64 build. |
 | Node.js 18 or later | Used only to run the installer with `npx`. |
-| `bash`, `curl`, `tar`, and `sha256sum` or `shasum` | Present on most Linux and macOS systems. |
-| Your normal user account | If Leither already exists, use its account. Setup uses `sudo` to register the Leither and LifeDrive identity system services; both run as your normal account. |
-| A system service manager | systemd on Linux, launchd on macOS. They start newly installed Leither nodes at boot and recover them after crashes. |
+| Platform tools | Linux/macOS use `bash`, `curl`, `tar`, and a SHA-256 tool. Windows uses built-in Windows PowerShell, `tar.exe`, and Windows Firewall tools. |
+| An appropriate account | Linux/macOS use the normal Leither account and request `sudo` only for service registration. Windows setup must run from an Administrator terminal. |
+| A startup manager | systemd on Linux, launchd on macOS, or Task Scheduler on Windows starts the node at boot and recovers it after crashes. |
 | The LifeDrive app on your phone | iPhone or Android. The first user is created from a phone. |
 
 LifeDrive never stops or restarts Leither. If more than one Leither node runs on
@@ -34,7 +34,10 @@ the machine, the installer lists them and asks you to choose one with
 
 ### 2.1 Install LifeDrive
 
-On macOS, use Terminal. Both Apple Silicon and Intel Macs use the same npm package and commands as Linux; no separate package name or Homebrew installation is needed. Node.js must already be installed; the package can install Leither for you.
+On macOS, use Terminal. On Windows, open Windows Terminal or Windows PowerShell
+as Administrator. All platforms use the same npm package and command; WSL and
+Git Bash are not required. Node.js must already be installed; the package can
+install Leither for you.
 
 On the node, as the account that runs Leither:
 
@@ -45,7 +48,8 @@ npx --yes @inoku/lifedrive@latest
 The installer finds an existing running Leither node. If none is running, it
 reuses Leither in the selected directory, current directory, or `PATH`, or
 downloads and verifies the official runtime for your machine. A new node is
-created in `~/.local/share/lifedrive/leither`, initialized with its own private
+created in `~/.local/share/lifedrive/leither` on Linux/macOS or
+`%ProgramData%\LifeDrive\Leither` on Windows, initialized with its own private
 keys, and prepared for automatic boot startup. Before starting the service,
 setup shows the selected drive's available space and asks for the maximum space
 Leither may use. Press Enter for the 100 GB default, or enter another whole
@@ -87,6 +91,15 @@ Port 4800 must be available for a new node. On Linux, inspect startup with
 after you log out. Run setup as your normal user, not with `sudo npx`; it will
 request sudo only for system service registration and management.
 
+On Windows, setup creates the `LifeDrive Leither` and `LifeDrive Identity`
+Scheduled Tasks and an inbound Windows Firewall rule for Leither's configured
+port. The identity control port 4811 stays loopback-only and needs no router or
+firewall opening. Inspect startup with:
+
+```powershell
+Get-ScheduledTask -TaskName "LifeDrive Leither", "LifeDrive Identity"
+```
+
 To add boot startup to an existing node without changing LifeDrive files:
 
 ```bash
@@ -105,6 +118,10 @@ Use the upgrade in section 3 instead.
 
 ### 2.2 Turn on users and mobile setup
 
+Fresh Windows setup already performs this section and prints its invitation. On
+Linux/macOS, or when enabling household users on an existing compatible node,
+run:
+
 Still on the node:
 
 ```bash
@@ -114,7 +131,7 @@ npx --yes @inoku/lifedrive@latest --upgrade --household
 This keeps what step 2.1 installed and adds users and phones:
 
 1. Creates LifeDrive's private configuration in `<Leither root>/.lifedrive-household/`.
-2. Installs and starts the identity service using `sudo`: `lifedrive-identity` through systemd on Linux, or `uk.inoku.lifedrive-identity` through launchd on macOS. Both run under your Leither account. The Mac service starts at boot and continues after Terminal closes or you log out. Leither itself is not restarted and must be running separately. Stop any old foreground identity service before switching to the Mac daemon.
+2. Installs and starts the identity service: `lifedrive-identity` through systemd on Linux, `uk.inoku.lifedrive-identity` through launchd on macOS, or `LifeDrive Identity` through Task Scheduler on Windows. Leither itself is not restarted and must be running separately.
 3. Prints a **setup invitation**: a block of text, followed by
    *"Keep the invitation above private. It expires in ten minutes."*
 
@@ -363,9 +380,9 @@ uploads that have not been committed yet.
 
 | Task | Where |
 |---|---|
-| Install on a node | `npx --yes @inoku/lifedrive@latest`, then `npx --yes @inoku/lifedrive@latest --upgrade --household` |
-| Upgrade a node | `npx --yes @inoku/lifedrive@latest --upgrade`, then `sudo systemctl restart lifedrive-identity` |
-| Check the node | `systemctl status lifedrive-identity` and `curl -s http://127.0.0.1:4811/health` |
+| Install on a node | `npx --yes @inoku/lifedrive@latest`; Linux/macOS then run it with `--upgrade --household` |
+| Upgrade a node | `npx --yes @inoku/lifedrive@latest --upgrade`; restart only identity if the platform installer does not do so |
+| Check the node | Check the platform service/task and open `http://127.0.0.1:4811/health` locally |
 | Create the first user | Phone: **Settings → Set up users → Paste node identity** |
 | Add your own device | Existing device: **My devices → Pair another device**; new device: **Set up users → Choose identity file**; approve the match code |
 | Sign in a browser | Phone: **My devices → Pair a browser**; open the address it shows; **Scan browser QR code** |

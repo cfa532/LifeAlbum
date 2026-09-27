@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	goruntime "runtime"
 	"strings"
 )
 
@@ -45,7 +46,11 @@ func configureNode(root string) error {
 	} else if !os.IsNotExist(err) {
 		return err
 	}
-	cfg := config{Transport: "leither", Listen: "127.0.0.1:4811", PublicURL: "http://drive.inoku.uk", StateDir: filepath.Join(dir, "state"), LeitherRoot: root, LeitherBinary: filepath.Join(root, "Leither"), Upstream: fmt.Sprintf("http://127.0.0.1:%d", port), AppID: "FKI2uZtAp6ZjUeecxQ4PvBq4bvK"}
+	leitherName := "Leither"
+	if goruntime.GOOS == "windows" {
+		leitherName = "Leither.exe"
+	}
+	cfg := config{Transport: "leither", Listen: "127.0.0.1:4811", PublicURL: "http://drive.inoku.uk", StateDir: filepath.Join(dir, "state"), LeitherRoot: root, LeitherBinary: filepath.Join(root, leitherName), Upstream: fmt.Sprintf("http://127.0.0.1:%d", port), AppID: "FKI2uZtAp6ZjUeecxQ4PvBq4bvK"}
 	if saved, e := os.ReadFile(filepath.Join(root, "lifeDrive.appid")); e == nil && strings.TrimSpace(string(saved)) != cfg.AppID {
 		return errors.New("existing application MID differs; household setup stopped")
 	}

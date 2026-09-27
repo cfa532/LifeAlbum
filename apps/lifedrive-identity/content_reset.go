@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"syscall"
 )
 
 // This operator-only command is outside the client API. The durable marker
@@ -48,7 +47,7 @@ func resetDriveContent(configPath, expectedNode, mode string, recordOnly bool) e
 		return err
 	}
 	defer lock.Close()
-	if syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
+	if lockFileExclusive(lock) != nil {
 		return errors.New("stop only the LifeDrive identity service before resetting content")
 	}
 	statePath := filepath.Join(cfg.StateDir, "state.json")

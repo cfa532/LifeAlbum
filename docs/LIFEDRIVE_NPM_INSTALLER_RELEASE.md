@@ -10,7 +10,7 @@
 
 ### Household feature branch packaging
 
-The household feature adds a separate `identity/` directory to the release archive. Build `apps/lifedrive-identity` with `CGO_ENABLED=0` for Linux/macOS and arm64/amd64, naming the four outputs `lifedrive-identity-<os>-<arch>`. Copy only those binaries plus `install.sh`, `setup-node.sh`, `setup-photo-https.sh`, `setup-photo-https.ps1`, `config.example.json`, and `lifedrive-identity.service` from that directory into the archive's `identity/`. Keep it beside `lifeDrive/`, never inside the published application. The normal workflow now assembles both directories; manual recovery must do the same before calculating the checksum.
+The household feature adds a separate `identity/` directory to the release archive. Build `apps/lifedrive-identity` with `CGO_ENABLED=0` for Linux/macOS on arm64/amd64 and Windows on amd64. Name the Unix outputs `lifedrive-identity-<os>-<arch>` and the Windows output `lifedrive-identity-windows-amd64.exe`. Copy only those five binaries plus `install.sh`, `setup-node.sh`, `setup-node.ps1`, `setup-photo-https.sh`, `setup-photo-https.ps1`, `config.example.json`, and `lifedrive-identity.service` into the archive's `identity/`. Keep it beside `lifeDrive/`, never inside the published application. The normal workflow now assembles both directories; manual recovery must do the same before calculating the checksum.
 
 The three public GitHub asset names and npm publishing procedure are unchanged. Never package an actual service configuration, state directory, generated certificate, recovery file, or user authority. Inspect the complete archive and verify checksums as usual. Household mode requires the matching MApp protocol, fixed loopback identity service, and verified native private MiMei access; see [the identity service deployment notes](../apps/lifedrive-identity/README.md). Static builds do not establish the still-outstanding runtime acceptance checks, and this feature must not be promoted as runtime-verified without them.
 
@@ -41,22 +41,26 @@ The release process builds this npm payload:
 │   └── lifedrive.js
 ├── dist/
 │   ├── lifedrive-install.sh
+│   ├── lifedrive-install.ps1
 │   ├── lifedrive-bundle.tar.gz
 │   └── lifedrive-bundle.tar.gz.sha256
 └── package.json
 ```
 
-`bin/lifedrive.js` requires Node.js 18 or later, Linux or macOS, and `/bin/bash`. It validates the packaged assets and passes all arguments to `lifedrive-install.sh`, making the packaged `dist` directory the LifeDrive release source. Leither discovery and installation belong to the shared shell bootstrap, so the npm and standalone paths behave consistently.
+`bin/lifedrive.js` requires Node.js 18 or later. Linux/macOS use `/bin/bash` and
+`lifedrive-install.sh`; native x64 Windows uses built-in Windows PowerShell 5.1
+and `lifedrive-install.ps1`. The launcher validates the packaged assets and
+makes the packaged `dist` directory the LifeDrive release source.
 
 Fresh setup reuses running nodes, or starts a stopped node selected by `--leither-root`, the current directory, `PATH`, or the default `~/.local/share/lifedrive/leither` location. If the target is empty and Leither is missing, it reads the official release index, downloads the OS/architecture binary and SHA-256 sidecar, verifies the checksum, installs without overwriting an existing executable, and initializes private state. It then reports available space on the selected filesystem and writes the user's whole-GB node-wide `Datastore.StorageMax` choice before the first service start; interactive setup defaults to 100 GB, while `--storage-max-gb` or `LIFEDRIVE_STORAGE_MAX_GB` supports unattended setup. Values above current available space are rejected. Existing nodes and upgrades retain their configured limit. The installer then starts Leither through its system service manager. The default local port must be free, the managed process must use the selected executable and working directory, the HTTP version must match the CLI version, and the selected node must appear in process discovery before LifeDrive setup continues. Existing binaries older than V0.24.11 are rejected, not replaced. The official HTTP checksum is a corruption check, not an authenticated signature.
 
 `--no-install-leither`, `--upgrade`, and device-management commands require an already running node and never bootstrap a new one. Nonempty node directories without an executable are preserved for operator recovery. Invalid installer options fail before runtime installation begins.
 
-Leither boot startup is generated locally by `lifedrive-install.sh`: `/etc/systemd/system/lifedrive-leither.service` on Linux or `/Library/LaunchDaemons/uk.inoku.leither.plist` on macOS. Both run foreground `Leither run` as the invoking non-root account, under the selected node directory, with private file permissions and crash recovery. Registration uses sudo; neither configuration nor node keys belong in release assets. Linux requires a reachable systemd system manager. Linux logs go to the journal; macOS logs go to `<Leither root>/leither-service.log`. The Linux identity unit is ordered after the Leither unit when both are present.
+Leither boot startup is generated locally: `/etc/systemd/system/lifedrive-leither.service` on Linux, `/Library/LaunchDaemons/uk.inoku.leither.plist` on macOS, or the `LifeDrive Leither` SYSTEM Scheduled Task on Windows. Each runs foreground `Leither run` under the selected node directory with crash recovery. Windows also registers `LifeDrive Identity`, opens only the configured Leither port in Windows Firewall, and leaves loopback identity port 4811 closed publicly. Configuration and node keys never belong in release assets.
 
 `--leither-service` performs service-only setup and exits before touching LifeDrive application files. It can enable a matching managed service without restarting it. Active processes outside that service are not adopted or killed; operators must arrange a maintenance window and disable any previous boot registration before migration. Different existing service definitions and systemd drop-ins are preserved and rejected for automatic replacement. Ordinary upgrades do not change service definitions or restart Leither. Validate service startup and reboot behavior separately before claiming runtime acceptance.
 
-Publish one cross-platform npm package with `os: ["linux", "darwin"]` and `cpu: ["x64", "arm64"]`. The Darwin binaries support Intel and Apple Silicon Macs respectively; no separate Mac npm name or release asset is needed. Keep the template version at `0.0.0-development`. `--help` works without a running Leither process. The packaged `setup-node.sh` generates the macOS launchd configuration on the target node, so no machine-specific plist is included in the archive. macOS household activation installs only the LifeDrive identity LaunchDaemon, running as the invoking Leither account; it never restarts Leither. Verify macOS deployment separately before describing it as runtime-verified.
+Publish one cross-platform npm package with `os: ["linux", "darwin", "win32"]` and `cpu: ["x64", "arm64"]`. Darwin supports Intel and Apple Silicon; Windows is explicitly rejected unless the host is x64 because the official distribution currently has only `Leither.windows.amd64`. Keep the template version at `0.0.0-development`. `--help` works without a running Leither process. The archive includes five identity binaries: Linux/macOS AMD64 and ARM64 plus `lifedrive-identity-windows-amd64.exe`, along with `setup-node.ps1` and the cross-platform photo HTTPS helpers. Verify each operating-system deployment separately before describing it as runtime-verified.
 
 The archive expands to one `lifeDrive` directory containing:
 
@@ -229,14 +233,27 @@ LIFEDRIVE_SOURCE_ROOT="$(pwd)"
 LIFEDRIVE_RELEASE_WORK="$(mktemp -d)"
 
 mkdir -p "$LIFEDRIVE_RELEASE_WORK/release/lifeDrive"
+mkdir -p "$LIFEDRIVE_RELEASE_WORK/release/identity"
 cp apps/lifedrive-server/README.md "$LIFEDRIVE_RELEASE_WORK/release/lifeDrive/"
 cp apps/lifedrive-server/*.go "$LIFEDRIVE_RELEASE_WORK/release/lifeDrive/"
 cp apps/lifedrive-server/*.sh "$LIFEDRIVE_RELEASE_WORK/release/lifeDrive/"
+rm -f "$LIFEDRIVE_RELEASE_WORK/release/lifeDrive/lifeDrive.sh"
 cp -R apps/inoku-web-demo/dist/lifedrive-web/. "$LIFEDRIVE_RELEASE_WORK/release/lifeDrive/"
 chmod 700 "$LIFEDRIVE_RELEASE_WORK"/release/lifeDrive/*.sh
 
+for os in linux darwin; do
+  for arch in amd64 arm64; do
+    (cd apps/lifedrive-identity && CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" \
+      go build -trimpath -o "$LIFEDRIVE_RELEASE_WORK/release/identity/lifedrive-identity-$os-$arch" .)
+  done
+done
+(cd apps/lifedrive-identity && CGO_ENABLED=0 GOOS=windows GOARCH=amd64 \
+  go build -trimpath -o "$LIFEDRIVE_RELEASE_WORK/release/identity/lifedrive-identity-windows-amd64.exe" .)
+cp apps/lifedrive-identity/{install.sh,setup-node.sh,setup-node.ps1,setup-photo-https.sh,setup-photo-https.ps1,config.example.json,lifedrive-identity.service} \
+  "$LIFEDRIVE_RELEASE_WORK/release/identity/"
+
 cd "$LIFEDRIVE_RELEASE_WORK/release"
-COPYFILE_DISABLE=1 tar --no-xattrs -czf ../lifedrive-bundle.tar.gz lifeDrive
+COPYFILE_DISABLE=1 tar --no-xattrs -czf ../lifedrive-bundle.tar.gz lifeDrive identity
 cd "$LIFEDRIVE_RELEASE_WORK"
 shasum -a 256 lifedrive-bundle.tar.gz > lifedrive-bundle.tar.gz.sha256
 ```
@@ -250,7 +267,7 @@ shasum -a 256 -c lifedrive-bundle.tar.gz.sha256
 tar -tzf lifedrive-bundle.tar.gz
 ```
 
-Linux may use `sha256sum -c` instead of `shasum -a 256 -c`. The archive must contain `lifeDrive/lifeDrive-setup.sh`, the Go entries, and the built web objects. A macOS build must set `COPYFILE_DISABLE=1` and use `tar --no-xattrs` so Apple metadata does not produce warnings on Linux nodes.
+Linux may use `sha256sum -c` instead of `shasum -a 256 -c`. The archive must contain `lifeDrive/lifeDrive-setup.sh`, the Go entries, built web objects, `identity/setup-node.ps1`, and all five identity binaries. A macOS build must set `COPYFILE_DISABLE=1` and use `tar --no-xattrs` so Apple metadata does not produce warnings on Linux nodes.
 
 ### 7.2 Update the public installer repository
 
@@ -270,6 +287,7 @@ cp "$LIFEDRIVE_SOURCE_ROOT/docs/LIFEDRIVE_USER_MANUAL.md" USER_MANUAL.md
 cp "$LIFEDRIVE_SOURCE_ROOT/apps/lifedrive-installer-public/package.json" package.json
 cp "$LIFEDRIVE_SOURCE_ROOT/apps/lifedrive-installer-public/bin/lifedrive.js" bin/lifedrive.js
 cp "$LIFEDRIVE_SOURCE_ROOT/apps/lifedrive-server/lifedrive-install.sh" dist/lifedrive-install.sh
+cp "$LIFEDRIVE_SOURCE_ROOT/apps/lifedrive-server/lifedrive-install.ps1" dist/lifedrive-install.ps1
 cp "$LIFEDRIVE_RELEASE_WORK/lifedrive-bundle.tar.gz" dist/
 cp "$LIFEDRIVE_RELEASE_WORK/lifedrive-bundle.tar.gz.sha256" dist/
 cp "$LIFEDRIVE_SOURCE_ROOT/apps/lifedrive-installer-public/.github/workflows/publish-npm.yml" .github/workflows/publish-npm.yml

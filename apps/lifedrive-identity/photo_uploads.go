@@ -18,21 +18,70 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"golang.org/x/crypto/acme/autocert"
 )
 
 // PhotoKit sends original asset bodies, not our encrypted RPC envelopes. This
 // separate listener only serves TLS and never exposes the identity/RPC routes.
 // Its certificate must be trusted by iOS; certificates and keys stay node-local.
 func (s *service) startPhotoUploadServer() (*http.Server, error) {
-	if s.cfg.PhotoUploadURL == "" && s.cfg.PhotoUploadListen == "" && s.cfg.PhotoUploadTLSCert == "" && s.cfg.PhotoUploadTLSKey == "" {
+	if s.cfg.PhotoUploadURL == "" && s.cfg.PhotoUploadListen == "" && s.cfg.PhotoUploadTLSMode == "" && s.cfg.PhotoUploadTLSCert == "" && s.cfg.PhotoUploadTLSKey == "" {
 		return nil, nil
 	}
 	origin, err := photoUploadOrigin(s.cfg.PhotoUploadURL, s.cfg.PhotoUploadListen)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := photoUploadCertificate(s.cfg, origin); err != nil {
-		return nil, err
+	mode := s.cfg.PhotoUploadTLSMode
+	if mode == "" && s.cfg.PhotoUploadTLSCert != "" && s.cfg.PhotoUploadTLSKey != "" {
+		mode = "pem" // Existing configurations predate the explicit mode field.
+	}
+	var tlsConfig *tls.Config
+	switch mode {
+	case "acme":
+		if !s.cfg.PhotoUploadACMETOS {
+			return nil, errors.New("automatic photo HTTPS terms were not accepted")
+		}
+		host, err := photoACMEHostname(origin)
+		if err != nil {
+			return nil, err
+		}
+		cacheRoot := filepath.Join(s.cfg.StateDir, "photo-acme")
+		// Isolate each configured hostname. autocert may serve a cached
+		// certificate before consulting HostPolicy, so a shared cache could keep
+		// an old hostname live after an operator changes domains.
+		cacheDirectory := filepath.Join(cacheRoot, digest(host))
+		if err := os.MkdirAll(cacheDirectory, 0700); err != nil {
+			return nil, fmt.Errorf("photo ACME cache: %w", err)
+		}
+		if err := os.Chmod(cacheRoot, 0700); err != nil {
+			return nil, fmt.Errorf("photo ACME cache permissions: %w", err)
+		}
+		if err := os.Chmod(cacheDirectory, 0700); err != nil {
+			return nil, fmt.Errorf("photo ACME cache permissions: %w", err)
+		}
+		manager := &autocert.Manager{
+			Prompt:     autocert.AcceptTOS,
+			Cache:      autocert.DirCache(cacheDirectory),
+			HostPolicy: autocert.HostWhitelist(host),
+		}
+		tlsConfig = manager.TLSConfig()
+		// TLS-ALPN-01 validators may negotiate TLS 1.2. Photo clients still use
+		// publicly trusted HTTPS and modern cipher suites from Go's TLS stack.
+		tlsConfig.MinVersion = tls.VersionTLS12
+	case "pem":
+		if _, err := photoUploadCertificate(s.cfg, origin); err != nil {
+			return nil, err
+		}
+		tlsConfig = &tls.Config{MinVersion: tls.VersionTLS13,
+			// Renewal replaces node-local files. Load the current pair on each
+			// handshake so renewal never requires restarting users' transfers.
+			GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+				return photoUploadCertificate(s.cfg, origin)
+			}}
+	default:
+		return nil, errors.New("unknown photo upload TLS mode")
 	}
 	directory := filepath.Join(s.cfg.StateDir, "photo-incoming")
 	entries, err := os.ReadDir(directory)
@@ -51,13 +100,10 @@ func (s *service) startPhotoUploadServer() (*http.Server, error) {
 		return nil, err
 	}
 	server := &http.Server{Handler: http.HandlerFunc(s.photoUpload), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second,
-		MaxHeaderBytes: 16384, TLSConfig: &tls.Config{MinVersion: tls.VersionTLS13,
-			// Renewal replaces node-local files. Load the current pair on each
-			// handshake so renewal never requires restarting users' transfers.
-			GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
-				return photoUploadCertificate(s.cfg, origin)
-			}}}
+		MaxHeaderBytes: 16384, TLSConfig: tlsConfig}
+	s.mu.Lock()
 	s.photoReady = true
+	s.mu.Unlock()
 	go func() {
 		defer func() { s.mu.Lock(); s.photoReady = false; s.mu.Unlock() }()
 		if err := server.Serve(tls.NewListener(listener, server.TLSConfig)); err != nil && !errors.Is(err, http.ErrServerClosed) {

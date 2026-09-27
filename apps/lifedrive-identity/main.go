@@ -43,6 +43,8 @@ type config struct {
 	WebRoot            string `json:"web_root"`
 	PhotoUploadURL     string `json:"photo_upload_url,omitempty"`
 	PhotoUploadListen  string `json:"photo_upload_listen,omitempty"`
+	PhotoUploadTLSMode string `json:"photo_upload_tls_mode,omitempty"`
+	PhotoUploadACMETOS bool   `json:"photo_upload_acme_terms_accepted,omitempty"`
 	PhotoUploadTLSCert string `json:"photo_upload_tls_cert,omitempty"`
 	PhotoUploadTLSKey  string `json:"photo_upload_tls_key,omitempty"`
 	// Household mode is not enabled without an operator-established network
@@ -121,6 +123,8 @@ func main() {
 	configureRoot := flag.String("configure-node", "", "prepare local Leither transport configuration")
 	configPath := flag.String("config", "", "private configuration file")
 	photoOrigin := flag.String("configure-photo-upload", "", "configure an HTTPS photo origin, or auto for this node's nodes.lepan.org address")
+	photoACME := flag.String("configure-photo-acme", "", "configure automatic HTTPS for a photo origin, or auto for this node's nodes.lepan.org address")
+	acceptACMETerms := flag.Bool("agree-acme-terms", false, "accept the ACME certificate authority subscriber agreement")
 	photoHostname := flag.Bool("photo-upload-hostname", false, "print this node's managed Photos hostname without changing configuration")
 	photoListen := flag.String("photo-upload-listen", "0.0.0.0:8443", "dedicated photo TLS listener address")
 	photoCert := flag.String("photo-upload-cert", "", "absolute path to the public TLS full chain")
@@ -133,7 +137,7 @@ func main() {
 	markReset := flag.String("record-completed-reset", "", "record a previously completed content.reset event on this exact node, without deleting content")
 	flag.Parse()
 	if *photoHostname {
-		if *photoOrigin != "" || *configureRoot != "" || *issueSetup || *issueReview != "" || *inspectContent || *resetContent != "" || *markReset != "" {
+		if *photoOrigin != "" || *photoACME != "" || *configureRoot != "" || *issueSetup || *issueReview != "" || *inspectContent || *resetContent != "" || *markReset != "" {
 			log.Fatal("print the photo hostname separately from other maintenance operations")
 		}
 		host, err := configuredPhotoHostname(*configPath)
@@ -143,9 +147,27 @@ func main() {
 		fmt.Println(host)
 		return
 	}
+	if *photoOrigin != "" && *photoACME != "" {
+		log.Fatal("choose automatic ACME or existing certificate files for photo HTTPS")
+	}
+	if *photoACME != "" {
+		if *configureRoot != "" || *issueSetup || *issueReview != "" || *inspectContent || *resetContent != "" || *markReset != "" {
+			log.Fatal("configure photo uploads separately from other maintenance operations")
+		}
+		if *photoCert != "" || *photoKey != "" {
+			log.Fatal("automatic photo HTTPS manages its own certificate and key")
+		}
+		if err := configurePhotoACME(*configPath, *photoACME, *photoListen, *acceptACMETerms); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if *photoOrigin != "" {
 		if *configureRoot != "" || *issueSetup || *issueReview != "" || *inspectContent || *resetContent != "" || *markReset != "" {
 			log.Fatal("configure photo uploads separately from other maintenance operations")
+		}
+		if *acceptACMETerms {
+			log.Fatal("-agree-acme-terms is only used with -configure-photo-acme")
 		}
 		if err := configurePhotoUpload(*configPath, *photoOrigin, *photoListen, *photoCert, *photoKey); err != nil {
 			log.Fatal(err)

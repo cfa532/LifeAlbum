@@ -21,9 +21,11 @@ published in an npm release. Use the updated `setup-photo-https.sh` and identity
 service from this source revision. The iPhone must have a build containing
 `LifeDrivePhotos`; the previously approved App Store app does not contain it.
 
-Automatic certificate setup supports an existing Linux/systemd node with nginx,
-the LifeDrive identity service, and Python 3.9 or later. Other platforms or HTTPS
-servers can use the [manual certificate setup](../apps/lifedrive-identity/README.md#configure-an-owners-node).
+Automatic certificate setup is built into the LifeDrive identity service and
+works on Linux and macOS without nginx, Certbot or a DNS-provider credential.
+The same ACME implementation is portable to Windows; packaging the Windows
+identity service is separate work. Existing external-certificate configurations
+remain supported through the [manual PEM setup](../apps/lifedrive-identity/README.md#configure-an-owners-node).
 
 ## Owner setup
 
@@ -36,31 +38,34 @@ servers can use the [manual certificate setup](../apps/lifedrive-identity/README
 3. At your DNS provider, create an **A record** pointing that hostname to the
    node's public IPv4 address. With Cloudflare, select **DNS only**. If you also
    publish an AAAA record, its IPv6 address must reach the same service.
-4. Forward public TCP ports **80 and 443** to nginx on the node, and allow them
-   through its firewall. Port 80 is used for certificate issuance and renewal;
-   photo transfers use HTTPS on port 443. A DNS record alone cannot get through
+4. Forward public TCP port **443** to the identity service's photo listener on
+   the node and allow it through the firewall. The default private listener is
+   port 8443, so a typical rule is WAN 443 → node 8443. Certificate validation,
+   renewal and photo transfers all use this route; port 80 is not needed. A DNS
+   record alone cannot get through
    carrier-grade NAT. Such nodes need a reachable endpoint or a TLS pass-through
    tunnel; this helper does not set up a tunnel. Keep the DNS record current if
    the public IP changes.
 5. In the node's `lifedrive-identity` directory, run:
 
    ```bash
-   sudo bash setup-photo-https.sh \
+   bash setup-photo-https.sh \
      --domain photos.example.com \
      --agree-acme-terms
    ```
 
    Replace the example hostname with yours. The last option accepts Let's
-   Encrypt's subscriber agreement. The command detects the existing service's
-   installation directory, service account and IPv4 HTTPS bind. If it reports
-   several possible binds, add `--https-listen 192.168.1.10:443`, using the
-   address on which your nginx should serve this hostname.
+   Encrypt's subscriber agreement. Run it as the account that runs Leither; it
+   uses administrator access only to restart the LifeDrive identity service.
+   Use `--photo-listen ADDRESS:PORT` only when the private listener should differ
+   from `0.0.0.0:8443`.
 
-   The helper obtains a trusted certificate, enables automatic renewal, configures
-   the photo route, and restarts only the LifeDrive identity service. It verifies
-   the local nginx-to-identity HTTPS route before reporting success. It does not
-   restart Leither. An external connection from the phone confirms public
-   reachability; a successful local check alone does not verify router forwarding.
+   The identity service obtains the certificate with TLS-ALPN-01 on public 443,
+   stores the ACME account and certificates in its private state directory, and
+   renews them automatically. The helper restarts only LifeDrive identity and
+   requires a publicly trusted local HTTPS handshake before reporting success.
+   It does not restart Leither or modify a web server. The certificate authority's
+   validation also confirms that public 443 reaches this node.
 6. Open LePan on each paired iPhone. Under **Settings → Auto sync**, enable
    Photos and allow **Full Access**. Below **Wi-Fi only**, confirm that the
    photo-change backup status says enabled. No separate address needs to be
@@ -74,25 +79,24 @@ consent, Full Access, and a successful readiness response from the HTTPS node.
 ## Changing the address later
 
 Point the new hostname at the same node, then rerun the command with the new
-`--domain`. Finish pending uploads first. The helper keeps the old HTTPS route
-available while requesting the new certificate, and keeps certificate copies in
-separate directories for each hostname. If activation fails, it restores the
-previous route, identity binary/configuration and any replaced renewal hook.
-Issued certificates and setup backups may remain on disk after a failed attempt.
+`--domain`. Finish pending uploads first. If activation or certificate issuance
+fails, the helper restores the previous private identity configuration and
+restarts the identity service. ACME cache entries and timestamped configuration
+backups may remain in the private state directory after an attempt.
 
-After successful activation, the old hostname is no longer served by the managed
-photo route. Reopen LePan on each phone so it discovers the new address. Jobs
+After successful activation, the old hostname is no longer served by the photo
+listener. Reopen LePan on each phone so it discovers the new address. Jobs
 already queued against the old address may need to fail and retry; a domain
 change is not a seamless migration of in-flight transfers. The helper does not
 delete old DNS records or revoke old certificates.
 
-Existing commands using the generated `nodes.lepan.org` hostname remain valid.
-Operators deploying a candidate identity binary can also append
-`--domain photos.example.com` to the original positional setup command.
+The generated `nodes.lepan.org` hostname remains available through the identity
+binary's `-configure-photo-acme auto` option when the corresponding DNS record
+has been provisioned.
 
 ## Validation status
 
-Shell and embedded Python syntax and the patch were checked statically. The
-owner-domain provisioning and domain-change paths have not been run against a
-second live domain, and no automated tests were run. The earlier MiniPC/cPhone
-background upload remains the [recorded live verification](LIFEDRIVE_PHOTO_UPLOAD_FOLLOWUP.md).
+The implementation and helpers were checked statically. The TLS-ALPN-01
+provisioning and domain-change paths have not yet been run against a live second
+domain. The earlier MiniPC/cPhone background upload remains the
+[recorded live verification](LIFEDRIVE_PHOTO_UPLOAD_FOLLOWUP.md).

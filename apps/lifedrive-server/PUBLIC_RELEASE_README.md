@@ -95,13 +95,15 @@ curl --fail http://127.0.0.1:4811/health
 
 The photo HTTPS helper supports a domain controlled by the node owner. Use a
 release whose `lifedrive-identity/setup-photo-https.sh --help` lists `--domain`.
-Automatic setup requires an existing Linux/systemd identity service, nginx and
-Python 3.9 or later. It is separate from ordinary household pairing and backup.
+Automatic certificate management is built into the identity service on Linux
+and macOS; nginx, Certbot and DNS-provider credentials are not required. It is
+separate from ordinary household pairing and backup.
 
 Create a dedicated A record, such as `photos.example.com`, pointing to the node's
 public IPv4 address. Any DNS provider is supported; on Cloudflare use **DNS only**.
-Public TCP ports 80 and 443 must reach nginx. Keep port 80 available for certificate
-renewal. Carrier-grade NAT requires a separately configured reachable endpoint or
+Public TCP port 443 must reach the identity service's private photo listener.
+The default router mapping is WAN 443 → node 8443. Port 80 is not needed.
+Carrier-grade NAT requires a separately configured reachable endpoint or
 TLS pass-through tunnel; creating DNS does not provide connectivity.
 
 Wait until at least one iPhone is paired with the node and its owner intends to
@@ -112,16 +114,16 @@ Photos consent and a successful HTTPS readiness response from the paired node.
 From the installed node's `lifedrive-identity` directory, run:
 
 ```bash
-sudo bash setup-photo-https.sh --domain photos.example.com --agree-acme-terms
+bash setup-photo-https.sh --domain photos.example.com --agree-acme-terms
 ```
 
-Replace the example hostname with yours. This accepts Let's Encrypt's subscriber
-agreement, obtains a certificate and enables renewal. The helper detects the
-existing service and its IPv4 HTTPS bind; if there are several binds, specify
-`--https-listen ADDRESS:443`. It configures only the photo hostname, restarts only
-LifeDrive identity, and checks the local HTTPS route. Leither is not restarted.
-No DNS API key is required. No certificate, private key or node configuration is
-included in the installer package.
+Replace the example hostname with yours and run the command as the Leither
+account. This accepts Let's Encrypt's subscriber agreement, obtains a certificate
+through TLS-ALPN-01 and enables automatic renewal. Use
+`--photo-listen ADDRESS:PORT` only to change the default private listener. It restarts only
+LifeDrive identity and verifies the trusted HTTPS endpoint. Leither is not
+restarted. The ACME account and certificates stay in the private identity state;
+none is included in the installer package.
 
 The iPhone needs a LePan build containing the Photos background-upload extension
 and iOS 26.5 or later. Open **Settings → Auto sync**, enable Photos with **Full
@@ -132,7 +134,7 @@ existing connection.
 
 To change domains, finish pending uploads, point the new name at the node and
 rerun the helper with that name. Reopen LePan on each phone after setup. The old
-photo hostname is removed from the managed route after successful activation;
-jobs already queued to that address may require retries. The helper restores
-previous routing and identity configuration if activation fails. Old DNS records
-and certificates are not deleted automatically.
+photo hostname is no longer served after successful activation; jobs already
+queued to that address may require retries. The helper restores the previous
+identity configuration if activation fails. Old DNS records and private ACME
+cache entries are not deleted automatically.

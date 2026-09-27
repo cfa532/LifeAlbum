@@ -376,20 +376,22 @@ succeeds.
 
 ### Configure an owner's node
 
-**Bring your own domain:** on an installed Linux/systemd/nginx node, point a
-DNS-only A record at the node and run the updated helper in its
-`lifedrive-identity` directory:
+**Bring your own domain:** point a DNS-only A record at the node, forward public
+TCP 443 to the identity service's photo listener (private port 8443 by default),
+then run the helper in the installed `lifedrive-identity` directory as the
+Leither account:
 
 ```bash
-sudo bash setup-photo-https.sh --domain photos.example.com --agree-acme-terms
+bash setup-photo-https.sh --domain photos.example.com --agree-acme-terms
 ```
 
-This uses the installed identity binary and discovers its root, service account
-and IPv4 HTTPS bind. Multiple binds require `--https-listen ADDRESS:443`.
-Hostnames are validated before use, and an exact name owned by another nginx
-site is rejected. The owner creates DNS with their own provider; the helper
-needs no DNS API credential. The iPhone discovers the resulting HTTPS origin
-through its paired node without a separate address setting.
+The identity service obtains and renews a publicly trusted certificate itself
+with ACME TLS-ALPN-01. The validation and photo traffic share public port 443,
+so port 80, nginx and Certbot are not needed. The router can map public 443 to
+private 8443; the advertised URL remains the normal `https://` origin. The ACME
+account and certificates are stored with the identity state under
+`photo-acme/`. The helper restarts only LifeDrive identity and rolls the private
+configuration back if issuance or the local HTTPS check fails.
 
 See [the owner setup guide](../../docs/LIFEDRIVE_OWN_DOMAIN_PHOTO_BACKUP.md) for
 network requirements, certificate renewal, domain changes and release status.
@@ -409,60 +411,45 @@ and any underscores. Print a node's stable hostname without modifying anything:
 ```
 
 Use `-configure-photo-upload auto` in the configuration command below to select
-that hostname on public port 443. This derives the address only; DNS registration,
-ownership-verified enrollment and unattended DNS/ACME provisioning are not implemented.
-An operator-managed hostname remains supported using an explicit HTTPS URL.
+that hostname when using existing certificate files. For the built-in automatic
+mode, use `-configure-photo-acme auto`. These options derive the address only;
+DNS registration and router configuration remain operator tasks.
 
-For an existing Linux/nginx node using its own or the managed hostname, the optional
-`setup-photo-https.sh` installs an exact-host nginx route and a Let's Encrypt
-certificate, enables automatic HTTP-01 renewal, then activates the candidate
-identity binary. It backs up the existing binary/private configuration and
-restores previous routing/configuration if activation fails. It does not restart
-Leither or change other virtual hosts. Port 80 must reach this nginx for HTTP-01;
-public 443 must reach the supplied HTTPS bind. DNS must already point to the node.
-The managed route uses a hostname-sized `server_names_hash_bucket_size` of at
-least 128 when nginx has no explicit operator setting. An existing sufficient
-setting is retained; an insufficient explicit setting is reported before changing
-the route. The added directive is covered by rollback.
+The helper is optional. The equivalent service configuration is:
 
 ```bash
-sudo bash setup-photo-https.sh /absolute/leither-root service-user \
-  /absolute/path/lifedrive-identity-linux-amd64 443 --agree-acme-terms
+./lifedrive-identity-linux-amd64 \
+  -config /absolute/leither-root/.lifedrive-household/identity.json \
+  -configure-photo-acme https://photos.owner.example \
+  -photo-upload-listen 0.0.0.0:8443 \
+  -agree-acme-terms
 ```
 
-Append `--domain photos.example.com` to this explicit form to use an owner
-hostname instead of the generated managed hostname.
-
 `--agree-acme-terms` explicitly accepts Let's Encrypt's subscriber agreement.
-The helper registers without sending a personal email address. Changing domains
-keeps the previous HTTPS route during issuance and preserves its certificate
-copies for rollback. After success, reopen each paired iPhone app to discover the
-new address; previously queued jobs against the old address may need retries.
-If nginx already binds HTTPS to a particular local address, pass that address with `:443` instead
-of bare `443`. The helper is optional operator tooling, not unattended enrollment:
-it still needs administrator access and an existing DNS record. It installs
-Certbot before changing nginx when absent. On current Ubuntu/Debian it uses
-only the distribution's deb822 source file for the package commands, preserving
-signature checks and existing repository configuration; unrelated broken
-third-party repositories do not block this installation. Certificate keys stay
-node-local, and renewal reloads nginx without restarting Leither or identity.
-The upstream TLS route retains certificate and hostname verification and allows
-a chain depth of 4 for cross-signed intermediates. Setup retries the complete
-HTTPS route after reload, requiring the expected 405 for an unsigned control
-request before reporting success.
+The ACME host policy permits only the configured hostname, and the persistent
+cache prevents account/certificate reissuance on restart. Renewal happens
+automatically while the identity service is running. Keep public TCP 443 routed
+to the photo listener for both renewal and uploads. After success, reopen each
+paired iPhone app to discover the address; queued work for an old hostname may
+need to retry.
 
-For an owner-managed certificate, a different platform or another HTTPS router:
+The same ACME implementation is operating-system independent. The release
+contains a PowerShell setup helper for a Windows identity service, while the
+Windows service/binary packaging is tracked separately from this certificate
+work. Linux and macOS use the Bash helper above.
+
+Existing nodes using nginx or another certificate manager remain supported. To
+keep using operator-managed PEM files:
 
 1. Choose a hostname for that node, such as `photos.owner.example`. Point it
    directly at the owner's node (**DNS only** when using Cloudflare), and make
    the advertised TCP port reachable. Do not reuse the deep-link hostname for
    all users. A high public port is allowed, for example
    `https://photos.owner.example:8443`; map it to the dedicated listener.
-2. Obtain a public certificate and full chain for that hostname using an ACME
-   client with automatic renewal. DNS-01 works when the ISP blocks ports 80/443,
-   but does not make a blocked upload port reachable. Keep its private key on
-   the node, readable only by the identity-service account. Self-signed and
-   Cloudflare Origin CA certificates are insufficient for direct iOS clients.
+2. Obtain a public certificate and full chain for that hostname using an external
+   certificate manager. Keep its private key on the node, readable only by the
+   identity-service account. Self-signed and Cloudflare Origin CA certificates
+   are insufficient for direct iOS clients.
 3. With the updated identity binary, run the following as the service account.
    Replace the example paths and hostname with that node's actual values:
 
@@ -491,12 +478,11 @@ certificate or change DNS/router settings.
    Full Access. The app discovers this origin automatically; users do not enter
    a second server address. Confirm the photo-change status says enabled.
 
-For restrictive NAT, a TCP tunnel with TLS terminating on the owner's node is
-still needed. Managed DNS/ACME and automatic tunnel enrollment are not yet
-implemented. A layer-4 router may share public 443 by hostname; a reverse proxy
-terminating TLS can read the originals and must be within the owner's trust
-boundary. The Photos listener serves only `/v1/photo-control` and
-`/v1/photo-upload/`; it is not a website or deep-link server.
+For restrictive NAT, a reachable TCP pass-through tunnel is still needed.
+Automatic tunnel enrollment is not implemented. A layer-4 router may share
+public 443 by hostname; a reverse proxy terminating TLS can read the originals
+and must be within the owner's trust boundary. The Photos listener serves only
+`/v1/photo-control` and `/v1/photo-upload/`; it is not a website or deep-link server.
 
 `BackgroundUploadURLBase` uses the existing `https://inoku.uk` website solely
 for PhotoKit's connectivity check. It receives no originals or signed device
@@ -510,8 +496,8 @@ signed node connection. `/v1/photo-control` accepts only signed `photos.status`,
 `photos.prepare`, and `photos.receipt` requests, reusing normal device, replay and
 content-generation validation. Upload permits are HMAC authenticated, expire
 in 24 hours, and bind one resource, device, user, generation, root and consent
-epoch. `/v1/photo-upload/<id>` accepts POST under TLS 1.3, streams and hashes up
-to 64 GiB with a 30-minute request deadline, and checks current authority again
+epoch. `/v1/photo-upload/<id>` accepts POST under TLS 1.2 or later, streams and
+hashes up to 64 GiB with a 30-minute request deadline, and checks current authority again
 before accepting the original. There is no request-body buffering in memory.
 Durably staged originals enter the existing catalog commit queue. Deterministic
 IDs and receipt lookup make uncertain retries idempotent. Existing failed journal

@@ -343,8 +343,8 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
                     item {
                         SetupStep(
                             1,
-                            L("Install LifeDrive on a server"),
-                            L("Run this command in Terminal on a Mac or Linux server. On a Windows PC, use a Linux environment with systemd, or use a separate Mac or Linux server."),
+                            L("Install LifeDrive on Windows, macOS, or Linux"),
+                            L("Install Node.js 18 or later. Run this command in an Administrator Windows Terminal, or in Terminal on macOS or Linux."),
                             "npx --yes @inoku/lifedrive"
                         )
                     }
@@ -352,7 +352,7 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
                         SetupStep(
                             2,
                             L("Create and import an identity"),
-                            L("On the server, run this command to create a one-time mobile invitation. Then choose the identity file on this device or paste the invitation."),
+                            L("Fresh Windows setup prints a private mobile invitation. On macOS or Linux, run this command after installation. Then choose the identity file on this device or paste the invitation."),
                             "npx --yes @inoku/lifedrive@latest --upgrade --household"
                         )
                     }
@@ -378,7 +378,7 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
                         SetupDetail(
                             Icons.Outlined.Wifi,
                             L("LAN or remote access"),
-                            L("Devices on the same LAN can connect directly. To use LifeDrive like a cloud drive away from home, allow the configured Leither service port through the server firewall and router. Otherwise, access is limited to the LAN.")
+                            L("Devices on the same LAN can connect directly. To use LifeDrive like a cloud drive away from home, allow the configured Leither service port through the server firewall and router. Windows setup adds the firewall rule automatically, but the router may still need configuration. Otherwise, access is limited to the LAN.")
                         )
                     }
                     item {

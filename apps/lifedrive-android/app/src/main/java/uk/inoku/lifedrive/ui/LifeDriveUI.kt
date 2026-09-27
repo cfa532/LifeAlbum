@@ -281,15 +281,22 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
 
 @Composable private fun PairingScreen(model: AppModel) {
     var name by rememberSaveable { mutableStateOf("") }; var label by rememberSaveable { mutableStateOf(L("My Android")) }
+    var instructions by rememberSaveable { mutableStateOf(false) }
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) model.work {
         val text = withContext(Dispatchers.IO) { model.context.contentResolver.openInputStream(uri)?.use { it.readBounded(65537).toString(Charsets.UTF_8) } ?: error(L("The invitation could not be read")) }
         model.pair(text, name, label)
     } }
+    if (instructions) SetupInstructionsScreen { instructions = false }
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Icon(Icons.Outlined.Shield, null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.primary)
-        Text(L("Set up your LifeDrive"), style = MaterialTheme.typography.headlineSmall)
-        Text(L("Paste the invitation from your node to create your personal drive, or import an invitation from another person or one of your devices."), textAlign = TextAlign.Center,
-            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(L("Connect to LifeDrive"), style = MaterialTheme.typography.headlineSmall)
+            Text(L("Your private Cloud Drive."), style = MaterialTheme.typography.bodyMedium.copy(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic),
+                color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        }
+        Text(L("Setup Instructions"), modifier = Modifier.clickable(role = Role.Button) { instructions = true }.padding(4.dp),
+            style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
+            textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline)
         OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text(L("Your name")) }, singleLine = true)
         OutlinedTextField(label, { label = it }, Modifier.fillMaxWidth(), label = { Text(L("This device’s name")) }, singleLine = true)
         Button(onClick = { importer.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }, enabled = !model.busy, modifier = Modifier.fillMaxWidth()) {
@@ -312,7 +319,109 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
             }
             TextButton(onClick = model::cancel) { Text(L("Cancel")) }
         }
-        Text(L("Need help recovering access? Contact your node operator."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+    }
+}
+
+@Composable private fun SetupInstructionsScreen(dismiss: () -> Unit) {
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = dismiss,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+    ) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Scaffold(topBar = {
+                CenterAlignedTopAppBar(
+                    title = { Text(L("Setup Instructions"), style = MaterialTheme.typography.titleMedium) },
+                    navigationIcon = { IconButton(onClick = dismiss) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, L("Back")) } }
+                )
+            }) { padding ->
+                LazyColumn(
+                    Modifier.fillMaxSize().padding(padding),
+                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 32.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    item { Text(L("Get started in three steps"), style = MaterialTheme.typography.titleLarge) }
+                    item {
+                        SetupStep(
+                            1,
+                            L("Install LifeDrive on a server"),
+                            L("Run this command in Terminal on a Mac or Linux server. On a Windows PC, use a Linux environment with systemd, or use a separate Mac or Linux server."),
+                            "npx --yes @inoku/lifedrive"
+                        )
+                    }
+                    item {
+                        SetupStep(
+                            2,
+                            L("Create and import an identity"),
+                            L("On the server, run this command to create a one-time mobile invitation. Then choose the identity file on this device or paste the invitation."),
+                            "npx --yes @inoku/lifedrive@latest --upgrade --household"
+                        )
+                    }
+                    item {
+                        SetupStep(
+                            3,
+                            L("Add devices and people"),
+                            L("After connecting this device, open Settings → My devices to pair more devices for this user or invite more users to this node.")
+                        )
+                    }
+                    item {
+                        HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                        Text(L("How LifeDrive works"), style = MaterialTheme.typography.titleLarge)
+                    }
+                    item {
+                        SetupDetail(
+                            Icons.Outlined.FolderOpen,
+                            L("Where your files live"),
+                            L("Files are stored on the hard drive of the computer running LifeDrive. They are not copied to a third-party cloud.")
+                        )
+                    }
+                    item {
+                        SetupDetail(
+                            Icons.Outlined.Wifi,
+                            L("LAN or remote access"),
+                            L("Devices on the same LAN can connect directly. To use LifeDrive like a cloud drive away from home, allow the configured Leither service port through the server firewall and router. Otherwise, access is limited to the LAN.")
+                        )
+                    }
+                    item {
+                        SetupDetail(
+                            Icons.Outlined.Shield,
+                            L("Keep the server available"),
+                            L("The server must stay powered on and connected to the network. Keep every identity or invitation private because it grants access to a personal drive.")
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable private fun SetupStep(number: Int, title: String, detail: String, command: String? = null) {
+    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+        Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
+            Surface(Modifier.size(32.dp), shape = CircleShape, color = MaterialTheme.colorScheme.primary) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(number.toString(), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimary)
+                }
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (command != null) Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.surfaceContainerHighest) {
+                    androidx.compose.foundation.text.selection.SelectionContainer {
+                        Text(command, Modifier.padding(horizontal = 12.dp, vertical = 10.dp), style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable private fun SetupDetail(icon: ImageVector, title: String, detail: String) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.Top) {
+        Icon(icon, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primary)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 

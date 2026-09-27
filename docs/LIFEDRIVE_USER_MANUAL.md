@@ -46,7 +46,12 @@ The installer finds an existing running Leither node. If none is running, it
 reuses Leither in the selected directory, current directory, or `PATH`, or
 downloads and verifies the official runtime for your machine. A new node is
 created in `~/.local/share/lifedrive/leither`, initialized with its own private
-keys, and started as a system service with automatic boot startup. Setup waits for Leither's local version
+keys, and prepared for automatic boot startup. Before starting the service,
+setup shows the selected drive's available space and asks for the maximum space
+Leither may use. Press Enter for the 100 GB default, or enter another whole
+number of decimal gigabytes. The limit covers all data stored by that Leither
+node, including LePan; it does not preallocate the space. Setup then starts the
+service, waits for Leither's local version
 endpoint, verifies the LifeDrive archive, installs LifeDrive and runs terminal
 setup. Follow its prompts.
 
@@ -55,6 +60,17 @@ To choose another empty directory or start a stopped existing node:
 ```bash
 npx --yes @inoku/lifedrive@latest --leither-root "/path/to/leither"
 ```
+
+For unattended fresh setup, supply the limit explicitly:
+
+```bash
+npx --yes @inoku/lifedrive@latest --leither-root "/path/to/leither" --storage-max-gb 100
+```
+
+The selected maximum cannot exceed the space currently available on that drive.
+The option applies only when the installer creates a new node. Existing nodes
+and upgrades keep their current limit; an owner can change it later in LePan
+Settings, after which Leither must be restarted.
 
 Existing Leither files are never replaced. If a directory contains files but no
 Leither executable, setup stops instead of initializing over them. Use

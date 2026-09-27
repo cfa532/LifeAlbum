@@ -20,10 +20,18 @@ npx --yes @inoku/lifedrive@latest --upgrade
 
 The installer reuses a running Leither node and finds its directory automatically. If none is running, fresh setup first looks for Leither in the selected directory, the current directory, or on `PATH`. Otherwise it installs a new node in `~/.local/share/lifedrive/leither`. It downloads the matching binary from the [official Leither distribution](http://vzhan.cn/#start.html), verifies its SHA-256 checksum, initializes local configuration and keys, installs and starts a system service, and waits for that service's process and local version endpoint before continuing with LifeDrive. Existing executables, configuration, and keys are never replaced. An existing stopped node can be started by selecting its directory.
 
+When the installer creates a new node, it shows the free space on the selected drive and asks how many whole decimal gigabytes Leither may use. The default is **100 GB**. This is a node-wide maximum covering LePan and every other application stored by that Leither node; it does not reserve or preallocate the space. The installer refuses a value larger than the space currently available and saves the choice before Leither first starts. For unattended setup, pass `--storage-max-gb GB` or set `LIFEDRIVE_STORAGE_MAX_GB`. Existing nodes and upgrades keep their current limit; change those from LePan Settings.
+
 Choose another empty directory for a fresh node, select a stopped node, or select among multiple running instances:
 
 ```bash
 npx --yes @inoku/lifedrive --leither-root /path/to/leither
+```
+
+For example, create a fresh node with a 250 GB maximum:
+
+```bash
+npx --yes @inoku/lifedrive --leither-root /path/to/leither --storage-max-gb 250
 ```
 
 Use `--no-install-leither` to require an already running node. Upgrade and device-management commands always require a running node and never install or start Leither. A nonempty directory without a Leither executable is left untouched. New nodes use port 4800 by default; a port conflict stops setup with instructions. Leither V0.24.11 or newer is required; older existing nodes must be upgraded separately.

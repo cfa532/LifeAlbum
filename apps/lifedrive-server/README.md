@@ -174,7 +174,7 @@ An existing key-auth installation can be upgraded with the same package. This pa
 npx --yes @inoku/lifedrive@latest --upgrade
 ```
 
-Fresh installation discovers and reuses a running Leither node. If none is running, it can start a selected existing node or download, verify, initialize, and start Leither from the official distribution. The default new-node directory is `~/.local/share/lifedrive/leither`. Upgrade and device-management operations still require a running node. Select another installation directory or choose among multiple running nodes explicitly:
+Fresh installation discovers and reuses a running Leither node. If none is running, it can start a selected existing node or download, verify, initialize, and start Leither from the official distribution. The default new-node directory is `~/.local/share/lifedrive/leither`. After initializing a new node and before starting its service, the installer reports the selected filesystem's available space and asks for a node-wide `StorageMax` in whole decimal gigabytes, defaulting to 100 GB. `--storage-max-gb` and `LIFEDRIVE_STORAGE_MAX_GB` support unattended fresh setup. A value above current free space is rejected; existing nodes and upgrades are not changed. Upgrade and device-management operations still require a running node. Select another installation directory or choose among multiple running nodes explicitly:
 
 ```bash
 npx --yes @inoku/lifedrive --leither-root /path/to/leither

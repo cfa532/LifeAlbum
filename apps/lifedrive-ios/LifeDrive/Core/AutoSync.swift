@@ -13,6 +13,15 @@ struct SyncFolder: Codable, Identifiable {
 private struct SyncReceipt: Codable {
     let revision: String
     let path: String
+    /// A cheap provider-reported identity for Files sources. Older receipts
+    /// decode without one and are hashed once before being upgraded.
+    let sourceFingerprint: String?
+
+    init(revision: String, path: String, sourceFingerprint: String? = nil) {
+        self.revision = revision
+        self.path = path
+        self.sourceFingerprint = sourceFingerprint
+    }
 }
 
 private struct SyncPreferences: Codable {
@@ -962,6 +971,8 @@ final class AutoSync: ObservableObject {
             let root: URL
             let file: URL
             let date: Date?
+            let size: Int64?
+            let fingerprint: String?
         }
         let fileRoot = sourceDestination(.files)
         var opened: [URL] = []
@@ -988,7 +999,8 @@ final class AutoSync: ObservableObject {
                 }
                 reportProgress(.files, L("Finding oldest files in {0}…", folder.name))
                 for entry in try await SyncDisk.datedFiles(in: root) {
-                    pending.append(PendingFile(folder: folder, root: root, file: entry.url, date: entry.date))
+                    pending.append(PendingFile(folder: folder, root: root, file: entry.url, date: entry.date,
+                                               size: entry.size, fingerprint: entry.fingerprint))
                 }
             } catch {
                 try Task.checkCancellation()
@@ -1013,14 +1025,32 @@ final class AutoSync: ObservableObject {
                 let relative = String(file.path.dropFirst(entry.root.path.count + 1))
                 let key = SyncSource.files.receiptPrefix + "\(folder.id):\(relative)"
                 reportProgress(.files, "Checking \(folder.name): \(file.lastPathComponent)…")
+                // Provider metadata is the inexpensive change detector. A
+                // content digest is still required for a new or changed file,
+                // but an unchanged receipt must not reread every byte on every
+                // foreground pass. Receipts from older builds have no
+                // fingerprint and deliberately take the slow path once.
+                if let fingerprint = entry.fingerprint,
+                   let receipt = preferences.receipts[key], receipt.sourceFingerprint == fingerprint,
+                   let saved = remote[receipt.path], !saved.isFolder, saved.size == entry.size {
+                    finishProgressItem(.files, index: index)
+                    return SourcePassResult()
+                }
                 let snapshot = try await SyncDisk.snapshot(file)
                 defer { try? FileManager.default.removeItem(at: snapshot.directory) }
                 try Task.checkCancellation()
-                guard snapshot.sourceDate == entry.date else {
+                guard snapshot.sourceDate == entry.date, snapshot.sourceFingerprint == entry.fingerprint else {
                     throw SyncFailure(L("This file changed while preparing the backup. The next scan will check the oldest files again."))
                 }
                 if let receipt = preferences.receipts[key], receipt.revision == snapshot.digest,
-                   remote[receipt.path]?.isFolder == false {
+                   let saved = remote[receipt.path], !saved.isFolder, saved.size == snapshot.sourceSize {
+                    // Upgrade a pre-fingerprint receipt after its one required
+                    // verification without uploading the file again.
+                    if receipt.sourceFingerprint != snapshot.sourceFingerprint {
+                        preferences.receipts[key] = SyncReceipt(revision: receipt.revision, path: receipt.path,
+                                                               sourceFingerprint: snapshot.sourceFingerprint)
+                        save()
+                    }
                     finishProgressItem(.files, index: index)
                     return SourcePassResult()
                 }
@@ -1031,7 +1061,8 @@ final class AutoSync: ObservableObject {
                 let path = try await send(snapshot.file, parent: target, source: .files,
                                           displayName: file.lastPathComponent, client: client, remote: remote, progressIndex: index)
                 try Task.checkCancellation()
-                preferences.receipts[key] = SyncReceipt(revision: snapshot.digest, path: path)
+                preferences.receipts[key] = SyncReceipt(revision: snapshot.digest, path: path,
+                                                       sourceFingerprint: snapshot.sourceFingerprint)
                 save()
                 finishProgressItem(.files, index: index)
                 return SourcePassResult(copied: 1)
@@ -1244,6 +1275,8 @@ private actor SyncDisk {
         let file: URL
         let digest: String
         let sourceDate: Date?
+        let sourceSize: Int64?
+        let sourceFingerprint: String?
     }
 
     static func clearAbandonedSnapshots() async {
@@ -1263,13 +1296,36 @@ private actor SyncDisk {
     struct DatedFile: Sendable {
         let url: URL
         let date: Date?
+        let size: Int64?
+        let fingerprint: String?
+    }
+
+    private static let metadataKeys: Set<URLResourceKey> = [
+        .isRegularFileKey, .isSymbolicLinkKey, .contentModificationDateKey, .creationDateKey, .fileSizeKey,
+    ]
+
+    private static func sourceMetadata(_ url: URL) throws -> (date: Date?, size: Int64?, fingerprint: String?) {
+        let values = try url.resourceValues(forKeys: metadataKeys)
+        guard values.isSymbolicLink != true else { throw SyncFailure(L("Symbolic links are not synced.")) }
+        let modified = values.contentModificationDate
+        let date = modified ?? values.creationDate
+        let size = values.fileSize.map(Int64.init)
+        // Some document providers omit or synthesize these fields. In that
+        // case correctness wins: return no fingerprint and hash on each pass.
+        let fingerprint: String?
+        if let modified, modified.timeIntervalSince1970 > 0, let size, size >= 0 {
+            fingerprint = "\(size):\(modified.timeIntervalSinceReferenceDate.bitPattern)"
+        } else {
+            fingerprint = nil
+        }
+        return (date, size, fingerprint)
     }
 
     static func datedFiles(in root: URL) async throws -> [DatedFile] {
         try await run {
             var failure: Error?
             guard let entries = FileManager.default.enumerator(at: root,
-                includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey, .contentModificationDateKey, .creationDateKey],
+                includingPropertiesForKeys: Array(metadataKeys),
                 options: [.skipsHiddenFiles, .skipsPackageDescendants], errorHandler: { _, error in
                     failure = error
                     return false
@@ -1277,10 +1333,12 @@ private actor SyncDisk {
             var files: [DatedFile] = []
             for case let url as URL in entries {
                 try Task.checkCancellation()
-                let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .contentModificationDateKey, .creationDateKey])
+                let values = try url.resourceValues(forKeys: metadataKeys)
                 if values.isSymbolicLink == true { entries.skipDescendants(); continue }
                 if values.isRegularFile == true {
-                    files.append(DatedFile(url: url, date: values.contentModificationDate ?? values.creationDate))
+                    let metadata = try sourceMetadata(url)
+                    files.append(DatedFile(url: url, date: metadata.date, size: metadata.size,
+                                           fingerprint: metadata.fingerprint))
                 }
             }
             if let failure { throw failure }
@@ -1299,15 +1357,21 @@ private actor SyncDisk {
                 var coordinatorError: NSError?
                 var copyError: Error?
                 var sourceDate: Date?
+                var sourceSize: Int64?
+                var sourceFingerprint: String?
                 NSFileCoordinator().coordinate(readingItemAt: url, options: [.withoutChanges], error: &coordinatorError) { source in
                     do {
                         try Task.checkCancellation()
-                        let metadata = try source.resourceValues(forKeys: [.isSymbolicLinkKey, .contentModificationDateKey, .creationDateKey])
-                        guard metadata.isSymbolicLink != true else {
-                            throw SyncFailure(L("Symbolic links are not synced."))
-                        }
-                        sourceDate = metadata.contentModificationDate ?? metadata.creationDate
+                        let before = try sourceMetadata(source)
                         try FileManager.default.copyItem(at: source, to: copy)
+                        let after = try sourceMetadata(source)
+                        guard before.date == after.date, before.size == after.size,
+                              before.fingerprint == after.fingerprint else {
+                            throw SyncFailure(L("This file changed while preparing the backup. The next scan will check the oldest files again."))
+                        }
+                        sourceDate = after.date
+                        sourceSize = after.size
+                        sourceFingerprint = after.fingerprint
                     } catch { copyError = error }
                 }
                 if let coordinatorError { throw coordinatorError }
@@ -1315,7 +1379,8 @@ private actor SyncDisk {
                 let digest = try hash(copy)
                 let named = directory.appendingPathComponent(syncFilename(url.lastPathComponent, suffix: digest))
                 try FileManager.default.moveItem(at: copy, to: named)
-                return Snapshot(directory: directory, file: named, digest: digest, sourceDate: sourceDate)
+                return Snapshot(directory: directory, file: named, digest: digest, sourceDate: sourceDate,
+                                sourceSize: sourceSize, sourceFingerprint: sourceFingerprint)
             } catch {
                 try? FileManager.default.removeItem(at: directory)
                 throw error

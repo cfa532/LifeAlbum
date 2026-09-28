@@ -668,7 +668,7 @@ final class AppModel: ObservableObject {
 
     /// The same choices the web client offers in its files toolbar, led by the
     /// date order it also opens on.
-    enum SortOrder: String, CaseIterable, Identifiable {
+    enum SortOrder: String, CaseIterable, Identifiable, Codable {
         case date = "Date"
         case name = "Name"
         case size = "Size"
@@ -676,12 +676,49 @@ final class AppModel: ObservableObject {
         var id: String { rawValue }
     }
 
-    @Published var sortOrder: SortOrder = .date
+    struct SortPreference: Codable, Equatable {
+        var order: SortOrder
+        var ascending: Bool
+    }
 
-    /// Most recent first: a drive reads from the top with what just arrived,
-    /// like the recency order the web client opens on. The Files menu shows
-    /// the direction with an up or down arrow; tapping that row flips it.
-    @Published var sortAscending = false
+    /// Each folder remembers its own ordering for the current identity and
+    /// storage area. A folder with no saved choice keeps the established
+    /// default: newest first.
+    private static let sortPreferencesStoreKey = "lifedrive.files.sortPreferences.v1"
+    @Published private var sortPreferences: [String: SortPreference] = {
+        guard let data = UserDefaults.standard.data(forKey: sortPreferencesStoreKey),
+              let stored = try? JSONDecoder().decode([String: SortPreference].self, from: data) else {
+            return [:]
+        }
+        return stored
+    }()
+
+    private func sortPreferenceKey(for parentPath: String, area: DriveArea, deleted: Bool) -> String {
+        let areaKey: String
+        switch area {
+        case .files: areaKey = "files"
+        case .backup(let root): areaKey = "backups:\(root)"
+        }
+        return [identity?.cacheIdentity ?? "unpaired", areaKey, deleted ? "trash" : "folder", parentPath]
+            .joined(separator: "\u{1F}")
+    }
+
+    func sortPreference(for parentPath: String, area: DriveArea = .files, deleted: Bool = false) -> SortPreference {
+        sortPreferences[sortPreferenceKey(for: parentPath, area: area, deleted: deleted)]
+            ?? SortPreference(order: .date, ascending: false)
+    }
+
+    func chooseSort(_ order: SortOrder, for parentPath: String, area: DriveArea = .files,
+                    deleted: Bool = false) {
+        let key = sortPreferenceKey(for: parentPath, area: area, deleted: deleted)
+        var preference = sortPreferences[key] ?? SortPreference(order: .date, ascending: false)
+        if preference.order == order { preference.ascending.toggle() }
+        else { preference.order = order }
+        sortPreferences[key] = preference
+        if let data = try? JSONEncoder().encode(sortPreferences) {
+            UserDefaults.standard.set(data, forKey: Self.sortPreferencesStoreKey)
+        }
+    }
 
     /// Leither's file listing carries no modification times, so recency is
     /// this phone's own record: the moment a path first appeared in a listing,
@@ -742,7 +779,8 @@ final class AppModel: ObservableObject {
     /// place rather than a thing, so sorting it among files by size reads as
     /// noise.
     func children(of parentPath: String, area: DriveArea = .files) -> [DriveObject] {
-        return sortedFiles(listing(in: area).filter { $0.parentPath == parentPath && area.contains($0.path) })
+        return sortedFiles(listing(in: area).filter { $0.parentPath == parentPath && area.contains($0.path) },
+                           preference: sortPreference(for: parentPath, area: area))
     }
 
     /// The drive listing includes every descendant, even in unopened folders.
@@ -756,7 +794,12 @@ final class AppModel: ObservableObject {
                      contentMatches: Set<DriveObject> = []) -> [DriveObject] {
         sortedFiles(files(in: parentPath, area: area).filter {
             $0.displayName.localizedStandardContains(query) || contentMatches.contains($0)
-        })
+        }, preference: sortPreference(for: parentPath, area: area))
+    }
+
+    func sorted(_ files: [DriveObject], in parentPath: String, area: DriveArea = .files,
+                deleted: Bool = false) -> [DriveObject] {
+        sortedFiles(files, preference: sortPreference(for: parentPath, area: area, deleted: deleted))
     }
 
     /// Search failures are summarized by the search UI, not shown as a separate
@@ -777,8 +820,9 @@ final class AppModel: ObservableObject {
 
     /// Ascending order for the chosen key; equal keys fall back to name, in
     /// either direction, so alphabetization stays stable.
-    private func ascendingOrder(_ left: DriveObject, _ right: DriveObject) -> ComparisonResult {
-        switch sortOrder {
+    private func ascendingOrder(_ left: DriveObject, _ right: DriveObject,
+                                order: SortOrder) -> ComparisonResult {
+        switch order {
         case .date:
             let leftTime = observedTime(left), rightTime = observedTime(right)
             if leftTime != rightTime {
@@ -800,11 +844,11 @@ final class AppModel: ObservableObject {
         }
     }
 
-    private func sortedFiles(_ files: [DriveObject]) -> [DriveObject] {
-        let direction: ComparisonResult = sortAscending ? .orderedAscending : .orderedDescending
+    private func sortedFiles(_ files: [DriveObject], preference: SortPreference) -> [DriveObject] {
+        let direction: ComparisonResult = preference.ascending ? .orderedAscending : .orderedDescending
         return files.sorted { left, right in
             if left.isFolder != right.isFolder { return left.isFolder }
-            return ascendingOrder(left, right) == direction
+            return ascendingOrder(left, right, order: preference.order) == direction
         }
     }
 

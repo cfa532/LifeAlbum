@@ -467,10 +467,11 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
             }
         } finally { searching = false }
     }
+    val fileSort = model.fileSort(path, area, deleted)
     val visible = all.filter { item ->
         if (query.isNotBlank()) !item.folder && (path == "/" || item.path.startsWith("$path/")) && (item.name.contains(query, true) || item.id in contentMatches)
         else deleted || item.parent == path
-    }.sortedWith(Comparator { a, b -> model.compareFiles(a, b) })
+    }.sortedWith(Comparator { a, b -> model.compareFiles(a, b, fileSort) })
     fun goBack() { if (query.isNotEmpty()) query = "" else if (deleted && !initialTrash) deleted = false else if (path != initialPath) path = parentOf(path) else back?.invoke() }
     BackHandler(query.isNotEmpty() || path != initialPath || (deleted && !initialTrash)) { goBack() }
     // Browsing sits on the plain background, as the iOS file list does; grouped
@@ -501,16 +502,15 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
                     // row that already orders the list flips its direction.
                     listOf("Date" to Icons.Outlined.Schedule, "Name" to Icons.Outlined.SortByAlpha, "Size" to Icons.Outlined.Straighten, "Type" to Icons.Outlined.Category).forEach { (sort, icon) ->
                         DropdownMenuItem(text = { Text(L(sort)) }, leadingIcon = { Icon(icon, null) },
-                            trailingIcon = { if (model.sort == sort) Icon(if (model.sortAscending) Icons.Outlined.ArrowUpward else Icons.Outlined.ArrowDownward, if (model.sortAscending) L("Ascending") else L("Descending")) },
+                            trailingIcon = { if (fileSort.field == sort) Icon(if (fileSort.ascending) Icons.Outlined.ArrowUpward else Icons.Outlined.ArrowDownward, if (fileSort.ascending) L("Ascending") else L("Descending")) },
                             onClick = {
                                 // A deliberate reorder keeps the viewport's index and offset,
                                 // overriding key-based anchoring for this remeasure only.
                                 // Normal listing refreshes still follow stable file keys.
                                 if (model.grid) gridState.requestScrollToItem(gridState.firstVisibleItemIndex, gridState.firstVisibleItemScrollOffset)
                                 else listState.requestScrollToItem(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
-                                if (model.sort == sort) model.sortAscending = !model.sortAscending
-                                else model.sort = sort
-                                model.setDisplay(); menu = false
+                                model.chooseFileSort(path, area, deleted, sort)
+                                menu = false
                             })
                     }
                     HorizontalDivider()

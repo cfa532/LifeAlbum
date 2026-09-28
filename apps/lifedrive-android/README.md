@@ -150,11 +150,13 @@ policy. Changing or stopping backup jobs does not cancel manual Files uploads.
 
 All three use bounded eight-minute passes rather than relying on permission to
 start a foreground service from the background. Backup passes persist a fresh
-continuation with a ten-second minimum delay before returning success at their
-normal time limit. They resume from saved offsets/receipts without increasing
-failure backoff or using up failure retries. Actual errors retain exponential
-backoff, up to five retries before requiring attention. Opening the app and
-Sync now recover waiting backup retries while leaving running work alone.
+continuation before returning success at their normal time limit. Continuations
+have a ten-second minimum delay while charging and a fifteen-minute minimum on
+battery, and all backup work waits while Android reports that the battery is low.
+They resume from saved offsets/receipts without increasing failure backoff or
+using up failure retries. Actual errors retain exponential backoff, up to five
+retries before requiring attention. Opening the app and Sync now recover waiting
+backup retries while leaving running work alone.
 Explicitly stopped sync, disabled sources, drive-reset confirmation, and Wi-Fi
 preferences remain respected. Periodic scans continue to discover new media
 while the app is closed. Android controls execution timing and

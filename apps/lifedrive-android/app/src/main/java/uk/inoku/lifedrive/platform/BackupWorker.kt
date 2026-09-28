@@ -7,6 +7,7 @@ import android.app.NotificationManager
 import android.content.ContentUris
 import android.content.Context
 import android.net.Uri
+import android.os.BatteryManager
 import android.provider.MediaStore
 import androidx.core.app.NotificationCompat
 import androidx.documentfile.provider.DocumentFile
@@ -25,7 +26,9 @@ object Backups {
     fun tag(scope: String) = "backups-$scope"
     private fun constraints(prefs: android.content.SharedPreferences) = Constraints.Builder()
         .setRequiredNetworkType(if (prefs.getBoolean("wifi", true)) NetworkType.UNMETERED else NetworkType.CONNECTED)
-        .setRequiresStorageNotLow(true).build()
+        .setRequiresBatteryNotLow(true).setRequiresStorageNotLow(true).build()
+    private fun continuationDelay(context: Context): Long =
+        if (context.getSystemService(BatteryManager::class.java).isCharging) 10 else 15 * 60
     private fun request(context: Context, credential: Credential, source: String, delaySeconds: Long = 0): OneTimeWorkRequest =
         OneTimeWorkRequestBuilder<BackupWorker>()
             .setInputData(workDataOf("scope" to credential.scope, "source" to source))
@@ -72,12 +75,15 @@ object Backups {
     // Reaching the normal time budget is successful partial work, not a failed
     // attempt. Persist a fresh successor before finishing this worker so each
     // slice starts with zero failure backoff, even after process recreation.
+    // Continue quickly on external power, but yield on battery so a large
+    // initial library cannot keep the phone busy almost continuously.
     internal suspend fun continuePass(context: Context, credential: Credential, source: String) = queueLock.withLock {
         val prefs = context.getSharedPreferences("sync-${credential.scope}", Context.MODE_PRIVATE)
         check(prefs.getBoolean(source, false) && !prefs.getBoolean("user-paused", false) &&
             IdentityStore(context).load()?.scope == credential.scope) { L("Sync stopped") }
         WorkManager.getInstance(context).enqueueUniqueWork("backup-${credential.scope}-$source-now",
-            ExistingWorkPolicy.APPEND_OR_REPLACE, request(context, credential, source, delaySeconds = 10)).result.get()
+            ExistingWorkPolicy.APPEND_OR_REPLACE,
+            request(context, credential, source, delaySeconds = continuationDelay(context))).result.get()
     }
     fun stop(context: Context, credential: Credential) {
         // Backup preferences must never pause manual Files uploads.

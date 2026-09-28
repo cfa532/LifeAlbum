@@ -620,12 +620,19 @@ final class AutoSync: ObservableObject {
                 do {
                     if let scope = self.storageKey { try await BackupUploadTransport.shared.drain(scope: scope) }
                     let success = try await self.syncPass(client)
-                    if success { self.finishBackgroundPass(success: true) }
+                    // A continued-processing grant covers one finite pass. A
+                    // partial failure keeps its checkpoints, but must release
+                    // the grant instead of rescanning the library every minute
+                    // for as long as iOS leaves the task running.
+                    self.finishBackgroundPass(success: success)
                     self.finishScheduledBackup(success: success)
                 } catch is CancellationError {
                     await ThumbnailStore.shared.setTransfersActive(false)
                     break
                 } catch {
+                    // Transport and listing failures are also a completed
+                    // attempt. The scheduled worker supplies the later retry.
+                    self.finishBackgroundPass(success: false)
                     self.finishScheduledBackup(success: false)
                     if !Task.isCancelled {
                         self.status = L("Progress saved. Waiting to continue.")

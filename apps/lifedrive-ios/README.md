@@ -129,7 +129,9 @@ refreshes. The node waits for 15 seconds without ingress before new conversion
 work, and yields between import chunks if transfers resume.
 
 Background failures retain diagnostic state and resume checkpoints, but visible
-status stays neutral. Transient failures retry while the iOS grant is active.
+status stays neutral. A user-initiated iOS grant ends after one pass, including a
+partial or failed pass, so an unavailable node or unreadable item cannot keep the
+app awake by rescanning every minute. The scheduled worker supplies a later retry.
 Ending a session with saved progress uses a normal system-task completion and a
 “LifeDrive progress saved” title; it does not mark unfinished source items backed
 up. iOS can still suspend execution or the user can force-quit the app.

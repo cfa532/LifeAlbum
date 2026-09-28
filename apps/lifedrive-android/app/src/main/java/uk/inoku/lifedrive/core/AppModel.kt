@@ -44,6 +44,8 @@ class MediaPreviewSession(items: List<DriveObject>, initialPage: Int) {
     }
 }
 
+data class FileSort(val field: String, val ascending: Boolean)
+
 class AppModel(val context: Context) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val store = IdentityStore(context)
@@ -110,8 +112,7 @@ class AppModel(val context: Context) {
     }
     fun closePreview() { mediaPreview = null }
     var grid by mutableStateOf(preferences.getBoolean("grid", true))
-    var sort by mutableStateOf(preferences.getString("sort", "Date") ?: "Date")
-    var sortAscending by mutableStateOf(preferences.getBoolean("sortAscending", false))
+    private val folderSorts = mutableStateMapOf<String, FileSort>()
     var searchContents by mutableStateOf(preferences.getBoolean("searchContents", false))
     var pendingPaths by mutableStateOf<Set<String>>(emptySet()); private set
     var contentGeneration by mutableLongStateOf(0L); private set
@@ -133,6 +134,7 @@ class AppModel(val context: Context) {
     private var firstSeen = mutableMapOf<String, Long>()
     init {
         ContentReset.changed = { credential, mode -> reconcileReset(credential, mode) }
+        loadFolderSorts()
         loadObservedTimes()
         try { identity = store.load(); pairing = identity == null; restoreCache() }
         catch (_: Exception) { message = L("The saved identity could not be opened. Its Android Keystore key is unavailable.") }
@@ -165,7 +167,41 @@ class AppModel(val context: Context) {
     }
     fun client(area: String = "files") = DriveClient(context, identity ?: error(L("Connect to your node first.")), area)
     fun settings() = context.getSharedPreferences("sync-${identity?.scope ?: "unpaired"}", Context.MODE_PRIVATE)
-    fun setDisplay() { preferences.edit().putBoolean("grid", grid).putString("sort", sort).putBoolean("sortAscending", sortAscending).putBoolean("searchContents", searchContents).apply() }
+    fun setDisplay() { preferences.edit().putBoolean("grid", grid).putBoolean("searchContents", searchContents).apply() }
+
+    private fun fileSortKey(path: String, area: String, deleted: Boolean) =
+        listOf(identity?.scope ?: "unpaired", area, if (deleted) "trash" else "folder", path).joinToString("\u001f")
+
+    fun fileSort(path: String, area: String, deleted: Boolean): FileSort =
+        folderSorts[fileSortKey(path, area, deleted)] ?: FileSort("Date", false)
+
+    fun chooseFileSort(path: String, area: String, deleted: Boolean, field: String) {
+        if (field !in setOf("Date", "Name", "Size", "Type")) return
+        val key = fileSortKey(path, area, deleted)
+        val current = folderSorts[key] ?: FileSort("Date", false)
+        folderSorts[key] = if (current.field == field) current.copy(ascending = !current.ascending)
+        else current.copy(field = field)
+        persistFolderSorts()
+    }
+
+    private fun loadFolderSorts() {
+        val stored = runCatching { JSONObject(preferences.getString("folderSorts", "{}")!!) }.getOrDefault(JSONObject())
+        for (key in stored.keys()) {
+            val value = stored.optJSONObject(key) ?: continue
+            val field = value.optString("field")
+            if (field in setOf("Date", "Name", "Size", "Type")) {
+                folderSorts[key] = FileSort(field, value.optBoolean("ascending", false))
+            }
+        }
+    }
+
+    private fun persistFolderSorts() {
+        val stored = JSONObject()
+        folderSorts.forEach { (key, value) ->
+            stored.put(key, JSONObject().put("field", value.field).put("ascending", value.ascending))
+        }
+        preferences.edit().putString("folderSorts", stored.toString()).apply()
+    }
 
     // The date order mirrors iOS: Leither listings carry no modification
     // times, so recency is this phone's own record of when a path first
@@ -202,15 +238,15 @@ class AppModel(val context: Context) {
 
     /** The Files ordering, as on iOS: folders first, then the chosen key in
      * the chosen direction, with a case-insensitive name tiebreak. */
-    fun compareFiles(left: DriveObject, right: DriveObject): Int {
+    fun compareFiles(left: DriveObject, right: DriveObject, sort: FileSort): Int {
         if (left.folder != right.folder) return if (left.folder) -1 else 1
-        val ascending = when (sort) {
+        val ascending = when (sort.field) {
             "Size" -> if (left.size != right.size) left.size.compareTo(right.size) else left.name.compareTo(right.name, true)
             "Type" -> { val leftKind = kind(left.name); val rightKind = kind(right.name); if (leftKind != rightKind) leftKind.compareTo(rightKind) else left.name.compareTo(right.name, true) }
             "Date" -> { val leftTime = observedTime(left); val rightTime = observedTime(right); if (leftTime != rightTime) leftTime.compareTo(rightTime) else left.name.compareTo(right.name, true) }
             else -> left.name.compareTo(right.name, true)
         }
-        return if (sortAscending) ascending else -ascending
+        return if (sort.ascending) ascending else -ascending
     }
     fun work(reportFailure: Boolean = true, block: suspend () -> Unit): Job = scope.launch {
         val expected = generation

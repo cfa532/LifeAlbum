@@ -88,6 +88,9 @@ struct FilesView: View {
 
     private var searchQuery: String { searchText.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var isSearching: Bool { !searchQuery.isEmpty }
+    private var sortPreference: AppModel.SortPreference {
+        model.sortPreference(for: parentPath, area: area)
+    }
     private var items: [DriveObject] {
         isSearching
             ? model.searchFiles(in: parentPath, matching: searchQuery, area: area,
@@ -364,20 +367,14 @@ struct FilesView: View {
                 Divider()
                 ForEach(AppModel.SortOrder.allCases) { order in
                     Button {
-                        // Tapping the row that already orders the list flips
-                        // its direction; any other row takes over the sort.
-                        if model.sortOrder == order {
-                            model.sortAscending.toggle()
-                        } else {
-                            model.sortOrder = order
-                        }
+                        model.chooseSort(order, for: parentPath, area: area)
                     } label: {
                         HStack {
                             Text(L(order.rawValue))
                             Spacer()
-                            if model.sortOrder == order {
-                                Image(systemName: model.sortAscending ? "arrow.up" : "arrow.down")
-                                    .accessibilityLabel(model.sortAscending ? L("Ascending") : L("Descending"))
+                            if sortPreference.order == order {
+                                Image(systemName: sortPreference.ascending ? "arrow.up" : "arrow.down")
+                                    .accessibilityLabel(sortPreference.ascending ? L("Ascending") : L("Descending"))
                             }
                         }
                     }
@@ -1908,9 +1905,14 @@ struct TrashView: View {
     @AppStorage("lifedrive.files.grid") private var gridView = true
 
     private var title: String { backups ? L("Backup Trash") : L("Files Trash") }
+    private var area: DriveArea { backups ? .backup("/") : .files }
+    private var sortPreference: AppModel.SortPreference {
+        model.sortPreference(for: "/", area: area, deleted: true)
+    }
 
     private var items: [DriveObject] {
-        backups ? model.backupTrash : model.trashed
+        model.sorted(backups ? model.backupTrash : model.trashed,
+                     in: "/", area: area, deleted: true)
     }
 
     var body: some View {
@@ -1948,8 +1950,28 @@ struct TrashView: View {
         .navigationTitle(title)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button { gridView.toggle() } label: {
-                    Label(gridView ? L("List view") : L("Grid view"), systemImage: gridView ? "list.bullet" : "square.grid.2x2")
+                Menu {
+                    ForEach(AppModel.SortOrder.allCases) { order in
+                        Button {
+                            model.chooseSort(order, for: "/", area: area, deleted: true)
+                        } label: {
+                            HStack {
+                                Text(L(order.rawValue))
+                                Spacer()
+                                if sortPreference.order == order {
+                                    Image(systemName: sortPreference.ascending ? "arrow.up" : "arrow.down")
+                                }
+                            }
+                        }
+                    }
+                    Divider()
+                    Button { gridView.toggle() } label: {
+                        Label(gridView ? L("List view") : L("Grid view"),
+                              systemImage: gridView ? "list.bullet" : "square.grid.2x2")
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                        .accessibilityLabel(L("File options"))
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {

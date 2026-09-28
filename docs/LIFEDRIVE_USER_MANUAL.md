@@ -18,7 +18,7 @@ A LifeDrive node needs:
 | Requirement | Notes |
 |---|---|
 | A Linux, macOS, or Windows computer | Fresh setup installs Leither if missing, or reuses an existing node. Linux/macOS support AMD64 and ARM64; Windows uses the official x64 build. |
-| Node.js 18 or later | Used only to run the installer with `npx`. |
+| Node.js 18 or later | Included privately in the Windows and macOS packages. Install it yourself only for the Linux or advanced macOS command-line method. |
 | Platform tools | Linux/macOS use `bash`, `curl`, `tar`, and a SHA-256 tool. Windows uses built-in Windows PowerShell, `tar.exe`, and Windows Firewall tools. |
 | An appropriate account | Linux/macOS use the normal Leither account and request `sudo` only for service registration. Windows setup must run from an Administrator terminal. |
 | A startup manager | systemd on Linux, launchd on macOS, or Task Scheduler on Windows starts the node at boot and recovers it after crashes. |
@@ -34,16 +34,21 @@ the machine, the installer lists them and asks you to choose one with
 
 ### 2.1 Install LifeDrive
 
-On macOS, use Terminal. On Windows, open Windows Terminal or Windows PowerShell
-as Administrator. All platforms use the same npm package and command; WSL and
-Git Bash are not required. Node.js must already be installed; the package can
-install Leither for you.
+For Windows or macOS, open the [latest installer release](https://github.com/cfa532/lifedrive-installer/releases/latest) and download the file for the computer:
 
-On the node, as the account that runs Leither:
+- Windows x64: `LePan-Setup-windows-x64.exe`
+- Mac with Apple silicon: `LePan-Setup-macos-arm64.pkg`
+- Mac with an Intel processor: `LePan-Setup-macos-x64.pkg`
+
+On Windows, open the downloaded setup file and approve the Administrator prompt. On macOS, open the package; it installs **LePan Setup** in Applications and opens a Terminal window. Follow the prompts to choose the storage limit and create the first private mobile invitation. The package carries its own Node.js runtime and does not install or replace Node.js for other applications.
+
+Linux users and experienced Mac users can instead install Node.js 18 or later and use Terminal. On the node, as the account that runs Leither:
 
 ```bash
 npx --yes @inoku/lifedrive@latest
 ```
+
+The same command also remains available from an Administrator Windows Terminal for advanced use. WSL and Git Bash are not required.
 
 The installer finds an existing running Leither node. If none is running, it
 reuses Leither in the selected directory, current directory, or `PATH`, or

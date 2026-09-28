@@ -12,7 +12,7 @@
 
 The household feature adds a separate `identity/` directory to the release archive. Build `apps/lifedrive-identity` with `CGO_ENABLED=0` for Linux/macOS on arm64/amd64 and Windows on amd64. Name the Unix outputs `lifedrive-identity-<os>-<arch>` and the Windows output `lifedrive-identity-windows-amd64.exe`. Copy only those five binaries plus `install.sh`, `setup-node.sh`, `setup-node.ps1`, `setup-photo-https.sh`, `setup-photo-https.ps1`, `config.example.json`, and `lifedrive-identity.service` into the archive's `identity/`. Keep it beside `lifeDrive/`, never inside the published application. The normal workflow now assembles both directories; manual recovery must do the same before calculating the checksum.
 
-The three public GitHub asset names and npm publishing procedure are unchanged. Never package an actual service configuration, state directory, generated certificate, recovery file, or user authority. Inspect the complete archive and verify checksums as usual. Household mode requires the matching MApp protocol, fixed loopback identity service, and verified native private MiMei access; see [the identity service deployment notes](../apps/lifedrive-identity/README.md). Static builds do not establish the still-outstanding runtime acceptance checks, and this feature must not be promoted as runtime-verified without them.
+The npm publishing procedure remains unchanged. Public releases additionally contain one Windows and two architecture-specific macOS setup packages. Never package an actual service configuration, state directory, generated certificate, recovery file, or user authority. Inspect the complete archive and verify checksums as usual. Household mode requires the matching MApp protocol, fixed loopback identity service, and verified native private MiMei access; see [the identity service deployment notes](../apps/lifedrive-identity/README.md). Static builds do not establish the still-outstanding runtime acceptance checks, and this feature must not be promoted as runtime-verified without them.
 
 ## 1. Purpose
 
@@ -51,6 +51,21 @@ The release process builds this npm payload:
 `lifedrive-install.sh`; native x64 Windows uses built-in Windows PowerShell 5.1
 and `lifedrive-install.ps1`. The launcher validates the packaged assets and
 makes the packaged `dist` directory the LifeDrive release source.
+
+The release workflow also builds `LePan-Setup-windows-x64.exe`,
+`LePan-Setup-macos-arm64.pkg`, and `LePan-Setup-macos-x64.pkg`. Each carries the
+same versioned npm payload and a private, checksum-verified Node.js 22 runtime.
+The runtime remains inside LePan Setup and is not added to the system `PATH`.
+The macOS package installs `/Applications/LePan Setup.app` and opens its guided
+Terminal setup; the Windows package installs a guided setup launcher and Start
+menu entries. Linux and advanced macOS installation continue to use `npx`.
+
+The packaging scripts currently have no release signing credentials. The macOS
+application receives an ad-hoc signature, but the `.pkg` is not Developer ID
+signed or notarized, and the Windows executable is not Authenticode signed.
+Configure signing and notarization with repository secrets before presenting
+these packages as a warning-free installation path for non-technical users.
+Never commit a certificate or signing password to either repository.
 
 Fresh setup reuses running nodes, or starts a stopped node selected by `--leither-root`, the current directory, `PATH`, or the default `~/.local/share/lifedrive/leither` location. If the target is empty and Leither is missing, it reads the official release index, downloads the OS/architecture binary and SHA-256 sidecar, verifies the checksum, installs without overwriting an existing executable, and initializes private state. It then reports available space on the selected filesystem and writes the user's whole-GB node-wide `Datastore.StorageMax` choice before the first service start; interactive setup defaults to 100 GB, while `--storage-max-gb` or `LIFEDRIVE_STORAGE_MAX_GB` supports unattended setup. Values above current available space are rejected. Existing nodes and upgrades retain their configured limit. The installer then starts Leither through its system service manager. The default local port must be free, the managed process must use the selected executable and working directory, the HTTP version must match the CLI version, and the selected node must appear in process discovery before LifeDrive setup continues. Existing binaries older than V0.24.11 are rejected, not replaced. The official HTTP checksum is a corruption check, not an authenticated signature.
 
@@ -158,10 +173,10 @@ Replace `0.7.5` with the new version. Pushing the tag starts `.github/workflows/
 3. Builds the Vue application with `npm run build:vue`.
 4. Copies the Go entries, shell scripts, server README, and built web objects into `release/lifeDrive`.
 5. Creates `lifedrive-bundle.tar.gz` without platform extended attributes and writes its SHA-256 file.
-6. Clones `cfa532/lifedrive-installer` using `LIFEDRIVE_RELEASE_TOKEN`.
-7. Copies the public README, user manual, launcher, installer, archive, checksum, and npm workflow into that repository.
-8. Sets the public package version from the `lifedrive-v*` tag, commits changed distribution assets, and pushes them.
-9. Creates the matching release in `cfa532/lifedrive-installer` and uploads the standalone installer, archive, and checksum.
+6. Uploads the versioned npm payload as a private workflow artifact.
+7. Builds the Windows setup executable with Inno Setup and the macOS arm64/x64 packages with `pkgbuild`, embedding a verified Node.js runtime in each.
+8. Clones `cfa532/lifedrive-installer` using `LIFEDRIVE_RELEASE_TOKEN` and synchronizes the allowlisted npm source and distribution files.
+9. Creates the matching release in `cfa532/lifedrive-installer` and uploads the shell bootstrap, archive, checksum, Windows executable, and two macOS packages.
 10. The public repository's `publish-npm.yml` workflow publishes `@inoku/lifedrive` through npm trusted publishing. It exits successfully without republishing when the version already exists.
 
 A release is not complete merely because the source tag exists. Both repository workflows and the npm registry verification must succeed.
@@ -188,10 +203,21 @@ Verify the immutable npm version and integrity metadata:
 npm view @inoku/lifedrive@0.7.5 version dist.integrity
 ```
 
-Verify the public GitHub release contains all three standalone assets:
+Verify the public GitHub release contains all six standalone assets:
 
 ```bash
 gh release view lifedrive-v0.7.5 --repo cfa532/lifedrive-installer
+```
+
+The expected assets are:
+
+```text
+lifedrive-install.sh
+lifedrive-bundle.tar.gz
+lifedrive-bundle.tar.gz.sha256
+LePan-Setup-windows-x64.exe
+LePan-Setup-macos-arm64.pkg
+LePan-Setup-macos-x64.pkg
 ```
 
 Finally, run the exact version on a non-production Leither node:
@@ -313,7 +339,13 @@ gh workflow run publish-npm.yml \
   -f version=0.7.5
 ```
 
-Create or update the public GitHub release and upload the same standalone assets if the private workflow did not do so. Then perform every verification in Section 6. Manual npm publication from a developer laptop is not the normal fallback; keep package publication under the public repository's trusted OIDC workflow.
+Build the native packages from the same versioned installer input with
+`packaging/windows/build.ps1` on Windows and `packaging/macos/build.sh` on
+macOS, or recover the matching artifacts from a successful platform job. Create
+or update the public GitHub release and upload all six standalone assets if the
+private workflow did not do so. Then perform every verification in Section 6.
+Manual npm publication from a developer laptop is not the normal fallback;
+keep package publication under the public repository's trusted OIDC workflow.
 
 ## 8. Failure Diagnosis
 

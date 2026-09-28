@@ -1,18 +1,26 @@
-# LifeDrive Installer
+# LePan / LifeDrive Installer
 
 This public repository contains versioned LifeDrive installation assets built from the private LifeAlbum source repository.
 
-The same `@inoku/lifedrive` npm package supports Linux and macOS on Apple Silicon/ARM64 and Intel/AMD64, plus native x64 Windows. Install Node.js 18 or later, then run the commands below as your normal user account on Linux/macOS or from an Administrator Windows Terminal on Windows. Fresh setup installs and starts Leither when it is missing. WSL, Git Bash, Homebrew, and third-party Windows service wrappers are not required.
+For an ordinary Windows or macOS installation, download the matching package from the [latest release](https://github.com/cfa532/lifedrive-installer/releases/latest):
+
+- **Windows 10/11 or Windows Server (x64):** [LePan-Setup-windows-x64.exe](https://github.com/cfa532/lifedrive-installer/releases/latest/download/LePan-Setup-windows-x64.exe)
+- **Mac with Apple silicon:** [LePan-Setup-macos-arm64.pkg](https://github.com/cfa532/lifedrive-installer/releases/latest/download/LePan-Setup-macos-arm64.pkg)
+- **Mac with an Intel processor:** [LePan-Setup-macos-x64.pkg](https://github.com/cfa532/lifedrive-installer/releases/latest/download/LePan-Setup-macos-x64.pkg)
+
+The native packages contain a private Node.js runtime used only by LePan Setup. They do not install Node.js system-wide or replace an existing Node.js installation. Windows asks for Administrator approval. macOS installs **LePan Setup** in Applications, opens Terminal, and asks for an administrator password only when registering the background services. Follow the on-screen prompts to choose storage and create the first mobile invitation.
 
 **New to LifeDrive?** Read the [user manual](USER_MANUAL.md): installing and upgrading a node, users and devices, and what to do when a device or an identity is lost.
 
-On the computer that will host LifeDrive, run:
+## Command-line installation
+
+Linux users and experienced Mac users can install Node.js 18 or later and run:
 
 ```bash
 npx --yes @inoku/lifedrive
 ```
 
-The command is the same in Windows PowerShell. A fresh Windows node defaults to
+The npm package supports Linux and macOS on Apple Silicon/ARM64 and Intel/AMD64, plus native x64 Windows. Run it as your normal user on Linux/macOS or from an Administrator Windows Terminal on Windows. Fresh setup installs and starts Leither when it is missing. WSL, Git Bash, Homebrew, and third-party Windows service wrappers are not required. A fresh Windows node defaults to
 `%ProgramData%\LifeDrive\Leither`, uses the native official x64 Leither build,
 and activates household users during installation.
 
@@ -62,7 +70,7 @@ npx --yes @inoku/lifedrive --leither-service --leither-root /path/to/leither
 
 Run this as the node's normal user, not with `sudo npx`; on Windows, use an Administrator terminal. It can enable an already running service installed by this package without restarting it. A process started manually or by another service manager is left untouched: keep that manager, or stop it in a maintenance window and disable its old boot registration before adopting the package's service. A service/task definition with different settings or another node/account is never overwritten. Normal LifeDrive upgrades do not restart Leither. Systems without systemd can supply a running node through their own manager and use `--no-install-leither`.
 
-The npm package contains the versioned installer, checksum, and LifeDrive bundle. After npm supplies the package, LifeDrive's files do not depend on GitHub's release-asset network. Installing a missing Leither runtime additionally needs access to `vzhan.cn`. Its official distribution currently uses HTTP with a same-source checksum; that checksum detects corrupt downloads and is not an authenticated signature. If npm is unavailable on Linux/macOS, use the GitHub release bootstrap directly (Node.js is still required):
+The npm package contains the versioned installer, checksum, and LifeDrive bundle. The Windows and macOS packages contain the same payload plus a checksum-verified Node.js 22 runtime from nodejs.org. After the package is downloaded, LifeDrive's files do not depend on GitHub's release-asset network. Installing a missing Leither runtime additionally needs access to `vzhan.cn`. Its official distribution currently uses HTTP with a same-source checksum; that checksum detects corrupt downloads and is not an authenticated signature. If npm is unavailable on Linux/macOS, use the GitHub release bootstrap directly (Node.js is still required):
 
 ```bash
 curl -fLO https://github.com/cfa532/lifedrive-installer/releases/latest/download/lifedrive-install.sh

@@ -344,7 +344,7 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
                         SetupStep(
                             1,
                             L("Install LifeDrive on Windows, macOS, or Linux"),
-                            L("Install Node.js 18 or later. Run this command in an Administrator Windows Terminal, or in Terminal on macOS or Linux."),
+                            L("Install Node.js 18 or later. Run the command in Terminal on macOS or Linux. On Windows, run this command in Terminal as administrator."),
                             "npx --yes @inoku/lifedrive"
                         )
                     }

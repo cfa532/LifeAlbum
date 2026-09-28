@@ -110,6 +110,137 @@ jobs:
           sha256sum lifedrive-bundle.tar.gz > lifedrive-bundle.tar.gz.sha256
           cp apps/lifedrive-server/lifedrive-install.sh .
 
+      - name: Prepare cross-platform installer input
+        env:
+          DISPATCH_TAG: ${{ inputs.release_tag }}
+          REF_TAG: ${{ github.ref_name }}
+        run: |
+          RELEASE_TAG="${DISPATCH_TAG:-$REF_TAG}"
+          VERSION="${RELEASE_TAG#lifedrive-v}"
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.-]+)?$ ]]; then
+            echo "Invalid LifeDrive release tag: $RELEASE_TAG" >&2
+            exit 1
+          fi
+          mkdir -p installer-input/bin installer-input/dist
+          cp apps/lifedrive-installer-public/package.json installer-input/package.json
+          cp apps/lifedrive-installer-public/bin/lifedrive.js installer-input/bin/lifedrive.js
+          cp docs/LIFEDRIVE_USER_MANUAL.md installer-input/USER_MANUAL.md
+          cp lifedrive-install.sh installer-input/dist/
+          cp apps/lifedrive-server/lifedrive-install.ps1 installer-input/dist/
+          cp lifedrive-bundle.tar.gz lifedrive-bundle.tar.gz.sha256 installer-input/dist/
+          npm --prefix installer-input version "$VERSION" --no-git-tag-version --allow-same-version
+
+      - name: Upload cross-platform installer input
+        uses: actions/upload-artifact@v4
+        with:
+          name: lifedrive-installer-input
+          path: installer-input
+          if-no-files-found: error
+          retention-days: 7
+
+  windows_installer:
+    needs: package
+    runs-on: windows-latest
+    env:
+      NODE_RUNTIME_VERSION: 22.23.3
+    steps:
+      - name: Check out installer packaging source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release_tag || github.ref }}
+          persist-credentials: false
+
+      - name: Download cross-platform installer input
+        uses: actions/download-artifact@v4
+        with:
+          name: lifedrive-installer-input
+          path: installer-input
+
+      - name: Install the Windows package builder
+        shell: pwsh
+        run: choco install innosetup --no-progress -y
+
+      - name: Build the Windows setup executable
+        shell: pwsh
+        env:
+          DISPATCH_TAG: ${{ inputs.release_tag }}
+          REF_TAG: ${{ github.ref_name }}
+        run: |
+          $releaseTag = if ($env:DISPATCH_TAG) { $env:DISPATCH_TAG } else { $env:REF_TAG }
+          $version = $releaseTag -replace '^lifedrive-v', ''
+          ./apps/lifedrive-installer-public/packaging/windows/build.ps1 `
+            -Version $version `
+            -PackageDirectory installer-input `
+            -OutputDirectory native-installers
+
+      - name: Upload the Windows setup executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: lifedrive-windows-installer
+          path: native-installers/LePan-Setup-windows-x64.exe
+          if-no-files-found: error
+          retention-days: 7
+
+  macos_installer:
+    needs: package
+    runs-on: macos-latest
+    env:
+      NODE_RUNTIME_VERSION: 22.23.3
+    steps:
+      - name: Check out installer packaging source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release_tag || github.ref }}
+          persist-credentials: false
+
+      - name: Download cross-platform installer input
+        uses: actions/download-artifact@v4
+        with:
+          name: lifedrive-installer-input
+          path: installer-input
+
+      - name: Build the macOS installer packages
+        env:
+          DISPATCH_TAG: ${{ inputs.release_tag }}
+          REF_TAG: ${{ github.ref_name }}
+        run: |
+          RELEASE_TAG="${DISPATCH_TAG:-$REF_TAG}"
+          VERSION="${RELEASE_TAG#lifedrive-v}"
+          chmod +x apps/lifedrive-installer-public/packaging/macos/build.sh
+          apps/lifedrive-installer-public/packaging/macos/build.sh \
+            "$VERSION" installer-input native-installers
+
+      - name: Upload the macOS installer packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: lifedrive-macos-installers
+          path: native-installers/LePan-Setup-macos-*.pkg
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: [credentials, package, windows_installer, macos_installer]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out release source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release_tag || github.ref }}
+          persist-credentials: false
+
+      - name: Download cross-platform installer input
+        uses: actions/download-artifact@v4
+        with:
+          name: lifedrive-installer-input
+          path: installer-input
+
+      - name: Download native installers
+        uses: actions/download-artifact@v4
+        with:
+          pattern: lifedrive-*-installer*
+          path: native-installers
+          merge-multiple: true
+
       - name: Synchronize the public installer repository
         env:
           GH_TOKEN: ${{ secrets.LIFEDRIVE_RELEASE_TOKEN }}
@@ -125,15 +256,14 @@ jobs:
           fi
           gh auth setup-git --hostname github.com
           gh repo clone "$RELEASE_REPOSITORY" public-installer
+          chmod 755 installer-input/bin/lifedrive.js installer-input/dist/lifedrive-install.sh
           mkdir -p public-installer/bin public-installer/dist public-installer/.github/workflows
           cp apps/lifedrive-server/PUBLIC_RELEASE_README.md public-installer/README.md
-          cp docs/LIFEDRIVE_USER_MANUAL.md public-installer/USER_MANUAL.md
-          cp apps/lifedrive-installer-public/package.json public-installer/package.json
-          cp apps/lifedrive-installer-public/bin/lifedrive.js public-installer/bin/lifedrive.js
-          cp lifedrive-install.sh lifedrive-bundle.tar.gz lifedrive-bundle.tar.gz.sha256 public-installer/dist/
-          cp apps/lifedrive-server/lifedrive-install.ps1 public-installer/dist/
+          cp installer-input/USER_MANUAL.md public-installer/USER_MANUAL.md
+          cp installer-input/package.json public-installer/package.json
+          cp installer-input/bin/lifedrive.js public-installer/bin/lifedrive.js
+          cp installer-input/dist/* public-installer/dist/
           cp apps/lifedrive-installer-public/.github/workflows/publish-npm.yml public-installer/.github/workflows/publish-npm.yml
-          npm --prefix public-installer version "$VERSION" --no-git-tag-version --allow-same-version
           git -C public-installer config user.name "LifeDrive Release"
           git -C public-installer config user.email "lifedrive-release@users.noreply.github.com"
           git -C public-installer add README.md USER_MANUAL.md package.json bin/lifedrive.js dist .github/workflows/publish-npm.yml
@@ -155,7 +285,10 @@ jobs:
             gh release create "$RELEASE_TAG" --repo "$RELEASE_REPOSITORY" --title "$RELEASE_TAG" \
               --notes "LifeDrive installer assets built from private source revision $SOURCE_SHA."
           gh release upload "$RELEASE_TAG" --repo "$RELEASE_REPOSITORY" \
-            lifedrive-install.sh \
-            lifedrive-bundle.tar.gz \
-            lifedrive-bundle.tar.gz.sha256 \
+            installer-input/dist/lifedrive-install.sh \
+            installer-input/dist/lifedrive-bundle.tar.gz \
+            installer-input/dist/lifedrive-bundle.tar.gz.sha256 \
+            native-installers/LePan-Setup-windows-x64.exe \
+            native-installers/LePan-Setup-macos-arm64.pkg \
+            native-installers/LePan-Setup-macos-x64.pkg \
             --clobber

@@ -165,8 +165,9 @@ The workflow must:
 1. Install web dependencies.
 2. Build the LifeDrive Vue app.
 3. Assemble the `lifeDrive` archive.
-4. Synchronize `cfa532/lifedrive-installer`.
-5. Create the public GitHub release and upload all three assets.
+4. Build the Windows and macOS setup packages.
+5. Synchronize `cfa532/lifedrive-installer`.
+6. Create the public GitHub release and upload all six assets.
 
 The required public assets are:
 
@@ -174,6 +175,9 @@ The required public assets are:
 lifedrive-install.sh
 lifedrive-bundle.tar.gz
 lifedrive-bundle.tar.gz.sha256
+LePan-Setup-windows-x64.exe
+LePan-Setup-macos-arm64.pkg
+LePan-Setup-macos-x64.pkg
 ```
 
 ### 7. Monitor trusted npm publishing
@@ -210,7 +214,7 @@ Confirm:
 - `dist-tags.latest` points to that version for a normal production release.
 - npm returns a non-empty integrity value.
 - The public GitHub release is neither a draft nor a prerelease.
-- The public release has exactly the expected installer, archive, and checksum assets.
+- The public release has exactly the expected shell bootstrap, archive, checksum, Windows executable, and two macOS packages.
 - The source release commit and annotated tag are present remotely.
 - The private source working tree is clean after the release.
 
@@ -376,7 +380,7 @@ git push origin main
 
 ### 6. Create the public release and upload assets
 
-Create the public release using the same version and include the private source commit in the release notes:
+Build the Windows executable and both macOS packages from the same versioned installer input using the packaging scripts under `apps/lifedrive-installer-public/packaging`, or recover them from the matching successful workflow jobs. Create the public release using the same version and include the private source commit in the release notes:
 
 ```bash
 gh release create lifedrive-v<version> \
@@ -385,7 +389,10 @@ gh release create lifedrive-v<version> \
   --notes "LifeDrive installer assets built from private source revision <full-source-sha>." \
   <path-to>/lifedrive-install.sh \
   <release-work>/lifedrive-bundle.tar.gz \
-  <release-work>/lifedrive-bundle.tar.gz.sha256
+  <release-work>/lifedrive-bundle.tar.gz.sha256 \
+  <release-work>/LePan-Setup-windows-x64.exe \
+  <release-work>/LePan-Setup-macos-arm64.pkg \
+  <release-work>/LePan-Setup-macos-x64.pkg
 ```
 
 Creating the public release triggers trusted npm publication. If the public release already exists, upload the assets with `gh release upload --clobber`, then manually dispatch `publish-npm.yml` with the intended version instead of trying to create the same release twice.

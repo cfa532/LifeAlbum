@@ -377,15 +377,15 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
                     item {
                         SetupDetail(
                             Icons.Outlined.Wifi,
-                            L("LAN or remote access"),
-                            L("Devices on the same LAN can connect directly. To use LifeDrive like a cloud drive away from home, allow the configured Leither service port through the server firewall and router. Windows setup adds the firewall rule automatically, but the router may still need configuration. Otherwise, access is limited to the LAN.")
+                            L("Home and remote access"),
+                            L("At home, devices on the same Wi-Fi or local network can connect directly. For access away from home, allow the Leither port (4800 by default) through the computer’s firewall and set up port forwarding on the router. Windows adds the firewall rule automatically. Without router forwarding, LifeDrive works only on that local network.")
                         )
                     }
                     item {
                         SetupDetail(
                             Icons.Outlined.Shield,
-                            L("Keep the server available"),
-                            L("The server must stay powered on and connected to the network. Keep every identity or invitation private because it grants access to a personal drive.")
+                            L("Keep the computer on"),
+                            L("The computer running LifeDrive must stay powered on and connected to the network. Keep invitations and identity files private; anyone who has one may be able to access that personal drive.")
                         )
                     }
                 }

@@ -165,7 +165,9 @@ private struct SetupInstructionsView: View {
                     SetupStepCard(
                         number: 1,
                         title: L("Install LifeDrive on a computer"),
-                        detail: L("Windows or Mac: open github.com/cfa532/lifedrive-installer/releases/latest and download the setup package for your computer. Linux or advanced Mac: install Node.js 18 or later and run the command below."),
+                        detail: L("Windows or Mac: choose the setup package for your computer. Linux or advanced Mac: install Node.js 18 or later and run the command below."),
+                        linkTitle: "http://lepan.org/download",
+                        linkDestination: URL(string: "http://lepan.org/download")!,
                         command: "npx --yes @inoku/lifedrive"
                     )
                     SetupStepCard(
@@ -219,7 +221,10 @@ private struct SetupStepCard: View {
     let number: Int
     let title: String
     let detail: String
+    var linkTitle: String? = nil
+    var linkDestination: URL? = nil
     var command: String? = nil
+    @State private var copied = false
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -233,14 +238,30 @@ private struct SetupStepCard: View {
                 Text(detail)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+                if let linkTitle, let linkDestination {
+                    Link(linkTitle, destination: linkDestination)
+                        .font(.footnote.weight(.semibold))
+                        .underline()
+                }
                 if let command {
-                    Text(command)
-                        .font(.footnote.monospaced())
-                        .textSelection(.enabled)
+                    Button {
+                        UIPasteboard.general.string = command
+                        copied = true
+                    } label: {
+                        HStack(spacing: 10) {
+                            Text(command)
+                                .font(.footnote.monospaced())
+                            Spacer(minLength: 8)
+                            Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                                .foregroundStyle(.tint)
+                        }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 10)
                         .background(.tertiary.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(copied ? L("Copied") : L("Copy"))
                 }
             }
         }

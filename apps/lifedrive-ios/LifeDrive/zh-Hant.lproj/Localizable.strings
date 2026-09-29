@@ -1307,7 +1307,7 @@
 "Setup Instructions" = "設定說明";
 "Get started in three steps" = "三個步驟完成設定";
 "Install LifeDrive on a computer" = "在電腦上安裝乐盘";
-"Windows or Mac: open github.com/cfa532/lifedrive-installer/releases/latest and download the setup package for your computer. Linux or advanced Mac: install Node.js 18 or later and run the command below." = "Windows 或 Mac：開啟 github.com/cfa532/lifedrive-installer/releases/latest，下載適合這台電腦的安裝套件。Linux 或熟悉命令列的 Mac 使用者：先安裝 Node.js 18 或更新版本，再執行下方命令。";
+"Windows or Mac: choose the setup package for your computer. Linux or advanced Mac: install Node.js 18 or later and run the command below." = "Windows 或 Mac：選擇適合這台電腦的安裝套件。Linux 或熟悉命令列的 Mac 使用者：先安裝 Node.js 18 或更新版本，再執行下方命令。";
 "Connect this device" = "連接此裝置";
 "Windows and Mac setup shows a private mobile invitation when it finishes. Paste it here. Linux or command-line Mac setup creates an identity file; choose that file here. Keep either one private." = "Windows 和 Mac 安裝完成後會顯示一個私密的行動裝置邀請，請將它貼到這裡。Linux 或使用命令列安裝的 Mac 會建立身分檔案，請在這裡選擇該檔案。請妥善保管邀請或身分檔案。";
 "Add devices and people" = "新增裝置與使用者";

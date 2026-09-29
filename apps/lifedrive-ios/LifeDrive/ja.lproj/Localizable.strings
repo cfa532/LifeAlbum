@@ -1307,7 +1307,7 @@
 "Setup Instructions" = "セットアップ手順";
 "Get started in three steps" = "3ステップで始める";
 "Install LifeDrive on a computer" = "コンピュータにLePanをインストール";
-"Windows or Mac: open github.com/cfa532/lifedrive-installer/releases/latest and download the setup package for your computer. Linux or advanced Mac: install Node.js 18 or later and run the command below." = "WindowsまたはMacでは、github.com/cfa532/lifedrive-installer/releases/latest を開き、そのコンピュータ用のセットアップパッケージをダウンロードします。Linuxまたはコマンドラインに慣れたMacでは、Node.js 18以降をインストールしてから、下のコマンドを実行します。";
+"Windows or Mac: choose the setup package for your computer. Linux or advanced Mac: install Node.js 18 or later and run the command below." = "WindowsまたはMacでは、そのコンピュータ用のセットアップパッケージを選びます。Linuxまたはコマンドラインに慣れたMacでは、Node.js 18以降をインストールしてから、下のコマンドを実行します。";
 "Connect this device" = "このデバイスを接続";
 "Windows and Mac setup shows a private mobile invitation when it finishes. Paste it here. Linux or command-line Mac setup creates an identity file; choose that file here. Keep either one private." = "WindowsとMacのセットアップが完了すると、非公開のモバイル招待が表示されます。ここに貼り付けてください。LinuxまたはコマンドラインでセットアップしたMacではIDファイルが作成されるので、ここで選択します。招待やIDファイルは安全に保管してください。";
 "Add devices and people" = "デバイスとユーザーを追加";

@@ -344,8 +344,10 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
                         SetupStep(
                             1,
                             L("Install LifeDrive on a computer"),
-                            L("Windows or Mac: open github.com/cfa532/lifedrive-installer/releases/latest and download the setup package for your computer. Linux or advanced Mac: install Node.js 18 or later and run the command below."),
-                            "npx --yes @inoku/lifedrive"
+                            L("Windows or Mac: choose the setup package for your computer. Linux or advanced Mac: install Node.js 18 or later and run the command below."),
+                            linkText = "http://lepan.org/download",
+                            linkUrl = "http://lepan.org/download",
+                            command = "npx --yes @inoku/lifedrive"
                         )
                     }
                     item {
@@ -393,7 +395,17 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
     }
 }
 
-@Composable private fun SetupStep(number: Int, title: String, detail: String, command: String? = null) {
+@Composable private fun SetupStep(
+    number: Int,
+    title: String,
+    detail: String,
+    linkText: String? = null,
+    linkUrl: String? = null,
+    command: String? = null
+) {
+    val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var copied by remember { mutableStateOf(false) }
     Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow) {
         Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
             Surface(Modifier.size(32.dp), shape = CircleShape, color = MaterialTheme.colorScheme.primary) {
@@ -404,9 +416,29 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(title, style = MaterialTheme.typography.titleMedium)
                 Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (command != null) Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.surfaceContainerHighest) {
-                    androidx.compose.foundation.text.selection.SelectionContainer {
-                        Text(command, Modifier.padding(horizontal = 12.dp, vertical = 10.dp), style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
+                if (linkText != null && linkUrl != null) Text(
+                    linkText,
+                    modifier = Modifier.clickable(role = Role.Button) { uriHandler.openUri(linkUrl) }.padding(vertical = 2.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline
+                )
+                if (command != null) Surface(
+                    Modifier.fillMaxWidth().clickable(role = Role.Button) {
+                        context.getSystemService(ClipboardManager::class.java)
+                            .setPrimaryClip(android.content.ClipData.newPlainText("LePan setup command", command))
+                        copied = true
+                    },
+                    shape = MaterialTheme.shapes.small,
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(command, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
+                        Icon(if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy, if (copied) L("Copied") else L("Copy"), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
                     }
                 }
             }

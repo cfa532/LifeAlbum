@@ -1300,3 +1300,22 @@
 "Your node needs a secure photo upload address. Regular backup is still available." = "節點需要設定安全的照片上傳位址。一般備份仍然可用。";
 "Photo-change backup is enabled. iOS can upload new photos while LePan is closed; timing is controlled by iOS." = "照片變更備份已啟用。LePan 關閉時，iOS 仍可上傳新照片；上傳時間由 iOS 決定。";
 "Photo-change backup could not connect. Check the node’s HTTPS setup and open LePan again." = "照片變更備份無法連接。請檢查節點的 HTTPS 設定，然後重新開啟 LePan。";
+
+/* Setup instructions */
+"Connect to LifeDrive" = "連接乐盘";
+"Your private Cloud Drive." = "你的私人雲端硬碟。";
+"Setup Instructions" = "設定說明";
+"Get started in three steps" = "三個步驟完成設定";
+"Install LifeDrive on a computer" = "在電腦上安裝乐盘";
+"Windows or Mac: open github.com/cfa532/lifedrive-installer/releases/latest and download the setup package for your computer. Linux or advanced Mac: install Node.js 18 or later and run the command below." = "Windows 或 Mac：開啟 github.com/cfa532/lifedrive-installer/releases/latest，下載適合這台電腦的安裝套件。Linux 或熟悉命令列的 Mac 使用者：先安裝 Node.js 18 或更新版本，再執行下方命令。";
+"Connect this device" = "連接此裝置";
+"Windows and Mac setup shows a private mobile invitation when it finishes. Paste it here. Linux or command-line Mac setup creates an identity file; choose that file here. Keep either one private." = "Windows 和 Mac 安裝完成後會顯示一個私密的行動裝置邀請，請將它貼到這裡。Linux 或使用命令列安裝的 Mac 會建立身分檔案，請在這裡選擇該檔案。請妥善保管邀請或身分檔案。";
+"Add devices and people" = "新增裝置與使用者";
+"After this device connects, open Settings → My devices. Add another device for the same person, or invite another person to create a separate private drive." = "此裝置連接後，開啟「設定」→「我的裝置」。可以為同一位使用者新增其他裝置，也可以邀請其他使用者建立獨立的私人雲端硬碟。";
+"How LifeDrive works" = "乐盘如何運作";
+"Where your files live" = "檔案儲存位置";
+"Files are stored on the hard drive of the computer running LifeDrive. They are not copied to a third-party cloud." = "檔案儲存在執行乐盘的電腦硬碟上，不會複製到第三方雲端。";
+"Home and remote access" = "家用網路與遠端存取";
+"At home, devices on the same Wi-Fi or local network can connect directly. For access away from home, allow the Leither port (4800 by default) through the computer’s firewall and set up port forwarding on the router. Windows adds the firewall rule automatically. Without router forwarding, LifeDrive works only on that local network." = "在家中，同一 Wi-Fi 或區域網路內的裝置可以直接連線。若要從外網存取，請在電腦防火牆中允許 Leither 連接埠（預設 4800），並在路由器上設定連接埠轉送。Windows 會自動新增防火牆規則。未設定路由器轉送時，乐盘只能在該區域網路內使用。";
+"Keep the computer on" = "保持電腦開機";
+"The computer running LifeDrive must stay powered on and connected to the network. Keep invitations and identity files private; anyone who has one may be able to access that personal drive." = "執行乐盘的電腦必須保持開機並連接網路。請妥善保管邀請和身分檔案；任何取得這些內容的人都可能存取對應的個人雲端硬碟。";

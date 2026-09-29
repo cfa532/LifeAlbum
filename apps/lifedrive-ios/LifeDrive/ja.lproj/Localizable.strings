@@ -1300,3 +1300,22 @@
 "Your node needs a secure photo upload address. Regular backup is still available." = "ノードに安全な写真アップロード先の設定が必要です。通常のバックアップは引き続き利用できます。";
 "Photo-change backup is enabled. iOS can upload new photos while LePan is closed; timing is controlled by iOS." = "写真の変更に応じたバックアップが有効です。LePanを閉じていても新しい写真をアップロードできます。実行時刻はiOSが決めます。";
 "Photo-change backup could not connect. Check the node’s HTTPS setup and open LePan again." = "写真の変更に応じたバックアップに接続できません。ノードのHTTPS設定を確認して、LePanを開き直してください。";
+
+/* Setup instructions */
+"Connect to LifeDrive" = "LePanに接続";
+"Your private Cloud Drive." = "あなただけのプライベートクラウドドライブ。";
+"Setup Instructions" = "セットアップ手順";
+"Get started in three steps" = "3ステップで始める";
+"Install LifeDrive on a computer" = "コンピュータにLePanをインストール";
+"Windows or Mac: open github.com/cfa532/lifedrive-installer/releases/latest and download the setup package for your computer. Linux or advanced Mac: install Node.js 18 or later and run the command below." = "WindowsまたはMacでは、github.com/cfa532/lifedrive-installer/releases/latest を開き、そのコンピュータ用のセットアップパッケージをダウンロードします。Linuxまたはコマンドラインに慣れたMacでは、Node.js 18以降をインストールしてから、下のコマンドを実行します。";
+"Connect this device" = "このデバイスを接続";
+"Windows and Mac setup shows a private mobile invitation when it finishes. Paste it here. Linux or command-line Mac setup creates an identity file; choose that file here. Keep either one private." = "WindowsとMacのセットアップが完了すると、非公開のモバイル招待が表示されます。ここに貼り付けてください。LinuxまたはコマンドラインでセットアップしたMacではIDファイルが作成されるので、ここで選択します。招待やIDファイルは安全に保管してください。";
+"Add devices and people" = "デバイスとユーザーを追加";
+"After this device connects, open Settings → My devices. Add another device for the same person, or invite another person to create a separate private drive." = "このデバイスを接続した後、「設定」→「マイデバイス」を開きます。同じユーザーの別のデバイスを追加したり、別のユーザーを招待して個別のプライベートドライブを作成したりできます。";
+"How LifeDrive works" = "LePanの仕組み";
+"Where your files live" = "ファイルの保存場所";
+"Files are stored on the hard drive of the computer running LifeDrive. They are not copied to a third-party cloud." = "ファイルはLePanを実行しているコンピュータのハードドライブに保存されます。第三者のクラウドにはコピーされません。";
+"Home and remote access" = "自宅と外出先からのアクセス";
+"At home, devices on the same Wi-Fi or local network can connect directly. For access away from home, allow the Leither port (4800 by default) through the computer’s firewall and set up port forwarding on the router. Windows adds the firewall rule automatically. Without router forwarding, LifeDrive works only on that local network." = "自宅では、同じWi-Fiまたはローカルネットワーク上のデバイスから直接接続できます。外出先から使うには、コンピュータのファイアウォールでLeitherポート（既定は4800）を許可し、ルーターでポート転送を設定します。Windowsはファイアウォール規則を自動で追加します。ルーターを設定しない場合、LePanはそのローカルネットワーク内でのみ使えます。";
+"Keep the computer on" = "コンピュータの電源を入れておく";
+"The computer running LifeDrive must stay powered on and connected to the network. Keep invitations and identity files private; anyone who has one may be able to access that personal drive." = "LePanを実行するコンピュータは、電源を入れたままネットワークに接続しておく必要があります。招待やIDファイルを持つ人は個人ドライブにアクセスできる可能性があるため、安全に保管してください。";

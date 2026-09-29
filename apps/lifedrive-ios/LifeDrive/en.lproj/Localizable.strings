@@ -1300,3 +1300,22 @@
 "Your node needs a secure photo upload address. Regular backup is still available." = "Your node needs a secure photo upload address. Regular backup is still available.";
 "Photo-change backup is enabled. iOS can upload new photos while LePan is closed; timing is controlled by iOS." = "Photo-change backup is enabled. iOS can upload new photos while LePan is closed; timing is controlled by iOS.";
 "Photo-change backup could not connect. Check the node’s HTTPS setup and open LePan again." = "Photo-change backup could not connect. Check the node’s HTTPS setup and open LePan again.";
+
+/* Setup instructions */
+"Connect to LifeDrive" = "Connect to LePan";
+"Your private Cloud Drive." = "Your private Cloud Drive.";
+"Setup Instructions" = "Setup Instructions";
+"Get started in three steps" = "Get started in three steps";
+"Install LifeDrive on a computer" = "Install LePan on a computer";
+"Windows or Mac: open github.com/cfa532/lifedrive-installer/releases/latest and download the setup package for your computer. Linux or advanced Mac: install Node.js 18 or later and run the command below." = "Windows or Mac: open github.com/cfa532/lifedrive-installer/releases/latest and download the setup package for your computer. Linux or advanced Mac: install Node.js 18 or later and run the command below.";
+"Connect this device" = "Connect this device";
+"Windows and Mac setup shows a private mobile invitation when it finishes. Paste it here. Linux or command-line Mac setup creates an identity file; choose that file here. Keep either one private." = "Windows and Mac setup shows a private mobile invitation when it finishes. Paste it here. Linux or command-line Mac setup creates an identity file; choose that file here. Keep either one private.";
+"Add devices and people" = "Add devices and people";
+"After this device connects, open Settings → My devices. Add another device for the same person, or invite another person to create a separate private drive." = "After this device connects, open Settings → My devices. Add another device for the same person, or invite another person to create a separate private drive.";
+"How LifeDrive works" = "How LePan works";
+"Where your files live" = "Where your files live";
+"Files are stored on the hard drive of the computer running LifeDrive. They are not copied to a third-party cloud." = "Files are stored on the hard drive of the computer running LePan. They are not copied to a third-party cloud.";
+"Home and remote access" = "Home and remote access";
+"At home, devices on the same Wi-Fi or local network can connect directly. For access away from home, allow the Leither port (4800 by default) through the computer’s firewall and set up port forwarding on the router. Windows adds the firewall rule automatically. Without router forwarding, LifeDrive works only on that local network." = "At home, devices on the same Wi-Fi or local network can connect directly. For access away from home, allow the Leither port (4800 by default) through the computer’s firewall and set up port forwarding on the router. Windows adds the firewall rule automatically. Without router forwarding, LePan works only on that local network.";
+"Keep the computer on" = "Keep the computer on";
+"The computer running LifeDrive must stay powered on and connected to the network. Keep invitations and identity files private; anyone who has one may be able to access that personal drive." = "The computer running LePan must stay powered on and connected to the network. Keep invitations and identity files private; anyone who has one may be able to access that personal drive.";

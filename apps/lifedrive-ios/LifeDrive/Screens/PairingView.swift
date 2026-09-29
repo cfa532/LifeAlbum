@@ -12,6 +12,7 @@ import UniformTypeIdentifiers
 struct PairingView: View {
     @EnvironmentObject private var model: AppModel
     @State private var choosingFile = false
+    @State private var showingInstructions = false
     @State private var displayName = ""
     @State private var deviceLabel = L("My iPhone")
 
@@ -34,6 +35,9 @@ struct PairingView: View {
         }
         .presentationDragIndicator(.visible)
         .interactiveDismissDisabled(model.busy)
+        .fullScreenCover(isPresented: $showingInstructions) {
+            SetupInstructionsView()
+        }
     }
 
     private var content: some View {
@@ -43,12 +47,20 @@ struct PairingView: View {
                     .font(.system(size: 46))
                     .foregroundStyle(.tint)
                     .padding(.top, 48)
-                Text(L("Set up your LifeDrive"))
-                    .font(.title2.weight(.semibold))
-                Text(L("Paste the invitation from your node to create your personal drive, or import an invitation from another person or one of your devices."))
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
+                VStack(spacing: 4) {
+                    Text(L("Connect to LifeDrive"))
+                        .font(.title2.weight(.semibold))
+                    Text(L("Your private Cloud Drive."))
+                        .font(.callout.italic())
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                }
+
+                Button(L("Setup Instructions")) {
+                    showingInstructions = true
+                }
+                .font(.subheadline.weight(.semibold))
+                .underline()
 
                 TextField(L("Your name"), text: $displayName).textContentType(.name).textFieldStyle(.roundedBorder)
                 TextField(L("This device’s name"), text: $deviceLabel).textFieldStyle(.roundedBorder)
@@ -92,10 +104,6 @@ struct PairingView: View {
                 .buttonStyle(.bordered)
                 .disabled(model.busy)
 
-                Text(L("Copy the block your node printed, then tap Paste."))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
                 // Waiting for someone to approve this device is the one part of
                 // pairing that takes as long as a person takes, so it says what
                 // it is waiting for and finishes by itself.
@@ -120,12 +128,6 @@ struct PairingView: View {
                     ProgressView()
                 }
 
-                Text(L("Your phone creates its own device key. Add your other devices from Settings → My devices. Invitations expire. If you lose access to all your devices, contact the node operator."))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .padding(.top, 8)
-
                 HStack {
                     Link(L("Privacy policy"), destination: URL(string: "https://cfa532.github.io/lepan/privacy.html")!)
                     Spacer()
@@ -147,5 +149,125 @@ struct PairingView: View {
                 await model.pair(with: data, displayName: displayName, deviceLabel: deviceLabel)
             }
         }
+    }
+}
+
+private struct SetupInstructionsView: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(L("Get started in three steps"))
+                        .font(.title2.weight(.semibold))
+
+                    SetupStepCard(
+                        number: 1,
+                        title: L("Install LifeDrive on a computer"),
+                        detail: L("Windows or Mac: open github.com/cfa532/lifedrive-installer/releases/latest and download the setup package for your computer. Linux or advanced Mac: install Node.js 18 or later and run the command below."),
+                        command: "npx --yes @inoku/lifedrive"
+                    )
+                    SetupStepCard(
+                        number: 2,
+                        title: L("Connect this device"),
+                        detail: L("Windows and Mac setup shows a private mobile invitation when it finishes. Paste it here. Linux or command-line Mac setup creates an identity file; choose that file here. Keep either one private.")
+                    )
+                    SetupStepCard(
+                        number: 3,
+                        title: L("Add devices and people"),
+                        detail: L("After this device connects, open Settings → My devices. Add another device for the same person, or invite another person to create a separate private drive.")
+                    )
+
+                    Divider().padding(.vertical, 8)
+                    Text(L("How LifeDrive works"))
+                        .font(.title2.weight(.semibold))
+                    SetupDetailRow(
+                        icon: "folder",
+                        title: L("Where your files live"),
+                        detail: L("Files are stored on the hard drive of the computer running LifeDrive. They are not copied to a third-party cloud.")
+                    )
+                    SetupDetailRow(
+                        icon: "wifi",
+                        title: L("Home and remote access"),
+                        detail: L("At home, devices on the same Wi-Fi or local network can connect directly. For access away from home, allow the Leither port (4800 by default) through the computer’s firewall and set up port forwarding on the router. Windows adds the firewall rule automatically. Without router forwarding, LifeDrive works only on that local network.")
+                    )
+                    SetupDetailRow(
+                        icon: "shield",
+                        title: L("Keep the computer on"),
+                        detail: L("The computer running LifeDrive must stay powered on and connected to the network. Keep invitations and identity files private; anyone who has one may be able to access that personal drive.")
+                    )
+                }
+                .padding(20)
+            }
+            .navigationTitle(L("Setup Instructions"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        dismiss()
+                    } label: {
+                        Label(L("Back"), systemImage: "chevron.left")
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct SetupStepCard: View {
+    let number: Int
+    let title: String
+    let detail: String
+    var command: String? = nil
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Text(String(number))
+                .font(.subheadline.weight(.bold))
+                .foregroundStyle(.white)
+                .frame(width: 32, height: 32)
+                .background(.tint, in: Circle())
+            VStack(alignment: .leading, spacing: 6) {
+                Text(title).font(.headline)
+                Text(detail)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                if let command {
+                    Text(command)
+                        .font(.footnote.monospaced())
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 10)
+                        .background(.tertiary.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .background(.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 16))
+    }
+}
+
+private struct SetupDetailRow: View {
+    let icon: String
+    let title: String
+    let detail: String
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 14) {
+            Image(systemName: icon)
+                .font(.title3)
+                .foregroundStyle(.tint)
+                .frame(width: 26)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.headline)
+                Text(detail)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.vertical, 4)
     }
 }

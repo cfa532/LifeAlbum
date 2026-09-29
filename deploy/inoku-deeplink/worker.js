@@ -7,14 +7,95 @@ const association = {
   },
 };
 
+const installerFiles = new Map([
+  ["/download/LePan-Setup-windows-x64.exe", "LePan-Setup-windows-x64.exe"],
+  ["/download/LePan-Setup-macos-arm64.pkg", "LePan-Setup-macos-arm64.pkg"],
+  ["/download/LePan-Setup-macos-x64.pkg", "LePan-Setup-macos-x64.pkg"],
+]);
+const installerAliases = new Map([
+  ["/download/windows", "/download/LePan-Setup-windows-x64.exe"],
+  ["/download/macos-arm64", "/download/LePan-Setup-macos-arm64.pkg"],
+  ["/download/macos-x64", "/download/LePan-Setup-macos-x64.pkg"],
+]);
+const installerOrigin = "https://github.com/cfa532/lifedrive-installer/releases/latest/download";
+
+const installerLandingPage = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Download LePan</title>
+<style>
+:root{color-scheme:light;--ink:#20302b;--muted:#6e7772;--paper:#f5f3ed;--surface:#fffefa;--accent:#d9684a;--line:#e3dfd6}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;padding:10vh 16px 32px;color:var(--ink);font:17px/1.55 "Avenir Next",Avenir,Inter,ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:var(--paper)}
+main{max-width:38rem;margin:auto;padding:30px;border:1px solid var(--line);border-radius:22px;background:var(--surface);box-shadow:0 18px 50px rgba(48,50,43,.09)}
+h1{margin:0 0 8px;font-size:clamp(32px,7vw,46px);letter-spacing:-1.5px;line-height:1.08}p{color:var(--muted)}ul{display:grid;gap:12px;margin:26px 0;padding:0;list-style:none}
+a{display:block;padding:15px 18px;border:1px solid var(--line);border-radius:12px;color:var(--ink);font-weight:650;text-decoration:none;background:#fff}a:hover{border-color:var(--accent)}small{display:block;margin-top:3px;color:var(--muted);font-weight:400}
+</style><main><p>LePan · 乐盘</p><h1>Download LePan</h1><p>Choose the setup package for the computer that will store your files.</p><ul>
+<li><a href="/download/LePan-Setup-windows-x64.exe">Windows x64<small>Windows 10, Windows 11, or Windows Server</small></a></li>
+<li><a href="/download/LePan-Setup-macos-arm64.pkg">Mac with Apple silicon<small>M1, M2, M3, M4, or newer</small></a></li>
+<li><a href="/download/LePan-Setup-macos-x64.pkg">Mac with an Intel processor<small>Intel-based Mac computers</small></a></li>
+</ul><p><small>These links always download the latest published LePan installer.</small></p></main></html>`;
+
 const escapeHTML = value => value.replace(/[&<>"']/g, c => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
 })[c]);
+
+const downloadInstaller = async (request, filename) => {
+  const headers = new Headers();
+  for (const name of ["Range", "If-Modified-Since", "If-None-Match"]) {
+    const value = request.headers.get(name);
+    if (value) headers.set(name, value);
+  }
+  headers.set("User-Agent", "LePan installer download");
+  const upstream = await fetch(new Request(`${installerOrigin}/${filename}`, {
+    method: request.method,
+    headers,
+    redirect: "follow",
+  }), {
+    // The latest alias is deliberately short-lived so a new release reaches
+    // every Cloudflare location quickly. Installer files are well below the
+    // free-plan 512 MB cache-object limit and are streamed, never buffered.
+    cf: { cacheEverything: true, cacheTtl: 300 },
+  });
+  if (!upstream.ok && upstream.status !== 304) {
+    await upstream.body?.cancel();
+    return new Response("The latest LePan installer is temporarily unavailable.", {
+      status: 502,
+      headers: { "Cache-Control": "no-store" },
+    });
+  }
+  const responseHeaders = new Headers(upstream.headers);
+  responseHeaders.delete("Set-Cookie");
+  responseHeaders.set("Cache-Control", "public, max-age=300, s-maxage=300");
+  responseHeaders.set("Content-Disposition", `attachment; filename="${filename}"`);
+  responseHeaders.set("X-Content-Type-Options", "nosniff");
+  return new Response(request.method === "HEAD" ? null : upstream.body, {
+    status: upstream.status,
+    statusText: upstream.statusText,
+    headers: responseHeaders,
+  });
+};
 
 export default {
   async fetch(request) {
     const url = new URL(request.url);
     if (!["GET", "HEAD"].includes(request.method)) return new Response("Method not allowed", { status: 405 });
+    const alias = installerAliases.get(url.pathname);
+    if (alias) {
+      return new Response(null, {
+        status: 302,
+        headers: { Location: alias, "Cache-Control": "public, max-age=86400" },
+      });
+    }
+    if (["/download", "/download/"].includes(url.pathname)) {
+      return new Response(request.method === "HEAD" ? null : installerLandingPage, {
+        headers: {
+          "Content-Type": "text/html; charset=utf-8",
+          "Cache-Control": "public, max-age=3600",
+          "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'",
+          "Referrer-Policy": "no-referrer",
+          "X-Content-Type-Options": "nosniff",
+        },
+      });
+    }
+    const installer = installerFiles.get(url.pathname);
+    if (installer) return downloadInstaller(request, installer);
     if (["/.well-known/apple-app-site-association", "/apple-app-site-association"].includes(url.pathname)) {
       return new Response(request.method === "HEAD" ? null : JSON.stringify(association), {
         headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=3600" },

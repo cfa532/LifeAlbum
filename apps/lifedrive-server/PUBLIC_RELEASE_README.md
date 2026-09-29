@@ -2,11 +2,11 @@
 
 This public repository contains versioned LifeDrive installation assets built from the private LifeAlbum source repository.
 
-For an ordinary Windows or macOS installation, download the matching package from the [latest release](https://github.com/cfa532/lifedrive-installer/releases/latest):
+For an ordinary Windows or macOS installation, download the matching package from LePan's Cloudflare-backed download URLs:
 
-- **Windows 10/11 or Windows Server (x64):** [LePan-Setup-windows-x64.exe](https://github.com/cfa532/lifedrive-installer/releases/latest/download/LePan-Setup-windows-x64.exe)
-- **Mac with Apple silicon:** [LePan-Setup-macos-arm64.pkg](https://github.com/cfa532/lifedrive-installer/releases/latest/download/LePan-Setup-macos-arm64.pkg)
-- **Mac with an Intel processor:** [LePan-Setup-macos-x64.pkg](https://github.com/cfa532/lifedrive-installer/releases/latest/download/LePan-Setup-macos-x64.pkg)
+- **Windows 10/11 or Windows Server (x64):** [LePan-Setup-windows-x64.exe](https://lepan.org/download/LePan-Setup-windows-x64.exe)
+- **Mac with Apple silicon:** [LePan-Setup-macos-arm64.pkg](https://lepan.org/download/LePan-Setup-macos-arm64.pkg)
+- **Mac with an Intel processor:** [LePan-Setup-macos-x64.pkg](https://lepan.org/download/LePan-Setup-macos-x64.pkg)
 
 The native packages contain a private Node.js runtime used only by LePan Setup. They do not install Node.js system-wide or replace an existing Node.js installation. Windows asks for Administrator approval. macOS installs **LePan Setup** in Applications, opens Terminal, and asks for an administrator password only when registering the background services. Follow the on-screen prompts to choose storage and create the first mobile invitation.
 

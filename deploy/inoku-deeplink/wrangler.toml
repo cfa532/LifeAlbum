@@ -3,10 +3,11 @@ main = "worker.js"
 compatibility_date = "2026-09-01"
 workers_dev = false
 
-# Only link routes are claimed; the existing lepan.org website stays in place.
+# Only link and installer routes are claimed; the existing lepan.org website stays in place.
 routes = [
   { pattern = "lepan.org/.well-known/apple-app-site-association", zone_name = "lepan.org" },
   { pattern = "lepan.org/apple-app-site-association", zone_name = "lepan.org" },
   { pattern = "lepan.org/share/*", zone_name = "lepan.org" },
-  { pattern = "lepan.org/ipfs/*", zone_name = "lepan.org" }
+  { pattern = "lepan.org/ipfs/*", zone_name = "lepan.org" },
+  { pattern = "lepan.org/download/*", zone_name = "lepan.org" }
 ]

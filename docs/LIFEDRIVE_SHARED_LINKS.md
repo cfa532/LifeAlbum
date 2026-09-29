@@ -46,8 +46,12 @@ remain unavailable.
 
 ## Domain configuration
 
-`deploy/inoku-deeplink/wrangler.toml` claims only `/share/*`, `/ipfs/*`, and the
-two Apple association paths on `lepan.org`. The existing root website is preserved.
+`deploy/inoku-deeplink/wrangler.toml` claims `/share/*`, `/ipfs/*`, `/download/*`,
+and the two Apple association paths on `lepan.org`. The existing root website is
+preserved. The three allowlisted installer paths stream the latest GitHub Release
+assets through Cloudflare's cache; the Worker cannot be used as an open proxy.
+The installer route and `https://lepan.org/download/` chooser were deployed and
+verified on 2026-09-29. The public site source also links to that chooser.
 The association names `96LBXG78A7.uk.inoku.lifedrive`; the app entitlement contains
 `applinks:lepan.org`. See Apple's [associated-domain documentation](https://developer.apple.com/documentation/xcode/supporting-associated-domains).
 

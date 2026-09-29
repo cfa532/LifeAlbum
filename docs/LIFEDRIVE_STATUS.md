@@ -40,6 +40,17 @@ service was restarted; Leither was left running. Binary hashes, rollback
 location, cache caveat, and publication evidence are in the
 [release record](LIFEDRIVE_RELEASE_2026-09-12.md).
 
+## Desktop installer follow-up and delivery
+
+- Add a native upgrade-available notice to the installed Windows and macOS
+  LePan Setup applications. The browser interface already reports LifeDrive
+  application updates, but the installed desktop launchers do not perform a
+  background version check or show an operating-system notification.
+- Windows and macOS installers use stable `https://lepan.org/download/...` URLs.
+  The existing Cloudflare Worker streams and caches the allowlisted latest
+  GitHub Release assets, so releases retain one authoritative binary copy and
+  require no separate R2 upload.
+
 ## Implemented behavior
 
 - All allowlisted identity-service operations avoid nested `RunMApp` calls.

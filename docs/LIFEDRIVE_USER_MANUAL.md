@@ -34,11 +34,11 @@ the machine, the installer lists them and asks you to choose one with
 
 ### 2.1 Install LifeDrive
 
-For Windows or macOS, open the [latest installer release](https://github.com/cfa532/lifedrive-installer/releases/latest) and download the file for the computer:
+For Windows or macOS, download the installer for the computer:
 
-- Windows x64: `LePan-Setup-windows-x64.exe`
-- Mac with Apple silicon: `LePan-Setup-macos-arm64.pkg`
-- Mac with an Intel processor: `LePan-Setup-macos-x64.pkg`
+- Windows x64: [LePan-Setup-windows-x64.exe](https://lepan.org/download/LePan-Setup-windows-x64.exe)
+- Mac with Apple silicon: [LePan-Setup-macos-arm64.pkg](https://lepan.org/download/LePan-Setup-macos-arm64.pkg)
+- Mac with an Intel processor: [LePan-Setup-macos-x64.pkg](https://lepan.org/download/LePan-Setup-macos-x64.pkg)
 
 On Windows, open the downloaded setup file and approve the Administrator prompt. On macOS, open the package; it installs **LePan Setup** in Applications and opens a Terminal window. Follow the prompts to choose the storage limit and create the first private mobile invitation. The package carries its own Node.js runtime and does not install or replace Node.js for other applications.
 

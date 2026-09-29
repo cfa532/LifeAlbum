@@ -1076,7 +1076,7 @@
 "Unsupported file range." = "対応していないファイル範囲です。";
 "Up" = "上へ";
 "Up to date." = "最新の状態です。";
-"Up to date. Checking again in one minute." = "最新の状態です。1分後に再確認します。";
+"Up to date. Checking again in a bit." = "最新の状態です。しばらくしてから再確認します。";
 "Up to {0} MB per file · {1} files" = "1ファイル最大{0} MB · {1}ファイル";
 "Up to {0} per file · {1} of {2} files left · expires {3}" = "1ファイル最大{0} · 残り{1} / {2}ファイル · {3}に期限切れ";
 "Update available" = "更新があります";

@@ -1076,7 +1076,7 @@
 "Unsupported file range." = "Unsupported file range.";
 "Up" = "Up";
 "Up to date." = "Up to date.";
-"Up to date. Checking again in one minute." = "Up to date. Checking again in one minute.";
+"Up to date. Checking again in a bit." = "Up to date. Checking again in a bit.";
 "Up to {0} MB per file · {1} files" = "Up to {0} MB per file · {1} files";
 "Up to {0} per file · {1} of {2} files left · expires {3}" = "Up to {0} per file · {1} of {2} files left · expires {3}";
 "Update available" = "Update available";

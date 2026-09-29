@@ -1076,7 +1076,7 @@
 "Unsupported file range." = "不支持的文件范围。";
 "Up" = "上一级";
 "Up to date." = "已是最新。";
-"Up to date. Checking again in one minute." = "已是最新，一分钟后再次检查。";
+"Up to date. Checking again in a bit." = "已是最新，稍后再次检查。";
 "Up to {0} MB per file · {1} files" = "每个文件最多 {0} MB · {1} 个文件";
 "Up to {0} per file · {1} of {2} files left · expires {3}" = "每个文件最多 {0} · 剩余 {1} / {2} 个文件 · {3} 到期";
 "Update available" = "有可用更新";

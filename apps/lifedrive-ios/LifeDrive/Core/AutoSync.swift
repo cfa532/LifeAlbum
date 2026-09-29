@@ -161,6 +161,7 @@ final class AutoSync: ObservableObject {
     }
     private var sourceProgress: [SyncSource: SourceProgress] = [:]
     private static let concurrentUploadsPerSource = 2
+    private static let idleForegroundPollInterval = 15 * 60
 
     /// Both source pipelines update one index on the main actor; no task holds
     /// an inout dictionary across a suspension or replaces another task's additions.
@@ -647,7 +648,16 @@ final class AutoSync: ObservableObject {
                 await ThumbnailStore.shared.setTransfersActive(false)
                 self.isRunning = false
                 if !self.active && !self.background.isGranted && self.scheduledCompletion == nil { break }
-                do { try await Task.sleep(for: .seconds(60)) } catch { break }
+                // A background grant or scheduled check already exits this loop
+                // after one pass (see finishBackgroundPass/finishScheduledBackup
+                // above), so only the foreground case repeats here. Photo
+                // changes already restart the worker immediately through
+                // BackupPhotoObserver; this interval only covers Files sources,
+                // which have no change observer, and remote changes made by
+                // other devices. Eventual delivery is acceptable, so this stays
+                // long to avoid re-listing the remote and re-enumerating the
+                // whole library every minute while the app sits open.
+                do { try await Task.sleep(for: .seconds(Self.idleForegroundPollInterval)) } catch { break }
             }
             self.isRunning = false
             self.worker = nil
@@ -851,7 +861,7 @@ final class AutoSync: ObservableObject {
             } else {
                 preferences.lastCompleted = Date()
                 save()
-                status = L("Up to date. Checking again in one minute.")
+                status = L("Up to date. Checking again in a bit.")
             }
         } else {
             status = L("Progress saved. Waiting to continue.")

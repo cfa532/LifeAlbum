@@ -343,24 +343,23 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
                     item {
                         SetupStep(
                             1,
-                            L("Install LifeDrive on Windows, macOS, or Linux"),
-                            L("Install Node.js 18 or later. Run the command in Terminal on macOS or Linux. On Windows, run this command in Terminal as administrator."),
+                            L("Install LifeDrive on a computer"),
+                            L("Windows or Mac: open github.com/cfa532/lifedrive-installer/releases/latest and download the setup package for your computer. Linux or advanced Mac: install Node.js 18 or later and run the command below."),
                             "npx --yes @inoku/lifedrive"
                         )
                     }
                     item {
                         SetupStep(
                             2,
-                            L("Create and import an identity"),
-                            L("Fresh Windows setup prints a private mobile invitation. On macOS or Linux, run this command after installation. Then choose the identity file on this device or paste the invitation."),
-                            "npx --yes @inoku/lifedrive@latest --upgrade --household"
+                            L("Connect this device"),
+                            L("Windows and Mac setup shows a private mobile invitation when it finishes. Paste it here. Linux or command-line Mac setup creates an identity file; choose that file here. Keep either one private.")
                         )
                     }
                     item {
                         SetupStep(
                             3,
                             L("Add devices and people"),
-                            L("After connecting this device, open Settings → My devices to pair more devices for this user or invite more users to this node.")
+                            L("After this device connects, open Settings → My devices. Add another device for the same person, or invite another person to create a separate private drive.")
                         )
                     }
                     item {

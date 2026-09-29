@@ -585,7 +585,7 @@
   "Password": "密码",
   "Password, if required": "密码（如需要）",
   "Passwords are case-sensitive. The password and expiry control opening the link; copies already saved cannot be recalled.": "密码区分大小写。密码和有效期控制链接的打开权限，已保存的副本无法收回。",
-  "Paste a LifeDrive share link, such as https://inoku.uk/share/…": "粘贴乐盘分享链接，例如 https://inoku.uk/share/…",
+  "Paste a LifeDrive share link, such as https://lepan.org/share/…": "粘贴乐盘分享链接，例如 https://lepan.org/share/…",
   "Paste invitation": "粘贴邀请",
   "Paste node identity": "粘贴节点身份",
   "Paste the invitation from your node to create your personal drive, or import an invitation from another person or one of your devices.": "粘贴节点提供的邀请以创建个人网盘，或导入他人或你的其他设备提供的邀请。",

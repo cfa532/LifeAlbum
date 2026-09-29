@@ -19,7 +19,7 @@ This records the session's implemented changes and deployment status. The initia
 | Invitation feedback | Creating an invitation now displays progress and Cancel. The share sheet is driven by its actual attachment, addressing the empty first presentation caused by separate presentation and payload state. Interactive confirmation is still pending. |
 | User invitation wording | **Invite another user** replaces **Invite a household member**. The account section is **People on this node**, and the setup link is **Set up users**. |
 | Recovery UI | Removed recovery export, secret display/input, and the associated Files exporter. Another device manager can enroll a replacement. If none is usable, the intended recovery route is the node operator. A dedicated local repair command is not implemented; older backend recovery APIs/formats remain. |
-| Direct node discovery | iOS no longer looks up or falls back through `gw.inoku.uk`. It discards old gateway cache entries, resolves addresses through Leither public HTTP APIs, and verifies candidates with `GetVar("", "hostid")`. Concurrent lookups share work and use bounded requests. |
+| Direct node discovery | iOS no longer looks up or falls back through `gw.lepan.org`. It discards old gateway cache entries, resolves addresses through Leither public HTTP APIs, and verifies candidates with `GetVar("", "hostid")`. Concurrent lookups share work and use bounded requests. |
 | Failure reporting | Cancellation and application refusals do not discard a working route. After a transport failure, a public node-identity probe distinguishes a reachable node with an unresponsive LifeDrive app from an unreachable node. |
 
 The browser URL has this form, using the address resolved by the phone:

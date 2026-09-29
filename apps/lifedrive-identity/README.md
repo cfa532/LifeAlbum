@@ -20,7 +20,7 @@ contract; dated deployment and failure history lives in the session records.
 
 ## Node discovery and setup
 
-The default transport follows `docs/LIFEDRIVE_REACHING_A_NODE.md`: the browser opens `http://drive.inoku.uk/?n=<node-id>` and the phone resolves the node through `NodeEndpoint`, preferring LAN addresses. The identity service listens only on `127.0.0.1:4811`. Public clients call the fixed `household_request` MApp entry through the node's existing Leither endpoint. The MApp uses `lapi.InitStubByUrl` to call the service directly over Hprose WebSocket at `ws://127.0.0.1:4811/ws3/`. The two data operations are `HouseholdRequest` and `HouseholdFile`; the former carries the existing encrypted envelope and the latter checks the temporary file ticket on every bounded chunk. Calls have a 60-second client timeout, requests and connections are bounded, and `HouseholdClose` releases the connection when the MApp finishes. Abandoned connections close after 90 seconds. No temporary request files or polling are used. No additional public port, household DNS name, certificate, or Tailscale membership is needed.
+The default transport follows `docs/LIFEDRIVE_REACHING_A_NODE.md`: the browser opens `http://drive.lepan.org/?n=<node-id>` and the phone resolves the node through `NodeEndpoint`, preferring LAN addresses. The identity service listens only on `127.0.0.1:4811`. Public clients call the fixed `household_request` MApp entry through the node's existing Leither endpoint. The MApp uses `lapi.InitStubByUrl` to call the service directly over Hprose WebSocket at `ws://127.0.0.1:4811/ws3/`. The two data operations are `HouseholdRequest` and `HouseholdFile`; the former carries the existing encrypted envelope and the latter checks the temporary file ticket on every bounded chunk. Calls have a 60-second client timeout, requests and connections are bounded, and `HouseholdClose` releases the connection when the MApp finishes. Abandoned connections close after 90 seconds. No temporary request files or polling are used. No additional public port, household DNS name, certificate, or Tailscale membership is needed.
 
 ## The service never calls back into the MApp
 
@@ -492,7 +492,7 @@ public 443 by hostname; a reverse proxy terminating TLS can read the originals
 and must be within the owner's trust boundary. The Photos listener serves only
 `/v1/photo-control` and `/v1/photo-upload/`; it is not a website or deep-link server.
 
-`BackgroundUploadURLBase` uses the existing `https://inoku.uk` website solely
+`BackgroundUploadURLBase` uses the existing `https://lepan.org` website solely
 for PhotoKit's connectivity check. It receives no originals or signed device
 requests. Actual uploads use the per-node address above. cPhone build 42 on
 iOS 26.6.2 completed a system-managed upload to MiniPC on September 26 with

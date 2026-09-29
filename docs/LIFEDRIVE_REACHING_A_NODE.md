@@ -73,7 +73,7 @@ and the browser enforces rules between address classes.
   Chrome states it plainly:
 
   > Access to fetch at `http://192.168.5.4:8080/…` from origin
-  > `http://drive.inoku.uk` has been blocked by CORS policy: The request client
+  > `http://drive.lepan.org` has been blocked by CORS policy: The request client
   > is not a secure context and the resource is in more-private address space
   > `local`.
 
@@ -110,7 +110,7 @@ the house would otherwise keep the public address while sitting next to the node
 `http://<resolved-host>:<port>/entry?aid=<app>&ver=last&household=1&n=<node-id>`.
 This loads the node's published bundle. A LAN address requires the computer to
 be on the same network. The legacy scan screen retains the shared
-`http://drive.inoku.uk/?n=<node-id>` link and a local-network option. The new
+`http://drive.lepan.org/?n=<node-id>` link and a local-network option. The new
 household pairing MApp, identity service, and iOS app are installed, and the QR
 screen loads through MiniPC’s LAN address. See the
 [session implementation record](LIFEDRIVE_SESSION_2026-09-08.md).
@@ -119,12 +119,12 @@ screen loads through MiniPC’s LAN address. See the
 
 | name | serves | scheme | why |
 |---|---|---|---|
-| `drive.inoku.uk` | the published client, static, from nginx on AV1 | **http only**, DNS-only at Cloudflare | HTTPS would forbid it from reaching any node directly |
-| `lifedrive.inoku.uk` | the same client, from AV1's Leither | http | entry page: its `setParam` names the application and every node running it |
-| `minipc.inoku.uk` | the same client, from minipc's Leither | http | second entry page, so no single machine is the way in |
-| `gw.inoku.uk` | legacy node-id gateway on AV1 | https | not used by current web or updated iOS source; old iOS builds may still contact it |
+| `drive.lepan.org` | the published client, static, from nginx on AV1 | **http only**, DNS-only at Cloudflare | HTTPS would forbid it from reaching any node directly |
+| `lifedrive.lepan.org` | the same client, from AV1's Leither | http | entry page: its `setParam` names the application and every node running it |
+| `minipc.lepan.org` | the same client, from minipc's Leither | http | second entry page, so no single machine is the way in |
+| `gw.lepan.org` | legacy node-id gateway on AV1 | https | not used by current web or updated iOS source; old iOS builds may still contact it |
 
-`drive.inoku.uk` answers HTTPS with a `*.cnvpn.us` certificate, which fails
+`drive.lepan.org` answers HTTPS with a `*.cnvpn.us` certificate, which fails
 validation for that name. That is deliberate: browsers upgrade `http://` links
 when HTTPS works, and an upgraded page cannot reach a node at all.
 
@@ -158,7 +158,7 @@ sealed envelope; it is not built.
 - **A page served by Leither hands the client a bare `host:port`,** which is a
   different origin from the page. Everything then goes cross-origin, which is
   how the credentials trap above was found.
-- **Cloudflare proxying hides which machine answers.** `minipc.inoku.uk`
+- **Cloudflare proxying hides which machine answers.** `minipc.lepan.org`
   appeared to work while every request was being served by AV1's wildcard vhost;
   the probe that settled it was a unique query string and AV1's access log.
 
@@ -172,4 +172,4 @@ On 2026-09-08, the user confirmed successful iPhone household pairing on MiniPC 
 
 ### Separate household pairing actions
 
-The household **Pair a browser** screen now offers the node-hosted HTTP `/entry?aid=…&ver=last&household=1&n=…` address and opens the scanner. This loads the published client directly; the static `drive.inoku.uk` snapshot is a separate deployment and must not be assumed to contain a newly published UI. A LAN URL requires the browser to share that network. **Pair another device** immediately shares an invitation attachment. Both use independent device keys for the same personal drive; browser pairing uses signed QR approval instead of importing a file. These follow-up source changes are built but still need activation and interactive acceptance on the updated phone and service. MiniPC publication stalled before upload; the pending helper was stopped and the previously installed files were restored.
+The household **Pair a browser** screen now offers the node-hosted HTTP `/entry?aid=…&ver=last&household=1&n=…` address and opens the scanner. This loads the published client directly; the static `drive.lepan.org` snapshot is a separate deployment and must not be assumed to contain a newly published UI. A LAN URL requires the browser to share that network. **Pair another device** immediately shares an invitation attachment. Both use independent device keys for the same personal drive; browser pairing uses signed QR approval instead of importing a file. These follow-up source changes are built but still need activation and interactive acceptance on the updated phone and service. MiniPC publication stalled before upload; the pending helper was stopped and the previously installed files were restored.

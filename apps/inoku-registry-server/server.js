@@ -139,7 +139,7 @@ async function register(username, appMid) {
     const output = `${result.stdout || ""}\n${result.stderr || ""}`;
     const usernameMid = output.match(/^Username MID:\s*(\S+)\s*$/m)?.[1] || "";
     if (!validMid(usernameMid)) throw new Error("registry did not return a username MID");
-    return { username, username_mid: usernameMid, app_mid: appMid, domain: `${username}.inoku.uk` };
+    return { username, username_mid: usernameMid, app_mid: appMid, domain: `${username}.lepan.org` };
   } catch (error) {
     const output = `${error?.stdout || ""}\n${error?.stderr || ""}`;
     if (/app_already_registered/i.test(output)) {
@@ -168,7 +168,7 @@ async function checkUsername(username) {
     const output = `${result.stdout || ""}\n${result.stderr || ""}`;
     const usernameMid = output.match(/^Username MID:\s*(\S+)\s*$/m)?.[1] || "";
     if (!validMid(usernameMid)) throw new Error("registry did not return a username MID");
-    return { username, available: true, domain: `${username}.inoku.uk` };
+    return { username, available: true, domain: `${username}.lepan.org` };
   } catch (error) {
     const output = `${error?.stdout || ""}\n${error?.stderr || ""}`;
     if (/already registered|already in use|username_taken/i.test(output)) {

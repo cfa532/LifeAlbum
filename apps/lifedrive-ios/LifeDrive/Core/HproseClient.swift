@@ -111,7 +111,7 @@ enum LifeDrive {
     /// middle of a household's files. The node id travels in the link because
     /// one shared client cannot know whose drive it is: the sign-in code names
     /// where the pass will be left, and the phone leaves it only at home.
-    static let webClient = "http://drive.inoku.uk"
+    static let webClient = "http://drive.lepan.org"
 
     static func webClientURL(forNode nodeID: String) -> URL? {
         URL(string: nodeID.isEmpty ? webClient : "\(webClient)/?n=\(nodeID)")

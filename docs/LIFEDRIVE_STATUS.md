@@ -13,7 +13,7 @@ the published installer and older session snapshots. See the
 | Component | Last verified state |
 |---|---|
 | Published installer baseline | `@inoku/lifedrive` 0.7.24; npm `latest`, assets and both workflows verified; see [September 12 deployment](LIFEDRIVE_RELEASE_2026-09-12.md) |
-| Shared-file deployment | `inoku.uk` routes and browser fallback deployed September 11; retained in 0.7.24. See [September 11 record](LIFEDRIVE_RELEASE_2026-09-11.md). |
+| Shared-file deployment | `lepan.org` routes and browser fallback deployed September 11; retained in 0.7.24. See [September 11 record](LIFEDRIVE_RELEASE_2026-09-11.md). |
 | MiniPC MApp | Published version `184`; explicit health and static assets report 0.7.24; interpreted `last` health displays cached 0.7.23 |
 | MiniPC identity service | Matching 0.7.24 public-release binary installed and service health verified |
 | iOS development app | Signed app and Files extension installed on cPhone; builds and signature verification passed |

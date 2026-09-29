@@ -103,7 +103,7 @@
                     writeRecord(authorSid, appBindingMid, APP_BINDING_DATA_KEY, {
                         username: username,
                         app_mid: appMid,
-                        domain: username + ".inoku.uk",
+                        domain: username + ".lepan.org",
                         created_at: existing.created_at || new Date().toISOString()
                     }, "Inoku app binding")
                 }
@@ -112,7 +112,7 @@
                     username_mid: usernameMid,
                     app_binding_mid: appBindingMid,
                     app_mid: appMid,
-                    domain: username + ".inoku.uk",
+                    domain: username + ".lepan.org",
                     reserved: true,
                     already_reserved: true
                 }, null)
@@ -144,14 +144,14 @@
         writeRecord(authorSid, usernameMid, USERNAME_DATA_KEY, {
             username: username,
             app_mid: appMid,
-            domain: username + ".inoku.uk",
+            domain: username + ".lepan.org",
             created_at: createdAt
         }, "Inoku username reservation")
         if (!appBindingExists) {
             writeRecord(authorSid, appBindingMid, APP_BINDING_DATA_KEY, {
                 username: username,
                 app_mid: appMid,
-                domain: username + ".inoku.uk",
+                domain: username + ".lepan.org",
                 created_at: createdAt
             }, "Inoku app binding")
         }
@@ -161,7 +161,7 @@
             username_mid: usernameMid,
             app_binding_mid: appBindingMid,
             app_mid: appMid,
-            domain: username + ".inoku.uk",
+            domain: username + ".lepan.org",
             reserved: true
         }, null)
     } catch (error) {

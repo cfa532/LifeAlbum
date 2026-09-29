@@ -23,7 +23,7 @@ The release contains the refreshed browser pairing screen, saved browser session
 - [Hosted demo](https://inoku-lifedrive-demo.jackbmw.chatgpt.site): Sites version 14, deployment `appgdep_6aa2252fd2748191bd234037357e097a`, status `succeeded`. Its separate web-only source commit is `ac1637ddb33c4798085f7e32de20b4997c5e67f9`.
 - MiniPC: publication advanced the existing application's `last` to version `176`. Explicit version-176 health reports `0.7.22`, successful household protocol/transport/RPC support, and no interpreter import error.
 - Explicit version 176 and `last` serve the new manifest and matching browser bundle. Bundle SHA-256: `c3a71a399e7762bd0d4b3ace7c05a3ec5a911650cda80e8f691554018d195e9b`.
-- `http://drive.inoku.uk/` returned HTTP 200 with application HTML.
+- `http://drive.lepan.org/` returned HTTP 200 with application HTML.
 - Matching identity binary installed; SHA-256 `c68ed594fd673a30a757db5efddaa74ea935db0e694eb40a77d5f30ceb7a8030`. Only `lifedrive-identity.service` restarted and its health passed. Identity PID `3268107`; Leither PID `3011992` remained unchanged.
 - Rollback files retained at `/mnt/tweet/tweet/deploy-backups/lifedrive-0.7.22.KA7tHW`.
 - At 03:42 UTC, interpreted `ver=last` health still reported cached `0.7.21`, although version 176 health and both static asset routes were current. This cache-refresh check remains outstanding; Leither was not restarted to force it.

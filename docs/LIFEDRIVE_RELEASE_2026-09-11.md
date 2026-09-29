@@ -18,10 +18,10 @@ npx --yes @inoku/lifedrive@0.7.23 --upgrade
 
 ## Installed components
 
-- **cPhone (iPhone 13):** signed app and Files extension installed without removing existing pairing or data. The signed app contains `applinks:inoku.uk` and the existing app/Files Keychain groups. Builds passed; no interactive sharing or pinning tests were run.
+- **cPhone (iPhone 13):** signed app and Files extension installed without removing existing pairing or data. The signed app contains `applinks:lepan.org` and the existing app/Files Keychain groups. Builds passed; no interactive sharing or pinning tests were run.
 - **MiniPC:** reached at its verified private address `192.168.5.4`. The application was uploaded, backed up and published as MiMei version **182**; local and network metadata map `last` to 182. Explicit version-182 health reports `0.7.23` with no interpreter import error. Published static metadata also reports `0.7.23`.
 - **Identity service:** matching source build installed and only `lifedrive-identity.service` restarted. Active PID `3763810`; health succeeded. Binary SHA-256: `2a2197db4c8a204c82197343b6b478202d8a10f9b2fba80fc68ed201693ac92e`. Leither stayed at PID `3464262`.
-- **Browser fallback:** `http://drive.inoku.uk` updated on AV1. Its static entry preserves direct script loading, uses a content-hash query, and serves the 0.7.23 manifest. Served JavaScript SHA-256: `f2c8afbf59654473bc2e323858ad61686f32e683ad11229fe2171752e8e94313`, matching the local release build. Nginx was not restarted.
+- **Browser fallback:** `http://drive.lepan.org` updated on AV1. Its static entry preserves direct script loading, uses a content-hash query, and serves the 0.7.23 manifest. Served JavaScript SHA-256: `f2c8afbf59654473bc2e323858ad61686f32e683ad11229fe2171752e8e94313`, matching the local release build. Nginx was not restarted.
 - **Deep links:** the already deployed `inoku-deeplink` Worker and verified Apple association file route `/share/*` and `/ipfs/*` to LifeDrive. No change to the separate hosted demo was needed.
 
 Rollback copies remain at `/mnt/tweet/tweet/deploy-backups/lifedrive-0.7.23.CVkZst` on MiniPC and `/var/www/lifedrive-0.7.23.Dji8yA/previous` on AV1.

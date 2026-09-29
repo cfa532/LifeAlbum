@@ -6,7 +6,7 @@ re-derived. Everything stated as a fact here was tested on the live nodes
 something is inferred rather than measured it says so.
 
 Two problems drove it. LifeDrive could not be reached over its public
-`<name>.inoku.uk` address at all, and every node had to publish its own copy of
+`<name>.lepan.org` address at all, and every node had to publish its own copy of
 the application, which made an upgrade an N-node operation.
 
 ## Why LifeDrive cannot do what TweetWeb does
@@ -34,7 +34,7 @@ and the addresses it probes are bare `host:port`. From an HTTPS page a browser
 blocks every one:
 
 ```text
-Mixed Content: The page at 'https://minipc.inoku.uk/' was loaded over HTTPS,
+Mixed Content: The page at 'https://minipc.lepan.org/' was loaded over HTTPS,
 but requested an insecure XMLHttpRequest endpoint
 'http://192.168.5.4:8080/entry?mid=...'. This request has been blocked.
 ```
@@ -72,7 +72,7 @@ The browser never issues the HTTP request -- the edge does. Mixed content is a
 browser policy and does not apply to a server-side subrequest.
 
 For LifeDrive no Worker is needed, because each household already has its own
-hostname. A **proxied** DNS record for `<name>.inoku.uk` pointing at that
+hostname. A **proxied** DNS record for `<name>.lepan.org` pointing at that
 household's node is sufficient: Cloudflare terminates HTTPS and connects to the
 origin over HTTP.
 
@@ -352,7 +352,7 @@ move that made the drive itself work.
 
 ## Superseded: reaching a household node
 
-The per-household `<username>.inoku.uk` name described here was the shortest
+The per-household `<username>.lepan.org` name described here was the shortest
 path to a working shared client and is what runs today. It does not scale and it
 is not how Leither addresses a node. `LIFEDRIVE_NODE_ID_GATEWAY.md` replaces it
 with one gateway that routes by node id.

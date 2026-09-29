@@ -68,7 +68,7 @@ function servingNode(param: LeitherBootstrap | null): string {
   // The page's own origin, but only where the page could be a node.
   //
   // A client with no Leither bootstrap is served by a static host -- the shared
-  // one at drive.inoku.uk answers no RPC at all -- and taking its origin as the
+  // one at drive.lepan.org answers no RPC at all -- and taking its origin as the
   // node produced a sign-in code addressed to a web server: the phone had
   // nowhere to deposit a pass, and the browser waited for one that could never
   // arrive. Reached at an address rather than a name, the page really is the
@@ -118,7 +118,7 @@ const BOOTSTRAP_NODE_URL = runtimeNode || (import.meta.env.DEV ? DEVELOPMENT_NOD
 // bare host:port, which a browser refuses to load from an HTTPS page. One
 // gateway serves every household; nothing about it is per-household.
 //
-// This replaced <public_username>.inoku.uk, which cost a DNS record and an
+// This replaced <public_username>.lepan.org, which cost a DNS record and an
 // nginx vhost per household and put a node's address in DNS. public_username is
 // a display name again. See docs/LIFEDRIVE_NODE_ID_GATEWAY.md.
 let resolvedNodeUrl = BOOTSTRAP_NODE_URL;
@@ -142,7 +142,7 @@ let resolvedNodeUrl = BOOTSTRAP_NODE_URL;
 // `/entry?...&entry=<name>` as JSON over GET with `Access-Control-Allow-Origin:
 // *`, and `node_ips` is a DHT lookup rather than a registry, so any node
 // running this application can resolve any other.
-const ENTRY_NODES = ["http://lifedrive.inoku.uk", "http://minipc.inoku.uk"];
+const ENTRY_NODES = ["http://lifedrive.lepan.org", "http://minipc.lepan.org"];
 
 function entryNodes(): string[] {
   const stored = (localStorage.getItem("lifedrive.entry-nodes") || "")
@@ -155,7 +155,7 @@ function entryNodes(): string[] {
 // A shared client cannot know whose drive it is: the sign-in code names where
 // the pass will be deposited, and the phone deposits only at home, because the
 // node requires the depositor to own the drive it is writing to. So the link
-// handed out carries the id -- http://drive.inoku.uk/?n=<node id> -- and the
+// handed out carries the id -- http://drive.lepan.org/?n=<node id> -- and the
 // browser keeps it, so the bare address works from then on.
 const REMEMBERED_HOUSEHOLD = "lifedrive.household";
 
@@ -288,7 +288,7 @@ async function findNode(nodeId: string): Promise<string> {
       if (await respondsAsNode(candidate, nodeId)) {
         localStorage.setItem(remembered(nodeId), candidate);
         // A seed only knows the addresses the DHT carries, which are the node's
-        // public ones -- lifedrive.inoku.uk answers minipc with no LAN address at
+        // public ones -- lifedrive.lepan.org answers minipc with no LAN address at
         // all. Taking that answer as final sent a browser sitting next to its
         // node out through the router's hairpin: measured 36 s for a 4 MB upload
         // chunk against 0.22 s on the LAN address. The node itself lists its LAN

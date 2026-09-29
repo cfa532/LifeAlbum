@@ -33,7 +33,7 @@ export default {
     const name = (url.searchParams.get("name") || "").slice(0, 255);
     if (name) query.set("name", name);
     const app = `lifedrive://${route[1]}/${route[2]}?${query}`;
-    const browser = `http://drive.inoku.uk/?n=${encodeURIComponent(node)}#share=${route[2]}`;
+    const browser = `http://drive.lepan.org/?n=${encodeURIComponent(node)}#share=${route[2]}`;
     // LifeDrive exists only on iPhone and iPad, and there an installed app
     // takes the link before this page is ever reached. Everywhere else the
     // "Open in LifeDrive" choice cannot work, so a token share goes straight to

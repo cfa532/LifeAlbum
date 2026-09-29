@@ -733,7 +733,7 @@ function openProfile(){
   profileSaveError.value="";
   modal.value="profile";
 }
-// The paired node, not the page's origin: drive.inoku.uk serves no /ipfs.
+// The paired node, not the page's origin: drive.lepan.org serves no /ipfs.
 function avatarUrl(cid?:string){return cid?`${nodeUrl()}/ipfs/${encodeURIComponent(cid)}`:""}
 function chooseProfileAvatar(){profileFileInput.value?.click()}
 function readAvatarFile(file:File){return new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>typeof reader.result==="string"?resolve(reader.result):reject(new Error(t("invalid image")));reader.onerror=()=>reject(reader.error??new Error(t("image read failed")));reader.readAsDataURL(file)})}
@@ -751,7 +751,7 @@ async function onProfileAvatar(event:Event){
 function formatShareExpiry(value:string){const parsed=Date.parse(value);return Number.isFinite(parsed)?new Date(parsed).toLocaleString(language.value):value}
 function shareLinkFor(token:string){
   const node=nodeId.value||linkedNodeId();
-  if(!demoMode&&isNodeId(node))return `https://inoku.uk/share/${encodeURIComponent(token)}?n=${encodeURIComponent(node)}`;
+  if(!demoMode&&isNodeId(node))return `https://lepan.org/share/${encodeURIComponent(token)}?n=${encodeURIComponent(node)}`;
   // Rewrite ver to "last": the owner's current browsing version must not be
   // pinned into a link someone else opens later. It is rewritten rather than
   // dropped because the node's /entry rejects a request with no ver at all
@@ -1372,8 +1372,8 @@ function validCID(cid:string){
 function parseSharedLink(text:string):{token:string;node:string;cid:string;name:string}|null{
   try{
     let url=new URL(text.trim());
-    if(url.protocol==="lifedrive:")url=new URL(`https://inoku.uk/${url.host}${url.pathname}${url.search}`);
-    if(url.protocol!=="https:"||url.hostname!=="inoku.uk")return null;
+    if(url.protocol==="lifedrive:")url=new URL(`https://lepan.org/${url.host}${url.pathname}${url.search}`);
+    if(url.protocol!=="https:"||url.hostname!=="lepan.org")return null;
     const [empty,kind,value,extra]=url.pathname.split("/");
     if(empty!==""||extra!==undefined||!value)return null;
     const node=url.searchParams.get("n")||"";
@@ -1386,7 +1386,7 @@ async function openReceivedLink(){
   if(receiveBusy.value)return;
   const link=parseSharedLink(receivedLinkText.value);
   receivedFile.value=null;receivePinned.value=false;receiveError.value="";
-  if(!link){receiveNeedsPassword.value=false;receiveError.value=t("Paste a LifeDrive share link, such as https://inoku.uk/share/…");return}
+  if(!link){receiveNeedsPassword.value=false;receiveError.value=t("Paste a LifeDrive share link, such as https://lepan.org/share/…");return}
   if(link.cid){receiveNeedsPassword.value=false;receivedFile.value={name:link.name,cid:link.cid};receiveSaveName.value=link.name;return}
   receiveBusy.value=true;
   try{
@@ -1628,7 +1628,7 @@ onMounted(()=>{
               <header class="sharing-panel-head"><h2>{{ t("Open a shared link") }}</h2></header>
               <p class="sharing-hint">{{ t("Save a file someone shared with you to your node.") }}</p>
               <form class="sharing-receive-form" @submit.prevent="openReceivedLink">
-                <input v-model="receivedLinkText" spellcheck="false" autocomplete="off" :aria-label="t(&quot;Shared link&quot;)" placeholder="https://inoku.uk/share/…"/>
+                <input v-model="receivedLinkText" spellcheck="false" autocomplete="off" :aria-label="t(&quot;Shared link&quot;)" placeholder="https://lepan.org/share/…"/>
                 <input v-if="receiveNeedsPassword" v-model="receivePassword" type="password" autocomplete="off" :aria-label="t(&quot;Share password&quot;)" :placeholder="t(&quot;Share password&quot;)"/>
                 <button class="secondary-button" type="submit" :disabled="receiveBusy||!receivedLinkText.trim()">{{receiveBusy&&!receivedFile?t("Opening…"):t("Open link")}}</button>
               </form>

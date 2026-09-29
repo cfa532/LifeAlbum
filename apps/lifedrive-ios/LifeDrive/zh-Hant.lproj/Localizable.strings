@@ -620,7 +620,7 @@
 "Password, if required" = "密碼（如需要）";
 "Password: {0}" = "密碼：{0}";
 "Passwords are case-sensitive. The password and expiry control opening the link; copies already saved cannot be recalled." = "密碼區分大小寫。密碼和有效期控制連結的開啟權限，已儲存的副本無法收回。";
-"Paste a LifeDrive share link, such as https://inoku.uk/share/…" = "貼上乐盘分享連結，例如 https://inoku.uk/share/…";
+"Paste a LifeDrive share link, such as https://lepan.org/share/…" = "貼上乐盘分享連結，例如 https://lepan.org/share/…";
 "Paste invitation" = "貼上邀請";
 "Paste node identity" = "貼上節點身分";
 "Paste the invitation from your node to create your personal drive, or import an invitation from another person or one of your devices." = "貼上節點提供的邀請以建立個人雲端硬碟，或匯入他人或你的其他裝置提供的邀請。";

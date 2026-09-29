@@ -4,7 +4,7 @@ set -euo pipefail
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 LEITHER_WORKDIR="${LIFEDRIVE_WORKDIR:-$(cd "$SCRIPT_DIR/.." && pwd)}"
 LEITHER_BIN="${LIFEDRIVE_LEITHER_PATH:-$LEITHER_WORKDIR/Leither}"
-REGISTRY_URL="${LIFEDRIVE_REGISTRY_URL:-https://registry.inoku.uk/v1/usernames/register}"
+REGISTRY_URL="${LIFEDRIVE_REGISTRY_URL:-https://registry.lepan.org/v1/usernames/register}"
 # The one published LifeDrive, the same MID the web client carries as
 # PUBLISHED_APP_ID. A household node syncs this rather than publishing its own:
 # see docs/LIFEDRIVE_UNIVERSAL_APP_AND_HTTPS.md. Overridable so a candidate
@@ -29,7 +29,7 @@ Options:
   --identity-out FILE       Write the new device identity to this new file.
   --list-devices            List authorized device key IDs and labels.
   --revoke-device UID       Remove one device's native LifeDrive grant.
-  --skip-domain             Finish local setup without registering an inoku.uk address.
+  --skip-domain             Finish local setup without registering a lepan.org address.
   --registry-url URL        AV1 public-address registration endpoint.
   --publisher-key FILE      Publish with a retained key instead of hostkey.cfg (publishing node only).
   -h, --help                Show this help.
@@ -291,7 +291,7 @@ if [[ -e "$owner_state" ]]; then
   exit 1
 fi
 
-# Registering <name>.inoku.uk binds a username to an application MID. That only
+# Registering <name>.lepan.org binds a username to an application MID. That only
 # distinguishes households while each has its own application, and none does any
 # more -- the second household to register the shared MID would be refused with
 # app_already_registered. So a node running the published application does not
@@ -393,6 +393,6 @@ else
   node_id=$(leither_node_id)
   if [[ -n "$node_id" ]]; then
     echo "Node id: $node_id"
-    echo "From elsewhere: https://gw.inoku.uk/n/$node_id/entry?aid=$app_mid&ver=last"
+    echo "From elsewhere: https://gw.lepan.org/n/$node_id/entry?aid=$app_mid&ver=last"
   fi
 fi

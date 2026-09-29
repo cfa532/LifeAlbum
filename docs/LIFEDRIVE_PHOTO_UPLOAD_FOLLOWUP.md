@@ -27,7 +27,7 @@ distribution has not been updated.
   failure no longer stops ordinary identity/Files/encrypted backup service.
 - Certificate renewal is picked up on new TLS handshakes without restarting
   the identity service. ACME issuance/renewal itself remains operator-managed.
-- The existing `https://inoku.uk` website is PhotoKit's connectivity probe only.
+- The existing `https://lepan.org` website is PhotoKit's connectivity probe only.
   HTTPS HEAD returned 200 on September 25. No originals, upload permits or
   device proofs go to that probe. Actual uploads use the paired node's origin.
 - Older iOS, Limited Access and nodes without HTTPS retain ordinary backup,
@@ -107,7 +107,7 @@ log found the following sequence. Times are Asia/Taipei (UTC+08:00):
 
 This establishes that the installed extension and iOS system uploader completed
 a photo-resource upload through MiniPC's HTTPS route. It also demonstrates that
-the separate `inoku.uk` connectivity probe and per-node upload destination work
+the separate `lepan.org` connectivity probe and per-node upload destination work
 on this device. The follow-up control request succeeded; the access log alone
 does not identify its operation or prove PhotoKit removed the completed job.
 

@@ -5,7 +5,7 @@
 Direct IPFS file or folder:
 
 ```text
-https://inoku.uk/ipfs/<cid>?name=<url-encoded-filename>&n=<provider-node-id>
+https://lepan.org/ipfs/<cid>?name=<url-encoded-filename>&n=<provider-node-id>
 ```
 
 `name` and `n` are optional for a direct CID. LifeDrive can pin a known CID on
@@ -16,7 +16,7 @@ Leither must still be able to retrieve the blocks from some provider. Without
 Managed file or folder share:
 
 ```text
-https://inoku.uk/share/<token>?n=<sender-node-id>
+https://lepan.org/share/<token>?n=<sender-node-id>
 ```
 
 The sender node ID is required to resolve a token. The app resolves the public
@@ -47,9 +47,9 @@ remain unavailable.
 ## Domain configuration
 
 `deploy/inoku-deeplink/wrangler.toml` claims only `/share/*`, `/ipfs/*`, and the
-two Apple association paths on `inoku.uk`. The existing root website is preserved.
+two Apple association paths on `lepan.org`. The existing root website is preserved.
 The association names `96LBXG78A7.uk.inoku.lifedrive`; the app entitlement contains
-`applinks:inoku.uk`. See Apple's [associated-domain documentation](https://developer.apple.com/documentation/xcode/supporting-associated-domains).
+`applinks:lepan.org`. See Apple's [associated-domain documentation](https://developer.apple.com/documentation/xcode/supporting-associated-domains).
 
 The link landing page supplies an explicit `lifedrive://share/...` or
 `lifedrive://ipfs/...` button for browsers that stay on the web. Token shares also

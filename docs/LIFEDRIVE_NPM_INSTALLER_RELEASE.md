@@ -234,7 +234,7 @@ For an existing key-auth installation, confirm that setup:
 - Advances the application's active `last` version.
 - Preserves the key-auth owner state and native device grants.
 - Treats the existing AV1 username/App MID pair idempotently.
-- Prints a working `https://<username>.inoku.uk/` entrance.
+- Prints a working `https://<username>.lepan.org/` entrance.
 
 Use `--add-device LABEL` to issue a replacement or additional device identity. Keep the generated identity bundle offline; `--revoke-device UID` must not revoke the last active device.
 

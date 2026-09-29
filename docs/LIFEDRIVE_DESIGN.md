@@ -13,7 +13,7 @@
 
 LifeDrive is a standalone personal and household cloud drive. It stores files and folders on Leither-backed devices and exposes them through web, iOS, and Android clients.
 
-The current household experience creates one native Leither owner during terminal setup. The owner name is also the default public `inoku.uk` subdomain label; public-address registration may be skipped, but browser key login still requires a secure HTTPS origin (or localhost), so LAN-only deployments need a trusted TLS proxy. The server resolves one deterministic drive marked `lifeDrive` for the published application. Delegated sharing, anonymous upload links, and multi-server owner identity remain later upgrades.
+The current household experience creates one native Leither owner during terminal setup. The owner name is also the default public `lepan.org` subdomain label; public-address registration may be skipped, but browser key login still requires a secure HTTPS origin (or localhost), so LAN-only deployments need a trusted TLS proxy. The server resolves one deterministic drive marked `lifeDrive` for the published application. Delegated sharing, anonymous upload links, and multi-server owner identity remain later upgrades.
 
 ## 2. Core Decisions
 
@@ -177,7 +177,7 @@ All privileged operations pass through the shared Go authorization boundary. Eac
 
 The installer produces a mode-0600 identity bundle outside the application directory and binds it to that LifeDrive App MID. After one import, the browser verifies the public/private key pair, stores the private key as a non-exportable WebCrypto key scoped by App MID, and keeps only the correspondingly scoped expiring SID in session storage; PPTs exist only in memory during login. The offline bundle is the device recovery copy. The publisher or node host identity can authorize a replacement device but is never sent to the browser or stored in the application directory.
 
-The selected public name and public subdomain label remain one canonical address, but the name is not a login credential. Before key issuance, setup asks AV1 to check that name under one fixed registry identity. After the app and primary device grant exist, AV1 performs a final locked recheck, reserves the deterministic username MID, and immediately binds `<username>.inoku.uk` to the household app MID.
+The selected public name and public subdomain label remain one canonical address, but the name is not a login credential. Before key issuance, setup asks AV1 to check that name under one fixed registry identity. After the app and primary device grant exist, AV1 performs a final locked recheck, reserves the deterministic username MID, and immediately binds `<username>.lepan.org` to the household app MID.
 
 A self-hosting owner opens a terminal on the physically controlled Leither node and runs `npx --yes @inoku/lifedrive`. The installer requires Leither V0.24.11, publishes the application, creates and locally verifies a new device certificate/PPT, grants the resulting key UID native drive rights, and prints a protected identity-file path. The owner imports that file once. Subsequent visits create PPTs and renew sessions automatically without a password. Additional devices receive separate keys through `--add-device`; native rights can be listed and revoked independently.
 

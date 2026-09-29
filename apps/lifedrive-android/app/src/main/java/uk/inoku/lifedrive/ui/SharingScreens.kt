@@ -113,7 +113,7 @@ import java.time.Instant
     val token = row.optString("token")
     // The same public link for both kinds, as on iOS: it opens the node's share page,
     // which offers the upload form for a request link.
-    val url = "https://inoku.uk/share/$token?n=${model.identity?.node}"
+    val url = "https://lepan.org/share/$token?n=${model.identity?.node}"
     var copied by remember(token) { mutableStateOf(false) }
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     // Measured before the padding, so a row's height includes it.
@@ -195,7 +195,7 @@ private fun deliveryCaption(model: AppModel, row: JSONObject): String {
             val token = b64(randomBytes(24))
             withContext(Dispatchers.IO) { model.client(item?.area ?: "files").call("share_create", mapOf("token" to token, "path" to destination, "kind" to if (item == null) "upload" else if (item.folder) "folder" else "file",
                 "expires_at" to Instant.now().plusSeconds(duration * 86400).toString(), "max_viewers" to limit.toString(), "password_hash" to if (password.isEmpty()) "" else hex(sha("$token:$password".toByteArray())), "max_bytes" to bytes.toString())) }
-            createdURL = if (item == null) "http://drive.inoku.uk/?n=${model.identity?.node}#share=$token" else "https://inoku.uk/share/$token?n=${model.identity?.node}"
+            createdURL = if (item == null) "http://drive.lepan.org/?n=${model.identity?.node}#share=$token" else "https://lepan.org/share/$token?n=${model.identity?.node}"
             model.loadSharing()
         }
     }, enabled = !model.busy) { Text(L("Create link")) } }, dismissButton = { TextButton(onClick = dismiss) { Text(L("Cancel")) } })
@@ -211,8 +211,8 @@ private fun deliveryCaption(model: AppModel, row: JSONObject): String {
     LaunchedEffect(input) {
         try {
             check(input.userInfo == null && input.port == -1)
-            val uri = if (input.scheme == "lifedrive" && input.host in listOf("ipfs", "share")) Uri.parse("https://inoku.uk/${input.host}${input.encodedPath}" + (input.encodedQuery?.let { "?$it" } ?: "")) else input
-            check(uri.scheme == "https" && uri.host == "inoku.uk" && uri.pathSegments.size == 2 && uri.getQueryParameters("n").size <= 1) { L("This is not a LifeDrive share link.") }
+            val uri = if (input.scheme == "lifedrive" && input.host in listOf("ipfs", "share")) Uri.parse("https://lepan.org/${input.host}${input.encodedPath}" + (input.encodedQuery?.let { "?$it" } ?: "")) else input
+            check(uri.scheme == "https" && uri.host == "lepan.org" && uri.pathSegments.size == 2 && uri.getQueryParameters("n").size <= 1) { L("This is not a LifeDrive share link.") }
             node = uri.getQueryParameter("n").orEmpty(); check(node.isEmpty() || node.matches(Regex("[A-Za-z0-9_-]{27}")))
             val id = uri.pathSegments[1]
             when (uri.pathSegments[0]) {
@@ -240,7 +240,7 @@ private fun deliveryCaption(model: AppModel, row: JSONObject): String {
                     reply
                 }
                 name = result.optString("name", L("Shared file")); cid = result.optString("content_id").takeIf(::validCID).orEmpty()
-                if (result.optJSONObject("share")?.optString("kind") == "upload") uploadURL = "http://drive.inoku.uk/?n=$node#share=$token"
+                if (result.optJSONObject("share")?.optString("kind") == "upload") uploadURL = "http://drive.lepan.org/?n=$node#share=$token"
                 resolved = true
             } catch (e: CancellationException) { throw e } catch (e: Exception) { failure = e.message }
             finally { busy = false }
@@ -270,7 +270,7 @@ private fun deliveryCaption(model: AppModel, row: JSONObject): String {
                     }, enabled = !model.busy) { Text(L("Save to my node")) }
                 } else if (resolved) {
                     Text(L("This link did not return a shareable CID. Open it in your browser to download the file."))
-                    TextButton(onClick = { model.context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("http://drive.inoku.uk/?n=$node#share=$token")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }) { Text(L("Open in browser")) }
+                    TextButton(onClick = { model.context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("http://drive.lepan.org/?n=$node#share=$token")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }) { Text(L("Open in browser")) }
                 }
                 if (busy || model.busy) CircularProgressIndicator()
             }

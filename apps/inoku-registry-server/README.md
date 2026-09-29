@@ -12,7 +12,7 @@ It also derives a reverse binding MID from the submitted LifeDrive app MID using
 
 An availability check may create the deterministic username MiMei as a side effect of `MMCreate`, but that empty MiMei is not a reservation. Existence is established only when the fixed `inoku.username` key contains a committed record. Repeated checks therefore remain read-only in registry semantics and cannot poison the later reservation.
 
-Only a caller with the same UID as the registry application author may check or reserve a name. The `register-username.sh` operator command must therefore run as AV1's program user from the Leither work directory containing the protected `hostkey.cfg`. It serializes registrations, reserves the name for the supplied LifeDrive app MID, then runs `Leither mimei setdomain <app-mid> <username>.inoku.uk` without `-k`, intentionally using AV1's retained node identity. A reservation retry for the same app MID is idempotent, so a transient domain-binding failure can be retried safely.
+Only a caller with the same UID as the registry application author may check or reserve a name. The `register-username.sh` operator command must therefore run as AV1's program user from the Leither work directory containing the protected `hostkey.cfg`. It serializes registrations, reserves the name for the supplied LifeDrive app MID, then runs `Leither mimei setdomain <app-mid> <username>.lepan.org` without `-k`, intentionally using AV1's retained node identity. A reservation retry for the same app MID is idempotent, so a transient domain-binding failure can be retried safely.
 
 Usage after the registry application has been published and its MID saved in `inokuRegistry.appid`:
 
@@ -35,7 +35,7 @@ run when a name is already reserved but its domain resolution is missing or wron
 # On AV1, as the registry program user, from the Leither work directory that
 # holds the protected hostkey.cfg
 cd /srv/inoku-registry
-./Leither mimei setdomain <app-mid> <name>.inoku.uk
+./Leither mimei setdomain <app-mid> <name>.lepan.org
 ```
 
 Run it without `-k`, so the binding is made under AV1's retained node identity like
@@ -51,7 +51,7 @@ Verify against AV1's Leither directly, which answers without involving DNS, the
 CDN or the reverse proxy:
 
 ```text
-curl -sS -o /dev/null -w '%{http_code}\n' -H 'Host: <name>.inoku.uk' http://127.0.0.1:4801/
+curl -sS -o /dev/null -w '%{http_code}\n' -H 'Host: <name>.lepan.org' http://127.0.0.1:4801/
 ```
 
 `200` means the app MID is bound and serving. `404` means Leither has no binding for
@@ -59,10 +59,10 @@ that name, whatever the public URL appears to do. A household owner reporting th
 their address shows someone else's page is usually one of these two faults, and the
 check above separates them: an unbound name is a missing `setdomain`, while a bound
 name that still fails publicly is a reverse-proxy fault. AV1's proxy must pass
-`inoku.uk` and `*.inoku.uk` to Leither with the original `Host` header, exactly as it
+`lepan.org` and `*.lepan.org` to Leither with the original `Host` header, exactly as it
 does for the other live Leither domain families. It must never redirect them --
-`inoku.uk` once sat in the retired-domain redirect list and sent every LifeDrive
-owner to the demo site instead of their own drive.
+Make sure `lepan.org` is not in the retired-domain redirect list; such a redirect
+would send every LifeDrive owner to the demo site instead of their own drive.
 
 ## SSH installer registration gateway
 
@@ -76,7 +76,7 @@ The safe listener default is `127.0.0.1:8020`; expose it through AV1's TLS rever
 INOKU_REGISTRY_WORKDIR=/srv/inoku-registry
 ```
 
-Self-service registration is the default because a LifeDrive owner has no account or shell access on the developer-operated AV1 console. The public endpoint is first-claim, rate-limited, restricted to one validated `inoku.uk` label and one published app MID, and serialized with the final deterministic forward-and-reverse uniqueness checks. It returns availability or the resulting domain but never exposes the stored username/AppID pair or either private record MID. It cannot accept a domain suffix, Leither command, key path, or any AV1 credential. The app MID is public and is not treated as a credential. This simple phase does not cryptographically prove publisher-key possession; registering immediately after first publication narrows the remaining pre-registration race, while the LifeDrive owner login independently prevents an alias from reading or mutating drive data.
+Self-service registration is the default because a LifeDrive owner has no account or shell access on the developer-operated AV1 console. The public endpoint is first-claim, rate-limited, restricted to one validated `lepan.org` label and one published app MID, and serialized with the final deterministic forward-and-reverse uniqueness checks. It returns availability or the resulting domain but never exposes the stored username/AppID pair or either private record MID. It cannot accept a domain suffix, Leither command, key path, or any AV1 credential. The app MID is public and is not treated as a credential. This simple phase does not cryptographically prove publisher-key possession; registering immediately after first publication narrows the remaining pre-registration race, while the LifeDrive owner login independently prevents an alias from reading or mutating drive data.
 
 An operator may set `INOKU_REGISTRY_REQUIRE_ENROLLMENT=1` for a private or managed deployment. That optional mode supports one-time codes from `issue-enrollment-code.js` or `INOKU_REGISTRY_ENROLLMENT_SECRET`; it is not used by ordinary Inoku self-service signup. `INOKU_REGISTRY_ALLOW_OPEN_REGISTRATION=1` remains a compatibility override for older deployments.
 

@@ -102,10 +102,10 @@ username_mid=$(INOKU_REGISTRY_DATA="$reserve_data" "$NODE_BIN" -e 'const value=J
 # No -k option is used: AV1's protected hostkey.cfg is the domain authority.
 # Reservation is idempotent for the same app MID, so a failed setdomain can be
 # retried without losing the username.
-"$LEITHER_BIN" mimei setdomain "$app_mid" "$username.inoku.uk"
+"$LEITHER_BIN" mimei setdomain "$app_mid" "$username.lepan.org"
 
 echo "Inoku username registered"
 echo "Username: $username"
 echo "Username MID: $username_mid"
 echo "LifeDrive app MID: $app_mid"
-echo "Domain: https://$username.inoku.uk/"
+echo "Domain: https://$username.lepan.org/"

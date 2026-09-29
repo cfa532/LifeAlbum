@@ -31,7 +31,7 @@ class NodeResolver(context: Context, private val node: String, private val initi
             catch (e: CancellationException) { throw e } catch (_: Exception) { }
         }
         listOfNotNull(prefs.getString(node, null), initial.takeIf { valid(it) }).distinct().forEach { tasks += launch { probe(it) } }
-        listOf("http://lifedrive.inoku.uk", "http://minipc.inoku.uk").forEach { page ->
+        listOf("http://lifedrive.lepan.org", "http://minipc.lepan.org").forEach { page ->
             tasks += launch {
                 try {
                     val html = Http.request(page, timeout = 8000, maxBytes = 2 * 1024 * 1024).toString(Charsets.UTF_8)

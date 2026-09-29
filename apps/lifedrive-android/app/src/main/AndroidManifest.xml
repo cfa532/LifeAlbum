@@ -29,8 +29,8 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="https" android:host="inoku.uk" android:pathPrefix="/ipfs/" />
-                <data android:scheme="https" android:host="inoku.uk" android:pathPrefix="/share/" />
+                <data android:scheme="https" android:host="lepan.org" android:pathPrefix="/ipfs/" />
+                <data android:scheme="https" android:host="lepan.org" android:pathPrefix="/share/" />
             </intent-filter>
         </activity>
         <!-- The system share sheet and every "open with" chooser offer LifeDrive

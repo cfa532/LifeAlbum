@@ -7,7 +7,7 @@ The phone client, and the sibling of `apps/inoku-web-demo`. It browses and manag
 the user's drive, keeps its independent device key in Keychain, and approves
 browser pairing by scanning a QR code. Household browsers use their own temporary
 keys and HTTP-compatible signing libraries; they do not receive the phone's key.
-Household files with IPFS CIDs can be shared through `inoku.uk`; recipients pin
+Household files with IPFS CIDs can be shared through `lepan.org`; recipients pin
 them on their paired node and then use the existing Files menu to download to
 iPhone. Token-controlled public sharing and anonymous delivery remain legacy-mode
 features. See [shared links](../../docs/LIFEDRIVE_SHARED_LINKS.md).
@@ -348,7 +348,7 @@ and node discovery.
 Foreground app refreshes and provider writes invalidate the shared catalog.
 Downloads and writes explicitly check fresh metadata for version/collision
 safety; they still respect a failed node's cooldown. The policy applies to all
-household nodes, including minipc.inoku.uk. Updating the node alone does not
+household nodes, including minipc.lepan.org. Updating the node alone does not
 change an installed Apple provider: install the updated app on each device.
 
 On 2026-09-25, signed Release **0.7.25 (41)** and its embedded Files extension
@@ -590,7 +590,7 @@ upload endpoint does the app register background photo upload. Any future
 managed DNS service should use that paired opt-in as its provisioning trigger,
 instead of creating records during node installation.
 
-`BackgroundUploadURLBase` is `https://inoku.uk`, the existing app-link website,
+`BackgroundUploadURLBase` is `https://lepan.org`, the existing app-link website,
 used only as PhotoKit's connectivity probe. It receives no photo bytes or device
 proofs. `lepan.org` remains available for future deep links; its DNS did not
 resolve during the September 25 inspection. Actual `/v1/photo-control` and

@@ -85,7 +85,7 @@ The clients do not share UI code. They share:
 
 ## 4. User Roles and Authority
 
-Phase I has one local household role: the drive owner. A self-hosting user runs `npx --yes @inoku/lifedrive` on the physically controlled Leither node. Setup asks for the canonical public name, has AV1 check it, publishes LifeDrive, creates a distinct Ed25519 identity for the primary browser, grants its key UID rights on the deterministic drive, and binds `<username>.inoku.uk` to the app MID. The generated identity bundle is imported once; the browser converts its secret into a non-exportable key and afterward keeps only expiring SIDs. Additional devices receive distinct identities so one device can be revoked without rotating the others.
+Phase I has one local household role: the drive owner. A self-hosting user runs `npx --yes @inoku/lifedrive` on the physically controlled Leither node. Setup asks for the canonical public name, has AV1 check it, publishes LifeDrive, creates a distinct Ed25519 identity for the primary browser, grants its key UID rights on the deterministic drive, and binds `<username>.lepan.org` to the app MID. The generated identity bundle is imported once; the browser converts its secret into a non-exportable key and afterward keeps only expiring SIDs. Additional devices receive distinct identities so one device can be revoked without rotating the others.
 
 Installation state is durable and resumable, but credentials are not stored by LifeDrive. If AV1 is unavailable, the local owner and drive remain ready and only public-address registration is pending. A retry resolves the same deterministic app and drive rather than creating another identity. Recovery is an explicit terminal operation authenticated by the retained node or publisher key.
 

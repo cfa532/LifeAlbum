@@ -585,7 +585,7 @@
   "Password": "パスワード",
   "Password, if required": "パスワード（必要な場合）",
   "Passwords are case-sensitive. The password and expiry control opening the link; copies already saved cannot be recalled.": "パスワードは大文字小文字を区別します。パスワードと期限はリンクへのアクセスを制限しますが、保存済みのコピーは取り消せません。",
-  "Paste a LifeDrive share link, such as https://inoku.uk/share/…": "LeDriveの共有リンクを貼り付けてください（例：https://inoku.uk/share/…）。",
+  "Paste a LifeDrive share link, such as https://lepan.org/share/…": "LeDriveの共有リンクを貼り付けてください（例：https://lepan.org/share/…）。",
   "Paste invitation": "招待を貼り付け",
   "Paste node identity": "ノードIDを貼り付け",
   "Paste the invitation from your node to create your personal drive, or import an invitation from another person or one of your devices.": "ノードからの招待を貼り付けて個人ドライブを作成するか、別の人や自分のデバイスからの招待を読み込んでください。",

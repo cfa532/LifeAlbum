@@ -16,12 +16,12 @@ struct SharedFileLink: Identifiable, Equatable, Sendable {
                   url.password == nil, url.port == nil,
                   var canonical = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
             canonical.path = "/" + (url.host ?? "") + canonical.path
-            canonical.host = "inoku.uk"
+            canonical.host = "lepan.org"
             canonical.scheme = "https"
             guard let https = canonical.url else { return nil }
             url = https
         }
-        guard url.scheme?.lowercased() == "https", url.host?.lowercased() == "inoku.uk",
+        guard url.scheme?.lowercased() == "https", url.host?.lowercased() == "lepan.org",
               url.user == nil, url.password == nil, url.port == nil,
               let parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
         let path = url.path.split(separator: "/", omittingEmptySubsequences: false)
@@ -51,7 +51,7 @@ struct SharedFileLink: Identifiable, Equatable, Sendable {
     static func validCID(_ cid: String) -> Bool { DriveClient.validSharedCID(cid) }
 
     static func shareURL(token: String, nodeID: String) -> URL {
-        var url = URLComponents(string: "https://inoku.uk")!
+        var url = URLComponents(string: "https://lepan.org")!
         url.path = "/share/" + token
         url.queryItems = [URLQueryItem(name: "n", value: nodeID)]
         return url.url!
@@ -59,14 +59,14 @@ struct SharedFileLink: Identifiable, Equatable, Sendable {
 
     /// The node's web client, where a visitor sends files over an upload link.
     static func browserURL(token: String, nodeID: String) -> URL {
-        var url = URLComponents(string: "http://drive.inoku.uk/")!
+        var url = URLComponents(string: "http://drive.lepan.org/")!
         url.queryItems = [URLQueryItem(name: "n", value: nodeID)]
         url.fragment = "share=" + token
         return url.url!
     }
 
     static func ipfsURL(cid: String, name: String, nodeID: String) -> URL {
-        var url = URLComponents(string: "https://inoku.uk")!
+        var url = URLComponents(string: "https://lepan.org")!
         url.path = "/ipfs/" + cid
         url.queryItems = [URLQueryItem(name: "name", value: name), URLQueryItem(name: "n", value: nodeID)]
         return url.url!

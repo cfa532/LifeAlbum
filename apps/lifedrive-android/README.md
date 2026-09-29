@@ -261,7 +261,7 @@ The following require device acceptance before a production release:
   needs bytes beyond the preview range. Android media codecs differ from iOS.
 - Background scheduling is controlled by Android and the phone manufacturer;
   it does not reproduce Apple's BGContinuedProcessingTask UI or guarantees.
-- Verified HTTPS links require an `inoku.uk/.well-known/assetlinks.json` entry
+- Verified HTTPS links require an `lepan.org/.well-known/assetlinks.json` entry
   for the chosen production signing certificate. The custom LifeDrive URI
   routes are declared independently. No domain configuration was published.
 

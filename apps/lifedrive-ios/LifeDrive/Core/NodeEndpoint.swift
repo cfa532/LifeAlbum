@@ -11,7 +11,7 @@ actor NodeEndpoint {
     init(nodeID: String) {
         self.nodeID = nodeID
         let cached = UserDefaults.standard.string(forKey: Self.cacheKey(nodeID)).flatMap(URL.init(string:))
-        if let cached, cached.host != "gw.inoku.uk" { resolved = cached }
+        if let cached, !(cached.host?.lowercased().hasPrefix("gw.") ?? false) { resolved = cached }
     }
 
     private static func cacheKey(_ nodeID: String) -> String { "lifedrive.node-endpoint.\(nodeID)" }
@@ -71,7 +71,7 @@ actor NodeEndpoint {
 
     /// The names bound to the LifeDrive application with `mimei setdomain`.
     ///
-    /// Not drive.inoku.uk: that host is nginx serving the built client from
+    /// Not drive.lepan.org: that host is nginx serving the built client from
     /// disk and is deliberately not a Leither node, so it carries no setParam
     /// block and `setdomain` refuses it for having no host id.
     ///
@@ -83,8 +83,8 @@ actor NodeEndpoint {
     /// which the DHT hands to anyone who asks, and the node_ips calls that
     /// follow are plain HTTP to those same nodes.
     private static let publishedEntryPages = [
-        "http://lifedrive.inoku.uk",
-        "http://minipc.inoku.uk",
+        "http://lifedrive.lepan.org",
+        "http://minipc.lepan.org",
     ]
 
     /// This node's addresses, learned from a node that is not the gateway.

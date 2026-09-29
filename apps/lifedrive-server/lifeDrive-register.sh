@@ -46,7 +46,7 @@ if [[ -z "$username" && -s "$USERNAME_STATE_FILE" ]]; then
   username=$(tr -d '\r\n' < "$USERNAME_STATE_FILE")
 fi
 if [[ -z "$username" ]]; then
-  read -r -p "Public LifeDrive name (<name>.inoku.uk): " username
+  read -r -p "Public LifeDrive name (<name>.lepan.org): " username
 fi
 username=$(printf '%s' "$username" | tr '[:upper:]' '[:lower:]')
 if (( ${#username} < 1 || ${#username} > 63 )) || [[ ! "$username" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]]; then
@@ -81,7 +81,7 @@ if (( CHECK_ONLY )); then
           console.error(reply?.error?.code||`registry_http_${response.status}`);
           process.exit(1);
         }
-        process.stdout.write(reply.data.domain||`${process.env.LIFEDRIVE_REGISTRY_USERNAME}.inoku.uk`);
+        process.stdout.write(reply.data.domain||`${process.env.LIFEDRIVE_REGISTRY_USERNAME}.lepan.org`);
       })().catch(error=>{console.error(error?.name==="AbortError"?"registry_timeout":"registry_unavailable");process.exit(1)}).finally(()=>clearTimeout(timer));' 2>&1)
   check_status=$?
   set -e

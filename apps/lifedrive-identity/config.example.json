@@ -1,7 +1,7 @@
 {
   "transport": "leither",
   "listen": "127.0.0.1:4811",
-  "public_url": "http://drive.inoku.uk",
+  "public_url": "http://drive.lepan.org",
   "state_dir": "/opt/leither/.lifedrive-household/state",
   "leither_root": "/opt/leither",
   "leither_binary": "/opt/leither/Leither",

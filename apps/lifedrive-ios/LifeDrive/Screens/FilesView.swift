@@ -58,6 +58,9 @@ struct FilesView: View {
     @State private var chosen: Set<String> = []
     @State private var previewing: URL?
     @State private var viewing: MediaGallerySession?
+    @State private var viewerSelectionID: String?
+    @State private var viewerReturnID: String?
+    @State private var visibleItemIDs: Set<String> = []
     @State private var viewerAction: (() -> Void)?
     @State private var searchText = ""
     @State private var searchDraft = ""
@@ -130,6 +133,10 @@ struct FilesView: View {
                 }
                 .onChange(of: searchQuery) { _, _ in endSelection() }
                 .onChange(of: ordered.map(\.id)) { _, ids in chosen.formIntersection(ids) }
+                .onChange(of: viewerSelectionID) { _, id in
+                    guard viewing != nil, let id, ordered.contains(where: { $0.id == id }) else { return }
+                    viewerReturnID = id
+                }
                 .task(id: contentSearchRequest) { await searchFileContents(contentSearchRequest) }
                 .onChange(of: prefetchRequest, initial: true) { _, request in
                     previewPrefetch.update(objects: request.objects, identity: request.identity,
@@ -288,11 +295,15 @@ struct FilesView: View {
             .quickLookPreview($previewing)
             .fullScreenCover(item: $viewing, onDismiss: {
                 model.mediaArrived()
+                if let id = viewerSelectionID, items.contains(where: { $0.id == id }) {
+                    viewerReturnID = id
+                }
+                viewerSelectionID = nil
                 let action = viewerAction
                 viewerAction = nil
                 action?()
             }) { session in
-                MediaGalleryScreen(session: session) { object in
+                MediaGalleryScreen(session: session, selectionID: $viewerSelectionID) { object in
                     guard !model.isChangingFile(object.path, area: area) else { return [] }
                     return itemActions(for: object).map { action in
                         FileItemMenuAction(id: action.id, title: action.title, icon: action.icon, destructive: action.destructive) {
@@ -419,40 +430,70 @@ struct FilesView: View {
     // MARK: - The two ways to show a folder
 
     private func grid(_ items: [DriveObject]) -> some View {
-        ScrollView {
-            if area.isFiles && !isSearching { transfers }
-            // Every card reserves the same text rows, keeping lazy row-height
-            // estimates stable as different filename lengths enter the viewport.
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 14, alignment: .top)], spacing: 16) {
-                ForEach(items) { object in
-                    card(for: object)
-                        .onPreviewVisibilityChange { visible in
-                            previewPrefetch.setVisible(object.id, visible)
-                        }
-                        .onDisappear { previewPrefetch.setVisible(object.id, false) }
+        ScrollViewReader { proxy in
+            ScrollView {
+                if area.isFiles && !isSearching { transfers }
+                // Every card reserves the same text rows, keeping lazy row-height
+                // estimates stable as different filename lengths enter the viewport.
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 14, alignment: .top)], spacing: 16) {
+                    ForEach(items) { object in
+                        card(for: object)
+                            .id(object.id)
+                            .onPreviewVisibilityChange { visible in
+                                previewPrefetch.setVisible(object.id, visible)
+                                if visible { visibleItemIDs.insert(object.id) }
+                                else { visibleItemIDs.remove(object.id) }
+                            }
+                            .onDisappear {
+                                previewPrefetch.setVisible(object.id, false)
+                                visibleItemIDs.remove(object.id)
+                            }
+                    }
                 }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 24)
             }
-            .padding(.horizontal, 16)
-            .padding(.bottom, 24)
+            .scrollDismissesKeyboard(.interactively)
+            .onChange(of: viewerReturnID) { _, id in
+                guard let id, items.contains(where: { $0.id == id }) else { return }
+                if !visibleItemIDs.contains(id) {
+                    withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo(id, anchor: .center) }
+                }
+                viewerReturnID = nil
+            }
         }
-        .scrollDismissesKeyboard(.interactively)
     }
 
     private func list(_ items: [DriveObject]) -> some View {
-        List {
-            if area.isFiles && !isSearching && !model.transfers.isEmpty {
-                Section(L("Sending")) { transferRows }
+        ScrollViewReader { proxy in
+            List {
+                if area.isFiles && !isSearching && !model.transfers.isEmpty {
+                    Section(L("Sending")) { transferRows }
+                }
+                ForEach(items) { object in
+                    row(for: object)
+                        .id(object.id)
+                        .onPreviewVisibilityChange { visible in
+                            previewPrefetch.setVisible(object.id, visible)
+                            if visible { visibleItemIDs.insert(object.id) }
+                            else { visibleItemIDs.remove(object.id) }
+                        }
+                        .onDisappear {
+                            previewPrefetch.setVisible(object.id, false)
+                            visibleItemIDs.remove(object.id)
+                        }
+                }
             }
-            ForEach(items) { object in
-                row(for: object)
-                    .onPreviewVisibilityChange { visible in
-                        previewPrefetch.setVisible(object.id, visible)
-                    }
-                    .onDisappear { previewPrefetch.setVisible(object.id, false) }
+            .listStyle(.plain)
+            .scrollDismissesKeyboard(.interactively)
+            .onChange(of: viewerReturnID) { _, id in
+                guard let id, items.contains(where: { $0.id == id }) else { return }
+                if !visibleItemIDs.contains(id) {
+                    withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo(id, anchor: .center) }
+                }
+                viewerReturnID = nil
             }
         }
-        .listStyle(.plain)
-        .scrollDismissesKeyboard(.interactively)
     }
 
     @ViewBuilder
@@ -671,6 +712,7 @@ struct FilesView: View {
         Task {
             if object.kind == "video" || object.kind == "image" {
                 // Snapshot the current folder/search order so refreshes cannot move the viewer.
+                viewerSelectionID = object.id
                 viewing = MediaGallerySession(initial: object, items: items.filter { !$0.isFolder && ($0.kind == "image" || $0.kind == "video") })
                 return
             }
@@ -1020,6 +1062,7 @@ private struct MediaGallerySession: Identifiable {
 /// Native paging keeps the outgoing and incoming pages on screen throughout a drag.
 private struct MediaGalleryScreen: View {
     @State private var items: [DriveObject]
+    @Binding private var selectionID: String?
     let actions: (DriveObject) -> [FileItemMenuAction]
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
@@ -1029,9 +1072,11 @@ private struct MediaGalleryScreen: View {
     @State private var exitVisible = true
     @State private var exitInteraction = 0
 
-    init(session: MediaGallerySession, actions: @escaping (DriveObject) -> [FileItemMenuAction]) {
+    init(session: MediaGallerySession, selectionID: Binding<String?>,
+         actions: @escaping (DriveObject) -> [FileItemMenuAction]) {
         let items = session.items.contains(where: { $0.id == session.initial.id }) ? session.items : [session.initial]
         _items = State(initialValue: items)
+        _selectionID = selectionID
         originalItems = items
         self.actions = actions
         _index = State(initialValue: items.firstIndex(where: { $0.id == session.initial.id }) ?? 0)
@@ -1061,7 +1106,10 @@ private struct MediaGalleryScreen: View {
             }
             .onAppear { model.mediaViewerPresented = true }
             .onDisappear { model.mediaViewerPresented = false }
-            .onChange(of: index) { _, _ in revealExit() }
+            .onChange(of: currentID, initial: true) { _, id in
+                selectionID = id
+                revealExit()
+            }
             .task(id: exitInteraction) {
                 do { try await Task.sleep(for: .seconds(2)) } catch { return }
                 exitVisible = false
@@ -1078,6 +1126,10 @@ private struct MediaGalleryScreen: View {
         var transaction = Transaction()
         transaction.disablesAnimations = true
         withTransaction(transaction) { dismiss() }
+    }
+
+    private var currentID: String? {
+        items.indices.contains(index) ? items[index].id : nil
     }
 
     private func galleryActions(for object: DriveObject) -> [FileItemMenuAction] {

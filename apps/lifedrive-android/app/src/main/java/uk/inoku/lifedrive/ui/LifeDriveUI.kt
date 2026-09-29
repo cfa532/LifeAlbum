@@ -472,6 +472,20 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
         if (query.isNotBlank()) !item.folder && (path == "/" || item.path.startsWith("$path/")) && (item.name.contains(query, true) || item.id in contentMatches)
         else deleted || item.parent == path
     }.sortedWith(Comparator { a, b -> model.compareFiles(a, b, fileSort) })
+    val viewerTarget = model.mediaPreview?.let { it.items.getOrNull(it.page)?.id } ?: model.mediaReturnTarget
+    LaunchedEffect(viewerTarget, visible.map { it.id }, model.grid, model.mediaPreview == null) {
+        val target = viewerTarget ?: return@LaunchedEffect
+        val index = visible.indexOfFirst { it.id == target }
+        if (index >= 0) {
+            val alreadyVisible = if (model.grid) gridState.layoutInfo.visibleItemsInfo.any { it.index == index }
+            else listState.layoutInfo.visibleItemsInfo.any { it.index == index }
+            if (!alreadyVisible) {
+                if (model.grid) gridState.animateScrollToItem(index)
+                else listState.animateScrollToItem(index)
+            }
+        }
+        if (model.mediaPreview == null) model.consumeMediaReturnTarget(target)
+    }
     fun goBack() { if (query.isNotEmpty()) query = "" else if (deleted && !initialTrash) deleted = false else if (path != initialPath) path = parentOf(path) else back?.invoke() }
     BackHandler(query.isNotEmpty() || path != initialPath || (deleted && !initialTrash)) { goBack() }
     // Browsing sits on the plain background, as the iOS file list does; grouped

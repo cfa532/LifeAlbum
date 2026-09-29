@@ -106,11 +106,20 @@ class AppModel(val context: Context) {
     private var refreshBackupsAgainVisible = false
     var incomingLink by mutableStateOf<Uri?>(null)
     var mediaPreview by mutableStateOf<MediaPreviewSession?>(null); private set
+    var mediaReturnTarget by mutableStateOf<String?>(null); private set
     fun openPreview(item: DriveObject, siblings: List<DriveObject>) {
         val items = siblings.takeIf { it.any { entry -> entry.id == item.id } }?.toList() ?: listOf(item)
+        mediaReturnTarget = null
         mediaPreview = MediaPreviewSession(items, items.indexOfFirst { it.id == item.id })
     }
-    fun closePreview() { mediaPreview = null }
+    fun closePreview() {
+        mediaReturnTarget = mediaPreview?.let { it.items.getOrNull(it.page)?.id }
+        mediaPreview = null
+    }
+    fun consumeMediaReturnTarget(id: String) {
+        if (mediaReturnTarget == id) mediaReturnTarget = null
+    }
+    private fun discardPreview() { mediaReturnTarget = null; mediaPreview = null }
     var grid by mutableStateOf(preferences.getBoolean("grid", true))
     private val folderSorts = mutableStateMapOf<String, FileSort>()
     var searchContents by mutableStateOf(preferences.getBoolean("searchContents", false))
@@ -143,7 +152,7 @@ class AppModel(val context: Context) {
     }
     private fun reconcileReset(credential: Credential, mode: String) {
         if (identity?.scope != credential.scope) return
-        closePreview()
+        discardPreview()
         contentGeneration = ContentReset.generation(context, credential)
         generation++; revision++
         activeJob?.cancel(); refreshJob?.cancel()
@@ -271,7 +280,7 @@ class AppModel(val context: Context) {
         identity = paired; generation++; pairing = false; configureNodeConnection(); restoreCache(); refresh(); loadSettings(); observeUploads(); observeBackups(); resumeUploads()
     }
     suspend fun forget() {
-        closePreview()
+        discardPreview()
         generation++; revision++
         refreshJob?.cancel(); refreshJob = null; refreshInFlight = false; refreshing = false
         foregroundRefresh?.cancel()

@@ -41,7 +41,9 @@ identifiers when updating display names.
 
 ## Submission record
 
-As recorded on September 21, 2026, Apple version **0.7.25 (34)** was **Waiting
-for Review**, and Google Play version **0.1.5 (7)** had **Changes in review**.
-These are submission records, not approval or live-release confirmation.
-See the [dated release record](LEDRIVE_STORE_UPLOAD_2026-09-21.md) for details.
+As recorded on September 30, 2026, Apple version **0.7.26 (45)** is **Waiting
+for Review**, and Google Play version **0.1.19 (21)** has **Changes in review**
+with preliminary automated checks running. Both retain automatic release after
+approval. These are submission records, not approval or live-release confirmation.
+See the [latest release record](LEPAN_STORE_RELEASE_2026-09-30.md) and the
+[September 21 record](LEDRIVE_STORE_UPLOAD_2026-09-21.md) for details.

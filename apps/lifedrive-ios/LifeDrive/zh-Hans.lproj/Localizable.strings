@@ -1309,7 +1309,7 @@
 "Install LifeDrive on a computer" = "在电脑上安装乐盘";
 "Windows or Mac: choose the setup package for your computer. Linux or advanced Mac: install Node.js 18 or later and run the command below." = "Windows 或 Mac：选择适合这台电脑的安装包。Linux 或熟悉命令行的 Mac 用户：先安装 Node.js 18 或更高版本，再运行下面的命令。";
 "Connect this device" = "连接此设备";
-"Windows and Mac setup shows a private mobile invitation when it finishes. Paste it here. Linux or command-line Mac setup creates an identity file; choose that file here. Keep either one private." = "Windows 和 Mac 安装完成后会显示一个私密的移动端邀请，请将它粘贴到这里。Linux 或使用命令行安装的 Mac 会创建身份文件，请在这里选择该文件。请妥善保管邀请或身份文件。";
+"After setup finishes on your computer, it gives you either a private invitation or an identity file. Return to the previous screen, then paste the invitation or choose the identity file. Keep it private." = "电脑上的安装完成后，你会获得一个私密邀请或身份文件。返回上一页，然后粘贴邀请或选择身份文件。请妥善保管。";
 "Add devices and people" = "添加设备和用户";
 "After this device connects, open Settings → My devices. Add another device for the same person, or invite another person to create a separate private drive." = "此设备连接后，打开“设置”→“我的设备”。可以为同一用户添加其他设备，也可以邀请其他用户创建独立的私人网盘。";
 "How LifeDrive works" = "乐盘如何工作";

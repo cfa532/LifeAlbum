@@ -173,7 +173,7 @@ private struct SetupInstructionsView: View {
                     SetupStepCard(
                         number: 2,
                         title: L("Connect this device"),
-                        detail: L("Windows and Mac setup shows a private mobile invitation when it finishes. Paste it here. Linux or command-line Mac setup creates an identity file; choose that file here. Keep either one private.")
+                        detail: L("After setup finishes on your computer, it gives you either a private invitation or an identity file. Return to the previous screen, then paste the invitation or choose the identity file. Keep it private.")
                     )
                     SetupStepCard(
                         number: 3,

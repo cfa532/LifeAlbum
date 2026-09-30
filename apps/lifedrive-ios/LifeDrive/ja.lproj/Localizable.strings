@@ -1309,7 +1309,7 @@
 "Install LifeDrive on a computer" = "コンピュータにLePanをインストール";
 "Windows or Mac: choose the setup package for your computer. Linux or advanced Mac: install Node.js 18 or later and run the command below." = "WindowsまたはMacでは、そのコンピュータ用のセットアップパッケージを選びます。Linuxまたはコマンドラインに慣れたMacでは、Node.js 18以降をインストールしてから、下のコマンドを実行します。";
 "Connect this device" = "このデバイスを接続";
-"Windows and Mac setup shows a private mobile invitation when it finishes. Paste it here. Linux or command-line Mac setup creates an identity file; choose that file here. Keep either one private." = "WindowsとMacのセットアップが完了すると、非公開のモバイル招待が表示されます。ここに貼り付けてください。LinuxまたはコマンドラインでセットアップしたMacではIDファイルが作成されるので、ここで選択します。招待やIDファイルは安全に保管してください。";
+"After setup finishes on your computer, it gives you either a private invitation or an identity file. Return to the previous screen, then paste the invitation or choose the identity file. Keep it private." = "コンピュータでのセットアップが完了すると、非公開の招待またはIDファイルが作成されます。前の画面に戻り、招待を貼り付けるかIDファイルを選択してください。安全に保管してください。";
 "Add devices and people" = "デバイスとユーザーを追加";
 "After this device connects, open Settings → My devices. Add another device for the same person, or invite another person to create a separate private drive." = "このデバイスを接続した後、「設定」→「マイデバイス」を開きます。同じユーザーの別のデバイスを追加したり、別のユーザーを招待して個別のプライベートドライブを作成したりできます。";
 "How LifeDrive works" = "LePanの仕組み";

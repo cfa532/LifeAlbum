@@ -63,6 +63,23 @@ class DriveClient(private val context: Context, val identity: Credential, val ar
         }
         return result
     }
+    suspend fun prepareBackupUploads() {
+        check(area == "backups" && identity.transport != "legacy") { L("Pair a household node to use separate backup storage.") }
+        check(call("health").optInt("node_staging") == 1) { L("Update your LifeDrive node to enable upload-first backups.") }
+    }
+
+    /** Recover a lost receipt by indexed path, including accepted staged uploads. */
+    suspend fun backupObject(path: String): DriveObject? {
+        val record = try { call("file_get_info", mapOf("path" to path)) }
+        catch (e: CancellationException) { throw e }
+        catch (e: IllegalStateException) {
+            if (e.message == "lifedrive.file.not_found") return null
+            throw e
+        }
+        if (!record.has("parent_path")) record.put("parent_path", parentOf(path))
+        return DriveObject(record, area).also { check(it.path == path && !it.folder) { L("The node did not confirm the saved file") } }
+    }
+
     suspend fun list(trash: Boolean = false): List<DriveObject> {
         if (identity.transport == "legacy" && area == "backups") return emptyList()
         repeat(3) { attempt ->

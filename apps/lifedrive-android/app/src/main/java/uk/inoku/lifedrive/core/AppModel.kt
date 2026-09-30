@@ -172,7 +172,9 @@ class AppModel(val context: Context) {
         val held = identity ?: return
         val connection = HouseholdClient(held, context)
         NodeConnection.configure(held.scope) { connection.probeNode() }
-        NodeConnection.recovered = { refreshListings(visible = false); loadSettings(automatically = true); loadDevices(automatically = true) }
+        NodeConnection.recovered = {
+            if (isForeground) { refreshListings(visible = false); loadSettings(automatically = true); loadDevices(automatically = true) }
+        }
     }
     fun client(area: String = "files") = DriveClient(context, identity ?: error(L("Connect to your node first.")), area)
     fun settings() = context.getSharedPreferences("sync-${identity?.scope ?: "unpaired"}", Context.MODE_PRIVATE)
@@ -468,7 +470,7 @@ class AppModel(val context: Context) {
                     // Coalesce simultaneous Photos/Files completions. Changes
                     // made with the UI closed are detected from the saved token.
                     delay(1_000)
-                    if (identity?.scope == held.scope) refreshBackups(automatically = true)
+                    if (isForeground && identity?.scope == held.scope) refreshBackups(automatically = true)
                 }
             }
         }

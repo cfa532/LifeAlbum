@@ -84,8 +84,11 @@ across navigation and app restarts. Automatic foreground refreshes reuse that
 listing. Pull-to-refresh fetches the current backup tree; newly confirmed
 backup uploads invalidate the cache so the visible list updates. The saved
 invalidation markers also cover uploads completed while the app was closed.
-The cache remains scoped to the identity and content-reset generation. Actual
-backup passes still verify the node's listing before using saved receipts.
+The cache remains scoped to the identity and content-reset generation. Backup
+passes trust confirmed receipts for unchanged sources and use `file_get_info`
+only for the deterministic target of an item without a matching receipt. They
+do not request a complete node listing. Background uploads save an invalidation
+marker without refreshing the off-screen backup browser.
 
 In both a Synced source and Auto sync settings, **Sync now** changes to
 **Stop sync** while a backup worker is running. Stopping cancels active and
@@ -154,11 +157,12 @@ continuation before returning success at their normal time limit. Continuations
 have a ten-second minimum delay while charging and a fifteen-minute minimum on
 battery, and all backup work waits while Android reports that the battery is low.
 They resume from saved offsets/receipts without increasing failure backoff or
-using up failure retries. Actual errors retain exponential backoff, up to five
-retries before requiring attention. Opening the app and Sync now recover waiting
+using up failure retries. Backup errors wait five hours between automatic retries
+(WorkManager's maximum backoff), up to five retries before requiring attention.
+Manual Files upload retry policy is unchanged. Opening the app and Sync now recover waiting
 backup retries while leaving running work alone.
 Explicitly stopped sync, disabled sources, drive-reset confirmation, and Wi-Fi
-preferences remain respected. Periodic scans continue to discover new media
+preferences remain respected. Six-hour periodic checks continue to discover new media
 while the app is closed. Android controls execution timing and
 quotas. Force-stopping the app in Android Settings prevents execution until it
 is opened again. Notifications are shown when notification permission is granted;
@@ -167,6 +171,46 @@ denial does not prevent background work.
 The Saved count includes receipts for the active drive-content generation;
 receipts from a prior reset do not count as current saved copies. Background
 continuations follow [WorkManager chaining](https://developer.android.com/develop/background-work/background-tasks/persistent/how-to/chain-work).
+
+## Incremental photo backup (0.1.18 / 20)
+
+Android now follows the iOS incremental backup approach:
+
+- A private SQLite index is scoped to identity and drive-content generation.
+  Each mounted media volume has a MediaStore version and generation checkpoint.
+  Android 11+ with full access to the enabled media types queries only rows whose
+  `GENERATION_MODIFIED` increased. An unchanged generation needs no media query.
+- The cursor and pending photo metadata commit in one transaction before uploads.
+  Acknowledgment happens only after a durable receipt and is tied to the queued
+  revision. Interrupted/failed items survive process death. Local deletion or
+  trashing never deletes a copy on the node; unmounted volumes wait until available.
+- Initial setup, media database replacement, permission changes and drive resets
+  build a fresh baseline. Existing compatible receipts avoid rereading originals
+  on the first upgrade. Edits reported by a generation change are checked even
+  when size and modification timestamp are unchanged.
+- Android 10 and selected-photo access use a metadata reconciliation fallback:
+  Android 10 has no generation API, and selection grants can change without media
+  edits. The index enqueues only changed metadata. Same-size edits with unchanged
+  timestamps cannot be reliably detected on Android 10. Selected Files folders
+  also retain metadata enumeration because document providers lack a common journal.
+- Idle passes stop locally without contacting the node or posting a transfer
+  notification. Local discovery and node preparation each have a 45-second budget;
+  actual transfer work keeps the existing bounded eight-minute passes. These are
+  cooperative cancellation budgets, not a measured battery/runtime guarantee.
+- Receipts replace automatic remote-tree reconciliation: moving/deleting a backed-up
+  copy on the node does not by itself cause reupload. A drive-content reset builds
+  a new index; browser pull-to-refresh still fetches the node's current contents.
+
+Background scheduling remains WorkManager-controlled. The index does not promise
+an immediate upload when a new photo appears while the app is closed.
+See the [MediaStore generation/version contract](https://developer.android.com/reference/android/provider/MediaStore).
+
+Validation: the direct release build and Android lint were run without tests.
+The signed direct release was installed and opened on the Pixel 10a; the device
+reported version 0.1.18 (20). Its prior Google Play installation used a different
+certificate and was uninstalled by the user before this installation.
+Device battery, process-death, permission-transition and change-discovery acceptance
+remain unverified for this release. Mate30 was not connected during this update.
 
 ## Security and consistency
 

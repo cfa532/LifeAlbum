@@ -4,7 +4,6 @@ import uk.inoku.lifedrive.core.L
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.content.ContentUris
 import android.content.Context
 import android.net.Uri
 import android.os.BatteryManager
@@ -34,7 +33,7 @@ object Backups {
             .setInputData(workDataOf("scope" to credential.scope, "source" to source))
             .setConstraints(constraints(context.getSharedPreferences("sync-${credential.scope}", Context.MODE_PRIVATE)))
             .setInitialDelay(delaySeconds, TimeUnit.SECONDS)
-            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 5, TimeUnit.HOURS)
             .addTag(credential.scope).addTag(tag(credential.scope)).build()
 
     fun resume(context: Context, credential: Credential) = schedule(context, credential, resume = true)
@@ -51,7 +50,7 @@ object Backups {
             val data = workDataOf("scope" to credential.scope, "source" to source)
             manager.enqueueUniquePeriodicWork(name, ExistingPeriodicWorkPolicy.UPDATE,
                 PeriodicWorkRequestBuilder<BackupWorker>(6, TimeUnit.HOURS).setInitialDelay(6, TimeUnit.HOURS)
-                    .setInputData(data).setConstraints(constraints(prefs)).setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+                    .setInputData(data).setConstraints(constraints(prefs)).setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 5, TimeUnit.HOURS)
                     .addTag(credential.scope).addTag(tag(credential.scope)).build())
             if (now || resume) scheduling.launch {
                 try { queueLock.withLock {
@@ -105,9 +104,6 @@ object Backups {
     }
 }
 
-/** [size] and [modified] come from the provider listing; together they tell whether a file changed since its receipt. */
-private data class SourceFile(val uri: Uri, val name: String, val date: Long, val relativeParent: String, val size: Long, val modified: Long)
-
 class BackupWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
     private val source = inputData.getString("source") ?: ""
     private val account = inputData.getString("scope") ?: ""
@@ -159,53 +155,87 @@ class BackupWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
             } finally { applicationContext.getSystemService(NotificationManager::class.java).cancel(notificationID) }
         }
     }
+    private fun receiptKey(generation: Long, item: SourceFile) =
+        "receipt-g$generation-$source-${hex(sha(item.uri.toString().toByteArray()))}"
+    private fun stamp(item: SourceFile, original: Boolean) =
+        "${item.size}:${item.modified}:${if (original) "original" else "shared"}"
+    private fun unchanged(item: SourceFile, original: Boolean, lines: List<String>): Boolean {
+        // Provider redaction can change the exported byte count; the source
+        // stamp, rather than that count, describes the unchanged library item.
+        if (item.size <= 0 || item.modified <= 0 || lines.size != 3 || lines[2].toLongOrNull()?.takeIf { it >= 0 } == null) return false
+        val legacy = stamp(item, original)
+        return lines[1] == legacy + item.revision.takeIf { it.isNotEmpty() }?.let { ":$it" }.orEmpty() ||
+            (item.allowLegacyReceipt && lines[1] == legacy)
+    }
     private suspend fun performPass(): Result {
         val credential = validate()
+        val generation = ContentReset.generation(applicationContext, credential)
+        val index = if (source == "Photos") PhotoChangeIndex(applicationContext, account, generation) else null
+        return index.use { performIndexedPass(credential, generation, it) }
+    }
+    private suspend fun performIndexedPass(credential: Credential, generation: Long, index: PhotoChangeIndex?): Result {
+        if (prefs.getBoolean("reset-paused", false) && !prefs.getBoolean("reset-resume-requested", false)) {
+            prefs.edit().putBackupStatus(source, "Drive reset. Tap Sync now to rebuild backups.").apply()
+            return Result.success()
+        }
         // An error describes the pass that hit it. Cleared here, a file that fails once
         // and then backs up no longer leaves its message behind until a perfect pass.
         prefs.edit().putBackupStatus(source, "Preparing background backup…").remove("error-$source").apply()
-        postTransferNotification(applicationContext, notificationID, notification(L("Preparing backup…"), 0))
-        val client = DriveClient(applicationContext, credential, "backups")
-        client.household.call("content.state")
-        if (prefs.getBoolean("reset-paused", false)) {
-            if (!prefs.getBoolean("reset-resume-requested", false)) {
-                prefs.edit().putBackupStatus(source, "Drive reset. Tap Sync now to rebuild backups.").apply()
-                return Result.success()
-            }
-            client.household.call("backups.resume")
-            prefs.edit().putBoolean("reset-paused", false).remove("reset-resume-requested").commit()
-        }
-        val root = prefs.getString("root", null) ?: "/Phone sync ${account.take(16)}".also { prefs.edit().putString("root", it).commit() }
-        client.household.call("devices.set_sync_root", mapOf("path" to root))
-        val remote = client.list().associateBy { it.path }.toMutableMap()
-        val sources = if (source == "Photos") photos() else folders()
-        var failed = 0; var copied = 0
-        // Photos are backed up as originals. Without the media-location grant
-        // MediaStore strips GPS data on read, and on some devices that
-        // redaction fails outright ("Failed to redact").
         val original = source == "Photos" && androidx.core.content.ContextCompat.checkSelfPermission(applicationContext,
             android.Manifest.permission.ACCESS_MEDIA_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        // Idle checks are local. Only queued changes or an explicit reset resume
+        // justify node requests; unchanged Files still need provider metadata.
+        val sources = withTimeoutOrNull(45_000L) {
+            val discovered = index?.refresh() ?: folders()
+            val (completed, pending) = discovered.partition { item ->
+                currentCoroutineContext().ensureActive(); validate()
+                val lines = prefs.getString(receiptKey(generation, item), null)?.split('\n').orEmpty()
+                unchanged(item, original, lines)
+            }
+            index?.acknowledge(completed)
+            pending
+        } ?: error("Local backup discovery exceeded its time limit")
+        if (sources.isEmpty() && !prefs.getBoolean("reset-resume-requested", false)) {
+            validate()
+            prefs.edit().putBackupStatus(source, "{0} copies checked. Up to date.", 0)
+                .putLong("completed-$source", System.currentTimeMillis()).remove("error-$source").apply()
+            return Result.success()
+        }
+        val client = DriveClient(applicationContext, credential, "backups")
+        if (client.household.contentGeneration != generation) throw ContentResetException()
+        val root = prefs.getString("root", null) ?: "/Phone sync ${account.take(16)}".also { prefs.edit().putString("root", it).commit() }
+        val prepared = withTimeoutOrNull(45_000L) {
+            client.household.call("content.state")
+            if (prefs.getBoolean("reset-paused", false)) {
+                if (!prefs.getBoolean("reset-resume-requested", false)) return@withTimeoutOrNull false
+                client.household.call("backups.resume")
+                check(prefs.edit().putBoolean("reset-paused", false).remove("reset-resume-requested").commit())
+            }
+            if (sources.isNotEmpty()) {
+                client.prepareBackupUploads()
+                client.household.call("devices.set_sync_root", mapOf("path" to root))
+            }
+            true
+        }
+        check(prepared != null) { "Backup preparation exceeded its time limit" }
+        if (!prepared) {
+            prefs.edit().putBackupStatus(source, "Drive reset. Tap Sync now to rebuild backups.").apply()
+            return Result.success()
+        }
+        var failed = 0; var copied = 0
         sources.sortedBy { it.date }.forEach { item ->
             currentCoroutineContext().ensureActive(); validate()
             MediaReadPriority.awaitBackgroundTurn()
-            // A receipt is "digest:target", the listing stamp it was confirmed with
-            // and the saved copy's size, one per line. An unchanged stamp whose
-            // saved copy is still on the node at that size skips
-            // the item without copying and hashing it again, so a pass (and each
-            // retry after a single failure) re-reads only new or changed files.
-            // Receipts from before stamps existed are re-read once.
-            val receiptKey = "receipt-g${client.household.contentGeneration}-$source-${hex(sha(item.uri.toString().toByteArray()))}"
+            val receiptKey = receiptKey(generation, item)
             val receipt = prefs.getString(receiptKey, null)
-            val stamp = "${item.size}:${item.modified}:${if (original) "original" else "shared"}"
+            val stamp = stamp(item, original) + item.revision.takeIf { it.isNotEmpty() }?.let { ":$it" }.orEmpty()
             val lines = receipt?.split('\n').orEmpty()
-            if (item.size > 0 && item.modified > 0 && lines.size == 3 && lines[1] == stamp &&
-                remote[lines[0].substringAfter(':')]?.size == lines[2].toLongOrNull()) {
-                copied++
-                prefs.edit().putLong("latest-$source", maxOf(prefs.getLong("latest-$source", 0), item.date)).apply()
-                return@forEach
-            }
             var staged: File? = null
             try {
+                if (index != null && !index.available(item)) {
+                    index.acknowledge(item)
+                    return@forEach
+                }
                 staged = stageUri(applicationContext, if (original) MediaStore.setRequireOriginal(item.uri) else item.uri)
                 val digest = hex(staged.readBytesDigest())
                 val sourceID = hex(sha(item.uri.toString().toByteArray())).take(12)
@@ -217,11 +247,13 @@ class BackupWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
                 // directories on the changed path. A copy already saved under an
                 // earlier layout, recognised by its content digest, stays where it is.
                 val previous = lines.firstOrNull()?.takeIf { it.substringBefore(':') == digest }?.substringAfter(':')
-                val target = previous?.takeIf { remote[it]?.size == staged.length() }
-                    ?: childOf(root + "/$source" + (if (source == "Photos") datedFolder(item.date) else item.relativeParent), name)
+                val target = previous ?: childOf(root + "/$source" + (if (source == "Photos") datedFolder(item.date) else item.relativeParent), name)
                 val parent = parentOf(target)
-                if (lines.firstOrNull() != "$digest:$target" || remote[target]?.size != staged.length()) {
-                    val result = client.upload(staged, parent, name, checkpointKey = "$sourceID:$digest") { done, total ->
+                // Receipts confirm existing copies. With no receipt, recover
+                // only this deterministic path through the node's catalog index.
+                val confirmed = previous != null && lines.getOrNull(2)?.toLongOrNull() == staged.length()
+                if (!confirmed && client.backupObject(target)?.size != staged.length()) {
+                    client.upload(staged, parent, target.substringAfterLast('/'), checkpointKey = "$sourceID:$digest") { done, total ->
                         validate()
                         val status = if (done == total) L("Saving {0}…", item.name) else L("{0} · {1}% · {2} / {3} bytes", item.name, percent(done, total), done, total)
                         val edit = prefs.edit()
@@ -234,10 +266,11 @@ class BackupWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
                     // The persisted token also covers a UI opened after this
                     // background worker has finished or been cancelled.
                     prefs.edit().putString("catalog-$source", java.util.UUID.randomUUID().toString()).commit()
-                    validate(); remote[result.path] = result
+                    validate()
                 }
                 val record = "$digest:$target\n$stamp\n${staged.length()}"
                 if (receipt != record) check(prefs.edit().putString(receiptKey, record).commit()) { L("Could not save the backup receipt") }
+                index?.acknowledge(item)
                 copied++
                 prefs.edit().putLong("latest-$source", maxOf(prefs.getLong("latest-$source", 0), item.date)).apply()
             } catch (e: CancellationException) { throw e }
@@ -251,26 +284,6 @@ class BackupWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
             .apply()
         if (failed == 0) prefs.edit().putLong("completed-$source", System.currentTimeMillis()).remove("error-$source").apply()
         return if (failed == 0) Result.success() else if (runAttemptCount < 5) Result.retry() else Result.failure()
-    }
-    private fun photos(): List<SourceFile> {
-        val files = mutableListOf<SourceFile>()
-        var accessible = false
-        for (collection in listOf(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, MediaStore.Video.Media.EXTERNAL_CONTENT_URI)) {
-            if (android.os.Build.VERSION.SDK_INT >= 33) {
-                val permission = if (collection == MediaStore.Images.Media.EXTERNAL_CONTENT_URI) android.Manifest.permission.READ_MEDIA_IMAGES else android.Manifest.permission.READ_MEDIA_VIDEO
-                val selected = android.os.Build.VERSION.SDK_INT >= 34 && androidx.core.content.ContextCompat.checkSelfPermission(applicationContext, android.Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) == android.content.pm.PackageManager.PERMISSION_GRANTED
-                if (!selected && androidx.core.content.ContextCompat.checkSelfPermission(applicationContext, permission) != android.content.pm.PackageManager.PERMISSION_GRANTED) continue
-            }
-            accessible = true
-            applicationContext.contentResolver.query(collection, arrayOf("_id", "_display_name", "datetaken", "date_modified", "_size"), null, null, null)?.use { rows ->
-                while (rows.moveToNext()) {
-                    val date = rows.getLong(2).takeIf { it > 0 } ?: rows.getLong(3) * 1000
-                    files += SourceFile(ContentUris.withAppendedId(collection, rows.getLong(0)), validName(rows.getString(1)), date, "", rows.getLong(4), rows.getLong(3) * 1000)
-                }
-            } ?: error(L("Photo access is unavailable. Enable Photos access in Android Settings."))
-        }
-        check(accessible) { L("Photo access was removed. Enable photo sync again after allowing access.") }
-        return files
     }
     private fun folders(): List<SourceFile> {
         val files = mutableListOf<SourceFile>()

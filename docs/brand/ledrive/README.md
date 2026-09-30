@@ -26,6 +26,13 @@ The same symbol represents both consumer names. Web, iOS, and Android now includ
 
 The native launcher background fills the square so platform masks control its corners. Android uses a solid moss background and a safe-area foreground layer, preventing launchers from shrinking the artwork into a white legacy compatibility disc. Its separate notification/provider drawable remains a functional file icon; it is not the launcher asset. These changes do not publish a release or install an update on a device.
 
+Android 0.1.19 (21) adds a shared 10% foreground inset on each side for both
+adaptive launcher variants. Pixel's circular viewport made the previous mark
+look oversized and crowded against its edge. The drawable inset scales the
+existing artwork uniformly to 80%, preserving its proportions and leaving room
+inside the circular safe zone. The raster masters, iOS icon and legacy Android
+fallbacks remain unchanged. See [Android adaptive icon sizing](https://developer.android.com/develop/ui/compose/system/icon_design_adaptive).
+
 The 1254 × 1254 master is the retained source for these raster exports. The mark was enlarged and simplified on 2026-09-26 for stronger small-size recognition while preserving the selected Held Memory identity. Exports were proportionally resized with macOS `sips`; Android adaptive foregrounds add platform-safe padding before density resizing. The artwork was refined with the built-in image-generation tool, not the CLI fallback. Do not regenerate the logo when exporting additional sizes, and do not treat the size labels on concept boards as verified pixel measurements. A vector master has not yet been created.
 
 ## Standalone artwork prompt

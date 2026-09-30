@@ -1317,6 +1317,6 @@
 "Where your files live" = "檔案儲存位置";
 "Files are stored on the hard drive of the computer running LifeDrive. They are not copied to a third-party cloud." = "檔案儲存在執行乐盘的電腦硬碟上，不會複製到第三方雲端。";
 "Home and remote access" = "家用網路與遠端存取";
-"On the same Wi-Fi or local network, devices connect directly. For access away from home, forward the Leither port (4800 by default) on your router and allow it through the computer’s firewall. Windows setup adds the firewall rule automatically." = "在同一個 Wi-Fi 或區域網路上，裝置可直接連線。若要從外部網路存取，請在路由器上轉送 Leither 連接埠（預設為 4800），並允許該連接埠通過電腦的防火牆。Windows 安裝程式會自動新增防火牆規則。";
+"On the same Wi-Fi or local network, devices connect directly. For access away from home, forward the Leither port (4800 by default) on your router and allow it through the computer’s firewall. Windows and Mac setup configure the firewall automatically." = "在同一個 Wi-Fi 或區域網路上，裝置可直接連線。若要從外部網路存取，請在路由器上轉送 Leither 連接埠（預設為 4800），並允許該連接埠通過電腦的防火牆。Windows 和 Mac 安裝程式會自動設定防火牆。";
 "Keep the computer on" = "保持電腦開機";
 "The computer running LifeDrive must stay powered on and connected to the network. Keep invitations and identity files private; anyone who has one may be able to access that personal drive." = "執行乐盘的電腦必須保持開機並連接網路。請妥善保管邀請和身分檔案；任何取得這些內容的人都可能存取對應的個人雲端硬碟。";

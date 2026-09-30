@@ -193,7 +193,7 @@ private struct SetupInstructionsView: View {
                     SetupDetailRow(
                         icon: "wifi",
                         title: L("Home and remote access"),
-                        detail: L("On the same Wi-Fi or local network, devices connect directly. For access away from home, forward the Leither port (4800 by default) on your router and allow it through the computer’s firewall. Windows setup adds the firewall rule automatically.")
+                        detail: L("On the same Wi-Fi or local network, devices connect directly. For access away from home, forward the Leither port (4800 by default) on your router and allow it through the computer’s firewall. Windows and Mac setup configure the firewall automatically.")
                     )
                     SetupDetailRow(
                         icon: "shield",

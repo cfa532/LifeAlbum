@@ -380,7 +380,7 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
                         SetupDetail(
                             Icons.Outlined.Wifi,
                             L("Home and remote access"),
-                            L("On the same Wi-Fi or local network, devices connect directly. For access away from home, forward the Leither port (4800 by default) on your router and allow it through the computer’s firewall. Windows setup adds the firewall rule automatically.")
+                            L("On the same Wi-Fi or local network, devices connect directly. For access away from home, forward the Leither port (4800 by default) on your router and allow it through the computer’s firewall. Windows and Mac setup configure the firewall automatically.")
                         )
                     }
                     item {

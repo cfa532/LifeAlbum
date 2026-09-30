@@ -344,9 +344,10 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
                         SetupStep(
                             1,
                             L("Install LifeDrive on a computer"),
-                            L("Windows or Mac: choose the setup package for your computer. Linux or advanced Mac: install Node.js 18 or later and run the command below."),
-                            linkText = "http://lepan.org/download",
-                            linkUrl = "http://lepan.org/download",
+                            L("Linux or Mac: install Node.js 18 or later and run the command below."),
+                            linkIntro = L("Windows or Mac: Download setup package from"),
+                            linkText = "https://lepan.org/download",
+                            linkUrl = "https://lepan.org/download/",
                             command = "npx --yes @inoku/lifedrive"
                         )
                     }
@@ -354,7 +355,7 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
                         SetupStep(
                             2,
                             L("Connect this device"),
-                            L("After setup finishes on your computer, it gives you either a private invitation or an identity file. Return to the previous screen, then paste the invitation or choose the identity file. Keep it private.")
+                            L("Copy the private invitation generated in Step 1 and paste it into Node Identity on the previous screen, or import the identity file created in Step 1.")
                         )
                     }
                     item {
@@ -379,7 +380,7 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
                         SetupDetail(
                             Icons.Outlined.Wifi,
                             L("Home and remote access"),
-                            L("At home, devices on the same Wi-Fi or local network can connect directly. For access away from home, allow the Leither port (4800 by default) through the computer’s firewall and set up port forwarding on the router. Windows adds the firewall rule automatically. Without router forwarding, LifeDrive works only on that local network.")
+                            L("On the same Wi-Fi or local network, devices connect directly. For access away from home, forward the Leither port (4800 by default) on your router and allow it through the computer’s firewall. Windows setup adds the firewall rule automatically.")
                         )
                     }
                     item {
@@ -399,6 +400,7 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
     number: Int,
     title: String,
     detail: String,
+    linkIntro: String? = null,
     linkText: String? = null,
     linkUrl: String? = null,
     command: String? = null
@@ -415,14 +417,17 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(title, style = MaterialTheme.typography.titleMedium)
+                if (linkIntro != null) Text(linkIntro, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (linkText != null && linkUrl != null) {
+                    Text(
+                        linkText,
+                        modifier = Modifier.clickable(role = Role.Button) { uriHandler.openUri(linkUrl) }.padding(vertical = 2.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline
+                    )
+                }
                 Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (linkText != null && linkUrl != null) Text(
-                    linkText,
-                    modifier = Modifier.clickable(role = Role.Button) { uriHandler.openUri(linkUrl) }.padding(vertical = 2.dp),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline
-                )
                 if (command != null) Surface(
                     Modifier.fillMaxWidth().clickable(role = Role.Button) {
                         context.getSystemService(ClipboardManager::class.java)

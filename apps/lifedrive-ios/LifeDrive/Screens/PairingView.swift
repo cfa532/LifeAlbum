@@ -165,15 +165,16 @@ private struct SetupInstructionsView: View {
                     SetupStepCard(
                         number: 1,
                         title: L("Install LifeDrive on a computer"),
-                        detail: L("Windows or Mac: choose the setup package for your computer. Linux or advanced Mac: install Node.js 18 or later and run the command below."),
-                        linkTitle: "http://lepan.org/download",
-                        linkDestination: URL(string: "http://lepan.org/download")!,
+                        detail: L("Linux or Mac: install Node.js 18 or later and run the command below."),
+                        linkIntro: L("Windows or Mac: Download setup package from"),
+                        linkTitle: "https://lepan.org/download",
+                        linkDestination: URL(string: "https://lepan.org/download/")!,
                         command: "npx --yes @inoku/lifedrive"
                     )
                     SetupStepCard(
                         number: 2,
                         title: L("Connect this device"),
-                        detail: L("After setup finishes on your computer, it gives you either a private invitation or an identity file. Return to the previous screen, then paste the invitation or choose the identity file. Keep it private.")
+                        detail: L("Copy the private invitation generated in Step 1 and paste it into Node Identity on the previous screen, or import the identity file created in Step 1.")
                     )
                     SetupStepCard(
                         number: 3,
@@ -192,7 +193,7 @@ private struct SetupInstructionsView: View {
                     SetupDetailRow(
                         icon: "wifi",
                         title: L("Home and remote access"),
-                        detail: L("At home, devices on the same Wi-Fi or local network can connect directly. For access away from home, allow the Leither port (4800 by default) through the computer’s firewall and set up port forwarding on the router. Windows adds the firewall rule automatically. Without router forwarding, LifeDrive works only on that local network.")
+                        detail: L("On the same Wi-Fi or local network, devices connect directly. For access away from home, forward the Leither port (4800 by default) on your router and allow it through the computer’s firewall. Windows setup adds the firewall rule automatically.")
                     )
                     SetupDetailRow(
                         icon: "shield",
@@ -221,6 +222,7 @@ private struct SetupStepCard: View {
     let number: Int
     let title: String
     let detail: String
+    var linkIntro: String? = nil
     var linkTitle: String? = nil
     var linkDestination: URL? = nil
     var command: String? = nil
@@ -235,14 +237,19 @@ private struct SetupStepCard: View {
                 .background(.tint, in: Circle())
             VStack(alignment: .leading, spacing: 6) {
                 Text(title).font(.headline)
-                Text(detail)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                if let linkIntro {
+                    Text(linkIntro)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
                 if let linkTitle, let linkDestination {
                     Link(linkTitle, destination: linkDestination)
                         .font(.footnote.weight(.semibold))
                         .underline()
                 }
+                Text(detail)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
                 if let command {
                     Button {
                         UIPasteboard.general.string = command

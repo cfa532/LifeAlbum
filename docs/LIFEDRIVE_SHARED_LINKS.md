@@ -46,8 +46,8 @@ remain unavailable.
 
 ## Domain configuration
 
-`deploy/inoku-deeplink/wrangler.toml` claims `/share/*`, `/ipfs/*`, `/download/*`,
-and the two Apple association paths on `lepan.org`. The existing root website is
+`deploy/inoku-deeplink/wrangler.toml` claims `/share/*`, `/ipfs/*`, `/download`,
+`/download/*`, and the two Apple association paths on `lepan.org`. The existing root website is
 preserved. The three allowlisted installer paths stream the latest GitHub Release
 assets through Cloudflare's cache; the Worker cannot be used as an open proxy.
 The installer route and `https://lepan.org/download/` chooser were deployed and

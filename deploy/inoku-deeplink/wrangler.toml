@@ -9,5 +9,6 @@ routes = [
   { pattern = "lepan.org/apple-app-site-association", zone_name = "lepan.org" },
   { pattern = "lepan.org/share/*", zone_name = "lepan.org" },
   { pattern = "lepan.org/ipfs/*", zone_name = "lepan.org" },
+  { pattern = "lepan.org/download", zone_name = "lepan.org" },
   { pattern = "lepan.org/download/*", zone_name = "lepan.org" }
 ]

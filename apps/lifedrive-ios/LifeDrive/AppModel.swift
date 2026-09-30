@@ -417,26 +417,19 @@ final class AppModel: ObservableObject {
         pendingDevices = []
         let drive = DriveClient(identity: stored)
         client = drive
-        NodeConnection.shared.configure(nodeID: stored.nodeID) { try await drive.probeNode() }
+        NodeConnection.shared.configure(nodeID: stored.nodeID,
+            checkImmediately: UIApplication.shared.applicationState != .background) { try await drive.probeNode() }
         NodeConnection.shared.recovered = { [weak self] in
             Task { [weak self] in
-                await self?.refresh(automatically: true)
-                self?.loadDevices(automatically: true)
-                self?.loadSettings(automatically: true)
+                guard let self, self.isForeground else { return }
+                await self.refresh(automatically: true)
+                self.loadDevices(automatically: true)
+                self.loadSettings(automatically: true)
             }
         }
-        autoSync.didUpload = { [weak self] in await self?.refresh(automatically: true) }
         let backups = DriveClient(identity: stored, backups: true)
         backupClient = backups
         await autoSync.configure(identity: stored, client: backups)
-        autoSync.didReadBackups = { [weak self] listed in
-            guard let self, self.sameDevice(as: stored) else { return }
-            self.backupContentRevision += 1
-            self.noteSeen(listed)
-            self.backupObjects = self.applyingFileChanges(to: listed, backups: true)
-            self.hasBackupListing = true
-            self.saveBackupListing()
-        }
         autoSync.didStoreBackup = { [weak self] object in
             guard let self, self.sameDevice(as: stored), object.isBackup else { return }
             // Invalidate reads begun before this commit so they cannot erase

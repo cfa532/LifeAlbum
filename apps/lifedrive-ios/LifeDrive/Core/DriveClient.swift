@@ -235,6 +235,34 @@ actor DriveClient {
         return try await pagedListing("drive_list", requireComplete: requireComplete)
     }
 
+    /// Capability metadata is sufficient to upload; never list the whole tree
+    /// merely to discover whether this node supports durable backup staging.
+    func prepareBackupUploads() async throws {
+        guard storageArea == "backups", household != nil else {
+            throw HouseholdError(L("Pair a household node to use separate backup storage."))
+        }
+        let record = try await run("health")
+        stagesBackupsOnNode = record["node_staging"]?.intValue == 1
+        guard stagesBackupsOnNode else {
+            throw HouseholdError(L("Update your LifeDrive node to enable upload-first backups."))
+        }
+    }
+
+    /// Recover one deterministic target after a lost receipt. The node resolves
+    /// this path through its catalog index (or accepted-ingress receipt).
+    func backupObject(at path: String) async throws -> DriveObject? {
+        do {
+            var record = try await run("file_get_info", ["path": path])
+            if record["parent_path"] == nil { record["parent_path"] = .string((path as NSString).deletingLastPathComponent) }
+            guard let object = tagged(.map(record)), object.path == path else {
+                throw HouseholdError(L("The node did not confirm the uploaded file."))
+            }
+            return object
+        } catch let error as HouseholdError where error.message == "lifedrive.file.not_found" {
+            return nil
+        }
+    }
+
     func listTrash() async throws -> [DriveObject] {
         return try await pagedListing("trash_list", requireComplete: true)
     }

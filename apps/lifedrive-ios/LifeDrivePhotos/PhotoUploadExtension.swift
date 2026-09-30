@@ -95,6 +95,18 @@ private final class PhotoUploadRunner: @unchecked Sendable {
             let id = job.destination.value(forHTTPHeaderField: "X-LifeDrive-Resource") ?? ""
             guard job.destination.value(forHTTPHeaderField: "X-LifeDrive-Scope") == configuration.epoch,
                   let resource = initial.resources[id] else { try change(job); progressed = true; continue }
+            // The main app may already have confirmed this resource through
+            // ordinary backup. That receipt is enough: asking the separate
+            // Photos endpoint can fail and unnecessarily retry the same bytes.
+            if initial.receipts[resource.key]?.revision == resource.revision {
+                try change(job)
+                try PhotoBackupStore.update { state in
+                    if state.configuration == configuration { state.resources.removeValue(forKey: id) }
+                }
+                active.remove(id)
+                progressed = true
+                continue
+            }
             // A lost response is not proof of a lost upload. Ask the node for
             // its durable receipt before sending the original a second time.
             if let receipt = try? await api.receipt(for: resource) {
@@ -107,6 +119,7 @@ private final class PhotoUploadRunner: @unchecked Sendable {
                 try PhotoBackupStore.update { state in
                     if state.configuration == configuration { state.resources.removeValue(forKey: id) }
                 }
+                active.remove(id)
                 progressed = true
             } else if job.state == .failed && retryable.contains(job.localIdentifier) {
                 let destination = try await api.destination(for: resource)
@@ -120,16 +133,25 @@ private final class PhotoUploadRunner: @unchecked Sendable {
             } else { return .failure }
         }
         let known = try PhotoBackupStore.read().receipts
+        let batch = try await PhotoChangeIndex.refresh(scope: configuration.scope, generation: configuration.generation)
+        try PhotoBackupStore.require(configuration)
         let options = PHFetchOptions()
         options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
-        let assets = PHAsset.fetchAssets(with: options)
+        let assets = PHAsset.fetchAssets(withLocalIdentifiers: Array(batch.pending.keys), options: options)
+        var completed = batch.pending
+        for index in 0..<assets.count { completed[assets.object(at: index).localIdentifier] = nil }
+        defer { try? PhotoChangeIndex.acknowledge(completed, in: batch) }
         let capacity = max(0, PHAssetResourceUploadJob.jobLimit - active.count)
         let batchLimit = min(12, capacity)
         var created = 0
         for index in 0..<assets.count {
             try Task.checkCancellation()
             let asset = assets.object(at: index)
-            guard asset.mediaType == .image || asset.mediaType == .video else { continue }
+            guard asset.mediaType == .image || asset.mediaType == .video else {
+                completed[asset.localIdentifier] = batch.pending[asset.localIdentifier]
+                continue
+            }
+            var allResourcesSaved = true
             let revision = "\((asset.modificationDate ?? asset.creationDate ?? .distantPast).timeIntervalSince1970)"
             let resources = PHAssetResource.assetResources(for: asset).filter {
                 [.photo, .video, .pairedVideo, .alternatePhoto].contains($0.type)
@@ -137,6 +159,7 @@ private final class PhotoUploadRunner: @unchecked Sendable {
             for (part, resource) in resources.enumerated() {
                 let key = "photo:\(asset.localIdentifier):\(resource.type.rawValue):\(part)"
                 if known[key]?.revision == revision { continue }
+                allResourcesSaved = false
                 let item = descriptor(resource, key: key, revision: revision, date: asset.creationDate ?? asset.modificationDate)
                 if active.contains(item.id) { continue }
                 guard created < batchLimit else { return progressed || !active.isEmpty ? .processing : .failure }
@@ -151,6 +174,7 @@ private final class PhotoUploadRunner: @unchecked Sendable {
                 }
                 active.insert(item.id); created += 1; progressed = true
             }
+            if allResourcesSaved { completed[asset.localIdentifier] = batch.pending[asset.localIdentifier] }
         }
         try PhotoBackupStore.update { state in
             guard state.configuration == configuration else { throw CancellationError() }
@@ -158,7 +182,9 @@ private final class PhotoUploadRunner: @unchecked Sendable {
         }
         // Request another invocation when PhotoKit completes outstanding jobs,
         // so their receipts are acknowledged even without another new photo.
-        return progressed || !active.isEmpty ? .processing : .completed
+        // Acknowledging the last receipt is finished work, not a reason to
+        // request another run and enumerate the entire library again.
+        return !active.isEmpty ? .processing : .completed
     }
 
     private static func descriptor(_ resource: PHAssetResource, key: String, revision: String, date: Date?) -> PhotoBackupResource {

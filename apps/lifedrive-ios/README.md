@@ -132,6 +132,45 @@ Background failures retain diagnostic state and resume checkpoints, but visible
 status stays neutral. A user-initiated iOS grant ends after one pass, including a
 partial or failed pass, so an unavailable node or unreadable item cannot keep the
 app awake by rescanning every minute. The scheduled worker supplies a later retry.
+An interrupted worker also releases its granted background session when it can
+no longer run, including loss of the permitted network. Photos notifications
+signal a read of the persistent change journal; they do not fetch the whole
+library. Both the main app and Photos extension share a protected, durable queue
+scoped to the account/device and content generation. Photos' change token and
+inserted/updated asset IDs are saved atomically before uploads. An asset leaves
+the queue only after all its resources have receipts, with per-change markers
+preventing an old completion from erasing a newer edit. Deleted/inaccessible
+assets leave the local queue without deleting existing node backups.
+
+Build 45 replaces routine library scans with this queue. A single baseline
+inventory seeds existing receipts; an expired/unavailable change history,
+invalid index, or authorization transition rebuilds it. Other read errors retain
+the saved state and fail the check. The extension and main app fetch only queued
+IDs thereafter. Empty-queue checks make no photo-node requests. Files sources
+still enumerate provider metadata because arbitrary document providers do not
+supply Photos' persistent journal.
+Signed Release 0.7.26 (45) was installed in place on cPhone on September 30,
+and device inventory confirmed build 45. The phone was locked, so launching
+the app and observing index initialization were not possible. Release compilation
+and signature verification passed; no tests or overnight measurements were run.
+
+Sync no longer lists the backup tree, even for Sync now. A small capability
+request precedes real work, and only a pending file's deterministic target is
+looked up through the node's existing catalog index to recover lost receipts.
+Confirmed receipts update the browser individually. Pull-to-refresh is a separate
+user-requested listing. A node reset changes the content generation and rebuilds
+the local index; otherwise, routine sync does not repair unrelated remote
+renames or deletions by inspecting every saved backup.
+
+Idle startup does not refresh Photos
+registration or probe node reachability, and a background connection recovery
+does not refresh unrelated UI metadata. Scheduled checks have a 45-second idle
+budget, including startup, until pending work is detected. Failed checks wait
+six hours instead of retrying every thirty minutes; transfer delivery and user
+actions can still request an earlier check. Build 44 includes these changes.
+Signed Release 0.7.26 (44) was installed in place on cPhone on September 30;
+device inventory confirmed the version. Launch was blocked by the locked phone.
+No tests or overnight battery measurements were run for this revision.
 Ending a session with saved progress uses a normal system-task completion and a
 “LifeDrive progress saved” title; it does not mark unfinished source items backed
 up. iOS can still suspend execution or the user can force-quit the app.
@@ -183,8 +222,8 @@ or a source folder, returning to the foreground, and relaunching reuse that
 listing without fetching it again. An empty saved listing is also a cache hit.
 Pull to refresh requests the node's current listing; sync reads, completed
 uploads, and confirmed folder changes update the cache. Resetting the drive or
-forgetting the identity clears it. Sync still checks the node before copying
-so browsing cache entries do not replace backup verification. The browser recognizes source
+forgetting the identity clears it. Sync checks individual pending targets before copying; browsing cache entries
+do not replace durable upload receipts. The browser recognizes source
 folders under `Phone sync <id>` roots plus this phone's saved destination, and
 includes older `iOS/Photos` and `iOS/Files` backups. This device appears first;
 other device roots retain their folder names because there is no shared device
@@ -274,15 +313,15 @@ Consent, folder bookmarks, successful-copy receipts and destination are scoped
 to the node, application, user, drive and device identity. Forgetting the identity
 removes that state. Receipts are saved only after a confirmed upload or a matching
 deterministic destination, allowing a retry after a lost completion response.
-Missing node copies are uploaded again. Photos and Files each show their own
+Pending targets missing on the node are uploaded. Photos and Files each show their own
 progress, errors and last completed scan. Their separate handlers share the
 transfer worker; a Photos failure does not suppress Files, and a failed folder
-does not suppress other selected folders. Failures retry after one minute.
+does not suppress other selected folders. Foreground checks repeat every fifteen
+minutes; scheduled failures wait six hours unless a user/transfer event requests
+an earlier opportunity.
 An enabled Files source without a folder selection is shown as awaiting
 selection and is never marked as having completed a scan.
-Auto sync pauses if the node reports a truncated listing: the current whole-drive
-scan needs pagination before it can handle libraries beyond the node's listing
-limit. It must not mistake an omitted item for a missing backup. Source-specific
+Auto sync does not depend on whole-drive listing limits. Source-specific
 consent fields added later require explicit decoding defaults; the preferences
 decoder preserves existing settings when optional fields are absent.
 
@@ -488,11 +527,12 @@ source date confirmed across scans, separate from when the scan completed.
 A Live Photo advances the date only after all its original
 resources are confirmed. Failed copies do not advance progress. Dates are saved
 locally per account/device/source and retained across interrupted scans.
-Photos and Files run as independent workers, each sequential and oldest first,
+Photos and Files run as independent workers with bounded concurrency, oldest first,
 so a long video or unavailable source does not prevent the other from starting.
 Saved-copy receipt counts remain visible separately from the current file's
-upload percentage. A new scan checks receipts against the node listing and
-skips completed copies; Files still hashes source files to detect changes.
+upload percentage. A photo pass consumes queued asset IDs and skips matching
+receipts. Files compares source metadata and hashes only new/changed files or
+files whose provider supplies no reliable metadata fingerprint.
 
 Backups show confirmed upload percentage and byte counts, then a separate final
 save stage. On iOS 26 or later, enabling backup, choosing backup folders or

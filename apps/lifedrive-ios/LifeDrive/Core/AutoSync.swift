@@ -174,10 +174,7 @@ final class AutoSync: ObservableObject {
         }
     }
     private let monitor = NWPathMonitor()
-    var didUpload: (() async -> Void)?
-    /// Publish the committed tree and each confirmed addition immediately.
-    /// A Photos pass can take hours or be cancelled before it finishes.
-    var didReadBackups: (([DriveObject]) -> Void)?
+    /// Publish each confirmed addition without refreshing the whole tree.
     var didStoreBackup: ((DriveObject) -> Void)?
 
     init() {
@@ -531,9 +528,14 @@ final class AutoSync: ObservableObject {
     }
 
     private func refreshBackgroundServices() {
-        photoBackup.configure(scope: storageKey, credential: photoCredential, generation: preferences.contentGeneration,
-                              root: destination, enabled: client != nil && preferences.photos && !preferences.userPaused && !preferences.resetPaused,
-                              wifiOnly: preferences.wifiOnly)
+        let photoEnabled = client != nil && preferences.photos && !preferences.userPaused && !preferences.resetPaused
+        // An idle background launch must not reconnect/re-enable PhotoKit's
+        // separate service. Its persisted consent already survives suspension.
+        // Foreground entry refreshes configuration; revocation remains immediate.
+        if active || !photoEnabled {
+            photoBackup.configure(scope: storageKey, credential: photoCredential, generation: preferences.contentGeneration,
+                                  root: destination, enabled: photoEnabled, wifiOnly: preferences.wifiOnly)
+        }
         let enabled = client != nil && !enabledTransferSources.isEmpty
         BackgroundBackupScheduler.shared.setEnabled(enabled)
         reminders.configure(scope: storageKey, days: preferences.reminderDays,
@@ -609,7 +611,15 @@ final class AutoSync: ObservableObject {
             return // The old worker drains before a replacement starts.
         }
         updateIdleStatus()
-        guard canRun, let client else { finishScheduledBackup(success: false); return }
+        guard canRun, let client else {
+            // Losing the allowed network or pausing the producer must also
+            // release its continued-processing grant. No worker remains to
+            // finish that grant later, and waiting for iOS expiry wastes power.
+            // Keep a queued request: it may still supply permission to resume.
+            if background.isGranted { finishBackgroundPass(success: false) }
+            finishScheduledBackup(success: false)
+            return
+        }
         worker = Task { [weak self] in
             guard let self else { return }
             // A force-quit can leave a staged original behind. No other sync
@@ -619,7 +629,6 @@ final class AutoSync: ObservableObject {
                 self.isRunning = true
                 await ThumbnailStore.shared.setTransfersActive(true)
                 do {
-                    if let scope = self.storageKey { try await BackupUploadTransport.shared.drain(scope: scope) }
                     let success = try await self.syncPass(client)
                     // A continued-processing grant covers one finite pass. A
                     // partial failure keeps its checkpoints, but must release
@@ -803,17 +812,29 @@ final class AutoSync: ObservableObject {
     private func syncPass(_ client: DriveClient) async throws -> Bool {
         sourceProgress = [:]
         try Task.checkCancellation()
-        for source in SyncSource.allCases where preferences.isEnabled(source) {
-            if source == .files && preferences.folders.isEmpty { continue }
-            sourceStates[source, default: SyncSourceState()].message = L("Checking saved copies on the node…")
+        // Normal checks, including Sync now, consume the durable change queue.
+        // They never enumerate the node to discover local changes.
+        if try await sourcesUnchanged() {
+            try Task.checkCancellation()
+            let checkedAt = Date()
+            for source in SyncSource.allCases where preferences.isEnabled(source) {
+                preferences.sourceLastCompleted[source.rawValue] = checkedAt
+                sourceStates[source, default: SyncSourceState()].isRunning = false
+                sourceStates[source, default: SyncSourceState()].failure = nil
+                sourceProgress[source] = SourceProgress(total: 1, completed: 1)
+                reportProgress(source, L("Up to date."))
+            }
+            preferences.lastCompleted = checkedAt
+            save()
+            status = L("Up to date. Checking again in a bit.")
+            return true
         }
-        let listed = try await client.list(requireComplete: true)
-        guard await client.stagesBackupsOnNode else {
-            throw SyncFailure(L("Update your LifeDrive node to enable upload-first backups."))
-        }
+        BackgroundBackupScheduler.shared.backupWorkDetected()
+        if let scope = storageKey { try await BackupUploadTransport.shared.drain(scope: scope) }
         try Task.checkCancellation()
-        didReadBackups?(listed)
-        let remote = RemoteIndex(Dictionary(listed.map { ($0.path, $0) }, uniquingKeysWith: { _, last in last }))
+        try await client.prepareBackupUploads()
+        try Task.checkCancellation()
+        let remote = RemoteIndex([:])
         // Prepare the shared device root before either source writes below it.
         try await ensureBackupFolder(destination, client: client, remote: remote)
         // Tell the node which folder is this device's, so other devices can put
@@ -825,7 +846,6 @@ final class AutoSync: ObservableObject {
                 reportedRoot = destination
             } catch {}
         }
-        var copied = 0
         var failures: [String] = []
         // Each source owns a bounded pipeline, so a large video cannot starve Files.
         try await withThrowingTaskGroup(of: (SyncSource, SourcePassResult).self) { group in
@@ -838,7 +858,6 @@ final class AutoSync: ObservableObject {
             }
             for try await (source, result) in group {
                 try Task.checkCancellation()
-                copied += result.copied
                 sourceStates[source, default: SyncSourceState()].isRunning = false
                 if result.failures.isEmpty {
                     preferences.sourceLastCompleted[source.rawValue] = Date()
@@ -866,10 +885,45 @@ final class AutoSync: ObservableObject {
         } else {
             status = L("Progress saved. Waiting to continue.")
         }
-        // Confirmed rows are already published individually. A broad refresh
-        // must not spend the remaining background grant on unrelated metadata.
-        if copied > 0 && active { await didUpload?() }
+        // Individual receipts already update the backup browser. No full tree
+        // refresh is needed after an incremental batch.
         return failures.isEmpty && !(preferences.files && preferences.folders.isEmpty)
+    }
+
+    /// Metadata only: never export originals, hash files, or contact the node
+    /// just to discover that a previously completed background backup is idle.
+    private func sourcesUnchanged() async throws -> Bool {
+        guard preferences.pendingUploads.isEmpty else { return false }
+        mergePhotoReceipts()
+        if preferences.photos {
+            let access = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+            guard access == .authorized || access == .limited else { return false }
+            guard let scope = storageKey else { return false }
+            let batch = try await PhotoChangeIndex.refresh(scope: scope, generation: preferences.contentGeneration)
+            if !batch.pending.isEmpty { return false }
+        }
+        if preferences.files {
+            guard !preferences.folders.isEmpty else { return false }
+            for folder in preferences.folders {
+                try Task.checkCancellation()
+                var stale = false
+                let root = try URL(resolvingBookmarkData: folder.bookmark, options: [.withoutUI],
+                                   relativeTo: nil, bookmarkDataIsStale: &stale)
+                guard root.startAccessingSecurityScopedResource() else {
+                    throw SyncFailure(L("Choose this folder again to restore access."))
+                }
+                defer { root.stopAccessingSecurityScopedResource() }
+                if stale { return false }
+                for entry in try await SyncDisk.datedFiles(in: root) {
+                    try Task.checkCancellation()
+                    let relative = String(entry.url.path.dropFirst(root.path.count + 1))
+                    let key = SyncSource.files.receiptPrefix + "\(folder.id):\(relative)"
+                    guard let fingerprint = entry.fingerprint,
+                          preferences.receipts[key]?.sourceFingerprint == fingerprint else { return false }
+                }
+            }
+        }
+        return true
     }
 
     private func syncSource(_ source: SyncSource, client: DriveClient,
@@ -913,7 +967,15 @@ final class AutoSync: ObservableObject {
             save()
             return SourcePassResult(failures: [L("Photo access was removed. Enable photo sync again after allowing access.")])
         } else {
-            let fetched = PHAsset.fetchAssets(with: nil)
+            guard let scope = storageKey else { throw CancellationError() }
+            let batch = try await PhotoChangeIndex.refresh(scope: scope, generation: preferences.contentGeneration)
+            guard !batch.pending.isEmpty else { return SourcePassResult() }
+            let fetched = PHAsset.fetchAssets(withLocalIdentifiers: Array(batch.pending.keys), options: nil)
+            // Missing assets were deleted or removed from the allowed selection.
+            // Remove local work only; this never deletes a saved node backup.
+            var completed = batch.pending
+            for index in 0..<fetched.count { completed[fetched.object(at: index).localIdentifier] = nil }
+            defer { try? PhotoChangeIndex.acknowledge(completed, in: batch) }
             // Photo age means when it was taken, not when an edit was made.
             let assets = (0..<fetched.count).map { fetched.object(at: $0) }.sorted {
                 let left = $0.creationDate ?? $0.modificationDate ?? .distantPast
@@ -928,7 +990,10 @@ final class AutoSync: ObservableObject {
                 var copied = 0
                 var failures: [String] = []
                 try Task.checkCancellation()
-                if asset.mediaType != .image && asset.mediaType != .video { return SourcePassResult() }
+                if asset.mediaType != .image && asset.mediaType != .video {
+                    completed[asset.localIdentifier] = batch.pending[asset.localIdentifier]
+                    return SourcePassResult()
+                }
                 // Save originals, including the video component of Live Photos.
                 let resources = PHAssetResource.assetResources(for: asset).filter {
                     [.photo, .video, .pairedVideo, .alternatePhoto].contains($0.type)
@@ -938,8 +1003,7 @@ final class AutoSync: ObservableObject {
                     beginProgressItem(.photos, index: index, count: assets.count, part: resourceIndex, parts: resources.count)
                     let key = SyncSource.photos.receiptPrefix + "\(asset.localIdentifier):\(resource.type.rawValue):\(resourceIndex)"
                     let revision = "\((asset.modificationDate ?? asset.creationDate ?? .distantPast).timeIntervalSince1970)"
-                    if let receipt = preferences.receipts[key], receipt.revision == revision,
-                       remote[receipt.path]?.isFolder == false {
+                    if let receipt = preferences.receipts[key], receipt.revision == revision {
                         finishProgressItem(.photos, index: index)
                         continue
                     }
@@ -976,7 +1040,9 @@ final class AutoSync: ObservableObject {
                         break
                     }
                 }
-                // Only a fully confirmed asset can advance the oldest-first date.
+                // Keep interrupted/failed work queued; a newer edit's marker
+                // cannot be removed by this older batch's acknowledgement.
+                if failures.isEmpty { completed[asset.localIdentifier] = batch.pending[asset.localIdentifier] }
                 return SourcePassResult(copied: copied, failures: failures)
             }
         }
@@ -1048,8 +1114,7 @@ final class AutoSync: ObservableObject {
                 // foreground pass. Receipts from older builds have no
                 // fingerprint and deliberately take the slow path once.
                 if let fingerprint = entry.fingerprint,
-                   let receipt = preferences.receipts[key], receipt.sourceFingerprint == fingerprint,
-                   let saved = remote[receipt.path], !saved.isFolder, saved.size == entry.size {
+                   let receipt = preferences.receipts[key], receipt.sourceFingerprint == fingerprint {
                     finishProgressItem(.files, index: index)
                     return SourcePassResult()
                 }
@@ -1059,8 +1124,7 @@ final class AutoSync: ObservableObject {
                 guard snapshot.sourceDate == entry.date, snapshot.sourceFingerprint == entry.fingerprint else {
                     throw SyncFailure(L("This file changed while preparing the backup. The next scan will check the oldest files again."))
                 }
-                if let receipt = preferences.receipts[key], receipt.revision == snapshot.digest,
-                   let saved = remote[receipt.path], !saved.isFolder, saved.size == snapshot.sourceSize {
+                if let receipt = preferences.receipts[key], receipt.revision == snapshot.digest {
                     // Upgrade a pre-fingerprint receipt after its one required
                     // verification without uploading the file again.
                     if receipt.sourceFingerprint != snapshot.sourceFingerprint {
@@ -1132,12 +1196,18 @@ final class AutoSync: ObservableObject {
             previewObject.storageArea = "backups"
             await ThumbnailStore.shared.enqueueLocalPreview(for: previewObject, source: file)
         }
+        if remote[path] == nil { remote[path] = try await client.backupObject(at: path) }
         if let existing = remote[path] {
             guard !existing.isFolder else { throw SyncFailure(L("A folder is blocking {0}.", file.lastPathComponent)) }
             if preferences.pendingUploads[checkpointKey] != nil {
                 preferences.pendingUploads[checkpointKey] = nil
                 persistPreferences()
             }
+            for folder in existing.backupAncestorFolders where remote[folder.path] == nil {
+                remote[folder.path] = folder
+                didStoreBackup?(folder)
+            }
+            didStoreBackup?(existing)
             return path // Deterministic content names recover a committed upload after a lost reply.
         }
         try Task.checkCancellation()

@@ -189,11 +189,11 @@ final class NodeConnection: ObservableObject {
     private var active = false
     var recovered: (() -> Void)?
 
-    func configure(nodeID: String, probe: @escaping @Sendable () async throws -> Void) {
+    func configure(nodeID: String, checkImmediately: Bool = true, probe: @escaping @Sendable () async throws -> Void) {
         if self.nodeID == nodeID { self.probe = probe; return }
         reset()
         self.nodeID = nodeID; self.probe = probe
-        Task { await check() }
+        if checkImmediately { Task { await check() } }
     }
     func reset() {
         generation += 1; pending?.cancel(); pending = nil; timer?.cancel()

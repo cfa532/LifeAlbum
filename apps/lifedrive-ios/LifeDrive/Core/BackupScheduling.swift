@@ -3,26 +3,34 @@ import UIKit
 import UserNotifications
 import Photos
 
-private final class PhotoChangeDelivery: @unchecked Sendable {
-    let changed: @MainActor () -> Void
-    init(_ changed: @escaping @MainActor () -> Void) { self.changed = changed }
-}
-
+@MainActor
 final class BackupPhotoObserver: NSObject, PHPhotoLibraryChangeObserver {
-    private let delivery: PhotoChangeDelivery
+    private let changed: () -> Void
     private var registered = false
-    init(_ changed: @escaping @MainActor () -> Void) { delivery = PhotoChangeDelivery(changed) }
+    init(_ changed: @escaping () -> Void) { self.changed = changed }
     func setEnabled(_ enabled: Bool) {
         let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
         let allowed = enabled && (status == .authorized || status == .limited)
         guard allowed != registered else { return }
         registered = allowed
-        if allowed { PHPhotoLibrary.shared().register(self) }
-        else { PHPhotoLibrary.shared().unregisterChangeObserver(self) }
+        if allowed {
+            PHPhotoLibrary.shared().register(self)
+        } else {
+            PHPhotoLibrary.shared().unregisterChangeObserver(self)
+        }
     }
-    func photoLibraryDidChange(_ changeInstance: PHChange) {
-        let delivery = delivery
-        Task { @MainActor in delivery.changed() }
+    nonisolated func photoLibraryDidChange(_ changeInstance: PHChange) {
+        Task { @MainActor [weak self] in
+            guard let self, self.registered else { return }
+            let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+            guard status == .authorized || status == .limited else {
+                self.changed() // Preserve the consent-revocation path.
+                return
+            }
+            // This is only a wakeup signal. The persisted Photos journal
+            // filters asset changes without retaining a full-library fetch.
+            self.changed()
+        }
     }
     deinit { if registered { PHPhotoLibrary.shared().unregisterChangeObserver(self) } }
 }
@@ -74,6 +82,7 @@ final class BackgroundBackupScheduler {
     private var enabled: Bool?
     private var activeTask: BGTask?
     private var startup: Task<Void, Never>?
+    private var idleDeadline: Task<Void, Never>?
     private var scheduling: Task<Void, Never>?
     private var revision = 0
 
@@ -128,6 +137,16 @@ final class BackgroundBackupScheduler {
     private func handle(_ task: BGTask) {
         guard activeTask == nil else { task.setTaskCompleted(success: false); return }
         activeTask = task
+        // Count startup and provider metadata waits in the idle budget too.
+        // Real pending work removes this limit; an unchanged/offline library
+        // must not retain a processing grant until iOS eventually expires it.
+        idleDeadline = Task {
+            do { try await Task.sleep(for: .seconds(45)) } catch { return }
+            guard self.activeTask === task else { return }
+            self.startup?.cancel()
+            AppModel.shared.autoSync.cancelScheduledBackup()
+            self.finish(task, success: false)
+        }
         task.expirationHandler = {
             Task { @MainActor in
                 guard self.activeTask === task else { return }
@@ -150,12 +169,23 @@ final class BackgroundBackupScheduler {
         }
     }
 
+    func backupWorkDetected() {
+        idleDeadline?.cancel()
+        idleDeadline = nil
+    }
+
     private func finish(_ task: BGTask, success: Bool) {
         guard activeTask === task else { return }
+        idleDeadline?.cancel()
+        idleDeadline = nil
+        task.expirationHandler = nil
         activeTask = nil
         startup = nil
         task.setTaskCompleted(success: success)
-        if enabled == true { schedule(after: success ? 6 * 60 * 60 : 30 * 60, replace: true) }
+        // Do not turn an offline node or inaccessible provider into repeated
+        // overnight wakeups. User actions and transfer delivery can request an
+        // earlier opportunity when there is a reason to try again.
+        if enabled == true { schedule(after: 6 * 60 * 60, replace: true) }
     }
 }
 

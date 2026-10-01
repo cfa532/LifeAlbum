@@ -12,3 +12,9 @@ routes = [
   { pattern = "lepan.org/download", zone_name = "lepan.org" },
   { pattern = "lepan.org/download/*", zone_name = "lepan.org" }
 ]
+
+# Bundle the existing compact app icon with the download page.
+[[rules]]
+type = "Data"
+globs = ["**/*.png"]
+fallthrough = true

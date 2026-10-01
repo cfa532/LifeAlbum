@@ -1,3 +1,6 @@
+import appIcon from "../../apps/inoku-web-demo/src/assets/ledrive-icon.png";
+import { downloadLanguage, installerLandingPage, installerLanguageScript } from "./download-page.js";
+
 const association = {
   applinks: {
     details: [{
@@ -18,19 +21,6 @@ const installerAliases = new Map([
   ["/download/macos-x64", "/download/LePan-Setup-macos-x64.pkg"],
 ]);
 const installerOrigin = "https://github.com/cfa532/lifedrive-installer/releases/latest/download";
-
-const installerLandingPage = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Download LePan</title>
-<style>
-:root{color-scheme:light;--ink:#20302b;--muted:#6e7772;--paper:#f5f3ed;--surface:#fffefa;--accent:#d9684a;--line:#e3dfd6}
-*{box-sizing:border-box}body{margin:0;min-height:100vh;padding:10vh 16px 32px;color:var(--ink);font:17px/1.55 "Avenir Next",Avenir,Inter,ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:var(--paper)}
-main{max-width:38rem;margin:auto;padding:30px;border:1px solid var(--line);border-radius:22px;background:var(--surface);box-shadow:0 18px 50px rgba(48,50,43,.09)}
-h1{margin:0 0 8px;font-size:clamp(32px,7vw,46px);letter-spacing:-1.5px;line-height:1.08}p{color:var(--muted)}ul{display:grid;gap:12px;margin:26px 0;padding:0;list-style:none}
-a{display:block;padding:15px 18px;border:1px solid var(--line);border-radius:12px;color:var(--ink);font-weight:650;text-decoration:none;background:#fff}a:hover{border-color:var(--accent)}small{display:block;margin-top:3px;color:var(--muted);font-weight:400}
-</style><main><p>LePan · 乐盘</p><h1>Download LePan</h1><p>Choose the setup package for the computer that will store your files.</p><ul>
-<li><a href="/download/LePan-Setup-windows-x64.exe">Windows x64<small>Windows 10, Windows 11, or Windows Server</small></a></li>
-<li><a href="/download/LePan-Setup-macos-arm64.pkg">Mac with Apple silicon<small>M1, M2, M3, M4, or newer</small></a></li>
-<li><a href="/download/LePan-Setup-macos-x64.pkg">Mac with an Intel processor<small>Intel-based Mac computers</small></a></li>
-</ul><p><small>These links always download the latest published LePan installer.</small></p></main></html>`;
 
 const escapeHTML = value => value.replace(/[&<>"']/g, c => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
@@ -83,12 +73,34 @@ export default {
         headers: { Location: alias, "Cache-Control": "public, max-age=86400" },
       });
     }
+    if (url.pathname === "/download/app-icon.png") {
+      return new Response(request.method === "HEAD" ? null : appIcon, {
+        headers: {
+          "Content-Type": "image/png",
+          "Cache-Control": "public, max-age=86400",
+          "X-Content-Type-Options": "nosniff",
+        },
+      });
+    }
+    if (url.pathname === "/download/language.js") {
+      return new Response(request.method === "HEAD" ? null : installerLanguageScript, {
+        headers: {
+          "Content-Type": "text/javascript; charset=utf-8",
+          "Cache-Control": "public, max-age=0, must-revalidate",
+          "X-Content-Type-Options": "nosniff",
+        },
+      });
+    }
     if (["/download", "/download/"].includes(url.pathname)) {
-      return new Response(request.method === "HEAD" ? null : installerLandingPage, {
+      const language = downloadLanguage(request);
+      return new Response(request.method === "HEAD" ? null : installerLandingPage(language), {
         headers: {
           "Content-Type": "text/html; charset=utf-8",
-          "Cache-Control": "public, max-age=3600",
-          "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'",
+          // Browser language varies per request; avoid a shared cached translation.
+          "Cache-Control": "private, max-age=0, must-revalidate",
+          "Content-Language": language,
+          "Vary": "Accept-Language",
+          "Content-Security-Policy": "default-src 'none'; img-src 'self'; script-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'",
           "Referrer-Policy": "no-referrer",
           "X-Content-Type-Options": "nosniff",
         },

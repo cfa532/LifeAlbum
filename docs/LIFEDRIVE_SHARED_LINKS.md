@@ -52,6 +52,17 @@ preserved. The three allowlisted installer paths stream the latest GitHub Releas
 assets through Cloudflare's cache; the Worker cannot be used as an open proxy.
 The installer route and `https://lepan.org/download/` chooser were deployed and
 verified on 2026-09-29. The public site source also links to that chooser.
+The chooser supports English, Simplified Chinese, Traditional Chinese, and
+Japanese. It follows the browser's system-language preferences (`navigator.languages`)
+by default, with `Accept-Language` as the server-rendered fallback. A compact picker
+in the download card's top-right corner shows only a globe and downward arrow,
+letting visitors choose an override, remembered locally,
+or return to the system language. Old `?lang=` parameters no longer override system
+detection. The picker is enabled by a same-origin script; without JavaScript, the
+server-selected translation remains readable. Localized responses use private revalidation and declare
+`Content-Language` and `Vary: Accept-Language`. The existing compact app icon is
+bundled into the Worker at `/download/app-icon.png`; platform icons are inline
+SVGs. These page changes do not require a LifeDrive installer release.
 The association names `96LBXG78A7.uk.inoku.lifedrive`; the app entitlement contains
 `applinks:lepan.org`. See Apple's [associated-domain documentation](https://developer.apple.com/documentation/xcode/supporting-associated-domains).
 

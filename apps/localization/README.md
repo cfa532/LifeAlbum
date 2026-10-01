@@ -1,15 +1,15 @@
-# LeDrive / 乐盘 localization
+# LePan / 乐盘 / 樂盤 localization
 
 The web, iOS, and Android clients support these languages:
 
 | Language | Locale | Consumer name |
 | --- | --- | --- |
-| English (default and fallback) | `en` | LeDrive |
+| English (default and fallback) | `en` | LePan |
 | Simplified Chinese | `zh-Hans` | 乐盘 |
-| Traditional Chinese | `zh-Hant` | 乐盘 |
-| Japanese | `ja` | LeDrive |
+| Traditional Chinese | `zh-Hant` | 樂盤 |
+| Japanese | `ja` | LePan |
 
-The Traditional Chinese interface uses traditional characters, but the approved brand spelling remains **乐盘**.
+The Traditional Chinese interface uses **樂盤**, including the app name and system permission prompts. Simplified Chinese uses **乐盘**; English and Japanese use **LePan**.
 
 ## Choosing a language
 
@@ -19,7 +19,7 @@ iOS follows the device or per-app language setting. The main app, Share extensio
 
 ## Updating translations
 
-Edit `catalog.json`, the shared source for all three clients. Each locale must have the same keys. English message keys are stable lookup identifiers; their displayed English values can differ (for example, the historical `LifeDrive` key displays `LeDrive`). Use `{0}`, `{1}`, etc. for values inserted into complete messages. Preserve these placeholders; CJK translations may omit placeholders used only for an English plural suffix.
+Edit `catalog.json`, the shared source for all three clients. Each locale must have the same keys. English message keys are stable lookup identifiers; their displayed English values can differ (for example, the historical `LifeDrive` key displays `LePan`). Use `{0}`, `{1}`, etc. for values inserted into complete messages. Preserve these placeholders; CJK translations may omit placeholders used only for an English plural suffix.
 
 From the repository root, export the catalog with:
 

@@ -1572,7 +1572,7 @@ private struct ImageScreen: View {
             }
         }
         .task(id: loadRequest) {
-            guard full == nil else { return }
+            guard full == nil, let identity = model.identity?.cacheIdentity else { return }
             let request = loadRequest
             loading = true
             defer { loading = false }
@@ -1602,8 +1602,11 @@ private struct ImageScreen: View {
                 guard let data = try? Data(contentsOf: file) else { return nil as UIImage? }
                 return UIImage(data: data)?.preparingForDisplay()
             }.value
-            guard !Task.isCancelled else { return }
-            if let decoded { full = decoded } else if active { model.showToast(L("This picture could not be shown.")) }
+            guard !Task.isCancelled, model.identity?.cacheIdentity == identity else { return }
+            if let decoded {
+                full = decoded
+                await ThumbnailStore.shared.savePhotoPreview(for: object, from: decoded)
+            } else if active { model.showToast(L("This picture could not be shown.")) }
         }
         .task(id: active && full != nil) {
             guard active, full != nil else { return }

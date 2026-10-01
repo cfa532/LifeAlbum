@@ -699,6 +699,7 @@ private class GalleryPreloader(private val model: AppModel, private val scope: C
             try {
                 val held = identity ?: throw CancellationException("No identity")
                 if (model.identity?.scope != held.scope) throw CancellationException("Identity changed")
+                val coverGeneration = CoverCache.generation
                 val started = android.os.SystemClock.elapsedRealtime()
                 var downloaded = started
                 val result = MediaReadPriority.read {
@@ -708,7 +709,19 @@ private class GalleryPreloader(private val model: AppModel, private val scope: C
                     if (file == null) return@read null
                     downloaded = android.os.SystemClock.elapsedRealtime()
                     withContext(Dispatchers.IO) {
-                        PreparedMedia(file, if (item.mime.startsWith("image/")) decodeGalleryImage(file) else null)
+                        val bitmap = if (item.mime.startsWith("image/")) decodeGalleryImage(file) else null
+                        ensureActive()
+                        if (model.identity?.scope != held.scope) throw CancellationException("Identity changed")
+                        // Reuse the oriented image already decoded for fullscreen
+                        // so Files has its cover before the gallery closes.
+                        if (bitmap != null && CoverCache.load(model.context, held.scope, item) == null) {
+                            val scale = minOf(1f, 240f / maxOf(bitmap.width, bitmap.height))
+                            val cover = Bitmap.createScaledBitmap(bitmap,
+                                (bitmap.width * scale).roundToInt().coerceAtLeast(1),
+                                (bitmap.height * scale).roundToInt().coerceAtLeast(1), true)
+                            CoverCache.save(model.context, held.scope, item, cover, expectedGeneration = coverGeneration)
+                        }
+                        PreparedMedia(file, bitmap)
                     }
                 }
                 currentCoroutineContext().ensureActive()

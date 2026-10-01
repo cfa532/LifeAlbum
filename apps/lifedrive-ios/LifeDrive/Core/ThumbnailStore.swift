@@ -127,6 +127,20 @@ actor ThumbnailStore {
         return stored
     }
 
+    /// Reuse the fullscreen image without another file read or download.
+    /// Finish the small derivative even if its page is dismissed in the meantime.
+    func savePhotoPreview(for object: DriveObject, from image: UIImage) async {
+        guard object.previewKind == "image", readyCover(for: object) == nil else { return }
+        let key = cacheKey(for: object)
+        let expectedGeneration = generation
+        let expectedScope = HouseholdStore.cacheKey("media")
+        let size = CGSize(width: Self.pixelSize, height: Self.pixelSize)
+        guard let thumbnail = await image.byPreparingThumbnail(ofSize: size),
+              expectedGeneration == generation,
+              expectedScope == HouseholdStore.cacheKey("media") else { return }
+        save(thumbnail, key: key)
+    }
+
     func photoLibraryThumbnail(for object: DriveObject, assetID: String) async -> UIImage? {
         let expectedGeneration = generation
         if let cached = readyCover(for: object) { return cached }

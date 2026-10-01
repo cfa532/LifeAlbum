@@ -3,8 +3,12 @@ main = "worker.js"
 compatibility_date = "2026-09-01"
 workers_dev = false
 
-# Only link and installer routes are claimed; the existing lepan.org website stays in place.
+# Help pages, shared links, and downloads only; preserve the existing homepage.
 routes = [
+  { pattern = "lepan.org/support*", zone_name = "lepan.org" },
+  { pattern = "lepan.org/privacy*", zone_name = "lepan.org" },
+  { pattern = "lepan.org/delete-data*", zone_name = "lepan.org" },
+  { pattern = "lepan.org/help-assets/*", zone_name = "lepan.org" },
   { pattern = "lepan.org/.well-known/apple-app-site-association", zone_name = "lepan.org" },
   { pattern = "lepan.org/apple-app-site-association", zone_name = "lepan.org" },
   { pattern = "lepan.org/share/*", zone_name = "lepan.org" },
@@ -18,3 +22,14 @@ routes = [
 type = "Data"
 globs = ["**/*.png"]
 fallthrough = true
+
+[build]
+command = "python3 prepare-assets.py"
+watch_dir = "../../apps/lepan-site"
+
+[assets]
+directory = "./dist/help-site"
+binding = "ASSETS"
+html_handling = "none"
+not_found_handling = "none"
+run_worker_first = true

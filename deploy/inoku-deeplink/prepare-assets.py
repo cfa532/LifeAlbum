@@ -1,0 +1,26 @@
+#!/usr/bin/env python3
+"""Build an allowlisted public help-site payload for Cloudflare Static Assets."""
+from pathlib import Path
+import shutil
+
+base = Path(__file__).resolve().parent
+source = base.parents[1] / "apps/lepan-site"
+output = base / "dist/help-site"
+pages = ("support", "privacy", "delete-data")
+allowed = {f"{name}.html" for name in pages} | {"help-assets/style.css", "help-assets/icon.png"}
+if output.exists():
+    unexpected = {str(path.relative_to(output)) for path in output.rglob("*") if path.is_file()} - allowed
+    if unexpected:
+        raise SystemExit(f"Unexpected files in public output; refusing to publish: {sorted(unexpected)}")
+(output / "help-assets").mkdir(parents=True, exist_ok=True)
+for name in pages:
+    html = (source / f"{name}.html").read_text()
+    for target in pages:
+        html = html.replace(f'href="{target}.html"', f'href="/{target}"')
+    html = html.replace('href="style.css"', 'href="/help-assets/style.css"')
+    html = html.replace('href="assets/icon.png"', 'href="/help-assets/icon.png"')
+    html = html.replace('src="assets/icon.png"', 'src="/help-assets/icon.png"')
+    (output / f"{name}.html").write_text(html)
+shutil.copyfile(source / "style.css", output / "help-assets/style.css")
+shutil.copyfile(source / "assets/icon.png", output / "help-assets/icon.png")
+print("Prepared three public help pages, stylesheet, and app icon.")

@@ -1,3 +1,43 @@
 # LePan public website
 
-Static public support, privacy and data-deletion pages. Only this directory is published to the public cfa532/lepan repository and GitHub Pages. Do not add credentials, reviewer invitations, private source or node configuration.
+Public support, privacy, and data-deletion source pages. Do not add credentials,
+reviewer invitations, private source, or node configuration to this directory.
+
+## Primary URLs
+
+- https://lepan.org/support
+- https://lepan.org/privacy
+- https://lepan.org/delete-data
+
+These pages are hosted by Cloudflare Workers Static Assets through
+`deploy/inoku-deeplink`. The asset preparation script copies only these three
+HTML files, `style.css`, and `assets/icon.png` into an ignored build directory.
+It rewrites navigation to the canonical URLs and places CSS and the icon under
+`/help-assets/`, preserving the domain's existing homepage and other assets.
+The Worker redirects `.html` and trailing-slash aliases to the canonical URLs.
+
+From `deploy/inoku-deeplink`, using the repository's installed Wrangler:
+
+```sh
+../../apps/inoku-web-demo/node_modules/.bin/wrangler deploy --dry-run
+../../apps/inoku-web-demo/node_modules/.bin/wrangler deploy
+```
+
+Run these commands from that directory so the custom asset build resolves its
+script. The same deployment also includes the download chooser and share-link
+routes. Verify the public pages, CSS, icon, and existing routes after publishing.
+
+## Compatibility hosting
+
+The public `cfa532/lepan` repository and GitHub Pages remain available for older
+app versions at `https://cfa532.github.io/lepan/`. Publish only this directory's
+public website files there, never the private repository. Keep policy content
+in sync when it changes. New iOS and Android source links use lepan.org; existing
+installed apps retain the older links until their next app update.
+
+## Deployment record
+
+Deployed on 2026-10-01 as Worker version
+`69fb74ca-59fd-4836-83f5-3524736eda79`. The three canonical pages, stylesheet,
+and icon were compared with the prepared files. Canonical redirects, the
+download chooser, and the Apple association endpoint were also verified.

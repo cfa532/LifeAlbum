@@ -129,9 +129,9 @@ struct PairingView: View {
                 }
 
                 HStack {
-                    Link(L("Privacy policy"), destination: URL(string: "https://cfa532.github.io/lepan/privacy.html")!)
+                    Link(L("Privacy policy"), destination: URL(string: "https://lepan.org/privacy")!)
                     Spacer()
-                    Link(L("Support"), destination: URL(string: "https://cfa532.github.io/lepan/support.html")!)
+                    Link(L("Support"), destination: URL(string: "https://lepan.org/support")!)
                 }
                 .font(.caption)
             }

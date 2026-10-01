@@ -95,13 +95,13 @@ import java.util.Date
             }
             Group {
                 ActionRow(L("Help and support"), Icons.Outlined.HelpOutline) {
-                    model.context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://cfa532.github.io/lepan/support.html")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    model.context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://lepan.org/support")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }
                 ActionRow(L("Privacy policy"), Icons.Outlined.PrivacyTip) {
-                    model.context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://cfa532.github.io/lepan/privacy.html")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    model.context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://lepan.org/privacy")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }
                 ActionRow(L("Delete your data"), Icons.Outlined.DeleteOutline) {
-                    model.context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://cfa532.github.io/lepan/delete-data.html")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    model.context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://lepan.org/delete-data")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }
             }
         } }

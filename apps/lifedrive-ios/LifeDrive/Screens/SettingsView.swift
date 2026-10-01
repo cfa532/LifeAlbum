@@ -179,9 +179,9 @@ struct SettingsView: View {
             }
 
             Section {
-                Link(L("Support"), destination: URL(string: "https://cfa532.github.io/lepan/support.html")!)
-                Link(L("Privacy policy"), destination: URL(string: "https://cfa532.github.io/lepan/privacy.html")!)
-                Link(L("Delete your data"), destination: URL(string: "https://cfa532.github.io/lepan/delete-data.html")!)
+                Link(L("Support"), destination: URL(string: "https://lepan.org/support")!)
+                Link(L("Privacy policy"), destination: URL(string: "https://lepan.org/privacy")!)
+                Link(L("Delete your data"), destination: URL(string: "https://lepan.org/delete-data")!)
             }
 
             // Nothing to forget until this phone holds an identity.

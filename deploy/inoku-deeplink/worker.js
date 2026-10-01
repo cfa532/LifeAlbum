@@ -63,9 +63,28 @@ const downloadInstaller = async (request, filename) => {
 };
 
 export default {
-  async fetch(request) {
+  async fetch(request, env) {
     const url = new URL(request.url);
     if (!["GET", "HEAD"].includes(request.method)) return new Response("Method not allowed", { status: 405 });
+    const helpPage = url.pathname.match(/^\/(support|privacy|delete-data)(\.html|\/)?$/);
+    if (helpPage || url.pathname.startsWith("/help-assets/")) {
+      if (helpPage?.[2]) {
+        url.pathname = `/${helpPage[1]}`;
+        return Response.redirect(url.toString(), 308);
+      }
+      const assetURL = new URL(url);
+      if (helpPage) assetURL.pathname = `/${helpPage[1]}.html`;
+      const asset = await env.ASSETS.fetch(new Request(assetURL, request));
+      const response = new Response(asset.body, asset);
+      response.headers.set("X-Content-Type-Options", "nosniff");
+      response.headers.set("Referrer-Policy", "no-referrer");
+      response.headers.set("Content-Security-Policy", "default-src 'none'; img-src 'self'; style-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
+      return response;
+    }
+    // These prefixes are reserved by the public help routes, never share links.
+    if (/^\/(support|privacy|delete-data)/.test(url.pathname)) {
+      return new Response("Page not found", { status: 404 });
+    }
     const alias = installerAliases.get(url.pathname);
     if (alias) {
       return new Response(null, {

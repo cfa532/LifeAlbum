@@ -36,3 +36,29 @@ Release notes were updated in English, Simplified Chinese, Hong Kong Chinese and
 - Google submission screenshot: `/private/tmp/lepan-google-review-20261001.png`.
 
 Private identities and signing credentials remain outside the repository and public release files.
+
+## Evening Apple replacement — build 49
+
+At the user's request, build 46 was removed from review; Apple displayed
+**Developer Rejected**. Version **0.7.26 (49)** includes the backup-browser
+refresh fix and the latest thumbnail changes in `9f3f8ec`. A successful manual
+sync refreshes the backup listing within its existing execution grant, including
+in the background while iOS permits. Automatic browsing stays cache-only;
+photo change tokens, receipt skips and background scheduling are unchanged.
+
+All four iOS targets now use build 49. The Release archive, signature verification
+and static diff validation passed; no tests were run. Xcode confirmed upload
+success at **22:10 Asia/Taipei**. Processing completed, the existing Apple
+OS-provided encryption classification was retained, and build 49 was submitted
+at **22:23 Asia/Taipei**. Apple confirmed **Waiting for Review**, with submission
+ID `161d4a10-c63e-4e15-8195-251e78b0dfdd`. This is submission confirmation, not
+approval or public availability. English, Simplified Chinese and Traditional
+Chinese release notes are saved. Existing reviewer access and automatic-release
+settings are preserved. Google Play's submission was not changed.
+
+[Build 49 submission](https://appstoreconnect.apple.com/apps/6814447480/distribution/reviewsubmissions/details/161d4a10-c63e-4e15-8195-251e78b0dfdd)
+
+- Archive: `/private/tmp/LePan-store-0.7.26-49.xcarchive`
+- Archive log: `/private/tmp/lepan-store-49-archive.log`
+- Upload log: `/private/tmp/lepan-store-49-upload.log`
+- Submission screenshot: `/private/tmp/lepan-apple-review-build49-20261001.jpg`

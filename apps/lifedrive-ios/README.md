@@ -534,6 +534,18 @@ upload percentage. A photo pass consumes queued asset IDs and skips matching
 receipts. Files compares source metadata and hashes only new/changed files or
 files whose provider supplies no reliable metadata fingerprint.
 
+The backup browser continues to reuse its saved listing for automatic checks.
+A successful explicit **Sync now** invalidates that listing and awaits its
+refresh before releasing the manual pass's existing background execution grant,
+including when the pass only reconciled Photos-extension receipts. An explicit
+backup refresh continues when the app enters background, for as long as iOS
+allows; automatic browsing remains foreground-only. An unfinished invalidation
+survives termination by removing only the saved listing cache.
+There is no listing expiry timer or refresh on every foreground visit/folder
+navigation. Photo change tokens, receipt skips and background scheduling remain
+unchanged. Deleting an original in Photos does not remove its saved backup;
+separately saved duplicates can therefore leave multiple backup entries.
+
 Backups show confirmed upload percentage and byte counts, then a separate final
 save stage. On iOS 26 or later, enabling backup, choosing backup folders or
 tapping **Sync now** requests a user-initiated `BGContinuedProcessingTask` for

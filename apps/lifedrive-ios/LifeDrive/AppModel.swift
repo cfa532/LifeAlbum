@@ -126,6 +126,9 @@ final class AppModel: ObservableObject {
     private var backupContentRevision = 0
     private var refreshSequence = 0
     private var hasBackupListing = false
+    /// Explicit sync can finish using receipts without publishing browser rows.
+    /// An invalidation is consumed only by a listing that saw it.
+    private var backupListingInvalidation: UUID?
     private var backupListingRequestID: UUID?
 
     func isChangingFile(_ path: String, area: DriveArea = .files) -> Bool {
@@ -400,6 +403,7 @@ final class AppModel: ObservableObject {
         backupObjects = savedBackups ?? []
         backupTrash = []
         hasBackupListing = savedBackups != nil
+        backupListingInvalidation = nil
         backupListingRequestID = nil
         noteSeen(backupObjects)
         uploadQueue = PendingUploads.load(scope: stored.cacheIdentity)
@@ -440,6 +444,16 @@ final class AppModel: ObservableObject {
             self.backupObjects.append(object)
             self.backupObjects = self.applyingFileChanges(to: self.backupObjects, backups: true)
             self.saveBackupListing()
+        }
+        autoSync.didCompleteManualPass = { [weak self] in
+            guard let self, self.sameDevice(as: stored) else { return }
+            self.backupListingInvalidation = UUID()
+            // Preserve the invalidation across process termination, but keep
+            // the in-memory rows visible until a fresh listing succeeds.
+            DriveListingCache.forget(nodeID: stored.cacheIdentity + ".backups")
+            // Finish this explicit request within the manual sync's existing
+            // execution grant, including if the app has entered background.
+            await self.refreshBackups()
         }
         // A paired phone can use its tabs even with an empty listing cache.
         // Network access checks must not hold Settings behind the startup screen.
@@ -587,12 +601,16 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Opening backup screens reuses the account's saved listing. Only a cache
-    /// miss or an explicit refresh needs a browse request; sync publishes its
-    /// own confirmed listing and uploaded rows through the callbacks above.
+    /// Keep automatic browsing cache-only unless an explicit sync invalidated
+    /// it. Only explicit refreshes may continue while the app is backgrounded.
     func refreshBackups(automatically: Bool = false) async {
-        guard let backupClient, let expected = identity else { return }
-        if automatically && hasBackupListing { return }
+        guard !automatically || isForeground,
+              let backupClient, let expected = identity else { return }
+        if automatically {
+            if backupListingRequestID != nil { return }
+            if hasBackupListing && backupListingInvalidation == nil { return }
+        }
+        let invalidation = backupListingInvalidation
         let requestID = UUID()
         backupListingRequestID = requestID
         defer {
@@ -601,7 +619,7 @@ final class AppModel: ObservableObject {
         let revision = listingRevision
         let backupRevision = backupContentRevision
         func isCurrent() -> Bool {
-            !Task.isCancelled && backupListingRequestID == requestID &&
+            !Task.isCancelled && (!automatically || isForeground) && backupListingRequestID == requestID &&
                 revision == listingRevision && backupRevision == backupContentRevision && sameDevice(as: expected)
         }
         do {
@@ -611,6 +629,7 @@ final class AppModel: ObservableObject {
             noteSeen(listed)
             backupObjects = applyingFileChanges(to: listed, backups: true)
             hasBackupListing = true
+            if backupListingInvalidation == invalidation { backupListingInvalidation = nil }
             saveBackupListing()
             let listedTrash = try await deleted
             guard isCurrent() else { return }
@@ -624,7 +643,7 @@ final class AppModel: ObservableObject {
     private func saveBackupListing() {
         // Never persist optimistic deletions or additions that the node may
         // still refuse. The final settlement saves once all writes are done.
-        guard hasBackupListing, let identity,
+        guard hasBackupListing, backupListingInvalidation == nil, let identity,
               !fileChanges.values.contains(where: { $0.backups }) else { return }
         DriveListingCache.save(backupObjects, nodeID: identity.cacheIdentity + ".backups")
     }

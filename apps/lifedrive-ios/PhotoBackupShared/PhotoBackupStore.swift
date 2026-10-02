@@ -42,10 +42,15 @@ struct PhotoBackupState: Codable {
     // write: jobs carry this resource ID so the next process can reconcile.
     var resources: [String: PhotoBackupResource] = [:]
     var lastCheck: Date?
+    /// Identity of the most recently confirmed resource, in completion order.
+    /// Capture dates and device deletions do not advance this marker.
+    var lastSavedBackup: String?
 
     mutating func record(_ receipt: PhotoBackupReceipt, for key: String) {
         if let saved = receipts[key], (Double(saved.revision) ?? 0) > (Double(receipt.revision) ?? 0) { return }
+        if let saved = receipts[key], saved.revision == receipt.revision && saved.path == receipt.path { return }
         receipts[key] = receipt
+        lastSavedBackup = photoBackupDigest(key + "\n" + receipt.revision + "\n" + receipt.path)
     }
 }
 

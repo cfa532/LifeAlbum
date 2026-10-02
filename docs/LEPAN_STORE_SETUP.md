@@ -41,9 +41,12 @@ identifiers when updating display names.
 
 ## Submission record
 
-As recorded on October 1, 2026 at 22:23 Asia/Taipei, Apple version **0.7.26 (49)**
-is **Waiting for Review**, replacing the developer-rejected build 46. Google Play version
+On October 2, 2026, the user confirmed rejecting Apple version **0.7.26 (49)**
+after reporting excessive idle background activity. It was submitted on October 1
+at 22:23 Asia/Taipei, replacing the developer-rejected build 46. Build 51 adds a
+local saved-backup marker to the rollback and is now installed on cPhone. It
+has not been submitted to Apple. As recorded on October 1, Google Play version
 **0.1.20 (22)** has **Changes in review**, with preliminary automated checks
-running. Both retain automatic release after approval. These are submission
+running, with automatic release after approval. These are submission
 records, not approval or live-release confirmation. See the [latest release
 record](LEPAN_STORE_RELEASE_2026-10-01.md) and the [September 30 record](LEPAN_STORE_RELEASE_2026-09-30.md).

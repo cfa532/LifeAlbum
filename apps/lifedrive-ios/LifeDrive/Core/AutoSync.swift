@@ -136,7 +136,6 @@ final class AutoSync: ObservableObject {
     /// (and its Low Data Mode check) for that one pass; automatic checks keep
     /// the setting.
     private var userRequestedPass = false
-    private var completingManualRefresh = false
     private var userWrites = 0
     private let background = BackupBackgroundExecution()
     private var backgroundStopped = false
@@ -177,9 +176,10 @@ final class AutoSync: ObservableObject {
     private let monitor = NWPathMonitor()
     /// Publish each confirmed addition without refreshing the whole tree.
     var didStoreBackup: ((DriveObject) -> Void)?
-    /// A manual pass may only reconcile receipts written by the Photos
-    /// extension. The browser must still refresh its node listing afterward.
-    var didCompleteManualPass: (() async -> Void)?
+
+    var lastSavedPhotoBackup: String? {
+        photoBackup.lastSavedBackup(scope: storageKey, generation: preferences.contentGeneration)
+    }
 
     init() {
         photoBackup.statusChanged = { [weak self] in self?.photoChangeStatus = $0 }
@@ -322,9 +322,6 @@ final class AutoSync: ObservableObject {
         if value { BackgroundBackupScheduler.shared.requestSoon() }
         // A foreground/background transition must not cancel a granted job.
         // Without a grant, retain the existing resumable suspension behavior.
-        // An explicit listing already in progress may use whatever execution
-        // time iOS still permits; Stop sync and system expiration still cancel.
-        if !value && completingManualRefresh { return }
         if worker == nil || !canRun { restart() }
     }
 
@@ -637,13 +634,6 @@ final class AutoSync: ObservableObject {
                 await ThumbnailStore.shared.setTransfersActive(true)
                 do {
                     let success = try await self.syncPass(client)
-                    try Task.checkCancellation()
-                    if success && self.userRequestedPass {
-                        self.completingManualRefresh = true
-                        await self.didCompleteManualPass?()
-                        self.completingManualRefresh = false
-                    }
-                    try Task.checkCancellation()
                     // A continued-processing grant covers one finite pass. A
                     // partial failure keeps its checkpoints, but must release
                     // the grant instead of rescanning the library every minute

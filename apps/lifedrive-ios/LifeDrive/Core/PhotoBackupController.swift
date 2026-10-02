@@ -126,6 +126,17 @@ final class PhotoBackupController {
         }
     }
 
+    /// Local-only comparison for the browser. An unreadable store is unknown,
+    /// not evidence that the remote listing changed.
+    func lastSavedBackup(scope: String?, generation: UInt64) -> String? {
+        guard let scope else { return nil }
+        guard let state = try? PhotoBackupStore.read() else { return nil }
+        guard state.scope == scope, state.generation == generation else { return "" }
+        // Older receipts predate the marker. Reconcile their listing once;
+        // acknowledging those same receipts must not continually invalidate it.
+        return state.lastSavedBackup ?? (state.receipts.isEmpty ? "" : "legacy-receipts")
+    }
+
     func receipts(scope: String?, generation: UInt64) -> [String: PhotoBackupReceipt] {
         guard Self.isAvailable else { return [:] }
         guard let scope, let state = try? PhotoBackupStore.read(),

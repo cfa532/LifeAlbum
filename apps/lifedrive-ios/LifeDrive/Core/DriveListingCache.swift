@@ -23,7 +23,11 @@ enum DriveListingCache {
         root.appendingPathComponent("\(nodeID).json")
     }
 
-    private struct Snapshot: Codable { let generation: UInt64; let objects: [DriveObject] }
+    struct Snapshot: Codable {
+        let generation: UInt64
+        let objects: [DriveObject]
+        var lastSavedPhotoBackup: String?
+    }
     private static var generation: UInt64 { HouseholdStore.load().map(ContentReset.generation) ?? 0 }
 
     static func load(nodeID: String) -> [DriveObject] {
@@ -32,17 +36,24 @@ enum DriveListingCache {
 
     /// An empty successful listing is still a cache hit.
     static func loadSnapshot(nodeID: String) -> [DriveObject]? {
+        readSnapshot(nodeID: nodeID)?.objects
+    }
+
+    static func readSnapshot(nodeID: String) -> Snapshot? {
         guard let data = try? Data(contentsOf: file(nodeID)) else { return nil }
         if let snapshot = try? JSONDecoder().decode(Snapshot.self, from: data) {
-            return snapshot.generation == generation ? DriveObject.uniqueListing(snapshot.objects) : nil
+            guard snapshot.generation == generation else { return nil }
+            return Snapshot(generation: snapshot.generation, objects: DriveObject.uniqueListing(snapshot.objects),
+                            lastSavedPhotoBackup: snapshot.lastSavedPhotoBackup)
         }
         guard generation == 0,
               let objects = try? JSONDecoder().decode([DriveObject].self, from: data) else { return nil }
-        return DriveObject.uniqueListing(objects)
+        return Snapshot(generation: 0, objects: DriveObject.uniqueListing(objects))
     }
 
-    static func save(_ objects: [DriveObject], nodeID: String) {
-        guard let data = try? JSONEncoder().encode(Snapshot(generation: generation, objects: DriveObject.uniqueListing(objects))) else { return }
+    static func save(_ objects: [DriveObject], nodeID: String, lastSavedPhotoBackup: String? = nil) {
+        guard let data = try? JSONEncoder().encode(Snapshot(generation: generation, objects: DriveObject.uniqueListing(objects),
+                                                          lastSavedPhotoBackup: lastSavedPhotoBackup)) else { return }
         try? data.write(to: file(nodeID), options: .atomic)
     }
 

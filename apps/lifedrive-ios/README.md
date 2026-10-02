@@ -546,6 +546,22 @@ worker does not await this listing or extend its background grant for it.
 Capture dates determine folders, not this completion marker. Deleting a device
 original does not advance the marker or remove its backup.
 
+The foreground app listens for a lightweight notification after the Photos
+extension saves a changed receipt. Receipt imports during Sync now also request
+a local marker check. A one-second coalescing delay combines events, and an
+event arriving during a listing is retained for a later check. Listing requests
+already started in foreground may finish after background entry, whether
+automatic or manual, for as long as iOS permits. Queued automatic reads and
+follow-up requests do not start in background. These reads are separate from
+the sync worker and do not retry merely because a read failed. Main-app uploads
+still publish rows directly. Identity changes and explicit superseding requests
+retain cancellation; scene-phase changes alone do not cancel active listings.
+
+Backup listings must be complete before their marker is saved. A truncated
+response preserves the previous rows and marker. Caches written before build 52
+remain visible but need one successful complete foreground listing before they
+can skip future unchanged-marker checks.
+
 Backups show confirmed upload percentage and byte counts, then a separate final
 save stage. On iOS 26 or later, enabling backup, choosing backup folders or
 tapping **Sync now** requests a user-initiated `BGContinuedProcessingTask` for

@@ -11,6 +11,12 @@ struct SettingsView: View {
     /// the top -- large title included -- instead of where it was left.
     @State private var formID = UUID()
 
+    private static let appVersion: String = {
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "—"
+        return "\(version) (\(build))"
+    }()
+
     var body: some View {
         // Present from a stable container, not a Section or a recycled Form row.
         // One presentation state also prevents the two editors competing.
@@ -82,6 +88,8 @@ struct SettingsView: View {
                     .truncationMode(.middle)
                     .textSelection(.enabled)
                 LabeledContent(L("LifeDrive"), value: model.serverVersion.isEmpty ? "—" : model.serverVersion)
+                LabeledContent(L("App version"), value: Self.appVersion)
+                    .textSelection(.enabled)
             }
 
             if let identity = model.identity {

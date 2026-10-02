@@ -110,7 +110,7 @@ private final class PhotoUploadRunner: @unchecked Sendable {
             // A lost response is not proof of a lost upload. Ask the node for
             // its durable receipt before sending the original a second time.
             if let receipt = try? await api.receipt(for: resource) {
-                try PhotoBackupStore.update { state in
+                try PhotoBackupStore.update(notifyReceiptChanges: true) { state in
                     guard state.configuration == configuration else { throw CancellationError() }
                     state.record(receipt, for: resource.key)
                 }

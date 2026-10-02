@@ -27,6 +27,7 @@ enum DriveListingCache {
         let generation: UInt64
         let objects: [DriveObject]
         var lastSavedPhotoBackup: String?
+        var isComplete: Bool?
     }
     private static var generation: UInt64 { HouseholdStore.load().map(ContentReset.generation) ?? 0 }
 
@@ -44,16 +45,16 @@ enum DriveListingCache {
         if let snapshot = try? JSONDecoder().decode(Snapshot.self, from: data) {
             guard snapshot.generation == generation else { return nil }
             return Snapshot(generation: snapshot.generation, objects: DriveObject.uniqueListing(snapshot.objects),
-                            lastSavedPhotoBackup: snapshot.lastSavedPhotoBackup)
+                            lastSavedPhotoBackup: snapshot.lastSavedPhotoBackup, isComplete: snapshot.isComplete)
         }
         guard generation == 0,
               let objects = try? JSONDecoder().decode([DriveObject].self, from: data) else { return nil }
         return Snapshot(generation: 0, objects: DriveObject.uniqueListing(objects))
     }
 
-    static func save(_ objects: [DriveObject], nodeID: String, lastSavedPhotoBackup: String? = nil) {
+    static func save(_ objects: [DriveObject], nodeID: String, lastSavedPhotoBackup: String? = nil, isComplete: Bool? = nil) {
         guard let data = try? JSONEncoder().encode(Snapshot(generation: generation, objects: DriveObject.uniqueListing(objects),
-                                                          lastSavedPhotoBackup: lastSavedPhotoBackup)) else { return }
+                                                          lastSavedPhotoBackup: lastSavedPhotoBackup, isComplete: isComplete)) else { return }
         try? data.write(to: file(nodeID), options: .atomic)
     }
 

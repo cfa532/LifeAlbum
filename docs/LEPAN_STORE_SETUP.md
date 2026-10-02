@@ -43,8 +43,10 @@ identifiers when updating display names.
 
 On October 2, 2026, the user confirmed rejecting Apple version **0.7.26 (49)**
 after reporting excessive idle background activity. It was submitted on October 1
-at 22:23 Asia/Taipei, replacing the developer-rejected build 46. Build 51 adds a
-local saved-backup marker to the rollback and is now installed on cPhone. It
+at 22:23 Asia/Taipei, replacing the developer-rejected build 46. Build 55 retains
+the build 51–53 listing fixes and stops the File Provider's endless
+re-enumeration, the measured cause of the idle background activity. It is now
+installed on cPhone and
 has not been submitted to Apple. As recorded on October 1, Google Play version
 **0.1.20 (22)** has **Changes in review**, with preliminary automated checks
 running, with automatic release after approval. These are submission

@@ -80,7 +80,14 @@ private actor EnumerationState {
             }
             selected = all.filter { $0.parentPath == path }
         }
-        return Snapshot(token: Data(UUID().uuidString.utf8), objects: selected.sorted { $0.path < $1.path })
+        let objects = selected.sorted { $0.path < $1.path }
+        // Name the content, not the capture: iOS creates a fresh enumerator per
+        // request, and a random token there reads as a change on every anchor
+        // query, expires the stored anchor and re-enumerates without end.
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        let digest = SHA256.hash(data: try encoder.encode(objects)).map { String(format: "%02x", $0) }.joined()
+        return Snapshot(token: Data(digest.utf8), objects: objects)
     }
 
     private func save(_ snapshot: Snapshot) throws {

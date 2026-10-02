@@ -176,6 +176,8 @@ final class AutoSync: ObservableObject {
     private let monitor = NWPathMonitor()
     /// Publish each confirmed addition without refreshing the whole tree.
     var didStoreBackup: ((DriveObject) -> Void)?
+    /// A local browsing hint; the worker must never await a listing refresh.
+    var didCheckPhotoBackups: (() -> Void)?
 
     var lastSavedPhotoBackup: String? {
         photoBackup.lastSavedBackup(scope: storageKey, generation: preferences.contentGeneration)
@@ -529,6 +531,7 @@ final class AutoSync: ObservableObject {
         }
         persistPreferences()
         publish()
+        didCheckPhotoBackups?()
     }
 
     private func refreshBackgroundServices() {

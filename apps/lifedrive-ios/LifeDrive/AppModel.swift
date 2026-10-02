@@ -70,6 +70,7 @@ final class AppModel: ObservableObject {
     @Published var mediaViewerPresented = false
     @Published var message: String?
     private var foregroundRefresh: Task<Void, Never>?
+    private var foregroundRefreshID: UUID?
     private var isForeground = false
     /// Files picked for upload and not yet confirmed, for this identity. See
     /// PendingUploads.swift.
@@ -126,8 +127,13 @@ final class AppModel: ObservableObject {
     private var backupContentRevision = 0
     private var refreshSequence = 0
     private var hasBackupListing = false
+    private var backupListingComplete = false
     private var listedPhotoBackup: String?
     private var backupListingRequestID: UUID?
+    private var observingPhotoReceipts = false
+    private var backupChangeRefresh: Task<Void, Never>?
+    private var backupChangeRefreshID: UUID?
+    private var backupListingChangePending = false
 
     func isChangingFile(_ path: String, area: DriveArea = .files) -> Bool {
         return fileChanges.values.filter { $0.backups == !area.isFiles }.contains { change in
@@ -352,8 +358,11 @@ final class AppModel: ObservableObject {
         DeviceIdentityStore.forget()
         client = nil
         backupClient = nil
+        observePhotoReceipts(false)
+        cancelBackupChangeRefresh()
         backupObjects = []; backupTrash = []
         hasBackupListing = false
+        backupListingComplete = false
         listedPhotoBackup = nil
         backupListingRequestID = nil
         identity = nil
@@ -382,6 +391,7 @@ final class AppModel: ObservableObject {
         DriveListingCache.forget(nodeID: stored.cacheIdentity)
         DriveListingCache.forget(nodeID: stored.cacheIdentity + ".backups")
         hasBackupListing = false
+        backupListingComplete = false
         backupListingRequestID = nil
         for index in uploadQueue.indices { uploadQueue[index].checkpoint = nil; uploadQueue[index].checkpointGeneration = contentGeneration }
         PendingUploads.save(uploadQueue, scope: stored.cacheIdentity)
@@ -392,6 +402,8 @@ final class AppModel: ObservableObject {
 
     private func adopt(_ stored: DeviceIdentity) async {
         hasStarted = true
+        observePhotoReceipts(false)
+        cancelBackupChangeRefresh()
         foregroundRefresh?.cancel()
         refreshSequence += 1
         cancelSettingsLoad()
@@ -402,6 +414,7 @@ final class AppModel: ObservableObject {
         backupObjects = savedBackups?.objects ?? []
         backupTrash = []
         hasBackupListing = savedBackups != nil
+        backupListingComplete = savedBackups?.isComplete == true
         listedPhotoBackup = savedBackups?.lastSavedPhotoBackup
         backupListingRequestID = nil
         noteSeen(backupObjects)
@@ -432,7 +445,12 @@ final class AppModel: ObservableObject {
         }
         let backups = DriveClient(identity: stored, backups: true)
         backupClient = backups
+        autoSync.didCheckPhotoBackups = { [weak self] in
+            guard let self, self.sameDevice(as: stored) else { return }
+            self.backupReceiptsChanged()
+        }
         await autoSync.configure(identity: stored, client: backups)
+        observePhotoReceipts(isForeground)
         autoSync.didStoreBackup = { [weak self] object in
             guard let self, self.sameDevice(as: stored), object.isBackup else { return }
             // Invalidate reads begun before this commit so they cannot erase
@@ -479,18 +497,77 @@ final class AppModel: ObservableObject {
     // MARK: - Reading
 
     /// Resume reads after the phone has had a moment to restore its connection.
-    /// Inactive also occurs for alerts and system sheets; only background ends
-    /// this work, so presenting an alert cannot start a refresh loop.
+    /// Background entry prevents new automatic reads, but lets already-started
+    /// finite reads finish using whatever execution time iOS still permits.
     func setForegroundActive(_ active: Bool) {
         guard isForeground != active else { return }
         isForeground = active
+        observePhotoReceipts(active)
         NodeConnection.shared.setActive(active)
-        foregroundRefresh?.cancel()
-        refreshSequence += 1
         if active {
             if !hasStarted { Task { await self.start() } }
             if !NodeConnection.shared.offline { scheduleForegroundRefresh() }
             importSharedInbox()
+        }
+    }
+
+    /// Listen only while the browser is foregrounded. The durable marker covers
+    /// receipts written while suspended; no timer or background grant is needed.
+    private func observePhotoReceipts(_ enabled: Bool) {
+        let center = CFNotificationCenterGetDarwinNotifyCenter()
+        let observer = Unmanaged.passUnretained(self).toOpaque()
+        let name = PhotoBackupStore.receiptChangedNotification as CFString
+        if !enabled {
+            if observingPhotoReceipts {
+                CFNotificationCenterRemoveObserver(center, observer, CFNotificationName(rawValue: name), nil)
+            }
+            observingPhotoReceipts = false
+            backupListingChangePending = false
+            return
+        }
+        guard !observingPhotoReceipts else { return }
+        CFNotificationCenterAddObserver(center, observer, { _, observer, _, _, _ in
+            guard let observer else { return }
+            let model = Unmanaged<AppModel>.fromOpaque(observer).takeUnretainedValue()
+            Task { @MainActor [weak model] in model?.backupReceiptsChanged() }
+        }, name, nil, .deliverImmediately)
+        observingPhotoReceipts = true
+    }
+
+    private func backupReceiptsChanged() {
+        guard isForeground, identity != nil, backupClient != nil else { return }
+        backupListingChangePending = true
+        scheduleBackupChangeRefresh()
+    }
+
+    /// Account changes and explicit superseding requests can cancel this work;
+    /// changing scene phase alone must not cancel an in-flight listing.
+    private func cancelBackupChangeRefresh() {
+        backupChangeRefresh?.cancel()
+        backupChangeRefresh = nil
+        backupChangeRefreshID = nil
+    }
+
+    private func scheduleBackupChangeRefresh() {
+        guard isForeground, backupListingChangePending, backupChangeRefresh == nil,
+              backupListingRequestID == nil, let expected = identity else { return }
+        let refreshID = UUID()
+        backupChangeRefreshID = refreshID
+        backupChangeRefresh = Task { [weak self] in
+            guard let self else { return }
+            defer {
+                if self.backupChangeRefreshID == refreshID {
+                    self.backupChangeRefresh = nil
+                    self.backupChangeRefreshID = nil
+                    // Only a new foreground event can request another check.
+                    self.scheduleBackupChangeRefresh()
+                }
+            }
+            // Merge a burst of receipt notifications into one marker comparison.
+            do { try await Task.sleep(for: .seconds(1)) } catch { return }
+            guard !Task.isCancelled, self.isForeground, self.sameDevice(as: expected) else { return }
+            self.backupListingChangePending = false
+            await self.refreshBackups(automatically: true)
         }
     }
 
@@ -542,20 +619,28 @@ final class AppModel: ObservableObject {
     }
 
     private func scheduleForegroundRefresh() {
-        guard client != nil else { return }
-        foregroundRefresh?.cancel()
+        guard client != nil, foregroundRefresh == nil else { return }
+        let refreshID = UUID()
+        foregroundRefreshID = refreshID
         foregroundRefresh = Task { [weak self] in
+            guard let self else { return }
+            defer {
+                if self.foregroundRefreshID == refreshID {
+                    self.foregroundRefresh = nil
+                    self.foregroundRefreshID = nil
+                }
+            }
             do { try await Task.sleep(for: .seconds(1)) } catch { return }
-            guard let self, self.isForeground else { return }
+            guard !Task.isCancelled, self.isForeground else { return }
             await self.refresh(automatically: true)
             // A request made with an invitation from another device shows up
             // when this device manager comes back to the app.
-            if self.identity?.household?.manager == true { self.loadDevices(automatically: true) }
+            if self.isForeground, self.identity?.household?.manager == true { self.loadDevices(automatically: true) }
         }
     }
 
     func refresh(automatically: Bool = false) async {
-        guard let client else { return }
+        guard !automatically || isForeground, let client else { return }
         if !automatically { foregroundRefresh?.cancel() }
         let revision = listingRevision
         let expected = identity
@@ -579,8 +664,11 @@ final class AppModel: ObservableObject {
             let listedTrash = try? await deleted
             guard isCurrent() else { return }
             if let listedTrash { trashed = applyingTrashChanges(to: listedTrash, backups: false) }
+            // The Files listing that already started may finish in background;
+            // separate automatic backup/delivery reads wait for foreground.
+            guard !automatically || isForeground else { return }
             await refreshBackups(automatically: automatically)
-            guard isCurrent() else { return }
+            guard isCurrent(), !automatically || isForeground else { return }
             let deliveries = try? await client.pendingDeliveries()
             guard isCurrent() else { return }
             if let deliveries { pending = deliveries }
@@ -593,15 +681,28 @@ final class AppModel: ObservableObject {
     /// Reuse the listing until another confirmed photo backup advances its
     /// saved marker. This read belongs to browsing, never the sync worker.
     func refreshBackups(automatically: Bool = false) async {
-        guard let backupClient, let expected = identity else { return }
-        if automatically && (!isForeground || backupListingRequestID != nil) { return }
+        guard !Task.isCancelled, let backupClient, let expected = identity else { return }
+        if automatically {
+            guard isForeground else { return }
+            if backupListingRequestID != nil {
+                backupListingChangePending = true
+                return
+            }
+        } else {
+            // A user refresh owns its lifetime independently of automatic UI
+            // work, and is never canceled merely because the app backgrounds.
+            cancelBackupChangeRefresh()
+        }
         let lastSavedPhotoBackup = autoSync.lastSavedPhotoBackup
-        if automatically && hasBackupListing &&
+        if automatically && hasBackupListing && backupListingComplete &&
             (lastSavedPhotoBackup == nil || (listedPhotoBackup ?? "") == lastSavedPhotoBackup) { return }
         let requestID = UUID()
         backupListingRequestID = requestID
         defer {
-            if backupListingRequestID == requestID { backupListingRequestID = nil }
+            if backupListingRequestID == requestID {
+                backupListingRequestID = nil
+                scheduleBackupChangeRefresh()
+            }
         }
         let revision = listingRevision
         let backupRevision = backupContentRevision
@@ -611,11 +712,12 @@ final class AppModel: ObservableObject {
         }
         do {
             async let deleted = backupClient.listTrash()
-            let listed = try await backupClient.list()
+            let listed = try await backupClient.list(requireComplete: true)
             guard isCurrent() else { return }
             noteSeen(listed)
             backupObjects = applyingFileChanges(to: listed, backups: true)
             hasBackupListing = true
+            backupListingComplete = true
             // Capture the marker from before the request. A receipt written
             // while listing must remain visible to the next comparison.
             listedPhotoBackup = lastSavedPhotoBackup
@@ -635,7 +737,7 @@ final class AppModel: ObservableObject {
         guard hasBackupListing, let identity,
               !fileChanges.values.contains(where: { $0.backups }) else { return }
         DriveListingCache.save(backupObjects, nodeID: identity.cacheIdentity + ".backups",
-                               lastSavedPhotoBackup: listedPhotoBackup)
+                               lastSavedPhotoBackup: listedPhotoBackup, isComplete: backupListingComplete)
     }
 
     private func reportRefresh(_ error: Error, automatically: Bool) {

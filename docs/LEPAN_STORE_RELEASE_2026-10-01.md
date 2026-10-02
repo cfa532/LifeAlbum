@@ -112,3 +112,78 @@ listing marker addresses the extension-to-browser cache gap. The user later
 confirmed that the photo had appeared after the earlier fix, supporting a stale
 displayed-list explanation without conclusively tracing the original event.
 Build 51's runtime behavior and overnight power consumption remain unverified.
+
+## October 2 — build 52 listing fixes
+
+Build 52 adds foreground receipt-change notifications and a coalesced listing
+check after receipt imports, so the displayed list can update while its screen
+stays open. Automatic listing tasks remain separate from the sync worker and
+are canceled on background entry; explicit refreshes retain their existing
+lifetime. Notifications received during an in-flight listing are retained for
+another marker check. A failed read alone does not schedule another attempt.
+
+The backup browser now requires complete listings before advancing its saved
+marker. Older caches are displayed immediately but must be verified once before
+being treated as complete. App-originated uploads retain direct row updates
+and do not send the extension notification.
+
+Release compilation, signature verification and static diff checks passed.
+The build log is `/private/tmp/lepan-listing-fixes-build52.log`. Existing
+FilesView weak-capture and AppIntents metadata warnings remain. No tests were
+run. Background scheduling, transfer handling and sync-session limits are
+unchanged; the previously identified automatic idle-limit risk is outside this
+listing-only fix. Build 52 was installed over build 51 on cPhone at the user's
+request, preserving app data. Power consumption remains unmeasured. No App
+Store submission was made.
+
+## October 2 — build 53 listing lifetime policy
+
+At the user's request, foreground-started Files and backup listing requests may
+finish after background entry, whether automatic or manual. Entering background
+unregisters receipt notifications and prevents new automatic reads, including
+follow-up backup, delivery and device reads. Delayed checks clean up even when
+they are skipped in background; returning to foreground does not cancel an
+existing automatic listing merely to start another. Identity changes and
+explicit superseding user requests retain cancellation.
+
+No background grant, sync-loop, transfer-policy or scheduling change was made.
+The earlier automatic idle-limit concern remains outside this listing fix.
+Release compilation, signature verification and static diff checks passed;
+the log is `/private/tmp/lepan-listing-lifetime-build53.log`. The existing
+FilesView weak-capture warning remains. No tests or power measurements were
+run, and no App Store submission was made. Build 53 was installed over build 52
+on cPhone, preserving app data.
+
+## October 2 — build 55 File Provider anchor loop
+
+Build 54 still showed 6 hours 15 minutes of background time by 13:38 with no new
+photos. A USB system log from cPhone identified the cause: not the sync worker
+or the Photos extension, but `LifeDriveFileProvider` re-enumerating about 50
+times a second (roughly 2,000 enumerations in 42 seconds), each with a keychain
+lookup. Every cycle ended in `NSFileProviderError` −1002 (sync anchor expired).
+
+iOS creates a fresh enumerator for most requests. Its `currentSyncAnchor` minted
+a random token whenever that enumerator had no in-memory snapshot, so every
+anchor query looked like a change; the following `enumerateChanges` from the
+stored anchor found a different token on disk, reported it expired, and forced
+another full enumeration. The extension source was unchanged since before build
+45, so this loop existed in builds 45–54; reinstalling a build in place is one
+event that starts it. The build-50 rollback of build 49's listing change was
+therefore not what governed power use.
+
+Build 55 names each snapshot by a digest of its sorted contents instead of a
+random UUID (`ProviderEnumerator.swift`). An unchanged folder reports the anchor
+iOS already holds; a real catalog change still changes the anchor, so changes
+from other devices still reach Files. No sync, scheduling, Photos-extension or
+listing code changed.
+
+After installation the extension performed one 6-second resync (old random
+tokens to digest tokens) and then stayed silent; a second in-place install
+produced no File Provider activity in 90 seconds. The Release build and
+signature verification passed; the log is
+`/private/tmp/lepan-fileprovider-anchor-build55.log`. Build 55 was installed
+over build 54 on cPhone, preserving app data. No tests were run, overnight power
+use is not yet measured, and no App Store submission was made.
+
+The missing-photo report is covered by the build 51–53 listing work above: the
+node already held the photo's original, and the browser showed a stale list.

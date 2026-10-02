@@ -71,6 +71,8 @@ enum PhotoBackupFailure: LocalizedError {
 }
 
 enum PhotoBackupStore {
+    // A hint for an already-running foreground browser, never a background job.
+    static let receiptChangedNotification = "uk.inoku.lifedrive.photo-receipt-changed"
     // Actual destinations come only from the paired node's authenticated RPC.
     // BackgroundUploadURLBase is a separate PhotoKit connectivity check.
     static func uploadOrigin(_ value: String) throws -> URL {
@@ -101,7 +103,7 @@ enum PhotoBackupStore {
 
     // Separate processes must not replace one another's receipts or consent.
     // Never hold this lock during network access or PhotoKit change blocks.
-    static func update<T>(persist: Bool = true, _ change: (inout PhotoBackupState) throws -> T) throws -> T {
+    static func update<T>(persist: Bool = true, notifyReceiptChanges: Bool = false, _ change: (inout PhotoBackupState) throws -> T) throws -> T {
         let directory = try directory()
         let descriptor = open(directory.appendingPathComponent("state.lock").path, O_CREAT | O_RDWR, S_IRUSR | S_IWUSR)
         guard descriptor >= 0 else { throw PhotoBackupFailure.unavailable("Cannot open photo backup state.") }
@@ -113,8 +115,15 @@ enum PhotoBackupStore {
         if FileManager.default.fileExists(atPath: url.path) {
             state = try JSONDecoder().decode(PhotoBackupState.self, from: Data(contentsOf: url))
         } else { state = PhotoBackupState() }
+        let previousBackup = state.lastSavedBackup
         let result = try change(&state)
-        if persist { try JSONEncoder().encode(state).write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]) }
+        if persist {
+            try JSONEncoder().encode(state).write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            if notifyReceiptChanges && state.lastSavedBackup != previousBackup {
+                CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
+                    CFNotificationName(rawValue: receiptChangedNotification as CFString), nil, nil, true)
+            }
+        }
         return result
     }
 

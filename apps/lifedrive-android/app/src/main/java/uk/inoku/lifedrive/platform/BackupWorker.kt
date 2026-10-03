@@ -188,7 +188,10 @@ class BackupWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
         val sources = withTimeoutOrNull(45_000L) {
             val discovered = index?.refresh() ?: folders()
             val (completed, pending) = discovered.partition { item ->
-                currentCoroutineContext().ensureActive(); validate()
+                // Not validate(): it decrypts the saved identity from the Keystore, about
+                // 18 ms per call on a Mate 30, so an 11,000-photo library could never finish
+                // inside this budget. Stopping, pausing and identity changes cancel the worker.
+                currentCoroutineContext().ensureActive()
                 val lines = prefs.getString(receiptKey(generation, item), null)?.split('\n').orEmpty()
                 unchanged(item, original, lines)
             }

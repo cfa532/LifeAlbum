@@ -288,3 +288,53 @@ Devices already on version 24 will not see another automatic update offer;
 they can reinstall the refreshed APK. The immutable npm 0.7.47 package and
 source tag remain unchanged; this refreshed metadata is in source for the next
 installer release. The web localization changes were not deployed here.
+
+## October 3 — localized Apple build 57 and Google build 25 submitted
+
+Built both store packages from source commit `60c6f7f`, including localization
+fixes from `b77044a`. Displayed versions remain unchanged: Apple **0.7.26 (57)**
+and Google Play **0.1.22 (25)**. The Play-only build-code override leaves the
+direct flavor at **0.1.22 (24)**. No background scheduling changes or tests were
+part of this release.
+
+Apple build 56 was canceled and confirmed Developer Rejected. Build 57 was
+archived, uploaded successfully at 21:33 Asia/Taipei, processed, and selected.
+The main app and all three extensions carry version 0.7.26/build 57, and archive
+signature verification passed. Existing encryption classification, reviewer
+access, and private attachment were preserved. English, Simplified Chinese and
+Traditional Chinese release notes now include the localization fixes.
+
+Apple confirmed **Waiting for Review** at **21:51 Asia/Taipei**. Automatic
+release to all users after approval remains selected. Submission ID:
+`42f3409d-bab4-4bf7-863b-54a8d798c37d`.
+
+- [Apple submission](https://appstoreconnect.apple.com/apps/6814447480/distribution/reviewsubmissions/details/42f3409d-bab4-4bf7-863b-54a8d798c37d)
+- Archive: `/private/tmp/LePan-store-0.7.26-57.xcarchive`
+- Archive log: `/private/tmp/lepan-store-57-archive.log`
+- Upload log: `/private/tmp/lepan-store-57-upload.log`
+- Confirmation: `/private/tmp/lepan-apple-review-build57-20261003.png`
+
+Google build 24 became approved and active while its replacement was being
+prepared, so build 25 was submitted as a new production update. Google accepted
+the signed bundle and confirmed **Changes in review** after Send changes for
+review. Preliminary automated checks were still running at the final status
+check; Google will send the changes for review when those checks succeed.
+The release targets all 178 configured countries/regions at 100% rollout, with
+managed publishing off. Four configured store-language release notes describe
+the translation fixes. Device support is unchanged; the only nonblocking
+validation warning is missing native debug symbols, with ReTrace mapping
+included.
+
+The production bundle build succeeded, its existing upload signature was
+verified, and its Japanese translation asset contains the corrected strings.
+
+- [Google publishing overview](https://play.google.com/console/u/0/developers/5409025064841357258/app/4972427127281417133/publishing)
+- Play bundle: `/private/tmp/LePan-0.1.22-25.aab`
+- Size: 7,897,710 bytes
+- SHA-256: `e8c0f6dae0cad58135b983fe063dce4592117c75bcc8b48373a893bf739bf608`
+- Build log: `/private/tmp/lepan-google-25-build.log`
+- Confirmation: `/private/tmp/lepan-google-review-0.1.22-25-20261003.png`
+
+Approval and public availability of both replacement builds remain pending.
+The direct APK, web deployment and npm release were not changed in this store
+resubmission.

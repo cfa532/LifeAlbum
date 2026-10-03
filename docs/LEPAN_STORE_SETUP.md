@@ -41,14 +41,15 @@ identifiers when updating display names.
 
 ## Submission record
 
-Apple version **0.7.26 (56)** was submitted on October 3, 2026 at **18:49
-Asia/Taipei** and is **Waiting for Review**. It replaces the user-withdrawn
-build 55 submission and adds fullscreen file information while retaining the
-listing fixes, app-version display and File Provider re-enumeration fix.
-Automatic release after approval remains selected. On October 3, Google Play
-version **0.1.22 (24)** was submitted and displays **Changes in review**, with
-preliminary automated checks completed and automatic release after approval.
-The direct **0.1.22 (24)** APK is published through LifeDrive **0.7.47**;
-Mate30 retains **0.1.20 (22)** for the user's update-detection check. These are submission
-records, not approval or live-release confirmation. See the [latest release
+Apple version **0.7.26 (57)** was submitted on October 3, 2026 at **21:51
+Asia/Taipei** and is **Waiting for Review**. Build 56 was withdrawn to include
+the localization fixes. Automatic release to all users after approval remains
+selected. Google Play **0.1.22 (25)** was also submitted on October 3 and
+displays **Changes in review**, with preliminary automated checks still
+running at the final status check. It will roll out to all 178 configured
+countries/regions after approval; managed publishing is off. Google build 24
+became approved and active before its replacement was submitted.
+The refreshed direct **0.1.22 (24)** APK remains published through the official
+package link, unchanged by these store submissions. Neither replacement build
+is confirmed approved or live. See the [latest release
 record](LEPAN_STORE_RELEASE_2026-10-01.md) and the [September 30 record](LEPAN_STORE_RELEASE_2026-09-30.md).

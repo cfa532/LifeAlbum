@@ -187,3 +187,30 @@ use is not yet measured, and no App Store submission was made.
 
 The missing-photo report is covered by the build 51–53 listing work above: the
 node already held the photo's original, and the browser showed a stale list.
+
+## October 3 — build 56 submitted
+
+The user withdrew the build 55 submission to include new features. Build
+**0.7.26 (56)** was already archived and uploaded successfully at 18:19
+Asia/Taipei. It includes fullscreen file information from `00e7325`, the build
+number update in `dcd36bb`, and the existing listing, version-display and File
+Provider fixes. The working tree was clean at source inspection (`ecfa404`).
+The archive log reports success; archive signature verification and static diff
+checks passed. No tests or new power measurements were run in this submission.
+
+Build 56 completed processing and was selected for this version. The existing
+Apple OS-provided encryption classification, private reviewer attachment and
+access instructions were preserved. Release notes were updated in English,
+Simplified Chinese and Traditional Chinese. Automatic release to all users
+after approval remains selected.
+
+Apple confirmed **Waiting for Review** on **October 3 at 18:49 Asia/Taipei**.
+Submission ID: `074f45dd-fcea-45bf-b58b-c75f9b43a24d`. Approval and public release
+remain pending. Google Play was not changed during this submission.
+
+[Build 56 submission](https://appstoreconnect.apple.com/apps/6814447480/distribution/reviewsubmissions/details/074f45dd-fcea-45bf-b58b-c75f9b43a24d)
+
+- Archive: `/private/tmp/LePan-store-0.7.26-56.xcarchive`
+- Archive log: `/private/tmp/lepan-store-56-archive.log`
+- Upload log: `/private/tmp/lepan-store-56-upload.log`
+- Confirmation: `/private/tmp/lepan-apple-review-build56-20261003.png`

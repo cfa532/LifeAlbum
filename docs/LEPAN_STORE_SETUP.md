@@ -41,13 +41,11 @@ identifiers when updating display names.
 
 ## Submission record
 
-On October 2, 2026, the user confirmed rejecting Apple version **0.7.26 (49)**
-after reporting excessive idle background activity. It was submitted on October 1
-at 22:23 Asia/Taipei, replacing the developer-rejected build 46. Build 55 retains
-the build 51–53 listing fixes and stops the File Provider's endless
-re-enumeration, the measured cause of the idle background activity. It is now
-installed on cPhone and
-has not been submitted to Apple. As recorded on October 1, Google Play version
+Apple version **0.7.26 (56)** was submitted on October 3, 2026 at **18:49
+Asia/Taipei** and is **Waiting for Review**. It replaces the user-withdrawn
+build 55 submission and adds fullscreen file information while retaining the
+listing fixes, app-version display and File Provider re-enumeration fix.
+Automatic release after approval remains selected. As recorded on October 1, Google Play version
 **0.1.20 (22)** has **Changes in review**, with preliminary automated checks
 running, with automatic release after approval. These are submission
 records, not approval or live-release confirmation. See the [latest release

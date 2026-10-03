@@ -87,10 +87,10 @@ deterministic package MiMei, and publishes that MiMei. The staging APK can be
 removed afterward.
 
 The official LifeDrive publisher's package MiMei is
-`JddQDJa_hCrWIdWoO6tZ48oJ1Zd`. LifeDrive 0.7.46 advertises Android 0.1.21 (23)
-there with CID `Qmcx68dSbsQAntxGu848MPB1VjBQJTK1MDobqxz9Cy1RPw`, size
-6,565,219 bytes, and SHA-256
-`fd7b7673b7a9e86f01fee5925ab59b746d67c28abf326c4e504d2b839f348277`.
+`JddQDJa_hCrWIdWoO6tZ48oJ1Zd`. LifeDrive 0.7.47 advertises Android 0.1.22 (24)
+there with CID `QmexFFJ3P4JdBqPysnP5Pq2s2RCbk4Hbuu8EeWyV9t4G7G`, size
+6,288,077 bytes, and SHA-256
+`304f8e55e62a17141f9825e9888b34eec115edad4b226224daf23136eb238d81`.
 LifeDrive 0.7.43 had published Android 0.1.17 (19) under CID
 `QmeQphu1BcPwrYfdn7Qdm7Ss8HRa75w1FVkD3VPXQFVB7J`.
 `android_update_providers` orders public IPv4 providers before LAN providers,

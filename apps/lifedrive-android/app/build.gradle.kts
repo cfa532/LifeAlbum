@@ -10,8 +10,8 @@ android {
         applicationId = "uk.inoku.lifedrive"
         minSdk = 29
         targetSdk = 36
-        versionCode = 23
-        versionName = "0.1.21"
+        versionCode = 24
+        versionName = "0.1.22"
     }
     productFlavors {
         create("googlePlay") {
@@ -49,6 +49,12 @@ dependencies {
     implementation("androidx.camera:camera-camera2:1.6.2")
     implementation("androidx.camera:camera-lifecycle:1.6.2")
     implementation("androidx.camera:camera-view:1.6.2")
+    // camera-view still depends on appcompat 1.1.0, which brings fragment 1.1.0; Play flags that as an
+    // outdated SDK. Constraints raise only versions already in the graph, so no unused library is added.
+    constraints {
+        implementation("androidx.appcompat:appcompat:1.8.0") { because("camera-view pulls in appcompat 1.1.0") }
+        implementation("androidx.fragment:fragment:1.9.1") { because("appcompat 1.1.0 pulls in fragment 1.1.0") }
+    }
     implementation("com.google.zxing:core:3.5.4")
     // Pinch, pan, double-tap and fling for the full-screen photo viewer.
     implementation("me.saket.telephoto:zoomable:0.16.0")

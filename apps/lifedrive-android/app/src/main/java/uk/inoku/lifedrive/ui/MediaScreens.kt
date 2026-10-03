@@ -202,7 +202,7 @@ object Covers {
             val result = c.call("video_poster", mapOf("path" to item.readPath, "content_id" to item.cid))
             if (result.optString("status") != "ready" || result.optString("content_id") != item.cid) return null
             val bytes = Base64.getDecoder().decode(result.getString("bytes")); check(bytes.size <= 128 * 1024)
-            return BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            return decodeSampled(COVER_MAX_EDGE) { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, it) }
         }
         return imageCover(model, held, c, item, prefetch)
     }

@@ -6,6 +6,16 @@ import android.graphics.BitmapFactory
 import android.util.LruCache
 import java.io.File
 
+/** The longest edge a cover needs: covers show at thumbnail size, so a larger source is sampled down as it decodes. */
+const val COVER_MAX_EDGE = 480
+
+/** Read the source's bounds first, then decode it no larger than [maxEdge] allows. */
+internal fun decodeSampled(maxEdge: Int, decode: (BitmapFactory.Options) -> Bitmap?): Bitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    decode(bounds)
+    return decode(BitmapFactory.Options().apply { inSampleSize = maxOf(1, maxOf(bounds.outWidth, bounds.outHeight) / maxEdge) })
+}
+
 /** Disposable previews; the identity and immutable content ID isolate each entry. */
 object CoverCache {
     @Volatile var generation = 0L
@@ -34,7 +44,7 @@ object CoverCache {
         return runCatching {
             val stored = file(context, scope, item)
             if (!stored.isFile || stored.length() > 2 * 1024 * 1024) return@runCatching null
-            BitmapFactory.decodeFile(stored.path)?.also {
+            decodeSampled(COVER_MAX_EDGE) { BitmapFactory.decodeFile(stored.path, it) }?.also {
                 memory.put(key, it)
                 stored.setLastModified(System.currentTimeMillis())
             }

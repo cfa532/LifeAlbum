@@ -88,9 +88,12 @@ removed afterward.
 
 The official LifeDrive publisher's package MiMei is
 `JddQDJa_hCrWIdWoO6tZ48oJ1Zd`. LifeDrive 0.7.47 advertises Android 0.1.22 (24)
-there with CID `QmexFFJ3P4JdBqPysnP5Pq2s2RCbk4Hbuu8EeWyV9t4G7G`, size
-6,288,077 bytes, and SHA-256
-`304f8e55e62a17141f9825e9888b34eec115edad4b226224daf23136eb238d81`.
+there. The October 3 localization refresh retains Android 0.1.22 (24), with
+CID `QmXcQs1bTZzZwRkNw4Yuv7UWC266mN32R7aq6m6nRigizP`, size
+6,296,269 bytes, and SHA-256
+`e147a4e669a7afb1d77dc890e2546bcfab84589d822f7949fb68140983611daa`.
+This direct-package metadata refresh does not replace the immutable npm
+0.7.47 installer or its source tag.
 LifeDrive 0.7.43 had published Android 0.1.17 (19) under CID
 `QmeQphu1BcPwrYfdn7Qdm7Ss8HRa75w1FVkD3VPXQFVB7J`.
 `android_update_providers` orders public IPv4 providers before LAN providers,

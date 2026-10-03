@@ -260,3 +260,31 @@ needed. The pinned server upgrade command is
 `npx --yes @inoku/lifedrive@0.7.47 --upgrade`.
 
 [LifeDrive 0.7.47 release](https://github.com/cfa532/lifedrive-installer/releases/tag/lifedrive-v0.7.47)
+
+## October 3 — same-version direct APK localization refresh
+
+At the user's request, rebuilt the `direct` APK from localization commit
+`b77044a`, retaining **0.1.22 (24)** and the existing direct signing certificate.
+The Android, iOS/extension, and web localization fixes are committed together;
+only the Android direct package was published in this refresh. The Apple and
+Google Play submissions were not changed.
+
+- APK: `/private/tmp/lepan-localized-direct-0.1.22-24.apk`
+- Size: 6,296,269 bytes
+- SHA-256: `e147a4e669a7afb1d77dc890e2546bcfab84589d822f7949fb68140983611daa`
+- CID: `QmXcQs1bTZzZwRkNw4Yuv7UWC266mN32R7aq6m6nRigizP`
+- Package MiMei: `JddQDJa_hCrWIdWoO6tZ48oJ1Zd`
+- [Direct APK](http://125.229.161.122:8080/mm/JddQDJa_hCrWIdWoO6tZ48oJ1Zd)
+
+Updated only the Android package metadata on the official publishing node;
+application backup advanced `last` from 244 to 246. The public `ver=last`
+update-info response advertises the new checksum and size. An APK downloaded
+from the public link matched the signed source byte for byte. Its Japanese
+update body and button were checked inside the packaged translation asset.
+The direct production build and static localization checks passed; no tests or
+device installation were run. Background scheduling was not changed.
+
+Devices already on version 24 will not see another automatic update offer;
+they can reinstall the refreshed APK. The immutable npm 0.7.47 package and
+source tag remain unchanged; this refreshed metadata is in source for the next
+installer release. The web localization changes were not deployed here.

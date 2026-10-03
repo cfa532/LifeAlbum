@@ -17,6 +17,9 @@ struct DriveObject: Identifiable, Hashable, Sendable, Codable {
     let mediaType: String
     let size: Int64
     let contentID: String
+    /// When the node last committed this object. Nodes that keep no times, and
+    /// objects staged but not yet committed, report none.
+    let modifiedAt: Date?
     /// Set only for objects listed from the trash.
     let originalPath: String?
     let trashPath: String?
@@ -68,6 +71,7 @@ struct DriveObject: Identifiable, Hashable, Sendable, Codable {
         mediaType = object.mediaType
         size = object.size
         contentID = object.contentID
+        modifiedAt = object.modifiedAt
         originalPath = clearTrash ? nil : object.originalPath
         trashPath = clearTrash ? nil : object.trashPath
     }
@@ -82,6 +86,7 @@ struct DriveObject: Identifiable, Hashable, Sendable, Codable {
         mediaType = object.mediaType
         size = object.size
         contentID = object.contentID
+        modifiedAt = object.modifiedAt
         originalPath = object.path
         let safe = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.!~*'()")
         trashPath = "/.lifedrive-trash/" + (object.path.addingPercentEncoding(withAllowedCharacters: safe) ?? "")
@@ -102,6 +107,7 @@ struct DriveObject: Identifiable, Hashable, Sendable, Codable {
         mediaType = record["media_type"]?.stringValue ?? "application/octet-stream"
         size = record["plaintext_size"]?.intValue ?? 0
         contentID = record["content_id"]?.stringValue ?? ""
+        modifiedAt = record["modified_at"]?.stringValue.flatMap { try? Date.ISO8601FormatStyle().parse($0) }
         originalPath = record["original_path"]?.stringValue
         trashPath = record["trash_path"]?.stringValue
     }

@@ -1069,8 +1069,10 @@ private struct MediaGalleryScreen: View {
     @State private var index: Int
     private let originalItems: [DriveObject]
     @State private var draggingToDismiss = false
-    @State private var exitVisible = true
-    @State private var exitInteraction = 0
+    // The exit button and file information appear together: briefly on opening,
+    // and on each tap. A swipe, sideways or down, hides them until the next tap.
+    @State private var controlsVisible = true
+    @State private var controlsInteraction = 0
 
     init(session: MediaGallerySession, selectionID: Binding<String?>,
          actions: @escaping (DriveObject) -> [FileItemMenuAction]) {
@@ -1083,36 +1085,41 @@ private struct MediaGalleryScreen: View {
     }
 
     var body: some View {
-        MediaGalleryPager(items: items, model: model, index: $index, dragging: $draggingToDismiss, dismiss: finishSwipeDismissal, tapped: revealExit, actions: galleryActions)
+        MediaGalleryPager(items: items, model: model, index: $index, dragging: $draggingToDismiss, dismiss: finishSwipeDismissal,
+                          tapped: revealControls, swiped: hideControls, actions: galleryActions)
             .id(items.map(\.id))
             .ignoresSafeArea()
             .overlay(alignment: .topLeading) {
-                Button { dismiss() } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 30))
-                        .foregroundStyle(.white.opacity(0.9), .black.opacity(0.35))
-                        .frame(width: 60, height: 60)
-                        .contentShape(Rectangle())
+                HStack(spacing: 0) {
+                    Button { dismiss() } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 30))
+                            .foregroundStyle(.white.opacity(0.9), .black.opacity(0.35))
+                            .frame(width: 60, height: 60)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(L("Close viewer"))
+                    if let object = currentObject { MediaInfoLabel(object: object) }
+                    Spacer(minLength: 0)
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(L("Close viewer"))
                 .padding(5)
-                .opacity(exitVisible && !draggingToDismiss ? 1 : 0)
-                .allowsHitTesting(exitVisible && !draggingToDismiss)
-                .accessibilityHidden(!exitVisible || draggingToDismiss)
+                .opacity(controlsShown ? 1 : 0)
+                .allowsHitTesting(controlsShown)
+                .accessibilityHidden(!controlsShown)
             }
             .overlay(alignment: .bottom) {
                 if let toast = model.toast { ToastLabel(text: toast) }
             }
             .onAppear { model.mediaViewerPresented = true }
             .onDisappear { model.mediaViewerPresented = false }
-            .onChange(of: currentID, initial: true) { _, id in
-                selectionID = id
-                revealExit()
+            .onChange(of: currentID, initial: true) { _, id in selectionID = id }
+            .onChange(of: draggingToDismiss) { _, dragging in
+                if dragging { hideControls() }
             }
-            .task(id: exitInteraction) {
+            .task(id: controlsInteraction) {
                 do { try await Task.sleep(for: .seconds(2)) } catch { return }
-                exitVisible = false
+                controlsVisible = false
             }
             .accessibilityAction(.escape) { dismiss() }
             .alert(L("LifeDrive"), isPresented: Binding(get: { model.message != nil }, set: { if !$0 { model.message = nil } })) {
@@ -1128,9 +1135,13 @@ private struct MediaGalleryScreen: View {
         withTransaction(transaction) { dismiss() }
     }
 
-    private var currentID: String? {
-        items.indices.contains(index) ? items[index].id : nil
+    private var currentObject: DriveObject? {
+        items.indices.contains(index) ? items[index] : nil
     }
+
+    private var currentID: String? { currentObject?.id }
+
+    private var controlsShown: Bool { controlsVisible && !draggingToDismiss }
 
     private func galleryActions(for object: DriveObject) -> [FileItemMenuAction] {
         actions(object).map { action in
@@ -1157,7 +1168,33 @@ private struct MediaGalleryScreen: View {
         }
     }
 
-    private func revealExit() { exitVisible = true; exitInteraction += 1 }
+    private func revealControls() { controlsVisible = true; controlsInteraction += 1 }
+    private func hideControls() { controlsVisible = false }
+}
+
+/// Name, size and date of the photo or video on screen, beside the exit button.
+/// The date is absent when the node reports none.
+private struct MediaInfoLabel: View {
+    let object: DriveObject
+
+    private var details: String {
+        var parts = [ByteCountFormatter.string(fromByteCount: object.size, countStyle: .file)]
+        if let modified = object.modifiedAt { parts.append(modified.formatted(date: .abbreviated, time: .shortened)) }
+        return parts.joined(separator: " · ")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(object.displayName).font(.subheadline.weight(.semibold)).lineLimit(1).truncationMode(.middle)
+            Text(details).font(.caption)
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(.black.opacity(0.45), in: RoundedRectangle(cornerRadius: 10))
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .combine)
+    }
 }
 
 private struct MediaGalleryPager: UIViewControllerRepresentable {
@@ -1167,12 +1204,14 @@ private struct MediaGalleryPager: UIViewControllerRepresentable {
     @Binding var dragging: Bool
     let dismiss: () -> Void
     let tapped: () -> Void
+    let swiped: () -> Void
     let actions: (DriveObject) -> [FileItemMenuAction]
 
     func makeUIViewController(context: Context) -> MediaPagingController {
         let controller = MediaPagingController(items: items, model: model, index: index, selected: { index = $0 }, dismiss: dismiss, actions: actions)
         controller.dragChanged = { dragging = $0 }
         controller.tapped = tapped
+        controller.swiped = swiped
         return controller
     }
 
@@ -1181,6 +1220,7 @@ private struct MediaGalleryPager: UIViewControllerRepresentable {
         controller.dismissViewer = dismiss
         controller.dragChanged = { dragging = $0 }
         controller.tapped = tapped
+        controller.swiped = swiped
         controller.actions = actions
         controller.show(index)
     }
@@ -1204,6 +1244,7 @@ private final class MediaPagingController: UIViewController, UIScrollViewDelegat
     var dismissViewer: () -> Void
     var dragChanged: (Bool) -> Void = { _ in }
     var tapped: () -> Void = { }
+    var swiped: () -> Void = { }
     var actions: (DriveObject) -> [FileItemMenuAction]
     private weak var actionList: FileItemActionList?
 
@@ -1435,7 +1476,10 @@ private final class MediaPagingController: UIViewController, UIScrollViewDelegat
         }
     }
 
-    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) { destination = current }
+    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        destination = current
+        swiped()
+    }
 
     func scrollViewWillEndDragging(_ scrollView: UIScrollView, withVelocity velocity: CGPoint, targetContentOffset: UnsafeMutablePointer<CGPoint>) {
         guard pageSize.width > 0 else { return }

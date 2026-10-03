@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -354,12 +355,17 @@ private fun oriented(image: Bitmap, orientation: Int): Bitmap {
     var backdropAlpha by remember { mutableFloatStateOf(1f) }
     var viewerHeight by remember { mutableFloatStateOf(1f) }
     val scope = rememberCoroutineScope()
-    var exitVisible by remember(session) { mutableStateOf(true) }
-    var exitInteraction by remember(session) { mutableIntStateOf(0) }
-    LaunchedEffect(index, exitInteraction) {
-        exitVisible = true
+    // The exit button and file information appear together: briefly on opening,
+    // and on each tap. A swipe, sideways or down, hides them until the next tap.
+    var controlsVisible by remember(session) { mutableStateOf(true) }
+    var controlsInteraction by remember(session) { mutableIntStateOf(0) }
+    LaunchedEffect(controlsInteraction) {
+        controlsVisible = true
         delay(2000)
-        exitVisible = false
+        controlsVisible = false
+    }
+    LaunchedEffect(pager) {
+        snapshotFlow { pager.isScrollInProgress }.collect { if (it) controlsVisible = false }
     }
     var loadedItem by remember(session) { mutableStateOf<String?>(null) }
     val prefetcher = remember(model, session, model.identity?.scope) { GalleryPreloader(model, scope) }
@@ -411,11 +417,12 @@ private fun oriented(image: Bitmap, orientation: Int): Bitmap {
             Surface(Modifier.fillMaxSize(), color = Color.Transparent, contentColor = Color.White) {
                 // Observe touches in fixed screen coordinates while the media layer moves.
                 Box(Modifier.fillMaxSize().clipToBounds().onSizeChanged { viewerHeight = it.height.toFloat() }
-                    .observeViewerTap { exitInteraction++ }
+                    .observeViewerTap { controlsInteraction++ }
                     .swipeDownToDismiss(
                         enabled = { !settling && deletingItem == null && menuItem == null && !pager.isScrollInProgress && (zoomStates[index]?.zoomFraction ?: 0f) <= 0.001f },
                         onDrag = {
                             draggingToDismiss = true
+                            controlsVisible = false
                             // Match Tweet-iOS's dim layer: 100% to 80% over
                             // the first 35% of the viewport's downward travel.
                             val progress = (it.y / (viewerHeight * 0.35f).coerceAtLeast(1f)).coerceIn(0f, 1f)
@@ -482,16 +489,29 @@ private fun oriented(image: Bitmap, orientation: Int): Bitmap {
                     if (session.message != null) AlertDialog(onDismissRequest = { session.message = null },
                         title = { Text(L("LifeDrive")) }, text = { Text(session.message!!) },
                         confirmButton = { TextButton(onClick = { session.message = null }) { Text(L("OK")) } })
-                    if (!draggingToDismiss && exitVisible) Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().displayCutoutPadding().padding(5.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    if (!draggingToDismiss && controlsVisible) Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().displayCutoutPadding().padding(5.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = dismiss, modifier = Modifier.size(60.dp)) {
                             Icon(Icons.Filled.Cancel, L("Close viewer"), Modifier.size(30.dp)
                                 .background(Color.Black.copy(alpha = 0.35f), CircleShape), tint = Color.White.copy(alpha = 0.9f))
                         }
+                        items.getOrNull(index)?.let { ViewerInfo(it, Modifier.weight(1f, fill = false)) }
                     }
                 }
             }
         }
+    }
+}
+
+/** Name, size and date of the photo or video on screen, beside the exit button. The date is absent when the node reports none. */
+@Composable private fun ViewerInfo(item: DriveObject, modifier: Modifier = Modifier) {
+    val details = listOfNotNull(sizeLabel(item.size), item.modified?.let {
+        java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(it))
+    }).joinToString(" · ")
+    Column(modifier.background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(10.dp)).padding(horizontal = 10.dp, vertical = 6.dp)
+        .semantics(mergeDescendants = true) { }) {
+        Text(item.name, style = MaterialTheme.typography.titleSmall, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(details, style = MaterialTheme.typography.bodySmall, color = Color.White)
     }
 }
 

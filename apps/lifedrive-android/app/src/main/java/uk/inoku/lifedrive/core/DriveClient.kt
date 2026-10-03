@@ -18,6 +18,9 @@ data class DriveObject(val raw: JSONObject, val area: String = "files") {
     val mime get() = raw.optString("media_type", mime(name))
     val size get() = raw.optLong("plaintext_size")
     val cid get() = raw.optString("content_id")
+    /** When the node last committed this object, in milliseconds. Nodes that keep no times, and objects staged but not yet committed, report none. */
+    val modified: Long? get() = raw.takeUnless { it.isNull("modified_at") }
+        ?.let { runCatching { java.time.Instant.parse(it.getString("modified_at")).toEpochMilli() }.getOrNull() }
     val trash get() = raw.optString("trash_path").takeIf { it.isNotEmpty() }
     val readPath get() = trash ?: path
     val id get() = "$area:$readPath"

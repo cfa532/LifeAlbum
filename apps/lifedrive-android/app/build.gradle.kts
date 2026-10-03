@@ -16,6 +16,8 @@ android {
     productFlavors {
         create("googlePlay") {
             dimension = "distribution"
+            // Play requires a fresh build code; the direct package remains version 24.
+            versionCode = 25
         }
         create("direct") {
             dimension = "distribution"

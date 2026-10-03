@@ -214,3 +214,49 @@ remain pending. Google Play was not changed during this submission.
 - Archive log: `/private/tmp/lepan-store-56-archive.log`
 - Upload log: `/private/tmp/lepan-store-56-upload.log`
 - Confirmation: `/private/tmp/lepan-apple-review-build56-20261003.png`
+
+## October 3 — Android 0.1.22 (24)
+
+Submitted the `googlePlay` bundle for Android **0.1.22 (24)** to the existing
+production track, targeting all 178 configured countries/regions with a full
+rollout after approval. Google displays **Changes in review**; automated quick
+checks completed and Google confirmed the changes are now in review. Managed publishing remains off.
+English, Simplified Chinese, Hong Kong Chinese and Traditional Chinese release
+notes describe the new-photo backup trigger, discovery fix, fullscreen file
+information and image-memory improvements. Supported devices are unchanged.
+The only release-validation warning concerns missing native debug symbols;
+the ReTrace mapping is included.
+
+The existing successful production build from source `293a05f` was reused.
+The Play bundle was signed with the same upload certificate as version 22 and
+its signature was verified. No tests were run.
+
+The **direct** APK was separately published through the official package MiMei
+`JddQDJa_hCrWIdWoO6tZ48oJ1Zd` on MiniPC. LifeDrive **0.7.47**, source
+`46d2536`, advertises version 24; publication advanced the application `last`
+from 242 to 244. The public update-info endpoint and provider list were checked,
+and an APK downloaded from the advertised public provider matched the source
+APK's byte count, SHA-256 and signing certificate. The signature matches the
+previous Mate30 direct APK. Mate30 was still running **0.1.20 (22)** during the
+read-only version check; no device installation was performed, leaving update
+detection and installation for the user's acceptance check.
+
+- Play bundle: `/private/tmp/LePan-0.1.22-24.aab`
+- Direct APK: `/private/tmp/lepan-direct-release-0.1.22-24.apk`
+- Direct APK size: 6,288,077 bytes
+- SHA-256: `304f8e55e62a17141f9825e9888b34eec115edad4b226224daf23136eb238d81`
+- CID: `QmexFFJ3P4JdBqPysnP5Pq2s2RCbk4Hbuu8EeWyV9t4G7G`
+- Play confirmation: `/private/tmp/lepan-google-review-0.1.22-24-20261003.png`
+- [Google publishing overview](https://play.google.com/console/u/0/developers/5409025064841357258/app/4972427127281417133/publishing)
+
+The matching LifeDrive **0.7.47** installer release also completed. Private
+workflow `37121876146` and trusted npm workflow `37122152009` both succeeded.
+npm confirms version and `latest` **0.7.47**, with integrity
+`sha512-muXdzN2Ekoma7aYUifZWdNX2+mG7+yr3C93CA+BeTdzYKRhLqbkEnfFYgqgmR6P2WqXIk0de4gIMaKv9/AGyEQ==`.
+The non-draft, non-prerelease public release contains exactly the six expected
+bootstrap/archive/checksum/Windows/macOS assets. Source tag `lifedrive-v0.7.47`
+and source commit `46d2536` are present remotely. No workflow-secret repair was
+needed. The pinned server upgrade command is
+`npx --yes @inoku/lifedrive@0.7.47 --upgrade`.
+
+[LifeDrive 0.7.47 release](https://github.com/cfa532/lifedrive-installer/releases/tag/lifedrive-v0.7.47)

@@ -45,8 +45,10 @@ Apple version **0.7.26 (56)** was submitted on October 3, 2026 at **18:49
 Asia/Taipei** and is **Waiting for Review**. It replaces the user-withdrawn
 build 55 submission and adds fullscreen file information while retaining the
 listing fixes, app-version display and File Provider re-enumeration fix.
-Automatic release after approval remains selected. As recorded on October 1, Google Play version
-**0.1.20 (22)** has **Changes in review**, with preliminary automated checks
-running, with automatic release after approval. These are submission
+Automatic release after approval remains selected. On October 3, Google Play
+version **0.1.22 (24)** was submitted and displays **Changes in review**, with
+preliminary automated checks completed and automatic release after approval.
+The direct **0.1.22 (24)** APK is published through LifeDrive **0.7.47**;
+Mate30 retains **0.1.20 (22)** for the user's update-detection check. These are submission
 records, not approval or live-release confirmation. See the [latest release
 record](LEPAN_STORE_RELEASE_2026-10-01.md) and the [September 30 record](LEPAN_STORE_RELEASE_2026-09-30.md).

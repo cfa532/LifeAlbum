@@ -42,7 +42,7 @@ final class PhotoBackupAPI: NSObject, URLSessionTaskDelegate, @unchecked Sendabl
               (response as? HTTPURLResponse)?.statusCode == 200, reply["success"] as? Bool == true,
               reply["content_generation"] as? String == String(configuration.generation),
               let result = reply["data"] as? [String: Any] else {
-            throw PhotoBackupFailure.unavailable("The node did not confirm this photo backup request.")
+            throw PhotoBackupFailure.unavailable(L("The node did not confirm this photo backup request."))
         }
         return result
     }
@@ -55,7 +55,7 @@ final class PhotoBackupAPI: NSObject, URLSessionTaskDelegate, @unchecked Sendabl
               (url.port ?? 443) == (origin.port ?? 443), url.user == nil, url.password == nil,
               url.query == nil, url.fragment == nil, url.path.hasPrefix("/v1/photo-upload/"),
               let token = result["token"] as? String else {
-            throw PhotoBackupFailure.unavailable("The node returned an unexpected photo upload address.")
+            throw PhotoBackupFailure.unavailable(L("The node returned an unexpected photo upload address."))
         }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
@@ -73,7 +73,7 @@ final class PhotoBackupAPI: NSObject, URLSessionTaskDelegate, @unchecked Sendabl
         let result = try await call("photos.receipt", values: ["resource": resource.id])
         guard let object = result["object"] as? [String: Any], let path = object["path"] as? String,
               ["staged", "committed"].contains((result["storage_state"] ?? object["storage_state"]) as? String ?? "") else {
-            throw PhotoBackupFailure.unavailable("The node has not saved this photo yet.")
+            throw PhotoBackupFailure.unavailable(L("The node has not saved this photo yet."))
         }
         return PhotoBackupReceipt(revision: resource.revision, path: path)
     }

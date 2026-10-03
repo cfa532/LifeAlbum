@@ -227,7 +227,7 @@ class BackupWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
             }
             index?.acknowledge(completed)
             pending
-        } ?: error("Local backup discovery exceeded its time limit")
+        } ?: error(L("Local backup discovery exceeded its time limit"))
         if (sources.isEmpty() && !prefs.getBoolean("reset-resume-requested", false)) {
             validate()
             prefs.edit().putBackupStatus(source, "{0} copies checked. Up to date.", 0)

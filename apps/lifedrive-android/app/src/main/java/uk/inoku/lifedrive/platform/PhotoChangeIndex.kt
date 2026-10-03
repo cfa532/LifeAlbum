@@ -142,7 +142,7 @@ internal class PhotoChangeIndex(private val context: Context, scope: String, gen
         check(item.volume in MediaStore.getExternalVolumeNames(context)) { "Photo storage was disconnected" }
         val selection = "is_pending = 0" + if (Build.VERSION.SDK_INT >= 30) " AND is_trashed = 0" else ""
         return context.contentResolver.query(item.uri, arrayOf("_id"), selection, null, null)?.use { it.moveToFirst() }
-            ?: error("Photo storage is unavailable")
+            ?: error(L("Photo storage is unavailable"))
     }
 
     fun acknowledge(item: SourceFile) {

@@ -32,7 +32,7 @@ enum PhotoChangeIndex {
             try Task.checkCancellation()
             let access = PHPhotoLibrary.authorizationStatus(for: .readWrite)
             guard access == .authorized || access == .limited else {
-                throw PhotoBackupFailure.unavailable("Photo library access is unavailable.")
+                throw PhotoBackupFailure.unavailable(L("Photo library access is unavailable."))
             }
             let previous = try withState(key: key, persist: false) { $0 }
             var next: State?
@@ -86,7 +86,7 @@ enum PhotoChangeIndex {
             // The other process advanced the token or completed work. Re-read
             // rather than replacing its queue with this stale snapshot.
         }
-        throw PhotoBackupFailure.unavailable("Photo changes are still being saved. Try again shortly.")
+        throw PhotoBackupFailure.unavailable(L("Photo changes are still being saved. Try again shortly."))
     }
 
     static func acknowledge(_ completed: [String: String], in batch: Batch) throws {
@@ -106,7 +106,7 @@ enum PhotoChangeIndex {
     private static func withState<T>(key: String, persist: Bool = true,
                                      _ body: (inout State?) throws -> T) throws -> T {
         guard let group = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.uk.inoku.lifedrive") else {
-            throw PhotoBackupFailure.unavailable("Photo change index is unavailable.")
+            throw PhotoBackupFailure.unavailable(L("Photo change index is unavailable."))
         }
         var directory = group.appendingPathComponent("Library/Application Support/PhotoChangeIndex", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
@@ -114,9 +114,9 @@ enum PhotoChangeIndex {
         var values = URLResourceValues(); values.isExcludedFromBackup = true
         try directory.setResourceValues(values)
         let descriptor = open(directory.appendingPathComponent(key + ".lock").path, O_CREAT | O_RDWR, S_IRUSR | S_IWUSR)
-        guard descriptor >= 0 else { throw PhotoBackupFailure.unavailable("Cannot open photo change index.") }
+        guard descriptor >= 0 else { throw PhotoBackupFailure.unavailable(L("Cannot open photo change index.")) }
         defer { close(descriptor) }
-        guard flock(descriptor, LOCK_EX) == 0 else { throw PhotoBackupFailure.unavailable("Cannot lock photo change index.") }
+        guard flock(descriptor, LOCK_EX) == 0 else { throw PhotoBackupFailure.unavailable(L("Cannot lock photo change index.")) }
         defer { flock(descriptor, LOCK_UN) }
         let url = directory.appendingPathComponent(key + ".json")
         var state: State?

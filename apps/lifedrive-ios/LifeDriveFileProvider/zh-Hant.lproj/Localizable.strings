@@ -30,6 +30,7 @@
 "Actions for {0}" = "{0} 的操作";
 "Add" = "新增";
 "Add and organize" = "新增與整理";
+"Add devices and people" = "新增裝置與使用者";
 "Add files" = "新增檔案";
 "Add files with the button above." = "使用上方按鈕新增檔案。";
 "Add username" = "新增使用者名稱";
@@ -37,6 +38,7 @@
 "Address" = "位址";
 "Adds LifeDrive as a location in the Files app, where you can browse, open and save your drive. It runs independently of Auto sync." = "將樂盤加入「檔案」App 中的位置，以瀏覽、開啟和儲存雲端硬碟檔案。此功能獨立於自動同步。";
 "Advanced details" = "進階詳細資訊";
+"After this device connects, open Settings → My devices. Add another device for the same person, or invite another person to create a separate private drive." = "此裝置連接後，開啟「設定」→「我的裝置」。可以為同一位使用者新增其他裝置，也可以邀請其他使用者建立獨立的私人雲端硬碟。";
 "Agree and enable" = "同意並啟用";
 "All selected items will move to the same folder." = "所有選取項目將移至同一個資料夾。";
 "Allow LifeDrive to add photos in iPhone Settings, then try again." = "請在 iPhone 設定中允許樂盤新增照片，然後重試。";
@@ -46,6 +48,7 @@
 "Allow LifeDrive to automatically copy existing, new and changed files from folders you select, including subfolders, to node {0} in {1}/Files. Sync never deletes originals. You can remove folders or turn this off anytime." = "允許樂盤將所選資料夾及子資料夾中現有、新增和變更的檔案自動複製到節點 {0} 的 {1}/Files。同步不會刪除原件。你可以隨時移除資料夾或關閉同步。";
 "Allow camera access" = "允許使用相機";
 "Allow device management" = "允許管理裝置";
+"Allow notifications in iPhone Settings to receive backup reminders." = "在 iPhone 設定中允許通知，以接收備份提醒。";
 "Allow photo locations" = "允許讀取照片位置";
 "An item already exists or is changing at the original location." = "原位置已有項目或正在變更。";
 "An item with that name already exists here." = "此處已有同名項目。";
@@ -58,6 +61,8 @@
 "Android could not create the photo or video" = "Android 無法建立照片或影片";
 "Android could not finish saving" = "Android 無法完成儲存";
 "Android could not open the destination" = "Android 無法開啟目標位置";
+"Android could not open the downloaded update." = "Android 無法開啟已下載的更新。";
+"Android could not prepare the update download folder." = "Android 無法準備更新下載資料夾。";
 "Android could not preview this image format." = "Android 無法預覽此圖片格式。";
 "Android phone" = "Android 手機";
 "Android tablet" = "Android 平板";
@@ -82,6 +87,7 @@
 "Auto sync is off." = "自動同步已關閉。";
 "Auto sync is on." = "自動同步已開啟。";
 "Auto sync settings" = "自動同步設定";
+"Automatic checks are unavailable. Open LifeDrive to continue your backup." = "自動檢查無法使用。開啟 LifeDrive 以繼續備份。";
 "BEGINNER'S GUIDE" = "入門指南";
 "Back" = "返回";
 "Background backup is requested." = "已請求背景備份。";
@@ -90,6 +96,8 @@
 "Backup Trash" = "備份垃圾桶";
 "Backup can continue when you lock the screen or switch apps." = "鎖定螢幕或切換 App 時，備份仍可繼續。";
 "Backup paused. Open LifeDrive to resume the unfinished upload." = "備份已暫停。開啟樂盤以繼續未完成的上傳。";
+"Backup reminders" = "備份提醒";
+"Backup reminders could not be enabled. Try again in iPhone Settings." = "無法啟用備份提醒。請在 iPhone 設定中重試。";
 "Backup saved its progress and will continue in the background." = "備份進度已儲存，將在背景繼續。";
 "Backup trash" = "備份垃圾桶";
 "Backup trash emptied." = "備份垃圾桶已清空。";
@@ -104,10 +112,18 @@
 "Browser" = "瀏覽器";
 "Browser code replaced." = "瀏覽器配對碼已替換。";
 "Browser paired. Your drive will open automatically." = "瀏覽器已配對，雲端硬碟將自動開啟。";
+"Cache" = "快取";
+"Cache cleared." = "快取已清除。";
 "Camera access is needed to scan the browser code." = "掃描瀏覽器配對碼需要相機權限。";
 "Camera unavailable" = "相機無法使用";
 "Cancel" = "取消";
+"Cannot lock photo backup state." = "無法鎖定照片備份狀態。";
+"Cannot lock photo change index." = "無法鎖定照片變更索引。";
 "Cannot open a folder" = "無法開啟資料夾";
+"Cannot open photo backup state." = "無法開啟照片備份狀態。";
+"Cannot open photo change index." = "無法開啟照片變更索引。";
+"Cannot save photo backup access ({0})." = "無法儲存照片備份存取資訊（{0}）。";
+"Check your backup" = "檢查備份";
 "Checked" = "已勾選";
 "Checking Photos access…" = "正在檢查照片權限…";
 "Checking for changes…" = "正在檢查變更…";
@@ -136,11 +152,13 @@
 "Chromebook" = "Chromebook";
 "Chromium" = "Chromium";
 "Clear" = "清除";
+"Clear cache" = "清除快取";
 "Clear completed transfers from this activity list?" = "從此動態清單中清除已完成的傳輸？";
 "Clear filters" = "清除篩選";
 "Clear history" = "清除歷史記錄";
 "Clear search" = "清除搜尋";
 "Clear search and show this folder" = "清除搜尋並顯示此資料夾";
+"Clearing cache…" = "正在清除快取…";
 "Click a folder to enter it. Click a file to preview it." = "點選資料夾進入，點選檔案進行預覽。";
 "Client certificates are not used" = "不使用用戶端憑證";
 "Close" = "關閉";
@@ -153,6 +171,9 @@
 "Completed transfers cleared." = "已清除完成的傳輸。";
 "Completed uploads are committed to the LifeDrive File MiMei, and this browser keeps a local cache for fast previews." = "完成的上傳會提交到樂盤的 File MiMei，瀏覽器保留本機快取以快速預覽。";
 "Computer" = "電腦";
+"Connect this device" = "連接此裝置";
+"Connect this phone to your node to use files, backups, and device settings. Choose an identity file or paste an invitation in Set up users." = "將此手機連接到你的節點，即可使用檔案、備份和裝置設定。在「設定使用者」中選擇身分檔案或貼上邀請。";
+"Connect to LifeDrive" = "連接樂盤";
 "Connect to a node before changing its storage limit." = "請先連接節點，再變更儲存上限。";
 "Connect to a node before changing the device name." = "請先連接節點，再變更裝置名稱。";
 "Connect to a node before changing your username." = "請先連接節點，再變更使用者名稱。";
@@ -161,6 +182,7 @@
 "Connect to your node before downloading a file." = "請先連接節點，再下載檔案。";
 "Connect to your node first" = "請先連接你的節點";
 "Connect to your node first." = "請先連接你的節點。";
+"Connecting photo-change backup to your node…" = "正在連接節點以啟用照片變更備份⋯";
 "Connecting to your LifeDrive…" = "正在連接你的樂盤…";
 "Connecting to your node for {0}…" = "正在為 {0} 連接節點…";
 "Connecting to your node…" = "正在連接節點…";
@@ -181,6 +203,7 @@
 "Copy the block your node printed, then tap Paste." = "複製節點輸出的內容，然後點一下「貼上」。";
 "Copy the link manually: {0}" = "請手動複製連結：{0}";
 "Copy the password manually." = "請手動複製密碼。";
+"Copy the private invitation generated in Step 1 and paste it into Node Identity on the previous screen, or import the identity file created in Step 1." = "複製在步驟 1 產生的私密邀請，並將它貼到上一頁的「節點身分」中；或匯入步驟 1 建立的身分檔案。";
 "Copy the selected link manually." = "請手動複製選取的連結。";
 "Copy to Files" = "複製到檔案";
 "Copy to My files" = "複製到我的檔案";
@@ -220,6 +243,7 @@
 "DEVICE BACKUPS" = "裝置備份";
 "DOC" = "DOC";
 "Dad's voice — Sunday lunch.m4a" = "Dad's voice — Sunday lunch.m4a";
+"Daily" = "每天";
 "Date" = "日期";
 "Decrease limit by 1 GB" = "將上限減少 1 GB";
 "Delete" = "刪除";
@@ -227,6 +251,7 @@
 "Delete forever" = "永久刪除";
 "Delete permanently" = "永久刪除";
 "Delete this backup folder?" = "刪除此備份資料夾？";
+"Delete your data" = "刪除你的資料";
 "Delete {0} item{1}" = "刪除 {0} 個項目";
 "Delete — move to Trash" = "刪除 — 移至垃圾桶";
 "Deleted" = "已刪除";
@@ -259,6 +284,9 @@
 "Download" = "下載";
 "Download file" = "下載檔案";
 "Download limit" = "下載次數上限";
+"Download update {0}" = "下載更新 {0}";
+"Downloading LifeDrive update {0}" = "正在下載樂盤更新 {0}";
+"Downloading update…" = "正在下載更新…";
 "Downloading {0} · 0%" = "正在下載 {0} · 0%";
 "Downloading {0} · {1}%" = "正在下載 {0} · {1}%";
 "Downloading…" = "正在下載…";
@@ -293,6 +321,7 @@
 "Enter a whole number of gigabytes greater than zero." = "請輸入大於零的整數 GB。";
 "Enter an opening limit" = "輸入開啟次數上限";
 "Enter the recovery secret saved separately from this backup." = "輸入與此備份分開儲存的復原密鑰。";
+"Every three days" = "每三天";
 "Everything" = "全部";
 "Everything in it goes to Backup Trash. Emptying that trash is what frees the space on your node." = "其中所有內容將移入備份垃圾桶。清空該垃圾桶才會釋放節點空間。";
 "Everything this phone has backed up here goes to Backup Trash, and Auto sync starts the folder again on its next pass. Emptying that trash is what frees the space on your node." = "此手機在這裡備份的所有內容將移入備份垃圾桶。下次自動同步會重新開始備份此資料夾。清空垃圾桶才會釋放節點空間。";
@@ -313,6 +342,7 @@
 "Files Trash" = "檔案垃圾桶";
 "Files access is not configured in this build." = "此版本尚未設定「檔案」存取。";
 "Files are still changing. Pull to refresh again shortly." = "檔案仍在變更，請稍後再次下拉重新整理。";
+"Files are stored on the hard drive of the computer running LifeDrive. They are not copied to a third-party cloud." = "檔案儲存在執行樂盤的電腦硬碟上，不會複製到第三方雲端。";
 "Files integration" = "檔案整合";
 "Files land in" = "檔案儲存到";
 "Files pagination" = "檔案分頁";
@@ -339,11 +369,15 @@
 "GB" = "GB";
 "Generate" = "產生";
 "Generate password" = "產生密碼";
+"Get started in three steps" = "三個步驟完成設定";
 "Grid view" = "格狀檢視";
 "HOME" = "首頁";
 "Help" = "說明";
+"Help and support" = "說明與支援";
 "Home" = "首頁";
+"Home and remote access" = "家用網路與遠端存取";
 "Home videos" = "家庭影片";
+"How LifeDrive works" = "樂盤如何運作";
 "Identity changed" = "身分已變更";
 "Idle" = "閒置";
 "Import an invitation first." = "請先匯入邀請。";
@@ -360,6 +394,7 @@
 "Inoku demo item\nName: {0}\n{1}\n" = "樂盤示範項目\n名稱：{0}\n{1}\n";
 "Inoku home" = "樂盤首頁";
 "Inside Family photos" = "位於家庭照片中";
+"Install LifeDrive on a computer" = "在電腦上安裝樂盤";
 "Installed" = "已安裝";
 "Interrupted before completion" = "完成前已中斷";
 "Into {0}" = "移入 {0}";
@@ -411,6 +446,7 @@
 "Just now" = "剛剛";
 "KB" = "KB";
 "Keep" = "保留";
+"Keep the computer on" = "保持電腦開機";
 "Keep this browser paired until it has been inactive for seven days. You can remove its access from My devices at any time." = "瀏覽器會保持配對，連續七天未使用後到期。可隨時在「我的裝置」中移除其存取權限。";
 "Keeping family memories close." = "讓家庭回憶常伴身邊。";
 "Keywords" = "關鍵字";
@@ -425,6 +461,7 @@
 "Latest" = "最新";
 "Latest file backed up" = "最新備份的檔案";
 "Latest photo backed up" = "最新備份的照片";
+"LePan Photo Backup" = "樂盤照片備份";
 "Leither app ID" = "Leither App ID";
 "LifeDrive" = "樂盤";
 "LifeDrive Files integration is disabled" = "樂盤檔案整合已停用";
@@ -459,11 +496,13 @@
 "LifeDrive rejected inconsistent key identity" = "樂盤拒絕了不一致的金鑰身分";
 "LifeDrive sign out" = "登出樂盤";
 "LifeDrive uploads" = "樂盤上傳";
+"LifeDrive {0} is available. Download and install it now?" = "樂盤 {0} 已可用。現在下載並安裝嗎？";
 "Limit" = "上限";
 "Link copied to clipboard." = "連結已複製到剪貼簿。";
 "Link revoked." = "連結已撤銷。";
 "Links you shared" = "你分享的連結";
 "Linux PC" = "Linux 電腦";
+"Linux or Mac: install Node.js 18 or later and run the command below." = "Linux 或 Mac：安裝 Node.js 18 或更新版本，然後執行下方命令。";
 "List view" = "列表檢視";
 "Loading" = "正在載入";
 "Loading files for search…" = "正在載入用於搜尋的檔案…";
@@ -474,6 +513,7 @@
 "Loading your backups…" = "正在載入備份…";
 "Loading…" = "正在載入…";
 "Local Owner" = "本機擁有者";
+"Local backup discovery exceeded its time limit" = "尋找本機備份檔案逾時";
 "Local cache" = "本機快取";
 "Local network" = "區域網路";
 "Local storage" = "本機儲存空間";
@@ -534,6 +574,8 @@
 "No readable files or folders were dropped." = "拖入的內容沒有可讀取的檔案或資料夾。";
 "No request links. Use Request files to make one." = "沒有收件連結。使用「請求檔案」建立一個。";
 "No results" = "沒有結果";
+"No server is currently providing the update package." = "目前沒有伺服器提供此更新套件。";
+"No update offered by this node" = "此節點未提供更新";
 "No {0} backups listed" = "沒有 {0} 備份";
 "Nobody approved this device in time. Create a new invitation on a device you already use, then import it here." = "此裝置未在規定時間內獲准。請在已使用的裝置上建立新邀請，再匯入這裡。";
 "Node" = "節點";
@@ -541,6 +583,7 @@
 "Node certificate changed" = "節點憑證已變更";
 "Node response exceeded its size limit" = "節點回應超出大小限制";
 "Node unavailable" = "節點無法使用";
+"Node version" = "節點版本";
 "None of the shared items could be read as files." = "無法將任何分享項目讀取為檔案。";
 "Not bound" = "未綁定";
 "Not connected" = "未連接";
@@ -551,10 +594,13 @@
 "Nothing to approve. Files sent over your request links wait here until you keep or discard them." = "沒有待核准的檔案。透過收件連結傳送的檔案會在這裡等待你保留或捨棄。";
 "Nothing to save. LifeDrive receives files, not text or links." = "沒有可儲存的內容。樂盤接收檔案，不接收文字或連結。";
 "Nothing yet" = "暫無內容";
+"Notification settings" = "通知設定";
 "OK" = "確定";
 "OUTSIDE YOUR DRIVE" = "雲端硬碟之外";
+"Off" = "關閉";
 "Offline" = "離線";
 "On a device you already use, open Settings → My devices, check the match code is the same, and approve. If no request is listed, pull the list down to refresh. This screen continues on its own." = "在已使用的裝置上開啟「設定 → 我的裝置」，核對相同的確認碼並核准。若沒有請求，請下拉重新整理。此頁面將自動繼續。";
+"On the same Wi-Fi or local network, devices connect directly. For access away from home, forward the Leither port (4800 by default) on your router and allow it through the computer’s firewall. Windows and Mac setup configure the firewall automatically." = "在同一個 Wi-Fi 或區域網路上，裝置可直接連線。若要從外部網路存取，請在路由器上轉送 Leither 連接埠（預設為 4800），並允許該連接埠通過電腦的防火牆。Windows 和 Mac 安裝程式會自動設定防火牆。";
 "On your computer, open" = "在電腦上開啟";
 "On your phone: Settings → My devices → Pair a browser. This browser stays paired when you close or reopen it, until seven days without use. Remove it from My devices on your phone at any time." = "在手機上開啟「設定 → 我的裝置 → 配對瀏覽器」。關閉或重新開啟瀏覽器後仍保持配對，連續七天未使用後到期。可隨時從手機的「我的裝置」中移除。";
 "Only approve a browser whose code you are scanning yourself. This session lasts 15 minutes." = "僅核准你親自掃描配對碼的瀏覽器。此工作階段持續 15 分鐘。";
@@ -563,6 +609,7 @@
 "Open" = "開啟";
 "Open LifeDrive on your computer" = "在電腦上開啟樂盤";
 "Open LifeDrive on your phone and scan this code. Approve this browser to open your drive; your phone’s identity stays on the phone." = "在手機上開啟樂盤並掃描此碼。核准此瀏覽器以開啟雲端硬碟，手機身分將保留在手機上。";
+"Open LifeDrive to check for new photos and finish your backup." = "開啟 LifeDrive 以檢查新照片並完成備份。";
 "Open Terminal" = "開啟終端機";
 "Open a shared link" = "開啟分享連結";
 "Open content" = "開啟內容";
@@ -642,7 +689,18 @@
 "Photo access is off. Allow access in iPhone Settings to enable photo sync." = "照片存取已關閉。請在 iPhone 設定中允許存取以啟用照片同步。";
 "Photo access is unavailable. Enable Photos access in Android Settings." = "照片權限無法使用。請在 Android 設定中啟用照片存取。";
 "Photo access was removed. Enable photo sync again after allowing access." = "照片權限已移除。請允許存取後重新啟用照片同步。";
+"Photo backup is not enabled on this node." = "此節點尚未啟用照片備份。";
+"Photo backup keychain is unavailable." = "照片備份鑰匙圈無法使用。";
+"Photo backup shared storage is unavailable." = "照片備份共用儲存空間無法使用。";
+"Photo change index is unavailable." = "照片變更索引無法使用。";
+"Photo changes are still being saved. Try again shortly." = "照片變更仍在儲存中，請稍後再試。";
+"Photo library access is unavailable." = "無法存取照片圖庫。";
 "Photo locations are removed from backups until LifeDrive may read them." = "在樂盤取得讀取權限前，備份中會移除照片位置資訊。";
+"Photo storage is unavailable" = "照片儲存空間無法使用";
+"Photo-change backup could not connect. Check the node’s HTTPS setup and open LePan again." = "照片變更備份無法連接。請檢查節點的 HTTPS 設定，然後重新開啟 LePan。";
+"Photo-change backup is enabled. iOS can upload new photos while LePan is closed; timing is controlled by iOS." = "照片變更備份已啟用。LePan 關閉時，iOS 仍可上傳新照片；上傳時間由 iOS 決定。";
+"Photo-change backup is off." = "照片變更備份已關閉。";
+"Photo-change backup needs iOS 26.5 or later and Full Access to Photos." = "照片變更備份需要 iOS 26.5 或以上版本，並允許取用所有照片。";
 "Photographs gathered from family devices." = "彙集家庭裝置中的照片。";
 "Photos" = "照片";
 "Photos could not save this file. It may use an unsupported format. {0}" = "無法將此檔案儲存到照片，可能是格式不受支援。{0}";
@@ -666,6 +724,7 @@
 "Previous item" = "上一個項目";
 "Previous page" = "上一頁";
 "Primary navigation" = "主要導覽";
+"Privacy policy" = "隱私權政策";
 "Private local File MiMei" = "私有本機 File MiMei";
 "Profile and account" = "個人資料與帳號";
 "Profile content" = "個人資料內容";
@@ -693,6 +752,7 @@
 "Refresh this folder" = "重新整理此資料夾";
 "Refresh this page after the script finishes. The update button disappears when the locally published app reports v{0}." = "指令碼完成後重新整理此頁。當本機發布的 App 回報 v{0} 時，更新按鈕會消失。";
 "Remaining files will resume later." = "其餘檔案稍後將繼續。";
+"Reminds you when a full backup check has not completed. Successful checks reset the reminder. Stopping sync also pauses reminders." = "完整備份檢查未完成時提醒您。檢查成功後重新計時。停止同步也會暫停提醒。";
 "Remove access" = "移除存取權限";
 "Remove access for {0}? Copies already downloaded stay on that device." = "移除 {0} 的存取權限？已下載的副本會保留在該裝置上。";
 "Remove access?" = "移除存取權限？";
@@ -700,6 +760,7 @@
 "Remove this phone’s saved identity and stop backups. Files on the node stay there. Copies exported to other apps stay on this phone." = "移除此手機儲存的身分並停止備份。節點上的檔案和匯出到其他 App 的本機副本都會保留。";
 "Remove transfer record" = "移除傳輸記錄";
 "Remove {0}" = "移除 {0}";
+"Removes downloaded media and previews from this phone. Your files, uploads, sync settings, and account are kept. Previews load again as needed." = "移除此手機中快取的媒體和預覽。您的檔案、上傳工作、同步設定和帳號都會保留。需要時會重新載入預覽。";
 "Rename" = "重新命名";
 "Rename could not be completed on LifeDrive." = "無法在樂盤上完成重新命名。";
 "Rename device" = "重新命名裝置";
@@ -807,6 +868,7 @@
 "Set up users" = "設定使用者";
 "Set up your LifeDrive" = "設定你的樂盤";
 "Settings" = "設定";
+"Setup Instructions" = "設定說明";
 "Share" = "分享";
 "Share browser URL" = "分享瀏覽器網址";
 "Share link" = "分享連結";
@@ -833,6 +895,7 @@
 "Size" = "大小";
 "Size limit per file (MB)" = "每個檔案的大小上限（MB）";
 "Some backup folders could not be listed." = "無法列出部分備份資料夾。";
+"Some cached files could not be removed. Try again." = "部分快取檔案無法清除。請重試。";
 "Some destination folders could not be listed." = "無法列出部分目標資料夾。";
 "Someone without LifeDrive can send files into one folder. Always password protected." = "沒有樂盤帳號的人也可向一個資料夾傳送檔案，一律受密碼保護。";
 "Sort" = "排序";
@@ -854,6 +917,7 @@
 "Stored on LifeDrive" = "已儲存在樂盤上";
 "Stored on LifeDrive · Direct Leither File path" = "已儲存在樂盤上 · 直接 Leither 檔案路徑";
 "Suggested from your drive" = "雲端硬碟推薦";
+"Support" = "支援";
 "Symbolic links are not synced." = "不同步符號連結。";
 "Sync could not finish" = "無法完成同步";
 "Sync interrupted. Retrying automatically…" = "同步已中斷，正在自動重試…";
@@ -901,10 +965,17 @@
 "The backup could not be read from LifeDrive." = "無法從樂盤讀取備份。";
 "The backup could not be restored." = "無法復原備份。";
 "The backup list could not be refreshed." = "無法重新整理備份清單。";
+"The backup reminder could not be scheduled. Turn reminders off and on to try again." = "無法安排備份提醒。請關閉提醒後重新開啟。";
 "The browser cannot safely install private-node software by itself, so this version requires one terminal command." = "瀏覽器無法自行安全安裝私有節點軟體，因此此版本需要執行一條終端機指令。";
 "The change was saved, but its refreshed listing could not be loaded. Tap Refresh." = "變更已儲存，但無法載入重新整理後的清單。請點一下「重新整理」。";
+"The computer running LifeDrive must stay powered on and connected to the network. Keep invitations and identity files private; anyone who has one may be able to access that personal drive." = "執行樂盤的電腦必須保持開機並連接網路。請妥善保管邀請和身分檔案；任何取得這些內容的人都可能存取對應的個人雲端硬碟。";
 "The download was incomplete." = "下載不完整。";
 "The download was incomplete. Please try again." = "下載不完整，請重試。";
+"The downloaded file is not the expected LifeDrive update." = "下載的檔案不是預期的樂盤更新。";
+"The downloaded update could not be installed." = "無法安裝已下載的更新。";
+"The downloaded update did not match the server checksum." = "已下載更新的校驗值與伺服器不符。";
+"The downloaded update has another size." = "已下載更新的檔案大小不符。";
+"The downloaded update metadata is missing." = "已下載更新的資訊遺失。";
 "The drive changed. Refresh it before retrying; local files are preserved." = "雲端硬碟已變更，請重新整理後重試。本機檔案已保留。";
 "The drive was reset. Refreshing its contents; local files are safe." = "雲端硬碟已重設，正在重新整理內容；本機檔案安全保留。";
 "The dropped items could not be prepared for upload." = "無法準備拖入的項目以供上傳。";
@@ -935,10 +1006,13 @@
 "The node did not confirm the saved file" = "節點未確認檔案已儲存";
 "The node did not confirm the sync folder." = "節點未確認同步資料夾。";
 "The node did not confirm the uploaded file." = "節點未確認上傳的檔案。";
+"The node did not confirm this photo backup request." = "節點未確認此照片備份請求。";
 "The node did not respond. Retrying…" = "節點未回應，正在重試…";
 "The node did not return a file listing." = "節點未傳回檔案清單。";
 "The node has not completed setup" = "節點尚未完成設定";
 "The node has not completed setup." = "節點尚未完成設定。";
+"The node has not saved this photo yet." = "節點尚未儲存此照片。";
+"The node needs a valid secure photo upload address." = "節點需要有效的安全照片上傳位址。";
 "The node refused this change." = "節點拒絕了此變更。";
 "The node refused this download. Try again after reconnecting." = "節點拒絕了此下載，請重新連接後重試。";
 "The node refused this request." = "節點拒絕了此請求。";
@@ -951,6 +1025,7 @@
 "The node returned an incomplete listing." = "節點傳回了不完整的清單。";
 "The node returned an incomplete or different file range." = "節點傳回了不完整或不同的檔案範圍。";
 "The node returned an invalid video poster." = "節點傳回了無效的影片封面。";
+"The node returned an unexpected photo upload address." = "節點傳回了非預期的照片上傳位址。";
 "The node returned an unreadable reply." = "節點傳回了無法讀取的回應。";
 "The node returned another file range" = "節點傳回了錯誤的檔案範圍";
 "The node returned invalid upload progress." = "節點傳回了無效的上傳進度。";
@@ -968,6 +1043,8 @@
 "The shared file could not be read." = "無法讀取分享的檔案。";
 "The storage limit could not be saved on the Leither node." = "無法在 Leither 節點上儲存儲存上限。";
 "The storage limit is unavailable. Check that Leither can read its datastore configuration." = "無法取得儲存上限，請檢查 Leither 是否能讀取儲存設定。";
+"The update download could not be started." = "無法開始下載更新。";
+"The update download failed." = "更新下載失敗。";
 "There is not enough local storage to prepare this photo." = "本機儲存空間不足，無法準備此照片。";
 "There is nothing on the clipboard. Copy the identity block your node printed, then tap Paste again." = "剪貼簿是空的。請複製節點輸出的身分內容，再點一下「貼上」。";
 "These files were preserved when the drive changed. Download a copy to keep it or upload it again." = "雲端硬碟變更時已保留這些檔案。請下載副本以儲存，或重新上傳。";
@@ -1069,6 +1146,7 @@
 "Unchecked" = "未勾選";
 "Unknown storage area." = "未知儲存區域。";
 "Unlock" = "解鎖";
+"Unlock the phone and open LePan to restore photo backup access." = "請解鎖手機並開啟樂盤，以恢復照片備份存取。";
 "Unreachable" = "無法連接";
 "Unreadable RPC response" = "無法讀取 RPC 回應";
 "Unsupported RPC reply tag: {0}" = "不支援的 RPC 回應標記：{0}";
@@ -1077,15 +1155,19 @@
 "Up" = "上一層";
 "Up to date." = "已是最新。";
 "Up to date. Checking again in a bit." = "已是最新，稍後再次檢查。";
+"Up to date. Checking again in one minute." = "已是最新，一分鐘後再次檢查。";
 "Up to {0} MB per file · {1} files" = "每個檔案最多 {0} MB · {1} 個檔案";
 "Up to {0} per file · {1} of {2} files left · expires {3}" = "每個檔案最多 {0} · 剩餘 {1} / {2} 個檔案 · {3} 到期";
+"Update" = "更新";
 "Update available" = "有可用更新";
+"Update downloaded. Complete the installation in Android." = "更新已下載。請在 Android 安裝畫面完成安裝。";
 "Update the node’s household service to enable browser pairing." = "請更新節點的使用者服務以啟用瀏覽器配對。";
 "Update your LifeDrive node before enabling Files integration." = "啟用檔案整合前，請更新樂盤節點。";
 "Update your LifeDrive node to enable upload-first backups." = "請更新樂盤節點以啟用先上傳後提交的備份。";
 "Update your LifeDrive node to use separate Files and backup storage." = "請更新樂盤節點以分別儲存檔案和備份。";
 "Update your app" = "更新 App";
 "Update your node’s identity service to keep this browser paired for seven days of inactivity." = "請更新節點身分服務，以支援瀏覽器在七天未使用期間保持配對。";
+"Updates" = "App 更新";
 "Upgrade command copied to clipboard." = "升級指令已複製到剪貼簿。";
 "Upload a file or create a folder." = "上傳檔案或建立資料夾。";
 "Upload complete" = "上傳完成";
@@ -1100,6 +1182,7 @@
 "Upload {0} file{1}" = "上傳 {0} 個檔案";
 "Uploading {0} shared file{1}…" = "正在上傳 {0} 個分享檔案…";
 "Uploading {0} · {1}%" = "正在上傳 {0} · {1}%";
+"Uploads" = "上傳";
 "Uploads queued. You can leave the app." = "上傳已加入佇列，可以離開 App。";
 "Uploads stopped. They retry when you next open LifeDrive. {0}" = "上傳已停止，下次開啟樂盤時會重試。{0}";
 "Use Add my device in the mobile app to create this invitation." = "請在行動 App 中使用「新增我的裝置」建立此邀請。";
@@ -1130,9 +1213,12 @@
 "Waiting for your file changes to finish." = "正在等待檔案變更完成。";
 "Waiting to check for changes…" = "等待檢查變更…";
 "Waiting to upload…" = "等待上傳…";
+"Weekly" = "每週";
 "Where should it go?" = "儲存到哪裡？";
+"Where your files live" = "檔案儲存位置";
 "Wi-Fi only" = "僅 Wi-Fi";
 "Windows PC" = "Windows 電腦";
+"Windows or Mac: Download setup package from" = "Windows 或 Mac：從以下網址下載安裝套件：";
 "XLS" = "XLS";
 "YOUR LIFEDRIVE" = "你的樂盤";
 "YOUR PROFILE" = "你的資料";
@@ -1148,10 +1234,12 @@
 "Your node could not be reached." = "無法連接你的節點。";
 "Your node did not confirm that this file was saved." = "節點未確認此檔案已儲存。";
 "Your node is running an older LifeDrive that does not know how to sign a browser in. Update the node, then try again." = "節點執行的樂盤版本較舊，不支援瀏覽器登入。請更新節點後重試。";
+"Your node needs a secure photo upload address. Regular backup is still available." = "節點需要設定安全的照片上傳位址。一般備份仍然可用。";
 "Your node sent a reply LifeDrive could not read." = "節點傳送了樂盤無法讀取的回應。";
 "Your node stopped answering. Pull to try again.{0}" = "節點停止回應，請下拉重試。{0}";
 "Your node would not accept this identity. Check it was created on the node this phone is pointed at." = "節點不接受此身分，請檢查它是否由此手機所連接的節點建立。";
 "Your phone creates its own device key. Add your other devices from Settings → My devices. Invitations expire. If you lose access to all your devices, contact the node operator." = "手機會建立自己的裝置金鑰。在「設定 → 我的裝置」中新增其他裝置。邀請有有效期。如果無法存取所有裝置，請聯絡節點營運者。";
+"Your private Cloud Drive." = "你的私人雲端硬碟。";
 "Your profile could not be saved on the LifeDrive node." = "無法將資料儲存到樂盤節點。";
 "Your profile could not be saved. Open your profile and try again." = "無法儲存資料，請開啟個人資料後重試。";
 "Your share links could not be loaded." = "無法載入分享連結。";
@@ -1171,6 +1259,7 @@
 "files" = "檔案";
 "folder" = "資料夾";
 "iOS Files" = "iOS 檔案";
+"iOS schedules automatic checks when background activity is available." = "iOS 會在允許背景活動時安排自動檢查。";
 "image" = "圖片";
 "image read failed" = "圖片讀取失敗";
 "invalid image" = "無效的圖片";
@@ -1267,6 +1356,3 @@
 "· used up" = "· 已用完";
 "“{0}” is asking to use your drive. Approve only if it shows the match code {1}." = "「{0}」請求使用你的雲端硬碟。僅在它顯示核對碼 {1} 時核准。";
 "← → to browse · Esc to close" = "← → 瀏覽 · Esc 關閉";
-"Support" = "支援";
-"Privacy policy" = "隱私權政策";
-"Delete your data" = "刪除你的資料";

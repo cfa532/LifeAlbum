@@ -82,7 +82,7 @@ enum PhotoBackupStore {
               parts.percentEncodedPath.isEmpty || parts.percentEncodedPath == "/",
               parts.port.map({ (1...65535).contains($0) }) ?? true,
               let url = parts.url else {
-            throw PhotoBackupFailure.unavailable("The node needs a valid secure photo upload address.")
+            throw PhotoBackupFailure.unavailable(L("The node needs a valid secure photo upload address."))
         }
         return url
     }
@@ -90,7 +90,7 @@ enum PhotoBackupStore {
 
     private static func directory() throws -> URL {
         guard let group = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.uk.inoku.lifedrive") else {
-            throw PhotoBackupFailure.unavailable("Photo backup shared storage is unavailable.")
+            throw PhotoBackupFailure.unavailable(L("Photo backup shared storage is unavailable."))
         }
         let directory = group.appendingPathComponent("PhotoBackup", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
@@ -106,9 +106,9 @@ enum PhotoBackupStore {
     static func update<T>(persist: Bool = true, notifyReceiptChanges: Bool = false, _ change: (inout PhotoBackupState) throws -> T) throws -> T {
         let directory = try directory()
         let descriptor = open(directory.appendingPathComponent("state.lock").path, O_CREAT | O_RDWR, S_IRUSR | S_IWUSR)
-        guard descriptor >= 0 else { throw PhotoBackupFailure.unavailable("Cannot open photo backup state.") }
+        guard descriptor >= 0 else { throw PhotoBackupFailure.unavailable(L("Cannot open photo backup state.")) }
         defer { close(descriptor) }
-        guard flock(descriptor, LOCK_EX) == 0 else { throw PhotoBackupFailure.unavailable("Cannot lock photo backup state.") }
+        guard flock(descriptor, LOCK_EX) == 0 else { throw PhotoBackupFailure.unavailable(L("Cannot lock photo backup state.")) }
         defer { flock(descriptor, LOCK_UN) }
         let url = directory.appendingPathComponent("state.json")
         var state: PhotoBackupState
@@ -136,7 +136,7 @@ enum PhotoBackupStore {
 
     private static func query() throws -> [CFString: Any] {
         guard let group = Bundle.main.object(forInfoDictionaryKey: "LifeDrivePhotosKeychainGroup") as? String,
-              !group.contains("$(") else { throw PhotoBackupFailure.unavailable("Photo backup keychain is unavailable.") }
+              !group.contains("$(") else { throw PhotoBackupFailure.unavailable(L("Photo backup keychain is unavailable.")) }
         return [kSecClass: kSecClassGenericPassword, kSecAttrService: service,
                 kSecAttrAccount: "active", kSecAttrAccessGroup: group]
     }
@@ -149,14 +149,14 @@ enum PhotoBackupStore {
         if status == errSecItemNotFound {
             status = SecItemAdd(query.merging(attributes) { _, new in new } as CFDictionary, nil)
         }
-        guard status == errSecSuccess else { throw PhotoBackupFailure.unavailable("Cannot save photo backup access (\(status)).") }
+        guard status == errSecSuccess else { throw PhotoBackupFailure.unavailable(L("Cannot save photo backup access ({0}).", status)) }
     }
 
     static func access() throws -> PhotoBackupAccess {
         var query = try query(); query[kSecReturnData] = true
         var result: CFTypeRef?
         guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let bytes = result as? Data else {
-            throw PhotoBackupFailure.unavailable("Unlock the phone and open LePan to restore photo backup access.")
+            throw PhotoBackupFailure.unavailable(L("Unlock the phone and open LePan to restore photo backup access."))
         }
         return try JSONDecoder().decode(PhotoBackupAccess.self, from: bytes)
     }

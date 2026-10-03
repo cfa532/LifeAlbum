@@ -95,7 +95,7 @@ final class PhotoBackupController {
                 defer { api.close() }
                 let status = try await api.call("photos.status", values: [:])
                 guard status["enabled"] as? Bool == true else {
-                    throw PhotoBackupFailure.unavailable("Photo backup is not enabled on this node.")
+                    throw PhotoBackupFailure.unavailable(L("Photo backup is not enabled on this node."))
                 }
                 guard revision == run else { return }
                 if #available(iOS 27, *) {

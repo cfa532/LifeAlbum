@@ -18,7 +18,7 @@ object ContentReset {
         // error is what the caller must see.
         if (credential.user.isEmpty() || !reply.has("content_generation")) return
         val received = reply.optString("content_generation").toLongOrNull()?.takeIf { it >= 0 }
-            ?: error("Invalid drive generation")
+            ?: error(L("Invalid drive generation"))
         var mode: String? = null
         synchronized(this) {
             val current = generation(context, credential)

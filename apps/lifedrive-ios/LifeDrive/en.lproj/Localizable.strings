@@ -30,6 +30,7 @@
 "Actions for {0}" = "Actions for {0}";
 "Add" = "Add";
 "Add and organize" = "Add and organize";
+"Add devices and people" = "Add devices and people";
 "Add files" = "Add files";
 "Add files with the button above." = "Add files with the button above.";
 "Add username" = "Add username";
@@ -37,6 +38,7 @@
 "Address" = "Address";
 "Adds LifeDrive as a location in the Files app, where you can browse, open and save your drive. It runs independently of Auto sync." = "Adds LePan as a location in the Files app, where you can browse, open and save your drive. It runs independently of Auto sync.";
 "Advanced details" = "Advanced details";
+"After this device connects, open Settings → My devices. Add another device for the same person, or invite another person to create a separate private drive." = "After this device connects, open Settings → My devices. Add another device for the same person, or invite another person to create a separate private drive.";
 "Agree and enable" = "Agree and enable";
 "All selected items will move to the same folder." = "All selected items will move to the same folder.";
 "Allow LifeDrive to add photos in iPhone Settings, then try again." = "Allow LePan to add photos in iPhone Settings, then try again.";
@@ -46,6 +48,7 @@
 "Allow LifeDrive to automatically copy existing, new and changed files from folders you select, including subfolders, to node {0} in {1}/Files. Sync never deletes originals. You can remove folders or turn this off anytime." = "Allow LePan to automatically copy existing, new and changed files from folders you select, including subfolders, to node {0} in {1}/Files. Sync never deletes originals. You can remove folders or turn this off anytime.";
 "Allow camera access" = "Allow camera access";
 "Allow device management" = "Allow device management";
+"Allow notifications in iPhone Settings to receive backup reminders." = "Allow notifications in iPhone Settings to receive backup reminders.";
 "Allow photo locations" = "Allow photo locations";
 "An item already exists or is changing at the original location." = "An item already exists or is changing at the original location.";
 "An item with that name already exists here." = "An item with that name already exists here.";
@@ -58,6 +61,8 @@
 "Android could not create the photo or video" = "Android could not create the photo or video";
 "Android could not finish saving" = "Android could not finish saving";
 "Android could not open the destination" = "Android could not open the destination";
+"Android could not open the downloaded update." = "Android could not open the downloaded update.";
+"Android could not prepare the update download folder." = "Android could not prepare the update download folder.";
 "Android could not preview this image format." = "Android could not preview this image format.";
 "Android phone" = "Android phone";
 "Android tablet" = "Android tablet";
@@ -82,6 +87,7 @@
 "Auto sync is off." = "Auto sync is off.";
 "Auto sync is on." = "Auto sync is on.";
 "Auto sync settings" = "Auto sync settings";
+"Automatic checks are unavailable. Open LifeDrive to continue your backup." = "Automatic checks are unavailable. Open LifeDrive to continue your backup.";
 "BEGINNER'S GUIDE" = "BEGINNER'S GUIDE";
 "Back" = "Back";
 "Background backup is requested." = "Background backup is requested.";
@@ -90,6 +96,8 @@
 "Backup Trash" = "Backup Trash";
 "Backup can continue when you lock the screen or switch apps." = "Backup can continue when you lock the screen or switch apps.";
 "Backup paused. Open LifeDrive to resume the unfinished upload." = "Backup paused. Open LePan to resume the unfinished upload.";
+"Backup reminders" = "Backup reminders";
+"Backup reminders could not be enabled. Try again in iPhone Settings." = "Backup reminders could not be enabled. Try again in iPhone Settings.";
 "Backup saved its progress and will continue in the background." = "Backup saved its progress and will continue in the background.";
 "Backup trash" = "Backup trash";
 "Backup trash emptied." = "Backup trash emptied.";
@@ -104,10 +112,18 @@
 "Browser" = "Browser";
 "Browser code replaced." = "Browser code replaced.";
 "Browser paired. Your drive will open automatically." = "Browser paired. Your drive will open automatically.";
+"Cache" = "Cache";
+"Cache cleared." = "Cache cleared.";
 "Camera access is needed to scan the browser code." = "Camera access is needed to scan the browser code.";
 "Camera unavailable" = "Camera unavailable";
 "Cancel" = "Cancel";
+"Cannot lock photo backup state." = "Cannot lock photo backup state.";
+"Cannot lock photo change index." = "Cannot lock photo change index.";
 "Cannot open a folder" = "Cannot open a folder";
+"Cannot open photo backup state." = "Cannot open photo backup state.";
+"Cannot open photo change index." = "Cannot open photo change index.";
+"Cannot save photo backup access ({0})." = "Cannot save photo backup access ({0}).";
+"Check your backup" = "Check your backup";
 "Checked" = "Checked";
 "Checking Photos access…" = "Checking Photos access…";
 "Checking for changes…" = "Checking for changes…";
@@ -136,11 +152,13 @@
 "Chromebook" = "Chromebook";
 "Chromium" = "Chromium";
 "Clear" = "Clear";
+"Clear cache" = "Clear cache";
 "Clear completed transfers from this activity list?" = "Clear completed transfers from this activity list?";
 "Clear filters" = "Clear filters";
 "Clear history" = "Clear history";
 "Clear search" = "Clear search";
 "Clear search and show this folder" = "Clear search and show this folder";
+"Clearing cache…" = "Clearing cache…";
 "Click a folder to enter it. Click a file to preview it." = "Click a folder to enter it. Click a file to preview it.";
 "Client certificates are not used" = "Client certificates are not used";
 "Close" = "Close";
@@ -153,6 +171,9 @@
 "Completed transfers cleared." = "Completed transfers cleared.";
 "Completed uploads are committed to the LifeDrive File MiMei, and this browser keeps a local cache for fast previews." = "Completed uploads are committed to the LePan File MiMei, and this browser keeps a local cache for fast previews.";
 "Computer" = "Computer";
+"Connect this device" = "Connect this device";
+"Connect this phone to your node to use files, backups, and device settings. Choose an identity file or paste an invitation in Set up users." = "Connect this phone to your node to use files, backups, and device settings. Choose an identity file or paste an invitation in Set up users.";
+"Connect to LifeDrive" = "Connect to LePan";
 "Connect to a node before changing its storage limit." = "Connect to a node before changing its storage limit.";
 "Connect to a node before changing the device name." = "Connect to a node before changing the device name.";
 "Connect to a node before changing your username." = "Connect to a node before changing your username.";
@@ -161,6 +182,7 @@
 "Connect to your node before downloading a file." = "Connect to your node before downloading a file.";
 "Connect to your node first" = "Connect to your node first";
 "Connect to your node first." = "Connect to your node first.";
+"Connecting photo-change backup to your node…" = "Connecting photo-change backup to your node…";
 "Connecting to your LifeDrive…" = "Connecting to your LePan…";
 "Connecting to your node for {0}…" = "Connecting to your node for {0}…";
 "Connecting to your node…" = "Connecting to your node…";
@@ -181,6 +203,7 @@
 "Copy the block your node printed, then tap Paste." = "Copy the block your node printed, then tap Paste.";
 "Copy the link manually: {0}" = "Copy the link manually: {0}";
 "Copy the password manually." = "Copy the password manually.";
+"Copy the private invitation generated in Step 1 and paste it into Node Identity on the previous screen, or import the identity file created in Step 1." = "Copy the private invitation generated in Step 1 and paste it into Node Identity on the previous screen, or import the identity file created in Step 1.";
 "Copy the selected link manually." = "Copy the selected link manually.";
 "Copy to Files" = "Copy to Files";
 "Copy to My files" = "Copy to My files";
@@ -220,6 +243,7 @@
 "DEVICE BACKUPS" = "DEVICE BACKUPS";
 "DOC" = "DOC";
 "Dad's voice — Sunday lunch.m4a" = "Dad's voice — Sunday lunch.m4a";
+"Daily" = "Daily";
 "Date" = "Date";
 "Decrease limit by 1 GB" = "Decrease limit by 1 GB";
 "Delete" = "Delete";
@@ -227,6 +251,7 @@
 "Delete forever" = "Delete forever";
 "Delete permanently" = "Delete permanently";
 "Delete this backup folder?" = "Delete this backup folder?";
+"Delete your data" = "Delete your data";
 "Delete {0} item{1}" = "Delete {0} item{1}";
 "Delete — move to Trash" = "Delete — move to Trash";
 "Deleted" = "Deleted";
@@ -259,6 +284,9 @@
 "Download" = "Download";
 "Download file" = "Download file";
 "Download limit" = "Download limit";
+"Download update {0}" = "Download update {0}";
+"Downloading LifeDrive update {0}" = "Downloading LePan update {0}";
+"Downloading update…" = "Downloading update…";
 "Downloading {0} · 0%" = "Downloading {0} · 0%";
 "Downloading {0} · {1}%" = "Downloading {0} · {1}%";
 "Downloading…" = "Downloading…";
@@ -293,6 +321,7 @@
 "Enter a whole number of gigabytes greater than zero." = "Enter a whole number of gigabytes greater than zero.";
 "Enter an opening limit" = "Enter an opening limit";
 "Enter the recovery secret saved separately from this backup." = "Enter the recovery secret saved separately from this backup.";
+"Every three days" = "Every three days";
 "Everything" = "Everything";
 "Everything in it goes to Backup Trash. Emptying that trash is what frees the space on your node." = "Everything in it goes to Backup Trash. Emptying that trash is what frees the space on your node.";
 "Everything this phone has backed up here goes to Backup Trash, and Auto sync starts the folder again on its next pass. Emptying that trash is what frees the space on your node." = "Everything this phone has backed up here goes to Backup Trash, and Auto sync starts the folder again on its next pass. Emptying that trash is what frees the space on your node.";
@@ -313,6 +342,7 @@
 "Files Trash" = "Files Trash";
 "Files access is not configured in this build." = "Files access is not configured in this build.";
 "Files are still changing. Pull to refresh again shortly." = "Files are still changing. Pull to refresh again shortly.";
+"Files are stored on the hard drive of the computer running LifeDrive. They are not copied to a third-party cloud." = "Files are stored on the hard drive of the computer running LePan. They are not copied to a third-party cloud.";
 "Files integration" = "Files integration";
 "Files land in" = "Files land in";
 "Files pagination" = "Files pagination";
@@ -339,11 +369,15 @@
 "GB" = "GB";
 "Generate" = "Generate";
 "Generate password" = "Generate password";
+"Get started in three steps" = "Get started in three steps";
 "Grid view" = "Grid view";
 "HOME" = "HOME";
 "Help" = "Help";
+"Help and support" = "Help and support";
 "Home" = "Home";
+"Home and remote access" = "Home and remote access";
 "Home videos" = "Home videos";
+"How LifeDrive works" = "How LePan works";
 "Identity changed" = "Identity changed";
 "Idle" = "Idle";
 "Import an invitation first." = "Import an invitation first.";
@@ -360,6 +394,7 @@
 "Inoku demo item\nName: {0}\n{1}\n" = "LePan demo item\nName: {0}\n{1}\n";
 "Inoku home" = "LePan home";
 "Inside Family photos" = "Inside Family photos";
+"Install LifeDrive on a computer" = "Install LePan on a computer";
 "Installed" = "Installed";
 "Interrupted before completion" = "Interrupted before completion";
 "Into {0}" = "Into {0}";
@@ -411,6 +446,7 @@
 "Just now" = "Just now";
 "KB" = "KB";
 "Keep" = "Keep";
+"Keep the computer on" = "Keep the computer on";
 "Keep this browser paired until it has been inactive for seven days. You can remove its access from My devices at any time." = "Keep this browser paired until it has been inactive for seven days. You can remove its access from My devices at any time.";
 "Keeping family memories close." = "Keeping family memories close.";
 "Keywords" = "Keywords";
@@ -425,6 +461,7 @@
 "Latest" = "Latest";
 "Latest file backed up" = "Latest file backed up";
 "Latest photo backed up" = "Latest photo backed up";
+"LePan Photo Backup" = "LePan Photo Backup";
 "Leither app ID" = "Leither app ID";
 "LifeDrive" = "LePan";
 "LifeDrive Files integration is disabled" = "LePan Files integration is disabled";
@@ -459,11 +496,13 @@
 "LifeDrive rejected inconsistent key identity" = "LePan rejected inconsistent key identity";
 "LifeDrive sign out" = "LePan sign out";
 "LifeDrive uploads" = "LePan uploads";
+"LifeDrive {0} is available. Download and install it now?" = "LePan {0} is available. Download and install it now?";
 "Limit" = "Limit";
 "Link copied to clipboard." = "Link copied to clipboard.";
 "Link revoked." = "Link revoked.";
 "Links you shared" = "Links you shared";
 "Linux PC" = "Linux PC";
+"Linux or Mac: install Node.js 18 or later and run the command below." = "Linux or Mac: install Node.js 18 or later and run the command below.";
 "List view" = "List view";
 "Loading" = "Loading";
 "Loading files for search…" = "Loading files for search…";
@@ -474,6 +513,7 @@
 "Loading your backups…" = "Loading your backups…";
 "Loading…" = "Loading…";
 "Local Owner" = "Local Owner";
+"Local backup discovery exceeded its time limit" = "Local backup discovery exceeded its time limit";
 "Local cache" = "Local cache";
 "Local network" = "Local network";
 "Local storage" = "Local storage";
@@ -534,6 +574,8 @@
 "No readable files or folders were dropped." = "No readable files or folders were dropped.";
 "No request links. Use Request files to make one." = "No request links. Use Request files to make one.";
 "No results" = "No results";
+"No server is currently providing the update package." = "No server is currently providing the update package.";
+"No update offered by this node" = "No update offered by this node";
 "No {0} backups listed" = "No {0} backups listed";
 "Nobody approved this device in time. Create a new invitation on a device you already use, then import it here." = "Nobody approved this device in time. Create a new invitation on a device you already use, then import it here.";
 "Node" = "Node";
@@ -541,6 +583,7 @@
 "Node certificate changed" = "Node certificate changed";
 "Node response exceeded its size limit" = "Node response exceeded its size limit";
 "Node unavailable" = "Node unavailable";
+"Node version" = "Node version";
 "None of the shared items could be read as files." = "None of the shared items could be read as files.";
 "Not bound" = "Not bound";
 "Not connected" = "Not connected";
@@ -551,10 +594,13 @@
 "Nothing to approve. Files sent over your request links wait here until you keep or discard them." = "Nothing to approve. Files sent over your request links wait here until you keep or discard them.";
 "Nothing to save. LifeDrive receives files, not text or links." = "Nothing to save. LePan receives files, not text or links.";
 "Nothing yet" = "Nothing yet";
+"Notification settings" = "Notification settings";
 "OK" = "OK";
 "OUTSIDE YOUR DRIVE" = "OUTSIDE YOUR DRIVE";
+"Off" = "Off";
 "Offline" = "Offline";
 "On a device you already use, open Settings → My devices, check the match code is the same, and approve. If no request is listed, pull the list down to refresh. This screen continues on its own." = "On a device you already use, open Settings → My devices, check the match code is the same, and approve. If no request is listed, pull the list down to refresh. This screen continues on its own.";
+"On the same Wi-Fi or local network, devices connect directly. For access away from home, forward the Leither port (4800 by default) on your router and allow it through the computer’s firewall. Windows and Mac setup configure the firewall automatically." = "On the same Wi-Fi or local network, devices connect directly. For access away from home, forward the Leither port (4800 by default) on your router and allow it through the computer’s firewall. Windows and Mac setup configure the firewall automatically.";
 "On your computer, open" = "On your computer, open";
 "On your phone: Settings → My devices → Pair a browser. This browser stays paired when you close or reopen it, until seven days without use. Remove it from My devices on your phone at any time." = "On your phone: Settings → My devices → Pair a browser. This browser stays paired when you close or reopen it, until seven days without use. Remove it from My devices on your phone at any time.";
 "Only approve a browser whose code you are scanning yourself. This session lasts 15 minutes." = "Only approve a browser whose code you are scanning yourself. This session lasts 15 minutes.";
@@ -563,6 +609,7 @@
 "Open" = "Open";
 "Open LifeDrive on your computer" = "Open LePan on your computer";
 "Open LifeDrive on your phone and scan this code. Approve this browser to open your drive; your phone’s identity stays on the phone." = "Open LePan on your phone and scan this code. Approve this browser to open your drive; your phone’s identity stays on the phone.";
+"Open LifeDrive to check for new photos and finish your backup." = "Open LifeDrive to check for new photos and finish your backup.";
 "Open Terminal" = "Open Terminal";
 "Open a shared link" = "Open a shared link";
 "Open content" = "Open content";
@@ -642,7 +689,18 @@
 "Photo access is off. Allow access in iPhone Settings to enable photo sync." = "Photo access is off. Allow access in iPhone Settings to enable photo sync.";
 "Photo access is unavailable. Enable Photos access in Android Settings." = "Photo access is unavailable. Enable Photos access in Android Settings.";
 "Photo access was removed. Enable photo sync again after allowing access." = "Photo access was removed. Enable photo sync again after allowing access.";
+"Photo backup is not enabled on this node." = "Photo backup is not enabled on this node.";
+"Photo backup keychain is unavailable." = "Photo backup keychain is unavailable.";
+"Photo backup shared storage is unavailable." = "Photo backup shared storage is unavailable.";
+"Photo change index is unavailable." = "Photo change index is unavailable.";
+"Photo changes are still being saved. Try again shortly." = "Photo changes are still being saved. Try again shortly.";
+"Photo library access is unavailable." = "Photo library access is unavailable.";
 "Photo locations are removed from backups until LifeDrive may read them." = "Photo locations are removed from backups until LePan may read them.";
+"Photo storage is unavailable" = "Photo storage is unavailable";
+"Photo-change backup could not connect. Check the node’s HTTPS setup and open LePan again." = "Photo-change backup could not connect. Check the node’s HTTPS setup and open LePan again.";
+"Photo-change backup is enabled. iOS can upload new photos while LePan is closed; timing is controlled by iOS." = "Photo-change backup is enabled. iOS can upload new photos while LePan is closed; timing is controlled by iOS.";
+"Photo-change backup is off." = "Photo-change backup is off.";
+"Photo-change backup needs iOS 26.5 or later and Full Access to Photos." = "Photo-change backup needs iOS 26.5 or later and Full Access to Photos.";
 "Photographs gathered from family devices." = "Photographs gathered from family devices.";
 "Photos" = "Photos";
 "Photos could not save this file. It may use an unsupported format. {0}" = "Photos could not save this file. It may use an unsupported format. {0}";
@@ -666,6 +724,7 @@
 "Previous item" = "Previous item";
 "Previous page" = "Previous page";
 "Primary navigation" = "Primary navigation";
+"Privacy policy" = "Privacy policy";
 "Private local File MiMei" = "Private local File MiMei";
 "Profile and account" = "Profile and account";
 "Profile content" = "Profile content";
@@ -693,6 +752,7 @@
 "Refresh this folder" = "Refresh this folder";
 "Refresh this page after the script finishes. The update button disappears when the locally published app reports v{0}." = "Refresh this page after the script finishes. The update button disappears when the locally published app reports v{0}.";
 "Remaining files will resume later." = "Remaining files will resume later.";
+"Reminds you when a full backup check has not completed. Successful checks reset the reminder. Stopping sync also pauses reminders." = "Reminds you when a full backup check has not completed. Successful checks reset the reminder. Stopping sync also pauses reminders.";
 "Remove access" = "Remove access";
 "Remove access for {0}? Copies already downloaded stay on that device." = "Remove access for {0}? Copies already downloaded stay on that device.";
 "Remove access?" = "Remove access?";
@@ -700,6 +760,7 @@
 "Remove this phone’s saved identity and stop backups. Files on the node stay there. Copies exported to other apps stay on this phone." = "Remove this phone’s saved identity and stop backups. Files on the node stay there. Copies exported to other apps stay on this phone.";
 "Remove transfer record" = "Remove transfer record";
 "Remove {0}" = "Remove {0}";
+"Removes downloaded media and previews from this phone. Your files, uploads, sync settings, and account are kept. Previews load again as needed." = "Removes downloaded media and previews from this phone. Your files, uploads, sync settings, and account are kept. Previews load again as needed.";
 "Rename" = "Rename";
 "Rename could not be completed on LifeDrive." = "Rename could not be completed on LePan.";
 "Rename device" = "Rename device";
@@ -807,6 +868,7 @@
 "Set up users" = "Set up users";
 "Set up your LifeDrive" = "Set up your LePan";
 "Settings" = "Settings";
+"Setup Instructions" = "Setup Instructions";
 "Share" = "Share";
 "Share browser URL" = "Share browser URL";
 "Share link" = "Share link";
@@ -833,6 +895,7 @@
 "Size" = "Size";
 "Size limit per file (MB)" = "Size limit per file (MB)";
 "Some backup folders could not be listed." = "Some backup folders could not be listed.";
+"Some cached files could not be removed. Try again." = "Some cached files could not be removed. Try again.";
 "Some destination folders could not be listed." = "Some destination folders could not be listed.";
 "Someone without LifeDrive can send files into one folder. Always password protected." = "Someone without LePan can send files into one folder. Always password protected.";
 "Sort" = "Sort";
@@ -854,6 +917,7 @@
 "Stored on LifeDrive" = "Stored on LePan";
 "Stored on LifeDrive · Direct Leither File path" = "Stored on LePan · Direct Leither File path";
 "Suggested from your drive" = "Suggested from your drive";
+"Support" = "Support";
 "Symbolic links are not synced." = "Symbolic links are not synced.";
 "Sync could not finish" = "Sync could not finish";
 "Sync interrupted. Retrying automatically…" = "Sync interrupted. Retrying automatically…";
@@ -901,10 +965,17 @@
 "The backup could not be read from LifeDrive." = "The backup could not be read from LePan.";
 "The backup could not be restored." = "The backup could not be restored.";
 "The backup list could not be refreshed." = "The backup list could not be refreshed.";
+"The backup reminder could not be scheduled. Turn reminders off and on to try again." = "The backup reminder could not be scheduled. Turn reminders off and on to try again.";
 "The browser cannot safely install private-node software by itself, so this version requires one terminal command." = "The browser cannot safely install private-node software by itself, so this version requires one terminal command.";
 "The change was saved, but its refreshed listing could not be loaded. Tap Refresh." = "The change was saved, but its refreshed listing could not be loaded. Tap Refresh.";
+"The computer running LifeDrive must stay powered on and connected to the network. Keep invitations and identity files private; anyone who has one may be able to access that personal drive." = "The computer running LePan must stay powered on and connected to the network. Keep invitations and identity files private; anyone who has one may be able to access that personal drive.";
 "The download was incomplete." = "The download was incomplete.";
 "The download was incomplete. Please try again." = "The download was incomplete. Please try again.";
+"The downloaded file is not the expected LifeDrive update." = "The downloaded file is not the expected LePan update.";
+"The downloaded update could not be installed." = "The downloaded update could not be installed.";
+"The downloaded update did not match the server checksum." = "The downloaded update did not match the server checksum.";
+"The downloaded update has another size." = "The downloaded update has another size.";
+"The downloaded update metadata is missing." = "The downloaded update metadata is missing.";
 "The drive changed. Refresh it before retrying; local files are preserved." = "The drive changed. Refresh it before retrying; local files are preserved.";
 "The drive was reset. Refreshing its contents; local files are safe." = "The drive was reset. Refreshing its contents; local files are safe.";
 "The dropped items could not be prepared for upload." = "The dropped items could not be prepared for upload.";
@@ -935,10 +1006,13 @@
 "The node did not confirm the saved file" = "The node did not confirm the saved file";
 "The node did not confirm the sync folder." = "The node did not confirm the sync folder.";
 "The node did not confirm the uploaded file." = "The node did not confirm the uploaded file.";
+"The node did not confirm this photo backup request." = "The node did not confirm this photo backup request.";
 "The node did not respond. Retrying…" = "The node did not respond. Retrying…";
 "The node did not return a file listing." = "The node did not return a file listing.";
 "The node has not completed setup" = "The node has not completed setup";
 "The node has not completed setup." = "The node has not completed setup.";
+"The node has not saved this photo yet." = "The node has not saved this photo yet.";
+"The node needs a valid secure photo upload address." = "The node needs a valid secure photo upload address.";
 "The node refused this change." = "The node refused this change.";
 "The node refused this download. Try again after reconnecting." = "The node refused this download. Try again after reconnecting.";
 "The node refused this request." = "The node refused this request.";
@@ -951,6 +1025,7 @@
 "The node returned an incomplete listing." = "The node returned an incomplete listing.";
 "The node returned an incomplete or different file range." = "The node returned an incomplete or different file range.";
 "The node returned an invalid video poster." = "The node returned an invalid video poster.";
+"The node returned an unexpected photo upload address." = "The node returned an unexpected photo upload address.";
 "The node returned an unreadable reply." = "The node returned an unreadable reply.";
 "The node returned another file range" = "The node returned another file range";
 "The node returned invalid upload progress." = "The node returned invalid upload progress.";
@@ -968,6 +1043,8 @@
 "The shared file could not be read." = "The shared file could not be read.";
 "The storage limit could not be saved on the Leither node." = "The storage limit could not be saved on the Leither node.";
 "The storage limit is unavailable. Check that Leither can read its datastore configuration." = "The storage limit is unavailable. Check that Leither can read its datastore configuration.";
+"The update download could not be started." = "The update download could not be started.";
+"The update download failed." = "The update download failed.";
 "There is not enough local storage to prepare this photo." = "There is not enough local storage to prepare this photo.";
 "There is nothing on the clipboard. Copy the identity block your node printed, then tap Paste again." = "There is nothing on the clipboard. Copy the identity block your node printed, then tap Paste again.";
 "These files were preserved when the drive changed. Download a copy to keep it or upload it again." = "These files were preserved when the drive changed. Download a copy to keep it or upload it again.";
@@ -1069,6 +1146,7 @@
 "Unchecked" = "Unchecked";
 "Unknown storage area." = "Unknown storage area.";
 "Unlock" = "Unlock";
+"Unlock the phone and open LePan to restore photo backup access." = "Unlock the phone and open LePan to restore photo backup access.";
 "Unreachable" = "Unreachable";
 "Unreadable RPC response" = "Unreadable RPC response";
 "Unsupported RPC reply tag: {0}" = "Unsupported RPC reply tag: {0}";
@@ -1077,15 +1155,19 @@
 "Up" = "Up";
 "Up to date." = "Up to date.";
 "Up to date. Checking again in a bit." = "Up to date. Checking again in a bit.";
+"Up to date. Checking again in one minute." = "Up to date. Checking again in one minute.";
 "Up to {0} MB per file · {1} files" = "Up to {0} MB per file · {1} files";
 "Up to {0} per file · {1} of {2} files left · expires {3}" = "Up to {0} per file · {1} of {2} files left · expires {3}";
+"Update" = "Update";
 "Update available" = "Update available";
+"Update downloaded. Complete the installation in Android." = "Update downloaded. Complete the installation in Android.";
 "Update the node’s household service to enable browser pairing." = "Update the node’s household service to enable browser pairing.";
 "Update your LifeDrive node before enabling Files integration." = "Update your LePan node before enabling Files integration.";
 "Update your LifeDrive node to enable upload-first backups." = "Update your LePan node to enable upload-first backups.";
 "Update your LifeDrive node to use separate Files and backup storage." = "Update your LePan node to use separate Files and backup storage.";
 "Update your app" = "Update your app";
 "Update your node’s identity service to keep this browser paired for seven days of inactivity." = "Update your node’s identity service to keep this browser paired for seven days of inactivity.";
+"Updates" = "Updates";
 "Upgrade command copied to clipboard." = "Upgrade command copied to clipboard.";
 "Upload a file or create a folder." = "Upload a file or create a folder.";
 "Upload complete" = "Upload complete";
@@ -1100,6 +1182,7 @@
 "Upload {0} file{1}" = "Upload {0} file{1}";
 "Uploading {0} shared file{1}…" = "Uploading {0} shared file{1}…";
 "Uploading {0} · {1}%" = "Uploading {0} · {1}%";
+"Uploads" = "Uploads";
 "Uploads queued. You can leave the app." = "Uploads queued. You can leave the app.";
 "Uploads stopped. They retry when you next open LifeDrive. {0}" = "Uploads stopped. They retry when you next open LePan. {0}";
 "Use Add my device in the mobile app to create this invitation." = "Use Add my device in the mobile app to create this invitation.";
@@ -1130,9 +1213,12 @@
 "Waiting for your file changes to finish." = "Waiting for your file changes to finish.";
 "Waiting to check for changes…" = "Waiting to check for changes…";
 "Waiting to upload…" = "Waiting to upload…";
+"Weekly" = "Weekly";
 "Where should it go?" = "Where should it go?";
+"Where your files live" = "Where your files live";
 "Wi-Fi only" = "Wi-Fi only";
 "Windows PC" = "Windows PC";
+"Windows or Mac: Download setup package from" = "Windows or Mac: Download setup package from";
 "XLS" = "XLS";
 "YOUR LIFEDRIVE" = "YOUR LIFEDRIVE";
 "YOUR PROFILE" = "YOUR PROFILE";
@@ -1148,10 +1234,12 @@
 "Your node could not be reached." = "Your node could not be reached.";
 "Your node did not confirm that this file was saved." = "Your node did not confirm that this file was saved.";
 "Your node is running an older LifeDrive that does not know how to sign a browser in. Update the node, then try again." = "Your node is running an older LePan that does not know how to sign a browser in. Update the node, then try again.";
+"Your node needs a secure photo upload address. Regular backup is still available." = "Your node needs a secure photo upload address. Regular backup is still available.";
 "Your node sent a reply LifeDrive could not read." = "Your node sent a reply LePan could not read.";
 "Your node stopped answering. Pull to try again.{0}" = "Your node stopped answering. Pull to try again.{0}";
 "Your node would not accept this identity. Check it was created on the node this phone is pointed at." = "Your node would not accept this identity. Check it was created on the node this phone is pointed at.";
 "Your phone creates its own device key. Add your other devices from Settings → My devices. Invitations expire. If you lose access to all your devices, contact the node operator." = "Your phone creates its own device key. Add your other devices from Settings → My devices. Invitations expire. If you lose access to all your devices, contact the node operator.";
+"Your private Cloud Drive." = "Your private Cloud Drive.";
 "Your profile could not be saved on the LifeDrive node." = "Your profile could not be saved on the LePan node.";
 "Your profile could not be saved. Open your profile and try again." = "Your profile could not be saved. Open your profile and try again.";
 "Your share links could not be loaded." = "Your share links could not be loaded.";
@@ -1171,6 +1259,7 @@
 "files" = "files";
 "folder" = "folder";
 "iOS Files" = "iOS Files";
+"iOS schedules automatic checks when background activity is available." = "iOS schedules automatic checks when background activity is available.";
 "image" = "image";
 "image read failed" = "image read failed";
 "invalid image" = "invalid image";
@@ -1267,56 +1356,3 @@
 "· used up" = "· used up";
 "“{0}” is asking to use your drive. Approve only if it shows the match code {1}." = "“{0}” is asking to use your drive. Approve only if it shows the match code {1}.";
 "← → to browse · Esc to close" = "← → to browse · Esc to close";
-"Support" = "Support";
-"Privacy policy" = "Privacy policy";
-"Delete your data" = "Delete your data";
-"Cache" = "Cache";
-"Clear cache" = "Clear cache";
-"Clearing cache…" = "Clearing cache…";
-"Cache cleared." = "Cache cleared.";
-"Some cached files could not be removed. Try again." = "Some cached files could not be removed. Try again.";
-"Removes downloaded media and previews from this phone. Your files, uploads, sync settings, and account are kept. Previews load again as needed." = "Removes downloaded media and previews from this phone. Your files, uploads, sync settings, and account are kept. Previews load again as needed.";
-
-/* Automatic backup and reminders */
-"iOS schedules automatic checks when background activity is available." = "iOS schedules automatic checks when background activity is available.";
-"Automatic checks are unavailable. Open LifeDrive to continue your backup." = "Automatic checks are unavailable. Open LifeDrive to continue your backup.";
-"Check your backup" = "Check your backup";
-"Open LifeDrive to check for new photos and finish your backup." = "Open LifeDrive to check for new photos and finish your backup.";
-"Backup reminders" = "Backup reminders";
-"Off" = "Off";
-"Daily" = "Daily";
-"Every three days" = "Every three days";
-"Weekly" = "Weekly";
-"Notification settings" = "Notification settings";
-"Reminds you when a full backup check has not completed. Successful checks reset the reminder. Stopping sync also pauses reminders." = "Reminds you when a full backup check has not completed. Successful checks reset the reminder. Stopping sync also pauses reminders.";
-"Allow notifications in iPhone Settings to receive backup reminders." = "Allow notifications in iPhone Settings to receive backup reminders.";
-"Backup reminders could not be enabled. Try again in iPhone Settings." = "Backup reminders could not be enabled. Try again in iPhone Settings.";
-"The backup reminder could not be scheduled. Turn reminders off and on to try again." = "The backup reminder could not be scheduled. Turn reminders off and on to try again.";
-
-/* Photos upload extension */
-"Photo-change backup is off." = "Photo-change backup is off.";
-"Photo-change backup needs iOS 26.5 or later and Full Access to Photos." = "Photo-change backup needs iOS 26.5 or later and Full Access to Photos.";
-"Connecting photo-change backup to your node…" = "Connecting photo-change backup to your node…";
-"Your node needs a secure photo upload address. Regular backup is still available." = "Your node needs a secure photo upload address. Regular backup is still available.";
-"Photo-change backup is enabled. iOS can upload new photos while LePan is closed; timing is controlled by iOS." = "Photo-change backup is enabled. iOS can upload new photos while LePan is closed; timing is controlled by iOS.";
-"Photo-change backup could not connect. Check the node’s HTTPS setup and open LePan again." = "Photo-change backup could not connect. Check the node’s HTTPS setup and open LePan again.";
-
-/* Setup instructions */
-"Connect to LifeDrive" = "Connect to LePan";
-"Your private Cloud Drive." = "Your private Cloud Drive.";
-"Setup Instructions" = "Setup Instructions";
-"Get started in three steps" = "Get started in three steps";
-"Install LifeDrive on a computer" = "Install LePan on a computer";
-"Windows or Mac: Download setup package from" = "Windows or Mac: Download setup package from";
-"Linux or Mac: install Node.js 18 or later and run the command below." = "Linux or Mac: install Node.js 18 or later and run the command below.";
-"Connect this device" = "Connect this device";
-"Copy the private invitation generated in Step 1 and paste it into Node Identity on the previous screen, or import the identity file created in Step 1." = "Copy the private invitation generated in Step 1 and paste it into Node Identity on the previous screen, or import the identity file created in Step 1.";
-"Add devices and people" = "Add devices and people";
-"After this device connects, open Settings → My devices. Add another device for the same person, or invite another person to create a separate private drive." = "After this device connects, open Settings → My devices. Add another device for the same person, or invite another person to create a separate private drive.";
-"How LifeDrive works" = "How LePan works";
-"Where your files live" = "Where your files live";
-"Files are stored on the hard drive of the computer running LifeDrive. They are not copied to a third-party cloud." = "Files are stored on the hard drive of the computer running LePan. They are not copied to a third-party cloud.";
-"Home and remote access" = "Home and remote access";
-"On the same Wi-Fi or local network, devices connect directly. For access away from home, forward the Leither port (4800 by default) on your router and allow it through the computer’s firewall. Windows and Mac setup configure the firewall automatically." = "On the same Wi-Fi or local network, devices connect directly. For access away from home, forward the Leither port (4800 by default) on your router and allow it through the computer’s firewall. Windows and Mac setup configure the firewall automatically.";
-"Keep the computer on" = "Keep the computer on";
-"The computer running LifeDrive must stay powered on and connected to the network. Keep invitations and identity files private; anyone who has one may be able to access that personal drive." = "The computer running LePan must stay powered on and connected to the network. Keep invitations and identity files private; anyone who has one may be able to access that personal drive.";

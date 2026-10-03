@@ -23,9 +23,10 @@ object Backups {
     private val scheduling = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val queueLock = Mutex()
     fun tag(scope: String) = "backups-$scope"
-    private fun constraints(prefs: android.content.SharedPreferences) = Constraints.Builder()
+    private fun constraintsBuilder(prefs: android.content.SharedPreferences) = Constraints.Builder()
         .setRequiredNetworkType(if (prefs.getBoolean("wifi", true)) NetworkType.UNMETERED else NetworkType.CONNECTED)
-        .setRequiresBatteryNotLow(true).setRequiresStorageNotLow(true).build()
+        .setRequiresBatteryNotLow(true).setRequiresStorageNotLow(true)
+    private fun constraints(prefs: android.content.SharedPreferences) = constraintsBuilder(prefs).build()
     private fun continuationDelay(context: Context): Long =
         if (context.getSystemService(BatteryManager::class.java).isCharging) 10 else 15 * 60
     private fun request(context: Context, credential: Credential, source: String, delaySeconds: Long = 0): OneTimeWorkRequest =
@@ -46,12 +47,15 @@ object Backups {
         val manager = WorkManager.getInstance(context)
         for (source in listOf("Photos", "Files")) {
             val name = "backup-${credential.scope}-$source"
-            if (!prefs.getBoolean(source, false)) { manager.cancelUniqueWork(name); manager.cancelUniqueWork("$name-now"); continue }
+            if (!prefs.getBoolean(source, false)) {
+                manager.cancelUniqueWork(name); manager.cancelUniqueWork("$name-now"); manager.cancelUniqueWork("$name-watch"); continue
+            }
             val data = workDataOf("scope" to credential.scope, "source" to source)
             manager.enqueueUniquePeriodicWork(name, ExistingPeriodicWorkPolicy.UPDATE,
                 PeriodicWorkRequestBuilder<BackupWorker>(6, TimeUnit.HOURS).setInitialDelay(6, TimeUnit.HOURS)
                     .setInputData(data).setConstraints(constraints(prefs)).setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 5, TimeUnit.HOURS)
                     .addTag(credential.scope).addTag(tag(credential.scope)).build())
+            if (source == "Photos") watch(context, credential.scope, successor = false)
             if (now || resume) scheduling.launch {
                 try { queueLock.withLock {
                     if (!prefs.getBoolean(source, false) || prefs.getBoolean("user-paused", false) ||
@@ -69,6 +73,26 @@ object Backups {
                 catch (e: Exception) { prefs.edit().putString("error-$source", e.message ?: L("Sync could not finish")).apply() }
             }
         }
+    }
+
+    /**
+     * A new photo or video starts a Photos pass about a minute later, once Wi-Fi and battery allow.
+     * Files folders have no change signal and stay on the periodic check. A content trigger fires
+     * once, so each watcher run queues its successor; any other run only makes sure one is waiting.
+     * The index finds what changed, so a pass started by media churn that holds nothing new is cheap.
+     */
+    internal fun watch(context: Context, scope: String, successor: Boolean) {
+        val prefs = context.getSharedPreferences("sync-$scope", Context.MODE_PRIVATE)
+        WorkManager.getInstance(context).enqueueUniqueWork("backup-$scope-Photos-watch",
+            if (successor) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.KEEP,
+            OneTimeWorkRequestBuilder<BackupWorker>()
+                .setInputData(workDataOf("scope" to scope, "source" to "Photos", "watch" to true))
+                .setConstraints(constraintsBuilder(prefs)
+                    .addContentUriTrigger(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true)
+                    .addContentUriTrigger(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, true)
+                    .setTriggerContentUpdateDelay(1, TimeUnit.MINUTES).setTriggerContentMaxDelay(10, TimeUnit.MINUTES).build())
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 5, TimeUnit.HOURS)
+                .addTag(scope).addTag(tag(scope)).build())
     }
 
     // Reaching the normal time budget is successful partial work, not a failed
@@ -90,6 +114,7 @@ object Backups {
         for (source in listOf("Photos", "Files")) {
             manager.cancelUniqueWork("backup-${credential.scope}-$source")
             manager.cancelUniqueWork("backup-${credential.scope}-$source-now")
+            manager.cancelUniqueWork("backup-${credential.scope}-$source-watch")
         }
     }
 
@@ -126,7 +151,7 @@ class BackupWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
         val lockFile = File(applicationContext.filesDir, "backup-$account-$source.lock")
         java.io.RandomAccessFile(lockFile, "rw").use { handle ->
             val lock = try { handle.channel.tryLock() } catch (_: java.nio.channels.OverlappingFileLockException) { null }
-            if (lock == null) return@withContext Result.success()
+            if (lock == null) { keepWatching(); return@withContext Result.success() }
             try { lock.use {
                 withTimeoutOrNull(8 * 60_000L) { withContext(BackgroundBackup()) { performPass() } } ?: run {
                     Backups.continuePass(applicationContext, validate(), source)
@@ -167,8 +192,13 @@ class BackupWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
         return lines[1] == legacy + item.revision.takeIf { it.isNotEmpty() }?.let { ":$it" }.orEmpty() ||
             (item.allowLegacyReceipt && lines[1] == legacy)
     }
+    /** Queued before the pass starts, so a photo taken during it is not missed. */
+    private fun keepWatching() {
+        if (source == "Photos") Backups.watch(applicationContext, account, successor = inputData.getBoolean("watch", false))
+    }
     private suspend fun performPass(): Result {
         val credential = validate()
+        keepWatching()
         val generation = ContentReset.generation(applicationContext, credential)
         val index = if (source == "Photos") PhotoChangeIndex(applicationContext, account, generation) else null
         return index.use { performIndexedPass(credential, generation, it) }

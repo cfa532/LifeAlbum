@@ -66,7 +66,7 @@ and backup-continuation fix; its version is independent of the node release.
 | Upload | Persistent WorkManager jobs, nonblocking picker handoff, progress notifications, automatic retries, server-confirmed offsets, final-save polling and original filenames |
 | Synced | Discover source folders across devices, including the existing `iOS/Photos` and `iOS/Files` archive layout; separate Backup Trash |
 | Auto sync | Consent per source, Android photo permissions, persistent selected-folder grants, unmetered-network policy, Sync now, cancellation, saved-copy receipts and dates |
-| Background backup | Independent WorkManager workers for Photos and Files, progress notifications, periodic checks, automatic retries and retained upload checkpoints |
+| Background backup | Independent WorkManager workers for Photos and Files, progress notifications, new-photo trigger, periodic checks, automatic retries and retained upload checkpoints |
 | Device management | Browser QR approval, invitation attachments, own-device invitations, user invitations, approval codes, rename, revoke, promotion, members |
 | Sharing | Managed file/folder links, expiry, opening limits, optional passwords, upload-request passwords, incoming delivery approval, link revocation |
 | Incoming shared links | `lifedrive://ipfs/...`, `lifedrive://share/...`, and matching HTTPS links; public resolution and pin/import to the user's node |
@@ -162,9 +162,14 @@ using up failure retries. Backup errors wait five hours between automatic retrie
 Manual Files upload retry policy is unchanged. Opening the app and Sync now recover waiting
 backup retries while leaving running work alone.
 Explicitly stopped sync, disabled sources, drive-reset confirmation, and Wi-Fi
-preferences remain respected. Six-hour periodic checks continue to discover new media
-while the app is closed. Android controls execution timing and
-quotas. Force-stopping the app in Android Settings prevents execution until it
+preferences remain respected. A new photo or video starts a Photos pass while the app
+is closed: a one-shot WorkManager job watches the MediaStore image and video URIs,
+waits one minute for changes to settle (ten at most) and runs under the same Wi-Fi and
+battery constraints. A content trigger fires once, so each watcher run queues its
+successor before it starts, and every other Photos run only makes sure one is waiting.
+Files folders have no change signal, so six-hour periodic checks remain their only
+background discovery and the recovery path for Photos. Android controls execution
+timing and quotas. Force-stopping the app in Android Settings prevents execution until it
 is opened again. Notifications are shown when notification permission is granted;
 denial does not prevent background work.
 
@@ -201,8 +206,9 @@ Android now follows the iOS incremental backup approach:
   copy on the node does not by itself cause reupload. A drive-content reset builds
   a new index; browser pull-to-refresh still fetches the node's current contents.
 
-Background scheduling remains WorkManager-controlled. The index does not promise
-an immediate upload when a new photo appears while the app is closed.
+Background scheduling remains WorkManager-controlled. A new photo starts a pass about
+a minute after it appears, once Wi-Fi and battery allow; the index keeps that pass cheap
+when media churn leaves nothing new. This is best effort, not an immediate guarantee.
 See the [MediaStore generation/version contract](https://developer.android.com/reference/android/provider/MediaStore).
 
 Validation: the direct release build and Android lint were run without tests.

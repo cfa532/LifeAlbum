@@ -148,14 +148,14 @@ function requestId() {
 // owner, and the identity file needed a secure origin for WebCrypto -- which a
 // node cannot offer without routing every byte through a gateway.
 const objectVersions=new Map<string,{logical_id:string;expected_revision:string}>();
-async function run<T>(entry: string, values: Record<string, unknown> = {}, args: unknown[] = []): Promise<T> {
+async function run<T>(entry: string, values: Record<string, unknown> = {}, args: unknown[] = [], binaryChunk = false): Promise<T> {
   const fields: Record<string, string> = {};
   for (const [key, value] of Object.entries(values)) fields[key] = String(value);
   const chunk = args[0] instanceof Uint8Array ? args[0] : undefined;
   const scope=`${householdScope()}:${householdGeneration()}:${fields.storage_area??"files"}:`;
   const path=fields.source_path??fields.trash_path??fields.path;
   if(["object_move","object_copy","object_trash","object_purge","trash_restore"].includes(entry)&&path)Object.assign(fields,objectVersions.get(scope+path)??{});
-  const result=await householdCall<T>(entry, fields, chunk);
+  const result=await householdCall<T>(entry, fields, chunk, binaryChunk);
   const data=result as {objects?:Array<Record<string,unknown>>;object?:Record<string,unknown>};
   for(const row of [...(data.objects??[]),...(data.object?[data.object]:[])])if(row.logical_id&&row.revision)objectVersions.set(scope+String(row.trash_path??row.path),{logical_id:String(row.logical_id),expected_revision:String(row.revision)});
   return result;
@@ -172,7 +172,7 @@ export async function probeLeitherNode(nodeID: string) {
   if (await rpc.GetVar("", "hostid") !== nodeID) throw new NodeTransportError(t("Node unavailable"));
 }
 
-export async function runPublic<T>(entry: string, values: Record<string, unknown> = {}): Promise<T> {
+export async function runPublic<T>(entry: string, values: Record<string, unknown> = {}, args: unknown[] = []): Promise<T> {
   if (!nodeUrl()) throw new NodeTransportError(t("Node unavailable"));
   requireLeitherRuntime();
   const request = {
@@ -184,7 +184,7 @@ export async function runPublic<T>(entry: string, values: Record<string, unknown
   };
   let envelope: Envelope<T>;
   const scope = householdScope();
-  try { envelope = (await client().RunMApp(entry, request, [])) as Envelope<T>; }
+  try { envelope = (await client().RunMApp(entry, request, args)) as Envelope<T>; }
   catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (message !== "error" && !/timeout/i.test(message)) { nodeResponded(scope); throw error; }
@@ -339,6 +339,9 @@ export async function uploadToLeither(
     chunk_size: number;
     min_chunk_size?: number;
     max_chunk_size?: number;
+    // 1 when the node takes a chunk as a binary argument, up to this size.
+    binary_chunks?: number;
+    binary_max_chunk_size?: number;
   }>("upload_begin", { content_generation:generation,
     parent_path: item.parentPath,
     name: file.name,
@@ -349,18 +352,18 @@ export async function uploadToLeither(
   });
   const uploadId = begun.upload_id;
   const scratchMid = begun.scratch_mid;
-  const minChunkSize = Math.max(
-    64 * 1024,
-    Math.min(1 * 1024 * 1024, Math.floor(Number(begun.min_chunk_size) || 256 * 1024)),
-  );
-  const maxChunkSize = Math.max(
-    minChunkSize,
-    Math.min(4 * 1024 * 1024, Math.floor(Number(begun.max_chunk_size) || 4 * 1024 * 1024)),
-  );
-  let chunkSize = Math.max(
-    minChunkSize,
-    Math.min(maxChunkSize, Math.floor(Number(begun.chunk_size) || 1 * 1024 * 1024)),
-  );
+  // A node that takes binary chunks starts at its own chunk size and adapts within what it
+  // advertises: doubling after a request under 1.5 s, halving after one over 4 s. The earlier
+  // rule wanted a reply under 500 ms, which no request achieves, so large files stayed small.
+  // Any other node keeps a fixed 2 MiB, as TweetWeb's attachment upload sends.
+  const binary = begun.binary_chunks === 1;
+  const minChunkSize = 256 * 1024;
+  const maxChunkSize = binary
+    ? Math.max(minChunkSize, Math.floor(Number(begun.binary_max_chunk_size) || 4 * 1024 * 1024))
+    : Math.min(2 * 1024 * 1024, Math.max(64 * 1024, Math.floor(Number(begun.max_chunk_size) || 4 * 1024 * 1024)));
+  let chunkSize = binary
+    ? Math.min(maxChunkSize, Math.max(minChunkSize, Math.floor(Number(begun.chunk_size) || 4 * 1024 * 1024)))
+    : maxChunkSize;
   let offset = 0;
   onProgress?.(1);
   try {
@@ -370,17 +373,16 @@ export async function uploadToLeither(
       const written = await run<{ next_offset: number }>("upload_write", { content_generation:generation,
         upload_id: uploadId,
         offset: String(offset),
-      }, [bytes]);
+      }, [bytes], binary);
       const nextOffset = Number(written.next_offset);
       if (!Number.isSafeInteger(nextOffset) || nextOffset <= offset || nextOffset > file.size) {
         throw new Error("lifedrive.upload.invalid_offset");
       }
       offset = nextOffset;
-      const chunkDuration = performance.now() - chunkStartedAt;
-      if (bytes.byteLength === chunkSize && chunkDuration < 500) {
-        chunkSize = Math.min(maxChunkSize, chunkSize * 2);
-      } else if (chunkDuration > 3000) {
-        chunkSize = Math.max(minChunkSize, Math.floor(chunkSize / 2));
+      if (binary) {
+        const chunkDuration = performance.now() - chunkStartedAt;
+        if (bytes.byteLength === chunkSize && chunkDuration < 1500) chunkSize = Math.min(maxChunkSize, chunkSize * 2);
+        else if (chunkDuration > 4000) chunkSize = Math.max(minChunkSize, Math.floor(chunkSize / 2));
       }
       onProgress?.(Math.max(2, Math.min(95, Math.round((offset / Math.max(1, file.size)) * 95))));
     }

@@ -52,12 +52,12 @@ class ListingChangedException : IllegalStateException(L("Files are still changin
 class DriveClient(private val context: Context, val identity: Credential, val area: String = "files") {
     private val objectVersions = java.util.concurrent.ConcurrentHashMap<String, Map<String, String>>()
     val household = HouseholdClient(identity, context)
-    suspend fun call(op: String, values: Map<String, String> = emptyMap(), chunk: ByteArray? = null): JSONObject {
+    suspend fun call(op: String, values: Map<String, String> = emptyMap(), chunk: ByteArray? = null, binaryChunk: Boolean = false): JSONObject {
         check(IdentityStore(context).load()?.scope == identity.scope) { L("This request belongs to another identity.") }
         if (identity.transport == "legacy") check(area == "files") { L("Pair a household node to use separate backup storage.") }
         val path = values["source_path"] ?: values["trash_path"] ?: values["path"]
         val expected = if (op in listOf("object_move", "object_copy", "object_trash", "object_purge", "trash_restore")) path?.let { objectVersions[it] }.orEmpty() else emptyMap()
-        val result = household.call(op, values + expected + mapOf("storage_area" to area, "operation_id" to (values["operation_id"] ?: java.util.UUID.randomUUID().toString())), chunk)
+        val result = household.call(op, values + expected + mapOf("storage_area" to area, "operation_id" to (values["operation_id"] ?: java.util.UUID.randomUUID().toString())), chunk, binaryChunk)
         (result.rows("objects") + listOfNotNull(result.optJSONObject("object"))).forEach { row ->
             if (row.has("logical_id") && row.has("revision")) objectVersions[row.optString("trash_path", row.optString("path"))] = mapOf("logical_id" to row.getString("logical_id"), "expected_revision" to row.getString("revision"))
         }
@@ -217,7 +217,14 @@ class DriveClient(private val context: Context, val identity: Credential, val ar
         if (checkpointKey != null) check(prefs.edit().putString(checkpointKey, JSONObject(handle.toString()).put("target_path", target).put("size", size).toString()).commit())
         var offset = handle.optLong("next_offset"); check(offset in 0..size)
         val maximum = handle.optInt("max_chunk_size", 4 * 1024 * 1024).coerceIn(262144, 4 * 1024 * 1024)
-        var chunkSize = if (area == "backups" || size <= maximum) maximum else 1024 * 1024
+        // A node that takes binary chunks advertises how large one may be. Files then start at 4 MiB and
+        // adapt within [256 KiB, that limit]: double after a request under 1.5 s, halve after one over 4 s.
+        // The earlier rule wanted a reply under 500 ms, which no request achieves, so large files stayed
+        // small. Other nodes keep a fixed 2 MiB for Files, as TweetWeb's attachment upload sends, and
+        // backups keep their own adaptive 4 MiB.
+        val binaryMaximum = if (handle.optInt("binary_chunks") == 1) handle.optInt("binary_max_chunk_size", 4 * 1024 * 1024).coerceIn(262144, 16 * 1024 * 1024) else 0
+        val adaptsFiles = area != "backups" && binaryMaximum > 0
+        var chunkSize = if (adaptsFiles) minOf(binaryMaximum, 4 * 1024 * 1024) else if (area == "backups" || size <= maximum) maximum else minOf(maximum, 2 * 1024 * 1024)
         try {
             RandomAccessFile(file, "r").use { input ->
                 progress(offset, size)
@@ -225,10 +232,13 @@ class DriveClient(private val context: Context, val identity: Credential, val ar
                     currentCoroutineContext().ensureActive(); input.seek(offset)
                     val bytes = ByteArray(minOf(chunkSize.toLong(), size - offset).toInt()); input.readFully(bytes)
                     val started = System.nanoTime()
-                    val written = call("upload_write", mapOf("upload_id" to uploadID, "offset" to offset.toString(), "kind" to kind(name), "finish_upload" to "0"), bytes)
+                    // A node that advertises binary_chunks takes the chunk as a binary argument instead of
+                    // base64 inside the sealed packet, which was 1.8x the chunk on the wire.
+                    val written = call("upload_write", mapOf("upload_id" to uploadID, "offset" to offset.toString(), "kind" to kind(name), "finish_upload" to "0"), bytes, handle.optInt("binary_chunks") == 1)
                     val next = written.getLong("next_offset"); check(next == offset + bytes.size && next <= size) { L("Invalid confirmed upload offset") }; offset = next
                     val elapsed = (System.nanoTime() - started) / 1_000_000
-                    if (elapsed < 500) chunkSize = minOf(maximum, chunkSize * 2) else if (elapsed > 3000) chunkSize = maxOf(262144, chunkSize / 2)
+                    if (area == "backups") { if (elapsed < 500) chunkSize = minOf(maximum, chunkSize * 2) else if (elapsed > 3000) chunkSize = maxOf(262144, chunkSize / 2) }
+                    else if (adaptsFiles) { if (bytes.size == chunkSize && elapsed < 1500) chunkSize = minOf(binaryMaximum, chunkSize * 2) else if (elapsed > 4000) chunkSize = maxOf(262144, chunkSize / 2) }
                     progress(offset, size)
                 }
             }

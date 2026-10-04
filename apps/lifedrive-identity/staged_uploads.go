@@ -20,8 +20,21 @@ func (rt *runtime) stagedPath(id string) string {
 
 // The upload journal is rewritten only when it differs from what is on disk.
 // Reads and other unrelated requests then cost no fsync here.
+//
+// A transfer in progress journals neither its offset nor its idle expiry: both
+// change with every chunk, and rewriting the journal per chunk cost two fsyncs
+// each time. The chunk is already fsynced into the spool file, so the file's
+// size is the durable offset; restoreUploadProgress rebuilds both at startup.
+// The journal therefore changes at begin and at acceptance, not per chunk.
 func (s *service) saveUploads() error {
-	data, err := json.MarshalIndent(s.uploads, "", "  ")
+	journal := make(map[string]upload, len(s.uploads))
+	for id, a := range s.uploads {
+		if a.Local && !a.Accepted {
+			a.Offset, a.Expires = 0, 0
+		}
+		journal[id] = a
+	}
+	data, err := json.MarshalIndent(journal, "", "  ")
 	if err == nil && bytes.Equal(data, s.uploadsOnDisk) {
 		return nil
 	}
@@ -34,6 +47,23 @@ func (s *service) saveUploads() error {
 	}
 	s.uploadsOnDisk = data
 	return nil
+}
+
+// Rebuilds what saveUploads leaves out for transfers that were still receiving
+// when the service stopped. The spool file holds exactly the bytes whose chunk
+// was fsynced; a missing file restarts the transfer from zero.
+func (s *service) restoreUploadProgress() {
+	for id, a := range s.uploads {
+		if !a.Local || a.Accepted {
+			continue
+		}
+		a.Offset = 0
+		if stat, err := os.Stat(s.runtime.stagedPath(id)); err == nil {
+			a.Offset = min(stat.Size(), a.Size)
+		}
+		a.Expires = now() + uploadIdleSeconds(a.Area)
+		s.uploads[id] = a
+	}
 }
 
 func (s *service) activeUploadCount() int {
@@ -159,7 +189,7 @@ func (s *service) stagedUpload(u *user, d *device, area string, r request) (any,
 	switch r.Op {
 	case "upload_write":
 		offset := parseInt64(r.Values["offset"], -1)
-		if a.Accepted || offset != a.Offset || len(r.Chunk) == 0 || len(r.Chunk) > uploadMaxChunkSize || int64(len(r.Chunk)) > a.Size-a.Offset {
+		if a.Accepted || offset != a.Offset || len(r.Chunk) == 0 || len(r.Chunk) > binaryChunkMaxSize || int64(len(r.Chunk)) > a.Size-a.Offset {
 			return nil, errors.New("invalid upload offset or size")
 		}
 		f, err := os.OpenFile(s.runtime.stagedPath(id), os.O_WRONLY, 0600)
@@ -291,7 +321,7 @@ func stagedState(a upload) string {
 func stagedBeginReply(id string, a upload) map[string]any {
 	return map[string]any{"upload_id": id, "target_path": a.Target, "target_parent_id": a.TargetParentID, "next_offset": a.Offset,
 		"chunk_size": uploadMaxChunkSize, "min_chunk_size": uploadMinChunkSize, "max_chunk_size": uploadMaxChunkSize,
-		"node_staging": 1, "storage_area": a.Area, "expires_in_seconds": uploadIdleSeconds(a.Area)}
+		"node_staging": 1, "binary_chunks": 1, "binary_max_chunk_size": binaryChunkMaxSize, "storage_area": a.Area, "expires_in_seconds": uploadIdleSeconds(a.Area)}
 }
 
 func stagedObject(a upload) map[string]any {

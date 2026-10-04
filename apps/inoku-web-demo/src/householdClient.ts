@@ -3,6 +3,7 @@ import { configureNodeConnection, nodeRequest, NodeTransportError, nodeResponded
 // Persist only this browser's approved session, never the phone's identity.
 import { sealHousehold } from "./householdTransport";
 import { ed25519 } from "@noble/curves/ed25519.js";
+import { sha256 } from "@noble/hashes/sha2.js";
 import { useNode, nodeUrl, LIFEDRIVE_APP_ID } from "./leitherRuntime";
 import { probeLeitherNode, runPublic } from "./leitherClient";
 export type HouseholdBinding = { user_id: string; device_id: string; node_id: string; endpoint: string; drive_mid: string; identity_mid: string; display_name: string; label?: string; administrator: boolean; manage_devices: boolean };
@@ -175,12 +176,16 @@ function readOnlyNodeOperation(op: string) {
   return ["identity.get", "content.state", "drive_list", "trash_list", "drive_search", "health", "profile_get",
     "storage_get", "devices.list", "household.members", "share_list", "pending_list", "file_read", "file.ticket", "access_check", "upload_status"].includes(op);
 }
-export async function householdCall<T = Record<string, unknown>>(op: string, values: Record<string, string> = {}, chunk?: Uint8Array): Promise<T> {
+// `binaryChunk` sends the chunk as a binary argument beside the packet instead
+// of base64 inside it, which made a 4 MiB chunk a 7.5 MB request. The signed
+// body names its SHA-256. Only a node that advertised `binary_chunks` in its
+// upload_begin reply understands that.
+export async function householdCall<T = Record<string, unknown>>(op: string, values: Record<string, string> = {}, chunk?: Uint8Array, binaryChunk = false): Promise<T> {
   startNodeConnection();
-  try { return await nodeRequest(readOnlyNodeOperation(op), () => householdCallOnce<T>(op,values,chunk)) }
-  catch(error){if(error instanceof ContentChanged && ["identity.get","content.state"].includes(op))return householdCallOnce<T>(op,values,chunk);throw error}
+  try { return await nodeRequest(readOnlyNodeOperation(op), () => householdCallOnce<T>(op,values,chunk,binaryChunk)) }
+  catch(error){if(error instanceof ContentChanged && ["identity.get","content.state"].includes(op))return householdCallOnce<T>(op,values,chunk,binaryChunk);throw error}
 }
-async function householdCallOnce<T>(op:string,values:Record<string,string>,chunk?:Uint8Array):Promise<T> {
+async function householdCallOnce<T>(op:string,values:Record<string,string>,chunk?:Uint8Array,binaryChunk=false):Promise<T> {
   const current = saved;
   if (!current) throw new Error(t("Pair this browser from your mobile app first."));
   if (current.binding && current.expiresAt && current.expiresAt <= Date.now()) {
@@ -195,7 +200,8 @@ async function householdCallOnce<T>(op:string,values:Record<string,string>,chunk
   if(values.content_generation!==undefined&&values.content_generation!==sent)throw new ContentChanged();
   values={...values,content_generation:sent,operation_id:values.operation_id??householdNonce()};
   const body: Record<string, unknown> = { op, values, node_id: current.invitation.node_id, nonce: householdNonce(), time: Math.floor(Date.now() / 1000) };
-  if (chunk) {
+  if (chunk && current.invitation.transport === "leither" && binaryChunk) body.chunk_sha256 = base64url(sha256(chunk));
+  else if (chunk) {
     let binary = ""; for (let offset = 0; offset < chunk.length; offset += 16384) binary += String.fromCharCode(...chunk.subarray(offset, offset + 16384));
     body.chunk = btoa(binary);
   }
@@ -204,7 +210,7 @@ async function householdCallOnce<T>(op:string,values:Record<string,string>,chunk
   if (current.invitation.transport === "leither") {
     await useNode(current.invitation.node_id);
     const sealed = sealHousehold(current.invitation.node_id,current.invitation.transport_key??"",{body:raw,device_key:current.publicKey,signature:base64url(signature)});
-    const result=sealed.open(await runPublic<{nonce:string;data:string}>("household_request", {packet:sealed.packet}));
+    const result=sealed.open(await runPublic<{nonce:string;data:string}>("household_request", {packet:sealed.packet}, body.chunk_sha256&&chunk?[chunk]:[]));
     return acceptResponse<T>(current, result, sent);
   }
   let response: Response;

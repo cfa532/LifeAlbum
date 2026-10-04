@@ -15,6 +15,7 @@ type householdStub struct {
 	HouseholdInfo       func() (string, error)                       `timeout:"5000"`
 	HouseholdClose      func() error                                 `timeout:"1000"`
 	HouseholdRequest    func(string) (string, error)                 `timeout:"60000"`
+	HouseholdChunk      func(string, []byte) (string, error)         `timeout:"60000"`
 	HouseholdFile       func(string, int64) (string, error)          `timeout:"60000"`
 	HouseholdLinkUpload func(string) (string, error)                 `timeout:"60000"`
 }
@@ -55,6 +56,17 @@ func entryHouseholdRequest(c *ctx) (any, error) {
 	}
 	rpc := householdClient()
 	defer rpc.HouseholdClose()
+	// An upload chunk travels beside the sealed packet as an encrypted binary
+	// argument. Inside the packet it cost base64 twice, so a 4 MiB chunk was a
+	// 7.5 MB request. Any other request carries no argument.
+	if len(c.args) > 0 {
+		chunk, err := chunkArg(c.args)
+		if err != nil || len(chunk) == 0 || len(chunk) > binaryChunkMaxSize {
+			return nil, fmt.Errorf("invalid household chunk")
+		}
+		raw, err := rpc.HouseholdChunk(packet, chunk)
+		return householdResponse(raw, err)
+	}
 	raw, err := rpc.HouseholdRequest(packet)
 	return householdResponse(raw, err)
 }

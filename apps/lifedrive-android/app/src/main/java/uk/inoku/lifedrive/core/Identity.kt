@@ -76,10 +76,10 @@ class HouseholdClient(val credential: Credential, private val context: Context) 
             catch (_: HttpStatusException) { /* An HTTP refusal still proves node access. */ }
         }
     }
-    suspend fun call(op: String, values: Map<String, String> = emptyMap(), chunk: ByteArray? = null): JSONObject {
-        return NodeConnection.request(credential.scope, NodeConnection.readOnly(op)) { callOnce(op, values, chunk) }
+    suspend fun call(op: String, values: Map<String, String> = emptyMap(), chunk: ByteArray? = null, binaryChunk: Boolean = false): JSONObject {
+        return NodeConnection.request(credential.scope, NodeConnection.readOnly(op)) { callOnce(op, values, chunk, binaryChunk) }
     }
-    private suspend fun callOnce(op: String, values: Map<String, String>, chunk: ByteArray?): JSONObject {
+    private suspend fun callOnce(op: String, values: Map<String, String>, chunk: ByteArray?, binaryChunk: Boolean): JSONObject {
         currentCoroutineContext().ensureActive()
         // Yield before timestamping/signing: waiting afterward can expire the request.
         MediaReadPriority.awaitBackgroundTurn()
@@ -87,7 +87,11 @@ class HouseholdClient(val credential: Credential, private val context: Context) 
         if (contentGeneration != ContentReset.generation(context, credential)) throw ContentResetException()
         val body = obj("op" to op, "node_id" to credential.node, "time" to System.currentTimeMillis() / 1000,
             "nonce" to b64(randomBytes(24)), "values" to JSONObject(values + ("content_generation" to contentGeneration.toString())))
-        chunk?.let { body.put("chunk", Base64.getEncoder().encodeToString(it)) }
+        // A binary chunk leaves the signed body and travels as a binary argument beside the packet;
+        // the body names its SHA-256 so the device signature still covers it.
+        val binary = chunk != null && binaryChunk && credential.transport == "leither"
+        if (binary) body.put("chunk_sha256", b64(java.security.MessageDigest.getInstance("SHA-256").digest(chunk)))
+        else chunk?.let { body.put("chunk", Base64.getEncoder().encodeToString(it)) }
         val bytes = body.toString().toByteArray()
         val key = Ed25519PrivateKeyParameters(credential.seed, 0)
         val signed = "lifedrive-request/v1\n".toByteArray() + bytes
@@ -96,7 +100,7 @@ class HouseholdClient(val credential: Credential, private val context: Context) 
         val reply = if (credential.transport == "leither") {
             val envelope = Envelope(credential.node, credential.transportKey, obj("body" to body.toString(), "device_key" to publicKey, "signature" to b64(signature)))
             envelope.open(Http.run(resolver.current(), "household_request", mapOf("packet" to envelope.packet),
-                onResponse = { NodeConnection.responded(credential.scope) }))
+                listOfNotNull(if (binary) chunk else null), onResponse = { NodeConnection.responded(credential.scope) }))
         } else {
             JSONObject(Http.request(credential.endpoint + "/v1/request", bytes,
                 mapOf("Content-Type" to "application/json", "X-LifeDrive-Key" to publicKey, "X-LifeDrive-Signature" to b64(signature)),

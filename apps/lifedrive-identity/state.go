@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -213,12 +214,23 @@ func loadState(path, node string) (*state, error) {
 	}
 	return s, nil
 }
+
+// An unchanged state is not rewritten: a request that changed nothing durable
+// (an upload chunk from a native device) pays no fsync here.
 func (s *service) save() error {
-	err := atomicJSON(filepath.Join(s.cfg.StateDir, "state.json"), s.state)
+	data, err := json.MarshalIndent(s.state, "", "  ")
+	if err == nil && bytes.Equal(data, s.stateOnDisk) {
+		return nil
+	}
+	if err == nil {
+		err = atomicBytes(filepath.Join(s.cfg.StateDir, "state.json"), data)
+	}
 	if err != nil {
 		s.fatal = true
+		return err
 	}
-	return err
+	s.stateOnDisk = data
+	return nil
 }
 func (s *service) audit(actor, target, action string) {
 	s.state.Events = append(s.state.Events, event{now(), actor, target, action})

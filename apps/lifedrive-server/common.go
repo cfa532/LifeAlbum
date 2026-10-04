@@ -11,7 +11,7 @@ import (
 
 const (
 	apiVersion    = "v1"
-	serverVersion = "0.7.50"
+	serverVersion = "0.7.51"
 	driveID       = "lifeDrive"
 	driveExt      = "lifedrive.app-drive/v1"
 	driveWorkRoot = "/appDrive"
@@ -35,6 +35,9 @@ const (
 	uploadMinChunkSize     = 256 * 1024
 	uploadInitialChunkSize = 1 * 1024 * 1024
 	uploadMaxChunkSize     = 4 * 1024 * 1024
+	// The largest chunk the household relay passes on as a binary argument; see
+	// binaryChunkMaxSize in the identity service.
+	binaryChunkMaxSize = 16 * 1024 * 1024
 )
 
 func (c *ctx) str(name string) string { return c.req[name] }

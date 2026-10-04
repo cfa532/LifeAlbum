@@ -69,7 +69,7 @@ actor DriveClient {
     /// names the session drops it, so the next call opens a new one rather than
     /// repeating a dead sid.
     private func run(_ entry: String, _ values: [String: String] = [:], arguments: [HproseValue] = [],
-                     timeout: TimeInterval = 45) async throws -> [String: HproseValue] {
+                     timeout: TimeInterval = 45, binaryChunk: Bool = false) async throws -> [String: HproseValue] {
         var values = values
         if values["operation_id"] == nil { values["operation_id"] = UUID().uuidString }
         if ["object_move", "object_copy", "object_trash", "object_purge", "trash_restore"].contains(entry),
@@ -78,7 +78,7 @@ actor DriveClient {
         }
         let fields = values
         do {
-            if household != nil { return try await attempt(entry, fields, arguments: arguments, timeout: timeout) }
+            if household != nil { return try await attempt(entry, fields, arguments: arguments, timeout: timeout, binaryChunk: binaryChunk) }
             return try await NodeConnection.shared.request(node: reachabilityNodeID, readOnly: NodeConnection.readOnly(entry)) {
                 try await self.attempt(entry, fields, arguments: arguments, timeout: timeout)
             }
@@ -125,12 +125,12 @@ actor DriveClient {
 
     /// One try, on whatever address is currently resolved.
     private func attempt(_ entry: String, _ values: [String: String], arguments: [HproseValue],
-                         timeout: TimeInterval) async throws -> [String: HproseValue] {
+                         timeout: TimeInterval, binaryChunk: Bool = false) async throws -> [String: HproseValue] {
         if let household {
             let chunk: Data? = arguments.first.flatMap { if case .bytes(let data) = $0 { return data }; return nil }
             var scoped = values
             scoped["storage_area"] = storageArea
-            let result = try await household.call(entry, scoped, chunk: chunk)
+            let result = try await household.call(entry, scoped, chunk: chunk, binaryChunk: binaryChunk)
             guard !(storageArea == "backups" || ["drive_open", "drive_list", "access_check", "trash_list", "upload_begin", "upload_complete"].contains(entry)) || result["storage_area"]?.stringValue == storageArea else { throw HouseholdError(L("Update your LifeDrive node to use separate Files and backup storage.")) }
             let rows = (result["objects"]?.listValue ?? []) + (result["object"].map { [$0] } ?? [])
             for row in rows {
@@ -426,7 +426,16 @@ actor DriveClient {
         }
         let minimum = Int(begun["min_chunk_size"]?.intValue ?? 262_144)
         let maximum = Int(begun["max_chunk_size"]?.intValue ?? 4 << 20)
-        var chunkSize = stagesBackupsOnNode ? maximum : max(minimum, min(maximum, Int(begun["chunk_size"]?.intValue ?? 1 << 20)))
+        // A node that takes binary chunks advertises how large one may be. Files then start at 4 MiB and
+        // adapt within [256 KiB, that limit]: double after a request under 1.5 s, halve after one over 4 s.
+        // The earlier rule wanted a reply under 500 ms, which no request achieves, so large files stayed
+        // small. Other nodes keep a fixed 2 MiB for Files, as TweetWeb's attachment upload sends, and
+        // backups keep their own adaptive size.
+        let binaryMaximum = begun["binary_chunks"]?.intValue == 1
+            ? min(16 << 20, max(262_144, Int(begun["binary_max_chunk_size"]?.intValue ?? 4 << 20))) : 0
+        let adaptsFiles = !stagesBackupsOnNode && binaryMaximum > 0
+        var chunkSize = adaptsFiles ? min(binaryMaximum, 4 << 20)
+            : stagesBackupsOnNode ? maximum : max(minimum, min(maximum, 2 << 20))
         // A small photo fits in the node's existing request limit. Avoid a
         // fresh round trip for each 1 MB when one bounded request is enough.
         if household != nil, size > 0, size <= Int64(maximum) {
@@ -448,14 +457,19 @@ actor DriveClient {
                     "upload_id": uploadID, "offset": String(offset),
                     "finish_upload": finalChunk ? "1" : "0", "kind": kind,
                     "defer_conversion": storageArea == "backups" ? "1" : "0",
-                ], arguments: [.bytes(chunk)], timeout: 600)
+                ], arguments: [.bytes(chunk)], timeout: 600, binaryChunk: begun["binary_chunks"]?.intValue == 1)
                 guard let next = written["next_offset"]?.intValue, next > offset, next <= size else {
                     throw LifeDriveError.node("lifedrive.upload.invalid_offset")
                 }
                 offset = next
                 let elapsed = Date().timeIntervalSince(startedAt)
-                if chunk.count == chunkSize && elapsed < 0.5 { chunkSize = min(maximum, chunkSize * 2) }
-                else if elapsed > 3 { chunkSize = max(minimum, chunkSize / 2) }
+                if stagesBackupsOnNode {
+                    if chunk.count == chunkSize && elapsed < 0.5 { chunkSize = min(maximum, chunkSize * 2) }
+                    else if elapsed > 3 { chunkSize = max(minimum, chunkSize / 2) }
+                } else if adaptsFiles {
+                    if chunk.count == chunkSize && elapsed < 1.5 { chunkSize = min(binaryMaximum, chunkSize * 2) }
+                    else if elapsed > 4 { chunkSize = max(262_144, chunkSize / 2) }
+                }
                 progress(Double(offset) / Double(max(1, size)))
                 await confirmedProgress?(offset, size)
                 if finalChunk, ["staged", "committed"].contains(written["storage_state"]?.stringValue ?? ""),

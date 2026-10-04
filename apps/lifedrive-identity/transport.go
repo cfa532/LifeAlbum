@@ -68,6 +68,13 @@ func tunnelAEAD(shared, client, server []byte, node, direction string) (cipher.A
 	}
 	return cipher.NewGCM(block)
 }
+
+// plainChunkKey carries an upload chunk that the MApp delivered as a binary
+// argument beside the sealed packet. It is not encrypted: the signed body names
+// its SHA-256 (see handle), which keeps it tamper-proof without base64 inside
+// the packet, where a 4 MiB chunk became a 7.5 MB request.
+type plainChunkKey struct{}
+
 func (s *service) sealed(w http.ResponseWriter, r *http.Request) {
 	if r.Method != "POST" {
 		w.WriteHeader(405)

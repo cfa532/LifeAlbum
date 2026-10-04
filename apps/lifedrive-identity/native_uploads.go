@@ -39,6 +39,11 @@ const (
 	uploadMinChunkSize     = 256 * 1024
 	uploadInitialChunkSize = 1 * 1024 * 1024
 	uploadMaxChunkSize     = 4 * 1024 * 1024
+	// What a binary_chunks client may send in one request. Advertised separately
+	// from max_chunk_size, which stays 4 MiB for clients that put the chunk in
+	// base64 inside the packet: some have no upper clamp of their own and would
+	// otherwise grow past the request limit.
+	binaryChunkMaxSize = 16 * 1024 * 1024
 )
 
 type uploadBackupJob struct {

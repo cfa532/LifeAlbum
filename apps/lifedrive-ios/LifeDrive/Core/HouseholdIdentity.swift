@@ -128,13 +128,13 @@ actor HouseholdClient {
         }
     }
 
-    func call(_ op: String, _ values: [String: String] = [:], chunk: Data? = nil) async throws -> [String: HproseValue] {
+    func call(_ op: String, _ values: [String: String] = [:], chunk: Data? = nil, binaryChunk: Bool = false) async throws -> [String: HproseValue] {
         try await NodeConnection.shared.request(node: credential.nodeID, readOnly: NodeConnection.readOnly(op)) {
-            try await self.callOnce(op, values, chunk: chunk)
+            try await self.callOnce(op, values, chunk: chunk, binaryChunk: binaryChunk)
         }
     }
 
-    private func callOnce(_ op: String, _ values: [String: String], chunk: Data?) async throws -> [String: HproseValue] {
+    private func callOnce(_ op: String, _ values: [String: String], chunk: Data?, binaryChunk: Bool) async throws -> [String: HproseValue] {
 
         guard credential.userID.isEmpty || contentGeneration == ContentReset.generation(credential) else { throw CancellationError() }
         var values = values
@@ -147,7 +147,13 @@ actor HouseholdClient {
         let transfer = credential.transportMode == "leither" && op == "upload_write" && values["storage_area"] == "backups"
             ? BackupTransferContext.policy : nil
         if transfer != nil { body["expires_at"] = issuedAt + 15 * 60 }
-        if let chunk { body["chunk"] = chunk.base64EncodedString() }
+        // A binary chunk leaves the signed body and travels as a binary argument beside the packet;
+        // the body names its SHA-256 so the device signature still covers it.
+        let sendsBinary = chunk != nil && binaryChunk && credential.transportMode == "leither"
+        if let chunk {
+            if sendsBinary { body["chunk_sha256"] = encodeBase64URL(Data(SHA256.hash(data: chunk))) }
+            else { body["chunk"] = chunk.base64EncodedString() }
+        }
         let bytes = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
         var signed = Data("lifedrive-request/v1\n".utf8); signed.append(bytes)
         if credential.transportMode == "leither" {
@@ -170,7 +176,8 @@ actor HouseholdClient {
                 // Do not put plain media, signing keys, or unrelated mutations
                 // into the system's background request queue.
                 let envelope = try await HproseClient(endpoint: node, timeout: 60, reachabilityNodeID: credential.nodeID,
-                    backupTransfer: transfer).runMApp("household_request", request: ["packet": sealed.packet])
+                    backupTransfer: transfer).runMApp("household_request", request: ["packet": sealed.packet],
+                                  arguments: sendsBinary ? [HproseValue.bytes(chunk!)] : [])
                 let result = try sealed.open(envelope)
                 try await ContentReset.accept(result, credential: credential, sent: contentGeneration)
                 guard result["success"] as? Bool == true, let data = result["data"] as? [String: Any] else {

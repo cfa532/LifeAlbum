@@ -64,7 +64,11 @@ type service struct {
 	driveLocks  map[string]*sync.Mutex
 	uploadBusy  map[string]bool
 	// The upload journal as last written, so an unchanged one is not rewritten.
-	uploadsOnDisk    []byte
+	uploadsOnDisk []byte
+	// state.json as last written, so an unchanged state is not rewritten.
+	stateOnDisk []byte
+	// Nonces of upload_write requests. Kept in memory only: see handle.
+	chunkNonces      map[string]int64
 	uploadAdmissions int
 	lastIngress      time.Time
 	// commitWake wakes the catalog worker when there is work for it.
@@ -79,6 +83,10 @@ type request struct {
 	ExpiresAt int64             `json:"expires_at,omitempty"`
 	Values    map[string]string `json:"values"`
 	Chunk     []byte            `json:"chunk,omitempty"`
+	// ChunkSHA256 (base64url) is how a binary chunk is covered by the device
+	// signature without being inside the signed JSON: the chunk travels as a
+	// binary argument beside the packet, and the signed body names its digest.
+	ChunkSHA256 string `json:"chunk_sha256,omitempty"`
 }
 type upload struct {
 	UploadToken                                     string
@@ -290,6 +298,7 @@ func start(path string, issue bool, reviewName string) error {
 			return errors.New("invalid upload recovery state")
 		}
 		s.uploadsOnDisk = stored
+		s.restoreUploadProgress()
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
@@ -406,6 +415,22 @@ func (s *service) handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	key := base64.RawURLEncoding.EncodeToString(pk)
+	// A chunk delivered beside the sealed packet counts only if the signed body
+	// names its digest; otherwise anyone able to replace the argument could
+	// substitute different bytes under a valid signature.
+	binaryChunk, _ := r.Context().Value(plainChunkKey{}).([]byte)
+	switch {
+	case req.ChunkSHA256 == "" && binaryChunk != nil, req.ChunkSHA256 != "" && (len(req.Chunk) != 0 || len(binaryChunk) == 0):
+		failure(w, errors.New("invalid chunk"))
+		return
+	case req.ChunkSHA256 != "":
+		sum := sha256.Sum256(binaryChunk)
+		if base64.RawURLEncoding.EncodeToString(sum[:]) != req.ChunkSHA256 {
+			failure(w, errors.New("invalid chunk"))
+			return
+		}
+		req.Chunk = binaryChunk
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.fatal {
@@ -414,26 +439,42 @@ func (s *service) handle(w http.ResponseWriter, r *http.Request) {
 	}
 	// Persist nonce consumption before any external side effect. Replays after a
 	// crash are rejected, while an operation can resume with a fresh signed nonce.
-	for n, expiry := range s.state.Nonces {
+	//
+	// upload_write is the exception: it is the one request sent once per chunk,
+	// and persisting its nonce cost two fsynced state writes per chunk. Its
+	// nonces stay in memory, which still rejects a replay while the process
+	// lives. A replay after a restart can only re-send a chunk the device itself
+	// signed, and the offset check rejects it unless that exact chunk never
+	// reached the disk, in which case writing it completes the original intent.
+	nonces := s.state.Nonces
+	if req.Op == "upload_write" {
+		if s.chunkNonces == nil {
+			s.chunkNonces = map[string]int64{}
+		}
+		nonces = s.chunkNonces
+	}
+	for n, expiry := range nonces {
 		if expiry < now() {
-			delete(s.state.Nonces, n)
+			delete(nonces, n)
 		}
 	}
 	nonceKey := digest(key + ":" + req.Nonce)
-	if _, exists := s.state.Nonces[nonceKey]; exists {
+	if _, exists := nonces[nonceKey]; exists {
 		failure(w, errors.New("request already used"))
 		return
 	}
-	if len(s.state.Nonces) > 10000 {
+	if len(nonces) > 10000 {
 		failure(w, errors.New("node busy; retry shortly"))
 		return
 	}
 	// Keep the nonce until after this particular signed request expires.
-	s.state.Nonces[nonceKey] = validUntil + 30
-	if err = s.save(); err != nil {
-		s.fatal = true
-		failure(w, errors.New("identity storage unavailable"))
-		return
+	nonces[nonceKey] = validUntil + 30
+	if req.Op != "upload_write" {
+		if err = s.save(); err != nil {
+			s.fatal = true
+			failure(w, errors.New("identity storage unavailable"))
+			return
+		}
 	}
 	if req.Values == nil {
 		req.Values = map[string]string{}

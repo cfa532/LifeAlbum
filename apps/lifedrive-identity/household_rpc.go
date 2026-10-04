@@ -22,7 +22,7 @@ import (
 func (s *service) householdRPC() http.Handler {
 	rpcws.RegisterHandler()
 	rpc := core.NewService()
-	rpc.MaxRequestLength = 10 * 1024 * 1024
+	rpc.MaxRequestLength = binaryChunkMaxSize + 1024*1024
 	slots := make(chan struct{}, 8)
 	rpc.AddFunction(func() (string, error) {
 		value, err := json.Marshal(map[string]any{"node_id": s.cfg.NodeID, "app_id": s.cfg.AppID, "transport_key": base64.RawURLEncoding.EncodeToString(s.tunnelKey.PublicKey().Bytes()), "browser_pairing": 1, "browser_idle_seconds": browserSessionIdleSeconds})
@@ -81,6 +81,33 @@ func (s *service) householdRPC() http.Handler {
 		}
 		return response.Body.String(), nil
 	}, "HouseholdRequest")
+	// The same sealed request with its chunk delivered as a binary argument
+	// rather than base64 inside the packet; see plainChunkKey.
+	rpc.AddFunction(func(ctx context.Context, packet string, chunk []byte) (string, error) {
+		touch(ctx)
+		defer touch(ctx)
+		select {
+		case slots <- struct{}{}:
+		default:
+			return "", errors.New("household service busy")
+		}
+		defer func() { <-slots }()
+		if len(packet) == 0 || len(packet) > 64*1024 || len(chunk) == 0 || len(chunk) > binaryChunkMaxSize {
+			return "", errors.New("invalid household request size")
+		}
+		ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+		defer cancel()
+		request, err := http.NewRequestWithContext(context.WithValue(ctx, plainChunkKey{}, chunk), "POST", "http://localhost/v1/sealed", bytes.NewBufferString(packet))
+		if err != nil {
+			return "", err
+		}
+		response := &transportResponse{header: make(http.Header)}
+		s.sealed(response, request)
+		if !json.Valid(response.Body.Bytes()) {
+			return "", errors.New("invalid household request")
+		}
+		return response.Body.String(), nil
+	}, "HouseholdChunk")
 	rpc.AddFunction(func(ctx context.Context, token string, offset int64) (string, error) {
 		touch(ctx)
 		defer touch(ctx)

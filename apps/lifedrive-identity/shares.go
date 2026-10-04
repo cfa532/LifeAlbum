@@ -263,10 +263,12 @@ func (rt *runtime) publishManagedShare(u *user, r managedShare, sourceCID string
 	}
 	stage := shareStage(r)
 	done = sharePhase("publish", "stage_mkdir")
-	err = rt.rpc.FilesMkdir(sid, stage, true)
+	// FilesMkdir's boolean controls flushing, not parent creation. A fresh
+	// node may not have /lifedrive-shares yet; create each ancestor explicitly.
+	_, err = rt.ensureDirectory(sid, stage)
 	done()
 	if err != nil {
-		return mid, "", "", err
+		return mid, "", "", fmt.Errorf("lifedrive.share.stage_failed: %w", err)
 	}
 	done = sharePhase("publish", "copy")
 	err = rt.rpc.FilesCopy(sid, source, stage+"/"+baseName(r.Path), false)

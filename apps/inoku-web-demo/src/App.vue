@@ -775,9 +775,14 @@ async function onProfileAvatar(event:Event){
 // stay out of the URL. share_open resolves it after checking expiry and the
 // distinct-browser count, then returns the locator the page reads over /mm/.
 function formatShareExpiry(value:string){const parsed=Date.parse(value);return Number.isFinite(parsed)?new Date(parsed).toLocaleString(language.value):value}
+function shareNodeId(){return [nodeId.value,linkedNodeId()].find(isNodeId)??""}
 function shareLinkFor(token:string){
-  const node=nodeId.value||linkedNodeId();
-  if(!demoMode&&isNodeId(node))return `https://lepan.org/share/${encodeURIComponent(token)}?n=${encodeURIComponent(node)}`;
+  if(!demoMode){
+    const node=shareNodeId();
+    // The public client resolves the sender's node; never give a recipient
+    // the owner's LAN address or node-hosted application path.
+    return node?`http://drive.lepan.org/?n=${encodeURIComponent(node)}#share=${encodeURIComponent(token)}`:"";
+  }
   // Rewrite ver to "last": the owner's current browsing version must not be
   // pinned into a link someone else opens later. It is rewritten rather than
   // dropped because the node's /entry rejects a request with no ver at all
@@ -970,6 +975,7 @@ function generateRequestPassword(){generateSharePassword();requestPassword.value
 async function createRequestLink(){
   const folder=modalItem.value,expiresAt=Date.parse(shareExpiresAt.value);
   if(!requestSettingsValid.value||!Number.isFinite(expiresAt)||requestBusy.value)return;
+  if(!demoMode&&!shareNodeId())return notify(t("The node address is not ready. Reconnect to LifeDrive before creating or copying a share link."));
   requestBusy.value=true;
   try{
     const created=await createShareOnLeither(folder?itemPath(folder):"/","upload",new Date(expiresAt).toISOString(),
@@ -987,6 +993,7 @@ async function createRequestLink(){
 }
 async function createShareLink(){
   const item=modalItem.value,expiresAt=Date.parse(shareExpiresAt.value);if(!item||!shareSettingsValid.value||!Number.isFinite(expiresAt))return;
+  if(!demoMode&&!shareNodeId())return notify(t("The node address is not ready. Reconnect to LifeDrive before creating or copying a share link."));
   try{
     const password=sharePasswordEnabled.value?sharePassword.value:"";
     const created=await createShareOnLeither(itemPath(item),item.kind==="folder"?"folder":"file",new Date(expiresAt).toISOString(),shareMaxDownloads.value,password);
@@ -996,6 +1003,8 @@ async function createShareLink(){
   }catch(error){
     const code=error instanceof Error?error.message:"";
     notify(code.includes("invalid_path")?t("That item is not on your LifeDrive yet, so it cannot be shared."):
+      code.includes("lifedrive.share.stage_failed")?t("LifeDrive could not prepare the shared copy on your node. Please try again."):
+      code.includes("still being prepared")?t("This file is still being prepared on your node. Try sharing it shortly."):
       t("LifeDrive could not create that share link."));
   }
 }
@@ -1379,7 +1388,7 @@ function shareTitle(share:ShareRecordRemote){
   // Listed under "Request links", so a request link only needs its folder.
   return share.kind==="upload"?t("Into {0}", name):name;
 }
-async function copyShareLink(share:ShareRecordRemote){const link=shareLinkFor(share.token);try{await navigator.clipboard.writeText(link);notify(t("Link copied to clipboard."))}catch{notify(t("Copy the link manually: {0}", link),8000)}}
+async function copyShareLink(share:ShareRecordRemote){const link=shareLinkFor(share.token);if(!link)return notify(t("The node address is not ready. Reconnect to LifeDrive before creating or copying a share link."));try{await navigator.clipboard.writeText(link);notify(t("Link copied to clipboard."))}catch{notify(t("Copy the link manually: {0}", link),8000)}}
 async function revokeShare(share:ShareRecordRemote){
   if(!confirm(t("Revoke the link to {0}? Anyone holding it can no longer open it.", share.path)))return;
   try{await revokeShareOnLeither(share.token);sharedLinks.value=sharedLinks.value.filter(candidate=>candidate.token!==share.token);notify(t("Link revoked."))}
@@ -1393,12 +1402,15 @@ function validCID(cid:string){
   if(cid.startsWith("z"))return cid.length>=10&&cid.length<=128&&base58.test(cid.slice(1));
   return false;
 }
-// The two link shapes the phone opens (SharedFileLink.swift): a share token on
-// its sender's node, or a bare IPFS CID.
+// Accept public browser links as well as the existing phone share and IPFS links.
 function parseSharedLink(text:string):{token:string;node:string;cid:string;name:string}|null{
   try{
     let url=new URL(text.trim());
     if(url.protocol==="lifedrive:")url=new URL(`https://lepan.org/${url.host}${url.pathname}${url.search}`);
+    if((url.protocol==="http:"||url.protocol==="https:")&&url.hostname==="drive.lepan.org"&&url.pathname==="/"&&!url.port&&!url.username&&!url.password){
+      const token=url.hash.match(/^#share=([A-Za-z0-9_-]{22,64})$/)?.[1],node=url.searchParams.get("n")||"";
+      return token&&isNodeId(node)?{token,node,cid:"",name:""}:null;
+    }
     if(url.protocol!=="https:"||url.hostname!=="lepan.org")return null;
     const [empty,kind,value,extra]=url.pathname.split("/");
     if(empty!==""||extra!==undefined||!value)return null;
@@ -1412,7 +1424,7 @@ async function openReceivedLink(){
   if(receiveBusy.value)return;
   const link=parseSharedLink(receivedLinkText.value);
   receivedFile.value=null;receivePinned.value=false;receiveError.value="";
-  if(!link){receiveNeedsPassword.value=false;receiveError.value=t("Paste a LifeDrive share link, such as https://lepan.org/share/…");return}
+  if(!link){receiveNeedsPassword.value=false;receiveError.value=t("Paste a LifeDrive share link, such as http://drive.lepan.org/?n=…#share=…");return}
   if(link.cid){receiveNeedsPassword.value=false;receivedFile.value={name:link.name,cid:link.cid};receiveSaveName.value=link.name;return}
   receiveBusy.value=true;
   try{
@@ -1654,7 +1666,7 @@ onMounted(()=>{
               <header class="sharing-panel-head"><h2>{{ t("Open a shared link") }}</h2></header>
               <p class="sharing-hint">{{ t("Save a file someone shared with you to your node.") }}</p>
               <form class="sharing-receive-form" @submit.prevent="openReceivedLink">
-                <input v-model="receivedLinkText" spellcheck="false" autocomplete="off" :aria-label="t(&quot;Shared link&quot;)" placeholder="https://lepan.org/share/…"/>
+                <input v-model="receivedLinkText" spellcheck="false" autocomplete="off" :aria-label="t(&quot;Shared link&quot;)" placeholder="http://drive.lepan.org/?n=…#share=…"/>
                 <input v-if="receiveNeedsPassword" v-model="receivePassword" type="password" autocomplete="off" :aria-label="t(&quot;Share password&quot;)" :placeholder="t(&quot;Share password&quot;)"/>
                 <button class="secondary-button" type="submit" :disabled="receiveBusy||!receivedLinkText.trim()">{{receiveBusy&&!receivedFile?t("Opening…"):t("Open link")}}</button>
               </form>
@@ -1720,7 +1732,8 @@ onMounted(()=>{
           <div v-if="previewLoading&&!previewPoster(modalItem)" class="preview-placeholder"><RefreshCw class="preview-spinner" :size="32"/><strong>{{ t("Opening preview…") }}</strong></div>
           <div v-else-if="previewError" class="preview-placeholder" role="alert"><FileVideo v-if="modalItem?.kind==='video'" :size="84"/><FileIcon v-else :size="84"/><h3>{{modalItem?.name}}</h3><p>{{previewError}}</p><button v-if="modalItem" class="preview-download" @click="openPreview(modalItem)"><RefreshCw :size="18"/>{{ t("Try again") }}</button><button v-if="modalItem" class="preview-download" @click="download(modalItem)"><Download :size="18"/>{{ t("Download file") }}</button></div>
           <img v-else-if="modalItem?.kind==='image'&&(previewUrl||previewPoster(modalItem))" :key="`image:${previewRun}`" :data-preview-run="previewRun" class="preview-image" :src="previewUrl||previewPoster(modalItem)" :alt="modalItem.name" @load="previewMediaLoaded"/>
-          <video v-else-if="modalItem?.kind==='video'&&(previewUrl||previewPoster(modalItem))" :key="`video:${previewRun}`" :data-preview-run="previewRun" class="preview-video" :src="previewUrl||undefined" :poster="previewPoster(modalItem)||undefined" controls autoplay @loadstart="videoLoading=true" @waiting="videoLoading=true" @stalled="videoLoading=true" @playing="videoLoading=false;previewMediaLoaded($event)" @canplay="videoLoading=false" @error="previewUrl&&mediaUnavailable($event)"></video>
+          <!-- Native controls include a loading spinner; show them once our loading overlay clears. -->
+          <video v-else-if="modalItem?.kind==='video'&&(previewUrl||previewPoster(modalItem))" :key="`video:${previewRun}`" :data-preview-run="previewRun" class="preview-video" :src="previewUrl||undefined" :poster="previewPoster(modalItem)||undefined" :controls="!videoLoading" autoplay @loadstart="videoLoading=true" @waiting="videoLoading=true" @stalled="videoLoading=true" @playing="videoLoading=false;previewMediaLoaded($event)" @canplay="videoLoading=false" @error="previewUrl&&mediaUnavailable($event)"></video>
           <div v-else-if="modalItem?.kind==='audio'&&previewUrl" class="preview-audio"><span :class="modalItem.accent"><FileAudio :size="54"/></span><h3>{{modalItem.name}}</h3><audio :src="previewUrl" controls autoplay></audio></div>
           <iframe v-else-if="modalItem?.kind==='pdf'&&previewUrl" class="preview-pdf" :src="previewUrl" :title="modalItem.name"></iframe>
           <pre v-else-if="previewText!==null" class="preview-text">{{previewText}}</pre>
@@ -1735,11 +1748,11 @@ onMounted(()=>{
         <div class="preview-stage">
           <div v-if="!backupPreviewUrl&&!backupPoster(backupPreview)" class="preview-placeholder"><RefreshCw class="preview-spinner" :size="32"/><strong>{{ t("Opening preview…") }}</strong></div>
           <img v-else-if="backupPreview&&remoteKind(backupPreview.kind)==='image'" :key="`backup-image:${previewRun}`" :data-preview-run="previewRun" class="preview-image" :src="backupPreviewUrl||backupPoster(backupPreview)" :alt="backupPreview.display_name" @load="previewMediaLoaded"/>
-          <video v-else-if="backupPreview&&remoteKind(backupPreview.kind)==='video'" :key="`backup-video:${previewRun}`" :data-preview-run="previewRun" class="preview-video" :src="backupPreviewUrl||undefined" :poster="backupPoster(backupPreview)||undefined" controls autoplay @loadstart="videoLoading=true" @waiting="videoLoading=true" @stalled="videoLoading=true" @playing="videoLoading=false;previewMediaLoaded($event)" @canplay="videoLoading=false" @error="backupPreviewUrl&&mediaUnavailable($event)"></video>
+          <video v-else-if="backupPreview&&remoteKind(backupPreview.kind)==='video'" :key="`backup-video:${previewRun}`" :data-preview-run="previewRun" class="preview-video" :src="backupPreviewUrl||undefined" :poster="backupPoster(backupPreview)||undefined" :controls="!videoLoading" autoplay @loadstart="videoLoading=true" @waiting="videoLoading=true" @stalled="videoLoading=true" @playing="videoLoading=false;previewMediaLoaded($event)" @canplay="videoLoading=false" @error="backupPreviewUrl&&mediaUnavailable($event)"></video>
           <div v-else-if="backupPreview&&remoteKind(backupPreview.kind)==='audio'" class="preview-audio"><span><FileAudio :size="54"/></span><h3>{{backupPreview.display_name}}</h3><audio :src="backupPreviewUrl" controls autoplay></audio></div>
           <iframe v-else-if="backupPreview&&remoteKind(backupPreview.kind)==='pdf'" class="preview-pdf" :src="backupPreviewUrl" :title="backupPreview.display_name"></iframe>
           <div v-else class="preview-placeholder"><h3>{{backupPreview?.display_name}}</h3><p>{{ t("This file type does not have a browser preview. You can download it to open it in another app.") }}</p></div>
-          <div v-if="videoLoading&&backupPreview&&remoteKind(backupPreview.kind)==='video'" class="preview-video-loading" role="status" :aria-label="t(&quot;Loading video&quot;)"><RefreshCw class="preview-spinner" :size="32"/></div>
+          <div v-if="videoLoading&&backupPreview&&remoteKind(backupPreview.kind)==='video'&&(backupPreviewUrl||backupPoster(backupPreview))" class="preview-video-loading" role="status" :aria-label="t(&quot;Loading video&quot;)"><RefreshCw class="preview-spinner" :size="32"/></div>
         </div>
       </section>
       <section v-else-if="modal==='upload'" class="modal-card" role="dialog"><div class="modal-header"><div><p class="eyebrow">{{ t("ADD TO {0}", currentFolder?.name?.toUpperCase()??t("HOME")) }}</p><h2>{{ t("Upload files") }}</h2></div><button class="icon-button" :aria-label="t(&quot;Close&quot;)" @click="modal=null"><X :size="19"/></button></div><input ref="fileInput" class="visually-hidden" type="file" multiple @change="onFileInput"/><div class="drop-zone" @dragover.prevent @drop.prevent="onDrop"><Upload :size="25"/><strong>{{ t("Drop files here") }}</strong><p>{{ t("or choose from your device") }}</p><button class="secondary-button" @click="chooseFiles">{{ t("Choose files") }}</button></div><div class="prepared-files"><div v-for="f in pendingFiles" :key="`${f.name}-${f.size}`" class="prepared-file"><span class="prepared-file-icon" :class="fileVisualClass(f.name,fileKind(f),f.type)" :data-file-badge="fileBadge(f.name,fileKind(f),f.type)"><component :is="fileIcon(f.name,fileKind(f),f.type)" :size="25"/></span><div><strong>{{f.name}}</strong><small>{{ t("{0} · Ready", formatSize(f.size)) }}</small></div><Check :size="18"/></div></div><div class="modal-footer"><button class="secondary-button" @click="modal=null">{{ t("Cancel") }}</button><button class="primary-button" :disabled="uploadRunning||!pendingFiles.length" @click="upload">{{ t("Upload {0} file{1}", pendingFiles.length||'', pendingFiles.length===1?'':'s') }}</button></div></section>

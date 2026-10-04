@@ -35,7 +35,11 @@ const leitherModuleLoader = String.raw`(() => {
   const module = document.createElement("script");
   module.type = "module";
   module.crossOrigin = "anonymous";
-  module.src = nodeOrigin + "/mm/" + encodeURIComponent(appId) + ":" + encodeURIComponent(version) + "/lifedrive.js";
+  // The public client is static hosting. Its bundle lives at the site root;
+  // /mm/ is a Leither node route and the static host returns HTML for it.
+  module.src = window.location.hostname === "drive.lepan.org"
+    ? window.location.origin + "/lifedrive.js"
+    : nodeOrigin + "/mm/" + encodeURIComponent(appId) + ":" + encodeURIComponent(version) + "/lifedrive.js";
   document.head.appendChild(module);
 })()`;
 

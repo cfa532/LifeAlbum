@@ -56,7 +56,7 @@ func TestStagingCleanupBoundary(t *testing.T) {
 				return nil
 			}
 			err := rt.resetUploadStage("household", u)
-			if (err != nil) != (failure != "") || removed != (failure != "") {
+			if (err != nil) != (failure != "") || !removed {
 				t.Fatalf("wrong boundary: error=%v removed=%v", err, removed)
 			}
 			if err != nil && strings.Contains(err.Error(), "private-session-detail") {

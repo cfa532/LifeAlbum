@@ -220,10 +220,9 @@ if (( UPGRADE_ONLY )); then
     echo "The node needs to reach a peer that provides it. Details: $detail_log" >&2
     exit 1
   fi
-  # Leither holds the loaded application until it restarts, so a synced version
-  # is not a running version until then. Measured: a node served the previous
-  # code on "last" while the new version was already present locally.
-  echo "Synchronized. Restart Leither to load it."
+  # Leither refreshes published applications automatically. Its shared service
+  # may host other apps and must not be restarted just to clear a cached entry.
+  echo "Synchronized. Allow Leither's application cache to refresh."
   upgraded_app_mid=$(tr -d '[:space:]' < "$app_state")
   if [[ "$upgraded_app_mid" != "$saved_app_mid" ]]; then
     echo "LifeDrive upgrade stopped: the application identity changed unexpectedly." >&2

@@ -1585,6 +1585,17 @@ h1 {
   border-top: 1px solid var(--line);
 }
 
+.member-row {
+  min-width: 0;
+  padding: 13px 0;
+  border-top: 1px solid var(--line);
+}
+
+.member-row .transfer-main strong {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .transfer-row.compact {
   min-height: 66px;
   grid-template-columns: 40px minmax(0, 1fr) auto;

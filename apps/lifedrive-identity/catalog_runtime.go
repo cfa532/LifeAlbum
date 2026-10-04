@@ -177,20 +177,20 @@ func (rt *runtime) catalogSnapshot(u *user, path string) (string, bool, func(), 
 	}
 	stage := "/lifedrive-unions/" + u.ID + "/" + randomID()
 	cleanup = func() { _ = rt.removeContentTree(sid, stage) }
-	if _, err = rt.ensureDirectory(sid, stage); err != nil {
+	if err = rt.ensureShareDirectory(sid, stage); err != nil {
 		return "", true, cleanup, err
 	}
 	for _, e := range entries {
 		if e.cid == "" {
-			_, err = rt.ensureDirectory(sid, stage+e.path)
+			err = rt.ensureShareDirectory(sid, stage+e.path)
 		} else {
-			err = rt.rpc.FilesCopy(sid, "ipfs/"+e.cid, stage+e.path, false)
+			err = rt.copyShareContent(e.cid, stage+e.path)
 		}
 		if err != nil {
 			return "", true, cleanup, err
 		}
 	}
-	cid, err := rt.rpc.FilesFlush(sid, stage)
+	cid, err := rt.flushShareDirectory(sid, stage)
 	return cid, true, cleanup, err
 }
 

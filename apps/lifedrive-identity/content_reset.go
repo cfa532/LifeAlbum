@@ -404,7 +404,10 @@ func (rt *runtime) removeContentTree(sid, target string) error {
 		}
 		dir = joinPath(dir, name)
 	}
-	if err := rt.rpc.FilesRm(sid, target, true, true); err != nil {
+	if _, err := shareStagingParts(target); err != nil {
+		return err
+	}
+	if err := rt.command("files", "rm", target, "--recursive=true", "--flush=true"); err != nil {
 		return errors.New("content staging cleanup failed")
 	}
 	return nil

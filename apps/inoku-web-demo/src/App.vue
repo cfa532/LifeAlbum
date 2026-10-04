@@ -104,6 +104,7 @@ const menuId=ref<string|null>(null), transferMenuId=ref<string|null>(null), addM
 const selectionMode=ref(false), selectedIds=ref<Set<string>>(new Set());
 const folderName=ref(""), editName=ref(""), destination=ref("root"), pendingFiles=ref<File[]>([]), uploadRunning=ref(false), shareLink=ref(""), toast=ref(""), mobileMenu=ref(false);
 const shareExpiresAt=ref(""), shareMaxDownloads=ref(10), sharePasswordEnabled=ref(false), sharePassword=ref(""), shareCreatedToken=ref("");
+const shareCreating=ref(false);
 const shareAccessError=ref(""), shareAccessBlocked=ref(false), activeShareToken=ref("");
 const sharePasswordPrompt=ref(false), sharePasswordEntry=ref(""), sharePasswordBusy=ref(false);
 // Visitor side of an upload link: the password unlocked it, so it is kept for
@@ -992,8 +993,9 @@ async function createRequestLink(){
   finally{requestBusy.value=false}
 }
 async function createShareLink(){
-  const item=modalItem.value,expiresAt=Date.parse(shareExpiresAt.value);if(!item||!shareSettingsValid.value||!Number.isFinite(expiresAt))return;
+  const item=modalItem.value,expiresAt=Date.parse(shareExpiresAt.value);if(shareCreating.value||!item||!shareSettingsValid.value||!Number.isFinite(expiresAt))return;
   if(!demoMode&&!shareNodeId())return notify(t("The node address is not ready. Reconnect to LifeDrive before creating or copying a share link."));
+  shareCreating.value=true;
   try{
     const password=sharePasswordEnabled.value?sharePassword.value:"";
     const created=await createShareOnLeither(itemPath(item),item.kind==="folder"?"folder":"file",new Date(expiresAt).toISOString(),shareMaxDownloads.value,password);
@@ -1006,7 +1008,7 @@ async function createShareLink(){
       code.includes("lifedrive.share.stage_failed")?t("LifeDrive could not prepare the shared copy on your node. Please try again."):
       code.includes("still being prepared")?t("This file is still being prepared on your node. Try sharing it shortly."):
       t("LifeDrive could not create that share link."));
-  }
+  }finally{shareCreating.value=false}
 }
 async function copyLink(){try{await navigator.clipboard.writeText(shareLink.value);modal.value=null;notify(t("Link copied to clipboard."))}catch{notify(t("Copy the selected link manually."))}}
 async function copyRequestPassword(){try{await navigator.clipboard.writeText(requestPassword.value);notify(t("Upload password copied."))}catch{notify(t("Copy the password manually."))}}
@@ -1773,7 +1775,7 @@ onMounted(()=>{
             <label class="field-label">{{ t("Password") }}<div class="share-password-control"><input v-model="sharePassword" :aria-label="t(&quot;Share password&quot;)" autocomplete="off" spellcheck="false" :placeholder="t('4-64 characters')"/><button type="button" class="secondary-button" @click="generateSharePassword"><RefreshCw :size="15"/>{{ t("Generate") }}</button></div></label>
           </div>
           <p class="field-help">{{ t("Anyone with the link{0} can open this item until it expires or reaches its limit. Revoke it any time from Sharing.", sharePasswordEnabled?t(t(" and password")):'') }}</p>
-          <div class="modal-footer"><button class="secondary-button" @click="modal=null">{{ t("Cancel") }}</button><button class="primary-button" :disabled="!shareSettingsValid" @click="createShareLink">{{ t("Create share link") }}</button></div>
+          <div class="modal-footer"><button class="secondary-button" @click="modal=null">{{ t("Cancel") }}</button><button class="primary-button" :disabled="shareCreating||!shareSettingsValid" :aria-busy="shareCreating" @click="createShareLink"><RefreshCw v-if="shareCreating" class="preview-spinner" :size="16" aria-hidden="true"/><span aria-live="polite">{{shareCreating?t("Creating share link…"):t("Create share link")}}</span></button></div>
         </template>
         <template v-else>
           <div class="share-created"><span><Check :size="22"/></span><div><strong>{{ t("Share link created") }}</strong><p>{{ t("Expires {0} · {1} downloads", new Date(createdShare.expiresAt).toLocaleString(language), createdShare.maxDownloads) }}</p></div></div>

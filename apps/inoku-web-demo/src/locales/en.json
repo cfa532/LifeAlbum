@@ -992,6 +992,7 @@
   "This updates the app code on your private node. Back up important data before maintaining the node.": "This updates the app code on your private node. Back up important data before maintaining the node.",
   "This uploads and activates the newest official app package.": "This uploads and activates the newest official app package.",
   "This video could not be loaded from LifeDrive.": "This video could not be loaded from LeDrive.",
+  "This video could not be played. Try again or download it to open in another app.": "This video could not be played. Try again or download it to open in another app.",
   "This video could not be loaded from your node.": "This video could not be loaded from your node.",
   "This video could not be loaded from your node. Check the connection, or download it and open it in a compatible player.": "This video could not be loaded from your node. Check the connection, or download it and open it in a compatible player.",
   "This video's contents have changed.": "This video's contents have changed.",

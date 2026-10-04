@@ -135,7 +135,7 @@ const installedServerVersion=ref(""), installedManifest=ref<UpdateManifest|null>
 const profileDisplayName=ref(""), profileBio=ref(""), profileAvatarDataUrl=ref(""), profileAvatarFile=ref<File|null>(null), profileAvatarError=ref("");
 const profileFileInput=ref<HTMLInputElement|null>(null);
 const driveDropActive=ref(false);let driveDragDepth=0;
-const fileInput=ref<HTMLInputElement|null>(null), linkUploadInput=ref<HTMLInputElement|null>(null), searchInput=ref<HTMLInputElement|null>(null), thumbnailUrls=ref<Record<string,string>>({}), thumbnailSources:Record<string,string>={},previewUrl=ref(""), previewText=ref<string|null>(null), previewLoading=ref(false), videoLoading=ref(false); let toastTimer:number|undefined, itemClickTimer:number|undefined, thumbnailRun=0;
+const fileInput=ref<HTMLInputElement|null>(null), linkUploadInput=ref<HTMLInputElement|null>(null), searchInput=ref<HTMLInputElement|null>(null), thumbnailUrls=ref<Record<string,string>>({}), thumbnailSources:Record<string,string>={},previewUrl=ref(""), previewText=ref<string|null>(null), previewLoading=ref(false), previewError=ref(""), videoLoading=ref(false); let toastTimer:number|undefined, itemClickTimer:number|undefined, thumbnailRun=0;
 const previewRun=ref(0);
 let previewPreload:AbortController|undefined,previewPreloadStarted=false;
 // At most the current file and the next two originals; blobs are reused by the
@@ -310,7 +310,7 @@ function doubleClickItem(item:Item){
   showDetails(item);
 }
 function activate(item:Item){item.kind==="folder"?openFolder(item):openPreview(item)}
-function releasePreviewUrl(){if(previewUrl.value){releaseObjectUrl(previewUrl.value);previewUrl.value=""}previewText.value=null}
+function releasePreviewUrl(){if(previewUrl.value){releaseObjectUrl(previewUrl.value);previewUrl.value=""}previewText.value=null;previewError.value=""}
 function releaseBackupPreviewUrl(){releaseObjectUrl(backupPreviewUrl.value);backupPreviewUrl.value=""}
 function stopPreviewWork(){previewRun.value++;previewPreload?.abort();previewPreload=undefined;previewPreloadStarted=false}
 function remotePreviewSource(object:RemoteObject,area:StorageArea):PreviewSource{
@@ -419,7 +419,14 @@ async function loadImage(url:string){
     await new Promise<void>((resolve,reject)=>{const image=new Image();image.onload=()=>resolve();image.onerror=()=>reject(new Error("image"));image.src=url});
   }catch(error){if(/^https?:/.test(url))await checkNode();throw error}
 }
-function mediaUnavailable(){videoLoading.value=false;void checkNode();notify(t("This video could not be loaded from LifeDrive."))}
+function mediaUnavailable(event:Event){
+  const media=event.currentTarget as HTMLMediaElement;
+  if(media.dataset.previewRun!==String(previewRun.value))return;
+  videoLoading.value=false;
+  if(modal.value==="preview")previewError.value=t("This video could not be played. Try again or download it to open in another app.");
+  else notify(t("This video could not be loaded from LifeDrive."));
+  void checkNode();
+}
 // A photo's or video's cover, to show the moment its preview opens.
 function previewPoster(item:Item|null|undefined){return item&&["image","video"].includes(item.kind)?thumbnailUrls.value[item.id]??"":""}
 async function openPreview(item:Item){
@@ -427,23 +434,42 @@ async function openPreview(item:Item){
   selected.value=null;menuId.value=null;modalItemId.value=item.id;releasePreviewUrl();previewLoading.value=true;videoLoading.value=item.kind==="video";modal.value="preview";
   stopPreviewWork();trimPreviewCache();
   const run=previewRun.value,current=()=>run===previewRun.value&&modal.value==="preview"&&modalItemId.value===item.id;
-  const cached=previewCache.get(itemPreviewSource(item).key);
-  if(cached){previewUrl.value=URL.createObjectURL(cached);previewLoading.value=false;return}
-  // Media and documents stream from the drive: a film starts at once and seeks.
-  // Text is read whole to show it, and a local file mid-upload has only a Blob.
-  // A photo's cover shows until the full picture has loaded in the background.
-  const remote=item.remoteId?remoteObjects.value[item.remoteId]:undefined;
-  if(remote&&!isTextFile(item)){
-    if(nodeConnection.value==="offline")void checkNode();
-    try{
-      const url=await fileContentUrl(remote);
+  try{
+    const cached=previewCache.get(itemPreviewSource(item).key);
+    if(cached){previewUrl.value=URL.createObjectURL(cached);return}
+    // Stream remote media so large videos can start and seek immediately.
+    // If preparing that URL fails, a recent upload may still be stored locally.
+    const remote=item.remoteId?remoteObjects.value[item.remoteId]:undefined;
+    if(remote&&!isTextFile(item)){
+      if(nodeConnection.value==="offline")void checkNode();
+      try{
+        const url=await fileContentUrl(remote,"files",item.kind==="video");
+        if(!current())return;
+        if(item.kind==="image")await loadImage(url);
+        if(current()){previewUrl.value=url;if(item.kind==="image")void preloadNextMedia(run)}
+      }catch(error){
+        if(!current())return;
+        const blob=item.blobId?await getFileBlob(item.blobId):null;
+        if(!current())return;
+        if(!blob)throw error;
+        previewUrl.value=URL.createObjectURL(blob);
+      }
+    }else{
+      const blob=await ensureItemBlob(item);
       if(!current())return;
-      if(item.kind==="image")await loadImage(url);
-      if(current()){previewUrl.value=url;if(item.kind==="image")void preloadNextMedia(run)}
-    }catch{if(current())notify(previewPoster(item)?t("The full picture could not be loaded from LifeDrive."):t("This file could not be opened from LifeDrive."))}
+      if(blob){
+        if(isTextFile(item)){const text=await blob.text();if(current())previewText.value=text}
+        else previewUrl.value=URL.createObjectURL(blob);
+      }else if(!item.demo)throw new Error("preview.file_unavailable");
+    }
+  }catch{
+    if(current())previewError.value=t("This file could not be opened from LifeDrive.");
+  }finally{
+    if(current()){
+      previewLoading.value=false;
+      if(!previewUrl.value||previewError.value)videoLoading.value=false;
+    }
   }
-  else{const blob=await ensureItemBlob(item);if(blob&&current()){if(isTextFile(item)){const text=await blob.text();if(current())previewText.value=text}else previewUrl.value=URL.createObjectURL(blob)}}
-  if(current())previewLoading.value=false;
 }
 function navigatePreview(direction:number){const current=modalItem.value;if(!current)return;const index=previewItems.value.findIndex(item=>item.id===current.id);if(index<0)return;const next=previewItems.value[(index+direction+previewItems.value.length)%previewItems.value.length];if(next)openPreview(next)}
 function previewDetails(){const item=modalItem.value;if(!item)return;modal.value=null;showDetails(item)}
@@ -1274,11 +1300,11 @@ async function openBackupObject(object:RemoteObject){
   // With a cover the preview stays open on it, and a failed load is a notice.
   try{
     if(nodeConnection.value==="offline")void checkNode();
-    const url=await fileContentUrl(object,"backups");
+    const url=await fileContentUrl(object,"backups",remoteKind(object.kind)==="video");
     if(!current())return;
     if(remoteKind(object.kind)==="image")await loadImage(url);
     if(current()){backupPreviewUrl.value=url;if(remoteKind(object.kind)==="image")void preloadNextMedia(run)}
-  }catch{if(!current())return;if(!backupPoster(object))modal.value=null;notify(backupPoster(object)?t("The full picture could not be loaded from LifeDrive."):t("This backup could not be opened."))}
+  }catch{if(!current())return;videoLoading.value=false;if(!backupPoster(object))modal.value=null;notify(backupPoster(object)?t("The full picture could not be loaded from LifeDrive."):t("This backup could not be opened."))}
 }
 async function downloadBackup(object:RemoteObject){
   if(syncedBusy.value)return;
@@ -1582,7 +1608,7 @@ onMounted(()=>{
         <section v-else-if="activeView==='search'" class="page inner-page"><div class="page-title-row"><div><p class="eyebrow">{{ t("FIND A FILE") }}</p><h1>{{ t("Search") }}</h1></div><button class="secondary-button" @click="filtersOpen=!filtersOpen"><SlidersHorizontal :size="17"/>{{ t("Filters") }}</button></div><label class="search-hero"><Search :size="24"/><input v-model="query" :placeholder="t(&quot;Try a name or file type&quot;)"/><button v-if="query" :aria-label="t(&quot;Clear search&quot;)" @click="query=''"><X :size="18"/></button></label><label class="field-help"><input v-model="searchContents" type="checkbox"/>{{ t("Search file contents") }}</label><p v-if="contentSearching" class="field-help" role="status">{{ t("Searching inside text files…") }}</p><div class="filter-chips"><button :class="{active:kindFilter==='all'}" @click="setKindFilter('all')">{{ t("Everything") }}</button><button :class="{active:kindFilter==='image'}" @click="setKindFilter('image')">{{ t("Photos") }}</button><button :class="{active:kindFilter==='video'}" @click="setKindFilter('video')">{{ t("Videos") }}</button><button :class="{active:kindFilter==='pdf'}" @click="setKindFilter('pdf')">{{ t("Documents") }}</button><button :class="{active:kindFilter==='audio'}" @click="setKindFilter('audio')">{{ t("Audio") }}</button></div><div v-if="filtersOpen" class="search-filter-panel"><label>{{ t("Protection") }}<select v-model="protectionFilter"><option value="all">{{ t("Any status") }}</option><option value="protected">{{ t("Protected") }}</option><option value="pending">{{ t("Pending") }}</option></select></label><label>{{ t("Sort") }}<select v-model="sortBy"><option value="Recently modified">{{ t("Recently modified") }}</option><option value="Name">{{ t("Name") }}</option><option value="Size">{{ t("Size") }}</option><option value="Type">{{ t("Type") }}</option></select></label><button class="text-button" @click="sortAscending=!sortAscending">{{sortAscending?t("Ascending"):t("Descending")}}</button><button class="text-button clear-filters" @click="resetFilters">{{ t("Clear filters") }}</button></div><p v-if="searchLoading" role="status">{{ t("Loading files for search…") }}</p><div class="results-heading"><h2>{{query?t("{0} results", searchItems.length):t("Suggested from your drive")}}</h2></div><div class="search-results"><button v-for="item in searchItems" :key="item.id" class="search-result" @click="item.kind==='folder'?openFolder(item):openPreview(item)"><span class="result-thumb" :class="[item.accent,fileVisualClass(item.name,item.kind,item.mimeType)]" :data-file-badge="fileBadge(item.name,item.kind,item.mimeType)"><img v-if="thumbnailUrls[item.id]" :src="thumbnailUrls[item.id]" :alt="item.name"/><component v-else :is="fileIcon(item.name,item.kind,item.mimeType)" :size="28"/><span v-if="['video','audio'].includes(item.kind)" class="media-cover-play compact"><Play :size="10" fill="currentColor"/></span></span><span class="result-copy"><strong>{{item.name}}</strong><small>{{item.detail}}</small></span><ChevronRight :size="17"/></button><div v-if="!searchItems.length&&!searchLoading" class="empty-state"><h3>{{ t("No files found") }}</h3><p>{{ t("Try another name or filter.") }}</p></div></div></section>
         <section v-else-if="activeView==='transfers'" class="page inner-page"><div class="page-title-row"><div><p class="eyebrow">{{ t("ACTIVITY") }}</p><h1>{{ t("Transfers") }}</h1><p>{{ t("Only uploads performed in this browser appear here.") }}</p></div><button class="secondary-button" :disabled="!failedTransfers.length" @click="retry"><Upload :size="17"/>{{ t("Upload failed file again") }}</button></div><div class="panel transfer-panel"><div class="panel-heading"><h2>{{ t("In progress") }}</h2><span>{{activeTransfers.length?t("{0} active", activeTransfers.length):t("Idle")}}</span></div><article v-for="transfer in activeTransfers" :key="transfer.id" class="transfer-row compact"><span class="transfer-type" :class="[accent(transfer.kind),fileVisualClass(transfer.name,transfer.kind)]" :data-file-badge="fileBadge(transfer.name,transfer.kind)"><component :is="fileIcon(transfer.name,transfer.kind)" :size="25"/></span><div class="transfer-main"><div><strong>{{transfer.name}}</strong><span>{{transfer.detail}}</span></div><div class="progress-track"><span :style="{width:`${transfer.progress}%`}"></span></div><small>{{transfer.progress}}%</small></div><RefreshCw class="preview-spinner" :size="17"/></article><div v-if="!activeTransfers.length" class="empty-state"><h3>{{ t("Nothing is being transferred") }}</h3><p>{{ t("New uploads will appear here while they are being saved.") }}</p></div></div><div v-if="failedTransfers.length" class="panel transfer-panel completed-panel"><div class="panel-heading"><h2>{{ t("Needs attention") }}</h2></div><article v-for="transfer in failedTransfers" :key="transfer.id" class="transfer-row compact"><span class="transfer-type" :class="[accent(transfer.kind),fileVisualClass(transfer.name,transfer.kind)]" :data-file-badge="fileBadge(transfer.name,transfer.kind)"><component :is="fileIcon(transfer.name,transfer.kind)" :size="25"/></span><div class="transfer-main"><strong>{{transfer.name}}</strong><span>{{transfer.detail}}</span></div><button class="text-button" @click="retry">{{ t("Choose again") }}</button><button class="icon-button" :aria-label="t(&quot;Remove transfer record&quot;)" @click="removeTransfer(transfer)"><X :size="17"/></button></article></div><div class="panel transfer-panel completed-panel"><div class="panel-heading"><h2>{{ t("Completed") }}</h2><button :disabled="!completeTransfers.length" @click="clearCompleted">{{ t("Clear history") }}</button></div><article v-for="transfer in completeTransfers" :key="transfer.id" class="transfer-row compact"><span class="transfer-type" :class="[accent(transfer.kind),fileVisualClass(transfer.name,transfer.kind)]" :data-file-badge="fileBadge(transfer.name,transfer.kind)"><component :is="fileIcon(transfer.name,transfer.kind)" :size="25"/></span><div class="transfer-main"><strong>{{transfer.name}}</strong><span>{{transfer.detail}}</span></div><Check :size="17"/></article><div v-if="!completeTransfers.length" class="empty-state compact-empty"><p>{{ t("No completed uploads in this browser.") }}</p></div></div></section>
         <section v-else-if="activeView==='synced'" class="page inner-page">
-          <div class="page-title-row"><div><p class="eyebrow">{{ t("DEVICE BACKUPS") }}</p><h1>{{syncedTab==='trash'?t("Backup trash"):syncedPath?syncedTitle:t("Synced")}}</h1><p>{{ t("Copies your devices saved to this node. Turn on Auto sync on your phone to add more.") }}</p></div><div class="view-toggle"><button :class="{active:syncedTab==='apps'}" @click="showSyncedApps">{{ t("Backups") }}</button><button :class="{active:syncedTab==='trash'}" @click="syncedTab='trash';syncedPath='';void loadSynced()">{{ t("Backup trash") }}</button></div></div>
+          <div class="page-title-row synced-heading"><div><p class="eyebrow">{{ t("DEVICE BACKUPS") }}</p><h1>{{syncedTab==='trash'?t("Backup trash"):syncedPath?syncedTitle:t("Synced")}}</h1><p>{{ t("Copies your devices saved to this node. Turn on Auto sync on your phone to add more.") }}</p></div><div class="view-toggle view-toggle-text"><button :class="{active:syncedTab==='apps'}" @click="showSyncedApps">{{ t("Backups") }}</button><button :class="{active:syncedTab==='trash'}" @click="syncedTab='trash';syncedPath='';void loadSynced()">{{ t("Backup trash") }}</button></div></div>
           <p v-if="syncedError" class="capacity-error" role="alert">{{syncedError}}</p>
           <template v-if="syncedTab==='trash'">
             <div class="page-title-row"><span></span><button class="danger-quiet" :disabled="syncedBusy||!backupTrash.length" @click="emptyBackupTrash"><Trash2 :size="17"/>{{ t("Empty backup trash") }}</button></div>
@@ -1692,13 +1718,14 @@ onMounted(()=>{
         <header class="preview-header"><div><small>{{t(modalItem?.kind??"file")}} · {{modalItem?.size}}</small><h2>{{modalItem?.name}}</h2></div><div class="preview-header-actions"><button class="preview-action" @click="previewDetails"><Info :size="18"/>{{ t("Details") }}</button><button v-if="modalItem" class="preview-action" @click="download(modalItem)"><Download :size="18"/>{{ t("Download") }}</button><button v-if="modalItem" class="preview-action preview-more" :aria-label="t(&quot;More actions for {0}&quot;, modalItem.name)" @click.stop="menuId=menuId===modalItem.id?null:modalItem.id"><MoreHorizontal :size="20"/></button><div v-if="modalItem&&menuId===modalItem.id" class="item-action-menu preview-action-menu" @click.stop="menuId=null"><button @click="openShare(modalItem)"><Link2 :size="16"/>{{ t("Share") }}</button><button @click="openRename(modalItem)">{{ t("Rename") }}</button><button @click="openMove(modalItem)"><Move :size="16"/>{{ t("Move") }}</button><button @click="copyItem(modalItem)"><Copy :size="16"/>{{ t("Copy") }}</button><button class="danger-menu-item" @click="trashFromPreview"><Trash2 :size="16"/>{{ t("Delete — move to Trash") }}</button></div><button class="preview-close" :aria-label="t(&quot;Close preview&quot;)" @click="modal=null"><X :size="23"/></button></div></header>
         <div class="preview-stage">
           <div v-if="previewLoading&&!previewPoster(modalItem)" class="preview-placeholder"><RefreshCw class="preview-spinner" :size="32"/><strong>{{ t("Opening preview…") }}</strong></div>
+          <div v-else-if="previewError" class="preview-placeholder" role="alert"><FileVideo v-if="modalItem?.kind==='video'" :size="84"/><FileIcon v-else :size="84"/><h3>{{modalItem?.name}}</h3><p>{{previewError}}</p><button v-if="modalItem" class="preview-download" @click="openPreview(modalItem)"><RefreshCw :size="18"/>{{ t("Try again") }}</button><button v-if="modalItem" class="preview-download" @click="download(modalItem)"><Download :size="18"/>{{ t("Download file") }}</button></div>
           <img v-else-if="modalItem?.kind==='image'&&(previewUrl||previewPoster(modalItem))" :key="`image:${previewRun}`" :data-preview-run="previewRun" class="preview-image" :src="previewUrl||previewPoster(modalItem)" :alt="modalItem.name" @load="previewMediaLoaded"/>
-          <video v-else-if="modalItem?.kind==='video'&&(previewUrl||previewPoster(modalItem))" :key="`video:${previewRun}`" :data-preview-run="previewRun" class="preview-video" :src="previewUrl||undefined" :poster="previewPoster(modalItem)||undefined" controls autoplay @loadstart="videoLoading=true" @waiting="videoLoading=true" @stalled="videoLoading=true" @playing="videoLoading=false;previewMediaLoaded($event)" @canplay="videoLoading=false" @error="previewUrl&&mediaUnavailable()"></video>
+          <video v-else-if="modalItem?.kind==='video'&&(previewUrl||previewPoster(modalItem))" :key="`video:${previewRun}`" :data-preview-run="previewRun" class="preview-video" :src="previewUrl||undefined" :poster="previewPoster(modalItem)||undefined" controls autoplay @loadstart="videoLoading=true" @waiting="videoLoading=true" @stalled="videoLoading=true" @playing="videoLoading=false;previewMediaLoaded($event)" @canplay="videoLoading=false" @error="previewUrl&&mediaUnavailable($event)"></video>
           <div v-else-if="modalItem?.kind==='audio'&&previewUrl" class="preview-audio"><span :class="modalItem.accent"><FileAudio :size="54"/></span><h3>{{modalItem.name}}</h3><audio :src="previewUrl" controls autoplay></audio></div>
           <iframe v-else-if="modalItem?.kind==='pdf'&&previewUrl" class="preview-pdf" :src="previewUrl" :title="modalItem.name"></iframe>
           <pre v-else-if="previewText!==null" class="preview-text">{{previewText}}</pre>
           <div v-else class="preview-placeholder" :class="[modalItem?.accent,fileVisualClass(modalItem?.name??'',modalItem?.kind??'file',modalItem?.mimeType)]" :data-file-badge="fileBadge(modalItem?.name??'',modalItem?.kind??'file',modalItem?.mimeType)"><component :is="fileIcon(modalItem?.name??'',modalItem?.kind??'file',modalItem?.mimeType)" :size="84"/><h3>{{modalItem?.name}}</h3><p v-if="modalItem?.demo">{{ t("This sample shows how the preview opens. Its original file bytes are not stored in the demo.") }}</p><p v-else>{{ t("This file type does not have a browser preview. You can download it to open it in another app.") }}</p><button v-if="modalItem" class="preview-download" @click="download(modalItem)"><Download :size="18"/>{{ t("Download file") }}</button></div>
-          <div v-if="videoLoading&&modalItem?.kind==='video'" class="preview-video-loading" role="status" :aria-label="t(&quot;Loading video&quot;)"><RefreshCw class="preview-spinner" :size="32"/></div>
+          <div v-if="videoLoading&&!previewError&&modalItem?.kind==='video'&&(previewUrl||previewPoster(modalItem))" class="preview-video-loading" role="status" :aria-label="t(&quot;Loading video&quot;)"><RefreshCw class="preview-spinner" :size="32"/></div>
           <button v-if="previewItems.length>1" class="preview-nav preview-previous" :aria-label="t(&quot;Previous file&quot;)" @click="navigatePreview(-1)"><ArrowLeft :size="24"/></button><button v-if="previewItems.length>1" class="preview-nav preview-next" :aria-label="t(&quot;Next file&quot;)" @click="navigatePreview(1)"><ArrowRight :size="24"/></button>
         </div>
         <footer class="preview-footer"><span>{{ t("{0} of {1} in {2}", previewItems.findIndex(item=>item.id===modalItem?.id)+1, previewItems.length, modalItem?itemLocation(modalItem):t("Home")) }}</span><span>{{ t("← → to browse · Esc to close") }}</span></footer>
@@ -1708,7 +1735,7 @@ onMounted(()=>{
         <div class="preview-stage">
           <div v-if="!backupPreviewUrl&&!backupPoster(backupPreview)" class="preview-placeholder"><RefreshCw class="preview-spinner" :size="32"/><strong>{{ t("Opening preview…") }}</strong></div>
           <img v-else-if="backupPreview&&remoteKind(backupPreview.kind)==='image'" :key="`backup-image:${previewRun}`" :data-preview-run="previewRun" class="preview-image" :src="backupPreviewUrl||backupPoster(backupPreview)" :alt="backupPreview.display_name" @load="previewMediaLoaded"/>
-          <video v-else-if="backupPreview&&remoteKind(backupPreview.kind)==='video'" :key="`backup-video:${previewRun}`" :data-preview-run="previewRun" class="preview-video" :src="backupPreviewUrl||undefined" :poster="backupPoster(backupPreview)||undefined" controls autoplay @loadstart="videoLoading=true" @waiting="videoLoading=true" @stalled="videoLoading=true" @playing="videoLoading=false;previewMediaLoaded($event)" @canplay="videoLoading=false" @error="backupPreviewUrl&&mediaUnavailable()"></video>
+          <video v-else-if="backupPreview&&remoteKind(backupPreview.kind)==='video'" :key="`backup-video:${previewRun}`" :data-preview-run="previewRun" class="preview-video" :src="backupPreviewUrl||undefined" :poster="backupPoster(backupPreview)||undefined" controls autoplay @loadstart="videoLoading=true" @waiting="videoLoading=true" @stalled="videoLoading=true" @playing="videoLoading=false;previewMediaLoaded($event)" @canplay="videoLoading=false" @error="backupPreviewUrl&&mediaUnavailable($event)"></video>
           <div v-else-if="backupPreview&&remoteKind(backupPreview.kind)==='audio'" class="preview-audio"><span><FileAudio :size="54"/></span><h3>{{backupPreview.display_name}}</h3><audio :src="backupPreviewUrl" controls autoplay></audio></div>
           <iframe v-else-if="backupPreview&&remoteKind(backupPreview.kind)==='pdf'" class="preview-pdf" :src="backupPreviewUrl" :title="backupPreview.display_name"></iframe>
           <div v-else class="preview-placeholder"><h3>{{backupPreview?.display_name}}</h3><p>{{ t("This file type does not have a browser preview. You can download it to open it in another app.") }}</p></div>

@@ -543,10 +543,19 @@ export async function purgeOnLeither(trashPath: string, area: StorageArea = "fil
 // anyone who holds it, so sharing never hands one out and issues a scoped share
 // token instead. A backup still being prepared on the node has no CID yet and
 // is read through a short-lived ticket.
-export async function fileContentUrl(object: RemoteObject, area: StorageArea = "files") {
-  return object.content_id
-    ? `${nodeUrl()}/ipfs/${encodeURIComponent(object.content_id)}`
-    : householdFile(object.path, area);
+export async function fileContentUrl(object: RemoteObject, area: StorageArea = "files", requireRanges = false) {
+  let contentId = object.content_id;
+  if (!contentId) {
+    // Upload completion may return a staged object. Resolve its current CID
+    // instead of keeping that pre-commit snapshot until the folder refreshes.
+    const current = await run<Partial<RemoteObject>>("file_get_info", { path: object.path, storage_area: area });
+    contentId = current.content_id;
+  }
+  if (contentId) return `${nodeUrl()}/ipfs/${encodeURIComponent(contentId)}`;
+  // The interpreter's ticket endpoint cannot return native HTTP byte ranges.
+  // A browser video must use a committed CID or the upload's local Blob.
+  if (requireRanges) throw new Error("lifedrive.file.preparing_preview");
+  return householdFile(object.path, area);
 }
 
 export async function readFromLeither(object: RemoteObject, area: StorageArea = "files"): Promise<Blob> {

@@ -805,6 +805,24 @@ h1 {
   box-shadow: 0 2px 7px rgba(42, 46, 43, 0.09);
 }
 
+.synced-heading {
+  flex-wrap: wrap;
+}
+
+.view-toggle-text {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  max-width: 100%;
+  gap: 2px;
+}
+
+.view-toggle-text button {
+  flex: 0 0 auto;
+  padding: 0 12px;
+  white-space: nowrap;
+}
+
 .select-mode-button {
   min-height: 38px;
   padding: 0 13px;

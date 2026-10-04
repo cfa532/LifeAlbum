@@ -992,6 +992,7 @@
   "This updates the app code on your private node. Back up important data before maintaining the node.": "此操作將更新私有節點上的 App 程式碼。維護節點前請備份重要資料。",
   "This uploads and activates the newest official app package.": "此操作將上傳並啟用最新官方 App 套件。",
   "This video could not be loaded from LifeDrive.": "無法從樂盤載入此影片。",
+  "This video could not be played. Try again or download it to open in another app.": "無法播放此影片。請重試，或下載後用其他 App 開啟。",
   "This video could not be loaded from your node.": "無法從節點載入此影片。",
   "This video could not be loaded from your node. Check the connection, or download it and open it in a compatible player.": "無法從節點載入此影片。請檢查連接，或下載後用相容播放器開啟。",
   "This video's contents have changed.": "此影片內容已變更。",

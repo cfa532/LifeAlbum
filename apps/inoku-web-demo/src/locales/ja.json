@@ -992,6 +992,7 @@
   "This updates the app code on your private node. Back up important data before maintaining the node.": "プライベートノード上のアプリを更新します。ノードの保守前に重要なデータをバックアップしてください。",
   "This uploads and activates the newest official app package.": "最新の公式アプリパッケージをアップロードして有効にします。",
   "This video could not be loaded from LifeDrive.": "LeDriveからこの動画を読み込めませんでした。",
+  "This video could not be played. Try again or download it to open in another app.": "この動画を再生できませんでした。もう一度試すか、ダウンロードして別のアプリで開いてください。",
   "This video could not be loaded from your node.": "ノードからこの動画を読み込めませんでした。",
   "This video could not be loaded from your node. Check the connection, or download it and open it in a compatible player.": "ノードから動画を読み込めません。接続を確認するか、ダウンロードして対応プレーヤーで開いてください。",
   "This video's contents have changed.": "この動画の内容が変更されました。",

@@ -2,6 +2,8 @@
 // synced by every node that runs it. A Leither bootstrap or an explicit ?aid=
 // still wins, so a test build can be addressed directly, but the shared client
 // needs no query string to know which application it is.
+import { traceStep } from "./openTrace";
+
 const PUBLISHED_APP_ID = "FKI2uZtAp6ZjUeecxQ4PvBq4bvK";
 const DEVELOPMENT_NODE = "http://192.168.99.1:8002";
 
@@ -182,14 +184,20 @@ export function isNodeId(nodeId: string): boolean {
 async function ask(base: string, entry: string, extra = "", within = 6000): Promise<Record<string, unknown> | null> {
   const url = `${base}/entry?aid=${encodeURIComponent(LIFEDRIVE_APP_ID)}` +
     `&ver=${encodeURIComponent(LIFEDRIVE_APP_VERSION)}&entry=${encodeURIComponent(entry)}${extra}`;
+  const began = performance.now();
+  let result: Record<string, unknown> | null = null;
   try {
     const answer = await fetch(url, { signal: AbortSignal.timeout(within) });
-    if (!answer.ok) return null;
-    const payload = await answer.json() as { success?: boolean; data?: Record<string, unknown> };
-    return payload.success === false ? null : payload.data ?? null;
+    if (answer.ok) {
+      const payload = await answer.json() as { success?: boolean; data?: Record<string, unknown> };
+      result = payload.success === false ? null : payload.data ?? null;
+    }
   } catch {
-    return null;
+    result = null;
   }
+  // Each address tried while finding a node is a step of a share link's wait.
+  traceStep(`  ${entry} ${base.replace(/^http:\/\//, "")}${result ? "" : " (no answer)"}`, began);
+  return result;
 }
 
 // Usable addresses, household first.

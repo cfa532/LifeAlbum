@@ -12,6 +12,7 @@ import { deleteFileBlob, getFileBlob, LIFEDRIVE_APP_ID, loadDriveState, putFileB
 import { forgetHousehold, isNodeId, linkedNodeId, needsPlainHTTP, nodeUrl } from "./leitherRuntime";
 import { fetchNodeFile, copyBackupToFiles, copyOnLeither, createShareOnLeither, fileContentUrl, uploadOverLink, openShare as resolveShareToken, openShareOnNode, shareContentUrl, createFolderOnLeither, getLeitherHealth, getOwnerProfile, getStorageSettings, LEITHER_NODE_URL, listLeitherObjects, searchLeither, listLeitherTrash, listSharesOnLeither, moveOnLeither, pinSharedFile, purgeOnLeither, readFromLeither, restoreOnLeither, revokeShareOnLeither, setOwnerProfile, setStorageMax, trashOnLeither, videoPoster, type RemoteObject, type ShareRecordRemote, type StorageArea, type StorageSettings, uploadProfileAvatar, uploadToLeither, randomId, listPendingDeliveries, acceptPendingDelivery, rejectPendingDelivery, type PendingDelivery } from "./leitherClient";
 import { beginBrowserPairing, finishBrowserPairing, forgetHouseholdDevice, householdBinding, householdCall, loadHousehold, HouseholdSessionEnded, householdGeneration, householdScope, ContentChanged, startNodeConnection, type HouseholdBinding } from "./householdClient";
+import { finishOpenTrace, traceStep } from "./openTrace";
 import { defaultBrowserName } from "./browserName";
 import { checkNode, nodeConnection, stopNodeConnection } from "./nodeConnection";
 import QRCode from "qrcode";
@@ -1061,6 +1062,7 @@ async function openSharedItem(){
 // wrong guess costs nothing -- the node checks it before counting the viewer.
 async function resolveShare(password:string){
   sharePasswordBusy.value=true;
+  const began=performance.now();
   try{
     const resolved=await resolveShareToken(activeShareToken.value,password);
     sharedVisitor.value={
@@ -1086,7 +1088,7 @@ async function resolveShare(password:string){
       code.includes("exhausted")?t("This share link has reached its viewer limit."):
       code.includes("not_found")?t("This share link is no longer available."):
       t("LifeDrive could not open this share link.");
-  }finally{sharePasswordBusy.value=false}
+  }finally{sharePasswordBusy.value=false;traceStep("share_open",began);finishOpenTrace()}
 }
 // Choosing and sending are two steps, as in the owner's upload modal: the files
 // are listed first so the sender can see what they picked before it leaves.

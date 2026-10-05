@@ -21,6 +21,10 @@ export type RemoteObject = {
   content_id?: string;
   original_path?: string;
   trash_path?: string;
+  // Only on folders, and only when the listing asked for folderTotals: the bytes in the live files
+  // below it and when the newest of them was committed on the node.
+  tree_size?: number;
+  tree_modified_at?: string;
 };
 
 // A paired user has two private containers: Files, and the backups their
@@ -319,8 +323,8 @@ async function pagedObjects(entry:string,values:Record<string,string>) {
   } while(cursor);
   return objects;
 }
-export async function listLeitherObjects(path = "/", options: { recursive?: boolean; foldersOnly?: boolean; area?: StorageArea } = {}) {
-  return {objects:await pagedObjects("drive_list",{path,recursive:String(options.recursive??false),folders_only:String(options.foldersOnly??false),storage_area:options.area??"files"}),truncated:false};
+export async function listLeitherObjects(path = "/", options: { recursive?: boolean; foldersOnly?: boolean; area?: StorageArea; folderTotals?: boolean } = {}) {
+  return {objects:await pagedObjects("drive_list",{path,recursive:String(options.recursive??false),folders_only:String(options.foldersOnly??false),storage_area:options.area??"files",...(options.folderTotals?{folder_totals:"true"}:{})}),truncated:false};
 }
 export async function listLeitherTrash(area:StorageArea="files") {return pagedObjects("trash_list",{storage_area:area})}
 export async function searchLeither(query:string,area:StorageArea="files") {return {objects:await pagedObjects("drive_search",{query,storage_area:area}),truncated:false}}

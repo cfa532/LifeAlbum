@@ -72,7 +72,7 @@ const devices=ref<DeviceRow[]>([]),pendingDevices=ref<PendingDevice[]>([]),membe
 let devicesRun=0,invitePollTimer:number|undefined;
 // Synced: the backups this user's devices wrote, grouped by app as the phone
 // groups them, and their own trash.
-type SyncedArchive={path:string;deviceRoot:string;legacy:boolean};
+type SyncedArchive={path:string;deviceRoot:string;legacy:boolean;size:number;modifiedAt:string};
 const SYNC_DIRECTORIES:[string,string][]=[["Photos",t("Photos")],["Files",t("iOS Files")]];
 const syncedTab=ref<"apps"|"trash">("apps"),syncedFolders=ref<RemoteObject[]>([]),backupTrash=ref<RemoteObject[]>([]),syncedLoading=ref(false),syncedError=ref(""),syncedBusy=ref(false);
 const syncedRoot=ref(""),syncedPath=ref(""),syncedTitle=ref(""),syncedObjects=ref<RemoteObject[]>([]),syncedListing=ref(false);
@@ -176,6 +176,10 @@ const previewItems=computed(()=>{
 const usedBytes=computed(()=>items.value.filter(i=>!i.trashedAt&&i.kind!=="folder").reduce((n,i)=>n+i.sizeBytes,0));
 const serverUsedBytes=computed(()=>storageSettings.value?.usage_available?Number(storageSettings.value.used_bytes)||0:usedBytes.value);
 const storageUsagePercent=computed(()=>storageSettings.value?.storage_max_bytes?Math.min(100,(serverUsedBytes.value/storageSettings.value.storage_max_bytes)*100):0);
+// The sidebar bar is this drive's files against the node's storage limit. It used to divide by a
+// fixed 10 MB per percent, so it read full at 1 GB whatever the limit was. Without a known limit
+// (not an administrator, or not loaded yet) there is nothing to measure against, so it stays empty.
+const driveUsagePercent=computed(()=>storageSettings.value?.storage_max_bytes?Math.min(100,usedBytes.value/storageSettings.value.storage_max_bytes*100):0);
 const activeTransfers=computed(()=>transfers.value.filter(t=>t.status==="active"||t.status==="paused")), failedTransfers=computed(()=>transfers.value.filter(t=>t.status==="failed")), completeTransfers=computed(()=>transfers.value.filter(t=>t.status==="complete"));
 // The node this browser is bound to. Not LEITHER_NODE_URL: that is the origin
 // the page was served from, which for the shared client is the machine hosting
@@ -701,7 +705,12 @@ async function adoptPairing(binding:HouseholdBinding, refresh=true){
   reconcileContentReset();
   ownerSession.value={uid:binding.user_id,deviceLabel:binding.label||t("This browser"),publicUsername:binding.display_name};
   pairedBinding.value=binding;ownerMid.value=binding.drive_mid;nodeId.value=binding.node_id;pairingStored.value=false;authState.value="authenticated";
-  if(refresh)await Promise.all([loadOwnerProfile(),syncFromLeither(),loadNodeHealth(),loadPendingDeliveries()]);
+  if(refresh){
+    await Promise.all([loadOwnerProfile(),syncFromLeither(),loadNodeHealth(),loadPendingDeliveries()]);
+    // After the four above, not beside them: they already share the node's one interpreter, and the
+    // sidebar's storage bar needs the limit this reads.
+    void loadStorageSettings();
+  }
 }
 // Said plainly and early. A secure page can reach no node, so every attempt
 // below would fail the same way with a different sentence.
@@ -1238,8 +1247,10 @@ const syncedApps=computed(()=>{
   const grouped=new Map<string,SyncedArchive[]>(builtIn.map(directory=>[directory,[]]));
   for(const folder of folders){
     const directory=base(folder.path),up=parent(folder.path);
-    if(deviceRoots.has(up)&&directory!=="iOS")grouped.set(directory,[...(grouped.get(directory)??[]),{path:folder.path,deviceRoot:up,legacy:false}]);
-    else if(builtIn.includes(directory)&&base(up)==="iOS"&&deviceRoots.has(parent(up)))grouped.set(directory,[...(grouped.get(directory)??[]),{path:folder.path,deviceRoot:parent(up),legacy:true}]);
+    // What is inside it, from the node: bytes held and when the newest file was committed.
+    const held={size:Number(folder.tree_size)||0,modifiedAt:folder.tree_modified_at||""};
+    if(deviceRoots.has(up)&&directory!=="iOS")grouped.set(directory,[...(grouped.get(directory)??[]),{path:folder.path,deviceRoot:up,legacy:false,...held}]);
+    else if(builtIn.includes(directory)&&base(up)==="iOS"&&deviceRoots.has(parent(up)))grouped.set(directory,[...(grouped.get(directory)??[]),{path:folder.path,deviceRoot:parent(up),legacy:true,...held}]);
   }
   const rank=(directory:string)=>{const index=builtIn.indexOf(directory);return index<0?builtIn.length:index};
   return [...grouped].map(([directory,archives])=>({directory,name:SYNC_DIRECTORIES.find(([known])=>known===directory)?.[1]??directory,
@@ -1255,7 +1266,7 @@ async function loadSynced(){
   if(demoMode||authState.value!=="authenticated")return;
   const run=++syncedRun;syncedLoading.value=true;syncedError.value="";
   try{
-    const [listing,trash]=await Promise.all([listLeitherObjects("/",{recursive:true,foldersOnly:true,area:"backups"}),listLeitherTrash("backups")]);
+    const [listing,trash]=await Promise.all([listLeitherObjects("/",{recursive:true,foldersOnly:true,area:"backups",folderTotals:true}),listLeitherTrash("backups")]);
     if(run!==syncedRun)return;
     syncedFolders.value=listing.objects;backupTrash.value=trash;
     if(listing.truncated)notify(t("Some backup folders could not be listed."),6500);
@@ -1345,6 +1356,7 @@ async function trashBackup(object:RemoteObject){
 // its copies behind -- they belong to the person, not to the phone that sent
 // them -- so this is where they go, on the same trash-then-purge terms as any
 // other delete.
+// A whole device backup goes to the backup trash like any other backup item.
 function deleteBackupFolder(archive:{path:string}){
   const folder=syncedObjects.value.find(object=>object.path===archive.path);
   if(!folder){notify(t("That backup folder is no longer listed. Refresh and try again."));return}
@@ -1599,7 +1611,7 @@ onMounted(()=>{
     <aside class="sidebar" :class="{'sidebar-open':mobileMenu}">
       <label class="language-choice">{{ t("Language") }}<select :value="language" :disabled="transfers.some(item => item.status === 'active')" @change="setLanguage(($event.target as HTMLSelectElement).value)"><option v-for="option in languageOptions" :key="option.value" :value="option.value">{{ option.label }}</option></select></label><div class="brand-row"><button class="brand-mark" :aria-label="t(&quot;Inoku home&quot;)" @click="goHome"><img :src="brandIcon" alt="" width="34" height="34" /></button><button class="brand-name" @click="goHome">{{ t("Inoku") }}</button><button class="icon-button sidebar-close" :aria-label="t(&quot;Close menu&quot;)" @click="mobileMenu=false"><X :size="20"/></button></div>
       <nav class="primary-nav" :aria-label="t(&quot;Primary navigation&quot;)"><button v-for="n in nav" :key="n.id" class="nav-item" :class="{active:activeView===n.id}" @click="n.id==='files'?goHome():go(n.id)"><component :is="n.icon" :size="19"/><span>{{n.label}}</span><span v-if="n.badge" class="nav-badge">{{n.badge}}</span></button></nav>
-      <div class="sidebar-spacer"></div><section class="storage-card"><div class="storage-title"><span>{{ t("Local storage") }}</span><span>{{ t("{0} in this browser", formatSize(usedBytes)) }}</span></div><div class="storage-track"><span :style="{width:`${Math.min(100,usedBytes/1e7)}%`}"></span></div><button @click="go('settings')">{{ t("View storage") }}<ChevronRight :size="14"/></button></section>
+      <div class="sidebar-spacer"></div><section class="storage-card"><div class="storage-title"><span>{{ t("Local storage") }}</span><span>{{ t("{0} in this browser", formatSize(usedBytes)) }}</span></div><div class="storage-track"><span :style="{width:`${driveUsagePercent}%`}"></span></div><button @click="go('settings')">{{ t("View storage") }}<ChevronRight :size="14"/></button></section>
     </aside><div v-if="mobileMenu" class="sidebar-scrim" @click="mobileMenu=false"></div>
     <main class="main-shell">
       <header class="topbar"><button class="icon-button mobile-menu" :aria-label="t(&quot;Open menu&quot;)" @click="mobileMenu=true"><Menu :size="21"/></button><label class="global-search"><Search :size="18"/><input ref="searchInput" v-model="query" type="search" :placeholder="t(&quot;Search your drive&quot;)" :aria-label="t(&quot;Search your drive&quot;)" @focus="activeView='search'"/><kbd>⌘ K</kbd></label><div class="topbar-actions"><button v-if="updateAvailable" class="update-available-button" :aria-label="t(&quot;Update available&quot;)" @click="modal='update'"><ArrowUpFromLine :size="16"/><span>{{ t("Update available") }}</span></button><span v-if="connectionState!=='offline'" class="connection-pill" :class="connectionState"><span></span>{{connectionLabel}}</span><button class="icon-button" :aria-label="t(&quot;Help&quot;)" @click="modal='help'"><CircleHelp :size="19"/></button><button class="avatar avatar-button" :class="{'avatar-has-image':ownerAvatarDataUrl}" :aria-label="t(&quot;Open profile&quot;)" @click="openProfile"><img v-if="ownerAvatarDataUrl" :src="ownerAvatarDataUrl" alt=""/><template v-else>{{ownerInitials}}</template></button></div></header>
@@ -1630,7 +1642,7 @@ onMounted(()=>{
           </template>
           <template v-else-if="!syncedPath">
             <div v-if="syncedLoading&&!syncedFolders.length" class="empty-state roomy-empty" role="status"><RefreshCw :size="25" class="preview-spinner"/><p>{{ t("Loading your backups…") }}</p></div>
-            <div v-for="app in syncedApps" :key="app.directory" class="panel transfer-panel"><div class="panel-heading"><h2>{{app.name}}</h2><span>{{app.archives.length?t("{0} backup folder{1}", app.archives.length, app.archives.length===1?'':'s'):t("No backups listed")}}</span></div><div v-for="archive in app.archives" :key="archive.path" class="synced-archive"><button type="button" class="transfer-row compact synced-archive-row" @click="openSyncedArchive(archive.path,app.name)"><span class="transfer-type"><Folder :size="22"/></span><span class="transfer-main"><strong>{{syncedDeviceName(archive.deviceRoot)}}</strong><span>{{archive.legacy?t("Earlier backup · iOS/{0}", app.name):app.name}}</span></span><ChevronRight :size="18"/></button><button class="danger-text-button" :disabled="syncedBusy" @click="deleteBackupFolder(archive)">{{ t("Delete") }}</button></div><div v-if="!app.archives.length" class="empty-state compact-empty"><p>{{ t("Turn on {0} in Auto sync on your phone to copy it here.", app.name) }}</p></div></div>
+            <div v-for="app in syncedApps" :key="app.directory" class="panel transfer-panel"><div class="panel-heading"><h2>{{app.name}}</h2><span>{{app.archives.length?t("{0} backup folder{1}", app.archives.length, app.archives.length===1?'':'s'):t("No backups listed")}}</span></div><div v-if="app.archives.length" class="file-list"><div class="file-list-head"><span>{{ t("Name") }}</span><span>{{ t("Last synced") }}</span><span>{{ t("Size") }}</span><span></span></div><div v-for="archive in app.archives" :key="archive.path" class="file-row file-row-functional"><button class="row-main-button" @click="openSyncedArchive(archive.path,app.name)"><span class="row-name"><span class="row-icon" :class="fileVisualClass(syncedDeviceName(archive.deviceRoot),'folder')" :data-file-badge="fileBadge(syncedDeviceName(archive.deviceRoot),'folder')"><component :is="fileIcon(syncedDeviceName(archive.deviceRoot),'folder')" :size="28"/></span><strong>{{syncedDeviceName(archive.deviceRoot)}}</strong><small v-if="archive.legacy" class="row-note">{{ t("Earlier backup · iOS/{0}", app.name) }}</small></span><span>{{archive.modifiedAt?shortDate(archive.modifiedAt):'—'}}</span><span>{{archive.size?formatSize(archive.size):'—'}}</span><span class="row-status"></span></button><button class="icon-button row-more" :aria-label="t(&quot;More actions for {0}&quot;, syncedDeviceName(archive.deviceRoot))" @click.stop="menuId=menuId===`synced:${archive.path}`?null:`synced:${archive.path}`"><Ellipsis :size="18"/></button><div v-if="menuId===`synced:${archive.path}`" class="item-action-menu" role="menu" @click.stop="menuId=null"><button class="danger-menu-item" :disabled="syncedBusy" @click="deleteBackupFolder(archive)"><Trash2 :size="16"/>{{ t("Move to Trash") }}</button></div></div></div><div v-if="!app.archives.length" class="empty-state compact-empty"><p>{{ t("Turn on {0} in Auto sync on your phone to copy it here.", app.name) }}</p></div></div>
           </template>
           <template v-else>
             <div class="breadcrumbs"><button @click="showSyncedApps">{{ t("Synced") }}</button><ChevronRight :size="14"/><button v-if="syncedParent" @click="openSynced(syncedParent)">{{ t("Up") }}</button><span class="folder-count">{{syncedPath}}</span><span class="view-toggle"><button :aria-label="t(&quot;Grid view&quot;)" :class="{active:viewMode==='grid'}" @click="viewMode='grid'"><Grid2X2 :size="17"/></button><button :aria-label="t(&quot;List view&quot;)" :class="{active:viewMode==='list'}" @click="viewMode='list'"><LayoutList :size="18"/></button></span></div>

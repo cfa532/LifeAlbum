@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 )
 
 func (ix *catalogIndex) list(area string, v map[string]string, driveMID, catalogMID string) (map[string]any, error) {
@@ -29,6 +30,12 @@ func (ix *catalogIndex) list(area string, v map[string]string, driveMID, catalog
 	}
 	rows := []map[string]any{}
 	sorted := map[string][]string{} // each folder's children, sorted once per page
+	// Opt-in: a folder's own row has no size and changes only when the folder
+	// itself does, so Synced asks for what is inside each one.
+	var totals map[string]folderTotal
+	if v["folder_totals"] == "true" {
+		totals = ix.folderTotals(area)
+	}
 	for len(cur.Queue) > 0 && len(rows) < limit {
 		frame := &cur.Queue[len(cur.Queue)-1]
 		parent, err := ix.object(frame.ID)
@@ -54,6 +61,13 @@ func (ix *catalogIndex) list(area string, v map[string]string, driveMID, catalog
 		if err != nil {
 			return nil, err
 		}
+		if totals != nil && child.Kind == "folder" {
+			total := totals[child.ID]
+			view["tree_size"] = total.size
+			if total.modified > 0 {
+				view["tree_modified_at"] = time.Unix(total.modified, 0).UTC().Format(time.RFC3339)
+			}
+		}
 		rows = append(rows, view)
 		if recursive && child.Kind == "folder" {
 			if len(cur.Queue) > 256 {
@@ -69,6 +83,51 @@ func (ix *catalogIndex) list(area string, v map[string]string, driveMID, catalog
 	return map[string]any{"drive_id": driveID, "drive_mid": driveMID, "catalog_mid": catalogMID, "storage_type": "database",
 		"storage_model": "hybrid/v1", "storage_area": area, "root_path": root, "objects": rows, "recursive": recursive,
 		"truncated": next != "", "next_cursor": next, "catalog_revision": fmt.Sprint(ix.revision), "node_staging": 1}, nil
+}
+
+// What a folder holds: the bytes in the live files anywhere below it, and the
+// latest time one of them was committed on this node (a file's Modified is set
+// when its row is written, so for a device backup that is when it last synced).
+type folderTotal struct {
+	size     int64
+	modified int64
+}
+
+// One pass over the in-memory catalog, adding each live file to every folder
+// above it. A file under a trashed folder is not live, so it counts nowhere.
+func (ix *catalogIndex) folderTotals(area string) map[string]folderTotal {
+	totals := map[string]folderTotal{}
+	for _, o := range ix.objects {
+		if o.Area != area || o.Trash || o.Kind == "folder" {
+			continue
+		}
+		var above []string
+		live := true
+		for id, depth := o.Parent, 0; id != "" && depth < 256; depth++ {
+			parent, ok := ix.objects[id]
+			if !ok {
+				break
+			}
+			if parent.Trash {
+				live = false
+				break
+			}
+			above = append(above, id)
+			id = parent.Parent
+		}
+		if !live {
+			continue
+		}
+		for _, id := range above {
+			total := totals[id]
+			total.size += o.Size
+			if o.Modified > total.modified {
+				total.modified = o.Modified
+			}
+			totals[id] = total
+		}
+	}
+	return totals
 }
 
 // Filename search scans the in-memory catalog in object-ID order; nothing

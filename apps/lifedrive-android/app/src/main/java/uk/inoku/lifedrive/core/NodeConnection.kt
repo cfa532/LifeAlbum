@@ -7,9 +7,13 @@ import kotlinx.coroutines.*
 object NodeConnection {
     var offline by mutableStateOf(false); private set
     private val worker = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private var identity = ""
-    private var generation = 0L
-    private var replies = 0L
+    // Written only on the main thread, but read by requests on any thread: a request must never
+    // wait for the main thread. Video reads run on a media binder thread while the main thread sits
+    // in a synchronous MediaPlayer call that is itself waiting on that read, so a request that
+    // suspended here for the main thread could never be answered and the screen froze for good.
+    @Volatile private var identity = ""
+    @Volatile private var generation = 0L
+    @Volatile private var replies = 0L
     private var nextCheck = 0L
     private var probe: (suspend () -> Unit)? = null
     private var pending: Deferred<Unit>? = null
@@ -28,12 +32,15 @@ object NodeConnection {
         identity = ""; probe = null; offline = false; nextCheck = 0
     }
     fun setActive(value: Boolean) { active = value; schedule() }
-    suspend fun responded(scope: String) = withContext(Dispatchers.Main.immediate) {
-        if (identity.isEmpty() || scope != identity) return@withContext
-        replies++
-        val wasOffline = offline
-        offline = false; timer?.cancel()
-        if (wasOffline) recovered?.invoke()
+    // Fire and forget: the state it updates lives on the main thread, but the caller is a request.
+    fun responded(scope: String) {
+        worker.launch {
+            if (identity.isEmpty() || scope != identity) return@launch
+            replies++
+            val wasOffline = offline
+            offline = false; timer?.cancel()
+            if (wasOffline) recovered?.invoke()
+        }
     }
     private fun schedule() {
         timer?.cancel()
@@ -65,20 +72,21 @@ object NodeConnection {
         pending = task; task.start(); task.await()
     }
     suspend fun <T> request(scope: String, readOnly: Boolean, action: suspend () -> T): T {
-        val (run, before) = withContext(Dispatchers.Main.immediate) { generation to replies }
+        val run = generation; val before = replies
         try {
-            return action().also { if (withContext(Dispatchers.Main.immediate) { run == generation }) responded(scope) }
+            return action().also { if (run == generation) responded(scope) }
         } catch (e: CancellationException) { throw e }
         catch (error: Exception) {
-            if (!connectionFailure(error) || !withContext(Dispatchers.Main.immediate) { run == generation && scope == identity }) throw error
+            if (!connectionFailure(error) || !(run == generation && scope == identity)) throw error
             if (readOnly) {
                 delay(2000)
-                if (!withContext(Dispatchers.Main.immediate) { run == generation }) throw CancellationException()
-                try { return action().also { if (withContext(Dispatchers.Main.immediate) { run == generation }) responded(scope) } }
+                if (run != generation) throw CancellationException()
+                try { return action().also { if (run == generation) responded(scope) } }
                 catch (e: CancellationException) { throw e }
                 catch (e: Exception) { if (!connectionFailure(e)) throw e }
             }
-            if (withContext(Dispatchers.Main.immediate) { run == generation && before == replies }) check(1)
+            // The probe's answer only updates the offline state, so the failure is not held for it.
+            if (run == generation && before == replies) worker.launch { check(1) }
             throw error
         }
     }

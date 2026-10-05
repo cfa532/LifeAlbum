@@ -387,7 +387,7 @@ and node discovery.
 Foreground app refreshes and provider writes invalidate the shared catalog.
 Downloads and writes explicitly check fresh metadata for version/collision
 safety; they still respect a failed node's cooldown. The policy applies to all
-household nodes, including minipc.lepan.org. Updating the node alone does not
+household nodes, including minipc. Updating the node alone does not
 change an installed Apple provider: install the updated app on each device.
 
 On 2026-09-25, signed Release **0.7.25 (41)** and its embedded Files extension

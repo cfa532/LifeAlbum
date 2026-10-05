@@ -35,11 +35,11 @@ const leitherModuleLoader = String.raw`(() => {
   const module = document.createElement("script");
   module.type = "module";
   module.crossOrigin = "anonymous";
-  // The public client is static hosting. Its bundle lives at the site root;
-  // /mm/ is a Leither node route and the static host returns HTML for it.
-  module.src = window.location.hostname === "drive.lepan.org"
-    ? window.location.origin + "/lifedrive.js"
-    : nodeOrigin + "/mm/" + encodeURIComponent(appId) + ":" + encodeURIComponent(version) + "/lifedrive.js";
+  // Every host that serves this page is a Leither node or a domain bound to the
+  // application, drive.lepan.org included, so the bundle is the published
+  // object's own file. Leither answers /lifedrive.js at a bound domain's root
+  // with the boot page, not the bundle.
+  module.src = nodeOrigin + "/mm/" + encodeURIComponent(appId) + ":" + encodeURIComponent(version) + "/lifedrive.js";
   document.head.appendChild(module);
 })()`;
 

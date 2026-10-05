@@ -144,12 +144,14 @@ let resolvedNodeUrl = BOOTSTRAP_NODE_URL;
 // `/entry?...&entry=<name>` as JSON over GET with `Access-Control-Allow-Origin:
 // *`, and `node_ips` is a DHT lookup rather than a registry, so any node
 // running this application can resolve any other.
-const ENTRY_NODES = ["http://lifedrive.lepan.org", "http://minipc.lepan.org"];
-
+//
+// Which nodes to ask comes from the page itself: a Leither boot page carries
+// window.setParam({ips, addrs, ...}) listing every node running the application,
+// and drive.lepan.org is such a page. Nothing here names a node. entryNodes() is
+// only an operator override for a page that has no such block.
 function entryNodes(): string[] {
-  const stored = (localStorage.getItem("lifedrive.entry-nodes") || "")
+  return (localStorage.getItem("lifedrive.entry-nodes") || "")
     .split(",").map(one => one.trim()).filter(Boolean);
-  return stored.length ? stored : ENTRY_NODES;
 }
 
 // The household this browser belongs to, without anybody typing it.
@@ -239,6 +241,31 @@ async function respondsAsNode(base: string, nodeId: string, within = 6000): Prom
   return health?.status === "ok" && health?.node_id === nodeId;
 }
 
+// The first address that answers as this node, probing four at a time.
+//
+// One at a time, every dead address cost its whole timeout before the next was
+// even tried -- a node advertising a few unreachable LAN and VPN addresses made
+// a share link wait for all of them. A batch of four runs together and the
+// first healthy answer ends it; the next batch starts only when every address
+// in the previous one failed. Candidates are in preference order, so the
+// earlier batch is the more likely home. Mirrors the iOS app's NodeEndpoint.
+async function firstResponding(candidates: string[], nodeId: string, within = 6000): Promise<string> {
+  for (let start = 0; start < candidates.length; start += 4) {
+    const batch = candidates.slice(start, start + 4);
+    const winner = await new Promise<string>(resolve => {
+      let pending = batch.length;
+      for (const candidate of batch) {
+        void respondsAsNode(candidate, nodeId, within).then(ok => {
+          if (ok) resolve(candidate);
+          else if (--pending === 0) resolve("");
+        });
+      }
+    });
+    if (winner) return winner;
+  }
+  return "";
+}
+
 /// Whether an address is on this network rather than out on the internet.
 function isHouseholdAddress(base: string): boolean {
   const host = (() => { try { return new URL(base).hostname; } catch { return ""; } })();
@@ -261,12 +288,11 @@ async function preferHouseholdRoute(reachable: string, nodeId: string): Promise<
   const answer = await ask(reachable, "node_ips", `&node_id=${encodeURIComponent(nodeId)}`);
   const advertised = Array.isArray(answer?.addresses) ? answer.addresses as string[] : [];
   const local = routable(advertised).filter(isHouseholdAddress);
-  for (const candidate of local) {
-    // Short: an address on this network answers immediately or is not on it.
-    if (await respondsAsNode(candidate, nodeId, 1500)) {
-      localStorage.setItem(remembered(nodeId), candidate);
-      return candidate;
-    }
+  // Short: an address on this network answers immediately or is not on it.
+  const near = await firstResponding(local, nodeId, 1500);
+  if (near) {
+    localStorage.setItem(remembered(nodeId), near);
+    return near;
   }
   return reachable;
 }
@@ -292,17 +318,15 @@ async function findNode(nodeId: string): Promise<string> {
   for (const seed of seeds) {
     const answer = await ask(seed, "node_ips", `&node_id=${encodeURIComponent(nodeId)}`);
     const advertised = Array.isArray(answer?.addresses) ? answer.addresses as string[] : [];
-    for (const candidate of routable(advertised)) {
-      if (await respondsAsNode(candidate, nodeId)) {
-        localStorage.setItem(remembered(nodeId), candidate);
-        // A seed only knows the addresses the DHT carries, which are the node's
-        // public ones -- lifedrive.lepan.org answers minipc with no LAN address at
-        // all. Taking that answer as final sent a browser sitting next to its
-        // node out through the router's hairpin: measured 36 s for a 4 MB upload
-        // chunk against 0.22 s on the LAN address. The node itself lists its LAN
-        // addresses, so ask it, exactly as a remembered address is re-checked.
-        return preferHouseholdRoute(candidate, nodeId);
-      }
+    const candidate = await firstResponding(routable(advertised), nodeId);
+    if (candidate) {
+      localStorage.setItem(remembered(nodeId), candidate);
+      // A seed only knows the addresses the DHT carries, which are the node's
+      // public ones -- a node can answer with no LAN address at all. Taking that answer as final sent a browser sitting next to its
+      // node out through the router's hairpin: measured 36 s for a 4 MB upload
+      // chunk against 0.22 s on the LAN address. The node itself lists its LAN
+      // addresses, so ask it, exactly as a remembered address is re-checked.
+      return preferHouseholdRoute(candidate, nodeId);
     }
   }
   return "";

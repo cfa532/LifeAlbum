@@ -56,11 +56,10 @@ actor NodeEndpoint {
     /// The entry pages to ask, in order.
     ///
     /// A page is a domain bound to the published application with `mimei
-    /// setdomain` on some node; the page it serves names the application and
-    /// every node currently running it. Binding the same application on several
-    /// nodes is what makes this list a list -- one name per node, so no single
-    /// one of them is the way in. Overridable, so a household can add its own
-    /// without a new build.
+    /// setdomain`; the page it serves carries a `window.setParam` block that
+    /// names the application and every node currently running it. That is the
+    /// whole of what is read from it. Overridable, so a household can add its
+    /// own without a new build.
     static var bootstrapPages: [String] {
         let stored = UserDefaults.standard.string(forKey: "lifedrive.bootstrap-pages") ?? ""
         let custom = stored.split(separator: ",")
@@ -69,22 +68,20 @@ actor NodeEndpoint {
         return custom.isEmpty ? Self.publishedEntryPages : custom
     }
 
-    /// The names bound to the LifeDrive application with `mimei setdomain`.
+    /// The name bound to the LifeDrive application with `mimei setdomain`.
     ///
-    /// Not drive.lepan.org: that host is nginx serving the built client from
-    /// disk and is deliberately not a Leither node, so it carries no setParam
-    /// block and `setdomain` refuses it for having no host id.
+    /// drive.lepan.org is the same name the web client is served from. It is
+    /// proxied to AV1's Leither, so its page is a Leither boot page and its
+    /// `setParam` lists every node, minipc and AV1 included, rather than being a
+    /// static host that carries none. See docs/LIFEDRIVE_REACHING_A_NODE.md.
     ///
-    /// Plain HTTP throughout, deliberately. A name has to be able to resolve
-    /// straight to its own machine -- one that terminates on AV1 like every
-    /// other one cannot be the way in when AV1 is what is missing -- and a node
-    /// reached that way holds no certificate. Nothing is read from these pages
-    /// but the application id and the addresses its nodes publish, both of
-    /// which the DHT hands to anyone who asks, and the node_ips calls that
-    /// follow are plain HTTP to those same nodes.
+    /// Plain HTTP, deliberately. A node reached by address holds no certificate.
+    /// Nothing is read from this page but the application id and the addresses
+    /// its nodes publish, both of which the DHT hands to anyone who asks, and the
+    /// node_ips calls that follow are plain HTTP to those same nodes. A node
+    /// reached once is remembered, so a later open does not need this page.
     private static let publishedEntryPages = [
-        "http://lifedrive.lepan.org",
-        "http://minipc.lepan.org",
+        "http://drive.lepan.org",
     ]
 
     /// This node's addresses, learned from a node that is not the gateway.

@@ -99,8 +99,10 @@ the interpreted LifeDrive app. Old gateway cache entries are discarded; there
 is no gateway lookup or fallback. Concurrent calls share one resolution task.
 
 **Web** (`leitherRuntime.ts`) keeps the page origin when the page is served by a
-node, and otherwise resolves as above from the entry pages. It holds no gateway
-at all. A remembered wide address is re-checked once per load against the
+node, and otherwise resolves as above from the entry pages. It probes candidate
+addresses four at a time and takes the first that answers as the node, as iOS and
+Android already did; one at a time, every dead address cost its whole 6 s
+timeout in turn. It holds no gateway at all. A remembered wide address is re-checked once per load against the
 household addresses the node itself advertises, because the first address that
 answered is not necessarily the right one — a browser that resolved from outside
 the house would otherwise keep the public address while sitting next to the node.
@@ -117,16 +119,105 @@ screen loads through MiniPC’s LAN address. See the
 
 ## Addressing today
 
-| name | serves | scheme | why |
+All of these serve the **same client**. None of them is a particular household's
+node: a browser or phone is tied to a node only when it is paired by an app
+device, and a share link carries its node as `?n=<node-id>`.
+
+| name | serves | scheme | notes |
 |---|---|---|---|
-| `drive.lepan.org` | the published client, static, from nginx on AV1 | **http only**, DNS-only at Cloudflare | HTTPS would forbid it from reaching any node directly |
-| `lifedrive.lepan.org` | the same client, from AV1's Leither | http | entry page: its `setParam` names the application and every node running it |
-| `minipc.lepan.org` | the same client, from minipc's Leither | http | second entry page, so no single machine is the way in |
+| `drive.lepan.org` | the client, as a Leither boot page: nginx on AV1 proxies it to AV1's Leither | **http only**, DNS-only at Cloudflare | Bound to the application with `mimei setdomain` on 2026-10-05, so its page source carries the node list in `window.setParam`. The only entry name the current clients use. |
+| `lifedrive.lepan.org` | the same client, from AV1's Leither | http | legacy: still hardcoded in already-installed iOS and Android builds, so it stays until they age out |
+| `minipc.lepan.org` | the same client, from minipc's Leither | http | legacy, as above |
+| `<base32 of node id>.nodes.lepan.org` | one node's own address | https | per-node Cloudflare record, DNS-only; used for photo upload |
 | `gw.lepan.org` | legacy node-id gateway on AV1 | https | not used by current web or updated iOS source; old iOS builds may still contact it |
 
 `drive.lepan.org` answers HTTPS with a `*.cnvpn.us` certificate, which fails
 validation for that name. That is deliberate: browsers upgrade `http://` links
 when HTTPS works, and an upgraded page cannot reach a node at all.
+
+### Where the node list comes from
+
+A Leither node serves a **boot page** for any domain bound to an application with
+`mimei setdomain`. That page's source carries `window.setParam({...})`, whose
+`addrs` lists, grouped by node, the addresses of every node running the
+application, and whose `mid` is the application. This is how TweetWeb works: the
+page is its own bootstrap, so a client needs no hardcoded list of nodes to ask.
+`index.html` here already reads it through `window.getParam()`, and
+`leitherRuntime.ts` uses `param.ips` as its first seeds.
+
+`lifedrive.lepan.org` and `minipc.lepan.org` existed only because
+`drive.lepan.org` was a static host with no `setParam`, so the clients hardcoded
+these two names as places to read the list from. `drive.lepan.org` is now itself a
+Leither boot page, and the web, iOS and Android clients read the list from it:
+the web client from its own page (`param.ips`), iOS and Android by fetching
+`http://drive.lepan.org`. No client names any other node. Operator
+overrides remain (`lifedrive.entry-nodes` in the web client's `localStorage`,
+`lifedrive.bootstrap-pages` in iOS defaults).
+
+**Binding `drive.lepan.org`, done 2026-10-05 on AV1.** Run in `/root/demo` on AV1's
+Leither:
+
+```
+./Leither mimei setdomain --mid FKI2uZtAp6ZjUeecxQ4PvBq4bvK drive.lepan.org
+```
+
+`setdomain` verifies a name before binding it by requesting
+`GET http://<name>/getvar?name=hostid` and recording the host id that answers. A
+static nginx host answers that request with its `index.html`, and the bind fails
+with `cannot get hostid ... is not a nomarl leither node!`. Like
+`minipc.lepan.org` (see `deploy/nginx/lifedrive-entry-minipc.conf`), the name must
+resolve to the machine running the command at the moment it is bound, because the
+host id is read from whatever answers.
+
+**AV1 nginx** (`/etc/nginx/sites-enabled/lifedrive-web`) now sends everything for
+`drive.lepan.org` to Leither, with `Host` passed through because Leither matches
+a bound name on it:
+
+```nginx
+server_name drive.lepan.org;
+location / {
+    proxy_pass http://127.0.0.1:4801;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    add_header Cache-Control "no-cache, must-revalidate";
+}
+```
+
+`/var/www/lifedrive` is no longer served, so the hand-copied static snapshot can
+no longer drift behind the published application: a publish on the publisher node
+is the only deploy, and AV1's Leither syncs it. The old static vhost is saved at
+`/root/demo/deploy-backups/lifedrive-web.enabled.nginx.20261005-static-final`.
+
+**The bundle.** Leither answers `/lifedrive.js` at a bound domain's root with the
+boot page, so the build's loader no longer special-cases `drive.lepan.org`. Every
+page loads the bundle from the node's own `/mm/<aid>:last/lifedrive.js`, the
+first node in the page's `ips`. That is served uncompressed (about 884 KB); from
+AV1 to minipc it took 0.3 s, and from a LAN browser 0.1 s. nginx's gzip no longer
+applies to it.
+
+**Consequences to remember:**
+
+- Installed iOS and Android builds still hardcode `lifedrive.lepan.org` and
+  `minipc.lepan.org`, so those names and their vhosts stay until those builds
+  have aged out.
+- A first-time lookup depends on `drive.lepan.org`, so on AV1 being reachable. A
+  remembered node address still works without it.
+- `inoku.uk` is no longer used. Its names (`drive`, `registry`, `gw`, the bare
+  domain and `*.inoku.uk`) were removed from the AV1 nginx `server_name` lists on
+  2026-10-05; the matching `lepan.org` names are unchanged. Backups are in
+  `/root/demo/deploy-backups/nginx-pre-inoku-removal-20261005/`.
+
+### Seeing where a share link's time goes
+
+A web share link (`#share=<token>`) shows a corner readout with a running clock
+from the start of navigation and one line per step: page load, each address tried
+during node lookup (and whether it answered), the node lookup total, and
+`share_open`. It removes itself as soon as the lookup returns a usable address, so
+it remains only when something is wrong. It lives in `src/openTrace.ts`.
 
 ## Legacy sign-in and why the node id is in the link
 

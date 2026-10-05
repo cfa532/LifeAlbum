@@ -30,7 +30,7 @@ and dated verification records. Current status and historical evidence are index
 - [LifeDrive Functional Requirements](LIFEDRIVE_FUNCTIONAL_REQUIREMENTS.md) — Numbered Phase I behavior, priority, acceptance rules, and release scenarios.
 - [Reaching a Household Node](LIFEDRIVE_REACHING_A_NODE.md) — How each client finds its node and by which address, what a browser may not do, and the measured cost of the wrong route.
 - [LifeDrive Server Application](LIFEDRIVE_SERVER_APP.md) — Dependency-free flat Go MApp interpreted by Leither, File-type MiMei API boundary, transfer workflow, internal metadata, and server milestones.
-- [LifeDrive npm Installer Release Runbook](LIFEDRIVE_NPM_INSTALLER_RELEASE.md) — Building, publishing, verifying, and recovering the public `@inoku/lifedrive` installer release.
+- [LifeDrive npm Installer Release Runbook](LIFEDRIVE_NPM_INSTALLER_RELEASE.md) — Building, publishing, verifying, and recovering the public `@inoku/lepan` installer release.
 - [LifeDrive UI Specification](LIFEDRIVE_UI_SPEC.md) — Information architecture, screen behavior, native platform patterns, states, and wording.
 - [Inoku / LifeDrive Visual Design](LIFEDRIVE_VISUAL_DESIGN.md) — Brand architecture, color, typography, layout, components, status semantics, and accessibility.
 - [LifeDrive Data Model](LIFEDRIVE_DATA_MODEL.md) — Original tree model and compatibility context; see Hybrid Storage for the household catalog.

@@ -2,7 +2,7 @@
 
 **Audience:** LifeDrive maintainers and release operators
 
-**Package:** `@inoku/lifedrive`
+**Package:** `@inoku/lepan`
 
 **Private source repository:** `cfa532/LifeAlbum`
 
@@ -14,12 +14,68 @@ The household feature adds a separate `identity/` directory to the release archi
 
 The npm publishing procedure remains unchanged. Public releases additionally contain one Windows and two architecture-specific macOS setup packages. Never package an actual service configuration, state directory, generated certificate, recovery file, or user authority. Inspect the complete archive and verify checksums as usual. Household mode requires the matching MApp protocol, fixed loopback identity service, and verified native private MiMei access; see [the identity service deployment notes](../apps/lifedrive-identity/README.md). Static builds do not establish the still-outstanding runtime acceptance checks, and this feature must not be promoted as runtime-verified without them.
 
+
+## The package was renamed to `@inoku/lepan`
+
+Releases up to and including **0.7.57** were published as `@inoku/lifedrive`
+(command `lifedrive`). From **0.7.58** the package is `@inoku/lepan` (command
+`lepan`). The version series and the `lifedrive-vX.Y.Z` source tags continue
+unchanged, and so do the repository `cfa532/lifedrive-installer`, the workflow
+`publish-npm.yml` and the file `bin/lifedrive.js` (the command name comes from
+`package.json`'s `bin` key, not the file name). Dated release records below still
+name the old package because they describe what was true then.
+
+`@inoku/lifedrive` stays at 0.7.57 and is deprecated with a pointer to the new
+name. Nodes that already run an older version still upgrade with the new command:
+
+```bash
+npx --yes @inoku/lepan@<version> --upgrade
+```
+
+**One-time setup before the first `@inoku/lepan` release.** npm trusted publishing
+is configured per package and cannot be set up for a name that does not exist, and
+this runbook forbids publishing from a developer machine. So the package is
+created once by its npm owner, and every real release after that goes through the
+workflow:
+
+1. Publish a placeholder, **not** a release version. The workflow skips any version
+   that already exists, so a real version published by hand would make the
+   release publish nothing.
+
+   ```bash
+   npm whoami                       # must be an owner of the @inoku scope
+   mkdir /tmp/lepan-stub && cd /tmp/lepan-stub
+   cat > package.json <<'JSON'
+   {
+     "name": "@inoku/lepan",
+     "version": "0.0.1",
+     "description": "Placeholder. Releases are published by the lifedrive-installer workflow.",
+     "license": "UNLICENSED"
+   }
+   JSON
+   npm publish --access public
+   ```
+
+   (Write `package.json` directly: `npm init --version=...` does not set the
+   version, it prints npm's own.)
+
+2. On npmjs.com, open `@inoku/lepan` > Settings > Trusted Publisher and add GitHub
+   Actions with owner `cfa532`, repository `lifedrive-installer`, workflow file
+   `publish-npm.yml`, and no environment.
+3. Release the next patch version (0.7.58) with the normal procedure below. Confirm
+   `npm view @inoku/lepan version dist-tags.latest` shows it as `latest`.
+4. Deprecate the old package from the owner's npm login:
+
+   ```bash
+   npm deprecate "@inoku/lifedrive@*" "Renamed to @inoku/lepan. Run: npx --yes @inoku/lepan@latest --upgrade"
+   ```
+
 ## 1. Purpose
 
 This runbook describes how LifeDrive's installation scripts and application bundle become the public npm package used by a Leither-node owner:
 
 ```bash
-npx --yes @inoku/lifedrive
+npx --yes @inoku/lepan
 ```
 
 The npm package carries the launcher, shell installer, application archive, and archive checksum. After npm downloads the package, setup does not need to download a second LifeDrive archive from GitHub. On a fresh host, the installer separately downloads the matching Leither runtime and checksum from the official `vzhan.cn` distribution; no Leither executable, generated node configuration, or keys are added to the npm payload.
@@ -36,7 +92,7 @@ Do not place a private key, password, SID, host configuration, node-specific App
 The release process builds this npm payload:
 
 ```text
-@inoku/lifedrive
+@inoku/lepan
 ├── bin/
 │   └── lifedrive.js
 ├── dist/
@@ -130,7 +186,7 @@ release merely to verify a token, since old workflows can replace its assets.
 
 ### 3.2 npm trusted publishing
 
-The npm owner of `@inoku/lifedrive` must configure a trusted publisher for:
+The npm owner of `@inoku/lepan` must configure a trusted publisher for:
 
 - Organization or user: `cfa532`
 - Repository: `lifedrive-installer`
@@ -177,7 +233,7 @@ Replace `0.7.5` with the new version. Pushing the tag starts `.github/workflows/
 7. Builds the Windows setup executable with Inno Setup and the macOS arm64/x64 packages with `pkgbuild`, embedding a verified Node.js runtime in each.
 8. Clones `cfa532/lifedrive-installer` using `LIFEDRIVE_RELEASE_TOKEN` and synchronizes the allowlisted npm source and distribution files.
 9. Creates the matching release in `cfa532/lifedrive-installer` and uploads the shell bootstrap, archive, checksum, Windows executable, and two macOS packages.
-10. The public repository's `publish-npm.yml` workflow publishes `@inoku/lifedrive` through npm trusted publishing. It exits successfully without republishing when the version already exists.
+10. The public repository's `publish-npm.yml` workflow publishes `@inoku/lepan` through npm trusted publishing. It exits successfully without republishing when the version already exists.
 
 A release is not complete merely because the source tag exists. Both repository workflows and the npm registry verification must succeed.
 
@@ -200,7 +256,7 @@ gh run watch <run-id> --repo cfa532/lifedrive-installer --exit-status
 Verify the immutable npm version and integrity metadata:
 
 ```bash
-npm view @inoku/lifedrive@0.7.5 version dist.integrity
+npm view @inoku/lepan@0.7.5 version dist.integrity
 ```
 
 Verify the public GitHub release contains all six standalone assets:
@@ -223,7 +279,7 @@ LePan-Setup-macos-x64.pkg
 Finally, run the exact version on a non-production Leither node:
 
 ```bash
-npx --yes @inoku/lifedrive@0.7.5
+npx --yes @inoku/lepan@0.7.5
 ```
 
 For an existing key-auth installation, confirm that setup:

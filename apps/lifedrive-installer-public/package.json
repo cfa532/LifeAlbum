@@ -1,11 +1,11 @@
 {
-  "name": "@inoku/lifedrive",
+  "name": "@inoku/lepan",
   "version": "0.0.0-development",
-  "description": "Install LifeDrive and its Leither runtime on Linux, macOS, or Windows",
+  "description": "Install LePan and its Leither runtime on Linux, macOS, or Windows",
   "os": ["linux", "darwin", "win32"],
   "cpu": ["x64", "arm64"],
   "bin": {
-    "lifedrive": "bin/lifedrive.js"
+    "lepan": "bin/lifedrive.js"
   },
   "files": [
     "bin/lifedrive.js",

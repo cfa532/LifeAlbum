@@ -348,7 +348,7 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
                             linkIntro = L("Windows or Mac: Download setup package from"),
                             linkText = "https://lepan.org/download",
                             linkUrl = "https://lepan.org/download/",
-                            command = "npx --yes @inoku/lifedrive"
+                            command = "npx --yes @inoku/lepan"
                         )
                     }
                     item {

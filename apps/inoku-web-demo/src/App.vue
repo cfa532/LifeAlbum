@@ -278,7 +278,7 @@ async function loadOfficialVersion(){
     const response=await fetch("https://registry.npmjs.org/@inoku%2Flifedrive/latest",{cache:"no-store"});
     if(!response.ok)return;
     const release=await response.json() as {version?:unknown};
-    if(typeof release.version==="string"&&release.version)updateManifest.value={product:"LifeDriveServerApp",version:release.version,releasedAt:"",command:"npx --yes @inoku/lifedrive@latest --upgrade"};
+    if(typeof release.version==="string"&&release.version)updateManifest.value={product:"LifeDriveServerApp",version:release.version,releasedAt:"",command:"npx --yes @inoku/lepan@latest --upgrade"};
   }catch{/* The update notice stays hidden if npm cannot be checked. */}
 }
 async function copyUpdateCommand(){

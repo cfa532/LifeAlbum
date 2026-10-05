@@ -169,7 +169,7 @@ private struct SetupInstructionsView: View {
                         linkIntro: L("Windows or Mac: Download setup package from"),
                         linkTitle: "https://lepan.org/download",
                         linkDestination: URL(string: "https://lepan.org/download/")!,
-                        command: "npx --yes @inoku/lifedrive"
+                        command: "npx --yes @inoku/lepan"
                     )
                     SetupStepCard(
                         number: 2,

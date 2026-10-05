@@ -14,8 +14,8 @@
 Deploying the hosted Inoku demo and publishing an installable LifeDrive upgrade are separate operations.
 
 - The hosted demo URL is only a browser demonstration. Publishing it does not update a user's Leither node.
-- A user-installable LifeDrive deployment means publishing a new immutable version of `@inoku/lifedrive` and the matching assets in `cfa532/lifedrive-installer`.
-- The user upgrades the node with `npx --yes @inoku/lifedrive@<version> --upgrade`.
+- A user-installable LifeDrive deployment means publishing a new immutable version of `@inoku/lepan` and the matching assets in `cfa532/lifedrive-installer`.
+- The user upgrades the node with `npx --yes @inoku/lepan@<version> --upgrade`.
 
 Unless the user explicitly asks only for the hosted demo, a request such as “deploy it so I can upgrade LifeDrive” means complete the npm installer release described below.
 
@@ -23,7 +23,7 @@ Unless the user explicitly asks only for the hosted demo, a request such as “d
 
 - Private source repository: `cfa532/LifeAlbum`
 - Public distribution repository: `cfa532/lifedrive-installer`
-- npm package: `@inoku/lifedrive`
+- npm package: `@inoku/lepan`
 - Private release workflow: `.github/workflows/lifedrive-release.yml`
 - Public npm workflow template: `apps/lifedrive-installer-public/.github/workflows/publish-npm.yml`
 - Full maintainer runbook: `docs/LIFEDRIVE_NPM_INSTALLER_RELEASE.md`
@@ -44,7 +44,7 @@ Before choosing a version:
 
 1. Read `apps/lifedrive-server/common.go` for the current `serverVersion`.
 2. Read `apps/inoku-web-demo/public/lifedrive-release.json` for the displayed official version.
-3. Check `npm view @inoku/lifedrive version`.
+3. Check `npm view @inoku/lepan version`. The package was renamed from `@inoku/lifedrive` after 0.7.57, and the version series continues across the rename: take the next source-tag patch version, not the (placeholder) version npm shows for the new name. See the rename section of `docs/LIFEDRIVE_NPM_INSTALLER_RELEASE.md`.
 4. List existing `lifedrive-v*` Git tags.
 5. Choose a version that does not already exist on npm or as a source tag. Normally increment the patch version.
 
@@ -81,7 +81,7 @@ Set the same new version in:
 Update `releasedAt` in the manifest when the calendar date has changed. Keep the upgrade command:
 
 ```text
-npx --yes @inoku/lifedrive@latest --upgrade
+npx --yes @inoku/lepan@latest --upgrade
 ```
 
 ### 3. Perform static release validation
@@ -198,7 +198,7 @@ Wait until the run for the new release reports `success`.
 Deployment is complete only after all of these checks succeed:
 
 ```bash
-npm view @inoku/lifedrive@<version> version dist.integrity dist-tags.latest
+npm view @inoku/lepan@<version> version dist.integrity dist-tags.latest
 
 gh release view lifedrive-v<version> \
   --repo cfa532/lifedrive-installer
@@ -221,7 +221,7 @@ Confirm:
 Give the user a pinned command so they receive the verified build even if `latest` later changes:
 
 ```bash
-npx --yes @inoku/lifedrive@<version> --upgrade
+npx --yes @inoku/lepan@<version> --upgrade
 ```
 
 The command must run on the server where Leither is running.
@@ -411,7 +411,7 @@ Perform every verification from the normal procedure. A manual public-repository
 - Never use a user-supplied key path or copy a publisher key into a bundle.
 - Never use destructive Git cleanup to make a release tree clean. Resolve the intended file set explicitly.
 - Never publish an archive whose checksum fails or whose contents have not been inspected.
-- If `@inoku/lifedrive@<version>` already exists and is correct, do not republish it.
+- If `@inoku/lepan@<version>` already exists and is correct, do not republish it.
 - If it exists and is incorrect, create a new patch release.
 - If application upload reaches Leither `cur` but application backup does not advance `last`, the node upgrade is not deployed; the prior `last` remains active.
 

@@ -1,15 +1,15 @@
 {
   "product": "LifeDriveServerApp",
-  "version": "0.7.53",
+  "version": "0.7.54",
   "releasedAt": "2026-10-05",
   "command": "npx --yes @inoku/lifedrive@latest --upgrade",
   "androidUpdate": {
     "enabled": true,
-    "versionCode": 24,
-    "versionName": "0.1.22",
+    "versionCode": 26,
+    "versionName": "0.1.23",
     "size": 6296269,
-    "sha256": "e147a4e669a7afb1d77dc890e2546bcfab84589d822f7949fb68140983611daa",
-    "cid": "QmXcQs1bTZzZwRkNw4Yuv7UWC266mN32R7aq6m6nRigizP",
+    "sha256": "e9226f0532589faa0f6169174cadf9916881e8aee7883b5397737f8eb19b8f5f",
+    "cid": "QmTuVZ1VyxJJoRyPLDYBsfWGxF4VwXpVTUnEPwTAW9z7WU",
     "mission": "minor"
   }
 }

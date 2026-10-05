@@ -94,6 +94,12 @@ CID `QmXcQs1bTZzZwRkNw4Yuv7UWC266mN32R7aq6m6nRigizP`, size
 `e147a4e669a7afb1d77dc890e2546bcfab84589d822f7949fb68140983611daa`.
 This direct-package metadata refresh does not replace the immutable npm
 0.7.47 installer or its source tag.
+LifeDrive 0.7.54 advertises Android 0.1.23 (26), which carries the fix for a
+video-playback deadlock (a request no longer waits for the main thread while
+MediaPlayer holds it), under CID `QmTuVZ1VyxJJoRyPLDYBsfWGxF4VwXpVTUnEPwTAW9z7WU`,
+size 6,296,269 bytes, and SHA-256
+`e9226f0532589faa0f6169174cadf9916881e8aee7883b5397737f8eb19b8f5f`. The Play
+flavor's build code is one above the direct one (27).
 LifeDrive 0.7.43 had published Android 0.1.17 (19) under CID
 `QmeQphu1BcPwrYfdn7Qdm7Ss8HRa75w1FVkD3VPXQFVB7J`.
 `android_update_providers` orders public IPv4 providers before LAN providers,

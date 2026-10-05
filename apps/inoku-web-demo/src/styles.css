@@ -2149,6 +2149,11 @@ h1 {
   padding: 0;
 }
 
+/* Keep the My devices panel the same width as the storage panel above it. */
+.settings-page .transfer-panel {
+  max-width: 860px;
+}
+
 .storage-overview {
   display: flex;
   align-items: center;

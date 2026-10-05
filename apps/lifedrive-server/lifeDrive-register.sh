@@ -46,7 +46,7 @@ if [[ -z "$username" && -s "$USERNAME_STATE_FILE" ]]; then
   username=$(tr -d '\r\n' < "$USERNAME_STATE_FILE")
 fi
 if [[ -z "$username" ]]; then
-  read -r -p "Public LifeDrive name (<name>.lepan.org): " username
+  read -r -p "Public LePan name (<name>.lepan.org): " username
 fi
 username=$(printf '%s' "$username" | tr '[:upper:]' '[:lower:]')
 if (( ${#username} < 1 || ${#username} > 63 )) || [[ ! "$username" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]]; then
@@ -89,7 +89,7 @@ if (( CHECK_ONLY )); then
     echo "Username availability check stopped: $check_output" >&2
     exit "$check_status"
   fi
-  echo "Public LifeDrive address available: https://$check_output/"
+  echo "Public LePan address available: https://$check_output/"
   exit 0
 fi
 

@@ -31,17 +31,17 @@ if [[ -z "$NODE_BIN" ]]; then
   done
 fi
 if [[ -z "$NODE_BIN" || ! -x "$NODE_BIN" ]]; then
-  echo "LifeDrive device setup stopped: Node.js was not found." >&2
+  echo "LePan device setup stopped: Node.js was not found." >&2
   echo "Set LIFEDRIVE_NODE_PATH to the installed node executable and run setup again." >&2
   exit 1
 fi
 if [[ ! -x "$LEITHER_BIN" ]]; then
-  echo "LifeDrive device setup stopped: Leither was not found at $LEITHER_BIN." >&2
+  echo "LePan device setup stopped: Leither was not found at $LEITHER_BIN." >&2
   exit 1
 fi
 
 if [[ ! -s "$STATE_FILE" ]]; then
-  echo "LifeDrive device setup stopped: run setup first so $STATE_FILE records the application this node runs." >&2
+  echo "LePan device setup stopped: run setup first so $STATE_FILE records the application this node runs." >&2
   exit 1
 fi
 
@@ -53,7 +53,7 @@ app_id=$(tr -d '[:space:]' < "$STATE_FILE")
 # where the household lives. See docs/LIFEDRIVE_NODE_ID_GATEWAY.md.
 node_id=$("$LEITHER_BIN" swarm id -w "$LEITHER_WORKDIR" 2>/dev/null | sed -n '1p' | tr -d '[:space:]')
 if [[ ! "$node_id" =~ ^[A-Za-z0-9_-]{27}$ ]]; then
-  echo "LifeDrive device setup stopped: this node did not report its own id." >&2
+  echo "LePan device setup stopped: this node did not report its own id." >&2
   echo "Check that '$LEITHER_BIN swarm id' works in $LEITHER_WORKDIR." >&2
   exit 1
 fi
@@ -62,7 +62,7 @@ is_identifier() {
   (( ${#value} >= 8 && ${#value} <= 256 )) && [[ "$value" =~ ^[A-Za-z0-9_-]+$ ]]
 }
 if ! is_identifier "$app_id"; then
-  echo "LifeDrive device setup stopped: the saved application MID is invalid." >&2
+  echo "LePan device setup stopped: the saved application MID is invalid." >&2
   exit 1
 fi
 
@@ -72,22 +72,22 @@ if [[ -s "$OWNER_STATE_FILE" && "$(sed -n '1p' "$OWNER_STATE_FILE")" == "lifedri
 fi
 
 owner_name="${LIFEDRIVE_OWNER_NAME:-$saved_owner_name}"
-if [[ -z "$owner_name" ]]; then read -r -p "LifeDrive public name: " owner_name; fi
+if [[ -z "$owner_name" ]]; then read -r -p "LePan public name: " owner_name; fi
 owner_name=$(printf '%s' "$owner_name" | tr '[:upper:]' '[:lower:]')
 if (( ${#owner_name} < 1 || ${#owner_name} > 63 )) || [[ ! "$owner_name" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]]; then
-  echo "Use 1-63 lowercase letters, numbers, or interior hyphens for the LifeDrive public name." >&2
+  echo "Use 1-63 lowercase letters, numbers, or interior hyphens for the LePan public name." >&2
   exit 1
 fi
 if (( ADD_DEVICE )) && [[ -z "$saved_owner_name" ]]; then
-  echo "LifeDrive device setup stopped: the key-authenticated owner has not been initialized." >&2
+  echo "LePan device setup stopped: the key-authenticated owner has not been initialized." >&2
   exit 1
 fi
 if (( ADD_DEVICE )) && [[ "$owner_name" != "$saved_owner_name" ]]; then
-  echo "LifeDrive device setup stopped: the public owner name does not match this installation." >&2
+  echo "LePan device setup stopped: the public owner name does not match this installation." >&2
   exit 1
 fi
 if (( ! ADD_DEVICE )) && [[ -e "$OWNER_STATE_FILE" ]]; then
-  echo "LifeDrive owner setup stopped: owner state already exists. Use --upgrade or --add-device." >&2
+  echo "LePan owner setup stopped: owner state already exists. Use --upgrade or --add-device." >&2
   exit 1
 fi
 
@@ -103,13 +103,13 @@ identity_output="${LIFEDRIVE_IDENTITY_OUT:-$LEITHER_WORKDIR/$APP_NAME-$safe_labe
 identity_parent=$(dirname "$identity_output")
 identity_name=$(basename "$identity_output")
 if [[ ! -d "$identity_parent" || ! -w "$identity_parent" || "$identity_name" == "." || "$identity_name" == ".." ]]; then
-  echo "LifeDrive device setup stopped: the identity output directory must already exist and be writable." >&2
+  echo "LePan device setup stopped: the identity output directory must already exist and be writable." >&2
   exit 1
 fi
 identity_parent=$(cd "$identity_parent" && pwd)
 identity_output="$identity_parent/$identity_name"
 if [[ -e "$identity_output" ]]; then
-  echo "LifeDrive device setup stopped: identity output already exists: $identity_output" >&2
+  echo "LePan device setup stopped: identity output already exists: $identity_output" >&2
   exit 1
 fi
 
@@ -144,17 +144,17 @@ LIFEDRIVE_APP_ID="$app_id" \
   const toBase64Url=value=>value.replace(/\s+/g,"").replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
   let keyPair=null;
   for(const line of keyText.split("\n")){const trimmed=line.trim();if(!trimmed.startsWith("{"))continue;try{const parsed=JSON.parse(trimmed);if(typeof parsed?.Sk==="string"&&typeof parsed?.Pk==="string"){keyPair=parsed;break}}catch{}}
-  if(!keyPair){console.error("LifeDrive device setup stopped: Leither produced an unreadable key file.");process.exit(1)}
+  if(!keyPair){console.error("LePan device setup stopped: Leither produced an unreadable key file.");process.exit(1)}
   const publicKey=toBase64Url(keyPair.Pk),privateKey=toBase64Url(keyPair.Sk);
-  let ppt;try{ppt=JSON.parse(fs.readFileSync(process.env.LIFEDRIVE_PPT_PATH,"utf8").trim())}catch{console.error("LifeDrive device setup stopped: Leither produced an invalid PPT.");process.exit(1)}
+  let ppt;try{ppt=JSON.parse(fs.readFileSync(process.env.LIFEDRIVE_PPT_PATH,"utf8").trim())}catch{console.error("LePan device setup stopped: Leither produced an invalid PPT.");process.exit(1)}
   const decode=value=>Buffer.from(value.replace(/-/g,"+").replace(/_/g,"/"),"base64");
-  if(!publicKey||decode(publicKey).length!==32||!privateKey||decode(privateKey).length!==64||ppt.KeyType!=="sodiumv2"||typeof ppt.SignerID!=="string"||!/^[A-Za-z0-9_-]{27}$/.test(ppt.SignerID)||typeof ppt.SignerInfo!=="string"||!ppt.SignerInfo){console.error("LifeDrive device setup stopped: Leither produced an unsupported sodiumv2 identity.");process.exit(1)}
+  if(!publicKey||decode(publicKey).length!==32||!privateKey||decode(privateKey).length!==64||ppt.KeyType!=="sodiumv2"||typeof ppt.SignerID!=="string"||!/^[A-Za-z0-9_-]{27}$/.test(ppt.SignerID)||typeof ppt.SignerInfo!=="string"||!ppt.SignerInfo){console.error("LePan device setup stopped: Leither produced an unsupported sodiumv2 identity.");process.exit(1)}
   const bundle={type:"lifedrive-device-identity",version:1,app_id:process.env.LIFEDRIVE_APP_ID,uid:ppt.SignerID,label:process.env.LIFEDRIVE_DEVICE_LABEL,public_username:process.env.LIFEDRIVE_PUBLIC_USERNAME,key_type:"sodiumv2",public_key:publicKey.replace(/=+$/,""),private_key:privateKey.replace(/=+$/,""),signer_info:ppt.SignerInfo,node_id:process.env.LIFEDRIVE_NODE_ID,created_at:new Date().toISOString()};
   const fd=fs.openSync(process.env.LIFEDRIVE_IDENTITY_OUT,"wx",0o600);try{fs.writeFileSync(fd,JSON.stringify(bundle,null,2)+"\n")}finally{fs.closeSync(fd)}'
 
 device_uid=$(LIFEDRIVE_PPT_PATH="$identity_work/login.ppt" "$NODE_BIN" -e 'const ppt=JSON.parse(require("fs").readFileSync(process.env.LIFEDRIVE_PPT_PATH,"utf8"));process.stdout.write(ppt.SignerID||"")')
 if [[ ! "$device_uid" =~ ^[A-Za-z0-9_-]{27}$ ]]; then
-  echo "LifeDrive device setup stopped: the generated Leither key ID is invalid." >&2
+  echo "LePan device setup stopped: the generated Leither key ID is invalid." >&2
   exit 1
 fi
 
@@ -173,7 +173,7 @@ existing_drive=""
 if [[ -s "$DRIVE_STATE_FILE" ]]; then
   existing_drive=$(tr -d '[:space:]' < "$DRIVE_STATE_FILE")
   if ! is_identifier "$existing_drive"; then
-    echo "LifeDrive device setup stopped: $DRIVE_STATE_FILE does not hold a drive id." >&2
+    echo "LePan device setup stopped: $DRIVE_STATE_FILE does not hold a drive id." >&2
     exit 1
   fi
 fi
@@ -197,7 +197,7 @@ setup_output=$(run_leither lpki runscript -t lua -s "$setup_script" -r "$request
 setup_status=$?
 set -e
 if (( setup_status != 0 )); then
-  echo "LifeDrive device setup stopped: Leither command exited with status $setup_status." >&2
+  echo "LePan device setup stopped: Leither command exited with status $setup_status." >&2
   exit "$setup_status"
 fi
 # Only a MiMei's author may change its rights, and this script runs as the node.
@@ -207,18 +207,18 @@ fi
 setup_values=$(LIFEDRIVE_SETUP_OUTPUT="$setup_output" LIFEDRIVE_EXPECTED_UID="$device_uid" LIFEDRIVE_SETUP_DRIVE="$existing_drive" "$NODE_BIN" -e '
   const reply=JSON.parse(process.env.LIFEDRIVE_SETUP_OUTPUT);const result=reply?.data?.result??reply?.data;const nativeError=result?.error||reply?.error?.message;
   if(reply?.exit_code!==0||nativeError){
-    console.error(`LifeDrive device setup stopped: ${nativeError||"Leither returned an unsuccessful result."}`);
+    console.error(`LePan device setup stopped: ${nativeError||"Leither returned an unsuccessful result."}`);
     if(process.env.LIFEDRIVE_SETUP_DRIVE&&/permission|1101/i.test(String(nativeError||""))){
       console.error(`This node is not the author of drive ${process.env.LIFEDRIVE_SETUP_DRIVE}, so it cannot grant rights on it.`);
       console.error("The drive belongs to the device that created it. Authorize the new device from that device, or run this on the node that authored the drive.");
     }
     process.exit(1)}
-  if(result?.uid!==process.env.LIFEDRIVE_EXPECTED_UID||typeof result?.mid!=="string"||!result.mid){console.error("LifeDrive device setup stopped: Leither returned an incomplete device grant.");process.exit(1)}
+  if(result?.uid!==process.env.LIFEDRIVE_EXPECTED_UID||typeof result?.mid!=="string"||!result.mid){console.error("LePan device setup stopped: Leither returned an incomplete device grant.");process.exit(1)}
   process.stdout.write(`${result.uid}\n${result.mid}`);')
 registered_uid=$(sed -n '1p' <<<"$setup_values")
 drive_mid=$(sed -n '2p' <<<"$setup_values")
 if [[ "$registered_uid" != "$device_uid" ]] || ! is_identifier "$drive_mid"; then
-  echo "LifeDrive device setup stopped: Leither did not return the expected device grant." >&2
+  echo "LePan device setup stopped: Leither did not return the expected device grant." >&2
   exit 1
 fi
 
@@ -235,7 +235,7 @@ else
 fi
 printf '%s\n' "$identity_output" > "$IDENTITY_PATH_STATE"
 
-echo "LifeDrive device '$device_label' is authorized as $device_uid."
+echo "LePan device '$device_label' is authorized as $device_uid."
 echo "Identity file: $identity_output"
 echo
 # The node is usually a headless server the owner reaches over SSH from the very
@@ -243,8 +243,8 @@ echo
 # setup. Printing the identity lets them select it in the terminal they already
 # have open and paste it into the pairing screen, so nothing has to be
 # transferred. The file stays on disk as the offline recovery copy.
-echo "To pair a browser, either import the file above, or copy the block below"
-echo "and paste it into the LifeDrive pairing screen:"
+echo "To connect a phone, either choose the file above in the LePan app (Settings > Set up users),"
+echo "or copy the block below and paste it there:"
 echo
 cat "$identity_output"
 echo

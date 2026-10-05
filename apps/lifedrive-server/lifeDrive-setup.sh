@@ -28,7 +28,7 @@ Options:
   --add-device LABEL        Create and authorize a separate Leither identity for another device.
   --identity-out FILE       Write the new device identity to this new file.
   --list-devices            List authorized device key IDs and labels.
-  --revoke-device UID       Remove one device's native LifeDrive grant.
+  --revoke-device UID       Remove one device's native LePan grant.
   --skip-domain             Finish local setup without registering a lepan.org address.
   --registry-url URL        AV1 public-address registration endpoint.
   --publisher-key FILE      Publish with a retained key instead of hostkey.cfg (publishing node only).
@@ -86,7 +86,7 @@ if [[ -n "$IDENTITY_OUT" ]] && { (( UPGRADE_ONLY )) || [[ -n "$DEVICE_COMMAND" ]
 fi
 
 if [[ ! -x "$LEITHER_BIN" ]]; then
-  echo "LifeDrive setup stopped: Leither was not found at $LEITHER_BIN." >&2
+  echo "LePan setup stopped: Leither was not found at $LEITHER_BIN." >&2
   echo "Run this installer from the Leither root or set LIFEDRIVE_WORKDIR." >&2
   exit 1
 fi
@@ -94,11 +94,11 @@ fi
 version_json=$(cd "$LEITHER_WORKDIR" && "$LEITHER_BIN" version --json 2>/dev/null || true)
 version=$(sed -n 's/.*"version":"V\{0,1\}\([0-9][0-9.]*\)".*/\1/p' <<<"$version_json")
 if [[ ! "$version" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
-  echo "LifeDrive setup stopped: the Leither version could not be verified." >&2
+  echo "LePan setup stopped: the Leither version could not be verified." >&2
   exit 1
 fi
 if (( BASH_REMATCH[1] == 0 && (BASH_REMATCH[2] < 24 || (BASH_REMATCH[2] == 24 && BASH_REMATCH[3] < 11)) )); then
-  echo "LifeDrive key authentication requires Leither V0.24.11 or newer; this node has V$version." >&2
+  echo "LePan key authentication requires Leither V0.24.11 or newer; this node has V$version." >&2
   exit 1
 fi
 
@@ -143,6 +143,33 @@ leither_service_port() {
 leither_node_id() {
   "$LEITHER_BIN" swarm id 2>/dev/null | head -n 1 | tr -d '[:space:]'
 }
+# What to do after setup: where to open LePan. drive.lepan.org carries the node id
+# in the link, so it works from any network and finds this node's address itself;
+# the node's own address serves the same app directly while at home. There is no
+# per-household or gateway address to print.
+print_open_instructions() {
+  local app_id="$1" node_id lan_ip service_port
+  if [[ -s "$domain_state" ]]; then
+    echo "Open LePan: https://$(tr -d '\r\n' < "$domain_state")/"
+    return
+  fi
+  node_id=$(leither_node_id)
+  lan_ip=$(leither_lan_ip)
+  service_port=$(leither_service_port)
+  echo "To use LePan in a browser, open this address and scan the code it shows with the"
+  echo "LePan app on your phone (Settings > My devices > Pair a browser):"
+  echo
+  if [[ -n "$node_id" ]]; then
+    echo "  http://drive.lepan.org/?n=$node_id"
+  else
+    echo "  http://drive.lepan.org/"
+  fi
+  if [[ -n "$lan_ip" ]]; then
+    echo
+    echo "At home, this node also serves LePan itself:"
+    echo "  http://$lan_ip:$service_port/entry?aid=$app_id&ver=last"
+  fi
+}
 leither_lan_ip() {
   local candidates="" candidate="" fallback=""
   if command -v hostname >/dev/null 2>&1; then
@@ -175,48 +202,49 @@ fi
 if (( ADD_DEVICE )); then
   app_state="$LEITHER_WORKDIR/lifeDrive.appid"
   if [[ -z "$saved_owner_name" || ! -s "$app_state" ]]; then
-    echo "LifeDrive device setup stopped: this installation has no key-authenticated owner." >&2
+    echo "LePan device setup stopped: this installation has no key-authenticated owner." >&2
     exit 1
   fi
   echo "Creating a separate Leither identity for '$DEVICE_LABEL'..."
   if ! LIFEDRIVE_OWNER_NAME="$saved_owner_name" LIFEDRIVE_DEVICE_LABEL="$DEVICE_LABEL" \
     LIFEDRIVE_IDENTITY_OUT="$IDENTITY_OUT" LIFEDRIVE_ADD_DEVICE=1 \
     "$SCRIPT_DIR/lifeDrive-owner.sh" >> "$detail_log" 2>&1; then
-    echo "LifeDrive device setup failed." >&2
+    echo "LePan device setup failed." >&2
     echo "Details: $detail_log" >&2
     exit 1
   fi
   identity_path=$(tr -d '\r\n' < "$LEITHER_WORKDIR/lifeDrive.identity-path")
   echo "Device authorized."
   echo "Identity file: $identity_path"
-  echo "Import this file once from the LifeDrive sign-in screen, then store the original offline."
+  echo "Copy this file to that device and choose it in the LePan app (Settings > Set up users),"
+  echo "then keep the original somewhere safe and offline."
   exit 0
 fi
 
 if (( UPGRADE_ONLY )); then
   app_state="$LEITHER_WORKDIR/lifeDrive.appid"
   if [[ ! -s "$owner_state" || ! -s "$app_state" ]]; then
-    echo "LifeDrive upgrade stopped: the existing owner or application identity is missing." >&2
+    echo "LePan upgrade stopped: the existing owner or application identity is missing." >&2
     echo "Run the ordinary installer to finish setup before using --upgrade." >&2
     exit 1
   fi
   if [[ -z "$saved_owner_name" ]] || ! is_identifier "$saved_owner_uid"; then
-    echo "LifeDrive upgrade stopped: this installation does not use the required key-auth owner state." >&2
-    echo "Install this development branch as a new LifeDrive rather than migrating a password owner." >&2
+    echo "LePan upgrade stopped: this installation does not use the required key-auth owner state." >&2
+    echo "Install this development branch as a new LePan rather than migrating a password owner." >&2
     exit 1
   fi
 
   saved_app_mid=$(tr -d '[:space:]' < "$app_state")
   if ! is_identifier "$saved_app_mid"; then
-    echo "LifeDrive upgrade stopped: the saved application identity is invalid." >&2
+    echo "LePan upgrade stopped: the saved application identity is invalid." >&2
     exit 1
   fi
 
   # An upgrade takes the newer published version; it does not publish one. The
   # node runs the application from the synced MiMei, so this is the whole of it.
-  echo "Synchronizing the published LifeDrive application..."
+  echo "Synchronizing the published LePan application..."
   if ! "$LEITHER_BIN" mimei sync --mid "$saved_app_mid" >> "$detail_log" 2>&1; then
-    echo "LifeDrive upgrade stopped: could not synchronize application $saved_app_mid." >&2
+    echo "LePan upgrade stopped: could not synchronize application $saved_app_mid." >&2
     echo "The node needs to reach a peer that provides it. Details: $detail_log" >&2
     exit 1
   fi
@@ -225,14 +253,14 @@ if (( UPGRADE_ONLY )); then
   echo "Synchronized. Allow Leither's application cache to refresh."
   upgraded_app_mid=$(tr -d '[:space:]' < "$app_state")
   if [[ "$upgraded_app_mid" != "$saved_app_mid" ]]; then
-    echo "LifeDrive upgrade stopped: the application identity changed unexpectedly." >&2
+    echo "LePan upgrade stopped: the application identity changed unexpectedly." >&2
     echo "Details: $detail_log" >&2
     exit 1
   fi
 
   "$SCRIPT_DIR/lifeDrive-remove-stream-service.sh"
   echo
-  echo "LifeDrive upgrade complete."
+  echo "LePan upgrade complete."
   echo "Owner: $saved_owner_name"
   echo "App MID: $upgraded_app_mid"
   # An upgrade keeps the existing device authorization, so it creates no
@@ -246,7 +274,7 @@ if (( UPGRADE_ONLY )); then
     if [[ -r "$existing_identity" ]]; then
       echo
       echo "Identity file: $existing_identity"
-      echo "To pair a browser, paste the block below into the LifeDrive pairing screen:"
+      echo "To connect a phone, paste the block below into the LePan app (Settings > Set up users):"
       echo
       cat "$existing_identity"
       echo
@@ -258,34 +286,23 @@ if (( UPGRADE_ONLY )); then
       echo "Pair another browser with --add-device LABEL."
     fi
   fi
-  if [[ -s "$domain_state" ]]; then
-    domain=$(tr -d '\r\n' < "$domain_state")
-    echo "Open LifeDrive: https://$domain/"
-  else
-    lan_ip=$(leither_lan_ip)
-    service_port=$(leither_service_port)
-    if [[ -n "$lan_ip" ]]; then
-      echo "Local endpoint: http://$lan_ip:$service_port/entry?aid=$upgraded_app_mid&ver=last"
-    else
-      echo "Local endpoint: http://<LAN-IP>:$service_port/entry?aid=$upgraded_app_mid&ver=last"
-    fi
-    echo "Browser key login requires an HTTPS origin (or localhost); use a trusted TLS proxy when no public address is registered."
-  fi
+  echo
+  print_open_instructions "$upgraded_app_mid"
   exit 0
 fi
 
 owner_name="${LIFEDRIVE_OWNER_NAME:-}"
 if [[ -z "$owner_name" ]]; then
-  read -r -p "LifeDrive public name: " owner_name
+  read -r -p "LePan public name: " owner_name
 fi
 owner_name=$(printf '%s' "$owner_name" | tr '[:upper:]' '[:lower:]')
 if (( ${#owner_name} < 1 || ${#owner_name} > 63 )) || [[ ! "$owner_name" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]]; then
-  echo "Use 1-63 lowercase letters, numbers, or interior hyphens for the LifeDrive username." >&2
+  echo "Use 1-63 lowercase letters, numbers, or interior hyphens for the LePan username." >&2
   exit 1
 fi
 
 if [[ -e "$owner_state" ]]; then
-  echo "LifeDrive setup stopped: owner state already exists." >&2
+  echo "LePan setup stopped: owner state already exists." >&2
   echo "Use --upgrade for application updates or --add-device LABEL for another browser." >&2
   exit 1
 fi
@@ -304,7 +321,7 @@ if [[ -s "$domain_state" ]]; then
   domain=$(tr -d '\r\n' < "$domain_state")
   echo "Public address already registered: https://$domain/"
 elif [[ -z "${LIFEDRIVE_REGISTER_DOMAIN:-}" ]]; then
-  echo "No public address is registered: this node runs the shared LifeDrive and is reached by its node id."
+  : # reached by node id; nothing to register or announce
 elif (( SKIP_DOMAIN )); then
   echo "Public-address registration skipped."
 else
@@ -320,23 +337,23 @@ fi
 # syncs is what makes publishing a new version reach those nodes without anyone
 # touching them. Syncing is a one-time step -- Leither tracks later versions on
 # its own. See docs/LIFEDRIVE_UNIVERSAL_APP_AND_HTTPS.md.
-echo "Synchronizing the published LifeDrive application..."
+echo "Synchronizing the published LePan application..."
 if ! "$LEITHER_BIN" mimei sync --mid "$PUBLISHED_APP_MID" >> "$detail_log" 2>&1; then
-  echo "LifeDrive setup stopped: could not synchronize application $PUBLISHED_APP_MID." >&2
+  echo "LePan setup stopped: could not synchronize application $PUBLISHED_APP_MID." >&2
   echo "The node needs to reach a peer that provides it. Details: $detail_log" >&2
   exit 1
 fi
 umask 077
 printf '%s\n' "$PUBLISHED_APP_MID" > "$LEITHER_WORKDIR/lifeDrive.appid"
 app_mid="$PUBLISHED_APP_MID"
-echo "LifeDrive application synchronized."
+echo "LePan application synchronized."
 
-echo "Creating the primary LifeDrive device identity..."
+echo "Creating the primary LePan device identity..."
 if ! LIFEDRIVE_OWNER_NAME="$owner_name" \
   LIFEDRIVE_DEVICE_LABEL="$DEVICE_LABEL" \
   LIFEDRIVE_IDENTITY_OUT="$IDENTITY_OUT" \
   "$SCRIPT_DIR/lifeDrive-owner.sh" >> "$detail_log" 2>&1; then
-  echo "LifeDrive owner setup failed." >&2
+  echo "LePan owner setup failed." >&2
   echo "Details: $detail_log" >&2
   exit 1
 fi
@@ -344,7 +361,7 @@ identity_path=$(tr -d '\r\n' < "$LEITHER_WORKDIR/lifeDrive.identity-path")
 echo "Primary device '$DEVICE_LABEL' is authorized."
 
 if (( registration_enabled )); then
-  echo "Registering the public LifeDrive address..."
+  echo "Registering the public LePan address..."
   set +e
   registration_output=$(LIFEDRIVE_PUBLIC_USERNAME="$owner_name" "$SCRIPT_DIR/lifeDrive-register.sh" 2>&1)
   registration_status=$?
@@ -352,10 +369,10 @@ if (( registration_enabled )); then
   printf '%s\n' "$registration_output" >> "$detail_log"
   if (( registration_status != 0 )); then
     echo
-    echo "LifeDrive was updated locally, but its public address was not registered." >&2
+    echo "LePan was updated locally, but its public address was not registered." >&2
     case "$registration_output" in
-      *inoku.registry.username_taken*) echo "The requested username is bound to a different LifeDrive app." >&2 ;;
-      *inoku.registry.app_already_registered*) echo "This LifeDrive app is already bound to a different username." >&2 ;;
+      *inoku.registry.username_taken*) echo "The requested username is bound to a different LePan app." >&2 ;;
+      *inoku.registry.app_already_registered*) echo "This LePan app is already bound to a different username." >&2 ;;
       *registry_timeout*|*registry_unavailable*) echo "AV1 could not be reached. The local drive remains ready." >&2 ;;
       *) echo "AV1 rejected the address request." >&2 ;;
     esac
@@ -363,35 +380,25 @@ if (( registration_enabled )); then
     exit "$registration_status"
   fi
   echo "Public address registered."
-elif [[ ! -s "$domain_state" && "$SKIP_DOMAIN" != "1" ]]; then
-  echo "Local LifeDrive setup is complete."
-  echo "Rerun with --registry-url when the AV1 registration endpoint is available."
 fi
 
 "$SCRIPT_DIR/lifeDrive-remove-stream-service.sh"
 
 echo
-echo "LifeDrive setup complete."
-echo "Owner: $owner_name"
-echo "App MID: $app_mid"
-echo "Identity file: $identity_path"
-echo "Import this file once in the LifeDrive sign-in screen, then keep the original offline."
-if [[ -s "$domain_state" ]]; then
-  domain=$(tr -d '\r\n' < "$domain_state")
-  echo "Open LifeDrive: https://$domain/"
-else
-  lan_ip=$(leither_lan_ip)
-  service_port=$(leither_service_port)
-  if [[ -n "$lan_ip" ]]; then
-    echo "Local endpoint: http://$lan_ip:$service_port/entry?aid=$app_mid&ver=last"
-  else
-    echo "Local endpoint: http://<LAN-IP>:$service_port/entry?aid=$app_mid&ver=last"
-  fi
-  # How this household is reached from outside it, now that there is no
-  # per-household DNS name to register.
-  node_id=$(leither_node_id)
-  if [[ -n "$node_id" ]]; then
-    echo "Node id: $node_id"
-    echo "From elsewhere: https://gw.lepan.org/n/$node_id/entry?aid=$app_mid&ver=last"
-  fi
-fi
+echo "LePan setup complete."
+echo
+echo "  Owner:         $owner_name"
+echo "  Identity file: $identity_path"
+node_id=$(leither_node_id)
+if [[ -n "$node_id" ]]; then echo "  Node id:       $node_id"; fi
+echo "  Application:   $app_mid"
+echo
+echo "The identity file is the key to this drive. Keep the original somewhere safe and offline."
+echo
+echo "Next steps"
+echo "  1. Install the LePan app on your phone: https://lepan.org/download/"
+echo "  2. Copy the identity file to the phone, open the app, and choose it under"
+echo "     Settings > Set up users. This connects your phone to this node."
+echo "  3. Keep this computer on and connected to the network."
+echo
+print_open_instructions "$app_mid"

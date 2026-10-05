@@ -27,4 +27,4 @@ esac
 
 env_file="$LEITHER_WORKDIR/lifedrive-stream.env"
 if [[ -f "$env_file" ]]; then rm -f -- "$env_file"; fi
-echo "LifeDrive uploads will use the configured Leither server port."
+echo "LePan uploads will use the configured Leither server port."

@@ -7,9 +7,9 @@ SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "${LIFEDRIVE_WORKDIR:-$SCRIPT_DIR/..}" && pwd -P)
 leither="${LIFEDRIVE_LEITHER_PATH:-$root/Leither}"
 app_mid=$(tr -d '[:space:]' < "$root/lifeDrive.appid")
-[[ "$app_mid" =~ ^[A-Za-z0-9_-]{20,64}$ ]] || { echo "Invalid saved LifeDrive application identity." >&2; exit 1; }
+[[ "$app_mid" =~ ^[A-Za-z0-9_-]{20,64}$ ]] || { echo "Invalid saved LePan application identity." >&2; exit 1; }
 expected_version=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([0-9][0-9.]*\)".*/\1/p' "$root/lifeDrive/lifedrive-release.json" | head -1)
-[[ -n "$expected_version" ]] || { echo "The installed LifeDrive release version is missing." >&2; exit 1; }
+[[ -n "$expected_version" ]] || { echo "The installed LePan release version is missing." >&2; exit 1; }
 cd "$root"
 
 # Only the existing publisher node may publish. Its helper validates the MID
@@ -21,10 +21,10 @@ if [[ -s "$root/lifeDrive.publisher-key" ]]; then
   case "$publication_status" in
     0) ;;
     3) "$leither" mimei sync --mid "$app_mid" ;;
-    *) echo "LifeDrive publication failed; the upgrade is incomplete." >&2; exit 1 ;;
+    *) echo "LePan publication failed; the upgrade is incomplete." >&2; exit 1 ;;
   esac
 else
-  echo "Synchronizing the published LifeDrive application..."
+  echo "Synchronizing the published LePan application..."
   "$leither" mimei sync --mid "$app_mid"
 fi
 [[ "$(tr -d '[:space:]' < "$root/lifeDrive.appid")" == "$app_mid" ]] || { echo "The application identity changed unexpectedly." >&2; exit 1; }
@@ -44,7 +44,7 @@ for attempt in {1..15}; do
   sleep 2
 done
 if [[ "$active_version" != "$expected_version" ]]; then
-  echo "LifeDrive $expected_version files are installed, but the published app is ${active_version:-unavailable}." >&2
+  echo "LePan $expected_version files are installed, but the published app is ${active_version:-unavailable}." >&2
   echo "Activation is incomplete. The publisher must publish this release before household nodes can receive it." >&2
   exit 1
 fi
@@ -81,7 +81,7 @@ case "$(uname -s)" in
       exit 1
     fi
     ;;
-  *) echo "Restart the LifeDrive identity service for this platform; activation is incomplete." >&2; exit 1 ;;
+  *) echo "Restart the LePan identity service for this platform; activation is incomplete." >&2; exit 1 ;;
 esac
 identity_process_ready() {
   local pid
@@ -97,7 +97,7 @@ identity_process_ready() {
 for attempt in {1..15}; do
   health=$(curl --noproxy '*' -fsS --max-time 2 http://127.0.0.1:4811/health 2>/dev/null || true)
   if identity_process_ready && [[ "$health" =~ \"service\"[[:space:]]*:[[:space:]]*\"lifedrive-identity\" ]]; then
-    echo "LifeDrive $expected_version is active. Existing users and device keys were preserved."
+    echo "LePan $expected_version is active. Existing users and device keys were preserved."
     exit 0
   fi
   sleep 1

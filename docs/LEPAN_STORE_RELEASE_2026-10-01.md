@@ -338,3 +338,79 @@ verified, and its Japanese translation asset contains the corrected strings.
 Approval and public availability of both replacement builds remain pending.
 The direct APK, web deployment and npm release were not changed in this store
 resubmission.
+
+## October 6 — Google 0.1.23 (27), direct APK refresh, Apple build 58
+
+All three packages carry the same Android and iOS source changes since the
+October 3 builds: the faster binary adaptive upload chunks (0.7.51), the video
+playback deadlock fix on Android, node lookup through the single entry page
+`http://drive.lepan.org` instead of two hardcoded names, and, on Android,
+readable and localized share-link errors.
+
+### Google Play 0.1.23 (27)
+
+Submitted the `googlePlay` bundle as a new production release at 100% across the
+existing 178 countries/regions, managed publishing off. Google displayed
+**Changes in review**; its automatic quick checks were still finishing at the
+last read. The bundle was built with `bundleGooglePlayRelease` and signed with the
+same upload certificate as 0.1.22 (SHA-256
+`42:B9:90:AF:10:57:F6:2B:14:02:F2:14:BC:C1:F8:87:57:64:FA:AC:9C:8A:15:D2:B7:16:02:77:6B:F2:37:39`,
+O=Fireshare, CN=Thomas Hugo), checked against the live build before upload. The
+passphrase was typed by the owner; it is not recorded anywhere. The only release
+warning is the known one about missing native debug symbols, and no device form
+factor loses support. English, Simplified Chinese, Hong Kong Chinese and
+Traditional Chinese release notes describe the video fix, faster uploads and
+faster, clearer shared-link opening. The live 0.1.22 (25) release was untouched.
+
+- Play bundle: `/private/tmp/LePan-0.1.23-27.aab` (7,899,081 bytes)
+- SHA-256: `a6c7702e578f4d21bd0a7231ba635b5e39c9c1ba455e747dae9ea44a471f5773`
+- Unsigned bundle: `/private/tmp/LePan-0.1.23-27-unsigned.aab`
+- [Google publishing overview](https://play.google.com/console/u/0/developers/5409025064841357258/app/4972427127281417133/publishing)
+
+### Direct APK 0.1.23 (26), same-version refresh
+
+Rebuilt the `direct` APK from source commit `cccd2e5` and signed it with the
+existing direct certificate (the local Android Debug certificate). The version
+code is unchanged, so devices already on 26 are not offered it; new installs and
+reinstalls get the refreshed package. Only the Android entry of the published
+`lifedrive-release.json` was changed, on the official publishing node, followed by
+`android_update_publish`, which returned `published: true`. The public
+`android_update_info` advertises the new size and checksum, and the APK downloaded
+from the public provider is byte-for-byte the signed one.
+
+- Size: 6,296,269 bytes
+- SHA-256: `64b3d98c6fc33b197a837558373256e46db1d50bd86c41cd888b859c6135303e`
+- CID: `QmXWofquFLWaxT8fWX1D1wHCLe84jgoRRTc8L8RATBQnJC`
+- Package MiMei: `JddQDJa_hCrWIdWoO6tZ48oJ1Zd`
+- Previous APK kept on the node as `lifeDrive.android-update-26-previous.apk`
+
+### Apple 0.7.26 (58)
+
+Build 57 was still **Waiting for Review** (submitted October 3, 9:51 PM), so at the
+owner's request its submission `42f3409d-bab4-4bf7-863b-54a8d798c37d` was
+cancelled and replaced. The marketing version is unchanged; the build number went
+from 57 to 58 on the app and all three extensions (commit `5e3d2c2`). The Release
+archive was exported with `xcodebuild -exportArchive` (App Store Connect upload,
+automatic signing) and processed in about fifteen minutes.
+
+Apple held build 58 at **Missing Compliance**. At the owner's direction the App
+Encryption Documentation answer is **None of the algorithms mentioned above**: the
+app and its extensions use encryption only through Apple's frameworks (CryptoKit
+and Security, with HTTPS through URLSession) and bundle no cryptographic library.
+Choosing "standard algorithms" instead would have required uploading export
+documentation, because the app is available in France. Adding
+`ITSAppUsesNonExemptEncryption = NO` to the app's `Info.plist` in a later build
+would stop Apple asking this per build; that was not done here.
+
+The two new items (faster, steadier uploads; faster shared-link opening) were added
+above the existing notes in English, Simplified Chinese and Traditional Chinese.
+Automatic release after approval is unchanged. Apple confirmed **Waiting for
+Review** on October 6 at 10:41 AM, with Apple's estimate of up to 48 hours.
+
+- Submission ID: `7402fed3-5cba-4fd6-8dfd-23687dc3d9ab`
+- [Apple submission](https://appstoreconnect.apple.com/apps/6814447480/distribution/reviewsubmissions/details/7402fed3-5cba-4fd6-8dfd-23687dc3d9ab)
+- Archive: `/private/tmp/LePan-store-0.7.26-58.xcarchive`
+- Upload log: `/private/tmp/lepan-store-58-upload.log`
+
+Approval and public availability of the Google and Apple builds remain pending.
+The web client, node and npm releases were not changed by these store submissions.

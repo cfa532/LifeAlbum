@@ -117,6 +117,7 @@
 "Cache" = "快取";
 "Cache cleared." = "快取已清除。";
 "Camera access is needed to scan the browser code." = "掃描瀏覽器配對碼需要相機權限。";
+"Camera access is needed to scan the pairing code." = "需要相機權限才能掃描配對碼。";
 "Camera unavailable" = "相機無法使用";
 "Cancel" = "取消";
 "Cancel {0}" = "取消 {0}";
@@ -876,9 +877,11 @@
 "Saving {0}. Upload is complete." = "正在儲存 {0}。上傳已完成。";
 "Saving {0}…" = "正在儲存 {0}…";
 "Saving…" = "正在儲存…";
+"Scan QR code" = "掃描 QR Code";
 "Scan again" = "重新掃描";
 "Scan browser QR code" = "掃描瀏覽器 QR Code";
 "Scan browser code" = "掃描瀏覽器配對碼";
+"Scan the QR code shown after installation or open its saved PNG on your computer. You can also paste the private invitation or import the identity file." = "掃描安裝完成後顯示的 QR Code，或在電腦上開啟儲存的 PNG 圖片。你也可以貼上私人邀請或匯入身分檔案。";
 "Scan the code shown by LifeDrive in your browser." = "掃描瀏覽器中樂盤顯示的配對碼。";
 "Scan this code in LifeDrive on your phone, then approve this browser." = "使用手機上的樂盤掃描此碼，然後核准此瀏覽器。";
 "Scan this pairing code with LifeDrive on your phone" = "使用手機上的樂盤掃描此配對碼";

@@ -130,3 +130,8 @@ Write-Host ""
 Write-Host "Keep the invitation above private. It expires in ten minutes."
 Write-Host "On iPhone or Android: Settings -> Set up users. Paste the invitation above."
 Write-Host "LifeDrive identity now starts automatically with Windows. Leither was not restarted."
+if ($env:LIFEDRIVE_PAIRING_RESULT) {
+    [IO.File]::WriteAllText($env:LIFEDRIVE_PAIRING_RESULT, $invitation, [Text.UTF8Encoding]::new($false))
+    # This directory has an explicit private ACL, including on existing nodes.
+    [IO.File]::WriteAllText(($env:LIFEDRIVE_PAIRING_RESULT + ".directory"), (Join-Path $root ".lifedrive-household"), [Text.UTF8Encoding]::new($false))
+}

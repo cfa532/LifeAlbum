@@ -117,6 +117,7 @@
 "Cache" = "Cache";
 "Cache cleared." = "Cache cleared.";
 "Camera access is needed to scan the browser code." = "Camera access is needed to scan the browser code.";
+"Camera access is needed to scan the pairing code." = "Camera access is needed to scan the pairing code.";
 "Camera unavailable" = "Camera unavailable";
 "Cancel" = "Cancel";
 "Cancel {0}" = "Cancel {0}";
@@ -876,9 +877,11 @@
 "Saving {0}. Upload is complete." = "Saving {0}. Upload is complete.";
 "Saving {0}…" = "Saving {0}…";
 "Saving…" = "Saving…";
+"Scan QR code" = "Scan QR code";
 "Scan again" = "Scan again";
 "Scan browser QR code" = "Scan browser QR code";
 "Scan browser code" = "Scan browser code";
+"Scan the QR code shown after installation or open its saved PNG on your computer. You can also paste the private invitation or import the identity file." = "Scan the QR code shown after installation or open its saved PNG on your computer. You can also paste the private invitation or import the identity file.";
 "Scan the code shown by LifeDrive in your browser." = "Scan the code shown by LePan in your browser.";
 "Scan this code in LifeDrive on your phone, then approve this browser." = "Scan this code in LePan on your phone, then approve this browser.";
 "Scan this pairing code with LifeDrive on your phone" = "Scan this pairing code with LePan on your phone";

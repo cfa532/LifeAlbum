@@ -117,6 +117,7 @@
 "Cache" = "キャッシュ";
 "Cache cleared." = "キャッシュを削除しました。";
 "Camera access is needed to scan the browser code." = "ブラウザのコードを読み取るにはカメラへのアクセスが必要です。";
+"Camera access is needed to scan the pairing code." = "ペアリングコードをスキャンするにはカメラへのアクセスが必要です。";
 "Camera unavailable" = "カメラを利用できません";
 "Cancel" = "キャンセル";
 "Cancel {0}" = "{0}をキャンセル";
@@ -876,9 +877,11 @@
 "Saving {0}. Upload is complete." = "{0}を保存中です。アップロードは完了しました。";
 "Saving {0}…" = "{0}を保存中…";
 "Saving…" = "保存中…";
+"Scan QR code" = "QRコードをスキャン";
 "Scan again" = "再スキャン";
 "Scan browser QR code" = "ブラウザのQRコードをスキャン";
 "Scan browser code" = "ブラウザのコードをスキャン";
+"Scan the QR code shown after installation or open its saved PNG on your computer. You can also paste the private invitation or import the identity file." = "インストール後に表示されるQRコードをスキャンするか、保存されたPNG画像をパソコンで開いてください。非公開の招待を貼り付けたり、IDファイルを読み込むこともできます。";
 "Scan the code shown by LifeDrive in your browser." = "ブラウザのLePanに表示されたコードを読み取ってください。";
 "Scan this code in LifeDrive on your phone, then approve this browser." = "スマートフォンのLePanでコードを読み取り、ブラウザを承認してください。";
 "Scan this pairing code with LifeDrive on your phone" = "スマートフォンのLePanでこのペアリングコードを読み取る";

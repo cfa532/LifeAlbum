@@ -13,6 +13,7 @@ struct PairingView: View {
     @EnvironmentObject private var model: AppModel
     @State private var choosingFile = false
     @State private var showingInstructions = false
+    @State private var scanning = false
     @State private var displayName = ""
     @State private var deviceLabel = L("My iPhone")
 
@@ -37,6 +38,23 @@ struct PairingView: View {
         .interactiveDismissDisabled(model.busy)
         .fullScreenCover(isPresented: $showingInstructions) {
             SetupInstructionsView()
+        }
+        .fullScreenCover(isPresented: $scanning) {
+            NavigationStack {
+                CodeScanner(isActive: scanning && !model.busy) { text in
+                    guard scanning, !model.busy else { return }
+                    scanning = false
+                    Task { await model.pair(with: Data(text.utf8), displayName: displayName, deviceLabel: deviceLabel) }
+                }
+                .ignoresSafeArea(edges: .bottom)
+                .navigationTitle(L("Scan QR code"))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button(L("Cancel")) { scanning = false }
+                    }
+                }
+            }
         }
     }
 
@@ -65,6 +83,12 @@ struct PairingView: View {
                 TextField(L("Your name"), text: $displayName).textContentType(.name).textFieldStyle(.roundedBorder)
                 TextField(L("This device’s name"), text: $deviceLabel).textFieldStyle(.roundedBorder)
 
+                Button { scanning = true } label: {
+                    Label(L("Scan QR code"), systemImage: "qrcode.viewfinder")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(model.busy)
 
                 Button {
                     choosingFile = true
@@ -174,7 +198,7 @@ private struct SetupInstructionsView: View {
                     SetupStepCard(
                         number: 2,
                         title: L("Connect this device"),
-                        detail: L("Copy the private invitation generated in Step 1 and paste it into Node Identity on the previous screen, or import the identity file created in Step 1.")
+                        detail: L("Scan the QR code shown after installation or open its saved PNG on your computer. You can also paste the private invitation or import the identity file.")
                     )
                     SetupStepCard(
                         number: 3,

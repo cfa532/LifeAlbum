@@ -199,6 +199,14 @@ if [[ -n "$DEVICE_COMMAND" ]]; then
   exit 0
 fi
 
+prepare_pairing_qr() {
+  if [[ -n "${LIFEDRIVE_PAIRING_RESULT:-}" ]]; then
+    (umask 077
+      cp -- "$1" "$LIFEDRIVE_PAIRING_RESULT"
+      printf '%s' "$LEITHER_WORKDIR" > "$LIFEDRIVE_PAIRING_RESULT.directory")
+  fi
+}
+
 if (( ADD_DEVICE )); then
   app_state="$LEITHER_WORKDIR/lifeDrive.appid"
   if [[ -z "$saved_owner_name" || ! -s "$app_state" ]]; then
@@ -218,6 +226,7 @@ if (( ADD_DEVICE )); then
   echo "Identity file: $identity_path"
   echo "Copy this file to that device and choose it in the LePan app (Settings > Set up users),"
   echo "then keep the original somewhere safe and offline."
+  prepare_pairing_qr "$identity_path"
   exit 0
 fi
 
@@ -277,6 +286,7 @@ if (( UPGRADE_ONLY )); then
       echo "To connect a phone, paste the block below into the LePan app (Settings > Set up users):"
       echo
       cat "$existing_identity"
+      prepare_pairing_qr "$existing_identity"
       echo
       echo "This block contains a device private key. Clear the terminal afterwards,"
       echo "and give another device its own identity with --add-device LABEL."
@@ -402,3 +412,4 @@ echo "     Settings > Set up users. This connects your phone to this node."
 echo "  3. Keep this computer on and connected to the network."
 echo
 print_open_instructions "$app_mid"
+prepare_pairing_qr "$identity_path"

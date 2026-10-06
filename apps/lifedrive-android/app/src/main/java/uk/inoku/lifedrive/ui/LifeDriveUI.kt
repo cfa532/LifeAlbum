@@ -298,11 +298,33 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
 @Composable private fun PairingScreen(model: AppModel) {
     var name by rememberSaveable { mutableStateOf("") }; var label by rememberSaveable { mutableStateOf(L("My Android")) }
     var instructions by rememberSaveable { mutableStateOf(false) }
+    var scanning by remember { mutableStateOf(false) }
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) model.work {
         val text = withContext(Dispatchers.IO) { model.context.contentResolver.openInputStream(uri)?.use { it.readBounded(65537).toString(Charsets.UTF_8) } ?: error(L("The invitation could not be read")) }
         model.pair(text, name, label)
     } }
     if (instructions) SetupInstructionsScreen { instructions = false }
+    if (scanning) androidx.compose.ui.window.Dialog(
+        onDismissRequest = { scanning = false },
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(Modifier.fillMaxSize()) {
+            Column {
+                Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(L("Scan QR code"), modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                    TextButton(onClick = { scanning = false }) { Text(L("Cancel")) }
+                }
+                Box(Modifier.weight(1f)) {
+                    Scanner { text ->
+                        if (scanning && !model.busy) {
+                            scanning = false
+                            model.pair(text, name, label)
+                        }
+                    }
+                }
+            }
+        }
+    }
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Icon(Icons.Outlined.Shield, null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.primary)
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -315,6 +337,9 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
             textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline)
         OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text(L("Your name")) }, singleLine = true)
         OutlinedTextField(label, { label = it }, Modifier.fillMaxWidth(), label = { Text(L("This device’s name")) }, singleLine = true)
+        Button(onClick = { scanning = true }, enabled = !model.busy, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Outlined.QrCodeScanner, null, Modifier.size(ButtonDefaults.IconSize)); Spacer(Modifier.width(ButtonDefaults.IconSpacing)); Text(L("Scan QR code"))
+        }
         Button(onClick = { importer.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }, enabled = !model.busy, modifier = Modifier.fillMaxWidth()) {
             Icon(Icons.Outlined.NoteAdd, null, Modifier.size(ButtonDefaults.IconSize)); Spacer(Modifier.width(ButtonDefaults.IconSpacing)); Text(L("Choose identity file"))
         }
@@ -371,7 +396,7 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
                         SetupStep(
                             2,
                             L("Connect this device"),
-                            L("Copy the private invitation generated in Step 1 and paste it into Node Identity on the previous screen, or import the identity file created in Step 1.")
+                            L("Scan the QR code shown after installation or open its saved PNG on your computer. You can also paste the private invitation or import the identity file.")
                         )
                     }
                     item {

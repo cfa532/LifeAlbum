@@ -87,6 +87,10 @@ fi
 show_invitation() {
   cat "$setup_work/invitation.json"
   printf '\nKeep the invitation above private. It expires in ten minutes.\n'
+  if [[ -n "${LIFEDRIVE_PAIRING_RESULT:-}" ]]; then
+    cp -- "$setup_work/invitation.json" "$LIFEDRIVE_PAIRING_RESULT"
+    printf '%s' "$root" > "$LIFEDRIVE_PAIRING_RESULT.directory"
+  fi
 }
 if [[ "$os" == linux ]] && command -v systemctl >/dev/null; then
   # Fixed line structure; reject paths that systemd could interpret as directives.

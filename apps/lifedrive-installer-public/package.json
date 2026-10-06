@@ -15,6 +15,9 @@
   "engines": {
     "node": ">=18"
   },
+  "dependencies": {
+    "qrcode": "1.5.4"
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/cfa532/lifedrive-installer.git"

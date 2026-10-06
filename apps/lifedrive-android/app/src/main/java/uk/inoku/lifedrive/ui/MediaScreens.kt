@@ -79,7 +79,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.content.ContextCompat
-import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.PlanarYUVLuminanceSource
 import com.google.zxing.MultiFormatReader
@@ -1032,10 +1032,11 @@ private class StreamPlayer(context: Context, model: AppModel, item: DriveObject,
 
 @Composable fun Scanner(scanned: (String) -> Unit) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     var allowed by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed = it }
     LaunchedEffect(Unit) { if (!allowed) permission.launch(Manifest.permission.CAMERA) }
-    if (!allowed) { Column(Modifier.padding(24.dp)) { Text(L("Camera access is needed to scan the browser code.")); Button(onClick = { permission.launch(Manifest.permission.CAMERA) }) { Text(L("Allow camera access")) } }; return }
+    if (!allowed) { Column(Modifier.padding(24.dp)) { Text(L("Camera access is needed to scan the pairing code.")); Button(onClick = { permission.launch(Manifest.permission.CAMERA) }) { Text(L("Allow camera access")) } }; return }
     val executor = remember { Executors.newSingleThreadExecutor() }
     val preview = remember { Preview.Builder().build() }
     val analysis = remember { ImageAnalysis.Builder().setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build() }
@@ -1063,7 +1064,7 @@ private class StreamPlayer(context: Context, model: AppModel, item: DriveObject,
                         }
                     } catch (_: Exception) { } finally { image.close() }
                 }
-                provider.get().bindToLifecycle(ctx as LifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
+                provider.get().bindToLifecycle(lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
             } catch (e: Exception) { cameraError = e.message ?: L("This device has no available camera.") }
         }, ContextCompat.getMainExecutor(ctx))
     } }, modifier = Modifier.fillMaxSize())

@@ -1426,7 +1426,10 @@
     "This file has already finished uploading. It may still be saving on the server, so it could not be cancelled.": "This file has already finished uploading. It may still be saving on the server, so it could not be cancelled.",
     "Cancellation pending. It will retry when you reopen the app.": "Cancellation pending. It will retry when you reopen the app.",
     "Cancellation pending. Return to this page to retry.": "Cancellation pending. Return to this page to retry.",
-    "Read shared files over Wi-Fi or mobile data through your node. Your node must be reachable and able to connect to the server.": "Read shared files over Wi-Fi or mobile data through your node. Your node must be reachable and able to connect to the server."
+    "Read shared files over Wi-Fi or mobile data through your node. Your node must be reachable and able to connect to the server.": "Read shared files over Wi-Fi or mobile data through your node. Your node must be reachable and able to connect to the server.",
+    "Camera access is needed to scan the pairing code.": "Camera access is needed to scan the pairing code.",
+    "Scan QR code": "Scan QR code",
+    "Scan the QR code shown after installation or open its saved PNG on your computer. You can also paste the private invitation or import the identity file.": "Scan the QR code shown after installation or open its saved PNG on your computer. You can also paste the private invitation or import the identity file."
   },
   "zh-Hans": {
     " Upload runs when LifeDrive opens.": "打开乐盘后开始上传。",
@@ -2855,7 +2858,10 @@
     "This file has already finished uploading. It may still be saving on the server, so it could not be cancelled.": "此文件已上传完成，服务器可能仍在保存，因此无法取消。",
     "Cancellation pending. It will retry when you reopen the app.": "正在等待取消确认。重新打开应用时会重试取消。",
     "Cancellation pending. Return to this page to retry.": "正在等待取消确认。返回此页面时会重试取消。",
-    "Read shared files over Wi-Fi or mobile data through your node. Your node must be reachable and able to connect to the server.": "通过节点，使用 Wi-Fi 或移动数据读取共享文件。手机必须能连接到节点，节点也必须能连接到共享服务器。"
+    "Read shared files over Wi-Fi or mobile data through your node. Your node must be reachable and able to connect to the server.": "通过节点，使用 Wi-Fi 或移动数据读取共享文件。手机必须能连接到节点，节点也必须能连接到共享服务器。",
+    "Camera access is needed to scan the pairing code.": "需要相机权限才能扫描配对码。",
+    "Scan QR code": "扫描二维码",
+    "Scan the QR code shown after installation or open its saved PNG on your computer. You can also paste the private invitation or import the identity file.": "扫描安装完成后显示的二维码，或在电脑上打开保存的 PNG 图片。你也可以粘贴私人邀请或导入身份文件。"
   },
   "zh-Hant": {
     " Upload runs when LifeDrive opens.": "開啟樂盤後開始上傳。",
@@ -4284,7 +4290,10 @@
     "This file has already finished uploading. It may still be saving on the server, so it could not be cancelled.": "此檔案已上傳完成，伺服器可能仍在儲存，因此無法取消。",
     "Cancellation pending. It will retry when you reopen the app.": "正在等待取消確認。重新開啟應用程式時會重試取消。",
     "Cancellation pending. Return to this page to retry.": "正在等待取消確認。返回此頁面時會重試取消。",
-    "Read shared files over Wi-Fi or mobile data through your node. Your node must be reachable and able to connect to the server.": "透過節點，使用 Wi-Fi 或行動數據讀取共用檔案。手機必須能連線至節點，節點也必須能連線至共用伺服器。"
+    "Read shared files over Wi-Fi or mobile data through your node. Your node must be reachable and able to connect to the server.": "透過節點，使用 Wi-Fi 或行動數據讀取共用檔案。手機必須能連線至節點，節點也必須能連線至共用伺服器。",
+    "Camera access is needed to scan the pairing code.": "需要相機權限才能掃描配對碼。",
+    "Scan QR code": "掃描 QR Code",
+    "Scan the QR code shown after installation or open its saved PNG on your computer. You can also paste the private invitation or import the identity file.": "掃描安裝完成後顯示的 QR Code，或在電腦上開啟儲存的 PNG 圖片。你也可以貼上私人邀請或匯入身分檔案。"
   },
   "ja": {
     " Upload runs when LifeDrive opens.": "LePanを開くとアップロードが始まります。",
@@ -5713,6 +5722,9 @@
     "This file has already finished uploading. It may still be saving on the server, so it could not be cancelled.": "このファイルのアップロードは完了しています。サーバーで保存中の可能性があるため、キャンセルできませんでした。",
     "Cancellation pending. It will retry when you reopen the app.": "キャンセルの確認待ちです。アプリを開き直すと再試行します。",
     "Cancellation pending. Return to this page to retry.": "キャンセルの確認待ちです。このページに戻ると再試行します。",
-    "Read shared files over Wi-Fi or mobile data through your node. Your node must be reachable and able to connect to the server.": "ノードを経由して、Wi-Fi やモバイル通信で共有ファイルを読み取れます。スマートフォンからノードに、ノードからサーバーに接続できる必要があります。"
+    "Read shared files over Wi-Fi or mobile data through your node. Your node must be reachable and able to connect to the server.": "ノードを経由して、Wi-Fi やモバイル通信で共有ファイルを読み取れます。スマートフォンからノードに、ノードからサーバーに接続できる必要があります。",
+    "Camera access is needed to scan the pairing code.": "ペアリングコードをスキャンするにはカメラへのアクセスが必要です。",
+    "Scan QR code": "QRコードをスキャン",
+    "Scan the QR code shown after installation or open its saved PNG on your computer. You can also paste the private invitation or import the identity file.": "インストール後に表示されるQRコードをスキャンするか、保存されたPNG画像をパソコンで開いてください。非公開の招待を貼り付けたり、IDファイルを読み込むこともできます。"
   }
 }

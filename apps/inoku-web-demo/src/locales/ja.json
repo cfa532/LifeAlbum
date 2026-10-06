@@ -1425,5 +1425,8 @@
   "This file has already finished uploading. It may still be saving on the server, so it could not be cancelled.": "このファイルのアップロードは完了しています。サーバーで保存中の可能性があるため、キャンセルできませんでした。",
   "Cancellation pending. It will retry when you reopen the app.": "キャンセルの確認待ちです。アプリを開き直すと再試行します。",
   "Cancellation pending. Return to this page to retry.": "キャンセルの確認待ちです。このページに戻ると再試行します。",
-  "Read shared files over Wi-Fi or mobile data through your node. Your node must be reachable and able to connect to the server.": "ノードを経由して、Wi-Fi やモバイル通信で共有ファイルを読み取れます。スマートフォンからノードに、ノードからサーバーに接続できる必要があります。"
+  "Read shared files over Wi-Fi or mobile data through your node. Your node must be reachable and able to connect to the server.": "ノードを経由して、Wi-Fi やモバイル通信で共有ファイルを読み取れます。スマートフォンからノードに、ノードからサーバーに接続できる必要があります。",
+  "Camera access is needed to scan the pairing code.": "ペアリングコードをスキャンするにはカメラへのアクセスが必要です。",
+  "Scan QR code": "QRコードをスキャン",
+  "Scan the QR code shown after installation or open its saved PNG on your computer. You can also paste the private invitation or import the identity file.": "インストール後に表示されるQRコードをスキャンするか、保存されたPNG画像をパソコンで開いてください。非公開の招待を貼り付けたり、IDファイルを読み込むこともできます。"
 }

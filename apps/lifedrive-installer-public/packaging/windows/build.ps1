@@ -50,6 +50,9 @@ try {
     New-Item -ItemType Directory -Path $embeddedPackageDirectory -Force | Out-Null
     Copy-Item -Path (Join-Path $nodeSource "*") -Destination $runtimeDirectory -Recurse -Force
     Copy-Item -Path (Join-Path $packageDirectoryPath "*") -Destination $embeddedPackageDirectory -Recurse -Force
+    # Native setup runs the launcher directly, without npx resolving libraries.
+    & npm.cmd --prefix $embeddedPackageDirectory install --omit=dev --ignore-scripts --no-package-lock
+    if ($LASTEXITCODE -ne 0) { throw "Could not install the setup runtime dependencies." }
     Copy-Item -LiteralPath (Join-Path $scriptDirectory "run-setup.ps1") -Destination $sourceDirectory
 
     $iscc = @(

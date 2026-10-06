@@ -52,6 +52,8 @@ for architecture in arm64 x64; do
   tar -xzf "$archive_path" -C "$architecture_directory"
   cp -R "$architecture_directory/node-v$node_version-darwin-$architecture/." "$resources/runtime/"
   cp -R "$package_directory/." "$resources/package/"
+  # Native setup runs the launcher directly, so include its runtime libraries.
+  npm --prefix "$resources/package" install --omit=dev --ignore-scripts --no-package-lock
   cp "$script_directory/run-setup.command" "$resources/run-setup.command"
   chmod 755 "$app_path/Contents/MacOS/LePanSetupLauncher" "$resources/run-setup.command" "$resources/runtime/bin/node"
   codesign --force --deep --sign - "$app_path"

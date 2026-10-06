@@ -13,7 +13,13 @@ identity_binary="$identity_dir/lifedrive-identity-$identity_os-$identity_arch"
 [[ -f "$identity_binary" ]] || { echo "The release is missing the identity service for this platform." >&2; exit 1; }
 chmod 700 "$identity_binary"
 echo "Creating a one-time mobile setup invitation. Keep this block private until the phone claims it."
-"$identity_binary" -config "$1" -issue-setup
+if [[ -n "${LIFEDRIVE_PAIRING_RESULT:-}" ]]; then
+  "$identity_binary" -config "$1" -issue-setup > "$LIFEDRIVE_PAIRING_RESULT"
+  printf '%s' "${LIFEDRIVE_WORKDIR:?Leither root required}" > "$LIFEDRIVE_PAIRING_RESULT.directory"
+  cat "$LIFEDRIVE_PAIRING_RESULT"
+else
+  "$identity_binary" -config "$1" -issue-setup
+fi
 echo
 echo "Start the identity service with the same configuration before pasting this invitation on mobile:"
 printf '%q -config %q\n' "$identity_binary" "$1"

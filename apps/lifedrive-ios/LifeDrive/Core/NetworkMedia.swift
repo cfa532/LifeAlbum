@@ -22,14 +22,17 @@ final class NetworkMediaSource: Identifiable {
     let scope: String
     let client: DriveClient
     private weak var model: AppModel?
-    private var chunks: [Int64: Data] = [:]
-    private var order: [Int64] = []
+    private var cacheLease: MediaCacheLease?
+    var contentKey: DownloadedContentCache.Key {
+        .init(scope: scope, drive: drive.id, path: entry.path, version: entry.version, size: entry.size, name: entry.name)
+    }
 
     init(entry: NetworkEntry, drive: NetworkDrive, model: AppModel, client: DriveClient) {
         self.entry = entry; self.drive = drive; self.model = model; self.client = client
         scope = model.identity?.cacheIdentity ?? ""
     }
     var cacheKey: String { [scope, drive.id, entry.path, entry.version].joined(separator: "\u{0}") }
+    func discardBufferedReads() { cacheLease = nil }
     func call(_ op: String, _ extra: [String: String] = [:]) async throws -> [String: HproseValue] {
         try Task.checkCancellation()
         guard !scope.isEmpty, model?.identity?.cacheIdentity == scope else { throw CancellationError() }
@@ -44,23 +47,28 @@ final class NetworkMediaSource: Identifiable {
         try Task.checkCancellation()
         guard model?.identity?.cacheIdentity == scope else { throw CancellationError() }
         guard offset >= 0, offset <= entry.size, count > 0 else { throw HproseError.malformedResponse }
-        if offset == entry.size { return Data() }
+        let cache = DownloadedContentCache.shared
+        if cacheLease == nil { cacheLease = await cache.lease(contentKey) }
+        let generation = await cache.generation
+        if offset == entry.size {
+            if entry.size == 0 { await cache.write(Data(), key: contentKey, offset: 0, generation: generation) }
+            return Data()
+        }
         let length = min(count, 524288, Int(min(entry.size - offset, Int64(Int.max))))
-        if let cached = chunks[offset], cached.count >= length { return Data(cached.prefix(length)) }
+        if let cached = await cache.read(contentKey, offset: offset, count: length) {
+            try Task.checkCancellation()
+            guard model?.identity?.cacheIdentity == scope else { throw CancellationError() }
+            return cached
+        }
         let result = try await call("network.read", ["offset": String(offset), "count": String(length)])
         guard let encoded = result["data"]?.stringValue, let data = Data(base64Encoded: encoded),
               result["size"]?.intValue == entry.size, !data.isEmpty, data.count <= length else {
             throw HouseholdError(L("The file changed. Refresh the folder and download again."))
         }
-        if chunks[offset] == nil { order.append(offset) }
-        chunks[offset] = data
-        while order.count > 16 { chunks.removeValue(forKey: order.removeFirst()) }
+        await cache.write(data, key: contentKey, offset: offset, generation: generation)
         return data
     }
-    func child(_ entry: NetworkEntry) -> NetworkMediaSource? {
-        guard let model, model.identity?.cacheIdentity == scope else { return nil }
-        return NetworkMediaSource(entry: entry, drive: drive, model: model, client: client)
-    }
+
 }
 
 /// ImageIO retains incremental decoder state off the UI thread. A small embedded
@@ -74,16 +82,12 @@ actor NetworkImageDecoder {
         let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: pixels,
             kCGImageSourceShouldCacheImmediately: true]
+        if !final, bytes.count <= 1024 * 1024,
+           let embedded = ThumbnailStore.embeddedImage(in: bytes) { return embedded }
+        // Partial scans are transient fullscreen frames only, never list covers.
+        if final && CGImageSourceGetStatusAtIndex(source, 0) != .statusComplete { return nil }
         if let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) {
             return UIImage(cgImage: image)
-        }
-        if !final, bytes.count <= 1024 * 1024, let embedded = EmbeddedImagePreview.jpeg(in: bytes),
-           let embeddedSource = CGImageSourceCreateWithData(embedded as CFData, nil),
-           let image = CGImageSourceCreateThumbnailAtIndex(embeddedSource, 0, options as CFDictionary) {
-            let values = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
-            let orientation = (values?[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1
-            let orientations: [UIImage.Orientation] = [.up, .upMirrored, .down, .downMirrored, .leftMirrored, .right, .rightMirrored, .left]
-            return UIImage(cgImage: image, scale: 1, orientation: orientations[max(1, min(8, orientation)) - 1])
         }
         return nil
     }
@@ -96,10 +100,26 @@ final class NetworkPreviewStore: ObservableObject {
     private let images = NSCache<NSString, UIImage>()
     private var unavailable: Set<String> = []
     private var active = 0
+    private var generation = 0
+    private var accessed: [String: Date] = [:]
     init() { images.totalCostLimit = 16 * 1024 * 1024; images.countLimit = 160 }
-    func cached(_ source: NetworkMediaSource) -> UIImage? { images.object(forKey: source.cacheKey as NSString) }
-    func clear() { images.removeAllObjects(); unavailable = [] }
+    func cached(_ source: NetworkMediaSource) -> UIImage? {
+        if Date().timeIntervalSince(accessed[source.cacheKey] ?? .distantPast) > CacheRetention.lifetime {
+            images.removeObject(forKey: source.cacheKey as NSString)
+            accessed[source.cacheKey] = nil
+            return nil
+        }
+        let image = images.object(forKey: source.cacheKey as NSString)
+        if image != nil {
+            accessed[source.cacheKey] = Date()
+            Task { await DownloadedContentCache.shared.touch(source.contentKey) }
+        }
+        return image
+    }
+    func clear() { generation += 1; images.removeAllObjects(); unavailable = []; accessed = [:] }
     func preview(_ source: NetworkMediaSource) async -> UIImage? {
+        guard !source.entry.folder else { return nil }
+        let expectedGeneration = generation
         if let image = cached(source) { return image }
         if unavailable.contains(source.cacheKey) { return nil }
         while active >= 2 {
@@ -109,43 +129,67 @@ final class NetworkPreviewStore: ObservableObject {
         if let image = cached(source) { return image }
         active += 1
         defer { active -= 1 }
+        let cache = DownloadedContentCache.shared
+        let generation = await cache.generation
+        let lease = await cache.lease(source.contentKey)
+        defer { withExtendedLifetime(lease) {} }
+        if let data = await cache.preview(source.contentKey), let image = ThumbnailStore.imagePreview(in: data) {
+            guard expectedGeneration == self.generation, !Task.isCancelled else { return nil }
+            images.setObject(image, forKey: source.cacheKey as NSString)
+            accessed[source.cacheKey] = Date()
+            return image
+        }
         var result: UIImage?
         do {
-            var media = source
-            if source.entry.folder {
-                let reply = try await source.call("network.browse")
-                let children = (reply["entries"]?.listValue ?? []).map(NetworkEntry.init)
-                guard let first = children.first(where: { !$0.name.hasPrefix(".") && !$0.folder && ($0.isImage || $0.isVideo) }),
-                      let child = source.child(first) else { return nil }
-                media = child
+            if source.entry.isImage && source.entry.size > 0 {
+                let part = try await source.read(offset: 0, count: 65536)
+                result = ThumbnailStore.embeddedImage(in: part)
+                if result == nil && Int64(part.count) == source.entry.size {
+                    result = ThumbnailStore.imagePreview(in: part)
+                }
             }
-            if media.entry.isImage && media.entry.size > 0 {
-                let part = try await media.read(offset: 0, count: 65536)
-                result = await NetworkImageDecoder().append(part, final: Int64(part.count) == media.entry.size, pixels: 160)
-            }
-            if result == nil && (media.entry.isImage || media.entry.isVideo) {
-                let reply = try await media.call("network.preview")
-                if let encoded = reply["data"]?.stringValue, let data = Data(base64Encoded: encoded) { result = UIImage(data: data) }
-            }
-            if result == nil && !media.entry.isVideo && !media.entry.isAudio && !media.entry.folder && media.entry.size > 0 && media.entry.size <= 2 * 1024 * 1024 {
-                result = try await documentPreview(media)
+            if result == nil && (source.entry.isImage || source.entry.isVideo) {
+                if let reply = try? await source.call("network.preview"),
+                   let encoded = reply["data"]?.stringValue, let data = Data(base64Encoded: encoded) {
+                    result = ThumbnailStore.imagePreview(in: data)
+                }
             }
             try Task.checkCancellation()
-            if let result { images.setObject(result, forKey: source.cacheKey as NSString, cost: Int(result.size.width * result.size.height * 4)) }
+            if result == nil && source.entry.isImage && source.entry.size > 0 && source.entry.size <= 128 * 1024 * 1024 {
+                result = try await localPreview(source, image: true)
+            } else if result == nil && !source.entry.isImage && !source.entry.isVideo && !source.entry.isAudio && source.entry.size > 0 && source.entry.size <= 2 * 1024 * 1024 {
+                result = try await localPreview(source, image: false)
+            }
+            try Task.checkCancellation()
+            guard expectedGeneration == self.generation else { return nil }
+            if let result {
+                accessed[source.cacheKey] = Date()
+                images.setObject(result, forKey: source.cacheKey as NSString, cost: Int(result.size.width * result.size.height * 4))
+                if let data = result.jpegData(compressionQuality: 0.8) {
+                    await cache.savePreview(data, key: source.contentKey, generation: generation)
+                }
+            }
             else { unavailable.insert(source.cacheKey) }
         } catch {}
         return result
     }
-    private func documentPreview(_ source: NetworkMediaSource) async throws -> UIImage? {
+    private func localPreview(_ source: NetworkMediaSource, image: Bool) async throws -> UIImage? {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("network-cover-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
         let file = directory.appendingPathComponent(source.entry.name)
-        var data = Data()
-        while data.count < source.entry.size {
-            data.append(try await source.read(offset: Int64(data.count), count: 524288))
+        guard FileManager.default.createFile(atPath: file.path, contents: nil) else { return nil }
+        let output = try FileHandle(forWritingTo: file)
+        defer { try? output.close() }
+        var offset: Int64 = 0
+        while offset < source.entry.size {
+            let part = try await source.read(offset: offset, count: 524288)
+            try output.write(contentsOf: part)
+            offset += Int64(part.count)
         }
-        try data.write(to: file, options: .completeFileProtection)
+        try Task.checkCancellation()
+        try output.synchronize()
+        if image { return await ThumbnailStore.preview(at: file, kind: "image") }
         let request = QLThumbnailGenerator.Request(fileAt: file, size: CGSize(width: 160, height: 160), scale: 1, representationTypes: .thumbnail)
         return try await QLThumbnailGenerator.shared.generateBestRepresentation(for: request).uiImage
     }

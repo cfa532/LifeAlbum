@@ -12,6 +12,7 @@ final class AppModel: ObservableObject {
     static let shared = AppModel()
     @Published var showBackupSettings = false
     private var startupTask: Task<Void, Never>?
+    private var cacheMaintenance: Task<Void, Never>?
     enum Stage: Equatable {
         case checking
         case unpaired
@@ -61,6 +62,8 @@ final class AppModel: ObservableObject {
             do { try await ThumbnailStore.shared.clear() } catch { succeeded = false }
             do { try await TextPeek.shared.clear() } catch { succeeded = false }
             do { try await FileCache.shared.clear() } catch { succeeded = false }
+            do { try await DownloadedContentCache.shared.clear() } catch { succeeded = false }
+            mediaGeneration += 1
             URLCache.shared.removeAllCachedResponses()
             if succeeded { showToast(L("Cache cleared.")) }
             else { message = L("Some cached files could not be removed. Try again.") }
@@ -348,6 +351,7 @@ final class AppModel: ObservableObject {
         SharedInbox.clear()
         await client?.signOut()
         if let nodeID = identity?.cacheIdentity {
+            await NetworkListingCache.shared.forget(scope: nodeID)
             DriveListingCache.forget(nodeID: nodeID)
             DriveListingCache.forget(nodeID: nodeID + ".backups")
             DriveClient.forgetDrive(nodeID: nodeID)
@@ -397,7 +401,10 @@ final class AppModel: ObservableObject {
         PendingUploads.save(uploadQueue, scope: stored.cacheIdentity)
         autoSync.resetServerState(mode: mode, generation: contentGeneration)
         showToast(mode == "empty" ? L("Drive reset. Backups are paused until you tap Sync now.") : L("Drive reset. Refreshing your files and rebuilding enabled backups."))
-        Task { [weak self] in await self?.adopt(stored) }
+        Task { [weak self] in
+            await NetworkListingCache.shared.forget(scope: stored.cacheIdentity)
+            await self?.adopt(stored)
+        }
     }
 
     private func adopt(_ stored: DeviceIdentity) async {
@@ -502,6 +509,16 @@ final class AppModel: ObservableObject {
     func setForegroundActive(_ active: Bool) {
         guard isForeground != active else { return }
         isForeground = active
+        cacheMaintenance?.cancel()
+        cacheMaintenance = nil
+        if active {
+            cacheMaintenance = Task {
+                while !Task.isCancelled {
+                    await MediaCachePolicy.shared.sweep()
+                    do { try await Task.sleep(for: .seconds(60)) } catch { return }
+                }
+            }
+        }
         observePhotoReceipts(active)
         NodeConnection.shared.setActive(active)
         if active {
@@ -1046,7 +1063,7 @@ final class AppModel: ObservableObject {
     /// asking the node for bytes.
     func videoStream(for object: DriveObject) async -> VideoStream? {
         if let finished = await FileCache.shared.completedCopy(of: object) {
-            return VideoStream(object: object, finished: finished)
+            return await VideoStream(object: object, finished: finished)
         }
         guard let remote = await fileURL(for: object) else { return nil }
         return await VideoStream(object: object, remote: remote, nodeID: identity?.nodeID ?? "")

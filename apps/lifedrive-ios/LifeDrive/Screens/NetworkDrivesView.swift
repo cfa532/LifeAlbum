@@ -1,7 +1,7 @@
 import SwiftUI
 import QuickLook
 
-struct NetworkDrive: Identifiable, Hashable {
+struct NetworkDrive: Identifiable, Hashable, Codable, Sendable {
     let id: String
     let name: String
     let location: String
@@ -13,13 +13,15 @@ struct NetworkDrive: Identifiable, Hashable {
         location = (row["host"]?.stringValue ?? "") + " / " + (row["share"]?.stringValue ?? "")
     }
 }
-struct NetworkEntry: Identifiable, Sendable {
+struct NetworkEntry: Identifiable, Sendable, Codable, Equatable {
     let name: String
     let path: String
     let folder: Bool
     let size: Int64
     let version: String
     var id: String { path }
+    // The node's version is size:modification-time-in-nanoseconds.
+    var modifiedAt: Int64 { Int64(version.split(separator: ":").last.map(String.init) ?? "") ?? 0 }
     init(_ row: HproseValue) {
         name = row["name"]?.stringValue ?? ""
         path = row["path"]?.stringValue ?? ""
@@ -31,85 +33,97 @@ struct NetworkEntry: Identifiable, Sendable {
 
 /// A node-owned connection, shared by this person's paired native and web clients.
 struct NetworkDrivesView: View {
-    var initialDriveID: String? = nil
     var onConnectionsChanged: ((NetworkDrive, NetworkDrive?) -> Void)? = nil
     @StateObject private var connectionActions = NetworkConnectionActions()
     @EnvironmentObject private var model: AppModel
+    @Environment(\.scenePhase) private var scenePhase
+    @AppStorage("lifedrive.files.grid") private var gridView = true
     @State private var drives: [NetworkDrive] = []
     @State private var entries: [NetworkEntry] = []
     @State private var selected: NetworkDrive?
     @State private var path = "/"
     @State private var canManage = false
     @State private var busy = false
+    @State private var refreshing = false
+    @State private var hasListing = false
+    @State private var refreshID = UUID()
+    @State private var refreshTask: Task<Void, Never>?
     @State private var error = ""
     @State private var progress = ""
-    @State private var media: NetworkMediaSource?
+    @State private var media: MediaGallerySession?
+    @State private var viewerSelectionID: String?
+    @State private var viewerReturnID: String?
+    @State private var viewerDownload: NetworkMediaSource?
     @StateObject private var previews = NetworkPreviewStore()
     @State private var preview: URL?
     @State private var temporary: URL?
     @State private var operation: Task<Void, Never>?
+    @ScaledMetric(relativeTo: .subheadline) private var pathBarHeight = 44
+
+    init(initialDrive: NetworkDrive? = nil, onConnectionsChanged: ((NetworkDrive, NetworkDrive?) -> Void)? = nil) {
+        _selected = State(initialValue: initialDrive)
+        self.onConnectionsChanged = onConnectionsChanged
+    }
+
+    private struct PathSegment: Identifiable {
+        let name: String
+        let path: String
+        var id: String { path }
+    }
+
+    private var pathSegments: [PathSegment] {
+        guard selected != nil else { return [] }
+        var segments = [PathSegment(name: "/", path: "/")]
+        var parent = ""
+        for component in path.split(separator: "/") {
+            parent += "/" + component
+            segments.append(PathSegment(name: String(component), path: parent))
+        }
+        return segments
+    }
+
+    private var sortKey: String { "network:" + (selected?.id ?? "") + ":" + path }
+    private var sortPreference: AppModel.SortPreference { model.sortPreference(for: sortKey) }
+    private var sortedEntries: [NetworkEntry] {
+        let preference = sortPreference
+        return entries.sorted { left, right in
+            if left.folder != right.folder { return left.folder }
+            let comparison: ComparisonResult
+            switch preference.order {
+            case .date where left.modifiedAt != right.modifiedAt:
+                comparison = left.modifiedAt < right.modifiedAt ? .orderedAscending : .orderedDescending
+            case .size where left.size != right.size:
+                comparison = left.size < right.size ? .orderedAscending : .orderedDescending
+            case .kind where left.contentType.identifier != right.contentType.identifier:
+                comparison = left.contentType.identifier.localizedStandardCompare(right.contentType.identifier)
+            default:
+                comparison = left.name.localizedStandardCompare(right.name)
+            }
+            if comparison == .orderedSame { return left.path < right.path }
+            return preference.ascending ? comparison == .orderedAscending : comparison == .orderedDescending
+        }
+    }
 
     var body: some View {
-        List {
-            Section {
-                Text(L("SMB / Windows shares · Read only. Your node must be able to reach the server."))
-                    .font(.footnote).foregroundStyle(.secondary)
-                if !error.isEmpty { Text(error).foregroundStyle(.red) }
-                if busy { ProgressView(progress.isEmpty ? L("Connecting…") : progress) }
-            }
+        VStack(spacing: 0) {
+            if !error.isEmpty { Text(error).foregroundStyle(.red).padding().frame(maxWidth: .infinity, alignment: .leading) }
+            if busy { ProgressView(progress.isEmpty ? L("Connecting…") : progress).padding() }
             if let selected {
-                Section {
-                    Button(L("Back")) {
-                        if path == "/" { self.selected = nil } else { path = (path as NSString).deletingLastPathComponent }
-                        perform { await load() }
-                    }
-                    if path != "/" { Text(path).font(.caption).foregroundStyle(.secondary) }
-                    ForEach(entries) { entry in
-                        Button {
-                            if entry.folder { path = entry.path; perform { await load() } }
-                            else if entry.isImage || entry.isVideo || entry.isAudio {
-                                media = mediaSource(entry, drive: selected)
-                            } else { perform { await download(entry, from: selected) } }
-                        } label: {
-                            HStack(spacing: 12) {
-                                if let source = mediaSource(entry, drive: selected) { NetworkEntryThumbnail(source: source, store: previews) }
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(entry.name).lineLimit(2)
-                                    if !entry.folder { Text(ByteCountFormatter.string(fromByteCount: entry.size, countStyle: .file)).font(.caption).foregroundStyle(.secondary) }
-                                }
-                                Spacer(minLength: 0)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-                        }
-                        .contextMenu {
-                            if !entry.folder {
-                                Button(L("Download"), systemImage: "arrow.down.doc") {
-                                    perform { await download(entry, from: selected) }
-                                }
-                            }
-                        }
-                    }
-                    if entries.isEmpty && !busy && error.isEmpty { Text(L("Nothing here yet")) }
-                }
+                folderContents(selected)
+                    .id(selected.id + ":" + path)
             } else {
-                Section(L("Network drives")) {
-                    ForEach(drives) { drive in
-                        Button { selected = drive; path = "/"; perform { await load() } } label: {
-                            Label { VStack(alignment: .leading) { Text(drive.name); Text(drive.location).font(.caption).foregroundStyle(.secondary) } } icon: { Image(systemName: "externaldrive.connected.to.line.below") }
-                        }
-                        .contextMenu {
-                            if canManage {
-                                Button(L("Rename"), systemImage: "pencil") { connectionActions.rename(drive) }
-                                Button(L("Delete Connection"), systemImage: "trash", role: .destructive) { connectionActions.remove(drive) }
-                            }
-                        }
-                        .swipeActions { if canManage { Button(L("Delete Connection"), role: .destructive) { connectionActions.remove(drive) } } }
-                    }
-                    if drives.isEmpty && !busy && error.isEmpty { Text(L("No network drives linked yet.")) }
-                }
+                connectionList
             }
         }
+        .overlay {
+            if refreshing && !hasListing { ProgressView(L("Connecting…")) }
+        }
+        .fileBrowserAppearance()
+        .refreshable { await load() }
         .disabled(busy)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if selected != nil && path != "/" { pathBar }
+        }
         .modifier(NetworkConnectionDialogs(actions: connectionActions) { original, updated in
             if let index = drives.firstIndex(where: { $0.id == original.id }) {
                 if let updated { drives[index] = updated } else { drives.remove(at: index) }
@@ -118,31 +132,214 @@ struct NetworkDrivesView: View {
             onConnectionsChanged?(original, updated)
         })
         .navigationTitle(selected?.name ?? L("Network drives"))
+        .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(selected != nil && path != "/")
         .toolbar {
-            if busy && operation != nil {
-                Button(L("Cancel")) { operation?.cancel() }
-            } else {
-                Button(L("Refresh"), systemImage: "arrow.clockwise") { perform { await load() } }.disabled(busy)
+            if selected != nil && path != "/" {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button(L("Back"), systemImage: "chevron.left") {
+                        navigate(to: (path as NSString).deletingLastPathComponent)
+                    }
+                    .labelStyle(.iconOnly)
+                    .disabled(busy)
+                }
+            }
+            ToolbarItem(placement: .primaryAction) {
+                Menu {
+                    if selected != nil {
+                        ForEach(AppModel.SortOrder.allCases) { order in
+                            Button { model.chooseSort(order, for: sortKey) } label: {
+                                HStack {
+                                    Text(L(order.rawValue))
+                                    Spacer()
+                                    if sortPreference.order == order {
+                                        Image(systemName: sortPreference.ascending ? "arrow.up" : "arrow.down")
+                                            .accessibilityLabel(sortPreference.ascending ? L("Ascending") : L("Descending"))
+                                    }
+                                }
+                            }
+                        }
+                        Divider()
+                        Button { gridView.toggle() } label: {
+                            Label(gridView ? L("List view") : L("Grid view"), systemImage: gridView ? "list.bullet" : "square.grid.2x2")
+                        }
+                        Divider()
+                    }
+                    Button(L("Refresh"), systemImage: "arrow.clockwise") { startRefresh() }.disabled(busy)
+                    if busy && operation != nil { Button(L("Cancel"), role: .cancel) { operation?.cancel() } }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                        .overlay(alignment: .bottomTrailing) {
+                            if refreshing && hasListing { ProgressView().controlSize(.mini).allowsHitTesting(false) }
+                        }
+                }
             }
         }
-        .task {
-            await load()
-            if let initialDriveID, let drive = drives.first(where: { $0.id == initialDriveID }) {
-                selected = drive
-                await load()
-            }
+        .task(id: model.identity?.cacheIdentity) { await load() }
+        .onChange(of: model.mediaGeneration) { _, _ in previews.clear() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active && media == nil { startRefresh() }
         }
         .onDisappear {
+            refreshTask?.cancel(); refreshID = UUID(); refreshing = false
             operation?.cancel()
             if preview == nil { cleanTemporary() }
         }
         .onChange(of: model.identity?.cacheIdentity) { _, _ in
-            operation?.cancel(); drives = []; entries = []; selected = nil; canManage = false; preview = nil; media = nil; previews.clear(); cleanTemporary()
+            refreshTask?.cancel(); refreshID = UUID(); refreshing = false; hasListing = false
+            operation?.cancel(); drives = []; entries = []; selected = nil; canManage = false; preview = nil; media = nil; viewerDownload = nil; viewerSelectionID = nil; viewerReturnID = nil; previews.clear(); cleanTemporary()
         }
-        .fullScreenCover(item: $media) { source in NetworkMediaViewer(source: source, store: previews) }
+        .fullScreenCover(item: $media, onDismiss: {
+            viewerReturnID = viewerSelectionID
+            viewerSelectionID = nil
+            if let source = viewerDownload {
+                viewerDownload = nil
+                perform { await download(source.entry, from: source.drive) }
+            }
+        }) { session in
+            MediaGalleryScreen(session: session, selectionID: $viewerSelectionID) { item in
+                guard case .network(let source, _) = item else { return [] }
+                return [FileItemMenuAction(id: "download", title: L("Download"), icon: "arrow.down.to.line") {
+                    viewerDownload = source
+                    media = nil
+                }]
+            }
+            .presentationBackground(.clear)
+        }
         .quickLookPreview($preview)
         .onChange(of: preview) { _, value in if value == nil { cleanTemporary() } }
 
+    }
+
+    @ViewBuilder
+    private func folderContents(_ drive: NetworkDrive) -> some View {
+        ScrollViewReader { scroll in
+            Group {
+                if entries.isEmpty && hasListing && !busy && error.isEmpty {
+                    ContentUnavailableView(L("Nothing here yet"), systemImage: "tray")
+                } else if gridView {
+                    ScrollView {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 14, alignment: .top)], spacing: 16) {
+                            ForEach(sortedEntries) { entry in entryButton(entry, drive: drive, grid: true).id(entry.id) }
+                        }
+                        .padding(.horizontal, 16).padding(.bottom, 24)
+                    }
+                } else {
+                    List(sortedEntries) { entry in entryButton(entry, drive: drive, grid: false).id(entry.id) }
+                        .listStyle(.plain)
+                }
+            }
+            .onChange(of: viewerReturnID) { _, id in
+                guard let id, entries.contains(where: { $0.id == id }) else { return }
+                scroll.scrollTo(id, anchor: .center)
+                viewerReturnID = nil
+            }
+        }
+    }
+
+    private var connectionList: some View {
+        List {
+            ForEach(drives) { drive in
+                Button { selected = drive; navigate(to: "/", changingDrive: true) } label: {
+                    NetworkDriveItemLabel(drive: drive, grid: false)
+                }
+                .buttonStyle(.plain)
+                .contextMenu {
+                    if canManage {
+                        Button(L("Rename"), systemImage: "pencil") { connectionActions.rename(drive) }
+                        Button(L("Delete Connection"), systemImage: "trash", role: .destructive) { connectionActions.remove(drive) }
+                    }
+                }
+                .swipeActions { if canManage { Button(L("Delete Connection"), role: .destructive) { connectionActions.remove(drive) } } }
+            }
+            if drives.isEmpty && hasListing && !busy && error.isEmpty { Text(L("No network drives linked yet.")) }
+        }.listStyle(.plain)
+    }
+
+    private func entryButton(_ entry: NetworkEntry, drive: NetworkDrive, grid: Bool) -> some View {
+        Button {
+            if entry.folder { navigate(to: entry.path) }
+            else if entry.isImage || entry.isVideo || entry.isAudio {
+                guard let initial = mediaSource(entry, drive: drive) else { return }
+                let sources = sortedEntries.filter { !$0.folder && ($0.isImage || $0.isVideo || $0.isAudio) }
+                    .compactMap { mediaSource($0, drive: drive) }
+                media = MediaGallerySession(initial: initial, items: sources, previews: previews)
+            }
+            else { perform { await download(entry, from: drive) } }
+        } label: {
+            if grid {
+                VStack(spacing: 6) {
+                    entryCover(entry, drive: drive, size: 104)
+                    Text(entry.name).font(.caption).lineLimit(2, reservesSpace: true)
+                        .multilineTextAlignment(.center).frame(maxWidth: .infinity)
+                }
+                .frame(maxWidth: .infinity).contentShape(Rectangle())
+            } else {
+                HStack(spacing: 12) {
+                    entryCover(entry, drive: drive, size: 38)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(entry.name).lineLimit(1)
+                        if !entry.folder { Text(ByteCountFormatter.string(fromByteCount: entry.size, countStyle: .file)).font(.caption).foregroundStyle(.secondary) }
+                    }
+                    Spacer()
+                    if entry.folder { Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary) }
+                }
+                .frame(maxWidth: .infinity).contentShape(Rectangle())
+            }
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
+            if !entry.folder {
+                Button(L("Download"), systemImage: "arrow.down.doc") { perform { await download(entry, from: drive) } }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func entryCover(_ entry: NetworkEntry, drive: NetworkDrive, size: CGFloat) -> some View {
+        if let source = mediaSource(entry, drive: drive) { NetworkEntryThumbnail(source: source, store: previews, size: size) }
+        else { Image(systemName: entry.symbol).frame(width: size, height: size).foregroundStyle(.secondary) }
+    }
+
+    private var pathBar: some View {
+        GeometryReader { geometry in
+            ScrollViewReader { scroll in
+                ScrollView(.horizontal) {
+                    HStack(spacing: 0) {
+                        ForEach(pathSegments) { segment in
+                            if segment.path.dropFirst().contains("/") {
+                                Text("/").foregroundStyle(.secondary).padding(.horizontal, 4)
+                                    .accessibilityHidden(true)
+                            }
+                            Button {
+                                navigate(to: segment.path)
+                            } label: {
+                                Text(segment.name)
+                                    .fontWeight(segment.path == path ? .semibold : .regular)
+                                    .fixedSize(horizontal: true, vertical: false)
+                                    .padding(.horizontal, 4)
+                                    .frame(minHeight: pathBarHeight)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .foregroundStyle(segment.path == path ? Color.primary : Color.accentColor)
+                            .accessibilityLabel(segment.path == "/" ? (selected?.name ?? L("Network drives")) : segment.name)
+                            .accessibilityAddTraits(segment.path == path ? .isSelected : [])
+                            .id(segment.path)
+                        }
+                    }
+                    .font(.subheadline)
+                    .padding(.horizontal, 16)
+                    .frame(minWidth: geometry.size.width, alignment: .leading)
+                }
+                .scrollIndicators(.hidden)
+                .defaultScrollAnchor(.leading)
+                .task(id: path) { scroll.scrollTo(path, anchor: .trailing) }
+            }
+        }
+        .frame(height: pathBarHeight)
+        .background(.bar)
+        .disabled(busy)
     }
 
     private func mediaSource(_ entry: NetworkEntry, drive: NetworkDrive) -> NetworkMediaSource? {
@@ -160,19 +357,83 @@ struct NetworkDrivesView: View {
         guard model.identity?.cacheIdentity == identity else { throw CancellationError() }
         return result
     }
+    private func navigate(to destination: String, changingDrive: Bool = false) {
+        if path != destination || changingDrive {
+            path = destination
+            entries = []; hasListing = false; error = ""
+        }
+        startRefresh()
+    }
+    private func startRefresh() {
+        refreshTask?.cancel()
+        refreshTask = Task { await load() }
+    }
     private func load() async {
-        busy = true; error = ""; entries = []
-        defer { busy = false }
-        do {
-            if let selected {
-                let result = try await call("network.browse", ["id": selected.id, "path": path])
-                entries = (result["entries"]?.listValue ?? []).map(NetworkEntry.init).filter { !$0.name.hasPrefix(".") }
+        guard let scope = model.identity?.cacheIdentity, let client = model.client else { return }
+        let token = UUID(), drive = selected, requestedPath = path
+        refreshID = token
+        refreshing = true; error = ""
+        defer { if refreshID == token { refreshing = false } }
+        func isCurrent() -> Bool {
+            !Task.isCancelled && refreshID == token && model.identity?.cacheIdentity == scope &&
+            selected?.id == drive?.id && path == requestedPath
+        }
+        let cache = NetworkListingCache.shared
+        let generation = await cache.generation
+        if !hasListing {
+            if let drive {
+                let cached = await cache.folder(scope: scope, drive: drive.id, path: requestedPath)
+                guard isCurrent() else { return }
+                if let cached { entries = cached; hasListing = true }
             } else {
-                let result = try await call("network.list")
-                drives = (result["drives"]?.listValue ?? []).map(NetworkDrive.init)
-                canManage = result["can_manage"]?.boolValue ?? false
+                let cached = await cache.drives(scope: scope)
+                guard isCurrent() else { return }
+                if let cached { drives = cached; hasListing = true }
+                canManage = model.identity?.household?.manager == true
             }
-        } catch is CancellationError {} catch { self.error = L(error.localizedDescription) }
+        }
+        guard isCurrent() else { return }
+        do {
+            if let drive {
+                let result = try await client.householdCall("network.browse", ["id": drive.id, "path": requestedPath])
+                guard await cache.generation == generation, isCurrent() else { return }
+                guard let rows = result["entries"]?.listValue else { throw HouseholdError(L("Cannot list this folder.")) }
+                let fresh = rows.map(NetworkEntry.init).filter { !$0.name.hasPrefix(".") }
+                // Stable item identities and an unchanged container retain the scroll
+                // position. An unchanged listing doesn't trigger a list update at all.
+                if entries != fresh { entries = fresh }
+                hasListing = true
+                await cache.saveFolder(fresh, scope: scope, drive: drive.id, path: requestedPath, generation: generation)
+            } else {
+                let result = try await client.householdCall("network.list")
+                guard await cache.generation == generation, isCurrent() else { return }
+                guard let rows = result["drives"]?.listValue else { throw HouseholdError(L("The node refused this request.")) }
+                let fresh = rows.map(NetworkDrive.init)
+                if drives != fresh { drives = fresh }
+                canManage = result["can_manage"]?.boolValue ?? false
+                hasListing = true
+                await cache.saveDrives(fresh, scope: scope, generation: generation)
+            }
+        } catch is CancellationError {} catch {
+            guard isCurrent() else { return }
+            let reason = error.localizedDescription
+            if reason.contains("revoked") || reason.contains("not enrolled") {
+                await cache.forget(scope: scope)
+                guard isCurrent() else { return }
+                entries = []; drives = []; hasListing = false
+            } else if let drive, reason == "Network drive not found." {
+                await cache.updateDrive(drive, to: nil, scope: scope)
+                guard isCurrent() else { return }
+                entries = []; hasListing = false
+                onConnectionsChanged?(drive, nil)
+            } else if let drive, ["This path is unavailable or is a symbolic link.",
+                "Cannot open this file or folder on the share.", "Cannot open this share. Check its name and permissions."].contains(reason) {
+                await cache.forgetFolder(scope: scope, drive: drive.id, path: requestedPath)
+                guard isCurrent() else { return }
+                entries = []; hasListing = false
+            }
+            self.error = L(reason)
+        }
     }
     private func cleanTemporary() {
         if let temporary { try? FileManager.default.removeItem(at: temporary) }
@@ -182,6 +443,8 @@ struct NetworkDrivesView: View {
         busy = true; error = ""; cleanTemporary()
         defer { busy = false; progress = "" }
         do {
+            guard let source = mediaSource(entry, drive: drive) else { throw CancellationError() }
+            defer { source.discardBufferedReads() }
             let directory = FileManager.default.temporaryDirectory.appendingPathComponent("network-" + UUID().uuidString, isDirectory: true)
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             temporary = directory
@@ -192,10 +455,7 @@ struct NetworkDrivesView: View {
             var offset: Int64 = 0
             repeat {
                 let count = max(1, min(524288, entry.size - offset))
-                let result = try await call("network.read", ["id": drive.id, "path": entry.path, "version": entry.version, "offset": String(offset), "count": String(count)])
-                guard let encoded = result["data"]?.stringValue, let data = Data(base64Encoded: encoded),
-                      Int64(result["size"]?.intValue ?? -1) == entry.size, data.count <= count,
-                      !data.isEmpty || offset == entry.size else { throw HouseholdError(L("The file changed. Refresh the folder and download again.")) }
+                let data = try await source.read(offset: offset, count: Int(count))
                 try output.write(contentsOf: data); offset += Int64(data.count)
                 progress = "\(entry.name) · \(Int(Double(offset) / Double(max(1, entry.size)) * 100))%"
             } while offset < entry.size

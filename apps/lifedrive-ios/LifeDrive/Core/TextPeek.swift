@@ -53,14 +53,20 @@ actor TextPeek {
     func snippet(for object: DriveObject, at url: URL, nodeID: String) async -> String? {
         let expectedGeneration = generation
         let key = HouseholdStore.cacheKey(object.storageKey)
-        if let kept = kept[key] { return kept }
+        let file = diskRoot.appendingPathComponent(key)
+        if CacheRetention.expired(file) {
+            kept[key] = nil
+            try? FileManager.default.removeItem(at: file)
+        }
+        if let kept = kept[key] { CacheRetention.touch(file); return kept }
         if failed.contains(key) { return nil }
         if let stored = try? String(contentsOf: diskRoot.appendingPathComponent(key), encoding: .utf8) {
             kept[key] = stored
+            CacheRetention.touch(file)
             return stored
         }
 
-        let head = await head(of: url, nodeID: nodeID)
+        let head = await head(of: url, object: object, nodeID: nodeID)
         guard expectedGeneration == generation, !Task.isCancelled else { return nil }
         guard let head, let text = Self.opening(of: head) else {
             failed.insert(key)
@@ -68,12 +74,19 @@ actor TextPeek {
         }
         kept[key] = text
         try? text.write(to: diskRoot.appendingPathComponent(key), atomically: true, encoding: .utf8)
+        Task { await MediaCachePolicy.shared.wrote(Int64(text.utf8.count)) }
         return text
     }
 
     /// The first bytes, however the file is reachable. A cached copy is already
     /// on this phone, and a Range header means nothing to a file URL.
-    private func head(of url: URL, nodeID: String) async -> Data? {
+    private func head(of url: URL, object: DriveObject, nodeID: String) async -> Data? {
+        let content = DownloadedContentCache.shared
+        let key = DownloadedContentCache.Key.file(object)
+        let expected = await content.generation
+        let lease = await content.lease(key)
+        defer { withExtendedLifetime(lease) {} }
+        if let cached = await content.read(key, offset: 0, count: Self.headBytes) { return cached }
         if url.isFileURL {
             guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
             defer { try? handle.close() }
@@ -83,9 +96,12 @@ actor TextPeek {
         request.timeoutInterval = 15
         request.setValue("bytes=0-\(Self.headBytes - 1)", forHTTPHeaderField: "Range")
         let readRequest = request
-        guard let (data, _) = try? await NodeConnection.shared.request(node: nodeID, readOnly: true, action: {
+        guard let (data, response) = try? await NodeConnection.shared.request(node: nodeID, readOnly: true, action: {
             try await HouseholdStore.transport(for: url).data(for: readRequest)
         }) else { return nil }
+        guard let http = response as? HTTPURLResponse, [200, 206].contains(http.statusCode),
+              key.scope == HouseholdStore.cacheKey("media"), !Task.isCancelled else { return nil }
+        await content.write(data, key: key, offset: 0, generation: expected)
         return data.prefix(Self.headBytes)
     }
 

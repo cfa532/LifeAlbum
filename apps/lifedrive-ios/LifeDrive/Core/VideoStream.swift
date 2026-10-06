@@ -25,9 +25,11 @@ final class VideoStream: Identifiable {
     /// AVAssetResourceLoader holds its delegate weakly, so the stream owns it.
     /// Nothing else does, and a released loader is a player that stalls.
     private let loader: CachingResourceLoader?
+    private var cacheLease: MediaCacheLease?
 
     /// A video already in the file cache, played from disk.
-    init(object: DriveObject, finished: URL) {
+    init(object: DriveObject, finished: URL) async {
+        cacheLease = await FileCache.shared.pin(object)
         id = object.id
         asset = AVURLAsset(url: finished)
         loader = nil
@@ -35,6 +37,7 @@ final class VideoStream: Identifiable {
 
     init(object: DriveObject, remote: URL, nodeID: String) async {
         id = object.id
+        cacheLease = await FileCache.shared.pin(object)
         if let finished = await FileCache.shared.completedCopy(of: object) {
             asset = AVURLAsset(url: finished)
             loader = nil
@@ -274,6 +277,7 @@ actor VideoPartialStore {
     private let object: DriveObject
     private let handle: FileHandle
     private let index: URL
+    private let cacheLease: MediaCacheLease
     /// Sorted and non-overlapping, so a lookup is a scan and completion is one
     /// comparison. In practice it holds one entry, or two after a seek.
     private var held: [Range<Int64>] = []
@@ -281,6 +285,7 @@ actor VideoPartialStore {
     private var promoted = false
 
     init?(object: DriveObject) async {
+        cacheLease = await FileCache.shared.pin(object)
         guard let slot = try? await FileCache.shared.partialSlot(for: object) else { return nil }
         self.object = object
         index = slot.index
@@ -309,6 +314,7 @@ actor VideoPartialStore {
         guard let range = held.first(where: { $0.contains(offset) }) else { return nil }
         let count = min(limit, range.upperBound - offset)
         guard count > 0, (try? handle.seek(toOffset: UInt64(offset))) != nil else { return nil }
+        Task { await FileCache.shared.keepWarm(object) }
         return try? handle.read(upToCount: Int(count))
     }
 
@@ -317,7 +323,10 @@ actor VideoPartialStore {
         do { try handle.write(contentsOf: data) } catch { return }
         merge(offset..<(offset + Int64(data.count)))
         save()
-        Task { await FileCache.shared.keepWarm(object) }
+        Task {
+            await FileCache.shared.keepWarm(object)
+            await MediaCachePolicy.shared.wrote(Int64(data.count))
+        }
         if !promoted, let length = shape?.length,
            held.first?.lowerBound == 0, held.first?.upperBound ?? 0 >= length {
             promoted = true

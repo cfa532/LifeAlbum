@@ -5,8 +5,8 @@ import Foundation
 /// Everything here is keyed by content id, which is the file's CID. That is the
 /// right key and not merely a convenient one: it is derived from the bytes, so a
 /// hit is always the same file, a renamed or moved file keeps its cache entry,
-/// and an edited one misses rather than serving something stale. No expiry logic
-/// is needed because an entry cannot go out of date.
+/// and an edited one misses rather than serving something stale. Disposable copies
+/// expire after 14 idle days and share the app’s 8 GB LRU budget.
 ///
 /// The real name is preserved by storing each file inside a directory named for
 /// its CID. QuickLook infers a type from the extension, and a cache that renamed
@@ -18,8 +18,6 @@ import Foundation
 actor FileCache {
     static let shared = FileCache()
 
-    /// Enough for a browsing session on a phone. Least recently used goes first.
-    private let budget: Int64 = 512 * 1024 * 1024
     private var generation = 0
 
     private let root: URL = {
@@ -32,7 +30,10 @@ actor FileCache {
         try Task.checkCancellation()
         let scope = HouseholdStore.cacheKey("media")
         let expectedGeneration = generation
+        let lease = await pin(object)
+        defer { withExtendedLifetime(lease) {} }
         let destination = location(for: object)
+        expire(destination)
         if FileManager.default.fileExists(atPath: destination.path) {
             touch(destination)
             return destination
@@ -50,9 +51,8 @@ actor FileCache {
         guard (attributes[.size] as? NSNumber)?.int64Value == object.size else { throw HouseholdError(L("The download was incomplete.")) }
         try? FileManager.default.removeItem(at: destination)
         try FileManager.default.moveItem(at: downloaded, to: destination)
-        // Speculative downloads must not evict the current video or each other.
-        let retained = Set(([object] + retaining).map { location(for: $0).deletingLastPathComponent() })
-        prune(retaining: retained)
+        touch(destination)
+        prune(bytes: object.size)
         return destination
     }
 
@@ -61,7 +61,12 @@ actor FileCache {
     func downloadCopy(of object: DriveObject, client: DriveClient) async throws -> DownloadedFile {
         try Task.checkCancellation()
         let copy = try DownloadedFile(name: object.displayName)
+        let expectedScope = HouseholdStore.cacheKey("media")
+        let expectedGeneration = generation
         let cached = location(for: object)
+        expire(cached)
+        let lease = await MediaCachePolicy.shared.lease(cached.deletingLastPathComponent())
+        defer { withExtendedLifetime(lease) {} }
         if FileManager.default.fileExists(atPath: cached.path) {
             // No suspension between finding the cache entry and copying it;
             // another cache operation cannot prune it in the middle.
@@ -86,6 +91,7 @@ actor FileCache {
             throw HouseholdError(L("The download was incomplete. Please try again."))
         }
         try Task.checkCancellation()
+        if expectedGeneration == generation { adopt(copy.file, as: object, expectedScope: expectedScope) }
         return copy
     }
 
@@ -97,6 +103,7 @@ actor FileCache {
     func adopt(_ file: URL, as object: DriveObject, expectedScope: String? = nil) {
         if let expectedScope, expectedScope != HouseholdStore.cacheKey("media") { return }
         let destination = location(for: object)
+        expire(destination)
         guard !FileManager.default.fileExists(atPath: destination.path) else {
             touch(destination)
             return
@@ -104,7 +111,8 @@ actor FileCache {
         try? FileManager.default.createDirectory(at: destination.deletingLastPathComponent(),
                                                  withIntermediateDirectories: true)
         try? FileManager.default.copyItem(at: file, to: destination)
-        prune()
+        touch(destination)
+        prune(bytes: object.size)
     }
 
     /// The finished file, if this object has already been fetched whole.
@@ -113,6 +121,7 @@ actor FileCache {
     /// a local file and never consults the network -- see VideoStream.
     func completedCopy(of object: DriveObject) -> URL? {
         let destination = location(for: object)
+        expire(destination)
         guard FileManager.default.fileExists(atPath: destination.path) else { return nil }
         touch(destination)
         return destination
@@ -126,6 +135,7 @@ actor FileCache {
     /// takes that name only once every byte is in it.
     func partialSlot(for object: DriveObject) throws -> (data: URL, index: URL) {
         let destination = location(for: object)
+        expire(destination)
         try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(),
                                                 withIntermediateDirectories: true)
         return (destination.appendingPathExtension("partial"),
@@ -140,16 +150,27 @@ actor FileCache {
               // the finished file this call was meant to produce.
               FileManager.default.fileExists(atPath: slot.data.path) else { return }
         let destination = location(for: object)
+        expire(destination)
         try? FileManager.default.removeItem(at: destination)
         guard (try? FileManager.default.moveItem(at: slot.data, to: destination)) != nil else { return }
         try? FileManager.default.removeItem(at: slot.index)
-        prune()
+        touch(destination)
+        prune(bytes: object.size)
     }
 
     /// Keeps a directory being written to at the young end of the LRU order, so
     /// prune cannot reclaim a video that is still streaming into it.
     func keepWarm(_ object: DriveObject) {
         touch(location(for: object))
+    }
+
+    func pin(_ object: DriveObject) async -> MediaCacheLease {
+        await MediaCachePolicy.shared.lease(location(for: object).deletingLastPathComponent())
+    }
+
+    private func expire(_ file: URL) {
+        let entry = file.deletingLastPathComponent()
+        if CacheRetention.expired(entry) { try? FileManager.default.removeItem(at: entry) }
     }
 
     private func location(for object: DriveObject) -> URL {
@@ -167,27 +188,8 @@ actor FileCache {
                                                ofItemAtPath: url.deletingLastPathComponent().path)
     }
 
-    private func prune(retaining: Set<URL> = []) {
-        let manager = FileManager.default
-        guard let entries = try? manager.contentsOfDirectory(
-            at: root, includingPropertiesForKeys: [.contentModificationDateKey, .totalFileAllocatedSizeKey],
-            options: .skipsHiddenFiles) else { return }
-
-        var sized: [(url: URL, date: Date, bytes: Int64)] = []
-        var total: Int64 = 0
-        for entry in entries {
-            let bytes = directorySize(entry)
-            let date = (try? entry.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-            sized.append((entry, date, bytes))
-            total += bytes
-        }
-        guard total > budget else { return }
-        for entry in sized.sorted(by: { $0.date < $1.date }) {
-            guard total > budget else { break }
-            if retaining.contains(entry.url) { continue }
-            try? manager.removeItem(at: entry.url)
-            total -= entry.bytes
-        }
+    private func prune(bytes: Int64 = 0) {
+        Task { await MediaCachePolicy.shared.wrote(bytes) }
     }
 
     private func directorySize(_ url: URL) -> Int64 {

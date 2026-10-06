@@ -127,6 +127,7 @@ struct FilesView: View {
                                                      objects: ordered, active: scenePhase == .active)
         return presenting(
             listing(ordered)
+                .fileBrowserAppearance()
                 .navigationTitle(title)
                 // The same compact heading in every folder. A large title at
                 // the root is a second layout for the same screen: the header
@@ -262,7 +263,7 @@ struct FilesView: View {
         base
             .modifier(NetworkConnectionDialogs(actions: networkActions, changed: networkConnectionChanged))
             .navigationDestination(item: $openingNetworkDrive) { drive in
-                NetworkDrivesView(initialDriveID: drive.id, onConnectionsChanged: networkConnectionChanged)
+                NetworkDrivesView(initialDrive: drive, onConnectionsChanged: networkConnectionChanged)
             }
             .sheet(isPresented: $connectingNetworkDrive) {
                 NetworkDriveConnectionSheet { drive in
@@ -330,7 +331,8 @@ struct FilesView: View {
                 viewerAction = nil
                 action?()
             }) { session in
-                MediaGalleryScreen(session: session, selectionID: $viewerSelectionID) { object in
+                MediaGalleryScreen(session: session, selectionID: $viewerSelectionID) { item in
+                    guard case .file(let object) = item else { return [] }
                     guard !model.isChangingFile(object.path, area: area) else { return [] }
                     return itemActions(for: object).map { action in
                         FileItemMenuAction(id: action.id, title: action.title, icon: action.icon, destructive: action.destructive) {
@@ -537,16 +539,37 @@ struct FilesView: View {
 
     private func loadNetworkDrives() async {
         guard isRoot, area.isFiles, model.identity?.household != nil, let client = model.client else { return }
-        let identity = model.identity?.cacheIdentity, revision = networkRevision
+        guard let identity = model.identity?.cacheIdentity else { return }
+        let revision = networkRevision
+        let cache = NetworkListingCache.shared
+        let generation = await cache.generation
+        if networkDrives.isEmpty, let cached = await cache.drives(scope: identity) {
+            guard !Task.isCancelled, model.identity?.cacheIdentity == identity, networkRevision == revision else { return }
+            networkDrives = orderedNetworkDrives(cached)
+        }
         do {
             let result = try await client.householdCall("network.list")
-            guard !Task.isCancelled, model.identity?.cacheIdentity == identity, networkRevision == revision,
+            guard await cache.generation == generation, !Task.isCancelled,
+                  model.identity?.cacheIdentity == identity, networkRevision == revision,
                   let rows = result["drives"]?.listValue else { return }
-            networkDrives = rows.map(NetworkDrive.init).sorted {
-                if $0.addedAt != $1.addedAt { return $0.addedAt > $1.addedAt }
-                return $0.name.localizedStandardCompare($1.name) == .orderedAscending
+            networkDrives = orderedNetworkDrives(rows.map(NetworkDrive.init))
+            await cache.saveDrives(networkDrives, scope: identity, generation: generation)
+        } catch {
+            guard !Task.isCancelled, model.identity?.cacheIdentity == identity, networkRevision == revision else { return }
+            if error.localizedDescription.contains("revoked") || error.localizedDescription.contains("not enrolled") {
+                await cache.forget(scope: identity)
+                guard model.identity?.cacheIdentity == identity, networkRevision == revision else { return }
+                networkDrives = []
             }
-        } catch { /* Keep the same account's last-known links while the node is offline. */ }
+            // Transport failures retain this account's saved links.
+        }
+    }
+
+    private func orderedNetworkDrives(_ drives: [NetworkDrive]) -> [NetworkDrive] {
+        drives.sorted {
+            if $0.addedAt != $1.addedAt { return $0.addedAt > $1.addedAt }
+            return $0.name.localizedStandardCompare($1.name) == .orderedAscending
+        }
     }
 
     private func networkConnectionChanged(_ original: NetworkDrive, _ updated: NetworkDrive?) {
@@ -805,7 +828,7 @@ struct FilesView: View {
 
 /// UIKit owns tap-versus-hold arbitration on the complete item rectangle.
 /// There is no competing SwiftUI Button/NavigationLink or tap recognizer.
-private struct FileItemMenuAction {
+struct FileItemMenuAction {
     let id: String
     let title: String
     let icon: String
@@ -1133,21 +1156,63 @@ struct ShownMedia: Identifiable {
     var id: String { object.id }
 }
 
-private struct MediaGallerySession: Identifiable {
+/// The gallery owns interaction and presentation; each source owns its reads.
+@MainActor
+enum MediaGalleryItem {
+    case file(DriveObject)
+    case network(NetworkMediaSource, NetworkPreviewStore)
+
+    var id: String {
+        switch self { case .file(let object): object.id; case .network(let source, _): source.entry.path }
+    }
+    var displayName: String {
+        switch self { case .file(let object): object.displayName; case .network(let source, _): source.entry.name }
+    }
+    var kind: String {
+        switch self {
+        case .file(let object): object.kind
+        case .network(let source, _): source.entry.isImage ? "image" : source.entry.isAudio ? "audio" : "video"
+        }
+    }
+    var size: Int64 {
+        switch self { case .file(let object): object.size; case .network(let source, _): source.entry.size }
+    }
+    var modifiedAt: Date? {
+        switch self {
+        case .file(let object): object.modifiedAt
+        case .network(let source, _): source.entry.modifiedAt == 0 ? nil : Date(timeIntervalSince1970: Double(source.entry.modifiedAt) / 1_000_000_000)
+        }
+    }
+    var storageKey: String {
+        switch self { case .file(let object): object.storageKey; case .network(let source, _): source.cacheKey }
+    }
+}
+
+@MainActor
+struct MediaGallerySession: Identifiable {
     let id = UUID()
-    let initial: DriveObject
-    let items: [DriveObject]
+    let initial: MediaGalleryItem
+    let items: [MediaGalleryItem]
+
+    init(initial: DriveObject, items: [DriveObject]) {
+        self.initial = .file(initial)
+        self.items = items.map(MediaGalleryItem.file)
+    }
+    init(initial: NetworkMediaSource, items: [NetworkMediaSource], previews: NetworkPreviewStore) {
+        self.initial = .network(initial, previews)
+        self.items = items.map { .network($0, previews) }
+    }
 }
 
 /// Native paging keeps the outgoing and incoming pages on screen throughout a drag.
-private struct MediaGalleryScreen: View {
-    @State private var items: [DriveObject]
+struct MediaGalleryScreen: View {
+    @State private var items: [MediaGalleryItem]
     @Binding private var selectionID: String?
-    let actions: (DriveObject) -> [FileItemMenuAction]
+    let actions: (MediaGalleryItem) -> [FileItemMenuAction]
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var index: Int
-    private let originalItems: [DriveObject]
+    private let originalItems: [MediaGalleryItem]
     @State private var draggingToDismiss = false
     // The exit button and file information appear together: briefly on opening,
     // and on each tap. A swipe, sideways or down, hides them until the next tap.
@@ -1155,7 +1220,7 @@ private struct MediaGalleryScreen: View {
     @State private var controlsInteraction = 0
 
     init(session: MediaGallerySession, selectionID: Binding<String?>,
-         actions: @escaping (DriveObject) -> [FileItemMenuAction]) {
+         actions: @escaping (MediaGalleryItem) -> [FileItemMenuAction]) {
         let items = session.items.contains(where: { $0.id == session.initial.id }) ? session.items : [session.initial]
         _items = State(initialValue: items)
         _selectionID = selectionID
@@ -1215,7 +1280,7 @@ private struct MediaGalleryScreen: View {
         withTransaction(transaction) { dismiss() }
     }
 
-    private var currentObject: DriveObject? {
+    private var currentObject: MediaGalleryItem? {
         items.indices.contains(index) ? items[index] : nil
     }
 
@@ -1223,12 +1288,12 @@ private struct MediaGalleryScreen: View {
 
     private var controlsShown: Bool { controlsVisible && !draggingToDismiss }
 
-    private func galleryActions(for object: DriveObject) -> [FileItemMenuAction] {
+    private func galleryActions(for object: MediaGalleryItem) -> [FileItemMenuAction] {
         actions(object).map { action in
-            guard action.id == "trash" else { return action }
+            guard action.id == "trash", case .file(let file) = object else { return action }
             return FileItemMenuAction(id: action.id, title: action.title, icon: action.icon, destructive: true) {
                 Task { @MainActor in
-                    await model.trash(object, optimistic: { removed in
+                    await model.trash(file, optimistic: { removed in
                         guard let position = items.firstIndex(where: { $0.id == removed.id }) else { return }
                         // Advance before the request; the Files list is already optimistic.
                         guard position + 1 < items.count else { dismiss(); return }
@@ -1255,7 +1320,7 @@ private struct MediaGalleryScreen: View {
 /// Name, size and date of the photo or video on screen, beside the exit button.
 /// The date is absent when the node reports none.
 private struct MediaInfoLabel: View {
-    let object: DriveObject
+    let object: MediaGalleryItem
 
     private var details: String {
         var parts = [ByteCountFormatter.string(fromByteCount: object.size, countStyle: .file)]
@@ -1278,14 +1343,14 @@ private struct MediaInfoLabel: View {
 }
 
 private struct MediaGalleryPager: UIViewControllerRepresentable {
-    let items: [DriveObject]
+    let items: [MediaGalleryItem]
     let model: AppModel
     @Binding var index: Int
     @Binding var dragging: Bool
     let dismiss: () -> Void
     let tapped: () -> Void
     let swiped: () -> Void
-    let actions: (DriveObject) -> [FileItemMenuAction]
+    let actions: (MediaGalleryItem) -> [FileItemMenuAction]
 
     func makeUIViewController(context: Context) -> MediaPagingController {
         let controller = MediaPagingController(items: items, model: model, index: index, selected: { index = $0 }, dismiss: dismiss, actions: actions)
@@ -1309,7 +1374,7 @@ private struct MediaGalleryPager: UIViewControllerRepresentable {
 /// Only the current page and its two neighbours are retained. UIKit moves their
 /// existing views directly; no decoding or SwiftUI reconstruction happens per frame.
 private final class MediaPagingController: UIViewController, UIScrollViewDelegate, UIGestureRecognizerDelegate {
-    private let items: [DriveObject]
+    private let items: [MediaGalleryItem]
     private let model: AppModel
     private let paging = MediaPagingScrollView()
     private let mediaContainer = UIView()
@@ -1325,11 +1390,11 @@ private final class MediaPagingController: UIViewController, UIScrollViewDelegat
     var dragChanged: (Bool) -> Void = { _ in }
     var tapped: () -> Void = { }
     var swiped: () -> Void = { }
-    var actions: (DriveObject) -> [FileItemMenuAction]
+    var actions: (MediaGalleryItem) -> [FileItemMenuAction]
     private weak var actionList: FileItemActionList?
 
-    init(items: [DriveObject], model: AppModel, index: Int, selected: @escaping (Int) -> Void, dismiss: @escaping () -> Void,
-         actions: @escaping (DriveObject) -> [FileItemMenuAction]) {
+    init(items: [MediaGalleryItem], model: AppModel, index: Int, selected: @escaping (Int) -> Void, dismiss: @escaping () -> Void,
+         actions: @escaping (MediaGalleryItem) -> [FileItemMenuAction]) {
         self.items = items
         self.model = model
         current = index
@@ -1360,7 +1425,7 @@ private final class MediaPagingController: UIViewController, UIScrollViewDelegat
         paging.panGestureRecognizer.maximumNumberOfTouches = 1
         paging.canBeginPaging = { [weak self] point in
             guard let self else { return false }
-            if self.items[self.current].kind == "video" {
+            if (self.items[self.current].kind == "video" || self.items[self.current].kind == "audio") {
                 return point.y > self.view.safeAreaInsets.top + 64 && point.y < self.paging.bounds.height - self.view.safeAreaInsets.bottom - 100
             }
             return true
@@ -1426,7 +1491,7 @@ private final class MediaPagingController: UIViewController, UIScrollViewDelegat
                image.zoomScale > image.minimumZoomScale + 0.001 || image.isZooming { return false }
             target = current.superview
         }
-        if items[current].kind == "video" {
+        if (items[current].kind == "video" || items[current].kind == "audio") {
             let point = touch.location(in: view)
             return point.y > view.safeAreaInsets.top + 64 && point.y < view.bounds.height - view.safeAreaInsets.bottom - 100
         }
@@ -1610,8 +1675,8 @@ private final class MediaPageState: ObservableObject {
 }
 
 private struct MediaGalleryPage: View {
-    let object: DriveObject
-    let upcoming: [DriveObject]
+    let object: MediaGalleryItem
+    let upcoming: [MediaGalleryItem]
     let model: AppModel
     @ObservedObject var state: MediaPageState
     let cacheReady: (DriveObject) -> Void
@@ -1619,18 +1684,25 @@ private struct MediaGalleryPage: View {
 
     var body: some View {
         Group {
-            if object.kind == "video" {
-                VideoPlayerScreen(shown: ShownMedia(object: object, cover: cover), active: state.active, upcoming: upcoming, cacheReady: cacheReady)
-            } else {
-                ImageScreen(object: object, active: state.active, upcoming: upcoming, cacheRevision: state.cacheRevision, cacheReady: cacheReady)
+            switch object {
+            case .file(let file):
+                let upcomingFiles = upcoming.compactMap { item -> DriveObject? in
+                    if case .file(let next) = item { return next }
+                    return nil
+                }
+                if file.kind == "video" {
+                    VideoPlayerScreen(shown: ShownMedia(object: file, cover: cover), active: state.active, upcoming: upcomingFiles, cacheReady: cacheReady)
+                } else {
+                    ImageScreen(object: file, active: state.active, upcoming: upcomingFiles, cacheRevision: state.cacheRevision, cacheReady: cacheReady)
+                }
+            case .network(let source, let previews):
+                NetworkMediaPage(source: source, store: previews, active: state.active)
             }
         }
         .environmentObject(model)
         .task {
-            // Photos decide whether a fallback is needed after checking the
-            // original cache. Video posters remain visible until playback.
-            guard object.kind == "video" else { return }
-            let ready = await ThumbnailStore.shared.readyCover(for: object)
+            guard case .file(let file) = object, file.kind == "video" else { return }
+            let ready = await ThumbnailStore.shared.readyCover(for: file)
             guard !Task.isCancelled else { return }
             cover = ready
         }
@@ -1748,7 +1820,7 @@ private struct ImageScreen: View {
 /// A photograph to pinch, pan and double-tap, on UIScrollView: the platform's
 /// own photo zooming, with deceleration and bounce at the edges, which a
 /// SwiftUI scale effect had neither of and could not pan at all.
-private struct ZoomableImage: UIViewRepresentable {
+struct ZoomableImage: UIViewRepresentable {
     let image: UIImage?
 
     func makeUIView(context: Context) -> ZoomingImageView { ZoomingImageView(image: image) }
@@ -1958,7 +2030,7 @@ private struct VideoPlayerScreen: View {
 }
 
 /// Native playback controls sit inside the pager; viewer gestures exclude controls.
-private struct GalleryVideoPlayer: UIViewControllerRepresentable {
+struct GalleryVideoPlayer: UIViewControllerRepresentable {
     let player: AVPlayer?
 
     func makeUIViewController(context: Context) -> AVPlayerViewController {
@@ -2261,35 +2333,7 @@ struct FileCover: View {
     }
 
     var body: some View {
-        ZStack {
-            if let cover {
-                Image(uiImage: cover)
-                    .resizable()
-                    .scaledToFill()
-                if object.previewKind == "video" {
-                    Image(systemName: "play.circle.fill")
-                        .font(.system(size: size * 0.28))
-                        .foregroundStyle(.white)
-                        .shadow(radius: 2)
-                }
-            } else if let peek {
-                Color(.secondarySystemBackground)
-                Text(peek)
-                    .font(.system(size: size * 0.075, design: .monospaced))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(6)
-                    .multilineTextAlignment(.leading)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .padding(6)
-            } else {
-                if size > 60 { Color.secondary.opacity(0.08) }
-                Image(systemName: icon)
-                    .font(.system(size: size > 60 ? size * 0.34 : 17))
-                    .foregroundStyle(object.isFolder ? Color.accentColor : .secondary)
-            }
-        }
-        .frame(width: size, height: size)
-        .clipShape(RoundedRectangle(cornerRadius: size > 60 ? 12 : 7))
+        FileCoverArtwork(cover: cover, peek: peek, kind: object.previewKind, size: size)
         // Keyed on the cache generation as well as the object, so a video whose
         // bytes have just arrived is asked for its cover again instead of
         // keeping the film icon until the app is next launched.
@@ -2322,8 +2366,50 @@ struct FileCover: View {
         }
     }
 
+}
+
+/// Shared by Files and network drives so covers, placeholders and folder icons
+/// have one layout and one set of styling rules.
+struct FileCoverArtwork: View {
+    var cover: UIImage?
+    var peek: String? = nil
+    let kind: String
+    let size: CGFloat
+
+    var body: some View {
+        ZStack {
+            if let cover {
+                Image(uiImage: cover)
+                    .resizable()
+                    .scaledToFill()
+                if kind == "video" {
+                    Image(systemName: "play.circle.fill")
+                        .font(.system(size: size * 0.28))
+                        .foregroundStyle(.white)
+                        .shadow(radius: 2)
+                }
+            } else if let peek {
+                Color(.secondarySystemBackground)
+                Text(peek)
+                    .font(.system(size: size * 0.075, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(6)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .padding(6)
+            } else {
+                if size > 60 { Color.secondary.opacity(0.08) }
+                Image(systemName: icon)
+                    .font(.system(size: size > 60 ? size * 0.34 : 17))
+                    .foregroundStyle((kind == "folder") ? Color.accentColor : .secondary)
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: size > 60 ? 12 : 7))
+    }
+
     private var icon: String {
-        switch object.previewKind {
+        switch kind {
         case "folder": return "folder.fill"
         case "image": return "photo"
         case "video": return "film"

@@ -26,9 +26,13 @@ final class NetworkConnectionActions: ObservableObject {
             if op == "network.rename" {
                 let updated = NetworkDrive(.map(result))
                 guard updated.id == drive.id else { throw HouseholdError(L("The node refused this request.")) }
+                await NetworkListingCache.shared.updateDrive(drive, to: updated, scope: scope)
+                guard model.identity?.cacheIdentity == scope else { return }
                 changed(drive, updated)
             } else {
                 guard result["removed"]?.boolValue == true else { throw HouseholdError(L("The node refused this request.")) }
+                await NetworkListingCache.shared.updateDrive(drive, to: nil, scope: scope)
+                guard model.identity?.cacheIdentity == scope else { return }
                 changed(drive, nil)
             }
             reset()

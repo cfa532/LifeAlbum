@@ -4,8 +4,7 @@ import Photos
 import UIKit
 import UniformTypeIdentifiers
 
-/// Only small derivatives are retained. Originals fetched for covers live in
-/// a temporary directory and are removed on success, failure or cancellation.
+/// Small derivatives and downloaded original ranges use the shared disk policy.
 actor ThumbnailStore {
     static let shared = ThumbnailStore()
     private static let pixelSize: CGFloat = 160
@@ -72,6 +71,7 @@ actor ThumbnailStore {
         cache.setObject(image, forKey: key as NSString)
         if let data = image.jpegData(compressionQuality: 0.8) {
             try? data.write(to: diskRoot.appendingPathComponent(key), options: .atomic)
+            Task { await MediaCachePolicy.shared.wrote(Int64(data.count)) }
         }
     }
 
@@ -113,17 +113,16 @@ actor ThumbnailStore {
 
     func readyCover(for object: DriveObject) -> UIImage? {
         let key = cacheKey(for: object)
-        if let cached = cache.object(forKey: key as NSString) { return cached }
+        let file = diskRoot.appendingPathComponent(key)
+        if CacheRetention.expired(file) {
+            cache.removeObject(forKey: key as NSString)
+            try? FileManager.default.removeItem(at: file)
+        }
+        if let cached = cache.object(forKey: key as NSString) { CacheRetention.touch(file); return cached }
         guard let data = try? Data(contentsOf: diskRoot.appendingPathComponent(key)),
-              let source = CGImageSourceCreateWithData(data as CFData, nil),
-              let pixels = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                kCGImageSourceCreateThumbnailFromImageAlways: true,
-                kCGImageSourceCreateThumbnailWithTransform: true,
-                kCGImageSourceThumbnailMaxPixelSize: Self.pixelSize,
-                kCGImageSourceShouldCacheImmediately: true,
-              ] as CFDictionary) else { return nil }
-        let stored = UIImage(cgImage: pixels)
+              let stored = Self.imagePreview(in: data) else { return nil }
         cache.setObject(stored, forKey: key as NSString)
+        CacheRetention.touch(file)
         return stored
     }
 
@@ -223,27 +222,13 @@ actor ThumbnailStore {
             // 29 of 30 camera photos measured it ended 14-53 KB in). Larger
             // subsequent ranges avoid a signed round trip for every 128 KiB.
             let count = min(offset == 0 ? 64 * 1024 : 512 * 1024, limit - offset)
-            guard let part = try? await client.readPreviewRange(object.readPath, offset: offset, count: count, contentID: object.contentID),
+            guard let part = try? await DownloadedContentCache.shared.fileRange(object, client: client, offset: offset, count: Int(count)),
                   !part.isEmpty, part.count <= Int(count) else { return nil }
             do { try handle.write(contentsOf: part) } catch { return nil }
             offset += Int64(part.count)
             if prefix.count < 1024 * 1024 {
                 prefix.append(part)
-                if let embedded = EmbeddedImagePreview.jpeg(in: prefix),
-                   let source = CGImageSourceCreateWithData(embedded as CFData, nil),
-                   CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete,
-                   let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                    kCGImageSourceCreateThumbnailFromImageAlways: true,
-                    kCGImageSourceThumbnailMaxPixelSize: Self.pixelSize,
-                    kCGImageSourceShouldCacheImmediately: true,
-                   ] as CFDictionary) {
-                    // EXIF thumbnail pixels use the parent image orientation.
-                    let parentSource = CGImageSourceCreateWithData(prefix as CFData, nil)
-                    let properties = parentSource.flatMap { CGImageSourceCopyPropertiesAtIndex($0, 0, nil) as? [CFString: Any] }
-                    let orientation = (properties?[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1
-                    let orientations: [UIImage.Orientation] = [.up, .upMirrored, .down, .downMirrored, .leftMirrored, .right, .rightMirrored, .left]
-                    return UIImage(cgImage: image, scale: 1, orientation: orientations[max(1, min(8, orientation)) - 1])
-                }
+                if let image = Self.embeddedImage(in: prefix) { return image }
             }
         }
         guard offset == object.size, !Task.isCancelled else { return nil }
@@ -254,6 +239,37 @@ actor ThumbnailStore {
         return image
     }
 
+    /// A prefix may contain a complete EXIF preview, but decoding the prefix
+    /// itself can return a grey, unfinished image. Never cache that as a cover.
+    nonisolated static func embeddedImage(in prefix: Data) -> UIImage? {
+        guard let embedded = EmbeddedImagePreview.jpeg(in: prefix),
+              let source = CGImageSourceCreateWithData(embedded as CFData, nil),
+              CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete,
+              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceThumbnailMaxPixelSize: Self.pixelSize,
+                kCGImageSourceShouldCacheImmediately: true,
+              ] as CFDictionary) else { return nil }
+        // EXIF thumbnail pixels use the parent image orientation.
+        let parentSource = CGImageSourceCreateWithData(prefix as CFData, nil)
+        let properties = parentSource.flatMap { CGImageSourceCopyPropertiesAtIndex($0, 0, nil) as? [CFString: Any] }
+        let orientation = (properties?[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1
+        let orientations: [UIImage.Orientation] = [.up, .upMirrored, .down, .downMirrored, .leftMirrored, .right, .rightMirrored, .left]
+        return UIImage(cgImage: image, scale: 1, orientation: orientations[max(1, min(8, orientation)) - 1])
+    }
+
+    nonisolated static func imagePreview(in data: Data) -> UIImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete,
+              let pixels = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: Self.pixelSize,
+                kCGImageSourceShouldCacheImmediately: true,
+              ] as CFDictionary) else { return nil }
+        return UIImage(cgImage: pixels)
+    }
+
     private nonisolated static func partialVideo(of object: DriveObject, client: DriveClient, byteLimit: Int, prefetch: Bool) async -> UIImage? {
         let loader = PreviewResourceLoader(object: object, client: client, byteLimit: byteLimit, prefetch: prefetch)
         let asset = AVURLAsset(url: URL(string: "lifedrive-preview://media/" + UUID().uuidString)!)
@@ -262,7 +278,7 @@ actor ThumbnailStore {
         return await videoFrame(asset: asset)
     }
 
-    private nonisolated static func preview(at url: URL, kind: String) async -> UIImage? {
+    nonisolated static func preview(at url: URL, kind: String) async -> UIImage? {
         // Inspect image bytes as well as the declared media type/extension.
         if let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary) {
             let options: [CFString: Any] = [
@@ -300,7 +316,7 @@ actor ThumbnailStore {
 
 /// AVFoundation chooses the needed header/sample ranges. Charge every fetched
 /// byte to one small budget; never allow its "all data to end" request to
-/// download the movie or populate the offline cache.
+/// download the whole movie. Fetched ranges remain reusable in the disk cache.
 private actor PreviewRangeBudget {
     let client: DriveClient
     let object: DriveObject
@@ -318,7 +334,7 @@ private actor PreviewRangeBudget {
         let length = min(count, remaining, 256 * 1024, Int(min(object.size - offset, Int64(Int.max))))
         guard length > 0 else { throw CancellationError() }
         remaining -= length
-        let data = try await client.readPreviewRange(object.readPath, offset: offset, count: Int64(length), contentID: object.contentID)
+        let data = try await DownloadedContentCache.shared.fileRange(object, client: client, offset: offset, count: length)
         guard !data.isEmpty, data.count <= length else { throw CancellationError() }
         return data
     }

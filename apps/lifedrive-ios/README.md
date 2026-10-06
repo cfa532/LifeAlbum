@@ -48,12 +48,43 @@ updates only its stored alias and preserves the connection order and credentials
 deletion removes the link after confirmation and never changes the shared files.
 Both operations require a native device manager. Linked drives appear first in the Files
 home grid and list, newest connection first, before ordinary folders and files.
-Open a linked drive to browse folders. The root no longer shows a bare slash row.
-Rows show small image/video/document previews and a representative media cover for
-folders when available; unsupported items retain file-type icons. Visible preview
+Open a linked drive to browse folders. The page title always shows the connection
+alias. A pinned, left-aligned path below the navigation bar shows a tappable `/`
+for the share root, followed by each folder segment; the alias is not repeated.
+Tap any segment to jump there. Long paths scroll horizontally. The top-left Back
+button moves up one folder and returns to Files from the share root. At the root, the entire path bar is hidden. Network drives use the same
+adaptive foreground, background and accent colors as Files and synced folders. There is no path,
+Back, or SMB information row in the contents. The browser uses Files' plain list
+and adaptive grid dimensions and shares its grid/list preference. The corner menu
+provides Name, Date, Size, Type, layout, and Refresh; choosing the active sort again
+reverses its direction. Ordering is saved per account, connection, and folder,
+with folders first. Date uses the SMB modification timestamp from the entry version.
+Successful connection and directory listings are cached per account, node, share,
+and path. Opening a cached folder paints that snapshot before revalidating it;
+refreshes never clear its contents or disable navigation. Unchanged results do
+not replace the listing, and stable row identities retain scroll position. Refresh
+on entry, app foregrounding, or explicit Refresh runs independently of file opens.
+A request token prevents late responses from overwriting a different folder.
+Offline refresh failures retain saved contents; removal/revocation clears affected
+metadata. Disconnecting, forgetting an account, and resetting it invalidate the
+cache. Metadata survives relaunch in protected Caches storage, bounded to 128
+snapshots / 32 MiB on disk and 24 folders / 40,000 entries in memory. Empty folders
+are cache hits too. Media bytes still require their normal authorized reads.
+
+Rows show image/video/document previews using the same cover rendering as Files.
+Folders always use the standard folder icon. Image covers share Files’ complete
+embedded-JPEG decoder and full-image thumbnail fallback; incomplete image prefixes
+are never cached as covers. Unsupported items retain file-type icons. Visible preview
 work is limited to two requests. The service creates bounded 320-pixel derivatives
 with FFmpeg, reading SMB ranges through a private loopback bridge, and keeps at most
 128 derivatives in memory. No original movie is downloaded for a thumbnail.
+
+Network media uses the same fullscreen gallery, native pager, photo zoom view,
+video controls, auto-hiding file information, long-press actions, and swipe-down
+dismissal as Files. It snapshots the current folder's sort order and returns to
+the last viewed item on dismissal. Only the active network page reads or plays;
+leaving a page cancels its work and discards buffered ranges. Network gallery
+actions offer Download without exposing personal-file mutations on the share.
 
 Photos open immediately with a cached cover and ImageIO incremental decoding as
 64 KiB/512 KiB chunks arrive. Native-format video/audio uses AVFoundation's range
@@ -830,3 +861,20 @@ clearing existing values first. Successful edits update the cache, stale results
 from another pairing are ignored, and forgetting the identity removes its cache.
 Pending approval codes and credentials are excluded. These caches are display
 information only; the node still authorizes every management operation.
+
+### Downloaded content retention (build 74)
+
+Files and network drives retain downloaded originals, previews, and the byte ranges
+already fetched during streaming. Reopening reuses those ranges; an incomplete
+file is never advertised as a complete download. Cached network content is scoped
+to its account, connection, path, version and size. Removing a connection or
+forgetting its account discards its network content. Settings → Clear cache also
+clears these downloads, while leaving source files, upload snapshots and exports
+alone.
+
+Disposable content and network listings share an 8 GB (8,000,000,000-byte) disk
+budget. Access renews an entry's timestamp. Entries unused for more than 14 days
+expire; exceeding the size budget evicts the least recently accessed entries
+first. Maintenance runs on foreground entry, each minute while active, and during
+cache writes. Active transfers and players hold leases so cleanup cannot remove
+their files; protected content can temporarily exceed the budget until released.

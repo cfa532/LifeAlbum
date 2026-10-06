@@ -293,9 +293,14 @@ struct NetworkDriveConnectionSheet: View {
             values["id"] = connectionID
             values["share"] = share
             values["name"] = name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? share : name
+            let scope = model.identity?.cacheIdentity
             let result = try await call("network.add", values)
             let drive = NetworkDrive(.map(result))
             guard !drive.id.isEmpty else { throw HouseholdError(L("The node refused this request.")) }
+            guard let scope, model.identity?.cacheIdentity == scope else { throw CancellationError() }
+            await NetworkListingCache.shared.updateDrive(drive, to: drive, scope: scope)
+            try Task.checkCancellation()
+            guard model.identity?.cacheIdentity == scope else { throw CancellationError() }
             password = ""
             onConnected(drive)
             dismiss()

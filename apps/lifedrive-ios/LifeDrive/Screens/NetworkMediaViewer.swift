@@ -4,76 +4,62 @@ import SwiftUI
 struct NetworkEntryThumbnail: View {
     let source: NetworkMediaSource
     @ObservedObject var store: NetworkPreviewStore
+    var size: CGFloat = 38
     @State private var image: UIImage?
     var body: some View {
-        ZStack(alignment: .bottomTrailing) {
-            RoundedRectangle(cornerRadius: 8).fill(.quaternary)
-            if let image {
-                Image(uiImage: image).resizable().scaledToFill().frame(width: 60, height: 60).clipped()
-            } else {
-                Image(systemName: source.entry.symbol).font(.system(size: 26)).foregroundStyle(.tint)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-            if image != nil && (source.entry.folder || source.entry.isVideo) {
-                Image(systemName: source.entry.folder ? "folder.fill" : "play.fill")
-                    .font(.caption2).foregroundStyle(.white).padding(4).background(.black.opacity(0.6), in: Circle()).padding(3)
-            }
-        }
-        .frame(width: 60, height: 60).clipShape(RoundedRectangle(cornerRadius: 8))
+        FileCoverArtwork(cover: image, kind: source.entry.folder ? "folder" : source.entry.isImage ? "image" : source.entry.isVideo ? "video" : source.entry.isAudio ? "audio" : source.entry.contentType.conforms(to: .pdf) ? "pdf" : "file", size: size)
         .accessibilityHidden(true)
         .task(id: source.cacheKey) {
+            guard !source.entry.folder else { image = nil; return }
             image = store.cached(source)
             if image == nil { image = await store.preview(source) }
         }
     }
 }
 
-struct NetworkMediaViewer: View {
+/// Media content for the shared Files pager. It controls which page may read or
+/// play; only the transport differs from personal Files.
+struct NetworkMediaPage: View {
     let source: NetworkMediaSource
     @ObservedObject var store: NetworkPreviewStore
-    @Environment(\.dismiss) private var dismiss
-    @EnvironmentObject private var model: AppModel
+    let active: Bool
+    @State private var cover: UIImage?
     var body: some View {
-        NavigationStack {
-            Group {
-                if source.entry.isImage { NetworkProgressivePhoto(source: source, cover: store.cached(source)) }
-                else { NetworkStreamingVideo(source: source, cover: store.cached(source)) }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity).background(.black)
-            .navigationTitle(source.entry.name).navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button(L("Done")) { dismiss() } } }
+        Group {
+            if source.entry.isImage { NetworkProgressivePhoto(source: source, cover: cover, active: active) }
+            else { NetworkStreamingVideo(source: source, cover: cover, active: active) }
         }
-        .onChange(of: model.identity?.cacheIdentity) { _, value in if value != source.scope { dismiss() } }
+        .task(id: source.cacheKey) { cover = store.cached(source) }
+        .onChange(of: active) { _, active in if !active { source.discardBufferedReads() } }
+        .onDisappear { source.discardBufferedReads() }
     }
 }
 
 private struct NetworkProgressivePhoto: View {
     let source: NetworkMediaSource
     let cover: UIImage?
+    let active: Bool
     @State private var image: UIImage?
     @State private var progress: Double = 0
     @State private var loading = true
     @State private var error = ""
-    @State private var scale: CGFloat = 1
-    @GestureState private var magnification: CGFloat = 1
+    @State private var complete = false
     var body: some View {
         ZStack {
-            if let shown = image ?? cover {
-                Image(uiImage: shown).resizable().scaledToFit()
-                    .scaleEffect(scale * magnification)
-                    .gesture(MagnifyGesture().updating($magnification) { value, state, _ in state = value.magnification }
-                        .onEnded { scale = min(5, max(1, scale * $0.magnification)) })
-                    .onTapGesture(count: 2) { withAnimation { scale = scale == 1 ? 2 : 1 } }
-                    .accessibilityLabel(source.entry.name)
-            }
+            Color.clear.ignoresSafeArea()
+            ZoomableImage(image: image ?? cover)
+                .ignoresSafeArea()
+                .accessibilityLabel(source.entry.name)
             VStack {
                 Spacer()
-                if loading { ProgressView(value: progress).tint(.white).padding().background(.black.opacity(0.6)) }
+                if active && loading { ProgressView(value: progress).tint(.white).padding().background(.black.opacity(0.6)) }
                 if !error.isEmpty { Text(error).foregroundStyle(.white).padding().background(.black.opacity(0.7)) }
             }
         }.clipped()
-        .task {
+        .task(id: active) {
+            guard active, !complete else { return }
             loading = true
+            error = ""
             defer { loading = false }
             do {
                 guard source.entry.size > 0 && source.entry.size <= 128 * 1024 * 1024 else {
@@ -86,10 +72,14 @@ private struct NetworkProgressivePhoto: View {
                     offset += Int64(part.count)
                     let next = await decoder.append(part, final: offset == source.entry.size, pixels: 4096)
                     try Task.checkCancellation()
+                    if offset == source.entry.size && next == nil {
+                        throw HouseholdError(L("This picture could not be loaded from your node."))
+                    }
                     if let next { image = next }
                     progress = Double(offset) / Double(source.entry.size)
                 }
                 if image == nil { throw HouseholdError(L("This picture could not be loaded from your node.")) }
+                complete = true
             } catch is CancellationError {} catch { self.error = L(error.localizedDescription) }
         }
     }
@@ -98,20 +88,24 @@ private struct NetworkProgressivePhoto: View {
 private struct NetworkStreamingVideo: View {
     let source: NetworkMediaSource
     let cover: UIImage?
+    let active: Bool
     @State private var player: AVPlayer?
     @State private var loading = true
     @State private var playing = false
     @State private var error = ""
     var body: some View {
         ZStack {
-            NetworkNativePlayer(player: player)
+            Color.clear.ignoresSafeArea()
+            GalleryVideoPlayer(player: player).ignoresSafeArea()
             if !playing, let cover {
                 Image(uiImage: cover).resizable().scaledToFit().allowsHitTesting(false)
             }
-            if loading { ProgressView().tint(.white).controlSize(.large).allowsHitTesting(false) }
+            if active && loading { ProgressView().tint(.white).controlSize(.large).allowsHitTesting(false) }
             if !error.isEmpty { Text(error).foregroundStyle(.white).multilineTextAlignment(.center).padding().background(.black.opacity(0.8)) }
         }
-        .task {
+        .task(id: active) {
+            guard active else { return }
+            playing = false; loading = true; error = ""
             let ext = (source.entry.name as NSString).pathExtension.lowercased()
             guard !["mkv", "webm", "avi"].contains(ext) else {
                 loading = false; error = L("This video format cannot stream on this iPhone yet. MP4 and MOV videos can stream without a full download.")
@@ -146,20 +140,7 @@ private struct NetworkStreamingVideo: View {
                 loading = current.timeControlStatus == .waitingToPlayAtSpecifiedRate
             }
         }
+        .onChange(of: active) { _, active in if !active { player?.pause() } }
         .onDisappear { player?.pause() }
-    }
-}
-
-private struct NetworkNativePlayer: UIViewControllerRepresentable {
-    let player: AVPlayer?
-    func makeUIViewController(context: Context) -> AVPlayerViewController {
-        let controller = AVPlayerViewController(); controller.player = player
-        return controller
-    }
-    func updateUIViewController(_ controller: AVPlayerViewController, context: Context) {
-        if controller.player !== player { controller.player = player }
-    }
-    static func dismantleUIViewController(_ controller: AVPlayerViewController, coordinator: ()) {
-        controller.player?.pause(); controller.player = nil
     }
 }

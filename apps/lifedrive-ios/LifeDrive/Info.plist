@@ -53,6 +53,13 @@
 	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<!-- The app and its extensions use encryption only through Apple's own
+	     frameworks (CryptoKit, Security, URLSession) and bundle no cryptographic
+	     library, so no export documentation applies. This answers App Store
+	     Connect's encryption question up front for every build; it must be
+	     revisited if a cryptographic library is ever added. -->
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>LifeDriveFilesKeychainGroup</key>
 	<string>$(AppIdentifierPrefix)uk.inoku.lifedrive.files</string>
 	<key>LifeDrivePhotosKeychainGroup</key>

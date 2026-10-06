@@ -164,6 +164,7 @@ actor ThumbnailStore {
         loading.insert(key)
         defer { loading.remove(key) }
         let image: UIImage?
+        var retryDelay: TimeInterval = 60
         if let url, url.isFileURL {
             image = await Self.preview(at: url, kind: object.previewKind)
         } else {
@@ -183,12 +184,24 @@ actor ThumbnailStore {
             if object.previewKind == "image" {
                 image = await remoteImage(of: object, client: client, prefetch: prefetch)
             } else {
-                image = await Self.partialVideo(of: object, client: client, byteLimit: prefetch ? 512 * 1024 : 2 * 1024 * 1024, prefetch: prefetch)
+                // The node's ffmpeg poster covers what a 2 MiB AVFoundation read
+                // cannot: an index or first frame beyond the budget, and MKV/WebM/AVI.
+                // Android and the browser use only this poster. A poster the node is
+                // still making is awaited, not replaced by a second download.
+                let node = await Self.nodePoster(of: object, client: client)
+                if let poster = node.image {
+                    image = poster
+                } else if node.pending {
+                    image = nil
+                    retryDelay = node.retryAfter
+                } else {
+                    image = await Self.partialVideo(of: object, client: client, byteLimit: prefetch ? 512 * 1024 : 2 * 1024 * 1024, prefetch: prefetch)
+                }
             }
         }
         guard expectedGeneration == generation else { return nil }
         guard let image, !Task.isCancelled else {
-            if !Task.isCancelled && !prefetch { retries[key] = Date().addingTimeInterval(60) }
+            if !Task.isCancelled && !prefetch { retries[key] = Date().addingTimeInterval(retryDelay) }
             return nil
         }
         save(image, key: key)
@@ -268,6 +281,11 @@ actor ThumbnailStore {
                 kCGImageSourceShouldCacheImmediately: true,
               ] as CFDictionary) else { return nil }
         return UIImage(cgImage: pixels)
+    }
+
+    private nonisolated static func nodePoster(of object: DriveObject, client: DriveClient) async -> (image: UIImage?, pending: Bool, retryAfter: TimeInterval) {
+        guard let reply = try? await client.videoPoster(for: object) else { return (nil, false, 60) }
+        return (reply.data.flatMap { imagePreview(in: $0) }, reply.pending, reply.retryAfter)
     }
 
     private nonisolated static func partialVideo(of object: DriveObject, client: DriveClient, byteLimit: Int, prefetch: Bool) async -> UIImage? {

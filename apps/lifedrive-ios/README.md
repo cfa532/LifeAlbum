@@ -196,6 +196,11 @@ ImageIO decodes being cached as blank/incomplete previews. The v3 cache namespac
 regenerates those older derivatives. Speculative neighbors remain capped at
 512 KiB. Videos use an AVFoundation resource loader with a 2 MiB visible budget,
 512 KiB speculative budget and an eight-second deadline; no whole-video fallback.
+A video first asks the node for its shared ffmpeg poster (`video_poster`, the only
+source Android and the browser use), which downloads no video bytes and also covers
+indexes or first frames beyond that budget and MKV/WebM/AVI. The AVFoundation read
+runs only when the node has no poster; a poster still pending is awaited using the
+node's `retry_after`.
 September 12 simulator validation covered 21 media checks, eight comparisons
 against complete images, preview requests with the backup flag active, malformed
 EXIF inputs, and temporary-file cleanup. See the

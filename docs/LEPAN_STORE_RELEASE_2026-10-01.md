@@ -384,7 +384,7 @@ from the public provider is byte-for-byte the signed one.
 - Package MiMei: `JddQDJa_hCrWIdWoO6tZ48oJ1Zd`
 - Previous APK kept on the node as `lifeDrive.android-update-26-previous.apk`
 
-### Apple 0.7.26 (58)
+### Apple 0.7.26 (58, replaced by 59 below)
 
 Build 57 was still **Waiting for Review** (submitted October 3, 9:51 PM), so at the
 owner's request its submission `42f3409d-bab4-4bf7-863b-54a8d798c37d` was
@@ -411,6 +411,24 @@ Review** on October 6 at 10:41 AM, with Apple's estimate of up to 48 hours.
 - [Apple submission](https://appstoreconnect.apple.com/apps/6814447480/distribution/reviewsubmissions/details/7402fed3-5cba-4fd6-8dfd-23687dc3d9ab)
 - Archive: `/private/tmp/LePan-store-0.7.26-58.xcarchive`
 - Upload log: `/private/tmp/lepan-store-58-upload.log`
+
+#### Build 59 replaces build 58
+
+Build 58 was still Waiting for Review when the app's `Info.plist` gained
+`ITSAppUsesNonExemptEncryption = false`, which answers Apple's encryption question
+for every build instead of leaving each one at Missing Compliance. At the owner's
+request build 59 (commit `304c1a6`) replaced it: build 58's submission was
+cancelled, 59 was archived and uploaded, and it processed as **Ready to Submit**
+without the compliance prompt. The release notes, availability and automatic
+release setting were kept. Apple confirmed **Waiting for Review** on October 6 at
+11:35 AM. Build 58's place in Apple's queue was lost; its code is otherwise
+identical to build 59's.
+
+- Submission ID: `49726785-3894-4a5a-8be8-92a0b5514784` (build 58 was
+  `7402fed3-5cba-4fd6-8dfd-23687dc3d9ab`)
+- [Apple submission](https://appstoreconnect.apple.com/apps/6814447480/distribution/reviewsubmissions/details/49726785-3894-4a5a-8be8-92a0b5514784)
+- Archive: `/private/tmp/LePan-store-0.7.26-59.xcarchive`
+- Upload log: `/private/tmp/lepan-store-59-upload.log`
 
 Approval and public availability of the Google and Apple builds remain pending.
 The web client, node and npm releases were not changed by these store submissions.

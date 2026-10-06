@@ -1,10 +1,13 @@
 # LifeDrive implementation and staging status
 
+> Local development update (2026-10-06): iOS shared-drive access through the household node is confirmed by the user over 5G on cPhone (iPhone 13). The signed LePan 0.7.26 (74) update is installed; it clears stale routes on network changes, races public addresses after a short LAN head start, and rediscovers failed routes before read-only retries. Simulator/device builds, signature verification and static checks passed; no automated tests were run. Read-only access requires a reachable node; uninterrupted network handoff and throughput remain unverified. See the [design and installation record](LIFEDRIVE_REACHING_A_NODE.md#remote-shared-drives-through-the-node-ios-2026-10-06). No node or store release was published for this update.
+
 > Local development update (2026-09-26): Following App Store approval, the Photos upload extension is integrated and discovers each paired node’s HTTPS destination. MiniPC’s DNS, public TLS, renewal timer and complete photo-upload route are verified. Signed build 42 is installed on cPhone, its enabled status is confirmed, and MiniPC recorded a successful iOS background upload at 08:59:24 Taipei. Owner-domain Linux HTTPS setup is implemented in source; installer publication, broader reliability and automatic multi-node enrollment remain open. See the [rollout status](LIFEDRIVE_PHOTO_UPLOAD_FOLLOWUP.md). The App Store version has not been updated.
 
 > Local development update (2026-09-19): [Hybrid Storage](LIFEDRIVE_HYBRID_STORAGE.md) is implemented and tested in the working tree, and its catalog code was exercised live on minipc with a throwaway identity. It has not been deployed and no drive has been migrated; the published/staging evidence below predates it.
 
-Last verified: 2026-09-12. This page separates the current development build from
+Baseline below last verified: 2026-09-12; dated updates above record later work.
+This page separates the current development build from
 the published installer and older session snapshots. See the
 [documentation index](README.md) for architecture, runbooks and historical evidence.
 

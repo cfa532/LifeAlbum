@@ -1,4 +1,5 @@
 import Foundation
+import Network
 
 /// Resolves the household directly through Leither entry pages. No gateway hop.
 actor NodeEndpoint {
@@ -7,6 +8,9 @@ actor NodeEndpoint {
     private var resolving: Task<URL?, Never>?
     private var resolutionID: UUID?
     private var lastDiscovery: TimeInterval = -60
+    private var pathMonitor: NWPathMonitor?
+    private var receivedInitialPath = false
+    private var pathGeneration: UInt64 = 0
 
     init(nodeID: String) {
         self.nodeID = nodeID
@@ -16,8 +20,32 @@ actor NodeEndpoint {
 
     private static func cacheKey(_ nodeID: String) -> String { "lifedrive.node-endpoint.\(nodeID)" }
 
+    deinit { pathMonitor?.cancel() }
+
+    private func monitorNetworkChanges() {
+        guard pathMonitor == nil else { return }
+        let monitor = NWPathMonitor()
+        pathMonitor = monitor
+        monitor.pathUpdateHandler = { [weak self] _ in
+            Task { await self?.networkPathChanged() }
+        }
+        monitor.start(queue: DispatchQueue(label: "uk.inoku.lifedrive.node-path"))
+    }
+
+    private func networkPathChanged() {
+        // The first callback describes the current network, not a transition.
+        guard receivedInitialPath else { receivedInitialPath = true; return }
+        pathGeneration &+= 1
+        resolving?.cancel()
+        resolving = nil
+        resolutionID = nil
+        retire()
+    }
+
     func current() async -> URL? {
         guard !Task.isCancelled else { return nil }
+        monitorNetworkChanges()
+        let generation = pathGeneration
         // Keep discovery off the per-range media path. A failed route can
         // still retire immediately instead of waiting for the refresh interval.
         let now = ProcessInfo.processInfo.systemUptime
@@ -32,8 +60,11 @@ actor NodeEndpoint {
             }
         }
         if let resolved { return resolved }
-        let endpoint = await resolving?.value
-        return Task.isCancelled ? nil : endpoint
+        _ = await resolving?.value
+        guard !Task.isCancelled else { return nil }
+        // A discovery started on the previous network must not supply a route.
+        if generation != pathGeneration { return await current() }
+        return resolved
     }
 
     private func finishResolution(_ endpoint: URL?, request: UUID) {
@@ -46,7 +77,9 @@ actor NodeEndpoint {
         resolutionID = nil
     }
 
-    func retire() {
+    func retire(_ failed: URL? = nil) {
+        // A slow failure must not erase a newer route found by another request.
+        if let failed, let resolved, failed != resolved { return }
         // Let an already-running race replace the failed cached route.
         resolved = nil
         lastDiscovery = -60
@@ -296,9 +329,31 @@ actor NodeEndpoint {
     /// The identity check is not optional: 192.168.1.5 exists on every network,
     /// so away from home it may not fail but answer, from a different machine.
     ///
-    /// Race four distinct addresses at a time. Only try the next batch when
-    /// every candidate in the previous batch failed the identity check.
+    /// Give LAN a short head start, then race public addresses independently.
+    /// Several stale LAN interfaces must not delay access over mobile data.
     private func firstResponding(_ candidates: [URL]) async -> URL? {
+        let local = candidates.filter { Self.kind(of: $0.host ?? "") == .local }
+        let wide = candidates.filter { Self.kind(of: $0.host ?? "") == .wide }
+        return await withTaskGroup(of: URL?.self) { group in
+            if !local.isEmpty { group.addTask { await self.firstRespondingBatch(local) } }
+            if !wide.isEmpty {
+                group.addTask {
+                    if !local.isEmpty {
+                        do { try await Task.sleep(for: .milliseconds(250)) }
+                        catch { return nil }
+                    }
+                    return await self.firstRespondingBatch(wide)
+                }
+            }
+            for await winner in group where winner != nil {
+                group.cancelAll()
+                return winner
+            }
+            return nil
+        }
+    }
+
+    private func firstRespondingBatch(_ candidates: [URL]) async -> URL? {
         for batch in stride(from: 0, to: candidates.count, by: 4).map({
             Array(candidates[$0..<min($0 + 4, candidates.count)])
         }) {
@@ -313,9 +368,10 @@ actor NodeEndpoint {
             let expected = nodeID
             for candidate in batch {
                 group.addTask {
+                    guard !Task.isCancelled else { return nil }
                     let identity = try? await HproseClient(endpoint: candidate, timeout: 4)
                         .invoke("GetVar", [.string(""), .string("hostid")])
-                    guard identity?.stringValue == expected else { return nil }
+                    guard !Task.isCancelled, identity?.stringValue == expected else { return nil }
                     return candidate
                 }
             }

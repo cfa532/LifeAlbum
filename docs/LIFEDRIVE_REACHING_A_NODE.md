@@ -1,7 +1,9 @@
 # Reaching a household node
 
 Status: the current web and iOS source both resolve direct node addresses without
-routing through the node-id gateway. The iOS change requires an updated app build. This supersedes the client
+routing through the node-id gateway. The iOS implementation described here was
+installed on cPhone on 2026-10-06; the user confirmed shared-drive access over 5G.
+This supersedes the client
 half of `LIFEDRIVE_NODE_ID_GATEWAY.md`, which still describes the gateway
 service itself accurately.
 
@@ -34,7 +36,9 @@ Addresses are filtered and ordered before they are tried:
 | everything else | tried after | the public address |
 
 Household addresses go first so that a router which hairpins its own public
-address cannot send local traffic out to the internet and back.
+address is less likely to send local traffic out to the internet and back.
+On iOS, LAN addresses get a 250 ms head start; public addresses then race
+independently rather than waiting for every private address to fail.
 
 ## Why the address matters more than anything else
 
@@ -91,17 +95,31 @@ the question never arises.
 
 ## What each client does
 
-**iOS** (`NodeEndpoint`) remembers the last direct address and returns it with no
-lookup. On a miss it reads the published Leither entry pages in parallel, asks
+**iOS** (`NodeEndpoint`) returns a cached direct address immediately while
+refreshing discovery at most once a minute. Without a cached route, callers
+wait for shared discovery. It reads the published Leither entry pages in parallel, asks
 the advertised providers through public HTTP `GetVar("", "ips", nodeID)`, and
 checks candidate identity with `GetVar("", "hostid")`. These checks do not load
 the interpreted LifeDrive app. Old gateway cache entries are discarded; there
 is no gateway lookup or fallback. Concurrent calls share one resolution task.
+LAN and public candidates race in separate groups, each probing at most four
+addresses at a time. The public group starts after a 250 ms LAN head start,
+or immediately when no LAN addresses exist. The first matching node wins.
+`NWPathMonitor` clears the cached address and cancels obsolete discovery after
+a network change; a generation check prevents a waiting caller from accepting
+a result from the old network. The monitor's initial callback establishes the
+baseline without discarding the startup cache.
+
+A household transport failure retires the address used by that request before
+the existing read-only retry. If another request has already found a different
+address, the late failure leaves that newer route intact. Cancelling a screen
+does not retire its route. These changes apply to the shared iOS resolver and
+household transport, including network-drive operations.
 
 **Web** (`leitherRuntime.ts`) keeps the page origin when the page is served by a
 node, and otherwise resolves as above from the entry pages. It probes candidate
-addresses four at a time and takes the first that answers as the node, as iOS and
-Android already did; one at a time, every dead address cost its whole 6 s
+addresses four at a time and takes the first that answers as the node; one at a
+time, every dead address cost its whole 6 s
 timeout in turn. It holds no gateway at all. A remembered wide address is re-checked once per load against the
 household addresses the node itself advertises, because the first address that
 answered is not necessarily the right one — a browser that resolved from outside
@@ -116,6 +134,94 @@ be on the same network. The legacy scan screen retains the shared
 household pairing MApp, identity service, and iOS app are installed, and the QR
 screen loads through MiniPC’s LAN address. See the
 [session implementation record](LIFEDRIVE_SESSION_2026-09-08.md).
+
+## Remote shared drives through the node (iOS, 2026-10-06)
+
+The always-on household node is the SMB client. The phone can be on another
+Wi-Fi network or mobile data: only the node needs a route to the shared drive's
+private address. This reuses the existing network-drive service and household
+transport; the October 6 change improves iOS discovery and recovery without
+requiring a new server API or node deployment.
+
+```mermaid
+flowchart LR
+    Phone["Paired iOS app · Wi-Fi or mobile data"]
+    Node["Household node · Leither endpoint"]
+    Service["Identity service · node loopback"]
+    Share["NAS or shared folder · node's LAN"]
+    Phone <-->|"Signed requests in encrypted household envelopes"| Node
+    Node <-->|"household_request"| Service
+    Service <-->|"SMB · TCP 445"| Share
+```
+
+### Requests and file access
+
+The Files menu's **New connection** searches the node's LAN using
+`network.discover`, enumerates shares with `network.shares`, and saves a
+connection with `network.add`. A native device manager must authorize connection
+management. Discovery and setup therefore do not require the phone to be on the
+share's LAN either.
+
+`network.list` returns the caller's linked drives; `network.browse` lists a
+folder, `network.preview` obtains a derivative, and `network.read` fetches a
+bounded file range. iOS sends these through `DriveClient.householdCall` and
+`HouseholdClient`, with the node ID and enrolled device proof. In Leither mode,
+network-file bytes return inside the encrypted household response. They do not
+use the ordinary personal-drive HTTP media route. The node opens SMB locally;
+the phone never receives a direct SMB URL or needs to mount the share.
+
+The originals remain on the source share. Browsing and streaming do not first
+import the entire drive into LifeDrive. Existing iOS listing and media caches
+remain scoped to the account, drive connection, path and file version; explicit
+downloads can retain local copies. Reads check file size/modification version
+so a changing source produces a refresh error instead of silently mixing ranges.
+
+### Authority and recovery
+
+SMB passwords are stored as authenticated ciphertext in the node's protected
+state, bound to the node key, user and connection. Listing a connection does
+not return its password. Explicit guest connections store no account credentials.
+The node checks ownership and active device access, and rechecks access after
+SMB I/O before returning bytes. SMB targets are restricted to private addresses
+on port 445. No public SMB listener or SMB port forwarding is introduced.
+
+The existing single retry covers read-only network operations, now including
+share enumeration. Each retried household request gets a fresh signed envelope.
+Connection add, rename and removal are not automatically replayed. Network
+changes invalidate routing rather than clearing the user's linked drives or
+requiring pairing again. A failed remote refresh can retain cached listings;
+it does not mean the share is reachable or that uncached bytes are available.
+
+This is read-only access inside the app. Writing files to the SMB share and
+mounting it as a remote operating-system drive are separate capabilities.
+The node and share must both be online, with an internet path from the phone to
+the node. Address discovery does not traverse arbitrary NAT or carrier NAT;
+no relay, VPN or automatic router configuration was added. Throughput depends
+on the node's upstream connection, the mobile path and the SMB server. The node
+is trusted to read the share; this does not hide its contents from the node owner.
+
+### Installation and verification
+
+On 2026-10-06 (Asia/Taipei), the iOS Simulator build, signed iPhone Release
+build, signature verification, localization consistency check and whitespace
+check passed. The updated **LePan 0.7.26 (74)** was installed in place on
+**cPhone (iPhone 13)**, and device inventory confirmed the installed bundle.
+The build number was unchanged, so version 74 alone does not distinguish this
+installation from the earlier build with the same number.
+
+After installation, the user reported: **“it worked over 5G mobile network.”**
+This records user-confirmed remote shared-drive access on a physical iPhone.
+It does not establish throughput, uninterrupted Wi-Fi/5G switching during a
+transfer, every preview/media format, or operation behind otherwise unreachable
+NAT. No automated tests were run. Android and web behavior were not changed;
+their generated translation catalogs include the shared new help text. No
+installer, node update or App Store release was published for this change.
+
+Implementation: [node discovery](../apps/lifedrive-ios/LifeDrive/Core/NodeEndpoint.swift),
+[household transport](../apps/lifedrive-ios/LifeDrive/Core/HouseholdIdentity.swift),
+[retry policy](../apps/lifedrive-ios/LifeDrive/Core/HproseClient.swift),
+[network media](../apps/lifedrive-ios/LifeDrive/Core/NetworkMedia.swift), and
+[SMB service](../apps/lifedrive-identity/network_drives.go).
 
 ## Addressing today
 

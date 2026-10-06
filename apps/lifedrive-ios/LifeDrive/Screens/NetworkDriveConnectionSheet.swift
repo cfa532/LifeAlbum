@@ -80,9 +80,12 @@ struct NetworkDriveConnectionSheet: View {
                         discoveryTask = Task { await discover() }
                     }.disabled(searching || working)
                 } header: { Text(L("Available servers")) } footer: {
-                    Text(partialDiscovery
-                         ? L("Some devices may not appear. Enter their server address manually.")
-                         : L("Searches your node’s local network. Select a server or enter its address below."))
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(partialDiscovery
+                             ? L("Some devices may not appear. Enter their server address manually.")
+                             : L("Searches your node’s local network. Select a server or enter its address below."))
+                        Text(L("Read shared files over Wi-Fi or mobile data through your node. Your node must be reachable and able to connect to the server."))
+                    }
                 }
                 Section(L("Server")) {
                     TextField(L("Server name or LAN IP"), text: Binding(get: { host }, set: { value in

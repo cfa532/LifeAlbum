@@ -121,7 +121,9 @@ actor HouseholdClient {
             do {
                 let reply = try await HproseClient(endpoint: node, timeout: 8).invoke("GetVar", [.string(""), .string("hostid")])
                 guard reply.stringValue == credential.nodeID else { throw URLError(.cannotConnectToHost) }
-            } catch { await resolver.retire(); throw error }
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch { await resolver.retire(node); throw error }
         } else {
             guard let url = URL(string: credential.endpoint + "/v1/request") else { throw URLError(.badURL) }
             _ = try await transport.data(for: URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8))
@@ -189,6 +191,9 @@ actor HouseholdClient {
             } catch is CancellationError {
                 throw CancellationError()
             } catch HproseError.transport(let message) {
+                // Read-only retries must rediscover the node after leaving its
+                // LAN, rather than repeating a request to the saved LAN IP.
+                await resolver.retire(node)
                 throw HouseholdError(message, isConnectionFailure: true)
             }
         }

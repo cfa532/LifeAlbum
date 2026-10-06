@@ -1424,5 +1424,6 @@
   "Upload is complete. The server is saving the file.": "上传已完成。服务器正在保存文件。",
   "This file has already finished uploading. It may still be saving on the server, so it could not be cancelled.": "此文件已上传完成，服务器可能仍在保存，因此无法取消。",
   "Cancellation pending. It will retry when you reopen the app.": "正在等待取消确认。重新打开应用时会重试取消。",
-  "Cancellation pending. Return to this page to retry.": "正在等待取消确认。返回此页面时会重试取消。"
+  "Cancellation pending. Return to this page to retry.": "正在等待取消确认。返回此页面时会重试取消。",
+  "Read shared files over Wi-Fi or mobile data through your node. Your node must be reachable and able to connect to the server.": "通过节点，使用 Wi-Fi 或移动数据读取共享文件。手机必须能连接到节点，节点也必须能连接到共享服务器。"
 }

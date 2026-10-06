@@ -28,7 +28,7 @@ and dated verification records. Current status and historical evidence are index
 - [Household Users and Mobile Setup](LIFEDRIVE_HOUSEHOLD_USERS.md) — Multi-user architecture, personal drives, mobile enrollment and device authority; verification boundaries are tracked in current status.
 - [LifeDrive Phase I](LIFEDRIVE_PHASE1.md) — Fundamental functions and the Vue, Swift/UIKit, and Kotlin client contract.
 - [LifeDrive Functional Requirements](LIFEDRIVE_FUNCTIONAL_REQUIREMENTS.md) — Numbered Phase I behavior, priority, acceptance rules, and release scenarios.
-- [Reaching a Household Node](LIFEDRIVE_REACHING_A_NODE.md) — How each client finds its node and by which address, what a browser may not do, and the measured cost of the wrong route.
+- [Reaching a Household Node](LIFEDRIVE_REACHING_A_NODE.md) — Client discovery and routing, remote shared-drive design with iOS 5G verification, browser constraints, and the measured cost of the wrong route.
 - [LifeDrive Server Application](LIFEDRIVE_SERVER_APP.md) — Dependency-free flat Go MApp interpreted by Leither, File-type MiMei API boundary, transfer workflow, internal metadata, and server milestones.
 - [LifeDrive npm Installer Release Runbook](LIFEDRIVE_NPM_INSTALLER_RELEASE.md) — Building, publishing, verifying, and recovering the public `@inoku/lepan` installer release.
 - [After a release: nodes, direct APK and store submissions](LEPAN_AFTER_RELEASE_RUNBOOK.md) — Upgrading minipc and gen8, publishing the direct Android APK, and submitting to Google Play and the Apple App Store.

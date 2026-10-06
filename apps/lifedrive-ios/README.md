@@ -32,6 +32,23 @@ normally.
 
 ### Network drives (iOS first)
 
+Network drives are read-only connections made by the node, so browsing, previews,
+streaming and downloads use the same authenticated household requests on Wi-Fi
+and mobile data. The phone never connects to the SMB server directly. The node
+must be reachable from the phone and able to reach the share on its own LAN;
+this does not add a relay or make a node behind an unreachable NAT accessible.
+Network changes discard saved routes and obsolete discovery results. LAN probes
+get a 250 ms head start before public addresses race independently, with node-ID
+checks on every candidate. A failed household transport retires only its failed
+address before the existing single read-only retry. Share enumeration also uses
+that retry; connection changes and other writes are not replayed automatically.
+The signed update, LePan **0.7.26 (74)**, was installed in place on cPhone
+(iPhone 13) on 2026-10-06. The user confirmed remote shared-drive access over
+**5G mobile data**. Simulator/device builds, signature verification and static
+checks passed; no automated tests were run. Uninterrupted Wi-Fi/mobile handoff
+during an active transfer and throughput remain unverified. See the
+[remote shared-drive design and verification](../../docs/LIFEDRIVE_REACHING_A_NODE.md#remote-shared-drives-through-the-node-ios-2026-10-06).
+
 In Files, the corner menu has **New connection** immediately below **New folder**.
 It opens a sheet that automatically searches the node's LAN for reachable SMB
 servers. A server shortcut fills the address and immediately finds shares using
@@ -859,13 +876,15 @@ backups remain on the node.
 
 ### Route refresh and cached node information (2026-09-11)
 
-Each node-address request starts or joins fresh discovery. While it runs, the
-last known IP is usable immediately. Discovery retrieves the node's advertised
-IPs through Leither `GetVar("", "ips", nodeID)` and races distinct addresses in
-batches of four, validating the returned node identity. A successful winner
+Node-address requests share discovery, refreshing at most once a minute while
+a cached route is available. While it runs, the last known IP is usable
+immediately. Discovery retrieves the node's advertised IPs through Leither
+`GetVar("", "ips", nodeID)` and validates the returned node identity. LAN
+addresses get a 250 ms head start, then public addresses race independently;
+each group probes at most four addresses at a time. A successful winner
 replaces the cache for subsequent requests; an in-flight upload is not restarted
 just because a different address wins. A failed discovery preserves the previous
-address until a transport failure retires it. Concurrent callers of the same
+address until a transport failure or network change retires it. Concurrent callers of the same
 resolver share discovery, and cancelling one screen does not cancel that race.
 
 Settings restores saved storage, profile and server-version information; My

@@ -786,6 +786,7 @@
 "RPC failed" = "RPC 请求失败";
 "RPC nesting limit exceeded" = "超出 RPC 嵌套层数限制";
 "Read only" = "只读";
+"Read shared files over Wi-Fi or mobile data through your node. Your node must be reachable and able to connect to the server." = "通过节点，使用 Wi-Fi 或移动数据读取共享文件。手机必须能连接到节点，节点也必须能连接到共享服务器。";
 "Ready to send" = "准备发送";
 "Receiving files…" = "正在接收文件…";
 "Recently modified" = "最近修改";

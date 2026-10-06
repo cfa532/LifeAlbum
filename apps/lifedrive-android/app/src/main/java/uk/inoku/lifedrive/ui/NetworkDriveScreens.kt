@@ -202,10 +202,11 @@ internal suspend fun networkCover(model: AppModel, held: Credential, item: Drive
         segments.forEachIndexed { index, (name, target) ->
             if (index >= 2) Text("/", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
             val current = target == path
-            Text(name, Modifier.clickable { navigate(target) }.padding(horizontal = 4.dp, vertical = 12.dp)
+            // A long folder name is cut with an ellipsis so one segment cannot fill the bar.
+            Text(name, Modifier.widthIn(max = 160.dp).clickable { navigate(target) }.padding(horizontal = 4.dp, vertical = 12.dp)
                 .semantics { if (target == "/") contentDescription = drive.name },
                 color = if (current) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
-                fontWeight = if (current) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1, softWrap = false, style = MaterialTheme.typography.bodyMedium)
+                fontWeight = if (current) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
         }
     }
 }

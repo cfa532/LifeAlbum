@@ -314,8 +314,12 @@ struct NetworkDrivesView: View {
                             Button {
                                 navigate(to: segment.path)
                             } label: {
+                                // A long folder name ends in an ellipsis so one segment cannot fill the bar.
                                 Text(segment.name)
                                     .fontWeight(segment.path == path ? .semibold : .regular)
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
+                                    .frame(maxWidth: 160, alignment: .leading)
                                     .fixedSize(horizontal: true, vertical: false)
                                     .padding(.horizontal, 4)
                                     .frame(minHeight: pathBarHeight)

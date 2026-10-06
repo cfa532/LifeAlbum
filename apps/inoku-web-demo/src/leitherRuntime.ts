@@ -241,22 +241,22 @@ async function respondsAsNode(base: string, nodeId: string, within = 6000): Prom
   return health?.status === "ok" && health?.node_id === nodeId;
 }
 
-// The first address that answers as this node, probing four at a time.
+// The first non-empty answer from `attempt`, trying four items at a time.
 //
-// One at a time, every dead address cost its whole timeout before the next was
-// even tried -- a node advertising a few unreachable LAN and VPN addresses made
-// a share link wait for all of them. A batch of four runs together and the
-// first healthy answer ends it; the next batch starts only when every address
-// in the previous one failed. Candidates are in preference order, so the
-// earlier batch is the more likely home. Mirrors the iOS app's NodeEndpoint.
-async function firstResponding(candidates: string[], nodeId: string, within = 6000): Promise<string> {
-  for (let start = 0; start < candidates.length; start += 4) {
-    const batch = candidates.slice(start, start + 4);
+// One at a time, every dead address or silent seed cost its whole timeout before
+// the next was even tried. A batch of four runs together and the first answer
+// ends it; the next batch starts only when every item in the previous one came
+// back empty. Items are in preference order, so an earlier batch is the more
+// likely home. Mirrors the iOS app's NodeEndpoint. `attempt` must resolve, never
+// reject: an empty string means no answer.
+async function firstAnswer<T>(items: T[], attempt: (item: T) => Promise<string>): Promise<string> {
+  for (let start = 0; start < items.length; start += 4) {
+    const batch = items.slice(start, start + 4);
     const winner = await new Promise<string>(resolve => {
       let pending = batch.length;
-      for (const candidate of batch) {
-        void respondsAsNode(candidate, nodeId, within).then(ok => {
-          if (ok) resolve(candidate);
+      for (const item of batch) {
+        void attempt(item).then(answer => {
+          if (answer) resolve(answer);
           else if (--pending === 0) resolve("");
         });
       }
@@ -265,6 +265,10 @@ async function firstResponding(candidates: string[], nodeId: string, within = 60
   }
   return "";
 }
+
+// The first address that answers as this node.
+const firstResponding = (candidates: string[], nodeId: string, within = 6000) =>
+  firstAnswer(candidates, async candidate => (await respondsAsNode(candidate, nodeId, within)) ? candidate : "");
 
 /// Whether an address is on this network rather than out on the internet.
 function isHouseholdAddress(base: string): boolean {
@@ -312,22 +316,25 @@ async function findNode(nodeId: string): Promise<string> {
   localStorage.removeItem(remembered(nodeId));
 
   // Whatever the page's own bootstrap named, then the published entry hosts.
-  // Any of them can answer; the first that does ends the search.
+  // They are asked four at a time rather than in turn, so a seed that is down
+  // does not hold up the ones behind it; the first that leads to a healthy
+  // address ends the search.
   const seeds = [...(Array.isArray(param?.ips) ? param.ips.map(normalizeNode).filter(Boolean) : []),
                  ...entryNodes()];
-  for (const seed of seeds) {
+  const candidate = await firstAnswer(seeds, async seed => {
     const answer = await ask(seed, "node_ips", `&node_id=${encodeURIComponent(nodeId)}`);
     const advertised = Array.isArray(answer?.addresses) ? answer.addresses as string[] : [];
-    const candidate = await firstResponding(routable(advertised), nodeId);
-    if (candidate) {
-      localStorage.setItem(remembered(nodeId), candidate);
-      // A seed only knows the addresses the DHT carries, which are the node's
-      // public ones -- a node can answer with no LAN address at all. Taking that answer as final sent a browser sitting next to its
-      // node out through the router's hairpin: measured 36 s for a 4 MB upload
-      // chunk against 0.22 s on the LAN address. The node itself lists its LAN
-      // addresses, so ask it, exactly as a remembered address is re-checked.
-      return preferHouseholdRoute(candidate, nodeId);
-    }
+    return firstResponding(routable(advertised), nodeId);
+  });
+  if (candidate) {
+    localStorage.setItem(remembered(nodeId), candidate);
+    // A seed only knows the addresses the DHT carries, which are the node's
+    // public ones -- a node can answer with no LAN address at all. Taking that
+    // answer as final sent a browser sitting next to its node out through the
+    // router's hairpin: measured 36 s for a 4 MB upload chunk against 0.22 s on
+    // the LAN address. The node itself lists its LAN addresses, so ask it,
+    // exactly as a remembered address is re-checked.
+    return preferHouseholdRoute(candidate, nodeId);
   }
   return "";
 }

@@ -201,6 +201,25 @@ private fun deliveryCaption(model: AppModel, row: JSONObject): String {
     }, enabled = !model.busy) { Text(L("Create link")) } }, dismissButton = { TextButton(onClick = dismiss) { Text(L("Cancel")) } })
 }
 
+/**
+ * What a share's error code means to the person holding the link, as the iOS app
+ * says it. The node answers with a code such as lifedrive.share.not_found, which
+ * is for troubleshooting and not for display. A code this does not know keeps the
+ * node's own text.
+ */
+private fun shareFailureText(error: Exception): String? {
+    val code = error.message.orEmpty()
+    return when {
+        "password_required" in code -> L("This shared item is password protected. Ask whoever sent the link for its password.")
+        "password_invalid" in code -> L("That password is incorrect. Passwords are case-sensitive.")
+        "expired" in code -> L("This link has expired.")
+        "exhausted" in code -> L("This link has reached its limit.")
+        "not_found" in code -> L("This link is no longer available.")
+        "node_unreachable" in code || "unavailable" in code -> L("The sender’s node can’t be reached right now. Try again later.")
+        else -> error.message
+    }
+}
+
 @Composable fun SharedLinkScreen(model: AppModel, input: Uri, dismiss: () -> Unit) {
     var name by remember(input) { mutableStateOf("") }; var cid by remember(input) { mutableStateOf("") }
     var token by remember(input) { mutableStateOf("") }; var node by remember(input) { mutableStateOf("") }
@@ -242,7 +261,7 @@ private fun deliveryCaption(model: AppModel, row: JSONObject): String {
                 name = result.optString("name", L("Shared file")); cid = result.optString("content_id").takeIf(::validCID).orEmpty()
                 if (result.optJSONObject("share")?.optString("kind") == "upload") uploadURL = "http://drive.lepan.org/?n=$node#share=$token"
                 resolved = true
-            } catch (e: CancellationException) { throw e } catch (e: Exception) { failure = e.message }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { failure = shareFailureText(e) }
             finally { busy = false }
         }
     }

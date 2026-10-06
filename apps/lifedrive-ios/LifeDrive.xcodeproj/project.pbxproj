@@ -15,6 +15,7 @@
 		B3000004 /* LifeDrive/Core/HproseClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000004 /* LifeDrive/Core/HproseClient.swift */; };
 		B3000005 /* LifeDrive/Core/LeitherSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000005 /* LifeDrive/Core/LeitherSession.swift */; };
 		B3000006 /* LifeDrive/Core/NodeEndpoint.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000006 /* LifeDrive/Core/NodeEndpoint.swift */; };
+		B3000F01 /* LifeDrive/Core/NodeThumbnail.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000F01 /* LifeDrive/Core/NodeThumbnail.swift */; };
 		B3000007 /* LifeDrive/Core/QRLoginEnvelope.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000007 /* LifeDrive/Core/QRLoginEnvelope.swift */; };
 		B3000008 /* LifeDrive/Models/DriveModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000008 /* LifeDrive/Models/DriveModels.swift */; };
 		D1000002 /* LifeDriveShare.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = D1000001 /* LifeDriveShare.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
@@ -91,6 +92,7 @@
 		B2000004 /* LifeDrive/Core/HproseClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LifeDrive/Core/HproseClient.swift; sourceTree = SOURCE_ROOT; };
 		B2000005 /* LifeDrive/Core/LeitherSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LifeDrive/Core/LeitherSession.swift; sourceTree = SOURCE_ROOT; };
 		B2000006 /* LifeDrive/Core/NodeEndpoint.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LifeDrive/Core/NodeEndpoint.swift; sourceTree = SOURCE_ROOT; };
+		B2000F01 /* LifeDrive/Core/NodeThumbnail.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LifeDrive/Core/NodeThumbnail.swift; sourceTree = SOURCE_ROOT; };
 		B2000007 /* LifeDrive/Core/QRLoginEnvelope.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LifeDrive/Core/QRLoginEnvelope.swift; sourceTree = SOURCE_ROOT; };
 		B2000008 /* LifeDrive/Models/DriveModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LifeDrive/Models/DriveModels.swift; sourceTree = SOURCE_ROOT; };
 		D1000001 /* LifeDriveShare.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = LifeDriveShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -252,6 +254,7 @@
 				B2000004 /* LifeDrive/Core/HproseClient.swift */,
 				B2000005 /* LifeDrive/Core/LeitherSession.swift */,
 				B2000006 /* LifeDrive/Core/NodeEndpoint.swift */,
+				B2000F01 /* LifeDrive/Core/NodeThumbnail.swift */,
 				B2000007 /* LifeDrive/Core/QRLoginEnvelope.swift */,
 				B2000008 /* LifeDrive/Models/DriveModels.swift */,
 				D2000000 /* Shared/SharedInbox.swift */,
@@ -441,6 +444,7 @@
 				B3000004 /* LifeDrive/Core/HproseClient.swift in Sources */,
 				B3000005 /* LifeDrive/Core/LeitherSession.swift in Sources */,
 				B3000006 /* LifeDrive/Core/NodeEndpoint.swift in Sources */,
+				B3000F01 /* LifeDrive/Core/NodeThumbnail.swift in Sources */,
 				B3000007 /* LifeDrive/Core/QRLoginEnvelope.swift in Sources */,
 				B3000008 /* LifeDrive/Models/DriveModels.swift in Sources */,
 			);

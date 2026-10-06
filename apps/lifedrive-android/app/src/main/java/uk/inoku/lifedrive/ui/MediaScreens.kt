@@ -202,18 +202,20 @@ object Covers {
         }
     }
 
-    /** A poster the node has not made yet returns null without counting as a failure. */
+    /** A thumbnail the node has not made yet returns null without counting as a failure. */
     private suspend fun fetch(model: AppModel, held: Credential, item: DriveObject, prefetch: Boolean): Bitmap? {
-        if (item.network) return networkCover(model, held, item)
         val c = DriveClient(model.context, held, item.area)
-        if (item.mime.startsWith("video/")) {
-            val result = c.call("video_poster", mapOf("path" to item.readPath, "content_id" to item.cid))
-            if (result.optString("status") != "ready" || result.optString("content_id") != item.cid) return null
-            val bytes = Base64.getDecoder().decode(result.getString("bytes")); check(bytes.size <= 128 * 1024)
-            return decodeSampled(COVER_MAX_EDGE) { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, it) }
-        }
+        if (item.mime.startsWith("video/")) return nodeCover(c, item).bitmap
         return imageCover(model, held, c, item, prefetch)
     }
+}
+
+/** The step every file source shares: ask the node. A null bitmap with [pending] set means ask again; otherwise the phone decodes it itself. */
+internal class CoverAttempt(val bitmap: Bitmap?, val pending: Boolean = false)
+internal suspend fun nodeCover(client: DriveClient, item: DriveObject): CoverAttempt = when (val thumbnail = client.nodeThumbnail(item)) {
+    is NodeThumbnail.Ready -> CoverAttempt(decodeNodeThumbnail(thumbnail.bytes))
+    is NodeThumbnail.Pending -> CoverAttempt(null, pending = true)
+    NodeThumbnail.Unavailable -> CoverAttempt(null)
 }
 
 /**
@@ -251,49 +253,52 @@ private const val CoverWash = 0.06f
     }
 }
 
+/** The largest original the phone downloads to make a cover itself, after the node could not. */
+private const val COVER_FALLBACK_LIMIT = 128L * 1024 * 1024
+
 /**
- * A photo cover, from the embedded EXIF thumbnail when the file has one and
- * otherwise from the complete file, as on iOS. A truncated JPEG decodes without
- * error into a partly blank picture, so a prefix is never decoded as the image.
+ * A photo cover, for personal files and shared drives alike: the embedded EXIF
+ * thumbnail when the first bytes hold one, otherwise the node's thumbnail, made
+ * once from bounded ranges of the original. Only a format the node cannot decode
+ * is downloaded whole and decoded here. A truncated JPEG decodes without error
+ * into a partly blank picture, so a prefix is never decoded as the image.
  */
 private suspend fun imageCover(model: AppModel, held: Credential, client: DriveClient, item: DriveObject, prefetch: Boolean): Bitmap? {
+    if (item.size <= 0) return null
+    val target = model.localCopyFile(held, item)
+    if (target.isFile && target.length() == item.size) {
+        target.setLastModified(System.currentTimeMillis())
+        return decodedCover(target)
+    }
+    val read = client.ranges(item)
+    // Small photos need one read. Larger camera originals usually contain an
+    // EXIF thumbnail in their first 64 KiB.
+    val first = if (item.size <= 256 * 1024) item.size else 64L * 1024
+    val prefix = read(0, first.toInt())
+    if (first == item.size) return wholeCover(model, held, item, target, prefix)
+    exifThumbnail(prefix)?.let { return it }
+    val attempt = nodeCover(client, item)
+    attempt.bitmap?.let { return it }
+    if (attempt.pending) return null
+    if (item.size > COVER_FALLBACK_LIMIT || (prefetch && item.size > 512 * 1024)) return null
+    // Kept as the download, so opening the picture reuses it.
+    return decodedCover(model.localCopy(item, reportProgress = false))
+}
+
+/** A photo small enough to have been read whole: decode it, and keep it for the viewer when its identity is stable. */
+private suspend fun wholeCover(model: AppModel, held: Credential, item: DriveObject, target: File, bytes: ByteArray): Bitmap? {
     val cacheGeneration = MediaLocalFiles.generation
-    if (item.size <= 0 || item.size > 64L * 1024 * 1024) return null
     return MediaLocalFiles.lock(held, item).withLock {
-        val target = model.localCopyFile(held, item)
-        if (target.isFile && target.length() == item.size) {
-            target.setLastModified(System.currentTimeMillis())
-            return@withLock decodedCover(target)
-        }
-        val read = client.ranges(item)
-        // Small shared photos need one read. Larger camera originals usually
-        // contain an EXIF thumbnail in their first 64 KiB.
-        val first = if (item.size <= 256 * 1024) item.size else 64L * 1024
-        val prefix = read(0, first.toInt())
-        val exif = exifSegment(prefix)?.let { runCatching { android.media.ExifInterface(it.inputStream()) }.getOrNull() }
-        val orientation = exif?.getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1) ?: 1
-        if (first < item.size) {
-            runCatching { exif?.thumbnailBitmap }.getOrNull()?.let { return@withLock oriented(it, orientation) }
-            if (prefetch && item.size > 512 * 1024) return@withLock null
-        }
         target.parentFile!!.mkdirs()
         val temporary = File.createTempFile(".preview-", null, target.parentFile)
         try {
-            temporary.outputStream().use { output ->
-                output.write(prefix)
-                var offset = first
-                while (offset < item.size) {
-                    currentCoroutineContext().ensureActive()
-                    val part = read(offset, minOf(item.size - offset, 1024 * 1024L).toInt())
-                    output.write(part); offset += part.size
-                }
-            }
+            temporary.writeBytes(bytes)
             val cover = decodedCover(temporary) ?: return@withLock null
             currentCoroutineContext().ensureActive()
             if (model.identity?.scope != held.scope || cacheGeneration != MediaLocalFiles.generation) return@withLock null
-            if (validContentID(item.cid)) {
+            if (item.network || validContentID(item.cid)) {
                 check(temporary.renameTo(target)) { L("Could not keep the preview's original") }
-                MediaLocalFiles.prune(model.context, held, target)
+                if (item.network) NetworkContentCache.wrote(model.context, item.size) else MediaLocalFiles.prune(model.context, held, target)
             }
             cover
         } finally { temporary.delete() }

@@ -1428,5 +1428,7 @@
   "Read shared files over Wi-Fi or mobile data through your node. Your node must be reachable and able to connect to the server.": "Read shared files over Wi-Fi or mobile data through your node. Your node must be reachable and able to connect to the server.",
   "Camera access is needed to scan the pairing code.": "Camera access is needed to scan the pairing code.",
   "Scan QR code": "Scan QR code",
-  "Scan the QR code shown after installation or open its saved PNG on your computer. You can also paste the private invitation or import the identity file.": "Scan the QR code shown after installation or open its saved PNG on your computer. You can also paste the private invitation or import the identity file."
+  "Scan the QR code shown after installation or open its saved PNG on your computer. You can also paste the private invitation or import the identity file.": "Scan the QR code shown after installation or open its saved PNG on your computer. You can also paste the private invitation or import the identity file.",
+  "This file’s contents have changed.": "This file’s contents have changed.",
+  "The node returned an invalid thumbnail.": "The node returned an invalid thumbnail."
 }

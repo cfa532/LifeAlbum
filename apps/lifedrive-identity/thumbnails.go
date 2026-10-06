@@ -1,11 +1,15 @@
 package main
 
-// Posters are disposable private derivatives on this node. Every request
-// resolves the caller's current catalog path; knowing a content ID grants no
-// access. Generation runs outside household_request and never calls RunMApp.
+// Thumbnails are disposable private derivatives on this node, made on first view
+// for photos and videos alike, from personal (IPFS) files and shared (SMB)
+// drives, through this one engine: one format table, one FFmpeg pipeline, one
+// disk cache and one reply shape. Every request resolves the caller's current
+// catalog path or share path; knowing a content ID grants no access. Generation
+// runs outside household_request and never calls RunMApp.
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"fmt"
 	"image/jpeg"
 	"io"
@@ -25,12 +29,55 @@ import (
 const (
 	posterMaxBytes   = 128 * 1024
 	posterReadBudget = 32 * 1024 * 1024
-	posterDiskBudget = 256 * 1024 * 1024
+	// A still image must be read whole to be decoded.
+	posterImageBudget = 256 * 1024 * 1024
+	posterDiskBudget  = 256 * 1024 * 1024
 )
+
+// thumbnailFormat names the FFmpeg demuxer for a file, chosen from its
+// extension rather than accepting playlists or arbitrary input protocols
+// disguised as media. Empty means no thumbnail can be made here: the client
+// falls back to its own decoder, which is the only path for formats such as HEIC.
+func thumbnailFormat(path string) (format string, image bool) {
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".mov", ".mp4", ".m4v":
+		return "mov", false
+	case ".mkv", ".webm":
+		return "matroska", false
+	case ".avi":
+		return "avi", false
+	case ".jpg", ".jpeg":
+		return "jpeg_pipe", true
+	case ".png":
+		return "png_pipe", true
+	case ".webp":
+		return "webp_pipe", true
+	case ".gif":
+		return "gif", true
+	case ".tif", ".tiff":
+		return "tiff_pipe", true
+	}
+	return "", false
+}
+
+// thumbnailReply is the one answer shape for every source.
+func thumbnailReply(data []byte) map[string]any {
+	return map[string]any{"status": "ready", "bytes": data, "media_type": "image/jpeg"}
+}
 
 type posterJob struct {
 	key, cid, format string
 	size             int64
+	image            bool
+	// read overrides the cache's content reader, for sources that are not IPFS.
+	read func(start, count int64) ([]byte, error)
+}
+
+func (j posterJob) readBudget() int64 {
+	if j.image {
+		return posterImageBudget
+	}
+	return posterReadBudget
 }
 
 type posterCache struct {
@@ -42,20 +89,9 @@ type posterCache struct {
 	read   func(cid string, start, count int64) ([]byte, error)
 }
 
-// The caller has resolved path to cid in the user's own catalog; knowing a
-// content ID alone grants no access.
-func (rt *runtime) videoPoster(u *user, path, cid string, size int64) (map[string]any, error) {
-	// Select a container demuxer explicitly rather than accepting playlists or
-	// arbitrary input protocols disguised as videos.
-	ext := strings.ToLower(filepath.Ext(path))
-	format := map[string]string{".mov": "mov", ".mp4": "mov", ".m4v": "mov",
-		".mkv": "matroska", ".webm": "matroska", ".avi": "avi"}[ext]
-	if format == "" {
-		return map[string]any{"status": "unsupported", "retry_after": 300}, nil
-	}
-	if size <= 0 || !validSharedCID(cid) {
-		return nil, fmt.Errorf("lifedrive.file.not_found")
-	}
+// thumbnails is the one cache every source shares. Its directory keeps the name
+// it had when it held only video posters, so existing posters stay valid.
+func (rt *runtime) thumbnails() *posterCache {
 	rt.postersOnce.Do(func() {
 		ffmpeg, _ := exec.LookPath("ffmpeg")
 		p := &posterCache{root: filepath.Join(rt.cfg.StateDir, "video-posters-v1"), ffmpeg: ffmpeg,
@@ -63,13 +99,66 @@ func (rt *runtime) videoPoster(u *user, path, cid string, size int64) (map[strin
 		rt.posters = p
 		go p.work()
 	})
-	p := rt.posters
+	return rt.posters
+}
+
+// cached returns a stored thumbnail and renews its place in the disk budget.
+func (p *posterCache) cached(key string) ([]byte, bool) {
+	file := filepath.Join(p.root, key+".jpg")
+	data, err := os.ReadFile(file)
+	if err != nil || !validPoster(data) {
+		return nil, false
+	}
+	_ = os.Chtimes(file, time.Now(), time.Now())
+	return data, true
+}
+
+// forget removes every thumbnail whose key starts with prefix.
+func (p *posterCache) forget(prefix string) {
+	matches, _ := filepath.Glob(filepath.Join(p.root, prefix+"*.jpg"))
+	for _, match := range matches {
+		_ = os.Remove(match)
+	}
+}
+
+// A shared drive's key carries a per-connection prefix so removing the
+// connection discards its thumbnails; the rest changes with the file's version.
+func networkThumbnailPrefix(userID, drive string) string {
+	return "n" + digest(userID + "\x00" + drive)[:16] + "-"
+}
+func networkThumbnailKey(userID, drive, path, version string) string {
+	return networkThumbnailPrefix(userID, drive) + digest(path + "\x00" + version)[:32]
+}
+
+// build makes a thumbnail now, for a source that already holds an open file.
+func (p *posterCache) build(job posterJob) ([]byte, error) {
+	data, _, err := p.generate(job)
+	if err == nil {
+		err = p.save(job.key, data)
+	}
+	return data, err
+}
+
+// videoPoster serves the video_poster operation, which now also serves photos:
+// the name is historical and old clients rely on it. The caller has resolved
+// path to cid in the user's own catalog; knowing a content ID alone grants no
+// access. A format this node cannot decode answers "unsupported" and the client
+// uses its own decoder.
+func (rt *runtime) videoPoster(u *user, path, cid string, size int64) (map[string]any, error) {
+	format, image := thumbnailFormat(path)
+	if format == "" || (image && size > posterImageBudget) {
+		return map[string]any{"status": "unsupported", "retry_after": 300}, nil
+	}
+	if size <= 0 || !validSharedCID(cid) {
+		return nil, fmt.Errorf("lifedrive.file.not_found")
+	}
+	p := rt.thumbnails()
 	key := digest(u.ID + "\x00" + cid)
 	answer := map[string]any{"content_id": cid, "status": "pending", "retry_after": 3}
-	if data, err := os.ReadFile(filepath.Join(p.root, key+".jpg")); err == nil && validPoster(data) {
-		answer["status"], answer["bytes"], answer["media_type"] = "ready", data, "image/jpeg"
-		_ = os.Chtimes(filepath.Join(p.root, key+".jpg"), time.Now(), time.Now())
-		return answer, nil
+	if data, ok := p.cached(key); ok {
+		reply := thumbnailReply(data)
+		reply["content_id"] = cid
+		return reply, nil
 	}
 	if p.ffmpeg == "" {
 		answer["status"], answer["retry_after"] = "unavailable", 300
@@ -96,7 +185,7 @@ func (rt *runtime) videoPoster(u *user, path, cid string, size int64) (map[strin
 		return answer, nil
 	}
 	select {
-	case p.jobs <- posterJob{key: key, cid: cid, format: format, size: size}:
+	case p.jobs <- posterJob{key: key, cid: cid, format: format, size: size, image: image}:
 		p.active[key] = time.Time{}
 	default:
 		answer["retry_after"] = 10
@@ -132,6 +221,7 @@ func (p *posterCache) work() {
 
 // FFmpeg gets a private, seekable loopback endpoint for one already-authorized
 // file. Only requested spans reach it; the phone receives just the JPEG.
+// A photo is decoded whole; a video is sampled, and never read past its budget.
 func (p *posterCache) generate(job posterJob) ([]byte, int64, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -173,13 +263,19 @@ func (p *posterCache) generate(job posterJob) ([]byte, int64, error) {
 				mu.Unlock()
 				return
 			}
-			count := min(int64(64*1024), end-start, posterReadBudget-read)
+			count := min(int64(64*1024), end-start, job.readBudget()-read)
 			if count <= 0 {
 				mu.Unlock()
 				cancel()
 				return
 			}
-			data, e := p.read(job.cid, start, count)
+			var data []byte
+			var e error
+			if job.read != nil {
+				data, e = job.read(start, count)
+			} else {
+				data, e = p.read(job.cid, start, count)
+			}
 			read += int64(len(data))
 			mu.Unlock()
 			if e != nil || len(data) == 0 || int64(len(data)) > count {
@@ -197,21 +293,38 @@ func (p *posterCache) generate(job posterJob) ([]byte, int64, error) {
 	go func() { _ = server.Serve(listener) }()
 	defer server.Close()
 	var output *posterOutput
-	// Prefer a frame after an opening fade. Very short clips fall back to
-	// their first frame, within the same total time and source-byte budgets.
-	for _, at := range []string{"1", "0"} {
+	// A photo has one frame. A video prefers a frame after an opening fade, and
+	// very short clips fall back to their first frame, within the same total
+	// time and source-byte budgets.
+	attempts, maxAlloc, scale := []string{"1", "0"}, "67108864", "scale=320:320:force_original_aspect_ratio=decrease"
+	if job.image {
+		attempts, maxAlloc = []string{""}, "268435456"
+		// EXIF orientation is applied here, not left to the FFmpeg build.
+		if job.format == "jpeg_pipe" {
+			if prefix, e := p.readJob(job, 0, min(job.size, 65536)); e == nil {
+				scale = orientationFilter(exifOrientation(prefix)) + scale
+			}
+		}
+	}
+	for _, at := range attempts {
 		output = &posterOutput{}
 		args := []string{
-			"-nostdin", "-hide_banner", "-loglevel", "error", "-max_alloc", "67108864",
+			"-nostdin", "-hide_banner", "-loglevel", "error", "-max_alloc", maxAlloc,
 			"-threads", "1", "-filter_threads", "1", "-protocol_whitelist", "http,tcp",
-			"-rw_timeout", "5000000", "-probesize", "2097152", "-analyzeduration", "2000000",
-			"-f", job.format}
+			"-rw_timeout", "5000000", "-probesize", "2097152", "-analyzeduration", "2000000"}
+		if job.image && job.format == "jpeg_pipe" {
+			args = append(args, "-noautorotate")
+		}
+		args = append(args, "-f", job.format)
 		if job.format == "mov" {
 			args = append(args, "-enable_drefs", "0")
 		}
-		args = append(args, "-ss", at, "-i", "http://"+listener.Addr().String()+token,
+		if at != "" {
+			args = append(args, "-ss", at)
+		}
+		args = append(args, "-i", "http://"+listener.Addr().String()+token,
 			"-map", "0:v:0", "-an", "-sn", "-dn", "-frames:v", "1",
-			"-vf", "scale=320:320:force_original_aspect_ratio=decrease", "-threads", "1",
+			"-vf", scale, "-threads", "1",
 			"-c:v", "mjpeg", "-q:v", "4", "-f", "image2pipe", "pipe:1")
 		cmd := exec.CommandContext(ctx, p.ffmpeg, args...)
 		cmd.Stdout, cmd.Stderr = output, io.Discard
@@ -229,6 +342,56 @@ func (p *posterCache) generate(job posterJob) ([]byte, int64, error) {
 		return nil, read, fmt.Errorf("poster unavailable")
 	}
 	return output.data, read, nil
+}
+
+func (p *posterCache) readJob(job posterJob, start, count int64) ([]byte, error) {
+	if job.read != nil {
+		return job.read(start, count)
+	}
+	return p.read(job.cid, start, count)
+}
+
+// exifOrientation reads tag 0x0112 from a JPEG's first bytes; 1 when absent.
+func exifOrientation(prefix []byte) int {
+	if len(prefix) < 4 || prefix[0] != 0xFF || prefix[1] != 0xD8 {
+		return 1
+	}
+	for i := 2; i+4 <= len(prefix) && prefix[i] == 0xFF; {
+		marker, length := prefix[i+1], int(prefix[i+2])<<8|int(prefix[i+3])
+		if marker == 0xDA || length < 2 || i+2+length > len(prefix) {
+			return 1
+		}
+		if segment := prefix[i+4 : i+2+length]; marker == 0xE1 && len(segment) >= 14 && string(segment[:6]) == "Exif\x00\x00" {
+			tiff := segment[6:]
+			var order binary.ByteOrder = binary.LittleEndian
+			if string(tiff[:2]) == "MM" {
+				order = binary.BigEndian
+			} else if string(tiff[:2]) != "II" {
+				return 1
+			}
+			ifd := int(order.Uint32(tiff[4:8]))
+			if ifd < 8 || ifd+2 > len(tiff) {
+				return 1
+			}
+			for n, entry := 0, ifd+2; n < int(order.Uint16(tiff[ifd:ifd+2])) && entry+12 <= len(tiff); n, entry = n+1, entry+12 {
+				if order.Uint16(tiff[entry:entry+2]) == 0x0112 {
+					if value := int(order.Uint16(tiff[entry+8 : entry+10])); value >= 1 && value <= 8 {
+						return value
+					}
+					return 1
+				}
+			}
+			return 1
+		}
+		i += 2 + length
+	}
+	return 1
+}
+
+// orientationFilter turns pixels upright for an EXIF orientation, with a
+// trailing comma when it adds a filter.
+func orientationFilter(orientation int) string {
+	return map[int]string{2: "hflip,", 3: "hflip,vflip,", 4: "vflip,", 5: "transpose=0,", 6: "transpose=1,", 7: "transpose=3,", 8: "transpose=2,"}[orientation]
 }
 
 func posterRange(header string, size int64) (int64, int64, bool, error) {

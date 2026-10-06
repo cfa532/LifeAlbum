@@ -169,6 +169,22 @@ device-manager permission. A rename changes the label only. Settings calls this
 field **Device name** and keeps the local saved credential label synchronized
 with the node and My devices.
 
+## Thumbnails (photos, videos and shared drives)
+
+One engine (`thumbnails.go`) makes the small cover for personal files and for
+network drives, photos and videos alike, only when a file is first viewed (nothing
+is generated at upload). It has one format table, one FFmpeg pipeline, one disk
+cache and one reply shape (`status`, JPEG `bytes`, `media_type`), so both native
+apps decode a single answer. `video_poster` keeps its historical name and now also
+serves photos (JPEG, PNG, WebP, GIF, TIFF; a still is decoded whole, up to 256 MiB,
+with its EXIF orientation applied by the service). `network.preview` returns the
+same shape for a share's files. Formats FFmpeg cannot decode (such as HEIC) answer
+`unsupported`/`unavailable`, and the phone then uses its own decoder. A shared
+drive's thumbnail is keyed by connection, path and file version, survives restarts,
+needs no SMB session once stored, and is discarded when the connection is removed.
+The rest of this section describes the video case, which is queued the same way for
+photos of personal files.
+
 ## Shared video posters
 
 The identity service requires `ffmpeg` on its PATH for shared video posters.
@@ -178,8 +194,7 @@ Requests use the existing authenticated household transport. The entry opens
 the caller's current drive path and validates its content ID before serving
 anything from the cache; a supplied CID never grants access to another drive.
 
-Generation is queued after video upload and on the first poster request for an
-existing video. One background worker uses native `MFGetData` reads through a
+Generation is queued on the first poster request for a video, not after upload. One background worker uses native `MFGetData` reads through a
 private loopback range endpoint. It never calls `RunMApp` and never holds the
 household request open while decoding. All authorized devices for the same drive
 reuse the result. A move or rename retains the cache key; changing the content

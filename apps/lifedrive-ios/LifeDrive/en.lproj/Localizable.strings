@@ -1089,6 +1089,7 @@
 "The node returned a different identity." = "The node returned a different identity.";
 "The node returned an incomplete listing." = "The node returned an incomplete listing.";
 "The node returned an incomplete or different file range." = "The node returned an incomplete or different file range.";
+"The node returned an invalid thumbnail." = "The node returned an invalid thumbnail.";
 "The node returned an invalid video poster." = "The node returned an invalid video poster.";
 "The node returned an unexpected photo upload address." = "The node returned an unexpected photo upload address.";
 "The node returned an unreadable reply." = "The node returned an unreadable reply.";
@@ -1150,6 +1151,7 @@
 "This file is still being prepared on your node. Try sharing it shortly." = "This file is still being prepared on your node. Try sharing it shortly.";
 "This file no longer exists" = "This file no longer exists";
 "This file type does not have a browser preview. You can download it to open it in another app." = "This file type does not have a browser preview. You can download it to open it in another app.";
+"This file’s contents have changed." = "This file’s contents have changed.";
 "This folder" = "This folder";
 "This folder could not be read. Choose it again." = "This folder could not be read. Choose it again.";
 "This folder is empty" = "This folder is empty";

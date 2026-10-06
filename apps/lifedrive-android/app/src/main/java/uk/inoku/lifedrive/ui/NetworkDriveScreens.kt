@@ -37,30 +37,6 @@ import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.*
 import uk.inoku.lifedrive.core.*
 
-/**
- * A preview from the file's embedded thumbnail or the node's own derivative; never a whole movie.
- * A photo with neither is read once, and that complete original is kept as its download.
- */
-internal suspend fun networkCover(model: AppModel, held: Credential, item: DriveObject): Bitmap? {
-    val image = item.mime.startsWith("image/")
-    val video = item.mime.startsWith("video/")
-    var result: Bitmap? = null
-    if (image && item.size > 0) {
-        val part = NetworkMedia.reader(model.context, held, item, retain = true)(0, minOf(item.size, 65536L).toInt())
-        result = exifThumbnail(part)
-        if (result == null && part.size.toLong() == item.size) result = decodeSampled(COVER_MAX_EDGE) { BitmapFactory.decodeByteArray(part, 0, part.size, it) }
-    }
-    if (result == null && (image || video)) {
-        val reply = try { NetworkMedia.call(HouseholdClient(held, model.context), "network.preview", item) }
-            catch (e: CancellationException) { throw e } catch (_: Exception) { null }
-        val bytes = reply?.takeIf { it.optString("status") == "ready" }?.let { runCatching { java.util.Base64.getDecoder().decode(it.getString("data")) }.getOrNull() }
-        if (bytes != null) result = decodeSampled(COVER_MAX_EDGE) { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, it) }
-    }
-    currentCoroutineContext().ensureActive()
-    if (result == null && image && item.size in 1..(128L * 1024 * 1024)) result = decodedCover(model.localCopy(item, reportProgress = false))
-    return result
-}
-
 /** A linked location occupies the same slot as a regular folder, with a drive icon so it is recognizable without a separate section. */
 @Composable internal fun NetworkDriveTile(drive: NetworkDrive, grid: Boolean, canManage: Boolean, enabled: Boolean,
                                          open: () -> Unit, rename: () -> Unit, remove: () -> Unit) {

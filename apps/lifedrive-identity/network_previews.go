@@ -1,37 +1,35 @@
 package main
 
 import (
-	"encoding/base64"
 	"errors"
 	"io"
-	"os/exec"
-	"path"
-	"strings"
 
 	"github.com/hirochachacha/go-smb2"
 )
 
-// Produce only a small derivative. FFmpeg reads bounded ranges through the
+// A shared drive's thumbnail comes from the same engine and disk cache as a
+// personal file's (thumbnails.go). FFmpeg reads bounded ranges through the
 // private loopback bridge; the original stays on SMB and is never staged whole.
-func networkPreview(file *smb2.File, remote, version string) (any, error) {
+// A format the engine cannot decode answers "unavailable" and the client uses
+// its own decoder.
+func networkPreview(thumbs *posterCache, key string, file *smb2.File, remote, version string) (any, error) {
 	info, err := file.Stat()
 	if err != nil || !info.Mode().IsRegular() || networkVersion(info) != version {
 		return nil, errors.New("The file changed. Refresh the folder and download again.")
 	}
-	format := map[string]string{".mov": "mov", ".mp4": "mov", ".m4v": "mov", ".mkv": "matroska", ".webm": "matroska", ".avi": "avi", ".jpg": "jpeg_pipe", ".jpeg": "jpeg_pipe", ".png": "png_pipe", ".webp": "webp_pipe", ".gif": "gif", ".tif": "tiff_pipe", ".tiff": "tiff_pipe"}[strings.ToLower(path.Ext(remote))]
-	ffmpeg, err := exec.LookPath("ffmpeg")
-	if format == "" || err != nil {
+	format, image := thumbnailFormat(remote)
+	if format == "" || thumbs.ffmpeg == "" || (image && info.Size() > posterImageBudget) {
 		return map[string]any{"status": "unavailable"}, nil
 	}
-	cache := &posterCache{ffmpeg: ffmpeg, read: func(_ string, start, count int64) ([]byte, error) {
-		data := make([]byte, int(count))
-		n, e := file.ReadAt(data, start)
-		if errors.Is(e, io.EOF) {
-			e = nil
-		}
-		return data[:n], e
-	}}
-	data, _, err := cache.generate(posterJob{format: format, size: info.Size()})
+	data, err := thumbs.build(posterJob{key: key, format: format, size: info.Size(), image: image,
+		read: func(start, count int64) ([]byte, error) {
+			data := make([]byte, int(count))
+			n, e := file.ReadAt(data, start)
+			if errors.Is(e, io.EOF) {
+				e = nil
+			}
+			return data[:n], e
+		}})
 	if err != nil {
 		return map[string]any{"status": "unavailable"}, nil
 	}
@@ -39,5 +37,5 @@ func networkPreview(file *smb2.File, remote, version string) (any, error) {
 	if err != nil || networkVersion(after) != version {
 		return nil, errors.New("The file changed. Refresh the folder and download again.")
 	}
-	return map[string]any{"status": "ready", "data": base64.StdEncoding.EncodeToString(data)}, nil
+	return thumbnailReply(data), nil
 }

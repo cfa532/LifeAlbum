@@ -182,13 +182,15 @@ actor ThumbnailStore {
             if isVideo { activeVideos += 1 }
             defer { activeDownloads -= 1; if isVideo { activeVideos -= 1 } }
             if object.previewKind == "image" {
-                image = await remoteImage(of: object, client: client, prefetch: prefetch)
+                let remote = await remoteImage(of: object, client: client, prefetch: prefetch)
+                image = remote.image
+                if let wait = remote.retryAfter { retryDelay = wait }
             } else {
                 // The node's ffmpeg poster covers what a 2 MiB AVFoundation read
                 // cannot: an index or first frame beyond the budget, and MKV/WebM/AVI.
                 // Android and the browser use only this poster. A poster the node is
                 // still making is awaited, not replaced by a second download.
-                let node = await Self.nodePoster(of: object, client: client)
+                let node = await Self.nodeThumbnail(of: object, client: client)
                 if let poster = node.image {
                     image = poster
                 } else if node.pending {
@@ -208,11 +210,15 @@ actor ThumbnailStore {
         return image
     }
 
-    private func remoteImage(of object: DriveObject, client: DriveClient, prefetch: Bool) async -> UIImage? {
+    /// A cover for a photo: its embedded thumbnail, else the node's, made once from
+    /// bounded ranges of the original. Only when the node cannot decode the format
+    /// is the whole original downloaded and decoded here. `retryAfter` is set when
+    /// the node is still making it.
+    private func remoteImage(of object: DriveObject, client: DriveClient, prefetch: Bool) async -> (image: UIImage?, retryAfter: TimeInterval?) {
         let expectedGeneration = generation
-        guard object.size > 0 else { return nil }
+        guard object.size > 0 else { return (nil, nil) }
         if let cached = await FileCache.shared.completedCopy(of: object) {
-            return await Self.preview(at: cached, kind: "image")
+            return (await Self.preview(at: cached, kind: "image"), nil)
         }
         let expectedScope = HouseholdStore.cacheKey("media")
         // A JPEG/PNG/HEIC is not guaranteed to contain an embedded thumbnail.
@@ -222,9 +228,9 @@ actor ThumbnailStore {
         let file = directory.appendingPathComponent("image")
         defer { try? FileManager.default.removeItem(at: directory) }
         do { try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true) }
-        catch { return nil }
+        catch { return (nil, nil) }
         guard FileManager.default.createFile(atPath: file.path, contents: nil),
-              let handle = try? FileHandle(forWritingTo: file) else { return nil }
+              let handle = try? FileHandle(forWritingTo: file) else { return (nil, nil) }
         defer { try? handle.close() }
         var prefix = Data()
         var offset: Int64 = 0
@@ -236,20 +242,31 @@ actor ThumbnailStore {
             // subsequent ranges avoid a signed round trip for every 128 KiB.
             let count = min(offset == 0 ? 64 * 1024 : 512 * 1024, limit - offset)
             guard let part = try? await DownloadedContentCache.shared.fileRange(object, client: client, offset: offset, count: Int(count)),
-                  !part.isEmpty, part.count <= Int(count) else { return nil }
-            do { try handle.write(contentsOf: part) } catch { return nil }
+                  !part.isEmpty, part.count <= Int(count) else { return (nil, nil) }
+            do { try handle.write(contentsOf: part) } catch { return (nil, nil) }
             offset += Int64(part.count)
             if prefix.count < 1024 * 1024 {
                 prefix.append(part)
-                if let image = Self.embeddedImage(in: prefix) { return image }
+                if let image = Self.embeddedImage(in: prefix) { return (image, nil) }
+            }
+            if offset == Int64(part.count), offset < object.size {
+                // The first bytes held no thumbnail: ask the node before reading further.
+                // A failed request retries later; it never turns into a whole-file download.
+                do {
+                    switch try await client.nodeThumbnail(for: object) {
+                    case .ready(let data): if let image = Self.imagePreview(in: data) { return (image, nil) }
+                    case .pending(let wait): return (nil, wait)
+                    case .unavailable: break
+                    }
+                } catch { return (nil, Task.isCancelled ? nil : 60) }
             }
         }
-        guard offset == object.size, !Task.isCancelled else { return nil }
+        guard offset == object.size, !Task.isCancelled else { return (nil, nil) }
         let image = await Self.preview(at: file, kind: "image")
         if image != nil, !Task.isCancelled, expectedGeneration == generation, DriveClient.validSharedCID(object.contentID) {
             await FileCache.shared.adopt(file, as: object, expectedScope: expectedScope)
         }
-        return image
+        return (image, nil)
     }
 
     /// A prefix may contain a complete EXIF preview, but decoding the prefix
@@ -283,9 +300,13 @@ actor ThumbnailStore {
         return UIImage(cgImage: pixels)
     }
 
-    private nonisolated static func nodePoster(of object: DriveObject, client: DriveClient) async -> (image: UIImage?, pending: Bool, retryAfter: TimeInterval) {
-        guard let reply = try? await client.videoPoster(for: object) else { return (nil, false, 60) }
-        return (reply.data.flatMap { imagePreview(in: $0) }, reply.pending, reply.retryAfter)
+    private nonisolated static func nodeThumbnail(of object: DriveObject, client: DriveClient) async -> (image: UIImage?, pending: Bool, retryAfter: TimeInterval) {
+        guard let reply = try? await client.nodeThumbnail(for: object) else { return (nil, false, 60) }
+        switch reply {
+        case .ready(let data): return (imagePreview(in: data), false, 60)
+        case .pending(let wait): return (nil, true, wait)
+        case .unavailable: return (nil, false, 300)
+        }
     }
 
     private nonisolated static func partialVideo(of object: DriveObject, client: DriveClient, byteLimit: Int, prefetch: Bool) async -> UIImage? {

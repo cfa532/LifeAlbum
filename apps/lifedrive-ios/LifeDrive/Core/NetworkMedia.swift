@@ -149,8 +149,9 @@ final class NetworkPreviewStore: ObservableObject {
                 }
             }
             if result == nil && (source.entry.isImage || source.entry.isVideo) {
-                if let reply = try? await source.call("network.preview"),
-                   let encoded = reply["data"]?.stringValue, let data = Data(base64Encoded: encoded) {
+                // The node's thumbnail, the same answer a personal file gets.
+                // A failed request ends this attempt and is retried later; it never becomes a whole-file download.
+                if case .ready(let data) = try NodeThumbnail.parse(try await source.call("network.preview")) {
                     result = ThumbnailStore.imagePreview(in: data)
                 }
             }

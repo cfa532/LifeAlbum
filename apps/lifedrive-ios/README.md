@@ -100,11 +100,13 @@ are cache hits too. Media bytes still require their normal authorized reads.
 
 Rows show image/video/document previews using the same cover rendering as Files.
 Folders always use the standard folder icon. Image covers share Files’ complete
-embedded-JPEG decoder and full-image thumbnail fallback; incomplete image prefixes
-are never cached as covers. Unsupported items retain file-type icons. Visible preview
-work is limited to two requests. The service creates bounded 320-pixel derivatives
-with FFmpeg, reading SMB ranges through a private loopback bridge, and keeps at most
-128 derivatives in memory. No original movie is downloaded for a thumbnail.
+embedded-JPEG decoder and the same node thumbnail request (`NodeThumbnail`); incomplete
+image prefixes are never cached as covers. Unsupported items retain file-type icons.
+Visible preview work is limited to two requests. The node creates the 320-pixel
+derivative with FFmpeg, reading SMB ranges through a private loopback bridge, and stores
+it on disk, so each file is slow at most once. Only a format the node cannot decode is
+downloaded whole (up to 128 MiB) and decoded on the phone. No original movie is
+downloaded for a thumbnail.
 
 Network media uses the same fullscreen gallery, native pager, photo zoom view,
 video controls, auto-hiding file information, long-press actions, and swipe-down
@@ -223,8 +225,11 @@ ImageIO decodes being cached as blank/incomplete previews. The v3 cache namespac
 regenerates those older derivatives. Speculative neighbors remain capped at
 512 KiB. Videos use an AVFoundation resource loader with a 2 MiB visible budget,
 512 KiB speculative budget and an eight-second deadline; no whole-video fallback.
-A video first asks the node for its shared ffmpeg poster (`video_poster`, the only
-source Android and the browser use), which downloads no video bytes and also covers
+A photo whose first 64 KiB hold no embedded thumbnail asks the node for its thumbnail
+(the same `video_poster` answer, made once on first view and kept) before any larger
+read; only a format the node cannot decode is downloaded whole and decoded here, and a
+node still making it is awaited using `retry_after`. A video first asks the node for its
+shared ffmpeg poster (`video_poster`, the only source Android and the browser use), which downloads no video bytes and also covers
 indexes or first frames beyond that budget and MKV/WebM/AVI. The AVFoundation read
 runs only when the node has no poster; a poster still pending is awaited using the
 node's `retry_after`.

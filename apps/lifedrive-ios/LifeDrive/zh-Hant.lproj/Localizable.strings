@@ -1089,6 +1089,7 @@
 "The node returned a different identity." = "節點傳回了不同的身分。";
 "The node returned an incomplete listing." = "節點傳回了不完整的清單。";
 "The node returned an incomplete or different file range." = "節點傳回了不完整或不同的檔案範圍。";
+"The node returned an invalid thumbnail." = "節點傳回了無效的縮圖。";
 "The node returned an invalid video poster." = "節點傳回了無效的影片封面。";
 "The node returned an unexpected photo upload address." = "節點傳回了非預期的照片上傳位址。";
 "The node returned an unreadable reply." = "節點傳回了無法讀取的回應。";
@@ -1150,6 +1151,7 @@
 "This file is still being prepared on your node. Try sharing it shortly." = "節點仍在準備此檔案。請稍後再分享。";
 "This file no longer exists" = "此檔案已不存在";
 "This file type does not have a browser preview. You can download it to open it in another app." = "此檔案類型不支援瀏覽器預覽。你可以下載後在其他 App 中開啟。";
+"This file’s contents have changed." = "此檔案的內容已更改。";
 "This folder" = "此資料夾";
 "This folder could not be read. Choose it again." = "無法讀取此資料夾，請重新選擇。";
 "This folder is empty" = "此資料夾是空的";

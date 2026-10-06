@@ -1428,5 +1428,7 @@
   "Read shared files over Wi-Fi or mobile data through your node. Your node must be reachable and able to connect to the server.": "透過節點，使用 Wi-Fi 或行動數據讀取共用檔案。手機必須能連線至節點，節點也必須能連線至共用伺服器。",
   "Camera access is needed to scan the pairing code.": "需要相機權限才能掃描配對碼。",
   "Scan QR code": "掃描 QR Code",
-  "Scan the QR code shown after installation or open its saved PNG on your computer. You can also paste the private invitation or import the identity file.": "掃描安裝完成後顯示的 QR Code，或在電腦上開啟儲存的 PNG 圖片。你也可以貼上私人邀請或匯入身分檔案。"
+  "Scan the QR code shown after installation or open its saved PNG on your computer. You can also paste the private invitation or import the identity file.": "掃描安裝完成後顯示的 QR Code，或在電腦上開啟儲存的 PNG 圖片。你也可以貼上私人邀請或匯入身分檔案。",
+  "This file’s contents have changed.": "此檔案的內容已更改。",
+  "The node returned an invalid thumbnail.": "節點傳回了無效的縮圖。"
 }

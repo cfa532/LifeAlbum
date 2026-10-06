@@ -153,11 +153,14 @@ clears what no longer applies. Listings survive relaunch (at most 128 snapshots 
 32 MiB on disk; 24 folders and 40,000 entries in memory). The folder and the New
 connection form live in the application model, so rotating the phone keeps both.
 
-**Previews and viewing.** Rows use Files' covers. A photo takes its embedded EXIF
-thumbnail from the first 64 KiB, then the node's 320-pixel derivative (`network.preview`,
-FFmpeg reading SMB ranges; an original movie is never downloaded for a poster), then the
-whole original up to 128 MiB, which is kept as the download. A cover the node cannot make
-is not asked for again this session. Text documents show their opening lines. Neighbor
+**Previews and viewing.** Rows use Files' covers, and personal (IPFS) files and shared
+drives take the same path (`NodeThumbnail`, one `imageCover`): a photo's embedded EXIF
+thumbnail from the first 64 KiB, then the node's 320-pixel thumbnail, made once on first
+view from bounded ranges of the original and stored on the node (`video_poster` and
+`network.preview` share one answer; an original movie is never downloaded for a poster).
+Only a format the node cannot decode is downloaded whole, up to 128 MiB, and decoded on the
+phone; that original is kept as the download. A cover the node cannot make is not asked for
+again this session. Text documents show their opening lines. Neighbor
 prefetching is off for network drives and the gallery reads only the page on screen.
 Photos, PDFs and text open from a downloaded copy; video and audio stream through
 `MediaDataSource` ranges, seeking included, and each range is kept on disk so replaying

@@ -75,7 +75,6 @@ type service struct {
 	commitWake            chan struct{}
 	migrating             map[string]bool
 	networkBusy           int
-	networkPreviews       map[string]any
 	networkDiscoveryBusy  bool
 	networkDiscoveryCache *networkDiscoveryResult
 }

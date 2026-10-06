@@ -1089,6 +1089,7 @@
 "The node returned a different identity." = "ノードが別のIDを返しました。";
 "The node returned an incomplete listing." = "ノードが不完全な一覧を返しました。";
 "The node returned an incomplete or different file range." = "ノードが不完全または異なるファイル範囲を返しました。";
+"The node returned an invalid thumbnail." = "ノードが無効なサムネイルを返しました。";
 "The node returned an invalid video poster." = "ノードが無効な動画サムネイルを返しました。";
 "The node returned an unexpected photo upload address." = "ノードから予期しない写真アップロード先が返されました。";
 "The node returned an unreadable reply." = "ノードが読み取れない応答を返しました。";
@@ -1150,6 +1151,7 @@
 "This file is still being prepared on your node. Try sharing it shortly." = "ノードでこのファイルを準備中です。しばらくしてから共有してください。";
 "This file no longer exists" = "このファイルは存在しません";
 "This file type does not have a browser preview. You can download it to open it in another app." = "この形式はブラウザでプレビューできません。ダウンロードして別のアプリで開けます。";
+"This file’s contents have changed." = "このファイルの内容が変更されました。";
 "This folder" = "このフォルダ";
 "This folder could not be read. Choose it again." = "このフォルダを読み取れません。選び直してください。";
 "This folder is empty" = "このフォルダは空です";

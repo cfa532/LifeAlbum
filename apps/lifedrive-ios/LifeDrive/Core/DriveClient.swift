@@ -269,25 +269,14 @@ actor DriveClient {
         return try await pagedListing("trash_list", requireComplete: true)
     }
 
-    /// Shared, authenticated poster. A pending reply queues work on the node;
-    /// this request never downloads the video or waits for a decoder.
-    func videoPoster(for object: DriveObject) async throws -> (data: Data?, retryAfter: Double, pending: Bool) {
-        guard household != nil, !object.contentID.isEmpty else { return (nil, 300, false) }
-        let reply = try await run("video_poster", ["path": object.readPath, "content_id": object.contentID])
-        guard reply["status"]?.stringValue == "ready" else {
-            return (nil, min(300, max(3, Double(reply["retry_after"]?.intValue ?? 30))),
-                    reply["status"]?.stringValue == "pending")
-        }
-        guard reply["content_id"]?.stringValue == object.contentID else {
-            throw HouseholdError(L("This video's contents have changed."))
-        }
-        let data: Data?
-        if case .bytes(let bytes) = reply["bytes"] { data = bytes }
-        else { data = reply["bytes"]?.stringValue.flatMap { Data(base64Encoded: $0) } }
-        guard let data, !data.isEmpty, data.count <= 128 * 1024 else {
-            throw HouseholdError(L("The node returned an invalid video poster."))
-        }
-        return (data, 0, false)
+    /// The node's shared, authenticated thumbnail for a video or photo. A pending
+    /// reply queues work on the node; this request never downloads the file or
+    /// waits for a decoder. The operation is named for the videos it first
+    /// served; it makes photo thumbnails too.
+    func nodeThumbnail(for object: DriveObject) async throws -> NodeThumbnail {
+        guard household != nil, !object.contentID.isEmpty else { return .unavailable }
+        return try NodeThumbnail.parse(try await run("video_poster", ["path": object.readPath, "content_id": object.contentID]),
+                                       contentID: object.contentID)
     }
 
     /// Household catalog files use the node's immutable /ipfs/<cid> gateway.

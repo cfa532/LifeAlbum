@@ -119,6 +119,9 @@
 "Camera access is needed to scan the browser code." = "掃描瀏覽器配對碼需要相機權限。";
 "Camera unavailable" = "相機無法使用";
 "Cancel" = "取消";
+"Cancel {0}" = "取消 {0}";
+"Cancellation pending. It will retry when you reopen the app." = "正在等待取消確認。重新開啟應用程式時會重試取消。";
+"Cancellation pending. Return to this page to retry." = "正在等待取消確認。返回此頁面時會重試取消。";
 "Cannot create download file." = "無法建立下載檔案。";
 "Cannot list shared folders. You can still enter a share name manually." = "無法列出共用檔案夾。您仍可手動輸入共用名稱。";
 "Cannot list this folder." = "無法列出此檔案夾。";
@@ -869,6 +872,7 @@
 "Saving your profile in the background…" = "正在背景儲存個人資料…";
 "Saving {0} file{1} to {2}. You can leave this screen." = "正在將 {0} 個檔案儲存到 {2}。你可以離開此頁面。";
 "Saving {0} on your node…" = "正在節點上儲存 {0}…";
+"Saving {0}. Upload is complete." = "正在儲存 {0}。上傳已完成。";
 "Saving {0}…" = "正在儲存 {0}…";
 "Saving…" = "正在儲存…";
 "Scan again" = "重新掃描";
@@ -1136,6 +1140,7 @@
 "This file changed on the node. Keep your local copy and resolve the conflict before saving." = "節點上的檔案已變更。請保留本機副本並在儲存前解決衝突。";
 "This file changed while preparing the backup. The next scan will check the oldest files again." = "準備備份時此檔案發生變更，下次掃描將重新檢查最早的檔案。";
 "This file could not be opened from LifeDrive." = "無法從樂盤開啟此檔案。";
+"This file has already finished uploading. It may still be saving on the server, so it could not be cancelled." = "此檔案已上傳完成，伺服器可能仍在儲存，因此無法取消。";
 "This file has an invalid name." = "此檔案的名稱無效。";
 "This file has no confirmed content version yet" = "此檔案尚無已確認的內容版本";
 "This file is still being prepared on your node. Try sharing it shortly." = "節點仍在準備此檔案。請稍後再分享。";
@@ -1232,9 +1237,11 @@
 "Updates" = "App 更新";
 "Upgrade command copied to clipboard." = "升級指令已複製到剪貼簿。";
 "Upload a file or create a folder." = "上傳檔案或建立資料夾。";
+"Upload cancelled." = "上傳已取消。";
 "Upload complete" = "上傳完成";
 "Upload failed file again" = "重新上傳失敗的檔案";
 "Upload files" = "上傳檔案";
+"Upload is complete. The server is saving the file." = "上傳已完成。伺服器正在儲存檔案。";
 "Upload link" = "上傳連結";
 "Upload link created" = "上傳連結已建立";
 "Upload link password" = "上傳連結密碼";

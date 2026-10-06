@@ -9,7 +9,6 @@ import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -70,6 +69,7 @@ import java.io.File
     var syncedRoute by rememberSaveable { mutableStateOf("") }
     val syncedState = rememberSaveableStateHolder()
     val snackbar = remember { SnackbarHostState() }
+    var showingUploads by remember { mutableStateOf(false) }
     var approving by remember { mutableStateOf<org.json.JSONObject?>(null) }
     var previewActionItem by remember { mutableStateOf<DriveObject?>(null) }
     var previewAction by remember { mutableStateOf("") }
@@ -107,20 +107,36 @@ import java.io.File
                     2 -> SettingsScreen(model) { route = it }
                 }
             }
-            if ((model.busy && model.transfer.isNotEmpty()) || model.uploadsRunning) Surface(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(12.dp),
+            if ((model.busy && model.transfer.isNotEmpty()) || model.uploadItems.isNotEmpty()) Surface(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(12.dp),
                 shape = MaterialTheme.shapes.large, color = colors.surfaceContainerHigh, shadowElevation = 6.dp) {
                 Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                     val foreground = model.busy && model.transfer.isNotEmpty()
                     Text(if (foreground) model.transfer else model.uploadStatus, Modifier.weight(1f).padding(horizontal = 12.dp), style = MaterialTheme.typography.bodySmall)
-                    // Background uploads have no Pause, as on iOS; only foreground work can be cancelled here.
                     if (foreground) TextButton(onClick = model::cancel) { Text(L("Cancel")) }
+                    if (model.uploadItems.isNotEmpty()) TextButton(onClick = { showingUploads = true }) { Text(L("Uploads")) }
                 }
             }
             // Floated over every page so a device manager sees the request wherever the app is, as on iOS.
             pendingApproval?.let { request -> ApprovalButton(request, Modifier.align(Alignment.BottomCenter)) { approving = request } }
         }
     }
+    if (showingUploads) AlertDialog(onDismissRequest = { showingUploads = false },
+        title = { Text(L("Uploads")) },
+        text = {
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 400.dp)) {
+                items(model.uploadItems, key = { it.id }) { upload ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+                            Text(upload.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(upload.status, style = MaterialTheme.typography.bodySmall)
+                        }
+                        if (upload.cancellable) TextButton(onClick = { model.cancelUpload(upload.id) }) { Text(L("Cancel")) }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { showingUploads = false }) { Text(L("Close")) } })
     approving?.let { request ->
         AlertDialog(onDismissRequest = { approving = null }, title = { Text(L("Approve this device?")) },
             text = { Text(L("“{0}” is asking to use your drive. Approve only if it shows the match code {1}.", request.optString("label", L("New device")), request.optString("verification_code"))) },
@@ -489,7 +505,6 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
         }
     }
     val uploader = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments(), ::uploadSelected)
-    val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(), ::uploadSelected)
     val all = model.listing(area, deleted)
     LaunchedEffect(query, snapshotContents, path, area, all) {
         contentMatches = emptySet(); skipped = 0
@@ -539,8 +554,7 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
             // pull-to-refresh already has its own indicator.
             if (searching) CircularProgressIndicator(Modifier.padding(12.dp).size(20.dp), strokeWidth = 2.dp)
             if (!deleted && area == "files") {
-                IconButton(onClick = { photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }, enabled = model.identity != null && !model.busy) { Icon(Icons.Outlined.AddPhotoAlternate, L("Upload photos and videos")) }
-                IconButton(onClick = { uploader.launch(arrayOf("*/*")) }, enabled = model.identity != null && !model.busy) { Icon(Icons.Outlined.NoteAdd, L("Upload files")) }
+                IconButton(onClick = { uploader.launch(arrayOf("*/*")) }, enabled = model.identity != null && !model.busy) { Icon(Icons.Outlined.Add, L("Add files")) }
             }
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, L("File options")) }

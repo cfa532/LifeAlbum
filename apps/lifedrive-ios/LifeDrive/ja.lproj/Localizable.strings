@@ -119,6 +119,9 @@
 "Camera access is needed to scan the browser code." = "ブラウザのコードを読み取るにはカメラへのアクセスが必要です。";
 "Camera unavailable" = "カメラを利用できません";
 "Cancel" = "キャンセル";
+"Cancel {0}" = "{0}をキャンセル";
+"Cancellation pending. It will retry when you reopen the app." = "キャンセルの確認待ちです。アプリを開き直すと再試行します。";
+"Cancellation pending. Return to this page to retry." = "キャンセルの確認待ちです。このページに戻ると再試行します。";
 "Cannot create download file." = "ダウンロード先のファイルを作成できません。";
 "Cannot list shared folders. You can still enter a share name manually." = "共有フォルダを表示できません。共有名を手動で入力できます。";
 "Cannot list this folder." = "このフォルダを表示できません。";
@@ -869,6 +872,7 @@
 "Saving your profile in the background…" = "プロフィールをバックグラウンドで保存中…";
 "Saving {0} file{1} to {2}. You can leave this screen." = "{0}個のファイルを {2} に保存中です。この画面を閉じてもかまいません。";
 "Saving {0} on your node…" = "{0} をノードに保存中…";
+"Saving {0}. Upload is complete." = "{0}を保存中です。アップロードは完了しました。";
 "Saving {0}…" = "{0}を保存中…";
 "Saving…" = "保存中…";
 "Scan again" = "再スキャン";
@@ -1136,6 +1140,7 @@
 "This file changed on the node. Keep your local copy and resolve the conflict before saving." = "ノード上のファイルが変更されました。ローカルコピーを保持し、競合を解決してから保存してください。";
 "This file changed while preparing the backup. The next scan will check the oldest files again." = "バックアップ準備中にファイルが変更されました。次回のスキャンで古いファイルから再確認します。";
 "This file could not be opened from LifeDrive." = "LePanからこのファイルを開けませんでした。";
+"This file has already finished uploading. It may still be saving on the server, so it could not be cancelled." = "このファイルのアップロードは完了しています。サーバーで保存中の可能性があるため、キャンセルできませんでした。";
 "This file has an invalid name." = "ファイル名が無効です。";
 "This file has no confirmed content version yet" = "このファイルには確認済みの内容バージョンがありません";
 "This file is still being prepared on your node. Try sharing it shortly." = "ノードでこのファイルを準備中です。しばらくしてから共有してください。";
@@ -1232,9 +1237,11 @@
 "Updates" = "アプリの更新";
 "Upgrade command copied to clipboard." = "更新コマンドをクリップボードにコピーしました。";
 "Upload a file or create a folder." = "ファイルをアップロードするかフォルダを作成してください。";
+"Upload cancelled." = "アップロードをキャンセルしました。";
 "Upload complete" = "アップロード完了";
 "Upload failed file again" = "失敗したファイルを再アップロード";
 "Upload files" = "ファイルをアップロード";
+"Upload is complete. The server is saving the file." = "アップロードは完了しました。サーバーでファイルを保存しています。";
 "Upload link" = "アップロードリンク";
 "Upload link created" = "アップロードリンクを作成しました";
 "Upload link password" = "アップロードリンクのパスワード";

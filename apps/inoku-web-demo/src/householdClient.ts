@@ -180,12 +180,13 @@ function readOnlyNodeOperation(op: string) {
 // of base64 inside it, which made a 4 MiB chunk a 7.5 MB request. The signed
 // body names its SHA-256. Only a node that advertised `binary_chunks` in its
 // upload_begin reply understands that.
-export async function householdCall<T = Record<string, unknown>>(op: string, values: Record<string, string> = {}, chunk?: Uint8Array, binaryChunk = false): Promise<T> {
+export async function householdCall<T = Record<string, unknown>>(op: string, values: Record<string, string> = {}, chunk?: Uint8Array, binaryChunk = false, signal?: AbortSignal): Promise<T> {
   startNodeConnection();
-  try { return await nodeRequest(readOnlyNodeOperation(op), () => householdCallOnce<T>(op,values,chunk,binaryChunk)) }
-  catch(error){if(error instanceof ContentChanged && ["identity.get","content.state"].includes(op))return householdCallOnce<T>(op,values,chunk,binaryChunk);throw error}
+  try { return await nodeRequest(readOnlyNodeOperation(op), () => householdCallOnce<T>(op,values,chunk,binaryChunk,signal)) }
+  catch(error){if(error instanceof ContentChanged && ["identity.get","content.state"].includes(op))return householdCallOnce<T>(op,values,chunk,binaryChunk,signal);throw error}
 }
-async function householdCallOnce<T>(op:string,values:Record<string,string>,chunk?:Uint8Array,binaryChunk=false):Promise<T> {
+async function householdCallOnce<T>(op:string,values:Record<string,string>,chunk?:Uint8Array,binaryChunk=false,signal?:AbortSignal):Promise<T> {
+  signal?.throwIfAborted();
   const current = saved;
   if (!current) throw new Error(t("Pair this browser from your mobile app first."));
   if (current.binding && current.expiresAt && current.expiresAt <= Date.now()) {
@@ -210,13 +211,13 @@ async function householdCallOnce<T>(op:string,values:Record<string,string>,chunk
   if (current.invitation.transport === "leither") {
     await useNode(current.invitation.node_id);
     const sealed = sealHousehold(current.invitation.node_id,current.invitation.transport_key??"",{body:raw,device_key:current.publicKey,signature:base64url(signature)});
-    const result=sealed.open(await runPublic<{nonce:string;data:string}>("household_request", {packet:sealed.packet}, body.chunk_sha256&&chunk?[chunk]:[]));
+    const result=sealed.open(await runPublic<{nonce:string;data:string}>("household_request", {packet:sealed.packet}, body.chunk_sha256&&chunk?[chunk]:[], signal));
     return acceptResponse<T>(current, result, sent);
   }
   let response: Response;
   try { response = await fetch(`${endpoint.origin}/v1/request`, { method: "POST", credentials: "omit", redirect: "error", cache: "no-store",
-    headers: { "Content-Type": "application/json", "X-LifeDrive-Key": current.publicKey, "X-LifeDrive-Signature": base64url(new Uint8Array(signature)) }, body: raw, signal: AbortSignal.timeout(60000) }); }
-  catch (error) { throw new NodeTransportError(String(error)); }
+    headers: { "Content-Type": "application/json", "X-LifeDrive-Key": current.publicKey, "X-LifeDrive-Signature": base64url(new Uint8Array(signature)) }, body: raw, signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(60000)]) : AbortSignal.timeout(60000) }); }
+  catch (error) { if (signal?.aborted) throw signal.reason; throw new NodeTransportError(String(error)); }
   nodeResponded(householdScope());
   const result = await response.json();
   if (!response.ok) result.success = false;

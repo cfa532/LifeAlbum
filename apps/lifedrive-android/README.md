@@ -135,6 +135,9 @@ cached by account and content ID. Plain text, Markdown, CSV, JSON, configuration
 and common source files are supported; empty or unreadable content retains its
 document icon. Compact list rows retain their icon, as on iOS.
 
+Files has one **Add** button opening Android’s system document picker for photos,
+videos and other files, with multiple selection supported.
+
 Files uploads are stored as individual WorkManager jobs, outside the screen's
 busy state. Picker read access is retained until a private durable copy is ready.
 Jobs survive navigation and app process recreation, wait for connectivity, and
@@ -143,6 +146,17 @@ every queued job restarts when LifeDrive returns to the foreground, including jo
 that exhausted their automatic retries. Failed jobs waiting in retry backoff get
 a fresh attempt on return; active transfers and newly queued work are kept.
 Saved payloads and upload checkpoints remain available across these retries.
+Tap **Uploads** in the progress bar to cancel an individual active or waiting
+item; the upload notification also offers **Cancel**. Cancellation is recorded
+without waiting for the batch-copy queue and checked before each chunk and the
+final save request. The transition to saving and the cancellation marker share
+one gate: after saving starts, Cancel is removed from the row and notification.
+A stale Cancel action reports that uploading has finished and saving is underway.
+The app checks the server's abort response: `aborted` confirms cancellation;
+`staged`/`committed` means the server has already accepted the file and it remains
+on the drive. An uncertain response keeps the cancellation marker and checkpoint,
+shows cancellation pending, and retries the abort on foregrounding. It never
+resumes that upload. Other queued uploads continue.
 The Android share receiver shows **Preparing…** only while securing access to
 the incoming file or copying it from the sending app. Once WorkManager has
 accepted the upload, it says **Uploads queued. You can leave the app.** and

@@ -77,7 +77,9 @@ final class AppModel: ObservableObject {
     private var isForeground = false
     /// Files picked for upload and not yet confirmed, for this identity. See
     /// PendingUploads.swift.
-    private var uploadQueue: [PendingUpload] = []
+    @Published private(set) var uploadQueue: [PendingUpload] = []
+    private var activeUpload: (id: UUID, task: Task<DriveObject?, Error>)?
+    @Published private(set) var savingUploads: Set<UUID> = []
     private var uploadWorker: Task<Void, Never>?
     private var hasStarted = false
     @Published var sharedFileLink: SharedFileLink?
@@ -104,9 +106,8 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Active transfers, keyed by the name being sent, so the files screen can
-    /// show progress without the upload owning a view.
-    @Published private(set) var transfers: [String: Double] = [:]
+    /// Progress uses job IDs so files with the same name remain independent.
+    @Published private(set) var transfers: [UUID: Double] = [:]
 
     private(set) var client: DriveClient?
     private var backupClient: DriveClient?
@@ -1384,6 +1385,51 @@ final class AppModel: ObservableObject {
         await runUploads()
     }
 
+    /// The main actor serializes Cancel with the final-save transition.
+    func cancelUpload(_ id: UUID) {
+        guard let scope = identity?.cacheIdentity,
+              let index = uploadQueue.firstIndex(where: { $0.id == id }) else { return }
+        guard !savingUploads.contains(id) else {
+            message = L("This file has already finished uploading. It may still be saving on the server, so it could not be cancelled.")
+            return
+        }
+        uploadQueue[index].cancellationRequested = true
+        PendingUploads.save(uploadQueue, scope: scope)
+        transfers[id] = nil
+        if activeUpload?.id == id { activeUpload?.task.cancel() }
+        Task { await runUploads() }
+    }
+
+    private func beginUploadSave(_ id: UUID, scope: String, generation: UInt64) throws {
+        try Task.checkCancellation()
+        guard scope == identity?.cacheIdentity, generation == contentGeneration,
+              let index = uploadQueue.firstIndex(where: { $0.id == id }),
+              uploadQueue[index].cancellationRequested != true else { throw CancellationError() }
+        savingUploads.insert(id)
+        uploadQueue[index].completionRequested = true
+        PendingUploads.save(uploadQueue, scope: scope)
+    }
+
+    private func resolveUploadCancellation(_ job: PendingUpload, client: DriveClient, scope: String) async {
+        let result: UploadCancellationResult
+        if let checkpoint = job.checkpoint {
+            result = await client.abortUpload(checkpoint, completionRequested: job.completionRequested ?? true)
+        } else {
+            result = job.completionRequested == true ? .saving : .cancelled
+        }
+        guard scope == identity?.cacheIdentity else { return }
+        switch result {
+        case .cancelled:
+            finishUpload(job, scope: scope)
+            showToast(L("Upload cancelled."))
+        case .saving:
+            finishUpload(job, scope: scope)
+            message = L("This file has already finished uploading. It may still be saving on the server, so it could not be cancelled.")
+        case .pending:
+            break // Keep the cancellation marker and handle for foreground retry.
+        }
+    }
+
     /// One worker at a time. A caller arriving while it runs waits for it; the
     /// worker reads the queue as it goes, so the new files are sent too.
     private func runUploads() async {
@@ -1411,27 +1457,51 @@ final class AppModel: ObservableObject {
         defer { autoSync.endUserWrite() }
         let expectedGeneration = contentGeneration
         var committed = false
-        while let job = uploadQueue.first, !Task.isCancelled, scope == identity?.cacheIdentity {
+        var attemptedCancellations: Set<UUID> = []
+        while let job = uploadQueue.first(where: { !attemptedCancellations.contains($0.id) }), !Task.isCancelled, scope == identity?.cacheIdentity {
+            if job.cancellationRequested == true {
+                attemptedCancellations.insert(job.id)
+                await resolveUploadCancellation(job, client: client, scope: scope)
+                committed = true
+                continue
+            }
             let file = PendingUploads.stagedFile(job, scope: scope)
             guard FileManager.default.fileExists(atPath: file.path) else {
                 finishUpload(job, scope: scope)
                 continue
             }
-            let name = job.name
-            transfers[name] = 0
-            defer { transfers[name] = nil }
-            do {
-                let stored = try await client.upload(
+            transfers[job.id] = 0
+            defer {
+                transfers[job.id] = nil
+                activeUpload = nil
+                savingUploads.remove(job.id)
+            }
+            let transfer = Task { [weak self] in
+                try await client.upload(
                     file, into: job.parentPath, kind: job.kind, resuming: job.checkpoint,
                     checkpoint: { [weak self] checkpoint in
                         await self?.saveUploadCheckpoint(checkpoint, for: job.id, scope: scope, generation: expectedGeneration)
                     },
+                    beforeComplete: { [weak self] in
+                        guard let self else { throw CancellationError() }
+                        try await self.beginUploadSave(job.id, scope: scope, generation: expectedGeneration)
+                    },
                     progress: { fraction in
                         Task { @MainActor [weak self] in
-                            guard let self, self.contentGeneration == expectedGeneration else { return }
-                            self.transfers[name] = fraction
+                            guard let self, self.contentGeneration == expectedGeneration,
+                                  self.activeUpload?.id == job.id,
+                                  self.uploadQueue.contains(where: { $0.id == job.id && $0.cancellationRequested != true }) else { return }
+                            self.transfers[job.id] = fraction
                         }
                     })
+            }
+            activeUpload = (job.id, transfer)
+            do {
+                let stored = try await withTaskCancellationHandler {
+                    try await transfer.value
+                } onCancel: {
+                    transfer.cancel()
+                }
                 guard expectedGeneration == contentGeneration, !Task.isCancelled else { break }
                 if let stored {
                     if ["image", "video"].contains(stored.previewKind) {
@@ -1451,6 +1521,14 @@ final class AppModel: ObservableObject {
                 }
                 finishUpload(job, scope: scope)
             } catch {
+                if scope == identity?.cacheIdentity,
+                   let cancelled = uploadQueue.first(where: { $0.id == job.id && $0.cancellationRequested == true }) {
+                    attemptedCancellations.insert(job.id)
+                    // The per-file task has unwound; this worker is not cancelled.
+                    await resolveUploadCancellation(cancelled, client: client, scope: scope)
+                    committed = true
+                    continue
+                }
                 if Self.isConnectionFailure(error) || Self.wasCancelled(error) || !isForeground {
                     // Interrupted, not refused: the job and its checkpoint stay,
                     // and the upload continues when the app is back in front.
@@ -1465,7 +1543,9 @@ final class AppModel: ObservableObject {
 
     private func saveUploadCheckpoint(_ checkpoint: UploadCheckpoint?, for id: UUID, scope: String, generation: UInt64) {
         guard generation == contentGeneration else { return }
-        guard scope == identity?.cacheIdentity, let index = uploadQueue.firstIndex(where: { $0.id == id }) else { return }
+        guard scope == identity?.cacheIdentity else { return }
+        // A cancellation marker keeps this record alive for a late begin reply.
+        guard let index = uploadQueue.firstIndex(where: { $0.id == id }) else { return }
         uploadQueue[index].checkpointGeneration = generation
         uploadQueue[index].checkpoint = checkpoint
         PendingUploads.save(uploadQueue, scope: scope)

@@ -126,6 +126,32 @@ function uploadClient() {
   return uploadRpcClient;
 }
 
+// A dedicated transport per cancellable request keeps AbortController scoped
+// to this upload. hprose still owns serialization and response decoding.
+async function cancellableRPC<T>(entry: string, request: Record<string, unknown>, args: unknown[], signal: AbortSignal, timeout = 45000): Promise<T> {
+  signal.throwIfAborted();
+  refuseCredentials();
+  const url = `${nodeUrl()}/webapi/`;
+  const rpc = hprose.Client.create(url, ["RunMApp"]);
+  rpc.timeout = timeout;
+  rpc.afterFilter.use(async (bytes, context) => {
+    let response: Response;
+    try {
+      response = await fetch(url, {
+        method: "POST", credentials: "omit", cache: "no-store",
+        body: Uint8Array.from(bytes).buffer,
+        signal: AbortSignal.any([signal, AbortSignal.timeout(context.timeout || timeout)]),
+      });
+    } catch (error) {
+      if (signal.aborted) throw signal.reason;
+      throw new NodeTransportError(String(error));
+    }
+    if (!response.ok) throw new Error(`${response.status}:${response.statusText}`);
+    return new Uint8Array(await response.arrayBuffer());
+  });
+  return await rpc.RunMApp(entry, request, args) as T;
+}
+
 // crypto.randomUUID and crypto.subtle are secure-context APIs: on a plain
 // http:// origin they are undefined, and calling one throws before a request
 // ever leaves the page. This client is meant to run exactly there -- a node
@@ -152,14 +178,14 @@ function requestId() {
 // owner, and the identity file needed a secure origin for WebCrypto -- which a
 // node cannot offer without routing every byte through a gateway.
 const objectVersions=new Map<string,{logical_id:string;expected_revision:string}>();
-async function run<T>(entry: string, values: Record<string, unknown> = {}, args: unknown[] = [], binaryChunk = false): Promise<T> {
+async function run<T>(entry: string, values: Record<string, unknown> = {}, args: unknown[] = [], binaryChunk = false, signal?: AbortSignal): Promise<T> {
   const fields: Record<string, string> = {};
   for (const [key, value] of Object.entries(values)) fields[key] = String(value);
   const chunk = args[0] instanceof Uint8Array ? args[0] : undefined;
   const scope=`${householdScope()}:${householdGeneration()}:${fields.storage_area??"files"}:`;
   const path=fields.source_path??fields.trash_path??fields.path;
   if(["object_move","object_copy","object_trash","object_purge","trash_restore"].includes(entry)&&path)Object.assign(fields,objectVersions.get(scope+path)??{});
-  const result=await householdCall<T>(entry, fields, chunk, binaryChunk);
+  const result=await householdCall<T>(entry, fields, chunk, binaryChunk, signal);
   const data=result as {objects?:Array<Record<string,unknown>>;object?:Record<string,unknown>};
   for(const row of [...(data.objects??[]),...(data.object?[data.object]:[])])if(row.logical_id&&row.revision)objectVersions.set(scope+String(row.trash_path??row.path),{logical_id:String(row.logical_id),expected_revision:String(row.revision)});
   return result;
@@ -176,7 +202,7 @@ export async function probeLeitherNode(nodeID: string) {
   if (await rpc.GetVar("", "hostid") !== nodeID) throw new NodeTransportError(t("Node unavailable"));
 }
 
-export async function runPublic<T>(entry: string, values: Record<string, unknown> = {}, args: unknown[] = []): Promise<T> {
+export async function runPublic<T>(entry: string, values: Record<string, unknown> = {}, args: unknown[] = [], signal?: AbortSignal): Promise<T> {
   if (!nodeUrl()) throw new NodeTransportError(t("Node unavailable"));
   requireLeitherRuntime();
   const request = {
@@ -188,8 +214,10 @@ export async function runPublic<T>(entry: string, values: Record<string, unknown
   };
   let envelope: Envelope<T>;
   const scope = householdScope();
-  try { envelope = (await client().RunMApp(entry, request, args)) as Envelope<T>; }
+  try { envelope = signal ? await cancellableRPC<Envelope<T>>(entry, request, args, signal) : (await client().RunMApp(entry, request, args)) as Envelope<T>; }
   catch (error) {
+    if (signal?.aborted) throw signal.reason;
+    if (error instanceof NodeTransportError) throw error;
     const message = error instanceof Error ? error.message : String(error);
     if (message !== "error" && !/timeout/i.test(message)) { nodeResponded(scope); throw error; }
     throw new NodeTransportError(message);
@@ -329,13 +357,51 @@ export async function listLeitherObjects(path = "/", options: { recursive?: bool
 export async function listLeitherTrash(area:StorageArea="files") {return pagedObjects("trash_list",{storage_area:area})}
 export async function searchLeither(query:string,area:StorageArea="files") {return {objects:await pagedObjects("drive_search",{query,storage_area:area}),truncated:false}}
 
+export type UploadCancellationResult = "cancelled" | "saving" | "pending";
+export type UploadCancellationTicket = {
+  uploadID: string; size: number; completionRequested: boolean;
+} & ({ kind: "owner"; scope: string; generation: string; scratchMID: string } |
+     { kind: "link"; node: string; token: string; viewer: string; password_hash: string });
+type UploadLifecycle = { checkpoint?: (ticket: UploadCancellationTicket) => void; saving?: () => void };
+export class CancelledUpload extends Error {
+  constructor(public result: UploadCancellationResult, public ticket: UploadCancellationTicket) { super("Upload cancellation"); }
+}
+
+export async function confirmUploadCancellation(ticket: UploadCancellationTicket): Promise<UploadCancellationResult> {
+  try {
+    let reply: {state?: string};
+    if(ticket.kind === "owner") {
+      if(ticket.scope !== householdScope() || ticket.generation !== householdGeneration()) return "pending";
+      reply = await run("upload_abort", {content_generation:ticket.generation, upload_id:ticket.uploadID, scratch_mid:ticket.scratchMID}, [], false, AbortSignal.timeout(10000));
+    } else {
+      if(ticket.node !== nodeUrl()) return "pending";
+      reply = await runPublic("link_upload_abort", {token:ticket.token, viewer:ticket.viewer, password_hash:ticket.password_hash, upload_id:ticket.uploadID}, [], AbortSignal.timeout(10000));
+    }
+    if(reply.state === "aborted") return "cancelled";
+    if(reply.state === "staged" || reply.state === "committed") return "saving";
+  } catch(error) {
+    if(ticket.kind === "link" && !ticket.completionRequested && error instanceof Error && error.message === "lifedrive.upload.expired") return "cancelled";
+    if(ticket.kind === "owner" && error instanceof Error && error.message === "upload expired or belongs to another device") {
+      if(!ticket.completionRequested) return "cancelled";
+      try {
+        const status = await run<{next_offset:number}>("upload_status", {content_generation:ticket.generation,upload_id:ticket.uploadID}, [], false, AbortSignal.timeout(10000));
+        if(status.next_offset === ticket.size) return "saving";
+      } catch { /* Keep an uncertain cancellation for a later retry. */ }
+    }
+  }
+  return "pending";
+}
+
 export async function uploadToLeither(
   file: File,
   item: { parentPath: string; kind: string },
   onProgress?: (progress: number) => void,
+  signal?: AbortSignal,
+  lifecycle: UploadLifecycle = {},
 ): Promise<RemoteObject> {
+  signal?.throwIfAborted();
   requireLeitherRuntime();
-  const generation=householdGeneration();
+  const generation=householdGeneration(), scope=householdScope();
   const begun = await run<{
     upload_id: string;
     scratch_mid: string;
@@ -353,9 +419,11 @@ export async function uploadToLeither(
     // Marks the staging MiMei this upload writes into, so two uploads running
     // at once cannot share one.
     upload_token: freshToken(),
-  });
+  }, [], false, signal);
   const uploadId = begun.upload_id;
   const scratchMid = begun.scratch_mid;
+  const ticket: UploadCancellationTicket = {kind:"owner",scope,generation,uploadID:uploadId,scratchMID:scratchMid,size:file.size,completionRequested:false};
+  lifecycle.checkpoint?.(ticket);
   // A node that takes binary chunks starts at its own chunk size and adapts within what it
   // advertises: doubling after a request under 1.5 s, halving after one over 4 s. The earlier
   // rule wanted a reply under 500 ms, which no request achieves, so large files stayed small.
@@ -371,13 +439,16 @@ export async function uploadToLeither(
   let offset = 0;
   onProgress?.(1);
   try {
+    signal?.throwIfAborted();
     while (offset < file.size) {
+      signal?.throwIfAborted();
       const bytes = new Uint8Array(await file.slice(offset, Math.min(file.size, offset + chunkSize)).arrayBuffer());
+      signal?.throwIfAborted();
       const chunkStartedAt = performance.now();
       const written = await run<{ next_offset: number }>("upload_write", { content_generation:generation,
         upload_id: uploadId,
         offset: String(offset),
-      }, [bytes], binary);
+      }, [bytes], binary, signal);
       const nextOffset = Number(written.next_offset);
       if (!Number.isSafeInteger(nextOffset) || nextOffset <= offset || nextOffset > file.size) {
         throw new Error("lifedrive.upload.invalid_offset");
@@ -390,6 +461,9 @@ export async function uploadToLeither(
       }
       onProgress?.(Math.max(2, Math.min(95, Math.round((offset / Math.max(1, file.size)) * 95))));
     }
+    signal?.throwIfAborted();
+    lifecycle.saving?.();
+    ticket.completionRequested=true;lifecycle.checkpoint?.(ticket);
     const completed = await run<{ object: RemoteObject }>("upload_complete", { content_generation:generation,
       upload_id: uploadId,
       scratch_mid: scratchMid,
@@ -397,10 +471,11 @@ export async function uploadToLeither(
       size: String(file.size),
       mime_type: file.type || "application/octet-stream",
       kind: item.kind,
-    });
+    }, [], false, signal);
     onProgress?.(100);
     return completed.object;
   } catch (error) {
+    if(signal?.aborted) throw new CancelledUpload(await confirmUploadCancellation(ticket), ticket);
     try { await run("upload_abort", { content_generation:generation, upload_id: uploadId, scratch_mid: scratchMid }); } catch { /* best-effort cleanup */ }
     throw error;
   }
@@ -415,18 +490,22 @@ export async function uploadOverLink(
   token: string,
   password: string,
   onProgress?: (progress: number) => void,
+  signal?: AbortSignal,
+  lifecycle: UploadLifecycle = {},
 ): Promise<{ display_name: string; plaintext_size: number; uploads_used: number; max_uploads: number; held_for_owner?: boolean }> {
+  signal?.throwIfAborted();
   requireLeitherRuntime();
   const credentials = {
     token, viewer: viewerToken(),
     password_hash: await sharePasswordDigest(token, password),
   };
-  const call = async <T>(entry: string, values: Record<string, unknown>, args: unknown[] = []) => {
+  const call = async <T>(entry: string, values: Record<string, unknown>, args: unknown[] = [], requestSignal: AbortSignal | null | undefined = signal) => {
+    requestSignal?.throwIfAborted();
     const request = {
       aid: LIFEDRIVE_APP_ID, ver: LIFEDRIVE_APP_VERSION, api_version: API_VERSION,
       request_id: requestId(), ...credentials, ...values,
     };
-    const envelope = (await uploadClient().RunMApp(entry, request, args)) as Envelope<T>;
+    const envelope = requestSignal ? await cancellableRPC<Envelope<T>>(entry, request, args, requestSignal, 600000) : (await uploadClient().RunMApp(entry, request, args)) as Envelope<T>;
     if (!envelope || envelope.success !== true || envelope.data === undefined) {
       throw new Error(envelope?.error?.code || "lifedrive.remote.unavailable");
     }
@@ -435,6 +514,8 @@ export async function uploadOverLink(
   const begun = await call<{ upload_id: string; chunk_size: number; min_chunk_size?: number; max_chunk_size?: number }>(
     "link_upload_begin", { name: file.name, size: String(file.size) });
   const uploadId = begun.upload_id;
+  const ticket: UploadCancellationTicket = {kind:"link",node:nodeUrl(),...credentials,uploadID:uploadId,size:file.size,completionRequested:false};
+  lifecycle.checkpoint?.(ticket);
   const minChunkSize = Math.max(64 * 1024, Math.min(1024 * 1024, Math.floor(Number(begun.min_chunk_size) || 256 * 1024)));
   const maxChunkSize = Math.max(minChunkSize, Math.min(4 * 1024 * 1024, Math.floor(Number(begun.max_chunk_size) || 4 * 1024 * 1024)));
   let chunkSize = Math.max(minChunkSize, Math.min(maxChunkSize, Math.floor(Number(begun.chunk_size) || 1024 * 1024)));
@@ -443,8 +524,11 @@ export async function uploadOverLink(
   // An interrupted transfer must release the node's temp file, exactly as
   // uploadToLeither does: nothing else closes a transfer that never completes.
   try {
+    signal?.throwIfAborted();
     while (offset < file.size) {
+      signal?.throwIfAborted();
       const bytes = new Uint8Array(await file.slice(offset, Math.min(file.size, offset + chunkSize)).arrayBuffer());
+      signal?.throwIfAborted();
       const startedAt = performance.now();
       const written = await call<{ next_offset: number }>("link_upload_write", {
         upload_id: uploadId, offset: String(offset),
@@ -459,12 +543,16 @@ export async function uploadOverLink(
       else if (duration > 3000) chunkSize = Math.max(minChunkSize, Math.floor(chunkSize / 2));
       onProgress?.(Math.max(2, Math.min(95, Math.round((offset / Math.max(1, file.size)) * 95))));
     }
+    signal?.throwIfAborted();
+    lifecycle.saving?.();
+    ticket.completionRequested=true;lifecycle.checkpoint?.(ticket);
     const stored = await call<{ display_name: string; plaintext_size: number; uploads_used: number; max_uploads: number; held_for_owner?: boolean }>(
       "link_upload_complete", { upload_id: uploadId, name: file.name, size: String(file.size) });
     onProgress?.(100);
     return stored;
   } catch (error) {
-    try { await call("link_upload_abort", { upload_id: uploadId }); } catch { /* best-effort cleanup */ }
+    if(signal?.aborted) throw new CancelledUpload(await confirmUploadCancellation(ticket), ticket);
+    try { await call("link_upload_abort", { upload_id: uploadId }, [], null); } catch { /* best-effort cleanup */ }
     throw error;
   }
 }

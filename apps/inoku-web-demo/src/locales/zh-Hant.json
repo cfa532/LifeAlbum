@@ -1417,5 +1417,12 @@
   "Delete connection?": "刪除連線？",
   "Rename connection": "重新命名連線",
   "Changes only the name shown in Files.": "僅更改「檔案」中顯示的名稱。",
-  "Enter a shorter, valid alias.": "請輸入較短的有效別名。"
+  "Enter a shorter, valid alias.": "請輸入較短的有效別名。",
+  "Upload cancelled.": "上傳已取消。",
+  "Cancel {0}": "取消 {0}",
+  "Saving {0}. Upload is complete.": "正在儲存 {0}。上傳已完成。",
+  "Upload is complete. The server is saving the file.": "上傳已完成。伺服器正在儲存檔案。",
+  "This file has already finished uploading. It may still be saving on the server, so it could not be cancelled.": "此檔案已上傳完成，伺服器可能仍在儲存，因此無法取消。",
+  "Cancellation pending. It will retry when you reopen the app.": "正在等待取消確認。重新開啟應用程式時會重試取消。",
+  "Cancellation pending. Return to this page to retry.": "正在等待取消確認。返回此頁面時會重試取消。"
 }

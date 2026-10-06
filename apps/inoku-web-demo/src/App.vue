@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t, language, languageOptions, setLanguage } from "./i18n";
-import { computed, markRaw, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, markRaw, nextTick, onBeforeUnmount, onMounted, ref, shallowReactive, watch } from "vue";
 import {
   ArchiveRestore, ArrowDownWideNarrow, ArrowLeft, ArrowRight, ArrowUpFromLine, ArrowUpNarrowWide, Camera, Check, ChevronDown, ChevronRight, CircleHelp,
   Clock3, Copy, Download, Ellipsis, File as FileIcon, FileArchive, FileAudio, FileCode2, FileImage,
@@ -10,7 +10,7 @@ import {
 } from "lucide-vue-next";
 import { deleteFileBlob, getFileBlob, LIFEDRIVE_APP_ID, loadDriveState, putFileBlob, saveDriveState } from "./driveStorage";
 import { forgetHousehold, isNodeId, linkedNodeId, needsPlainHTTP, nodeUrl } from "./leitherRuntime";
-import { fetchNodeFile, copyBackupToFiles, copyOnLeither, createShareOnLeither, fileContentUrl, uploadOverLink, openShare as resolveShareToken, openShareOnNode, shareContentUrl, createFolderOnLeither, getLeitherHealth, getOwnerProfile, getStorageSettings, LEITHER_NODE_URL, listLeitherObjects, searchLeither, listLeitherTrash, listSharesOnLeither, moveOnLeither, pinSharedFile, purgeOnLeither, readFromLeither, restoreOnLeither, revokeShareOnLeither, setOwnerProfile, setStorageMax, trashOnLeither, videoPoster, type RemoteObject, type ShareRecordRemote, type StorageArea, type StorageSettings, uploadProfileAvatar, uploadToLeither, randomId, listPendingDeliveries, acceptPendingDelivery, rejectPendingDelivery, type PendingDelivery } from "./leitherClient";
+import { CancelledUpload, confirmUploadCancellation, type UploadCancellationTicket, type UploadCancellationResult, fetchNodeFile, copyBackupToFiles, copyOnLeither, createShareOnLeither, fileContentUrl, uploadOverLink, openShare as resolveShareToken, openShareOnNode, shareContentUrl, createFolderOnLeither, getLeitherHealth, getOwnerProfile, getStorageSettings, LEITHER_NODE_URL, listLeitherObjects, searchLeither, listLeitherTrash, listSharesOnLeither, moveOnLeither, pinSharedFile, purgeOnLeither, readFromLeither, restoreOnLeither, revokeShareOnLeither, setOwnerProfile, setStorageMax, trashOnLeither, videoPoster, type RemoteObject, type ShareRecordRemote, type StorageArea, type StorageSettings, uploadProfileAvatar, uploadToLeither, randomId, listPendingDeliveries, acceptPendingDelivery, rejectPendingDelivery, type PendingDelivery } from "./leitherClient";
 import { beginBrowserPairing, finishBrowserPairing, forgetHouseholdDevice, householdBinding, householdCall, loadHousehold, HouseholdSessionEnded, householdGeneration, householdScope, ContentChanged, startNodeConnection, type HouseholdBinding } from "./householdClient";
 import { finishOpenTrace, traceStep } from "./openTrace";
 import { defaultBrowserName } from "./browserName";
@@ -23,7 +23,7 @@ type View = "files" | "search" | "synced" | "transfers" | "sharing" | "trash" | 
 type Kind = "folder" | "image" | "audio" | "video" | "pdf" | "file";
 type Modal = "folder" | "upload" | "rename" | "move" | "batchMove" | "share" | "requestFiles" | "shareAccess" | "backupPreview" | "update" | "help" | "profile" | "info" | "preview" | null;
 type Item = { id:string; name:string; kind:Kind; parentId:string|null; sizeBytes:number; size:string; modified:string; modifiedAt:number; detail:string; accent:string; protected:boolean; trashedAt?:number|null; originalParentId?:string|null; blobId?:string; mimeType?:string; remoteId?:string; trashPath?:string; demo?:boolean };
-type Transfer = { id:string; name:string; detail:string; progress:number; status:"active"|"paused"|"failed"|"complete"; kind:Kind; itemId?:string };
+type Transfer = { id:string; name:string; detail:string; progress:number; status:"active"|"paused"|"failed"|"complete"|"cancelling"; kind:Kind; itemId?:string; saving?:boolean; cancellation?:UploadCancellationTicket };
 type ShareRecord = { token:string; itemId:string; createdAt:number; expiresAt:number; maxDownloads:number; downloads:number; password?:string };
 type UserProfile = { mid:string; displayName:string; bio:string; avatarDataUrl:string; updatedAt:number };
 type State = { contentScope?:string; contentGeneration?:string; recovered?:Item[]; version:number; items:Item[]; transfers:Transfer[]; shares?:ShareRecord[]; profiles?:Record<string,UserProfile> };
@@ -118,7 +118,7 @@ const linkUploadPassword=ref("");
 // slice() is called on it during chunking. Carrying it on the row removes the
 // parallel array the list used to need, so removing a row cannot desynchronise
 // rows from files.
-type LinkUpload={file:File;name:string;size:number;status:"ready"|"sending"|"failed";progress:number;detail:string};
+type LinkUpload={file:File;name:string;size:number;status:"ready"|"sending"|"failed";progress:number;detail:string;controller?:AbortController;saving?:boolean;transferId?:string};
 const linkUploads=ref<LinkUpload[]>([]), linkUploadBusy=ref(false);
 // A share link is a visitor surface, not a way into the drive. This flag selects
 // the share-only view, so the owner's app shell is never rendered behind it.
@@ -181,7 +181,7 @@ const storageUsagePercent=computed(()=>storageSettings.value?.storage_max_bytes?
 // fixed 10 MB per percent, so it read full at 1 GB whatever the limit was. Without a known limit
 // (not an administrator, or not loaded yet) there is nothing to measure against, so it stays empty.
 const driveUsagePercent=computed(()=>storageSettings.value?.storage_max_bytes?Math.min(100,usedBytes.value/storageSettings.value.storage_max_bytes*100):0);
-const activeTransfers=computed(()=>transfers.value.filter(t=>t.status==="active"||t.status==="paused")), failedTransfers=computed(()=>transfers.value.filter(t=>t.status==="failed")), completeTransfers=computed(()=>transfers.value.filter(t=>t.status==="complete"));
+const activeTransfers=computed(()=>transfers.value.filter(t=>t.status==="active"||t.status==="paused"||t.status==="cancelling")), failedTransfers=computed(()=>transfers.value.filter(t=>t.status==="failed")), completeTransfers=computed(()=>transfers.value.filter(t=>t.status==="complete"));
 // The node this browser is bound to. Not LEITHER_NODE_URL: that is the origin
 // the page was served from, which for the shared client is the machine hosting
 // it rather than anybody's drive. useNode resolves the real one at pairing.
@@ -712,6 +712,7 @@ async function adoptPairing(binding:HouseholdBinding, refresh=true){
     // sidebar's storage bar needs the limit this reads.
     void loadStorageSettings();
   }
+  retryPendingCancellations();
 }
 // Said plainly and early. A secure page can reach no node, so every attempt
 // below would fail the same way with a different sentence.
@@ -829,34 +830,94 @@ async function saveProfile(){
   finally{profileSaving.value=false;profileSavePending.value=false}
 }
 async function signOutOwner(){stopPairing();stopInvitePoll();if(!demoMode)await forgetHouseholdDevice();forgetHousehold();pairLabel.value=defaultBrowserName();pairedBinding.value=null;devices.value=[];pendingDevices.value=[];members.value=[];sharedLinks.value=[];pendingDeliveries.value=[];ownerMid.value="";ownerSession.value=null;profile.value=null;storageSettings.value=null;storageLimitGb.value="";storageRestartRequired.value=false;authState.value="required";modal.value=null;selected.value=null;clearSelection();authError.value=""}
+const uploadControllers=shallowReactive(new Map<string,AbortController>());
+const checkingCancellations=new Set<string>();
+const pendingLinkCancellations=computed(()=>transfers.value.filter(transfer=>transfer.status==="cancelling"&&transfer.cancellation?.kind==="link"&&transfer.cancellation.token===activeShareToken.value&&!uploadControllers.has(transfer.id)));
+async function settleCancellation(transfer:Transfer,result:UploadCancellationResult){
+  if(result==="pending"){
+    updateTransfer(transfer.id,{status:"cancelling",detail:t("Cancellation pending. Return to this page to retry."),saving:false});
+    return;
+  }
+  if(result==="saving"){
+    updateTransfer(transfer.id,{status:"complete",progress:100,saving:false,cancellation:undefined,detail:t("Upload is complete. The server is saving the file.")});
+    notify(t("This file has already finished uploading. It may still be saving on the server, so it could not be cancelled."),6500);
+    if(transfer.itemId)void syncFromLeither();
+    return;
+  }
+  const local=transfer.itemId?items.value.find(item=>item.id===transfer.itemId&&!item.remoteId):undefined;
+  if(local)await purge(new Set([local.id])).catch(()=>{});
+  transfers.value=transfers.value.filter(entry=>entry.id!==transfer.id);
+  notify(t("Upload cancelled."));
+}
+async function retryCancellation(transfer:Transfer){
+  if(uploadControllers.has(transfer.id)||checkingCancellations.has(transfer.id))return;
+  checkingCancellations.add(transfer.id);
+  try{await settleCancellation(transfer,transfer.cancellation?await confirmUploadCancellation(transfer.cancellation):"cancelled")}
+  finally{checkingCancellations.delete(transfer.id)}
+}
+function retryPendingCancellations(){
+  if(document.visibilityState!=="visible")return;
+  for(const transfer of transfers.value.filter(row=>row.status==="cancelling")){
+    const ticket=transfer.cancellation;
+    if(shareVisit.value){
+      if(ticket?.kind!=="link"||ticket.token!==activeShareToken.value||ticket.node!==nodeUrl())continue;
+    }else if(ticket?.kind==="link"||authState.value!=="authenticated")continue;
+    void retryCancellation(transfer);
+  }
+}
+function cancelUpload(id:string){
+  const transfer=transfers.value.find(row=>row.id===id);if(!transfer)return;
+  if(transfer.saving){notify(t("This file has already finished uploading. It may still be saving on the server, so it could not be cancelled."));return}
+  updateTransfer(id,{status:"cancelling",detail:t("Cancellation pending. Return to this page to retry.")});
+  const controller=uploadControllers.get(id);
+  if(controller)controller.abort();else void retryCancellation(transfer);
+}
 async function runUploads(candidates:UploadCandidate[]){
   if(uploadRunning.value||!candidates.length)return false;
   const uploadGeneration=householdGeneration();
   uploadRunning.value=true;
   const jobs=candidates.map(candidate=>{const kind=fileKind(candidate.file.name,candidate.file.type);return{...candidate,kind,transfer:{id:`t_${randomId()}`,name:candidate.file.name,detail:t("{0} · Waiting to upload", formatSize(candidate.file.size)),progress:1,status:"active",kind} as Transfer}});
+  for(const job of jobs)uploadControllers.set(job.transfer.id,new AbortController());
   transfers.value.unshift(...jobs.map(job=>job.transfer));
   notify(t("{0} file{1} uploading in the background. Keep this page open until finished, especially for large files.", jobs.length, jobs.length===1?" is":"s are"),6500);
-  let completed=0,failed=0;
+  let completed=0,failed=0,cancelled=0;
   try{
     for(const {file,parentPath,parentId,kind,transfer} of jobs){
+      const controller=uploadControllers.get(transfer.id)!;
+      if(controller.signal.aborted){uploadControllers.delete(transfer.id);await settleCancellation(transfer,"cancelled");cancelled++;continue}
       const blobId=`blob_${randomId()}`,objectId=`file_${randomId()}`;
       let local:Item|null=null;
       updateTransfer(transfer.id,{detail:t("{0} · Preparing upload", formatSize(file.size))});
       try{
         await putFileBlob(blobId,file);
+        controller.signal.throwIfAborted();
         const ts=Date.now();
         local={id:objectId,name:file.name,kind,parentId,sizeBytes:file.size,size:formatSize(file.size),modified:t("Just now"),modifiedAt:ts,detail:t("Saved locally · Sending to LifeDrive"),accent:accent(kind),protected:false,blobId,mimeType:file.type};items.value.unshift(local);
         updateTransfer(transfer.id,{detail:t("{0} · Sending to LifeDrive", formatSize(file.size)),itemId:objectId});
         if(uploadGeneration!==householdGeneration()){recovered.value.push({...local,parentId:null});items.value=items.value.filter(item=>item.id!==local!.id);throw new ContentChanged()}
-        const remote=await uploadToLeither(file,{parentPath,kind},progress=>updateTransfer(transfer.id,{progress,detail:`${formatSize(file.size)} · ${progress>=95?t("Finalizing on your server"):t("Sending to LifeDrive")}`}));
+        const remote=await uploadToLeither(file,{parentPath,kind},progress=>updateTransfer(transfer.id,{progress,detail:`${formatSize(file.size)} · ${progress>=95?t("Finalizing on your server"):t("Sending to LifeDrive")}`}),controller.signal,{
+          checkpoint:ticket=>updateTransfer(transfer.id,{cancellation:{...ticket}}),
+          saving:()=>{controller.signal.throwIfAborted();updateTransfer(transfer.id,{saving:true,detail:t("Upload is complete. The server is saving the file.")})},
+        });
         remoteObjects.value[remote.object_id]=remote;Object.assign(local,{detail:t("Stored on LifeDrive · Direct Leither File path"),protected:true,remoteId:remote.object_id});
-        updateTransfer(transfer.id,{status:"complete",progress:100,detail:t("{0} · Stored on LifeDrive", formatSize(file.size))});completed++;
-      }catch(error){const code=error instanceof Error?error.message:"lifedrive.remote.unavailable";if(local)local.detail=t("Saved locally · LifeDrive upload failed");updateTransfer(transfer.id,{status:"failed",detail:t("{0}Upload failed · {1}", local?t("Saved locally · "):"", code)});failed++}
+        updateTransfer(transfer.id,{status:"complete",progress:100,saving:false,cancellation:undefined,detail:t("{0} · Stored on LifeDrive", formatSize(file.size))});completed++;
+      }catch(error){
+        if(controller.signal.aborted){
+          if(!local)await deleteFileBlob(blobId).catch(()=>{});
+          await settleCancellation(transfer,error instanceof CancelledUpload?error.result:"cancelled");
+          cancelled++;
+        }else{
+          const code=error instanceof Error?error.message:"lifedrive.remote.unavailable";
+          if(local)local.detail=t("Saved locally · LifeDrive upload failed");
+          updateTransfer(transfer.id,{status:"failed",saving:false,detail:t("{0}Upload failed · {1}", local?t("Saved locally · "):"", code)});failed++;
+        }
+      }finally{uploadControllers.delete(transfer.id)}
     }
   }finally{void refreshThumbnails();uploadRunning.value=false}
-  if(!failed)notify(t("{0} file{1} uploaded to LifeDrive.", completed, completed===1?"":"s"));
+  if(cancelled)void syncFromLeither();
+  if(!failed&&completed)notify(t("{0} file{1} uploaded to LifeDrive.", completed, completed===1?"":"s"));
   else if(completed)notify(t("{0} uploaded; {1} need{2} attention in Transfers.", completed, failed, failed===1?"s":""),5200);
-  else notify(t("{0} upload{1} failed. Open Transfers for details.", failed, failed===1?"":"s"),5200);
+  else if(failed)notify(t("{0} upload{1} failed. Open Transfers for details.", failed, failed===1?"":"s"),5200);
   return true;
 }
 async function upload(){
@@ -1072,6 +1133,7 @@ async function resolveShare(password:string){
       viewersUsed:resolved.share.viewers_used,maxViewers:resolved.share.max_viewers,
     };
     sharePasswordPrompt.value=false;shareAccessError.value="";linkUploadPassword.value=password;
+    retryPendingCancellations();
     // Any other shared file opens directly too: the browser shows or saves it
     // as it would the file itself. replace(), so Back leaves the link instead
     // of reopening it. Media stays on this page -- see sharedDirect.
@@ -1101,7 +1163,10 @@ function chooseLinkUploads(event:Event){
   input.value="";
 }
 function removeLinkUpload(index:number){
-  if(!linkUploadBusy.value)linkUploads.value.splice(index,1);
+  const row=linkUploads.value[index];if(!row)return;
+  if(row.saving)return;
+  if(row.transferId&&row.controller){cancelUpload(row.transferId);return}
+  linkUploads.value.splice(index,1);
 }
 async function sendLinkUploads(){
   if(linkUploadBusy.value)return;
@@ -1116,14 +1181,26 @@ async function sendLinkUploads(){
     const row=linkUploads.value.find(entry=>entry.status==="ready");
     if(!row)break;
     row.status="sending";row.detail=t("Sending");row.progress=0;
+    const controller=markRaw(new AbortController());row.controller=controller;
+    const transfer:Transfer={id:`t_${randomId()}`,name:row.name,kind:fileKind(row.name,row.file.type),status:"active",progress:0,detail:t("Sending")};
+    row.transferId=transfer.id;transfers.value.unshift(transfer);uploadControllers.set(transfer.id,controller);
     try{
-      const stored=await uploadOverLink(row.file,activeShareToken.value,linkUploadPassword.value,progress=>{row.progress=progress});
+      const stored=await uploadOverLink(row.file,activeShareToken.value,linkUploadPassword.value,progress=>{row.progress=progress;updateTransfer(transfer.id,{progress})},controller.signal,{
+        checkpoint:ticket=>updateTransfer(transfer.id,{cancellation:{...ticket}}),
+        saving:()=>{controller.signal.throwIfAborted();row.saving=true;row.detail=t("Upload is complete. The server is saving the file.");updateTransfer(transfer.id,{saving:true,detail:row.detail})},
+      });
+      updateTransfer(transfer.id,{status:"complete",progress:100,saving:false,cancellation:undefined,detail:t("Sent as {0}. It is waiting for the owner to accept it.",stored.display_name)});
       sent.push(stored.display_name);
       // A delivered file leaves the list: the toast reports it, and what remains
       // on screen is only what still needs the sender's attention.
-      linkUploads.value.splice(linkUploads.value.indexOf(row),1);
+      const index=linkUploads.value.indexOf(row);if(index>=0)linkUploads.value.splice(index,1);
       if(sharedVisitor.value)sharedVisitor.value.viewersUsed=stored.uploads_used;
     }catch(error){
+      if(controller.signal.aborted){
+        await settleCancellation(transfer,error instanceof CancelledUpload?error.result:"cancelled");
+        const index=linkUploads.value.indexOf(row);if(index>=0)linkUploads.value.splice(index,1);
+        continue;
+      }
       const code=error instanceof Error?error.message:"";
       row.status="failed";
       row.detail=code.includes("already_sent")?t("You have already sent a file with this name"):
@@ -1132,7 +1209,8 @@ async function sendLinkUploads(){
         code.includes("expired")?t("This link has expired"):
         code.includes("password")?t("This link no longer accepts this password"):
         t("LifeDrive could not accept this file");
-    }
+      updateTransfer(transfer.id,{status:"failed",saving:false,detail:row.detail});
+    }finally{uploadControllers.delete(transfer.id);row.controller=undefined;row.saving=false}
   }
   linkUploadBusy.value=false;
   if(sent.length){
@@ -1510,7 +1588,7 @@ function keydown(e:KeyboardEvent){
   if(modal.value==="preview"&&(e.key==="ArrowLeft"||e.key==="ArrowRight")){e.preventDefault();navigatePreview(e.key==="ArrowLeft"?-1:1)}
   if(e.key==="Escape"){modal.value=null;selected.value=null;menuId.value=null;addMenu.value=false;clearSelection()}
 }
-function nodeRecovered(){if(authState.value==="authenticated")refreshCurrentListing()}
+function nodeRecovered(){if(authState.value==="authenticated")refreshCurrentListing();retryPendingCancellations()}
 function refreshCurrentListing(){
   if(activeView.value==="synced")void loadSynced();
   else if(activeView.value==="settings"){void loadStorageSettings();void loadDevices()}
@@ -1522,10 +1600,10 @@ function refreshCurrentListing(){
 onMounted(()=>{
   addEventListener("lifedrive-node-recovered",nodeRecovered);
   addEventListener("lifedrive-content-reset",contentResetEvent);
-  addEventListener("keydown",keydown);addEventListener("hashchange",openSharedItem);addEventListener("beforeunload",warnBeforeUnload);
+  addEventListener("keydown",keydown);addEventListener("hashchange",openSharedItem);addEventListener("beforeunload",warnBeforeUnload);document.addEventListener("visibilitychange",retryPendingCancellations);retryPendingCancellations();
   void openSharedItem();
   if(!shareVisit.value){void loadInstalledVersion();void loadOfficialVersion();void bootstrapOwner()}
-});onBeforeUnmount(()=>{stopPreviewWork();previewCache.clear();releaseBackupPreviewUrl();stopNodeConnection();removeEventListener("lifedrive-node-recovered",nodeRecovered);removeEventListener("lifedrive-content-reset",contentResetEvent);thumbnailRun++;contentSearchRun++;stopPairing();stopInvitePoll();removeEventListener("keydown",keydown);removeEventListener("hashchange",openSharedItem);removeEventListener("beforeunload",warnBeforeUnload);if(toastTimer)clearTimeout(toastTimer);if(itemClickTimer)clearTimeout(itemClickTimer);releasePreviewUrl();for(const url of Object.values(thumbnailUrls.value))URL.revokeObjectURL(url)});
+});onBeforeUnmount(()=>{stopPreviewWork();previewCache.clear();releaseBackupPreviewUrl();stopNodeConnection();removeEventListener("lifedrive-node-recovered",nodeRecovered);removeEventListener("lifedrive-content-reset",contentResetEvent);thumbnailRun++;contentSearchRun++;stopPairing();stopInvitePoll();removeEventListener("keydown",keydown);removeEventListener("hashchange",openSharedItem);removeEventListener("beforeunload",warnBeforeUnload);document.removeEventListener("visibilitychange",retryPendingCancellations);if(toastTimer)clearTimeout(toastTimer);if(itemClickTimer)clearTimeout(itemClickTimer);releasePreviewUrl();for(const url of Object.values(thumbnailUrls.value))URL.revokeObjectURL(url)});
 </script>
 
 <template>
@@ -1563,8 +1641,12 @@ onMounted(()=>{
                 <small>{{formatSize(entry.size)}} · {{entry.status==='sending'?`${entry.detail} ${entry.progress}%`:entry.detail}}</small>
                 <span v-if="entry.status==='sending'" class="storage-track"><span :style="{width:`${entry.progress}%`}"></span></span>
               </div>
-              <button v-if="!linkUploadBusy" class="icon-button" :aria-label="t(&quot;Remove {0}&quot;, entry.name)" @click="removeLinkUpload(index)"><X :size="16"/></button>
+              <button v-if="!entry.saving" class="text-button" :aria-label="t(&quot;Cancel {0}&quot;, entry.name)" @click="removeLinkUpload(index)">{{ t("Cancel") }}</button>
             </div>
+          </div>
+          <div v-for="transfer in pendingLinkCancellations" :key="transfer.id" class="link-upload-file">
+            <div><strong>{{transfer.name}}</strong><small>{{transfer.detail}}</small></div>
+            <button class="text-button" @click="cancelUpload(transfer.id)">{{ t("Cancel") }}</button>
           </div>
           <input ref="linkUploadInput" class="visually-hidden" type="file" multiple @change="chooseLinkUploads"/>
           <div class="modal-footer">
@@ -1645,7 +1727,7 @@ onMounted(()=>{
           <FilePagination v-if="folderItems.length>25" :page="filePage" :page-size="filePageSize" :total="folderItems.length" @page="changeFilePage" @page-size="changeFilePageSize"/>
         </section>
         <section v-else-if="activeView==='search'" class="page inner-page"><div class="page-title-row"><div><p class="eyebrow">{{ t("FIND A FILE") }}</p><h1>{{ t("Search") }}</h1></div><button class="secondary-button" @click="filtersOpen=!filtersOpen"><SlidersHorizontal :size="17"/>{{ t("Filters") }}</button></div><label class="search-hero"><Search :size="24"/><input v-model="query" :placeholder="t(&quot;Try a name or file type&quot;)"/><button v-if="query" :aria-label="t(&quot;Clear search&quot;)" @click="query=''"><X :size="18"/></button></label><label class="field-help"><input v-model="searchContents" type="checkbox"/>{{ t("Search file contents") }}</label><p v-if="contentSearching" class="field-help" role="status">{{ t("Searching inside text files…") }}</p><div class="filter-chips"><button :class="{active:kindFilter==='all'}" @click="setKindFilter('all')">{{ t("Everything") }}</button><button :class="{active:kindFilter==='image'}" @click="setKindFilter('image')">{{ t("Photos") }}</button><button :class="{active:kindFilter==='video'}" @click="setKindFilter('video')">{{ t("Videos") }}</button><button :class="{active:kindFilter==='pdf'}" @click="setKindFilter('pdf')">{{ t("Documents") }}</button><button :class="{active:kindFilter==='audio'}" @click="setKindFilter('audio')">{{ t("Audio") }}</button></div><div v-if="filtersOpen" class="search-filter-panel"><label>{{ t("Protection") }}<select v-model="protectionFilter"><option value="all">{{ t("Any status") }}</option><option value="protected">{{ t("Protected") }}</option><option value="pending">{{ t("Pending") }}</option></select></label><label>{{ t("Sort") }}<select v-model="sortBy"><option value="Recently modified">{{ t("Recently modified") }}</option><option value="Name">{{ t("Name") }}</option><option value="Size">{{ t("Size") }}</option><option value="Type">{{ t("Type") }}</option></select></label><button class="text-button" @click="sortAscending=!sortAscending">{{sortAscending?t("Ascending"):t("Descending")}}</button><button class="text-button clear-filters" @click="resetFilters">{{ t("Clear filters") }}</button></div><p v-if="searchLoading" role="status">{{ t("Loading files for search…") }}</p><div class="results-heading"><h2>{{query?t("{0} results", searchItems.length):t("Suggested from your drive")}}</h2></div><div class="search-results"><button v-for="item in searchItems" :key="item.id" class="search-result" @click="item.kind==='folder'?openFolder(item):openPreview(item)"><span class="result-thumb" :class="[item.accent,fileVisualClass(item.name,item.kind,item.mimeType)]" :data-file-badge="fileBadge(item.name,item.kind,item.mimeType)"><img v-if="thumbnailUrls[item.id]" :src="thumbnailUrls[item.id]" :alt="item.name"/><component v-else :is="fileIcon(item.name,item.kind,item.mimeType)" :size="28"/><span v-if="['video','audio'].includes(item.kind)" class="media-cover-play compact"><Play :size="10" fill="currentColor"/></span></span><span class="result-copy"><strong>{{item.name}}</strong><small>{{item.detail}}</small></span><ChevronRight :size="17"/></button><div v-if="!searchItems.length&&!searchLoading" class="empty-state"><h3>{{ t("No files found") }}</h3><p>{{ t("Try another name or filter.") }}</p></div></div></section>
-        <section v-else-if="activeView==='transfers'" class="page inner-page"><div class="page-title-row"><div><p class="eyebrow">{{ t("ACTIVITY") }}</p><h1>{{ t("Transfers") }}</h1><p>{{ t("Only uploads performed in this browser appear here.") }}</p></div><button class="secondary-button" :disabled="!failedTransfers.length" @click="retry"><Upload :size="17"/>{{ t("Upload failed file again") }}</button></div><div class="panel transfer-panel"><div class="panel-heading"><h2>{{ t("In progress") }}</h2><span>{{activeTransfers.length?t("{0} active", activeTransfers.length):t("Idle")}}</span></div><article v-for="transfer in activeTransfers" :key="transfer.id" class="transfer-row compact"><span class="transfer-type" :class="[accent(transfer.kind),fileVisualClass(transfer.name,transfer.kind)]" :data-file-badge="fileBadge(transfer.name,transfer.kind)"><component :is="fileIcon(transfer.name,transfer.kind)" :size="25"/></span><div class="transfer-main"><div><strong>{{transfer.name}}</strong><span>{{transfer.detail}}</span></div><div class="progress-track"><span :style="{width:`${transfer.progress}%`}"></span></div><small>{{transfer.progress}}%</small></div><RefreshCw class="preview-spinner" :size="17"/></article><div v-if="!activeTransfers.length" class="empty-state"><h3>{{ t("Nothing is being transferred") }}</h3><p>{{ t("New uploads will appear here while they are being saved.") }}</p></div></div><div v-if="failedTransfers.length" class="panel transfer-panel completed-panel"><div class="panel-heading"><h2>{{ t("Needs attention") }}</h2></div><article v-for="transfer in failedTransfers" :key="transfer.id" class="transfer-row compact"><span class="transfer-type" :class="[accent(transfer.kind),fileVisualClass(transfer.name,transfer.kind)]" :data-file-badge="fileBadge(transfer.name,transfer.kind)"><component :is="fileIcon(transfer.name,transfer.kind)" :size="25"/></span><div class="transfer-main"><strong>{{transfer.name}}</strong><span>{{transfer.detail}}</span></div><button class="text-button" @click="retry">{{ t("Choose again") }}</button><button class="icon-button" :aria-label="t(&quot;Remove transfer record&quot;)" @click="removeTransfer(transfer)"><X :size="17"/></button></article></div><div class="panel transfer-panel completed-panel"><div class="panel-heading"><h2>{{ t("Completed") }}</h2><button :disabled="!completeTransfers.length" @click="clearCompleted">{{ t("Clear history") }}</button></div><article v-for="transfer in completeTransfers" :key="transfer.id" class="transfer-row compact"><span class="transfer-type" :class="[accent(transfer.kind),fileVisualClass(transfer.name,transfer.kind)]" :data-file-badge="fileBadge(transfer.name,transfer.kind)"><component :is="fileIcon(transfer.name,transfer.kind)" :size="25"/></span><div class="transfer-main"><strong>{{transfer.name}}</strong><span>{{transfer.detail}}</span></div><Check :size="17"/></article><div v-if="!completeTransfers.length" class="empty-state compact-empty"><p>{{ t("No completed uploads in this browser.") }}</p></div></div></section>
+        <section v-else-if="activeView==='transfers'" class="page inner-page"><div class="page-title-row"><div><p class="eyebrow">{{ t("ACTIVITY") }}</p><h1>{{ t("Transfers") }}</h1><p>{{ t("Only uploads performed in this browser appear here.") }}</p></div><button class="secondary-button" :disabled="!failedTransfers.length" @click="retry"><Upload :size="17"/>{{ t("Upload failed file again") }}</button></div><div class="panel transfer-panel"><div class="panel-heading"><h2>{{ t("In progress") }}</h2><span>{{activeTransfers.length?t("{0} active", activeTransfers.length):t("Idle")}}</span></div><article v-for="transfer in activeTransfers" :key="transfer.id" class="transfer-row compact"><span class="transfer-type" :class="[accent(transfer.kind),fileVisualClass(transfer.name,transfer.kind)]" :data-file-badge="fileBadge(transfer.name,transfer.kind)"><component :is="fileIcon(transfer.name,transfer.kind)" :size="25"/></span><div class="transfer-main"><div><strong>{{transfer.name}}</strong><span>{{transfer.detail}}</span></div><div class="progress-track"><span :style="{width:`${transfer.progress}%`}"></span></div><small>{{transfer.progress}}%</small></div><button v-if="!transfer.saving" class="text-button" :aria-label="t(&quot;Cancel {0}&quot;, transfer.name)" @click="cancelUpload(transfer.id)">{{ t("Cancel") }}</button></article><div v-if="!activeTransfers.length" class="empty-state"><h3>{{ t("Nothing is being transferred") }}</h3><p>{{ t("New uploads will appear here while they are being saved.") }}</p></div></div><div v-if="failedTransfers.length" class="panel transfer-panel completed-panel"><div class="panel-heading"><h2>{{ t("Needs attention") }}</h2></div><article v-for="transfer in failedTransfers" :key="transfer.id" class="transfer-row compact"><span class="transfer-type" :class="[accent(transfer.kind),fileVisualClass(transfer.name,transfer.kind)]" :data-file-badge="fileBadge(transfer.name,transfer.kind)"><component :is="fileIcon(transfer.name,transfer.kind)" :size="25"/></span><div class="transfer-main"><strong>{{transfer.name}}</strong><span>{{transfer.detail}}</span></div><button class="text-button" @click="retry">{{ t("Choose again") }}</button><button class="icon-button" :aria-label="t(&quot;Remove transfer record&quot;)" @click="removeTransfer(transfer)"><X :size="17"/></button></article></div><div class="panel transfer-panel completed-panel"><div class="panel-heading"><h2>{{ t("Completed") }}</h2><button :disabled="!completeTransfers.length" @click="clearCompleted">{{ t("Clear history") }}</button></div><article v-for="transfer in completeTransfers" :key="transfer.id" class="transfer-row compact"><span class="transfer-type" :class="[accent(transfer.kind),fileVisualClass(transfer.name,transfer.kind)]" :data-file-badge="fileBadge(transfer.name,transfer.kind)"><component :is="fileIcon(transfer.name,transfer.kind)" :size="25"/></span><div class="transfer-main"><strong>{{transfer.name}}</strong><span>{{transfer.detail}}</span></div><Check :size="17"/></article><div v-if="!completeTransfers.length" class="empty-state compact-empty"><p>{{ t("No completed uploads in this browser.") }}</p></div></div></section>
         <section v-else-if="activeView==='synced'" class="page inner-page">
           <div class="page-title-row synced-heading"><div><p class="eyebrow">{{ t("DEVICE BACKUPS") }}</p><h1>{{syncedTab==='trash'?t("Backup trash"):syncedPath?syncedTitle:t("Synced")}}</h1><p>{{ t("Copies your devices saved to this node. Turn on Auto sync on your phone to add more.") }}</p></div><div class="view-toggle view-toggle-text"><button :class="{active:syncedTab==='apps'}" @click="showSyncedApps">{{ t("Backups") }}</button><button :class="{active:syncedTab==='trash'}" @click="syncedTab='trash';syncedPath='';void loadSynced()">{{ t("Backup trash") }}</button></div></div>
           <p v-if="syncedError" class="capacity-error" role="alert">{{syncedError}}</p>

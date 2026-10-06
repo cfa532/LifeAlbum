@@ -119,6 +119,9 @@
 "Camera access is needed to scan the browser code." = "扫描浏览器配对码需要相机权限。";
 "Camera unavailable" = "相机不可用";
 "Cancel" = "取消";
+"Cancel {0}" = "取消 {0}";
+"Cancellation pending. It will retry when you reopen the app." = "正在等待取消确认。重新打开应用时会重试取消。";
+"Cancellation pending. Return to this page to retry." = "正在等待取消确认。返回此页面时会重试取消。";
 "Cannot create download file." = "无法创建下载文件。";
 "Cannot list shared folders. You can still enter a share name manually." = "无法列出共享文件夹。您仍可手动输入共享名称。";
 "Cannot list this folder." = "无法列出此文件夹。";
@@ -869,6 +872,7 @@
 "Saving your profile in the background…" = "正在后台保存个人资料…";
 "Saving {0} file{1} to {2}. You can leave this screen." = "正在将 {0} 个文件保存到 {2}。你可以离开此页面。";
 "Saving {0} on your node…" = "正在节点上保存 {0}…";
+"Saving {0}. Upload is complete." = "正在保存 {0}。上传已完成。";
 "Saving {0}…" = "正在保存 {0}…";
 "Saving…" = "正在保存…";
 "Scan again" = "重新扫描";
@@ -1136,6 +1140,7 @@
 "This file changed on the node. Keep your local copy and resolve the conflict before saving." = "节点上的文件已更改。请保留本地副本并在保存前解决冲突。";
 "This file changed while preparing the backup. The next scan will check the oldest files again." = "准备备份时此文件发生更改，下次扫描将重新检查最早的文件。";
 "This file could not be opened from LifeDrive." = "无法从乐盘打开此文件。";
+"This file has already finished uploading. It may still be saving on the server, so it could not be cancelled." = "此文件已上传完成，服务器可能仍在保存，因此无法取消。";
 "This file has an invalid name." = "此文件的名称无效。";
 "This file has no confirmed content version yet" = "此文件尚无已确认的内容版本";
 "This file is still being prepared on your node. Try sharing it shortly." = "节点仍在准备此文件。请稍后再分享。";
@@ -1232,9 +1237,11 @@
 "Updates" = "应用更新";
 "Upgrade command copied to clipboard." = "升级命令已复制到剪贴板。";
 "Upload a file or create a folder." = "上传文件或创建文件夹。";
+"Upload cancelled." = "上传已取消。";
 "Upload complete" = "上传完成";
 "Upload failed file again" = "重新上传失败的文件";
 "Upload files" = "上传文件";
+"Upload is complete. The server is saving the file." = "上传已完成。服务器正在保存文件。";
 "Upload link" = "上传链接";
 "Upload link created" = "上传链接已创建";
 "Upload link password" = "上传链接密码";

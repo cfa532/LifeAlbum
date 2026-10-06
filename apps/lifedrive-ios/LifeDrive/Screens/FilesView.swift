@@ -184,7 +184,7 @@ struct FilesView: View {
             }
         } else if model.identity == nil {
             NotConnectedView(message: L("Tap here to connect to your node and see your files."))
-        } else if items.isEmpty && homeNetworkDrives.isEmpty && (!area.isFiles || model.transfers.isEmpty) {
+        } else if items.isEmpty && homeNetworkDrives.isEmpty && (!area.isFiles || model.uploadQueue.isEmpty) {
             ContentUnavailableView(L("Nothing here yet"), systemImage: "tray",
                                    description: Text(area.isFiles ? L("Add files with the button above.") : L("No backed-up files are listed in this folder.")))
         } else if gridView {
@@ -505,7 +505,7 @@ struct FilesView: View {
     private func list(_ items: [DriveObject]) -> some View {
         ScrollViewReader { proxy in
             List {
-                if area.isFiles && !isSearching && !model.transfers.isEmpty {
+                if area.isFiles && !isSearching && !model.uploadQueue.isEmpty {
                     Section(L("Sending")) { transferRows }
                 }
                 ForEach(homeNetworkDrives) { drive in
@@ -601,7 +601,7 @@ struct FilesView: View {
 
     @ViewBuilder
     private var transfers: some View {
-        if !model.transfers.isEmpty {
+        if !model.uploadQueue.isEmpty {
             VStack(alignment: .leading, spacing: 8) { transferRows }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 12)
@@ -609,10 +609,27 @@ struct FilesView: View {
     }
 
     private var transferRows: some View {
-        ForEach(model.transfers.sorted(by: { $0.key < $1.key }), id: \.key) { name, fraction in
-            VStack(alignment: .leading, spacing: 4) {
-                Text(name).font(.footnote).lineLimit(1)
-                ProgressView(value: fraction)
+        ForEach(model.uploadQueue) { job in
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(job.name).font(.footnote).lineLimit(1)
+                    if job.cancellationRequested == true {
+                        Text(L("Cancellation pending. It will retry when you reopen the app.")).font(.caption).foregroundStyle(.secondary)
+                    } else if model.savingUploads.contains(job.id) {
+                        Text(L("Upload is complete. The server is saving the file.")).font(.caption).foregroundStyle(.secondary)
+                    } else if let fraction = model.transfers[job.id] {
+                        ProgressView(value: fraction)
+                    } else {
+                        Text(L("Waiting to upload…")).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if !model.savingUploads.contains(job.id) {
+                    Button(L("Cancel")) { model.cancelUpload(job.id) }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel(L("Cancel") + " " + job.name)
+                        .frame(minHeight: 44)
+                }
             }
         }
     }

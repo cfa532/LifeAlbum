@@ -1418,7 +1418,14 @@
     "Delete connection?": "Delete connection?",
     "Rename connection": "Rename connection",
     "Changes only the name shown in Files.": "Changes only the name shown in Files.",
-    "Enter a shorter, valid alias.": "Enter a shorter, valid alias."
+    "Enter a shorter, valid alias.": "Enter a shorter, valid alias.",
+    "Upload cancelled.": "Upload cancelled.",
+    "Cancel {0}": "Cancel {0}",
+    "Saving {0}. Upload is complete.": "Saving {0}. Upload is complete.",
+    "Upload is complete. The server is saving the file.": "Upload is complete. The server is saving the file.",
+    "This file has already finished uploading. It may still be saving on the server, so it could not be cancelled.": "This file has already finished uploading. It may still be saving on the server, so it could not be cancelled.",
+    "Cancellation pending. It will retry when you reopen the app.": "Cancellation pending. It will retry when you reopen the app.",
+    "Cancellation pending. Return to this page to retry.": "Cancellation pending. Return to this page to retry."
   },
   "zh-Hans": {
     " Upload runs when LifeDrive opens.": "打开乐盘后开始上传。",
@@ -2839,7 +2846,14 @@
     "Delete connection?": "删除连接？",
     "Rename connection": "重命名连接",
     "Changes only the name shown in Files.": "仅更改“文件”中显示的名称。",
-    "Enter a shorter, valid alias.": "请输入更短的有效别名。"
+    "Enter a shorter, valid alias.": "请输入更短的有效别名。",
+    "Upload cancelled.": "上传已取消。",
+    "Cancel {0}": "取消 {0}",
+    "Saving {0}. Upload is complete.": "正在保存 {0}。上传已完成。",
+    "Upload is complete. The server is saving the file.": "上传已完成。服务器正在保存文件。",
+    "This file has already finished uploading. It may still be saving on the server, so it could not be cancelled.": "此文件已上传完成，服务器可能仍在保存，因此无法取消。",
+    "Cancellation pending. It will retry when you reopen the app.": "正在等待取消确认。重新打开应用时会重试取消。",
+    "Cancellation pending. Return to this page to retry.": "正在等待取消确认。返回此页面时会重试取消。"
   },
   "zh-Hant": {
     " Upload runs when LifeDrive opens.": "開啟樂盤後開始上傳。",
@@ -4260,7 +4274,14 @@
     "Delete connection?": "刪除連線？",
     "Rename connection": "重新命名連線",
     "Changes only the name shown in Files.": "僅更改「檔案」中顯示的名稱。",
-    "Enter a shorter, valid alias.": "請輸入較短的有效別名。"
+    "Enter a shorter, valid alias.": "請輸入較短的有效別名。",
+    "Upload cancelled.": "上傳已取消。",
+    "Cancel {0}": "取消 {0}",
+    "Saving {0}. Upload is complete.": "正在儲存 {0}。上傳已完成。",
+    "Upload is complete. The server is saving the file.": "上傳已完成。伺服器正在儲存檔案。",
+    "This file has already finished uploading. It may still be saving on the server, so it could not be cancelled.": "此檔案已上傳完成，伺服器可能仍在儲存，因此無法取消。",
+    "Cancellation pending. It will retry when you reopen the app.": "正在等待取消確認。重新開啟應用程式時會重試取消。",
+    "Cancellation pending. Return to this page to retry.": "正在等待取消確認。返回此頁面時會重試取消。"
   },
   "ja": {
     " Upload runs when LifeDrive opens.": "LePanを開くとアップロードが始まります。",
@@ -5681,6 +5702,13 @@
     "Delete connection?": "接続を削除しますか？",
     "Rename connection": "接続の名前を変更",
     "Changes only the name shown in Files.": "「ファイル」に表示される名前だけを変更します。",
-    "Enter a shorter, valid alias.": "短い有効な表示名を入力してください。"
+    "Enter a shorter, valid alias.": "短い有効な表示名を入力してください。",
+    "Upload cancelled.": "アップロードをキャンセルしました。",
+    "Cancel {0}": "{0}をキャンセル",
+    "Saving {0}. Upload is complete.": "{0}を保存中です。アップロードは完了しました。",
+    "Upload is complete. The server is saving the file.": "アップロードは完了しました。サーバーでファイルを保存しています。",
+    "This file has already finished uploading. It may still be saving on the server, so it could not be cancelled.": "このファイルのアップロードは完了しています。サーバーで保存中の可能性があるため、キャンセルできませんでした。",
+    "Cancellation pending. It will retry when you reopen the app.": "キャンセルの確認待ちです。アプリを開き直すと再試行します。",
+    "Cancellation pending. Return to this page to retry.": "キャンセルの確認待ちです。このページに戻ると再試行します。"
   }
 }

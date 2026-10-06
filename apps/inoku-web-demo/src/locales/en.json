@@ -1417,5 +1417,12 @@
   "Delete connection?": "Delete connection?",
   "Rename connection": "Rename connection",
   "Changes only the name shown in Files.": "Changes only the name shown in Files.",
-  "Enter a shorter, valid alias.": "Enter a shorter, valid alias."
+  "Enter a shorter, valid alias.": "Enter a shorter, valid alias.",
+  "Upload cancelled.": "Upload cancelled.",
+  "Cancel {0}": "Cancel {0}",
+  "Saving {0}. Upload is complete.": "Saving {0}. Upload is complete.",
+  "Upload is complete. The server is saving the file.": "Upload is complete. The server is saving the file.",
+  "This file has already finished uploading. It may still be saving on the server, so it could not be cancelled.": "This file has already finished uploading. It may still be saving on the server, so it could not be cancelled.",
+  "Cancellation pending. It will retry when you reopen the app.": "Cancellation pending. It will retry when you reopen the app.",
+  "Cancellation pending. Return to this page to retry.": "Cancellation pending. Return to this page to retry."
 }

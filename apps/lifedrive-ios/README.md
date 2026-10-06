@@ -20,6 +20,16 @@ installed in the paired iPhone 17 simulator; see its
 
 ## Files
 
+Manual uploads appear in Files in both grid and list layouts, including items
+waiting in the queue. Each item has a **Cancel** button until final saving begins.
+Cancelling first saves a cancellation marker and stops the active request. The
+job and staged copy are removed only after the server confirms cancellation.
+Uncertain replies stay pending and are checked again when the app returns to the
+foreground, without resuming the upload; other queued items continue. If the
+server already accepted the file, the app explains that it is saving instead of
+claiming cancellation. Interrupted uploads that were not cancelled still resume
+normally.
+
 ### Network drives (iOS first)
 
 In Files, the corner menu has **New connection** immediately below **New folder**.

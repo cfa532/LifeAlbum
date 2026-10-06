@@ -10,6 +10,8 @@ struct UploadCheckpoint: Codable, Sendable {
     let size: Int64
 }
 
+enum UploadCancellationResult: Sendable { case cancelled, saving, pending }
+
 /// Every LifeDrive entry the app calls, in one place.
 ///
 /// It mirrors `apps/inoku-web-demo/src/leitherClient.ts` deliberately: the two
@@ -365,6 +367,7 @@ actor DriveClient {
                 resuming: UploadCheckpoint? = nil,
                 checkpoint: (@Sendable (UploadCheckpoint?) async -> Void)? = nil,
                 confirmedProgress: (@Sendable (Int64, Int64) async -> Void)? = nil,
+                beforeComplete: @Sendable () async throws -> Void = {},
                 progress: @Sendable (Double) -> Void) async throws -> DriveObject? {
         try Task.checkCancellation()
         try validateAccess()
@@ -481,6 +484,8 @@ actor DriveClient {
             }
             try Task.checkCancellation()
             try validateAccess()
+            try await beforeComplete()
+            try Task.checkCancellation()
             var completed: [String: HproseValue]
             var finalizeDelay = 0.25
             repeat {
@@ -512,6 +517,25 @@ actor DriveClient {
             }.value
             throw error
         }
+    }
+
+    /// Keep an uncertain cancellation durable; accepted data belongs to the
+    /// node's save queue and must never be reported as cancelled.
+    func abortUpload(_ checkpoint: UploadCheckpoint, completionRequested: Bool) async -> UploadCancellationResult {
+        do {
+            let reply = try await run("upload_abort", ["upload_id": checkpoint.uploadID,
+                                                       "scratch_mid": checkpoint.scratchMID], timeout: 10)
+            switch reply["state"]?.stringValue {
+            case "aborted": return .cancelled
+            case "staged", "committed": return .saving
+            default: return .pending
+            }
+        } catch let error as HouseholdError where error.message == "upload expired or belongs to another device" {
+            if !completionRequested { return .cancelled }
+            if let status = try? await run("upload_status", ["upload_id": checkpoint.uploadID], timeout: 10),
+               status["next_offset"]?.intValue == checkpoint.size { return .saving }
+            return .pending
+        } catch { return .pending }
     }
 
     // MARK: - Sharing

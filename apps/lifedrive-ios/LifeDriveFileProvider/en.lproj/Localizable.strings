@@ -119,6 +119,9 @@
 "Camera access is needed to scan the browser code." = "Camera access is needed to scan the browser code.";
 "Camera unavailable" = "Camera unavailable";
 "Cancel" = "Cancel";
+"Cancel {0}" = "Cancel {0}";
+"Cancellation pending. It will retry when you reopen the app." = "Cancellation pending. It will retry when you reopen the app.";
+"Cancellation pending. Return to this page to retry." = "Cancellation pending. Return to this page to retry.";
 "Cannot create download file." = "Cannot create download file.";
 "Cannot list shared folders. You can still enter a share name manually." = "Cannot list shared folders. You can still enter a share name manually.";
 "Cannot list this folder." = "Cannot list this folder.";
@@ -869,6 +872,7 @@
 "Saving your profile in the background…" = "Saving your profile in the background…";
 "Saving {0} file{1} to {2}. You can leave this screen." = "Saving {0} file{1} to {2}. You can leave this screen.";
 "Saving {0} on your node…" = "Saving {0} on your node…";
+"Saving {0}. Upload is complete." = "Saving {0}. Upload is complete.";
 "Saving {0}…" = "Saving {0}…";
 "Saving…" = "Saving…";
 "Scan again" = "Scan again";
@@ -1136,6 +1140,7 @@
 "This file changed on the node. Keep your local copy and resolve the conflict before saving." = "This file changed on the node. Keep your local copy and resolve the conflict before saving.";
 "This file changed while preparing the backup. The next scan will check the oldest files again." = "This file changed while preparing the backup. The next scan will check the oldest files again.";
 "This file could not be opened from LifeDrive." = "This file could not be opened from LePan.";
+"This file has already finished uploading. It may still be saving on the server, so it could not be cancelled." = "This file has already finished uploading. It may still be saving on the server, so it could not be cancelled.";
 "This file has an invalid name." = "This file has an invalid name.";
 "This file has no confirmed content version yet" = "This file has no confirmed content version yet";
 "This file is still being prepared on your node. Try sharing it shortly." = "This file is still being prepared on your node. Try sharing it shortly.";
@@ -1232,9 +1237,11 @@
 "Updates" = "Updates";
 "Upgrade command copied to clipboard." = "Upgrade command copied to clipboard.";
 "Upload a file or create a folder." = "Upload a file or create a folder.";
+"Upload cancelled." = "Upload cancelled.";
 "Upload complete" = "Upload complete";
 "Upload failed file again" = "Upload failed file again";
 "Upload files" = "Upload files";
+"Upload is complete. The server is saving the file." = "Upload is complete. The server is saving the file.";
 "Upload link" = "Upload link";
 "Upload link created" = "Upload link created";
 "Upload link password" = "Upload link password";

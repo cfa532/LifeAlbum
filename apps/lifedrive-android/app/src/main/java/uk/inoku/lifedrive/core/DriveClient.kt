@@ -10,6 +10,8 @@ import java.io.File
 import java.io.RandomAccessFile
 import java.io.OutputStream
 
+enum class UploadCancellation { CANCELLED, SAVING, PENDING }
+
 data class DriveObject(val raw: JSONObject, val area: String = "files") {
     val path get() = raw.getString("path")
     val name get() = raw.optString("display_name", path.substringAfterLast('/'))
@@ -183,8 +185,43 @@ class DriveClient(private val context: Context, val identity: Credential, val ar
             bytes
         }
     }
+    suspend fun abortQueuedUpload(checkpointKey: String): UploadCancellation {
+        val prefs = context.getSharedPreferences("uploads-${identity.scope}-$area-g${household.contentGeneration}", Context.MODE_PRIVATE)
+        val saved = prefs.getString(checkpointKey, null) ?: return UploadCancellation.CANCELLED
+        val handle = JSONObject(saved)
+        val reply = try {
+            call("upload_abort", mapOf("upload_id" to handle.getString("upload_id"),
+                "scratch_mid" to handle.optString("scratch_mid")))
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) {
+            if (e.message != "upload expired or belongs to another device") throw e
+            if (handle.optBoolean("completion_requested", true)) {
+                // A retired upload can still have a durable catalog receipt.
+                val status = call("upload_status", mapOf("upload_id" to handle.getString("upload_id")))
+                check(status.getLong("next_offset") == handle.getLong("size"))
+                prefs.edit().remove(checkpointKey).commit()
+                return UploadCancellation.SAVING
+            }
+            prefs.edit().remove(checkpointKey).commit()
+            return UploadCancellation.CANCELLED
+        }
+        // Accepted bytes belong to the server's save queue. An abort reply is
+        // not necessarily a cancellation acknowledgement.
+        val result = when (reply.optString("state")) {
+            "aborted" -> UploadCancellation.CANCELLED
+            "staged", "committed" -> UploadCancellation.SAVING
+            else -> UploadCancellation.PENDING
+        }
+        if (result != UploadCancellation.PENDING) prefs.edit().remove(checkpointKey).commit()
+        return result
+    }
+
     suspend fun upload(file: File, parent: String, name: String = file.name, checkpointKey: String? = null,
-                       replacing: String = "", progress: suspend (Long, Long) -> Unit = { _, _ -> }): DriveObject {
+                       replacing: String = "", validateUpload: () -> Unit = {},
+                       beforeComplete: suspend () -> Unit = {},
+                       progress: suspend (Long, Long) -> Unit = { _, _ -> }): DriveObject {
+        currentCoroutineContext().ensureActive()
+        validateUpload()
         validName(name)
         val target = childOf(parent, name); val size = file.length()
         val prefs = context.getSharedPreferences("uploads-${identity.scope}-$area-g${household.contentGeneration}", Context.MODE_PRIVATE)
@@ -214,7 +251,8 @@ class DriveClient(private val context: Context, val identity: Credential, val ar
                 "expected_content_id" to replacing, "upload_token" to b64(randomBytes(24)), "node_staging" to if (area == "backups") "1" else "0"))
         }
         val uploadID = handle.getString("upload_id")
-        if (checkpointKey != null) check(prefs.edit().putString(checkpointKey, JSONObject(handle.toString()).put("target_path", target).put("size", size).toString()).commit())
+        if (checkpointKey != null) check(prefs.edit().putString(checkpointKey, JSONObject(handle.toString()).put("target_path", target).put("size", size)
+            .put("completion_requested", begun?.optBoolean("completion_requested", true) ?: false).toString()).commit())
         var offset = handle.optLong("next_offset"); check(offset in 0..size)
         val maximum = handle.optInt("max_chunk_size", 4 * 1024 * 1024).coerceIn(262144, 4 * 1024 * 1024)
         // A node that takes binary chunks advertises how large one may be. Files then start at 4 MiB and
@@ -229,11 +267,12 @@ class DriveClient(private val context: Context, val identity: Credential, val ar
             RandomAccessFile(file, "r").use { input ->
                 progress(offset, size)
                 while (offset < size) {
-                    currentCoroutineContext().ensureActive(); input.seek(offset)
+                    currentCoroutineContext().ensureActive(); validateUpload(); input.seek(offset)
                     val bytes = ByteArray(minOf(chunkSize.toLong(), size - offset).toInt()); input.readFully(bytes)
                     val started = System.nanoTime()
                     // A node that advertises binary_chunks takes the chunk as a binary argument instead of
                     // base64 inside the sealed packet, which was 1.8x the chunk on the wire.
+                    currentCoroutineContext().ensureActive(); validateUpload()
                     val written = call("upload_write", mapOf("upload_id" to uploadID, "offset" to offset.toString(), "kind" to kind(name), "finish_upload" to "0"), bytes, handle.optInt("binary_chunks") == 1)
                     val next = written.getLong("next_offset"); check(next == offset + bytes.size && next <= size) { L("Invalid confirmed upload offset") }; offset = next
                     val elapsed = (System.nanoTime() - started) / 1_000_000
@@ -242,10 +281,18 @@ class DriveClient(private val context: Context, val identity: Credential, val ar
                     progress(offset, size)
                 }
             }
+            currentCoroutineContext().ensureActive()
+            validateUpload()
+            beforeComplete()
+            if (checkpointKey != null) {
+                val saved = JSONObject(prefs.getString(checkpointKey, null) ?: error("Missing upload checkpoint"))
+                check(prefs.edit().putString(checkpointKey, saved.put("completion_requested", true).toString()).commit())
+            }
             var pause = 250L
             val result = withTimeout(30 * 60_000L) {
                 var completed: JSONObject
                 do {
+                    currentCoroutineContext().ensureActive(); validateUpload()
                     completed = call("upload_complete", mapOf("upload_id" to uploadID, "scratch_mid" to handle.optString("scratch_mid"),
                         "target_path" to handle.optString("target_path", target), "size" to size.toString(), "mime_type" to mime(name),
                         "kind" to kind(name), "expected_content_id" to replacing, "defer_finalize" to "1"))

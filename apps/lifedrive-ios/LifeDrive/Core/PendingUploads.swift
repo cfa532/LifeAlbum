@@ -15,6 +15,8 @@ struct PendingUpload: Codable, Identifiable, Sendable {
     let kind: String
     var checkpoint: UploadCheckpoint?
     var checkpointGeneration: UInt64?
+    var cancellationRequested: Bool?
+    var completionRequested: Bool?
 }
 
 enum PendingUploads {
@@ -51,7 +53,7 @@ enum PendingUploads {
     /// is a temporary copy its caller deletes, and a file from Files is only
     /// readable while its security scope is open; on APFS the copy is a clone.
     static func stage(_ source: URL, into parentPath: String, kind: String, scope: String) throws -> PendingUpload {
-        let upload = PendingUpload(id: UUID(), parentPath: parentPath, name: source.lastPathComponent, kind: kind, checkpoint: nil)
+        let upload = PendingUpload(id: UUID(), parentPath: parentPath, name: source.lastPathComponent, kind: kind, checkpoint: nil, completionRequested: false)
         let destination = stagedFile(upload, scope: scope)
         try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
         try FileManager.default.copyItem(at: source, to: destination)

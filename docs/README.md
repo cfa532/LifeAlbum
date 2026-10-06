@@ -31,6 +31,7 @@ and dated verification records. Current status and historical evidence are index
 - [Reaching a Household Node](LIFEDRIVE_REACHING_A_NODE.md) — How each client finds its node and by which address, what a browser may not do, and the measured cost of the wrong route.
 - [LifeDrive Server Application](LIFEDRIVE_SERVER_APP.md) — Dependency-free flat Go MApp interpreted by Leither, File-type MiMei API boundary, transfer workflow, internal metadata, and server milestones.
 - [LifeDrive npm Installer Release Runbook](LIFEDRIVE_NPM_INSTALLER_RELEASE.md) — Building, publishing, verifying, and recovering the public `@inoku/lepan` installer release.
+- [After a release: nodes, direct APK and store submissions](LEPAN_AFTER_RELEASE_RUNBOOK.md) — Upgrading minipc and gen8, publishing the direct Android APK, and submitting to Google Play and the Apple App Store.
 - [LifeDrive UI Specification](LIFEDRIVE_UI_SPEC.md) — Information architecture, screen behavior, native platform patterns, states, and wording.
 - [Inoku / LifeDrive Visual Design](LIFEDRIVE_VISUAL_DESIGN.md) — Brand architecture, color, typography, layout, components, status semantics, and accessibility.
 - [LifeDrive Data Model](LIFEDRIVE_DATA_MODEL.md) — Original tree model and compatibility context; see Hybrid Storage for the household catalog.

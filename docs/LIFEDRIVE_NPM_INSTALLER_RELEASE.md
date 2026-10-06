@@ -192,6 +192,14 @@ The npm owner of `@inoku/lepan` must configure a trusted publisher for:
 - Repository: `lifedrive-installer`
 - Workflow: `publish-npm.yml`
 
+On npmjs.com the publisher is added under the package's Settings, Trusted Publisher, GitHub
+Actions. Two details caused a failed release: the form must be **saved** (adding it needs the
+owner's security key, and a half-finished attempt leaves the section showing the publisher
+chooser with nothing configured), and **Allow npm publish** must be ticked. Without it the
+workflow's `npm publish` is refused. npm marks the option "not recommended" because it skips
+staged publishing, which would need a manual approval per release; an unattended workflow
+cannot work without it.
+
 The public workflow requests `id-token: write` and runs `npm publish --access public`. No long-lived npm token belongs in the repository. The npm scope and first package publication must be established by an authorized npm owner before the trusted workflow can publish later versions.
 
 ### 3.3 Local release tools
@@ -414,6 +422,29 @@ Action: create or repair the `LifeAlbum` secret `LIFEDRIVE_RELEASE_TOKEN`, then 
 ### Public repository updated but npm version is missing
 
 Inspect `publish-npm.yml`. Confirm npm trusted-publisher settings match the public repository and workflow filename exactly, and confirm the job received OIDC permission. Rerun the workflow with the intended version after fixing configuration.
+
+### The publish step logged success but `npm view` says the version is missing
+
+The package takes a few minutes to appear on the registry, and the local npm CLI caches a
+"not found" result, so repeating `npm view` can stay wrong for much longer. Read the
+registry directly, or bypass the cache:
+
+```bash
+npm view @inoku/lepan@<version> version dist.integrity dist-tags.latest --prefer-online
+curl -s https://registry.npmjs.org/@inoku%2flepan | python3 -c "import sys,json; d=json.load(sys.stdin); print(d['dist-tags'], '<version>' in d['versions'])"
+```
+
+The publish job's own log ending in `+ @inoku/lepan@<version>` is the proof that npm accepted
+it. Do not republish.
+
+### The publish step fails with `404 Not Found - PUT /@inoku%2flepan`
+
+The workflow had a valid GitHub identity (the provenance statement is signed) but npm
+refused it: the trusted publisher on the package is missing or does not match. Check
+Section 3.2: the form saved, owner `cfa532`, repository `lifedrive-installer`, workflow
+file `publish-npm.yml`, no environment, and **Allow npm publish** ticked. A manual dispatch
+(`gh workflow run publish-npm.yml --repo cfa532/lifedrive-installer -f version=<version>`)
+repeats the publish once that is fixed; no new tag or version is needed.
 
 ### npm reports that the version already exists
 

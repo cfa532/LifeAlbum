@@ -426,3 +426,20 @@ At completion, tell the user:
 5. Any remaining operational limitation, especially an automated workflow secret that still needs repair.
 
 Keep the handoff concise, but do not omit a real failure or imply that a partial release succeeded.
+
+## After the release: nodes, direct APK and store submissions
+
+The procedure for upgrading minipc and gen8, publishing the direct Android APK, and
+submitting to Google Play and the Apple App Store is in
+`docs/LEPAN_AFTER_RELEASE_RUNBOOK.md`; what was actually submitted, with IDs, is in
+`docs/LEPAN_STORE_RELEASE_2026-10-01.md`. Rules that hold for all of it:
+
+- Submitting to a store, cancelling a store submission, and publishing the direct APK are
+  public actions: do them only when the user asks, and show new release notes first.
+- Legal declarations to a store (Apple's export-compliance answer) are the user's to give.
+  Describe what the code does and ask; do not choose.
+- Never type, store or print a signing passphrase, a store or npm sign-in, or a one-time
+  code. The user signs bundles in their own terminal and signs in to the store consoles.
+- An upgrade can print a device's private key. Send node-upgrade output to a private file,
+  filter it, and shred it.
+- Do not commit or push unless asked.

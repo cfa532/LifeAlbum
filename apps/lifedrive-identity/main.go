@@ -72,8 +72,12 @@ type service struct {
 	uploadAdmissions int
 	lastIngress      time.Time
 	// commitWake wakes the catalog worker when there is work for it.
-	commitWake chan struct{}
-	migrating  map[string]bool
+	commitWake            chan struct{}
+	migrating             map[string]bool
+	networkBusy           int
+	networkPreviews       map[string]any
+	networkDiscoveryBusy  bool
+	networkDiscoveryCache *networkDiscoveryResult
 }
 type request struct {
 	Op        string            `json:"op"`
@@ -564,6 +568,8 @@ func (s *service) dispatch(key string, r request) (any, error) {
 		return nil, errors.New("backups_paused_after_reset: tap Sync now to resume")
 	}
 	switch r.Op {
+	case "network.list", "network.add", "network.remove", "network.rename", "network.browse", "network.read", "network.preview", "network.discover", "network.shares":
+		return s.networkOperation(u, d, r)
 	case "photos.configure", "photos.prepare", "photos.receipt", "photos.status":
 		return s.photoBackupOperation(u, d, r)
 	case "content.state":

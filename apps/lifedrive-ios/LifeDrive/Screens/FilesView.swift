@@ -40,6 +40,11 @@ struct FilesView: View {
     }
 
     @State private var creatingFolder = false
+    @State private var connectingNetworkDrive = false
+    @State private var networkDrives: [NetworkDrive] = []
+    @State private var networkRevision = UUID()
+    @State private var openingNetworkDrive: NetworkDrive?
+    @StateObject private var networkActions = NetworkConnectionActions()
     @State private var folderName = ""
     @State private var importing = false
     @State private var picking: [PhotosPickerItem] = []
@@ -91,6 +96,12 @@ struct FilesView: View {
 
     private var searchQuery: String { searchText.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var isSearching: Bool { !searchQuery.isEmpty }
+    private var homeNetworkDrives: [NetworkDrive] {
+        isRoot && area.isFiles && !isSearching && model.identity?.household != nil ? networkDrives : []
+    }
+    private var networkRequestID: String {
+        (model.identity?.cacheIdentity ?? "") + ":" + networkRevision.uuidString
+    }
     private var sortPreference: AppModel.SortPreference {
         model.sortPreference(for: parentPath, area: area)
     }
@@ -126,10 +137,15 @@ struct FilesView: View {
                 .refreshable {
                     if area.isFiles { await model.refresh() }
                     else { await model.refreshBackups() }
+                    await loadNetworkDrives()
                 }
                 .toolbar { toolbar }
                 .safeAreaInset(edge: .top, spacing: 0) {
                     if isSearching { searchSummary }
+                }
+                .task(id: networkRequestID) { await loadNetworkDrives() }
+                .onChange(of: model.identity?.cacheIdentity) { _, _ in
+                    networkDrives = []; connectingNetworkDrive = false; openingNetworkDrive = nil
                 }
                 .onChange(of: searchQuery) { _, _ in endSelection() }
                 .onChange(of: ordered.map(\.id)) { _, ids in chosen.formIntersection(ids) }
@@ -167,7 +183,7 @@ struct FilesView: View {
             }
         } else if model.identity == nil {
             NotConnectedView(message: L("Tap here to connect to your node and see your files."))
-        } else if items.isEmpty && (!area.isFiles || model.transfers.isEmpty) {
+        } else if items.isEmpty && homeNetworkDrives.isEmpty && (!area.isFiles || model.transfers.isEmpty) {
             ContentUnavailableView(L("Nothing here yet"), systemImage: "tray",
                                    description: Text(area.isFiles ? L("Add files with the button above.") : L("No backed-up files are listed in this folder.")))
         } else if gridView {
@@ -244,6 +260,17 @@ struct FilesView: View {
     /// all of them.
     private func presenting<Base: View>(_ base: Base) -> some View {
         base
+            .modifier(NetworkConnectionDialogs(actions: networkActions, changed: networkConnectionChanged))
+            .navigationDestination(item: $openingNetworkDrive) { drive in
+                NetworkDrivesView(initialDriveID: drive.id, onConnectionsChanged: networkConnectionChanged)
+            }
+            .sheet(isPresented: $connectingNetworkDrive) {
+                NetworkDriveConnectionSheet { drive in
+                    networkDrives.removeAll { $0.id == drive.id }
+                    networkDrives.insert(drive, at: 0)
+                    networkRevision = UUID()
+                }
+            }
             .navigationDestination(item: $openingFolder) { folder in
                 FilesView(parentPath: folder.path, title: folder.displayName, area: area)
             }
@@ -402,6 +429,12 @@ struct FilesView: View {
                 Divider()
                 if area.isFiles {
                     Button { creatingFolder = true } label: { Label(L("New folder"), systemImage: "folder.badge.plus") }
+                    if model.identity?.household != nil {
+                        Button { connectingNetworkDrive = true } label: {
+                            Label(L("New connection"), systemImage: "externaldrive.badge.plus")
+                        }
+                        .disabled(model.identity?.household?.manager != true)
+                    }
                 }
                 if let folder = currentFolder {
                     // Shares the folder this screen shows, as the item menu
@@ -436,6 +469,9 @@ struct FilesView: View {
                 // Every card reserves the same text rows, keeping lazy row-height
                 // estimates stable as different filename lengths enter the viewport.
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 14, alignment: .top)], spacing: 16) {
+                    ForEach(homeNetworkDrives) { drive in
+                        networkDriveLink(drive, grid: true)
+                    }
                     ForEach(items) { object in
                         card(for: object)
                             .id(object.id)
@@ -470,6 +506,9 @@ struct FilesView: View {
                 if area.isFiles && !isSearching && !model.transfers.isEmpty {
                     Section(L("Sending")) { transferRows }
                 }
+                ForEach(homeNetworkDrives) { drive in
+                    networkDriveLink(drive, grid: false)
+                }
                 ForEach(items) { object in
                     row(for: object)
                         .id(object.id)
@@ -494,6 +533,47 @@ struct FilesView: View {
                 viewerReturnID = nil
             }
         }
+    }
+
+    private func loadNetworkDrives() async {
+        guard isRoot, area.isFiles, model.identity?.household != nil, let client = model.client else { return }
+        let identity = model.identity?.cacheIdentity, revision = networkRevision
+        do {
+            let result = try await client.householdCall("network.list")
+            guard !Task.isCancelled, model.identity?.cacheIdentity == identity, networkRevision == revision,
+                  let rows = result["drives"]?.listValue else { return }
+            networkDrives = rows.map(NetworkDrive.init).sorted {
+                if $0.addedAt != $1.addedAt { return $0.addedAt > $1.addedAt }
+                return $0.name.localizedStandardCompare($1.name) == .orderedAscending
+            }
+        } catch { /* Keep the same account's last-known links while the node is offline. */ }
+    }
+
+    private func networkConnectionChanged(_ original: NetworkDrive, _ updated: NetworkDrive?) {
+        if let index = networkDrives.firstIndex(where: { $0.id == original.id }) {
+            if let updated { networkDrives[index] = updated }
+            else { networkDrives.remove(at: index) }
+        }
+        networkRevision = UUID()
+    }
+
+    private func networkDriveLink(_ drive: NetworkDrive, grid: Bool) -> some View {
+        let canManage = model.identity?.household?.manager == true
+        let actions: [FileItemMenuAction] = canManage ? [
+            FileItemMenuAction(id: "rename", title: L("Rename"), icon: "pencil") { networkActions.rename(drive) },
+            FileItemMenuAction(id: "delete-connection", title: L("Delete Connection"), icon: "trash", destructive: true) { networkActions.remove(drive) }
+        ] : []
+        return NetworkDriveItemLabel(drive: drive, grid: grid)
+            .frame(maxWidth: .infinity).contentShape(Rectangle())
+            .allowsHitTesting(false).accessibilityHidden(true)
+            .overlay {
+                FileItemPressSurface(itemID: "network-drive-" + drive.id, name: drive.name, isFolder: true, actions: actions) {
+                    guard !selecting, !networkActions.working else { return }
+                    openingNetworkDrive = drive
+                }
+            }
+            .disabled(selecting || networkActions.working)
+            .id("network-drive-" + drive.id)
     }
 
     @ViewBuilder

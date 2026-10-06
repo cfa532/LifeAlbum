@@ -87,7 +87,8 @@ type event struct {
 	Action string `json:"action"`
 }
 type state struct {
-	Shares map[string]*managedShare `json:"shares,omitempty"`
+	NetworkDrives map[string]*networkDrive `json:"network_drives,omitempty"`
+	Shares        map[string]*managedShare `json:"shares,omitempty"`
 	// Upload-link transfers in progress, kept so a restart can release their
 	// staging objects, and when each held delivery arrived, for its discard
 	// after 30 days unkept. See link_uploads.go.

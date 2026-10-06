@@ -20,6 +20,82 @@ installed in the paired iPhone 17 simulator; see its
 
 ## Files
 
+### Network drives (iOS first)
+
+In Files, the corner menu has **New connection** immediately below **New folder**.
+It opens a sheet that automatically searches the node's LAN for reachable SMB
+servers. A server shortcut fills the address and immediately finds shares using
+the current sign-in option when credentials are ready. A single share is selected
+automatically and shown under the server shortcut; multiple shares open a chooser
+that selects a folder without saving until Connect is tapped. After choosing Guest
+or entering registered-user credentials,
+**Find shared folders** offers share-name shortcuts. Manual server and share
+entry remains available when discovery or enumeration is unavailable. Guest is the
+default sign-in option. Connect is available after selecting a server (and entering
+a username for registered-user access). With no share name, Connect finds shares,
+connects to a single result, or asks the user to choose among multiple results.
+Discovered shares appear as selectable options. The labeled Alias field controls
+the display name in Files; manual share entry is behind its own toggle.
+Connect reuses already discovered shares. Connection progress stays in the toolbar,
+and failures appear in an alert as well as inline. A server advertising a share
+does not guarantee that Guest can open it; share-level permissions still apply.
+A native device with device-management permission can save a connection with
+a label, LAN hostname/IP, share name, and either Guest access or a username,
+password and optional domain. Guest connections do not send or store account credentials.
+Connections are checked before saving. Touch and hold a connection in the Files
+home grid/list or network-drive list for Rename and Delete Connection. Rename
+updates only its stored alias and preserves the connection order and credentials;
+deletion removes the link after confirmation and never changes the shared files.
+Both operations require a native device manager. Linked drives appear first in the Files
+home grid and list, newest connection first, before ordinary folders and files.
+Open a linked drive to browse folders. The root no longer shows a bare slash row.
+Rows show small image/video/document previews and a representative media cover for
+folders when available; unsupported items retain file-type icons. Visible preview
+work is limited to two requests. The service creates bounded 320-pixel derivatives
+with FFmpeg, reading SMB ranges through a private loopback bridge, and keeps at most
+128 derivatives in memory. No original movie is downloaded for a thumbnail.
+
+Photos open immediately with a cached cover and ImageIO incremental decoding as
+64 KiB/512 KiB chunks arrive. Native-format video/audio uses AVFoundation's range
+loader, with seeking and at most 8 MiB of in-memory source chunks. File versions
+and account scope are checked on every range. MKV/WebM/AVI conversion is deferred;
+opening these formats explains the limitation instead of downloading the file.
+Documents still use Quick Look; hold a file and choose Download to obtain an
+original copy. Downloads show progress and can be cancelled. Disconnecting a drive
+removes its saved connection without changing the original files.
+
+This first implementation is read-only and requires the updated household
+identity service from the same checkout. The node connects to SMB on private
+LAN addresses, port 445; it must be able to reach the share even if the phone
+is elsewhere. Passwords are encrypted in the node's private state and never
+returned to clients or published in a MiMei. SMB 2/3 message signing is required for registered users. Explicit Guest access
+allows unsigned sessions because SMB guest sessions cannot be signed; the server
+must permit guest access without requiring signing. Account connections never
+fall back to Guest. SMB 1 and anonymous null sessions are not supported. Symbolic links are excluded.
+Dot-prefixed files and folders are hidden from listings. The limit is 32 links per
+person and 10,000 entries per folder. The compiled service carries a scoped SMB
+client patch for unsigned interim STATUS_PENDING replies; final replies retain
+their normal signature checks (see third_party/go-smb2/LIFEDRIVE_PATCH.md).
+
+Discovery runs in the compiled service, not on the phone. It probes SMB port
+445 on directly attached private IPv4 broadcast LANs, at most the node's local
+/24 on each interface and 1,024 addresses overall. It excludes point-to-point,
+loopback and common container interfaces, uses 32 workers and a 12-second
+deadline, and caches results for 15 seconds. A reachable port is a candidate,
+not proof that the user's credentials can open its shares. Discovery sends no
+credentials; share enumeration uses the supplied credentials only for that
+request, excludes hidden/admin shares, and returns at most 256 names. Both
+operations require a native device manager and recheck access after network I/O.
+IPv6-only and other routed servers can be entered manually. These discovery
+operations require the matching updated node service; older nodes retain manual
+connection support.
+
+The node API permits the same user's paired browsers to browse and read linked
+drives, but the web and Android interfaces are deferred. Compiling the app does
+not deploy the companion service. Live share browsing and reads were verified on minipc.
+
+### Personal files
+
 Folder creation, rename, move, copy and deletion update the listing immediately.
 Pending items show progress and cannot start conflicting operations. Subtree
 paths update with a renamed or moved folder. A rejected operation restores only

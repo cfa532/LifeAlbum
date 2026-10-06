@@ -131,6 +131,8 @@ func (rt *runtime) health() map[string]any {
 		"commit_mode":          "immediate",
 		"catalog_search":       1,
 		"catalog_pagination":   1,
+		"network_drives":       1,
+		"network_discovery":    1,
 	}
 }
 

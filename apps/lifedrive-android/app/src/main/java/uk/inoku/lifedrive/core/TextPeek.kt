@@ -35,8 +35,8 @@ object TextPeek {
                 memory.put(key, it); target.setLastModified(System.currentTimeMillis()); return it
             }
         } }
-        val result = DriveClient(context, identity, item.area).call("file_read", mapOf("path" to item.readPath, "start" to "0", "count" to minOf(item.size, 2048).toString()))
-        val bytes = Base64.getDecoder().decode(result.getString("bytes"))
+        val bytes = if (item.network) DriveClient(context, identity, item.area).range(item, 0, minOf(item.size, 2048L).toInt())
+        else Base64.getDecoder().decode(DriveClient(context, identity, item.area).call("file_read", mapOf("path" to item.readPath, "start" to "0", "count" to minOf(item.size, 2048).toString())).getString("bytes"))
         check(bytes.size <= 2048) { L("Text preview exceeded its size limit") }
         val text = opening(bytes) ?: return null
         currentCoroutineContext().ensureActive()

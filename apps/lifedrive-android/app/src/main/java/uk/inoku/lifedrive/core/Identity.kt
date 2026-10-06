@@ -67,10 +67,11 @@ class HouseholdClient(val credential: Credential, private val context: Context) 
     val resolver = NodeResolver(context, credential.node, credential.endpoint)
     suspend fun probeNode() {
         if (credential.transport in listOf("leither", "legacy")) {
+            val origin = resolver.current()
             try {
-                check(Http.rpc(resolver.current(), "GetVar", listOf("", "hostid"), 8000)?.toString() == credential.node) { L("Your node could not be reached.") }
+                check(Http.rpc(origin, "GetVar", listOf("", "hostid"), 8000)?.toString() == credential.node) { L("Your node could not be reached.") }
             } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { resolver.retire(); throw e }
+            catch (e: Exception) { resolver.retire(origin); throw e }
         } else {
             try { Http.request(credential.endpoint + "/v1/request", fingerprint = credential.fingerprint, timeout = 8000) }
             catch (_: HttpStatusException) { /* An HTTP refusal still proves node access. */ }
@@ -99,8 +100,15 @@ class HouseholdClient(val credential: Credential, private val context: Context) 
         val publicKey = b64(key.generatePublicKey().encoded)
         val reply = if (credential.transport == "leither") {
             val envelope = Envelope(credential.node, credential.transportKey, obj("body" to body.toString(), "device_key" to publicKey, "signature" to b64(signature)))
-            envelope.open(Http.run(resolver.current(), "household_request", mapOf("packet" to envelope.packet),
-                listOfNotNull(if (binary) chunk else null), onResponse = { NodeConnection.responded(credential.scope) }))
+            val origin = resolver.current()
+            try {
+                envelope.open(Http.run(origin, "household_request", mapOf("packet" to envelope.packet),
+                    listOfNotNull(if (binary) chunk else null), onResponse = { NodeConnection.responded(credential.scope) }))
+            } catch (e: Exception) {
+                // A read-only retry must rediscover the node after leaving its LAN, not repeat the saved LAN address.
+                if (NodeConnection.connectionFailure(e)) resolver.retire(origin)
+                throw e
+            }
         } else {
             JSONObject(Http.request(credential.endpoint + "/v1/request", bytes,
                 mapOf("Content-Type" to "application/json", "X-LifeDrive-Key" to publicKey, "X-LifeDrive-Signature" to b64(signature)),

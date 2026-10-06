@@ -496,6 +496,13 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
     var legacyScan by remember { mutableStateOf(false) }
     var legacyCode by remember { mutableStateOf<String?>(null) }
     var action by remember { mutableStateOf("") }; var selected by remember { mutableStateOf<DriveObject?>(null) }
+    // Linked network drives open from the Files home, listed before its folders and files.
+    var openDriveID by rememberSaveable { mutableStateOf<String?>(null) }
+    val connectionActions = remember(model) { NetworkConnectionActions(model) }
+    val household = model.identity?.transport?.let { it != "legacy" } == true
+    LaunchedEffect(model.identity?.scope, model.contentGeneration, area, initialTrash) {
+        if (area == "files" && !initialTrash && back == null) model.loadNetworkDrives()
+    }
     val uploadNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     fun uploadSelected(uris: List<Uri>) {
         if (uris.isEmpty()) return
@@ -519,6 +526,7 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
         } finally { searching = false }
     }
     val fileSort = model.fileSort(path, area, deleted)
+    val homeDrives = if (area == "files" && back == null && path == "/" && !deleted && query.isEmpty() && household) model.networkDrives else emptyList()
     val visible = all.filter { item ->
         if (query.isNotBlank()) !item.folder && (path == "/" || item.path.startsWith("$path/")) && (item.name.contains(query, true) || item.id in contentMatches)
         else deleted || item.parent == path
@@ -526,7 +534,8 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
     val viewerTarget = model.mediaPreview?.let { it.items.getOrNull(it.page)?.id } ?: model.mediaReturnTarget
     LaunchedEffect(viewerTarget, visible.map { it.id }, model.grid, model.mediaPreview == null) {
         val target = viewerTarget ?: return@LaunchedEffect
-        val index = visible.indexOfFirst { it.id == target }
+        // Network drives occupy the first slots of the list.
+        val index = visible.indexOfFirst { it.id == target }.let { if (it >= 0) it + homeDrives.size else it }
         if (index >= 0) {
             val alreadyVisible = if (model.grid) gridState.layoutInfo.visibleItemsInfo.any { it.index == index }
             else listState.layoutInfo.visibleItemsInfo.any { it.index == index }
@@ -539,12 +548,17 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
     }
     fun goBack() { if (query.isNotEmpty()) query = "" else if (deleted && !initialTrash) deleted = false else if (path != initialPath) path = parentOf(path) else back?.invoke() }
     BackHandler(query.isNotEmpty() || path != initialPath || (deleted && !initialTrash)) { goBack() }
+    // A removed or renamed connection is looked up again, so a deleted drive closes its screen.
+    model.networkDrives.firstOrNull { it.id == openDriveID }?.let { drive ->
+        NetworkDriveScreen(model, drive) { openDriveID = null }
+        return
+    }
     // Browsing sits on the plain background, as the iOS file list does; grouped
     // screens keep the tinted one.
     val page = MaterialTheme.colorScheme.surfaceContainerLowest
     androidx.compose.material3.pulltorefresh.PullToRefreshBox(
         isRefreshing = if (area == "backups") model.refreshingBackups else model.refreshing,
-        onRefresh = { if (area == "backups") model.refreshBackups() else model.refresh() },
+        onRefresh = { if (area == "backups") model.refreshBackups() else { model.refresh(); model.loadNetworkDrives() } },
         modifier = Modifier.fillMaxSize().background(page)) {
     Column(Modifier.fillMaxSize()) {
         PageBar(if (deleted) { if (area == "backups") L("Backup Trash") else L("Trash") } else if (path == "/") L("Files") else path.substringAfterLast('/'),
@@ -585,6 +599,8 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
                     if (!deleted && area == "files") {
                         HorizontalDivider()
                         DropdownMenuItem(text = { Text(L("New folder")) }, leadingIcon = { Icon(Icons.Outlined.CreateNewFolder, null) }, enabled = model.identity != null && !model.busy, onClick = { menu = false; folderDialog = true })
+                        if (household && back == null) DropdownMenuItem(text = { Text(L("New connection")) }, leadingIcon = { Icon(Icons.Outlined.AddLink, null) },
+                            enabled = model.identity?.manager == true && !model.busy, onClick = { menu = false; model.openNetworkConnector() })
                         DropdownMenuItem(text = { Text(L("Trash")) }, leadingIcon = { Icon(Icons.Outlined.DeleteOutline, null) }, onClick = { menu = false; deleted = true; query = "" })
                         if (model.identity?.transport == "legacy") DropdownMenuItem(text = { Text(L("Sign a browser in")) }, leadingIcon = { Icon(Icons.Outlined.QrCodeScanner, null) }, onClick = { menu = false; legacyScan = true })
                     }
@@ -602,7 +618,7 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
             }
         }
         if (model.identity == null) Box(Modifier.weight(1f)) { EmptyState(L("Not connected"), L("Tap here to connect to your node and see your files."), Icons.Outlined.CloudOff, onClick = { model.pairing = true }) }
-        else if (visible.isEmpty()) Box(Modifier.weight(1f)) {
+        else if (visible.isEmpty() && homeDrives.isEmpty()) Box(Modifier.weight(1f)) {
             EmptyState(if (query.isNotEmpty()) L("No results") else if (deleted) L("Trash is empty") else L("No files"), if (query.isNotEmpty()) L("Try another keyword.") else if (deleted) L("Deleted items will appear here.") else L("Files saved on your node appear here."),
                 if (query.isNotEmpty()) Icons.Outlined.Search else if (deleted) Icons.Outlined.DeleteOutline else Icons.Outlined.Inbox)
         }
@@ -613,14 +629,23 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
             // columns with wide gutters on 360 dp phones, where three did not fit.
             if (model.grid) {
                 val state = gridState
-                NeighborCovers(model, visible) { state.layoutInfo.visibleItemsInfo.map { it.index } }
+                NeighborCovers(model, visible) { state.layoutInfo.visibleItemsInfo.map { it.index - homeDrives.size }.filter { it >= 0 } }
                 LazyVerticalGrid(GridCells.Adaptive(96.dp), Modifier.weight(1f), state, contentPadding = PaddingValues(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                items(homeDrives, key = { "network-drive-${it.id}" }) { drive ->
+                    NetworkDriveTile(drive, true, model.identity?.manager == true, !selecting && !connectionActions.working, { openDriveID = drive.id },
+                        { connectionActions.rename(drive) }, { connectionActions.remove(drive) })
+                }
                 items(visible, key = { it.id }) { item -> Box { FileTile(model, item, true, deleted, { open(item) }) { choose(item, it) }; if (selecting) Checkbox(item.id in chosen, { open(item) }, Modifier.align(Alignment.TopEnd)) } }
                 }
             } else {
                 val state = listState
-                NeighborCovers(model, visible) { state.layoutInfo.visibleItemsInfo.map { it.index } }
+                NeighborCovers(model, visible) { state.layoutInfo.visibleItemsInfo.map { it.index - homeDrives.size }.filter { it >= 0 } }
                 LazyColumn(Modifier.weight(1f), state, contentPadding = PaddingValues(horizontal = 16.dp)) {
+                items(homeDrives, key = { "network-drive-${it.id}" }) { drive ->
+                    NetworkDriveTile(drive, false, model.identity?.manager == true, !selecting && !connectionActions.working, { openDriveID = drive.id },
+                        { connectionActions.rename(drive) }, { connectionActions.remove(drive) })
+                    HorizontalDivider(Modifier.padding(start = 50.dp), 0.5.dp, MaterialTheme.colorScheme.outlineVariant)
+                }
                 items(visible, key = { it.id }) { item ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (selecting) Checkbox(item.id in chosen, { open(item) })
@@ -668,6 +693,8 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
         key(item.id) { FileActionDialogs(model, item, action) { action = "" } }
     }
     sharing?.let { ShareComposer(model, it) { sharing = null } }
+    NetworkConnectionDialogs(connectionActions)
+    model.networkConnector?.let { NetworkConnectionSheet(model, it) }
     if (batchAction.isNotEmpty()) BatchDialog(model, all.filter { it.id in chosen }, batchAction) { batchAction = ""; chosen = emptySet(); selecting = false }
     if (legacyScan) androidx.compose.ui.window.Dialog(onDismissRequest = { legacyScan = false }, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize()) { Column { PageBar(L("Sign a browser in"), { legacyScan = false }); Scanner { legacyCode = it; legacyScan = false } } }
@@ -680,13 +707,15 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
         } }) { Text(L("Sign in")) } }, dismissButton = { TextButton(onClick = { legacyCode = null }) { Text(L("Cancel")) } }) }
 }
 
-@Composable private fun FileTile(model: AppModel, item: DriveObject, grid: Boolean, deleted: Boolean, open: () -> Unit, action: (String) -> Unit) {
+@Composable internal fun FileTile(model: AppModel, item: DriveObject, grid: Boolean, deleted: Boolean, open: () -> Unit, action: (String) -> Unit) {
     var menu by remember { mutableStateOf(false) }
     val icon = when { item.folder -> Icons.Outlined.Folder; item.mime.startsWith("image/") -> Icons.Outlined.Image; item.mime.startsWith("video/") -> Icons.Outlined.PlayCircle; item.mime.startsWith("audio/") -> Icons.Outlined.MusicNote; else -> Icons.Outlined.Description }
     Box {
         // Opening cached folders and previews does not mutate the drive. Keep
         // browsing available while another item is being saved or deleted.
-        val modifier = Modifier.fillMaxWidth().combinedClickable(onClick = open, onLongClickLabel = L("Actions for {0}", item.name), onLongClick = { if (!model.busy) menu = true })
+        // A network drive is read-only: a file offers Download, and a folder has no actions.
+        val actionable = !(item.network && item.folder)
+        val modifier = Modifier.fillMaxWidth().combinedClickable(onClick = open, onLongClickLabel = L("Actions for {0}", item.name), onLongClick = { if (!model.busy && actionable) menu = true })
         val secondary = MaterialTheme.colorScheme.onSurfaceVariant
         if (grid) Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             FileCover(model, item, icon, Modifier.fillMaxWidth().aspectRatio(1f).clip(MaterialTheme.shapes.medium), textPreview = true)
@@ -701,7 +730,7 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
                 if (deleted) Text(item.raw.optString("original_path", item.path), maxLines = 1, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.labelMedium, color = secondary)
             }
-            IconButton(onClick = { menu = true }, enabled = !model.busy) { Icon(Icons.Outlined.MoreVert, L("Actions for {0}", item.name), tint = secondary) }
+            if (actionable) IconButton(onClick = { menu = true }, enabled = !model.busy) { Icon(Icons.Outlined.MoreVert, L("Actions for {0}", item.name), tint = secondary) }
         }
         FileItemContextMenu(model, item, menu, { menu = false }, action)
     }
@@ -711,7 +740,8 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
 @Composable fun FileItemContextMenu(model: AppModel, item: DriveObject, expanded: Boolean, dismiss: () -> Unit, action: (String) -> Unit) {
     val deleted = item.trash != null
     DropdownMenu(expanded, dismiss) {
-        val choices = if (deleted) listOf("Restore" to Icons.Outlined.Restore, "Delete permanently" to Icons.Outlined.DeleteForever) else buildList {
+        val choices = if (item.network) listOf("Download" to Icons.Outlined.FileDownload)
+        else if (deleted) listOf("Restore" to Icons.Outlined.Restore, "Delete permanently" to Icons.Outlined.DeleteForever) else buildList {
             if (!item.folder) add("Download" to Icons.Outlined.FileDownload)
             add("Rename" to Icons.Outlined.Edit)
             add("Move" to Icons.Outlined.Folder)

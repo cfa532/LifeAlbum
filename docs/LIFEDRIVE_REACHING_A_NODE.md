@@ -213,7 +213,8 @@ After installation, the user reported: **“it worked over 5G mobile network.”
 This records user-confirmed remote shared-drive access on a physical iPhone.
 It does not establish throughput, uninterrupted Wi-Fi/5G switching during a
 transfer, every preview/media format, or operation behind otherwise unreachable
-NAT. No automated tests were run. Android and web behavior were not changed;
+NAT. No automated tests were run. Web behavior was not changed, and Android received the same discovery and
+recovery changes afterwards with the shared-drive module (see its README);
 their generated translation catalogs include the shared new help text. No
 installer, node update or App Store release was published for this change.
 

@@ -9,20 +9,35 @@ import kotlinx.coroutines.channels.Channel
 /** Public discovery never receives a credential or a device signature. */
 class NodeResolver(context: Context, private val node: String, private val initial: String = "") {
     private val prefs = context.getSharedPreferences("node-routes", Context.MODE_PRIVATE)
+    init { watchNetwork(context.applicationContext) }
     suspend fun current(): String {
+        val seen = generation
         val cached = prefs.getString(node, null)
         val work = synchronized(jobs) {
             // Range reads must not launch gateway discovery for every chunk.
             val now = android.os.SystemClock.elapsedRealtime()
             if (cached != null && now - (lastDiscovery[node] ?: -60_000L) < 60_000L) return cached
             jobs[node]?.takeIf { it.isActive } ?: discovery.async {
-                discover()?.also { prefs.edit().putString(node, it).apply() }
+                // A discovery begun on the previous network must not supply a route.
+                discover()?.also { if (seen == generation) prefs.edit().putString(node, it).apply() }
             }.also { jobs[node] = it; lastDiscovery[node] = now }
         }
         cached?.let { return it }
-        return work.await() ?: error(L("Your node could not be reached."))
+        val found = try { work.await() } catch (e: CancellationException) {
+            // A network change cancels the shared discovery, not this caller.
+            currentCoroutineContext().ensureActive()
+            if (seen != generation) return current()
+            throw e
+        }
+        if (seen != generation) return current()
+        return found ?: error(L("Your node could not be reached."))
     }
-    fun retire() { prefs.edit().remove(node).apply(); lastDiscovery.remove(node) }
+    /** A slow failure must not erase a newer route another request has already found. */
+    fun retire(failed: String? = null) {
+        val saved = prefs.getString(node, null)
+        if (failed != null && saved != null && saved != failed) return
+        prefs.edit().remove(node).apply(); lastDiscovery.remove(node)
+    }
     private suspend fun discover(): String? = supervisorScope {
         val results = Channel<String>(Channel.UNLIMITED)
         val tasks = mutableListOf<Job>()
@@ -41,8 +56,16 @@ class NodeResolver(context: Context, private val node: String, private val initi
                     candidates.map { address -> launch {
                         try {
                             val ips = Http.rpc(address, "GetVar", listOf("", "ips", node), 4000) as? String ?: return@launch
-                            ips.split(',').map { "http://" + it.trim() }.filter(::valid).distinct().chunked(4).forEach { batch ->
+                            val routes = ips.split(',').map { "http://" + it.trim() }.filter(::valid).distinct()
+                            // LAN gets a short head start, then public addresses race independently, so several
+                            // stale LAN interfaces cannot delay access over mobile data.
+                            val local = routes.filter(::isLocal); val wide = routes.filterNot(::isLocal)
+                            suspend fun race(batches: List<String>) = batches.chunked(4).forEach { batch ->
                                 coroutineScope { batch.map { launch { probe(it) } }.joinAll() }
+                            }
+                            coroutineScope {
+                                if (local.isNotEmpty()) launch { race(local) }
+                                if (wide.isNotEmpty()) launch { if (local.isNotEmpty()) delay(250); race(wide) }
                             }
                         } catch (e: CancellationException) { throw e } catch (_: Exception) { }
                     } }.joinAll()
@@ -58,6 +81,36 @@ class NodeResolver(context: Context, private val node: String, private val initi
         private val discovery = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         private val jobs = ConcurrentHashMap<String, Deferred<String?>>()
         private val lastDiscovery = ConcurrentHashMap<String, Long>()
+        @Volatile private var generation = 0L
+        private var watching = false
+
+        /** Saved routes describe the network they were found on. Discard them, and any search in progress, when the default network changes. */
+        @Synchronized private fun watchNetwork(context: Context) {
+            if (watching) return
+            val manager = context.getSystemService(android.net.ConnectivityManager::class.java) ?: return
+            watching = true
+            // The first callback describes the current network, not a transition.
+            var initial = true
+            // Watching is an optimization: a refused registration leaves the 60-second route refresh and failure retirement.
+            runCatching {
+                manager.registerDefaultNetworkCallback(object : android.net.ConnectivityManager.NetworkCallback() {
+                    override fun onAvailable(network: android.net.Network) {
+                        if (initial) { initial = false; return }
+                        changed(context)
+                    }
+                    override fun onLost(network: android.net.Network) { changed(context) }
+                })
+            }
+        }
+        private fun changed(context: Context) {
+            generation++
+            synchronized(jobs) { jobs.values.forEach { it.cancel() }; jobs.clear(); lastDiscovery.clear() }
+            context.getSharedPreferences("node-routes", Context.MODE_PRIVATE).edit().clear().apply()
+        }
+        private fun isLocal(value: String): Boolean {
+            val octets = runCatching { URI(value).host }.getOrNull().orEmpty().split('.').mapNotNull { it.toIntOrNull() }
+            return octets.size == 4 && (octets[0] == 10 || (octets[0] == 192 && octets[1] == 168) || (octets[0] == 172 && octets[1] in 16..31))
+        }
         private fun valid(value: String): Boolean = runCatching {
             val uri = URI(value); val host = uri.host?.removeSurrounding("[", "]") ?: return false
             if (uri.scheme !in listOf("http", "https") || uri.userInfo != null || uri.query != null || uri.fragment != null || uri.path.orEmpty() !in listOf("", "/")) return false

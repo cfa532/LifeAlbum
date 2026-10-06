@@ -119,7 +119,8 @@ object VideoPieces {
     private const val budget = 512L * 1024 * 1024
 
     fun directory(context: Context, identity: Credential, item: DriveObject): File? =
-        if (item.cid.isEmpty()) null
+        // Shared-drive ranges are kept by the network cache, once.
+        if (item.cid.isEmpty() || item.network) null
         else File(root(context, identity), hex(sha("${item.area}:${item.readPath}:${item.cid}".toByteArray())))
 
     private fun root(context: Context, identity: Credential) = File(context.cacheDir, "video-${identity.scope}")

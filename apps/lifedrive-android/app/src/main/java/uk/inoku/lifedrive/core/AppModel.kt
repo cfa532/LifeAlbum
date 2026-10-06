@@ -79,8 +79,9 @@ class AppModel(val context: Context) {
             try {
                 val cleared = withContext(Dispatchers.IO) {
                     // Evaluate every store even if one removal fails.
-                    listOf(CoverCache.clear(context), TextPeek.clear(context), MediaLocalFiles.clear(context)).all { it }
+                    listOf(CoverCache.clear(context), TextPeek.clear(context), MediaLocalFiles.clear(context), NetworkContentCache.clear(context)).all { it }
                 }
+                NetworkMedia.clearUnavailable()
                 check(cleared) { L("Some cached files could not be removed. Try again.") }
                 toast = L("Cache cleared.")
             } finally { clearingCache = false }
@@ -88,6 +89,9 @@ class AppModel(val context: Context) {
     }
 
     var refreshing by mutableStateOf(false); private set
+    /** Linked network drives (read-only SMB shares reached through the node), newest first. */
+    var networkDrives by mutableStateOf<List<NetworkDrive>>(emptyList()); private set
+    private var networkJob: Job? = null
     var pairing by mutableStateOf(false)
     var verificationCode by mutableStateOf(""); private set
     var transfer by mutableStateOf(""); private set
@@ -180,6 +184,54 @@ class AppModel(val context: Context) {
             if (isForeground) { refreshListings(visible = false); loadSettings(automatically = true); loadDevices(automatically = true) }
         }
     }
+    /** Saved links first, then the node's list. A transport failure keeps this account's saved links. */
+    fun loadNetworkDrives() {
+        val held = identity?.takeIf { it.transport != "legacy" } ?: return
+        networkJob?.cancel()
+        networkJob = scope.launch {
+            val generation = NetworkListingCache.generation
+            if (networkDrives.isEmpty()) {
+                val cached = withContext(Dispatchers.IO) { NetworkListingCache.drives(context, held.scope) }
+                if (identity?.scope != held.scope) return@launch
+                if (cached != null) networkDrives = NetworkDrive.ordered(cached)
+            }
+            try {
+                val result = withContext(Dispatchers.IO) { client().household.call("network.list") }
+                if (NetworkListingCache.generation != generation || identity?.scope != held.scope || !result.has("drives")) return@launch
+                networkDrives = NetworkDrive.ordered(result.rows("drives").map(NetworkDrive::of))
+                withContext(Dispatchers.IO) { NetworkListingCache.saveDrives(context, networkDrives, held.scope, generation) }
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                if (identity?.scope != held.scope) return@launch
+                val reason = e.message.orEmpty()
+                if ("revoked" in reason || "not enrolled" in reason) {
+                    withContext(Dispatchers.IO) { NetworkListingCache.forget(context, held.scope) }
+                    if (identity?.scope == held.scope) networkDrives = emptyList()
+                }
+            }
+        }
+    }
+    fun forgetNetworkDrives() {
+        networkJob?.cancel(); networkDrives = emptyList()
+        networkBrowsers.values.forEach { it.stop() }; networkBrowsers.clear()
+        closeNetworkConnector()
+    }
+    // Kept here, not in composition, so rotating the phone keeps the folder shown and the form typed.
+    private val networkBrowsers = mutableMapOf<String, NetworkBrowser>()
+    fun networkBrowser(driveID: String) = networkBrowsers.getOrPut(driveID) { NetworkBrowser(this, driveID) }
+    fun closeNetworkBrowser(driveID: String) { networkBrowsers.remove(driveID)?.stop() }
+    var networkConnector by mutableStateOf<NetworkConnector?>(null); private set
+    fun openNetworkConnector() { if (networkConnector == null) networkConnector = NetworkConnector(this).also { it.start() } }
+    fun closeNetworkConnector() { networkConnector?.close(); networkConnector = null }
+    fun networkConnectionChanged(original: NetworkDrive, updated: NetworkDrive?) {
+        if (updated == null) closeNetworkBrowser(original.id)
+        networkDrives = if (updated != null) networkDrives.map { if (it.id == original.id) updated else it } else networkDrives.filterNot { it.id == original.id }
+        loadNetworkDrives()
+    }
+    fun networkDriveConnected(drive: NetworkDrive) {
+        networkDrives = listOf(drive) + networkDrives.filterNot { it.id == drive.id }
+        loadNetworkDrives()
+    }
     fun client(area: String = "files") = DriveClient(context, identity ?: error(L("Connect to your node first.")), area)
     fun settings() = context.getSharedPreferences("sync-${identity?.scope ?: "unpaired"}", Context.MODE_PRIVATE)
     fun setDisplay() { preferences.edit().putBoolean("grid", grid).putBoolean("searchContents", searchContents).apply() }
@@ -258,7 +310,7 @@ class AppModel(val context: Context) {
         val ascending = when (sort.field) {
             "Size" -> if (left.size != right.size) left.size.compareTo(right.size) else left.name.compareTo(right.name, true)
             "Type" -> { val leftKind = kind(left.name); val rightKind = kind(right.name); if (leftKind != rightKind) leftKind.compareTo(rightKind) else left.name.compareTo(right.name, true) }
-            "Date" -> { val leftTime = observedTime(left); val rightTime = observedTime(right); if (leftTime != rightTime) leftTime.compareTo(rightTime) else left.name.compareTo(right.name, true) }
+            "Date" -> { val leftTime = if (left.network) left.modified ?: Long.MIN_VALUE else observedTime(left); val rightTime = if (right.network) right.modified ?: Long.MIN_VALUE else observedTime(right); if (leftTime != rightTime) leftTime.compareTo(rightTime) else left.name.compareTo(right.name, true) }
             else -> left.name.compareTo(right.name, true)
         }
         return if (sort.ascending) ascending else -ascending
@@ -306,11 +358,13 @@ class AppModel(val context: Context) {
             File(context.cacheDir, "drive-${held.scope}").deleteRecursively()
             CoverCache.forget(context, held.scope)
             TextPeek.forget(context, held.scope)
+            NetworkListingCache.forget(context, held.scope)
             File(context.filesDir, "upload-queue/${held.scope}").deleteRecursively()
             seenPreferences.edit().clear().commit(); firstSeen.clear()
             if (held.transport == "legacy") withContext(Dispatchers.IO) { LegacySession.close(held, NodeResolver(context, held.node)) }
         }
         store.forget(); identity = null; appUpdater.clear(); NodeConnection.reset()
+        forgetNetworkDrives()
         objects = emptyList(); backups = emptyList(); trash = emptyList(); backupTrash = emptyList()
         devices = emptyList(); pendingDevices = emptyList(); members = emptyList(); shares = emptyList(); deliveries = emptyList()
         profile = JSONObject(); storage = JSONObject(); serverVersion = ""; pendingPaths = emptySet(); busy = false
@@ -686,6 +740,7 @@ class AppModel(val context: Context) {
                     check(store.load()?.scope == held.scope) { L("This file belongs to another identity") }
                     if (cacheGeneration != MediaLocalFiles.generation) throw CancellationException("Cache cleared")
                     check(partial.renameTo(file)) { L("Could not keep the downloaded file") }
+                    if (item.network) NetworkContentCache.wrote(context, item.size)
                 } finally { partial.delete() }
             }
             file.setLastModified(System.currentTimeMillis())

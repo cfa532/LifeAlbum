@@ -159,6 +159,8 @@ object Covers {
         withContext(Dispatchers.IO) { CoverCache.load(model.context, held.scope, item) }?.let { return it }
         val key = "${held.scope}:${item.area}:${item.readPath}:${item.cid}"
         val video = item.mime.startsWith("video/")
+        // A shared-drive cover the node cannot make is not asked for again this session.
+        if (item.network && NetworkMedia.isUnavailable(key)) return null
         synchronized(lock) {
             if (key in loading || (retries[key] ?: 0L) > System.currentTimeMillis()) return null
             loading += key
@@ -177,12 +179,17 @@ object Covers {
             }
             return withContext(Dispatchers.IO) {
                 CoverCache.load(model.context, held.scope, item)?.let { return@withContext it }
+                var failed = false
                 val cover = try { fetch(model, held, item, prefetch) } catch (e: CancellationException) { throw e } catch (_: Exception) {
+                    failed = true
                     if (!prefetch) synchronized(lock) { retries[key] = System.currentTimeMillis() + 60_000 }
                     null
                 }
                 ensureActive()
-                if (cover == null || model.identity?.scope != held.scope) return@withContext null
+                if (cover == null || model.identity?.scope != held.scope) {
+                    if (cover == null && !failed && item.network) NetworkMedia.markUnavailable(key)
+                    return@withContext null
+                }
                 CoverCache.save(model.context, held.scope, item, cover, expectedGeneration = cacheGeneration)
                 cover
             }
@@ -197,6 +204,7 @@ object Covers {
 
     /** A poster the node has not made yet returns null without counting as a failure. */
     private suspend fun fetch(model: AppModel, held: Credential, item: DriveObject, prefetch: Boolean): Bitmap? {
+        if (item.network) return networkCover(model, held, item)
         val c = DriveClient(model.context, held, item.area)
         if (item.mime.startsWith("video/")) {
             val result = c.call("video_poster", mapOf("path" to item.readPath, "content_id" to item.cid))
@@ -292,7 +300,7 @@ private suspend fun imageCover(model: AppModel, held: Credential, client: DriveC
     }
 }
 
-private fun decodedCover(file: File): Bitmap? {
+internal fun decodedCover(file: File): Bitmap? {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(file.path, bounds)
     val image = BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply {
@@ -321,6 +329,13 @@ private fun exifSegment(prefix: ByteArray): ByteArray? {
         i += 2 + length
     }
     return null
+}
+
+/** The oriented thumbnail embedded in a photo's first bytes, when its EXIF segment is there. */
+internal fun exifThumbnail(prefix: ByteArray): Bitmap? {
+    val exif = exifSegment(prefix)?.let { runCatching { android.media.ExifInterface(it.inputStream()) }.getOrNull() } ?: return null
+    val orientation = exif.getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1)
+    return runCatching { exif.thumbnailBitmap }.getOrNull()?.let { oriented(it, orientation) }
 }
 
 /** Applies an EXIF orientation. */
@@ -719,6 +734,7 @@ private class GalleryPreloader(private val model: AppModel, private val scope: C
             try {
                 val held = identity ?: throw CancellationException("No identity")
                 if (model.identity?.scope != held.scope) throw CancellationException("Identity changed")
+                if (item.network && item.mime.startsWith("image/") && item.size !in 1..(128L * 1024 * 1024)) error(L("This image is too large to preview."))
                 val coverGeneration = CoverCache.generation
                 val started = android.os.SystemClock.elapsedRealtime()
                 var downloaded = started
@@ -766,10 +782,11 @@ private class GalleryPreloader(private val model: AppModel, private val scope: C
         val held = identity
         val current = items.getOrNull(index)
         if (!foreground || held == null || model.identity?.scope != held.scope || current == null) { stop(); return }
-        val upcoming = items.asSequence().drop(index + 1).filter(Covers::kind).take(2).toList()
+        // Only the page on screen reads from a network drive; its neighbours never start a download.
+        val upcoming = items.asSequence().drop(index + 1).filter { Covers.kind(it) && !it.network }.take(2).toList()
         // Keep the images just viewed decoded, and warm older originals from
         // disk as the user swipes back. Only the next two may start downloads.
-        val previous = items.subList(0, index).asReversed().asSequence().filter(Covers::kind).take(2).toList()
+        val previous = items.subList(0, index).asReversed().asSequence().filter { Covers.kind(it) && !it.network }.take(2).toList()
         val window = previous + current + upcoming
         val wanted = window.map(::key).toSet()
         for (key in jobs.keys.toList()) if (key !in wanted) jobs.remove(key)?.cancel()

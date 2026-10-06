@@ -153,7 +153,8 @@ class DriveClient(private val context: Context, val identity: Credential, val ar
         check(!item.folder)
         val size = item.size; check(size >= 0)
         progress(0, size)
-        val reader = ranges(item)
+        // A network file is kept as this download; its ranges are not also cached.
+        val reader = if (item.network) NetworkMedia.reader(context, identity, item, retain = false) else ranges(item)
         var offset = 0L
         while (offset < size) {
             currentCoroutineContext().ensureActive()
@@ -163,6 +164,8 @@ class DriveClient(private val context: Context, val identity: Credential, val ar
     }
     /** CID reads bypass the application interpreter; pending ingress still uses signed reads. */
     fun ranges(item: DriveObject): suspend (Long, Int) -> ByteArray {
+        // Shared-drive bytes come from the node's SMB connection, never from the drive's own content.
+        if (item.network) return NetworkMedia.reader(context, identity, item, retain = true)
         val direct = identity.transport == "leither" && validContentID(item.cid)
         val lock = kotlinx.coroutines.sync.Mutex()
         var checkedIdentity = false

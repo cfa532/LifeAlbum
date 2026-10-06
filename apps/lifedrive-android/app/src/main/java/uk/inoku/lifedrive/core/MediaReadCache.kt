@@ -20,7 +20,8 @@ object MediaLocalFiles {
     private val locks = Array(64) { Mutex() }
     private fun key(item: DriveObject) = hex(sha("${item.area}:${item.readPath}:${item.cid}".toByteArray()))
     fun file(context: Context, identity: Credential, item: DriveObject) =
-        File(context.cacheDir, "drive-${identity.scope}/${key(item)}/${validName(item.name)}")
+        if (item.network) File(NetworkContentCache.downloads(context, identity.scope), "${NetworkContentCache.driveFolder(item.driveID)}/${key(item)}/${validName(item.name)}")
+        else File(context.cacheDir, "drive-${identity.scope}/${key(item)}/${validName(item.name)}")
     fun lock(identity: Credential, item: DriveObject) =
         locks[((identity.scope + key(item)).hashCode() and Int.MAX_VALUE) % locks.size]
 

@@ -62,6 +62,7 @@ and backup-continuation fix; its version is independent of the node release.
 | File actions | New folder, rename, move, copy, share, Download, Trash, restore, permanent deletion, multi-selection |
 | Search popup | Keywords, persistent content-search checkbox, Cancel/Search; recursive filename search; supported document text search |
 | Preview | Zoomable image, PDF pages, bounded text preview; seekable video/audio using authenticated ranges; external application fallback |
+| Network drives | Read-only SMB shares read by the node: **New connection**, discovery, share chooser, connection alias, browse, previews, streaming, Download (see [Network drives](#network-drives)) |
 | Download | Images/videos save to MediaStore; other files use Android's document-save picker; separate export copies |
 | Upload | Persistent WorkManager jobs, nonblocking picker handoff, progress notifications, automatic retries, server-confirmed offsets, final-save polling and original filenames |
 | Synced | Discover source folders across devices, including the existing `iOS/Photos` and `iOS/Files` archive layout; separate Backup Trash |
@@ -114,6 +115,76 @@ cover requires downloading the complete original, the app keeps that original
 for the full-image viewer in a bounded cache. Preview and viewer downloads of
 the same image share a lock. Speculative previews without an embedded thumbnail
 do not download originals larger than 512 KiB.
+
+## Network drives
+
+Android has the iOS network-drive module. The node is the SMB client, so browsing,
+previews, streaming and downloads use the same signed household requests on Wi-Fi
+and mobile data; the phone never connects to the SMB server. No node or service
+change was needed: Android calls the existing `network.discover`, `network.shares`,
+`network.add`, `network.list`, `network.rename`, `network.remove`, `network.browse`,
+`network.preview` and `network.read` operations, which the node already allows for
+a native device. A device with device-management permission creates, renames and
+deletes connections; any paired phone may browse them. Deleting a connection never
+changes the files on the share.
+
+**Files home.** The corner menu has **New connection** below **New folder** (enabled
+for a device manager, household nodes only). Linked drives appear first in the Files
+grid and list, newest first, before folders and files. Long-press a drive for Rename
+and Delete Connection. Opening a drive replaces the Files screen; the title is the
+alias, and below the bar a path shows a tappable `/` for the share root followed by
+each folder. It scrolls horizontally and is hidden at the root. Back moves up one
+folder and leaves the drive from its root. Sorting (Name, Date, Size, Type) is saved
+per account, connection and folder, with folders first; Date is the share's own
+modification time. Grid or list is Files' own preference.
+
+**New connection.** The sheet searches the node's LAN for SMB servers. Choosing one
+fills the address and, when sign-in is ready, finds its shares; a single share is
+selected, several open a chooser, and nothing is saved until **Connect**. Guest is the
+default; Registered user takes a username, password and optional domain. Manual share
+entry is behind its own toggle. Passwords stay in the sheet only until saved, are
+cleared when it closes, and are stored by the node as authenticated ciphertext.
+
+**Listings.** A saved listing for each account, connection and folder paints first and
+is revalidated in the background; refreshing never clears it, an unchanged result does
+not replace it, and a late reply cannot overwrite a different folder. Offline failures
+keep the saved contents; a revoked device, removed connection or unavailable path
+clears what no longer applies. Listings survive relaunch (at most 128 snapshots and
+32 MiB on disk; 24 folders and 40,000 entries in memory). The folder and the New
+connection form live in the application model, so rotating the phone keeps both.
+
+**Previews and viewing.** Rows use Files' covers. A photo takes its embedded EXIF
+thumbnail from the first 64 KiB, then the node's 320-pixel derivative (`network.preview`,
+FFmpeg reading SMB ranges; an original movie is never downloaded for a poster), then the
+whole original up to 128 MiB, which is kept as the download. A cover the node cannot make
+is not asked for again this session. Text documents show their opening lines. Neighbor
+prefetching is off for network drives and the gallery reads only the page on screen.
+Photos, PDFs and text open from a downloaded copy; video and audio stream through
+`MediaDataSource` ranges, seeking included, and each range is kept on disk so replaying
+fetches only what was not seen. Long-press offers Download only: images and videos save
+to MediaStore, other files use the document-save picker. Rename, move, copy, share and
+delete are never offered on a share.
+
+**Cache.** Ranges, covers, downloaded copies and listings are scoped to the account,
+connection, path, version and size, and a changed file reads as a refresh error rather
+than mixed ranges. They share an 8 GB budget and expire after 14 idle days; access
+renews an entry, and the least recently used go first. Entries used in the last minute
+are never evicted, in place of iOS's explicit leases, so a long pause on a stream can
+in principle lose it when the budget is exceeded. Removing a connection or forgetting
+the identity discards its content; **Clear cache** clears the content and downloads
+but not listings. Android's existing personal-file caches keep their own limits.
+
+**Remote access.** The node is reached over mobile data as it is from Wi-Fi. Node
+routes are discarded when the default network changes and any search in progress is
+cancelled. LAN addresses get a 250 ms head start before public addresses race on their
+own, so stale LAN interfaces cannot delay mobile data. A failed request retires only its
+own route before the single read-only retry, and `network.*` reads are retried like
+other reads; adding, renaming and removing are never replayed.
+
+Validation so far is compilation and the shared translation check. The module has not
+been run against a node on a device, and no throughput or Wi-Fi/mobile handoff
+measurement was made. MKV/WebM/AVI playback is whatever the phone's `MediaPlayer`
+supports; iOS refuses those formats, Android does not.
 
 ## Background transfers
 
@@ -337,7 +408,7 @@ and [built-in Kotlin](https://developer.android.com/build/migrate-to-built-in-ko
 
 ```text
 app/src/main/java/uk/inoku/lifedrive/
-  core/       identity, crypto, Hprose, routing, drive operations, app state
+  core/       identity, crypto, Hprose, routing, drive operations, app state, network drives
   platform/   backup workers, system document provider, export and search
   ui/         tabs, pairing, files, previews, scanner, settings and sharing
   ui/theme/   Material 3 color scheme, type scale and shapes mapped from the iOS system palette

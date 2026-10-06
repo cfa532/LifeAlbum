@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
+import java.io.ByteArrayOutputStream
 import java.io.File
 
 /** The longest edge a cover needs: covers show at thumbnail size, so a larger source is sampled down as it decodes. */
@@ -42,6 +43,10 @@ object CoverCache {
         val key = key(scope, item)
         memory.get(key)?.let { return it }
         return runCatching {
+            if (item.network) {
+                val bytes = NetworkContentCache.preview(context, NetworkContentCache.key(scope, item)) ?: return@runCatching null
+                return@runCatching decodeSampled(COVER_MAX_EDGE) { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, it) }?.also { memory.put(key, it) }
+            }
             val stored = file(context, scope, item)
             if (!stored.isFile || stored.length() > 2 * 1024 * 1024) return@runCatching null
             decodeSampled(COVER_MAX_EDGE) { BitmapFactory.decodeFile(stored.path, it) }?.also {
@@ -54,6 +59,13 @@ object CoverCache {
     @Synchronized fun save(context: Context, scope: String, item: DriveObject, image: Bitmap, expectedGeneration: Long = generation) {
         if (item.cid.isEmpty() || expectedGeneration != generation) return
         memory.put(key(scope, item), image)
+        if (item.network) {
+            runCatching {
+                val bytes = ByteArrayOutputStream().also { check(image.compress(Bitmap.CompressFormat.JPEG, 80, it)) }.toByteArray()
+                NetworkContentCache.savePreview(context, NetworkContentCache.key(scope, item), bytes, NetworkContentCache.generation)
+            }
+            return
+        }
         runCatching {
             val directory = directory(context, scope).apply { mkdirs() }
             val temporary = File.createTempFile(".cover-", ".png", directory)

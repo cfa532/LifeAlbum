@@ -93,5 +93,6 @@ object NodeConnection {
     fun connectionFailure(error: Exception) = error is java.net.SocketException || error is java.net.SocketTimeoutException ||
         error is java.net.UnknownHostException || error is java.io.EOFException || error.message == L("Your node could not be reached.")
     fun readOnly(op: String) = op in setOf("identity.get", "content.state", "drive_list", "trash_list", "drive_search", "health", "profile_get",
-        "storage_get", "devices.list", "household.members", "share_list", "pending_list", "file_read", "file.ticket", "access_check", "upload_status")
+        "storage_get", "devices.list", "household.members", "share_list", "pending_list", "file_read", "file.ticket", "access_check", "upload_status",
+        "network.list", "network.browse", "network.read", "network.preview", "network.discover", "network.shares")
 }

@@ -149,7 +149,7 @@ operations require the matching updated node service; older nodes retain manual
 connection support.
 
 The node API permits the same user's paired browsers to browse and read linked
-drives, but the web and Android interfaces are deferred. Compiling the app does
+drives. Android has the same module (see its README); the web interface is deferred. Compiling the app does
 not deploy the companion service. Live share browsing and reads were verified on minipc.
 
 ### Personal files

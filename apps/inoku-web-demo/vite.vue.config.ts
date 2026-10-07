@@ -70,14 +70,14 @@ function inlineLifeDriveStyle() {
     apply: "build" as const,
     async closeBundle() {
       const htmlPath = resolve(outputDirectory, "index.html");
-      const stylePath = resolve(outputDirectory, "index.css");
+      const stylePath = resolve(outputDirectory, "style.css");
       const [sourceHtml, sourceStyle] = await Promise.all([
         readFile(htmlPath, "utf8"),
         readFile(stylePath, "utf8"),
       ]);
-      const stylePattern = /<link[^>]*href="index\.css"[^>]*>/;
+      const stylePattern = /<link[^>]*href="style\.css"[^>]*>/;
       if (!stylePattern.test(sourceHtml)) {
-        throw new Error("LifeDrive build did not contain the expected index.css tag.");
+        throw new Error("LifeDrive build did not contain the expected style.css tag.");
       }
       const html = sourceHtml.replace(
         stylePattern,
@@ -122,12 +122,18 @@ export default defineConfig({
     "process.env.NODE_ENV": JSON.stringify("production"),
   },
   build: {
+    // One stylesheet, inlined into index.html: a CSS file would share its stem with the JS chunk
+    // it came from, and Leither names an object by that stem.
+    cssCodeSplit: false,
     outDir: "dist/lifedrive-web",
     emptyOutDir: true,
     rollupOptions: {
       output: {
         entryFileNames: "lifedrive.js",
-        chunkFileNames: "[name].js",
+        // Leither names an application object by its file name without the extension, so two
+        // files with one stem collide (index.html and index.css did). A chunk keeps the name
+        // of its source, minus characters the node's short names may not take.
+        chunkFileNames: (chunk) => `${chunk.name.replace(/[^A-Za-z0-9]/g, "")}.js`,
         assetFileNames: "[name].[ext]",
       },
     },

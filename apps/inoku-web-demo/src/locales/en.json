@@ -1433,5 +1433,6 @@
   "The node returned an invalid thumbnail.": "The node returned an invalid thumbnail.",
   "This file is too large to open in the browser. Download it instead.": "This file is too large to open in the browser. Download it instead.",
   "Read-only shared folders on your node’s network. Add, rename or remove connections in the mobile app.": "Read-only shared folders on your node’s network. Add, rename or remove connections in the mobile app.",
-  "Loading network drives…": "Loading network drives…"
+  "Loading network drives…": "Loading network drives…",
+  "This part of LifeDrive could not be loaded. Check your connection and try again.": "This part of LifeDrive could not be loaded. Check your connection and try again."
 }

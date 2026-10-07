@@ -1171,6 +1171,7 @@
 "This link has reached its limit." = "此連結已達到使用上限。";
 "This link is no longer available." = "此連結已無法使用。";
 "This link no longer accepts this password" = "此連結不再接受此密碼";
+"This part of LifeDrive could not be loaded. Check your connection and try again." = "無法載入樂盤的這一部分。請檢查網路連線後重試。";
 "This phone" = "此手機";
 "This phone is not connected to a network." = "此手機未連接網路。";
 "This phone is not holding a LifeDrive identity." = "此手機未持有樂盤身分。";

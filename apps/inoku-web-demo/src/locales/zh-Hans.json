@@ -1433,5 +1433,6 @@
   "The node returned an invalid thumbnail.": "节点返回了无效的缩略图。",
   "This file is too large to open in the browser. Download it instead.": "此文件太大，无法在浏览器中打开。请改为下载。",
   "Read-only shared folders on your node’s network. Add, rename or remove connections in the mobile app.": "节点所在网络中的只读共享文件夹。请在手机应用中添加、重命名或移除连接。",
-  "Loading network drives…": "正在加载网络驱动器…"
+  "Loading network drives…": "正在加载网络驱动器…",
+  "This part of LifeDrive could not be loaded. Check your connection and try again.": "无法加载乐盘的这一部分。请检查网络连接后重试。"
 }

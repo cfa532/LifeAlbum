@@ -1171,6 +1171,7 @@
 "This link has reached its limit." = "This link has reached its limit.";
 "This link is no longer available." = "This link is no longer available.";
 "This link no longer accepts this password" = "This link no longer accepts this password";
+"This part of LifeDrive could not be loaded. Check your connection and try again." = "This part of LifeDrive could not be loaded. Check your connection and try again.";
 "This phone" = "This phone";
 "This phone is not connected to a network." = "This phone is not connected to a network.";
 "This phone is not holding a LifeDrive identity." = "This phone is not holding a LePan identity.";

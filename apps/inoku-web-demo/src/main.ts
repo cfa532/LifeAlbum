@@ -1,4 +1,4 @@
-import { t, applyDocumentLanguage } from "./i18n";
+import { t, applyDocumentLanguage, loadCatalog } from "./i18n";
 import { createApp } from "vue";
 import App from "./App.vue";
 import { nodeUrl, useNode } from "./leitherRuntime";
@@ -7,6 +7,7 @@ import "./styles.css";
 import brandIcon from "./assets/ledrive-icon.png?inline";
 
 async function mount() {
+ await loadCatalog();
  applyDocumentLanguage();
  const target=document.querySelector("#inoku-app, #app");if(!target)return;
  // Embed the icon so both domain bootstraps and direct Leither entry URLs

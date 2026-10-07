@@ -1171,6 +1171,7 @@
 "This link has reached its limit." = "このリンクは利用上限に達しました。";
 "This link is no longer available." = "このリンクは利用できません。";
 "This link no longer accepts this password" = "このリンクではこのパスワードを使えません";
+"This part of LifeDrive could not be loaded. Check your connection and try again." = "LePan のこの部分を読み込めませんでした。接続を確認してもう一度お試しください。";
 "This phone" = "このスマートフォン";
 "This phone is not connected to a network." = "このスマートフォンはネットワークに接続されていません。";
 "This phone is not holding a LifeDrive identity." = "このスマートフォンにLePanのIDがありません。";

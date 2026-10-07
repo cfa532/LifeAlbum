@@ -1,11 +1,14 @@
 import { ref } from "vue";
-import en from "./locales/en.json";
-import simplified from "./locales/zh-Hans.json";
-import traditional from "./locales/zh-Hant.json";
-import japanese from "./locales/ja.json";
 
 export type AppLanguage = "en" | "zh-Hans" | "zh-Hant" | "ja";
-const catalogs: Record<AppLanguage, Record<string, string>> = { en, "zh-Hans": simplified, "zh-Hant": traditional, ja: japanese };
+// Only the language in use is fetched, as its own file from the node: each catalog is about
+// 13 KB, and the other three would be loaded and never read. Every catalog carries every key,
+// and a key is its own English text, so nothing needs the English one as a fallback.
+const loaders: Record<AppLanguage, () => Promise<{ default: Record<string, string> }>> = {
+  en: () => import("./locales/en.json"), "zh-Hans": () => import("./locales/zh-Hans.json"),
+  "zh-Hant": () => import("./locales/zh-Hant.json"), ja: () => import("./locales/ja.json"),
+};
+let catalog: Record<string, string> = {};
 function isAppLanguage(value: string): value is AppLanguage {
   return Object.prototype.hasOwnProperty.call(catalogs, value);
 }
@@ -24,12 +27,14 @@ function initialLanguage(): AppLanguage {
   return "en";
 }
 export const language = ref<AppLanguage>(initialLanguage());
+// The page loads its one catalog before it first shows a string (see main.ts).
+export async function loadCatalog(): Promise<void> { catalog = (await loaders[language.value]()).default; }
 export const languageOptions: { value: AppLanguage; label: string }[] = [
   { value: "en", label: "English" }, { value: "zh-Hans", label: "简体中文" },
   { value: "zh-Hant", label: "繁體中文" }, { value: "ja", label: "日本語" },
 ];
 export function t(key: string, ...args: unknown[]): string {
-  const text = catalogs[language.value][key] ?? en[key as keyof typeof en] ?? key;
+  const text = catalog[key] ?? key;
   return text.replace(/\{(\d+)\}/g, (token, index) => Number(index) < args.length ? String(args[Number(index)] ?? "") : token);
 }
 export function setLanguage(value: string): void {

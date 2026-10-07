@@ -1,5 +1,64 @@
 # LifeDrive implementation and staging status
 
+## Pairing and installer release — 2026-10-07
+
+LePan **0.7.69** is published as `@inoku/lepan`; npm `latest` pointed to it at
+verification. The user confirmed successful pairing on the connected **Pixel 10a**
+after reconnecting the existing account. The phone has the updated Android
+`direct` development build; this work did not publish a new direct APK or submit
+a mobile store update.
+
+- The installer prints the QR code last when terminal width permits and opens
+  the full-size image automatically when the whole code cannot fit on screen.
+  Compact invitations reduce QR density while retaining the claim secret and
+  transport pinning. Remote sessions retain private image/file fallbacks.
+- Android setup defaults the display name to **Owner** and the device name to
+  the phone model. The scanner supports autozoom, pinch zoom, focus and a torch.
+- First-account provisioning handles Leither's explicit Files permission error
+  (`5006`) with a write grant limited to that account's staging directory.
+  Catalog initialization finishes before setup succeeds; an interrupted import
+  remains retryable instead of saving an incomplete catalog as ready.
+- Files receives **Getting started with LePan.txt** once per account. Reconnecting
+  does not duplicate it, and renaming or deleting it does not restore it.
+- `--recover-device Owner` issues a new invitation for the existing account after
+  **Forget identity**. It preserves Files, Backups and other devices. Old device
+  access is removed separately in **My devices**. `--household` renews an unclaimed
+  first-account invitation; it does not replace an existing account.
+
+Run on the computer hosting Leither:
+
+```bash
+# Upgrade an existing installation.
+npx --yes @inoku/lepan@0.7.69 --upgrade
+# Reconnect a phone; replace Owner with the existing account name.
+npx --yes @inoku/lepan@0.7.69 --recover-device Owner
+# Explain installer arguments.
+npx --yes @inoku/lepan@0.7.69 --help
+```
+
+Release evidence:
+
+- Source commit `de9f4441294f338774b1d09446d7d3ffe8a26664`, annotated tag
+  `lifedrive-v0.7.69`.
+- [Private release workflow](https://github.com/cfa532/LifeAlbum/actions/runs/37637418050)
+  and [trusted npm workflow](https://github.com/cfa532/lifedrive-installer/actions/runs/37638153257)
+  succeeded. The [public release](https://github.com/cfa532/lifedrive-installer/releases/tag/lifedrive-v0.7.69)
+  has all six expected assets and is neither a draft nor a prerelease.
+- Actual npm archive download, integrity, bundled checksum, launcher comparison
+  and archive contents were verified. Metadata alone was insufficient during
+  0.7.66 propagation, when users encountered a tarball 404.
+- Static checks, Go builds and the production web build passed. Read-only node
+  diagnostics listed one Files item (the guide) and zero Backups items without
+  errors. The user then confirmed pairing works. No automated tests were run;
+  this does not establish runtime verification on every supported platform.
+- The 0.7.68 candidate workflow was cancelled before publication after a catalog
+  retry issue was found. Its source tag remains reserved; 0.7.69 contains the fix.
+
+See the [user manual](LIFEDRIVE_USER_MANUAL.md#53-you-lost-every-device) for
+recovery and the [service guide](../apps/lifedrive-identity/README.md#first-phone-setup-and-local-reconnect)
+for permission and enrollment details. The dated records below describe earlier
+verification boundaries.
+
 > Local development update (2026-10-06): iOS shared-drive access through the household node is confirmed by the user over 5G on cPhone (iPhone 13). The signed LePan 0.7.26 (74) update is installed; it clears stale routes on network changes, races public addresses after a short LAN head start, and rediscovers failed routes before read-only retries. Simulator/device builds, signature verification and static checks passed; no automated tests were run. Read-only access requires a reachable node; uninterrupted network handoff and throughput remain unverified. See the [design and installation record](LIFEDRIVE_REACHING_A_NODE.md#remote-shared-drives-through-the-node-ios-2026-10-06). No node or store release was published for this update.
 
 > Local development update (2026-09-26): Following App Store approval, the Photos upload extension is integrated and discovers each paired node’s HTTPS destination. MiniPC’s DNS, public TLS, renewal timer and complete photo-upload route are verified. Signed build 42 is installed on cPhone, its enabled status is confirmed, and MiniPC recorded a successful iOS background upload at 08:59:24 Taipei. Owner-domain Linux HTTPS setup is implemented in source; installer publication, broader reliability and automatic multi-node enrollment remain open. See the [rollout status](LIFEDRIVE_PHOTO_UPLOAD_FOLLOWUP.md). The App Store version has not been updated.

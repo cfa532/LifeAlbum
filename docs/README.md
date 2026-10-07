@@ -6,6 +6,8 @@ and dated verification records. Current status and historical evidence are index
 
 ## Start here: current implementation
 
+- [October 7 pairing and installer release](LIFEDRIVE_STATUS.md#pairing-and-installer-release--2026-10-07) — Published 0.7.69, visible QR codes, local account reconnect, the first-use Files guide, and user-confirmed Pixel 10a pairing.
+
 - [Use your own domain for iPhone photo backup](LIFEDRIVE_OWN_DOMAIN_PHOTO_BACKUP.md) — Owner DNS, one-command Linux HTTPS setup, renewal and address changes. Implemented in source; installer release pending.
 
 - [Photo-change upload follow-up](LIFEDRIVE_PHOTO_UPLOAD_FOLLOWUP.md) — MiniPC HTTPS and cPhone build 42 are configured; a real iOS background upload succeeded on September 26. App Store rollout, broader device validation and automatic enrollment for other nodes remain open.

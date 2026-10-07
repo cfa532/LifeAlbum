@@ -263,11 +263,21 @@ gh run list --repo cfa532/lifedrive-installer --workflow publish-npm.yml --limit
 gh run watch <run-id> --repo cfa532/lifedrive-installer --exit-status
 ```
 
-Verify the immutable npm version and integrity metadata:
+Verify the immutable npm version, integrity and production `latest` tag, using
+this release's version in place of `<version>`:
 
 ```bash
-npm view @inoku/lepan@0.7.5 version dist.integrity
+npm view @inoku/lepan@<version> version dist.integrity dist-tags.latest --prefer-online
+LIFEDRIVE_NPM_VERIFY="$(mktemp -d /private/tmp/lepan-npm-verify.XXXXXX)"
+npm pack @inoku/lepan@<version> --ignore-scripts --prefer-online \
+  --cache "$LIFEDRIVE_NPM_VERIFY/cache" --pack-destination "$LIFEDRIVE_NPM_VERIFY" --json
 ```
+
+A successful metadata lookup is not a successful installation download. Require
+`npm pack` to complete from the isolated cache and compare its reported integrity
+with `dist.integrity`. Inspect the downloaded package's launcher against the tagged
+source, then verify its bundled archive checksum and complete allowlisted file
+listing. Do not declare the release ready while the actual tarball returns 404.
 
 Verify the public GitHub release contains all six standalone assets:
 
@@ -438,6 +448,18 @@ curl -s https://registry.npmjs.org/@inoku%2flepan | python3 -c "import sys,json;
 
 The publish job's own log ending in `+ @inoku/lepan@<version>` is the proof that npm accepted
 it. Do not republish.
+
+### Metadata exists but the installation tarball returns 404
+
+This occurred with 0.7.66: npm exposed the version before the tarball could be
+downloaded. Keep the published version immutable and repeat the isolated-cache
+`npm pack` verification above after propagation. Do not republish or report
+success based only on `npm view` or the workflow's publish message.
+
+If an immediate fallback is needed, verify the matching public repository tag
+and its versioned payload before providing its GitHub tag archive to `npx`.
+Keep the same version and requested installer arguments; never substitute an
+unverified branch archive. Complete npm download verification afterward.
 
 ### The publish step fails with `404 Not Found - PUT /@inoku%2flepan`
 

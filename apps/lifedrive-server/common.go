@@ -11,7 +11,7 @@ import (
 
 const (
 	apiVersion    = "v1"
-	serverVersion = "0.7.66"
+	serverVersion = "0.7.67"
 	driveID       = "lifeDrive"
 	driveExt      = "lifedrive.app-drive/v1"
 	driveWorkRoot = "/appDrive"

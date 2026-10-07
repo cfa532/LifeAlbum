@@ -99,7 +99,14 @@ fi
 echo "Publishing '$APP_NAME' as $expected_mid"
 
 [[ -n "$SERVICE_NODE" ]] && run_leither lpki reqservice -m "$SERVICE_REQUEST"
-run_leither lapp uploadapp "$APP_NAME"
+# Resolve the installed layout link before archiving; keep the final directory
+# name unchanged because Leither derives the app identity from that name.
+app_directory=$(cd "$LEITHER_WORKDIR/$APP_NAME" && pwd -P)
+[[ "$(basename "$app_directory")" == "$APP_NAME" ]] || {
+  echo "LifeDrive publication stopped: application directory name differs from $APP_NAME." >&2
+  exit 1
+}
+run_leither lapp uploadapp "$app_directory"
 
 # Not --json: showapp honours that flag, backup does not and answers a human
 # report.

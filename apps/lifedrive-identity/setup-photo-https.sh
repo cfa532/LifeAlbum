@@ -59,6 +59,9 @@ done
 
 identity_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 root=$(cd -- "$identity_dir/.." && pwd)
+if [[ "$(basename "$root")" == lepan && -f "$root/.installer-layout-v1" ]]; then
+  root=$(cd -- "$root/.." && pwd)
+fi
 case "$(uname -s)" in Linux) os=linux ;; Darwin) os=darwin ;; *) echo "Use setup-photo-https.ps1 on Windows." >&2; exit 1 ;; esac
 case "$(uname -m)" in x86_64|amd64) arch=amd64 ;; aarch64|arm64) arch=arm64 ;; *) echo "Unsupported architecture." >&2; exit 1 ;; esac
 [[ -n "$config" ]] || config="$root/.lifedrive-household/identity.json"

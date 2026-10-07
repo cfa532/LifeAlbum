@@ -4,7 +4,11 @@ set -euo pipefail
 # Installed files, the published application, and the running identity service
 # are separate states. A household upgrade must advance all three.
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
-root=$(cd "${LIFEDRIVE_WORKDIR:-$SCRIPT_DIR/..}" && pwd -P)
+default_root=$(cd "$SCRIPT_DIR/.." && pwd)
+if [[ "$(basename "$default_root")" == lepan && -f "$default_root/.installer-layout-v1" ]]; then
+  default_root=$(cd "$default_root/.." && pwd)
+fi
+root=$(cd "${LIFEDRIVE_WORKDIR:-$default_root}" && pwd -P)
 leither="${LIFEDRIVE_LEITHER_PATH:-$root/Leither}"
 app_mid=$(tr -d '[:space:]' < "$root/lifeDrive.appid")
 [[ "$app_mid" =~ ^[A-Za-z0-9_-]{20,64}$ ]] || { echo "Invalid saved LePan application identity." >&2; exit 1; }

@@ -17,6 +17,9 @@ elif [[ ! -f "$launcher" ]]; then
   status=1
 else
   export PATH="$(dirname "$node_bin"):$PATH"
+  # Use the bundled installer’s node discovery and directory layout, just as
+  # npm setup does. Do not force a fresh root when a node already exists.
+  printf 'New installations use ~/.local/share/leither, with LePan files in its lepan folder.\n\n'
   "$node_bin" "$launcher" --household
   status=$?
   printf '\n'

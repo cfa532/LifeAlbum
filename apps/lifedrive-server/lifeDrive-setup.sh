@@ -2,7 +2,11 @@
 set -euo pipefail
 
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
-LEITHER_WORKDIR="${LIFEDRIVE_WORKDIR:-$(cd "$SCRIPT_DIR/.." && pwd)}"
+default_root=$(cd "$SCRIPT_DIR/.." && pwd)
+if [[ "$(basename "$default_root")" == lepan && -f "$default_root/.installer-layout-v1" ]]; then
+  default_root=$(cd "$default_root/.." && pwd)
+fi
+LEITHER_WORKDIR="${LIFEDRIVE_WORKDIR:-$default_root}"
 LEITHER_BIN="${LIFEDRIVE_LEITHER_PATH:-$LEITHER_WORKDIR/Leither}"
 REGISTRY_URL="${LIFEDRIVE_REGISTRY_URL:-https://registry.lepan.org/v1/usernames/register}"
 # The one published LifeDrive, the same MID the web client carries as

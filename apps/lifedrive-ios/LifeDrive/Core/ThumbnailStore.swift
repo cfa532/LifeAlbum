@@ -173,7 +173,7 @@ actor ThumbnailStore {
             if !prefetch { visibleRequests += 1 }
             defer { if !prefetch { visibleRequests -= 1 } }
             let isVideo = object.previewKind == "video"
-            while activeDownloads >= (transfersActive ? 1 : 2) || (isVideo && activeVideos >= 1) || (prefetch && (transfersActive || visibleRequests > 0)) {
+            while activeDownloads >= (transfersActive ? 1 : 4) || (isVideo && activeVideos >= 1) || (prefetch && (transfersActive || visibleRequests > 0)) {
                 do { try await Task.sleep(for: .milliseconds(100)) } catch { return nil }
             }
             if let cached = readyCover(for: object) { return cached }
@@ -210,9 +210,9 @@ actor ThumbnailStore {
         return image
     }
 
-    /// A cover for a photo: its embedded thumbnail, else the node's, made once from
-    /// bounded ranges of the original. Only when the node cannot decode the format
-    /// is the whole original downloaded and decoded here. `retryAfter` is set when
+    /// A cover for a photo: the node's thumbnail, made once on first view and kept (it
+    /// uses the original's embedded preview when there is one). Only when the node cannot
+    /// decode the format are the embedded preview and then the whole original read here. `retryAfter` is set when
     /// the node is still making it.
     private func remoteImage(of object: DriveObject, client: DriveClient, prefetch: Bool) async -> (image: UIImage?, retryAfter: TimeInterval?) {
         let expectedGeneration = generation
@@ -221,6 +221,16 @@ actor ThumbnailStore {
             return (await Self.preview(at: cached, kind: "image"), nil)
         }
         let expectedScope = HouseholdStore.cacheKey("media")
+        // The node first: a stored thumbnail costs one small reply, and the node reads
+        // the original's embedded preview itself. A failed request retries later; it never
+        // turns into a whole-file download.
+        do {
+            switch try await client.nodeThumbnail(for: object) {
+            case .ready(let data): if let image = Self.imagePreview(in: data) { return (image, nil) }
+            case .pending(let wait): return (nil, wait)
+            case .unavailable: break
+            }
+        } catch { return (nil, Task.isCancelled ? nil : 60) }
         // A JPEG/PNG/HEIC is not guaranteed to contain an embedded thumbnail.
         // For visible photos, finish a temporary original when necessary, then
         // decode a small derivative and retain the complete original for opening.
@@ -248,17 +258,6 @@ actor ThumbnailStore {
             if prefix.count < 1024 * 1024 {
                 prefix.append(part)
                 if let image = Self.embeddedImage(in: prefix) { return (image, nil) }
-            }
-            if offset == Int64(part.count), offset < object.size {
-                // The first bytes held no thumbnail: ask the node before reading further.
-                // A failed request retries later; it never turns into a whole-file download.
-                do {
-                    switch try await client.nodeThumbnail(for: object) {
-                    case .ready(let data): if let image = Self.imagePreview(in: data) { return (image, nil) }
-                    case .pending(let wait): return (nil, wait)
-                    case .unavailable: break
-                    }
-                } catch { return (nil, Task.isCancelled ? nil : 60) }
             }
         }
         guard offset == object.size, !Task.isCancelled else { return (nil, nil) }

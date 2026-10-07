@@ -182,12 +182,18 @@ same shape for a share's files. Formats FFmpeg cannot decode (such as HEIC) answ
 `unsupported`/`unavailable`, and the phone then uses its own decoder. A shared
 drive's thumbnail is keyed by connection, path and file version, survives restarts,
 needs no SMB session once stored, and is discarded when the connection is removed.
+A camera JPEG's own embedded preview is used when it is small enough, so only the first 64 KiB
+of the original is read; other photos are decoded whole, by FFmpeg or, if it is missing or
+fails, by the built-in decoder. Each thumbnail logs `source`, `ready`, bytes read and `ms`.
 The rest of this section describes the video case, which is queued the same way for
 photos of personal files.
 
 ## Shared video posters
 
-The identity service requires `ffmpeg` on its PATH for shared video posters.
+FFmpeg is optional: the service uses `ffmpeg` on its PATH for video posters and for photo
+formats the built-in decoder lacks. Without it, JPEG, PNG and GIF photos still get
+thumbnails from the built-in decoder (up to 64 MiB and 50 megapixels), and videos, WebP and
+TIFF answer `unavailable`, so the phone decodes them itself.
 The native `video_poster` entry returns `pending`, `ready` (JPEG `bytes` and
 `content_id`), or `unavailable`/`unsupported`, with `retry_after` for backoff.
 Requests use the existing authenticated household transport. The entry opens

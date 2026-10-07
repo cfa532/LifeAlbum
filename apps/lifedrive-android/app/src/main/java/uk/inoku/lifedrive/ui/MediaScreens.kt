@@ -170,7 +170,7 @@ object Covers {
         try {
             while (true) {
                 synchronized(lock) {
-                    val busy = active >= (if (model.uploadsRunning) 1 else 2) || (video && videos >= 1) ||
+                    val busy = active >= (if (model.uploadsRunning) 1 else 4) || (video && videos >= 1) ||
                         (prefetch && (model.uploadsRunning || visibleRequests > 0))
                     if (!busy) { active++; if (video) videos++; claimed = true }
                 }
@@ -257,10 +257,10 @@ private const val CoverWash = 0.06f
 private const val COVER_FALLBACK_LIMIT = 128L * 1024 * 1024
 
 /**
- * A photo cover, for personal files and shared drives alike: the embedded EXIF
- * thumbnail when the first bytes hold one, otherwise the node's thumbnail, made
- * once from bounded ranges of the original. Only a format the node cannot decode
- * is downloaded whole and decoded here. A truncated JPEG decodes without error
+ * A photo cover, for personal files and shared drives alike: the node's thumbnail,
+ * made once on first view and kept (it uses the original's embedded preview when
+ * there is one). Only a format the node cannot decode is read here: the embedded
+ * EXIF thumbnail from the first bytes, then the whole original. A truncated JPEG decodes without error
  * into a partly blank picture, so a prefix is never decoded as the image.
  */
 private suspend fun imageCover(model: AppModel, held: Credential, client: DriveClient, item: DriveObject, prefetch: Boolean): Bitmap? {
@@ -270,6 +270,11 @@ private suspend fun imageCover(model: AppModel, held: Credential, client: DriveC
         target.setLastModified(System.currentTimeMillis())
         return decodedCover(target)
     }
+    // The node first: a stored thumbnail costs one small reply, and the node reads the
+    // original's embedded preview itself. Only a format it cannot decode is read here.
+    val attempt = nodeCover(client, item)
+    attempt.bitmap?.let { return it }
+    if (attempt.pending) return null
     val read = client.ranges(item)
     // Small photos need one read. Larger camera originals usually contain an
     // EXIF thumbnail in their first 64 KiB.
@@ -277,9 +282,6 @@ private suspend fun imageCover(model: AppModel, held: Credential, client: DriveC
     val prefix = read(0, first.toInt())
     if (first == item.size) return wholeCover(model, held, item, target, prefix)
     exifThumbnail(prefix)?.let { return it }
-    val attempt = nodeCover(client, item)
-    attempt.bitmap?.let { return it }
-    if (attempt.pending) return null
     if (item.size > COVER_FALLBACK_LIMIT || (prefetch && item.size > 512 * 1024)) return null
     // Kept as the download, so opening the picture reuses it.
     return decodedCover(model.localCopy(item, reportProgress = false))

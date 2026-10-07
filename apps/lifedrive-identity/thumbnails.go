@@ -9,7 +9,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"encoding/binary"
 	"fmt"
 	"image/jpeg"
 	"io"
@@ -73,6 +72,15 @@ type posterJob struct {
 	read func(start, count int64) ([]byte, error)
 }
 
+// chunk is how much one read fetches. A video is sampled, so its reads stay small;
+// a photo is read whole, and fewer, larger reads save round trips on a share.
+func (j posterJob) chunk() int64 {
+	if j.image {
+		return 512 * 1024
+	}
+	return 64 * 1024
+}
+
 func (j posterJob) readBudget() int64 {
 	if j.image {
 		return posterImageBudget
@@ -132,10 +140,12 @@ func networkThumbnailKey(userID, drive, path, version string) string {
 
 // build makes a thumbnail now, for a source that already holds an open file.
 func (p *posterCache) build(job posterJob) ([]byte, error) {
-	data, _, err := p.generate(job)
+	started := time.Now()
+	data, read, err := p.generate(job)
 	if err == nil {
 		err = p.save(job.key, data)
 	}
+	log.Printf("thumbnail source=network ready=%t image=%t source_bytes=%d poster_bytes=%d ms=%d", err == nil, job.image, read, len(data), time.Since(started).Milliseconds())
 	return data, err
 }
 
@@ -160,7 +170,7 @@ func (rt *runtime) videoPoster(u *user, path, cid string, size int64) (map[strin
 		reply["content_id"] = cid
 		return reply, nil
 	}
-	if p.ffmpeg == "" {
+	if !p.canMake(format, image) {
 		answer["status"], answer["retry_after"] = "unavailable", 300
 		return answer, nil
 	}
@@ -203,6 +213,7 @@ func validPoster(data []byte) bool {
 
 func (p *posterCache) work() {
 	for job := range p.jobs {
+		started := time.Now()
 		data, read, err := p.generate(job)
 		if err == nil {
 			err = p.save(job.key, data)
@@ -215,7 +226,7 @@ func (p *posterCache) work() {
 		}
 		p.mu.Unlock()
 		// No file names, credentials or decoder stderr in the service log.
-		log.Printf("video poster ready=%t source_bytes=%d poster_bytes=%d", err == nil, read, len(data))
+		log.Printf("thumbnail source=ipfs ready=%t image=%t source_bytes=%d poster_bytes=%d ms=%d", err == nil, job.image, read, len(data), time.Since(started).Milliseconds())
 	}
 }
 
@@ -225,6 +236,22 @@ func (p *posterCache) work() {
 func (p *posterCache) generate(job posterJob) ([]byte, int64, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
+	orientation := 1
+	if job.image && job.format == "jpeg_pipe" {
+		// A camera JPEG usually carries its own small preview in the first 64 KiB. Use it,
+		// turned upright, and read nothing more; only a photo without one is decoded whole.
+		if prefix, e := p.readJob(job, 0, min(job.size, 65536)); e == nil {
+			var thumb []byte
+			orientation, thumb = exifInfo(prefix)
+			if out, ok := embeddedThumbnail(thumb, orientation); ok {
+				return out, int64(len(prefix)), nil
+			}
+		}
+	}
+	// No FFmpeg on this node: a photo still gets its thumbnail from the built-in decoder.
+	if job.image && p.ffmpeg == "" {
+		return p.goThumbnail(job, orientation)
+	}
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return nil, 0, err
@@ -263,7 +290,7 @@ func (p *posterCache) generate(job posterJob) ([]byte, int64, error) {
 				mu.Unlock()
 				return
 			}
-			count := min(int64(64*1024), end-start, job.readBudget()-read)
+			count := min(job.chunk(), end-start, job.readBudget()-read)
 			if count <= 0 {
 				mu.Unlock()
 				cancel()
@@ -301,9 +328,7 @@ func (p *posterCache) generate(job posterJob) ([]byte, int64, error) {
 		attempts, maxAlloc = []string{""}, "268435456"
 		// EXIF orientation is applied here, not left to the FFmpeg build.
 		if job.format == "jpeg_pipe" {
-			if prefix, e := p.readJob(job, 0, min(job.size, 65536)); e == nil {
-				scale = orientationFilter(exifOrientation(prefix)) + scale
-			}
+			scale = orientationFilter(orientation) + scale
 		}
 	}
 	for _, at := range attempts {
@@ -339,6 +364,11 @@ func (p *posterCache) generate(job posterJob) ([]byte, int64, error) {
 	mu.Lock()
 	defer mu.Unlock()
 	if err != nil || !validPoster(output.data) {
+		// FFmpeg could not decode this photo; the built-in decoder may.
+		if job.image && goDecodable(job.format) {
+			data, more, e := p.goThumbnail(job, orientation)
+			return data, read + more, e
+		}
 		return nil, read, fmt.Errorf("poster unavailable")
 	}
 	return output.data, read, nil
@@ -349,43 +379,6 @@ func (p *posterCache) readJob(job posterJob, start, count int64) ([]byte, error)
 		return job.read(start, count)
 	}
 	return p.read(job.cid, start, count)
-}
-
-// exifOrientation reads tag 0x0112 from a JPEG's first bytes; 1 when absent.
-func exifOrientation(prefix []byte) int {
-	if len(prefix) < 4 || prefix[0] != 0xFF || prefix[1] != 0xD8 {
-		return 1
-	}
-	for i := 2; i+4 <= len(prefix) && prefix[i] == 0xFF; {
-		marker, length := prefix[i+1], int(prefix[i+2])<<8|int(prefix[i+3])
-		if marker == 0xDA || length < 2 || i+2+length > len(prefix) {
-			return 1
-		}
-		if segment := prefix[i+4 : i+2+length]; marker == 0xE1 && len(segment) >= 14 && string(segment[:6]) == "Exif\x00\x00" {
-			tiff := segment[6:]
-			var order binary.ByteOrder = binary.LittleEndian
-			if string(tiff[:2]) == "MM" {
-				order = binary.BigEndian
-			} else if string(tiff[:2]) != "II" {
-				return 1
-			}
-			ifd := int(order.Uint32(tiff[4:8]))
-			if ifd < 8 || ifd+2 > len(tiff) {
-				return 1
-			}
-			for n, entry := 0, ifd+2; n < int(order.Uint16(tiff[ifd:ifd+2])) && entry+12 <= len(tiff); n, entry = n+1, entry+12 {
-				if order.Uint16(tiff[entry:entry+2]) == 0x0112 {
-					if value := int(order.Uint16(tiff[entry+8 : entry+10])); value >= 1 && value <= 8 {
-						return value
-					}
-					return 1
-				}
-			}
-			return 1
-		}
-		i += 2 + length
-	}
-	return 1
 }
 
 // orientationFilter turns pixels upright for an EXIF orientation, with a

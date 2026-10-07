@@ -76,8 +76,13 @@ final class NetworkMediaSource: Identifiable {
 actor NetworkImageDecoder {
     private let source = CGImageSourceCreateIncremental(nil)
     private var bytes = Data()
+    /// A baseline JPEG decodes top-down, so a partial scan is one strip of picture and
+    /// black below it. Only a progressive JPEG gives a usable whole-frame preview, so
+    /// until the file is known to be one the caller keeps the cover and the embedded preview.
+    private var progressive = false
     func append(_ part: Data, final: Bool, pixels: Int) -> UIImage? {
         bytes.append(part)
+        if !progressive && !final { progressive = Self.isProgressiveJPEG(bytes) }
         CGImageSourceUpdateData(source, bytes as CFData, final)
         let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: pixels,
@@ -86,10 +91,24 @@ actor NetworkImageDecoder {
            let embedded = ThumbnailStore.embeddedImage(in: bytes) { return embedded }
         // Partial scans are transient fullscreen frames only, never list covers.
         if final && CGImageSourceGetStatusAtIndex(source, 0) != .statusComplete { return nil }
+        if !final && !progressive { return nil }
         if let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) {
             return UIImage(cgImage: image)
         }
         return nil
+    }
+
+    /// True once the start marker of a progressive (SOF2) JPEG is seen; false for baseline or unknown.
+    private static func isProgressiveJPEG(_ data: Data) -> Bool {
+        guard data.count > 4, data[0] == 0xFF, data[1] == 0xD8 else { return false }
+        var index = 2
+        while index + 4 <= data.count, data[index] == 0xFF {
+            let marker = data[index + 1]
+            if marker == 0xC2 { return true }
+            if marker == 0xC0 || marker == 0xC1 || marker == 0xDA { return false }
+            index += 2 + Int(data[index + 2]) << 8 + Int(data[index + 3])
+        }
+        return false
     }
 }
 
@@ -122,7 +141,7 @@ final class NetworkPreviewStore: ObservableObject {
         let expectedGeneration = generation
         if let image = cached(source) { return image }
         if unavailable.contains(source.cacheKey) { return nil }
-        while active >= 2 {
+        while active >= 4 {
             do { try await Task.sleep(for: .milliseconds(80)) } catch { return nil }
         }
         guard !Task.isCancelled else { return nil }
@@ -141,18 +160,20 @@ final class NetworkPreviewStore: ObservableObject {
         }
         var result: UIImage?
         do {
-            if source.entry.isImage && source.entry.size > 0 {
+            if source.entry.isImage || source.entry.isVideo {
+                // The node's thumbnail first, the same answer a personal file gets: one small
+                // reply, and the node uses the photo's embedded preview itself. A failed request
+                // ends this attempt and is retried later; it never becomes a whole-file download.
+                if case .ready(let data) = try NodeThumbnail.parse(try await source.call("network.preview")) {
+                    result = ThumbnailStore.imagePreview(in: data)
+                }
+            }
+            // Only a format the node cannot decode is read here.
+            if result == nil && source.entry.isImage && source.entry.size > 0 {
                 let part = try await source.read(offset: 0, count: 65536)
                 result = ThumbnailStore.embeddedImage(in: part)
                 if result == nil && Int64(part.count) == source.entry.size {
                     result = ThumbnailStore.imagePreview(in: part)
-                }
-            }
-            if result == nil && (source.entry.isImage || source.entry.isVideo) {
-                // The node's thumbnail, the same answer a personal file gets.
-                // A failed request ends this attempt and is retried later; it never becomes a whole-file download.
-                if case .ready(let data) = try NodeThumbnail.parse(try await source.call("network.preview")) {
-                    result = ThumbnailStore.imagePreview(in: data)
                 }
             }
             try Task.checkCancellation()

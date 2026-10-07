@@ -18,7 +18,7 @@ func networkPreview(thumbs *posterCache, key string, file *smb2.File, remote, ve
 		return nil, errors.New("The file changed. Refresh the folder and download again.")
 	}
 	format, image := thumbnailFormat(remote)
-	if format == "" || thumbs.ffmpeg == "" || (image && info.Size() > posterImageBudget) {
+	if format == "" || !thumbs.canMake(format, image) || (image && info.Size() > posterImageBudget) {
 		return map[string]any{"status": "unavailable"}, nil
 	}
 	data, err := thumbs.build(posterJob{key: key, format: format, size: info.Size(), image: image,

@@ -30,3 +30,69 @@ enum NodeThumbnail: Sendable {
         return .ready(data)
     }
 }
+
+/// One file a cover is wanted for. A share's file version travels as `contentID`.
+struct ThumbnailItem: Sendable {
+    let path: String
+    let contentID: String
+}
+
+/// How to ask the node for covers of one drive or share, shared by personal files and shared
+/// drives: `send` carries several files in one request and returns its rows in order, and
+/// `single` is the one-file request an older node still answers.
+struct ThumbnailSource: Sendable {
+    let group: String
+    let checksContentID: Bool
+    let send: @Sendable ([ThumbnailItem]) async throws -> [HproseValue]
+    let single: @Sendable (ThumbnailItem) async throws -> NodeThumbnail
+}
+
+/// Every request from the phone passes through the node's interpreter one at a time, so covers
+/// asked for within a few milliseconds travel together as one request (up to eight), for one
+/// drive or share, and come back in the order asked.
+actor ThumbnailBatcher {
+    static let shared = ThumbnailBatcher()
+    private static let maximum = 8
+    private final class Batch: @unchecked Sendable {
+        var items: [ThumbnailItem] = []
+        var task: Task<[HproseValue], Error>?
+    }
+    private var open: [String: Batch] = [:]
+    private var legacy = false
+
+    func request(_ source: ThumbnailSource, _ item: ThumbnailItem) async throws -> NodeThumbnail {
+        if legacy { return try await source.single(item) }
+        let batch: Batch
+        if let current = open[source.group], current.items.count < Self.maximum { batch = current }
+        else {
+            let created = Batch()
+            open[source.group] = created
+            created.task = Task { [group = source.group] in
+                try await Task.sleep(for: .milliseconds(40))
+                await self.close(group, created)
+                return try await source.send(created.items)
+            }
+            batch = created
+        }
+        let index = batch.items.count
+        batch.items.append(item)
+        // A full batch goes now; a request after it starts the next one.
+        if batch.items.count == Self.maximum { close(source.group, batch) }
+        do {
+            let rows = try await batch.task!.value
+            guard index < rows.count, let row = rows[index].mapValue, row["path"]?.stringValue == item.path else { return .unavailable }
+            return try NodeThumbnail.parse(row, contentID: source.checksContentID ? item.contentID : nil)
+        } catch let failure where failure.localizedDescription.contains("is not available in household mode") {
+            // A node without batching: ask for each file on its own.
+            legacy = true
+            return try await source.single(item)
+        }
+    }
+
+    private func close(_ group: String, _ batch: Batch) { if open[group] === batch { open[group] = nil } }
+
+    static func json(_ items: [ThumbnailItem]) -> String {
+        let rows = items.map { ["path": $0.path, "content_id": $0.contentID, "version": $0.contentID] }
+        return (try? JSONSerialization.data(withJSONObject: rows)).flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
+    }
+}

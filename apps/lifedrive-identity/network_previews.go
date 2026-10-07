@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"io"
+	"sync"
 
 	"github.com/hirochachacha/go-smb2"
 )
@@ -24,7 +25,7 @@ func networkPreview(thumbs *posterCache, key string, file *smb2.File, remote, ve
 	data, err := thumbs.build(posterJob{key: key, format: format, size: info.Size(), image: image,
 		read: func(start, count int64) ([]byte, error) {
 			data := make([]byte, int(count))
-			n, e := file.ReadAt(data, start)
+			n, e := readAtParallel(file, data, start)
 			if errors.Is(e, io.EOF) {
 				e = nil
 			}
@@ -38,4 +39,51 @@ func networkPreview(thumbs *posterCache, key string, file *smb2.File, remote, ve
 		return nil, errors.New("The file changed. Refresh the folder and download again.")
 	}
 	return thumbnailReply(data), nil
+}
+
+// networkPreviews answers several files of one share at once over a single SMB session, each as
+// network.preview would, in the order asked, with up to four being made at the same time. A file
+// that cannot be opened or has changed answers "unavailable" and never fails the rest.
+func networkPreviews(share *smb2.Share, n networkDrive, thumbs *posterCache, v map[string]string) (any, error) {
+	items, err := parseThumbnailRequests(v["items"])
+	if err != nil {
+		return nil, err
+	}
+	results := make([]map[string]any, len(items))
+	slots := make(chan struct{}, 4)
+	var wg sync.WaitGroup
+	for i, item := range items {
+		slots <- struct{}{}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			defer func() { <-slots }()
+			results[i] = map[string]any{"path": item.Path, "status": "unavailable"}
+			key := networkThumbnailKey(n.UserID, n.ID, item.Path, item.Version)
+			if data, ok := thumbs.cached(key); ok {
+				for k, value := range thumbnailReply(data) {
+					results[i][k] = value
+				}
+				return
+			}
+			remote, err := networkPath(item.Path)
+			if err != nil || remote == "." {
+				return
+			}
+			file, err := openNetworkFile(share, remote)
+			if err != nil {
+				return
+			}
+			defer file.Close()
+			if reply, err := networkPreview(thumbs, key, file, remote, item.Version); err == nil {
+				if row, ok := reply.(map[string]any); ok {
+					for k, value := range row {
+						results[i][k] = value
+					}
+				}
+			}
+		}()
+	}
+	wg.Wait()
+	return map[string]any{"thumbnails": results}, nil
 }

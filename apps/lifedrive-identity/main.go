@@ -567,7 +567,7 @@ func (s *service) dispatch(key string, r request) (any, error) {
 		return nil, errors.New("backups_paused_after_reset: tap Sync now to resume")
 	}
 	switch r.Op {
-	case "network.list", "network.add", "network.remove", "network.rename", "network.browse", "network.read", "network.preview", "network.discover", "network.shares":
+	case "network.list", "network.add", "network.remove", "network.rename", "network.browse", "network.read", "network.preview", "network.previews", "network.discover", "network.shares":
 		return s.networkOperation(u, d, r)
 	case "photos.configure", "photos.prepare", "photos.receipt", "photos.status":
 		return s.photoBackupOperation(u, d, r)

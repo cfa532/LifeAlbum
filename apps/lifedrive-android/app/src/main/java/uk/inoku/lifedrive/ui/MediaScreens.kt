@@ -167,7 +167,24 @@ object Covers {
             if (!prefetch) visibleRequests++
         }
         var claimed = false
+        var nodeTried = false
         try {
+            if (!prefetch) {
+                // A visible tile asks the node, batched with its neighbours, before it waits for
+                // a download lane: the answer is one small reply, not a transfer.
+                val attempt = try { nodeCover(DriveClient(model.context, held, item.area), item) }
+                    catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { synchronized(lock) { retries[key] = System.currentTimeMillis() + 60_000 }; return null }
+                attempt.bitmap?.let { cover ->
+                    if (model.identity?.scope != held.scope) return null
+                    CoverCache.save(model.context, held.scope, item, cover, expectedGeneration = cacheGeneration)
+                    return cover
+                }
+                if (attempt.pending) return null
+                // A video has no other source.
+                if (video) { if (item.network) NetworkMedia.markUnavailable(key); return null }
+                nodeTried = true
+            }
             while (true) {
                 synchronized(lock) {
                     val busy = active >= (if (model.uploadsRunning) 1 else 4) || (video && videos >= 1) ||
@@ -180,7 +197,7 @@ object Covers {
             return withContext(Dispatchers.IO) {
                 CoverCache.load(model.context, held.scope, item)?.let { return@withContext it }
                 var failed = false
-                val cover = try { fetch(model, held, item, prefetch) } catch (e: CancellationException) { throw e } catch (_: Exception) {
+                val cover = try { fetch(model, held, item, prefetch, nodeTried) } catch (e: CancellationException) { throw e } catch (_: Exception) {
                     failed = true
                     if (!prefetch) synchronized(lock) { retries[key] = System.currentTimeMillis() + 60_000 }
                     null
@@ -203,10 +220,10 @@ object Covers {
     }
 
     /** A thumbnail the node has not made yet returns null without counting as a failure. */
-    private suspend fun fetch(model: AppModel, held: Credential, item: DriveObject, prefetch: Boolean): Bitmap? {
+    private suspend fun fetch(model: AppModel, held: Credential, item: DriveObject, prefetch: Boolean, nodeTried: Boolean): Bitmap? {
         val c = DriveClient(model.context, held, item.area)
         if (item.mime.startsWith("video/")) return nodeCover(c, item).bitmap
-        return imageCover(model, held, c, item, prefetch)
+        return imageCover(model, held, c, item, prefetch, nodeTried)
     }
 }
 
@@ -263,7 +280,7 @@ private const val COVER_FALLBACK_LIMIT = 128L * 1024 * 1024
  * EXIF thumbnail from the first bytes, then the whole original. A truncated JPEG decodes without error
  * into a partly blank picture, so a prefix is never decoded as the image.
  */
-private suspend fun imageCover(model: AppModel, held: Credential, client: DriveClient, item: DriveObject, prefetch: Boolean): Bitmap? {
+private suspend fun imageCover(model: AppModel, held: Credential, client: DriveClient, item: DriveObject, prefetch: Boolean, nodeTried: Boolean = false): Bitmap? {
     if (item.size <= 0) return null
     val target = model.localCopyFile(held, item)
     if (target.isFile && target.length() == item.size) {
@@ -272,9 +289,11 @@ private suspend fun imageCover(model: AppModel, held: Credential, client: DriveC
     }
     // The node first: a stored thumbnail costs one small reply, and the node reads the
     // original's embedded preview itself. Only a format it cannot decode is read here.
-    val attempt = nodeCover(client, item)
-    attempt.bitmap?.let { return it }
-    if (attempt.pending) return null
+    if (!nodeTried) {
+        val attempt = nodeCover(client, item)
+        attempt.bitmap?.let { return it }
+        if (attempt.pending) return null
+    }
     val read = client.ranges(item)
     // Small photos need one read. Larger camera originals usually contain an
     // EXIF thumbnail in their first 64 KiB.

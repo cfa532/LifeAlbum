@@ -182,6 +182,11 @@ same shape for a share's files. Formats FFmpeg cannot decode (such as HEIC) answ
 `unsupported`/`unavailable`, and the phone then uses its own decoder. A shared
 drive's thumbnail is keyed by connection, path and file version, survives restarts,
 needs no SMB session once stored, and is discarded when the connection is removed.
+Every request from a phone passes through Leither's interpreter one at a time, so covers are
+asked for in batches of up to eight: `thumbnails` for personal files, and `network.previews`
+for a share, which opens one SMB session and makes up to four thumbnails at once. Each answer
+is in the order asked, and one file that fails never fails the rest; a node without these
+operations is asked one file at a time with `video_poster` and `network.preview`.
 A camera JPEG's own embedded preview is used when it is small enough, so only the first 64 KiB
 of the original is read; other photos are decoded whole, by FFmpeg or, if it is missing or
 fails, by the built-in decoder. Each thumbnail logs `source`, `ready`, bytes read and `ms`.

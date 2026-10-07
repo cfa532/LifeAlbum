@@ -33,6 +33,23 @@ final class NetworkMediaSource: Identifiable {
     }
     var cacheKey: String { [scope, drive.id, entry.path, entry.version].joined(separator: "\u{0}") }
     func discardBufferedReads() { cacheLease = nil }
+    /// The node's thumbnail for this file: the same batched request a personal file uses.
+    func nodeThumbnail() async throws -> NodeThumbnail {
+        try Task.checkCancellation()
+        guard !scope.isEmpty, model?.identity?.cacheIdentity == scope else { throw CancellationError() }
+        let (client, drive, entry) = (self.client, self.drive, self.entry)
+        let source = ThumbnailSource(group: "network|\(scope)|\(drive.id)", checksContentID: false,
+            send: { items in
+                try await client.householdCall("network.previews", ["id": drive.id, "items": ThumbnailBatcher.json(items)])["thumbnails"]?.listValue ?? []
+            },
+            single: { item in
+                try NodeThumbnail.parse(try await client.householdCall("network.preview", ["id": drive.id, "path": item.path, "version": item.contentID]))
+            })
+        let result = try await ThumbnailBatcher.shared.request(source, ThumbnailItem(path: entry.path, contentID: entry.version))
+        try Task.checkCancellation()
+        guard model?.identity?.cacheIdentity == scope else { throw CancellationError() }
+        return result
+    }
     func call(_ op: String, _ extra: [String: String] = [:]) async throws -> [String: HproseValue] {
         try Task.checkCancellation()
         guard !scope.isEmpty, model?.identity?.cacheIdentity == scope else { throw CancellationError() }
@@ -141,13 +158,7 @@ final class NetworkPreviewStore: ObservableObject {
         let expectedGeneration = generation
         if let image = cached(source) { return image }
         if unavailable.contains(source.cacheKey) { return nil }
-        while active >= 4 {
-            do { try await Task.sleep(for: .milliseconds(80)) } catch { return nil }
-        }
         guard !Task.isCancelled else { return nil }
-        if let image = cached(source) { return image }
-        active += 1
-        defer { active -= 1 }
         let cache = DownloadedContentCache.shared
         let generation = await cache.generation
         let lease = await cache.lease(source.contentKey)
@@ -159,14 +170,25 @@ final class NetworkPreviewStore: ObservableObject {
             return image
         }
         var result: UIImage?
+        var holding = false
+        defer { if holding { active -= 1 } }
         do {
             if source.entry.isImage || source.entry.isVideo {
-                // The node's thumbnail first, the same answer a personal file gets: one small
-                // reply, and the node uses the photo's embedded preview itself. A failed request
-                // ends this attempt and is retried later; it never becomes a whole-file download.
-                if case .ready(let data) = try NodeThumbnail.parse(try await source.call("network.preview")) {
+                // The node's thumbnail first, asked together with the other covers on screen and
+                // before waiting for a transfer slot: one small reply, and the node uses the photo's
+                // embedded preview itself. A failed request ends this attempt and is retried later;
+                // it never becomes a whole-file download.
+                if case .ready(let data) = try await source.nodeThumbnail() {
                     result = ThumbnailStore.imagePreview(in: data)
                 }
+            }
+            // Only what the node cannot make is read here, and only a few such reads run at once.
+            if result == nil && !source.entry.isVideo && !source.entry.isAudio {
+                while active >= 4 {
+                    try await Task.sleep(for: .milliseconds(80))
+                }
+                active += 1
+                holding = true
             }
             // Only a format the node cannot decode is read here.
             if result == nil && source.entry.isImage && source.entry.size > 0 {

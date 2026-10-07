@@ -9,13 +9,13 @@ import (
 
 func catalogOperation(op string) bool {
 	return op == "drive_open" || op == "drive_list" || op == "drive_search" || op == "trash_list" || op == "file_read" ||
-		op == "file_get_info" || op == "video_poster" || op == "ipfs_pin" || op == "backup_copy_to_files" ||
+		op == "file_get_info" || op == "video_poster" || op == "thumbnails" || op == "ipfs_pin" || op == "backup_copy_to_files" ||
 		op == "folder_create" || strings.HasPrefix(op, "object_") || op == "trash_restore"
 }
 
 func catalogReadOperation(op string) bool {
 	return op == "drive_open" || op == "drive_list" || op == "drive_search" || op == "trash_list" ||
-		op == "file_read" || op == "file_get_info" || op == "video_poster"
+		op == "file_read" || op == "file_get_info" || op == "video_poster" || op == "thumbnails"
 }
 
 // No tree is synthesized during ordinary reads or writes. Only an explicit
@@ -46,6 +46,8 @@ func (rt *runtime) catalogEntry(u *user, op string, v map[string]string) (map[st
 			return e
 		})
 		return result, err
+	case "thumbnails":
+		return rt.thumbnailBatch(u, area, v)
 	case "file_get_info", "file_read", "video_poster":
 		path := v["path"]
 		if path == "" {

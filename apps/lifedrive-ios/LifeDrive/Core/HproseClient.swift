@@ -283,6 +283,6 @@ final class NodeConnection: ObservableObject {
     nonisolated static func readOnly(_ op: String) -> Bool {
         ["identity.get", "content.state", "drive_list", "trash_list", "drive_search", "health", "profile_get",
          "storage_get", "devices.list", "household.members", "share_list", "pending_list", "file_read", "file.ticket", "access_check", "upload_status",
-         "network.list", "network.browse", "network.read", "network.preview", "network.discover", "network.shares"].contains(op)
+         "network.list", "network.browse", "network.read", "network.preview", "network.previews", "network.discover", "network.shares", "thumbnails"].contains(op)
     }
 }

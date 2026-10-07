@@ -9,6 +9,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"image/jpeg"
 	"io"
@@ -76,7 +78,7 @@ type posterJob struct {
 // a photo is read whole, and fewer, larger reads save round trips on a share.
 func (j posterJob) chunk() int64 {
 	if j.image {
-		return 512 * 1024
+		return 1024 * 1024
 	}
 	return 64 * 1024
 }
@@ -484,4 +486,53 @@ func (p *posterCache) prune() {
 			total -= file.Size()
 		}
 	}
+}
+
+// thumbnailBatchMax bounds one request. Every request from a phone passes through Leither's
+// interpreter one at a time, so a screenful of covers travels as one request, not one each.
+const thumbnailBatchMax = 8
+
+type thumbnailRequest struct {
+	Path      string `json:"path"`
+	ContentID string `json:"content_id"`
+	Version   string `json:"version"`
+}
+
+func parseThumbnailRequests(text string) ([]thumbnailRequest, error) {
+	var items []thumbnailRequest
+	if json.Unmarshal([]byte(text), &items) != nil || len(items) == 0 || len(items) > thumbnailBatchMax {
+		return nil, errors.New("invalid thumbnail request")
+	}
+	return items, nil
+}
+
+// thumbnailBatch answers several personal files at once, each exactly as video_poster would,
+// in the order asked. A file that cannot be found answers "unavailable"; it never fails the rest.
+func (rt *runtime) thumbnailBatch(u *user, area string, v map[string]string) (map[string]any, error) {
+	items, err := parseThumbnailRequests(v["items"])
+	if err != nil {
+		return nil, err
+	}
+	results := make([]map[string]any, len(items))
+	for i, item := range items {
+		results[i] = map[string]any{"path": item.Path, "status": "unavailable", "retry_after": 300}
+		var o catalogObject
+		if err := rt.readCatalog(u, func(ix *catalogIndex) error {
+			var e error
+			if o, e = catalogResolve(ix, area, item.Path); e != nil || o.Kind == "folder" {
+				return errors.New("lifedrive.file.not_found")
+			}
+			return nil
+		}); err != nil || (item.ContentID != "" && o.CID != item.ContentID) {
+			continue
+		}
+		reply, err := rt.videoPoster(u, item.Path, o.CID, o.Size)
+		if err != nil {
+			continue
+		}
+		for key, value := range reply {
+			results[i][key] = value
+		}
+	}
+	return map[string]any{"thumbnails": results}, nil
 }

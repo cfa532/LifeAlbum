@@ -273,10 +273,18 @@ actor DriveClient {
     /// reply queues work on the node; this request never downloads the file or
     /// waits for a decoder. The operation is named for the videos it first
     /// served; it makes photo thumbnails too.
+    ///
+    /// Covers asked for within a few milliseconds travel as one request (`thumbnails`).
     func nodeThumbnail(for object: DriveObject) async throws -> NodeThumbnail {
         guard household != nil, !object.contentID.isEmpty else { return .unavailable }
-        return try NodeThumbnail.parse(try await run("video_poster", ["path": object.readPath, "content_id": object.contentID]),
-                                       contentID: object.contentID)
+        let source = ThumbnailSource(group: "files|\(storageArea)|\(driveMID)", checksContentID: true,
+            send: { [self] items in
+                try await run("thumbnails", ["items": ThumbnailBatcher.json(items)])["thumbnails"]?.listValue ?? []
+            },
+            single: { [self] item in
+                try NodeThumbnail.parse(try await run("video_poster", ["path": item.path, "content_id": item.contentID]), contentID: item.contentID)
+            })
+        return try await ThumbnailBatcher.shared.request(source, ThumbnailItem(path: object.readPath, contentID: object.contentID))
     }
 
     /// Household catalog files use the node's immutable /ipfs/<cid> gateway.

@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/hirochachacha/go-smb2"
@@ -289,22 +290,15 @@ func networkSMB(n networkDrive, password, op, remote string, v map[string]string
 	}
 	share = share.WithContext(ctx)
 	defer share.Umount()
+	if op == "network.previews" {
+		return networkPreviews(share, n, thumbs, v)
+	}
 	if op == "network.add" {
 		remote = "."
 	}
-	// Do not follow a symlink outside the chosen share/subtree.
-	if remote != "." {
-		parts := strings.Split(remote, "\\")
-		for i := range parts {
-			info, e := share.Lstat(strings.Join(parts[:i+1], "\\"))
-			if e != nil || info.Mode()&os.ModeSymlink != 0 {
-				return nil, errors.New("This path is unavailable or is a symbolic link.")
-			}
-		}
-	}
-	file, err := share.Open(remote)
+	file, err := openNetworkFile(share, remote)
 	if err != nil {
-		return nil, errors.New("Cannot open this file or folder on the share.")
+		return nil, err
 	}
 	defer file.Close()
 	if op == "network.preview" {
@@ -344,7 +338,7 @@ func networkSMB(n networkDrive, password, op, remote string, v map[string]string
 		return nil, errors.New("The file changed. Refresh the folder and download again.")
 	}
 	data := make([]byte, count)
-	read, err := file.ReadAt(data, offset)
+	read, err := readAtParallel(file, data, offset)
 	if err != nil && err != io.EOF {
 		return nil, errors.New("Cannot read this file from the share.")
 	}
@@ -354,6 +348,60 @@ func networkSMB(n networkDrive, password, op, remote string, v map[string]string
 	}
 	return map[string]any{"data": base64.StdEncoding.EncodeToString(data[:read]), "size": before.Size()}, nil
 }
+
+// readAtParallel fills b from off with several SMB reads in flight at once. The library
+// sends one read at a time per call, and many shares answer at most 64 KiB to each, so a
+// large range is split and the pieces share the connection's credits. A short result means
+// the end of the file, as with ReadAt.
+func readAtParallel(file io.ReaderAt, b []byte, off int64) (int, error) {
+	const piece = 128 * 1024
+	if len(b) <= piece {
+		return file.ReadAt(b, off)
+	}
+	pieces := (len(b) + piece - 1) / piece
+	counts := make([]int, pieces)
+	failures := make([]error, pieces)
+	slots := make(chan struct{}, 8)
+	var wg sync.WaitGroup
+	for i := 0; i < pieces; i++ {
+		lo, hi := i*piece, min(len(b), (i+1)*piece)
+		slots <- struct{}{}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			defer func() { <-slots }()
+			counts[i], failures[i] = file.ReadAt(b[lo:hi], off+int64(lo))
+		}()
+	}
+	wg.Wait()
+	total := 0
+	for i := range counts {
+		total += counts[i]
+		if failures[i] != nil && !errors.Is(failures[i], io.EOF) {
+			return total, failures[i]
+		}
+	}
+	return total, nil
+}
+
+// openNetworkFile opens a path on the share without following a symlink outside the chosen subtree.
+func openNetworkFile(share *smb2.Share, remote string) (*smb2.File, error) {
+	if remote != "." {
+		parts := strings.Split(remote, "\\")
+		for i := range parts {
+			info, e := share.Lstat(strings.Join(parts[:i+1], "\\"))
+			if e != nil || info.Mode()&os.ModeSymlink != 0 {
+				return nil, errors.New("This path is unavailable or is a symbolic link.")
+			}
+		}
+	}
+	file, err := share.Open(remote)
+	if err != nil {
+		return nil, errors.New("Cannot open this file or folder on the share.")
+	}
+	return file, nil
+}
+
 func networkVersion(info os.FileInfo) string {
 	return fmt.Sprintf("%d:%d", info.Size(), info.ModTime().UnixNano())
 }

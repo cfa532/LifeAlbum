@@ -20,7 +20,7 @@ const thumbs = ref<Record<string, string>>({});
 const viewMode = ref<"grid" | "list">("grid");
 const sortBy = ref("Recently modified"), ascending = ref(false);
 const page = ref(1), pageSize = ref(48);
-const preview = ref<{ entry: NetworkEntry; kind: Kind; url: string; progress: number; failure: string } | null>(null);
+const preview = ref<{ entry: NetworkEntry; kind: Kind; url: string; failure: string } | null>(null);
 const busy = ref("");
 let run = 0, previewRun = 0, previewAbort: AbortController | undefined;
 
@@ -78,7 +78,7 @@ async function loadThumbnails(mine: number) {
 }
 function openDrive(next: NetworkDrive) { drive.value = next; path.value = "/"; thumbs.value = {}; void loadFolder(); }
 function navigate(next: string) { path.value = next; void loadFolder(); }
-function leave() { run++; drive.value = null; entries.value = []; thumbs.value = {}; closePreview(); void loadDrives(); }
+function leave() { run++; drive.value = null; entries.value = []; thumbs.value = {}; closePreview(); forgetKept(); void loadDrives(); }
 watch([page, pageSize, sortBy, ascending], () => { void loadThumbnails(run); });
 
 const MIME: Record<string, string> = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", gif: "image/gif", webp: "image/webp", bmp: "image/bmp", avif: "image/avif", svg: "image/svg+xml",
@@ -87,22 +87,49 @@ const mimeOf = (name: string) => MIME[name.toLowerCase().split(".").pop() ?? ""]
 // A browser cannot stream a range from a share, so a file is read whole before it plays.
 const previewLimit = (kind: Kind) => kind === "video" || kind === "audio" ? 512 * 1024 * 1024 : 128 * 1024 * 1024;
 
-function closePreview() { previewRun++; previewAbort?.abort(); previewAbort = undefined; if (preview.value?.url) URL.revokeObjectURL(preview.value.url); preview.value = null; }
+// A file already read is kept (the latest, up to 192 MiB), so opening it again shows it at once
+// instead of reading it from the node again. A file too large to keep is released when closed.
+const KEEP_BYTES = 192 * 1024 * 1024;
+const kept = new Map<string, { blob: Blob; url: string }>();
+let keptBytes = 0;
+const keyOf = (entry: NetworkEntry) => `${drive.value?.id}:${entry.path}:${entry.version}`;
+function keep(key: string, blob: Blob, url: string) {
+  if (blob.size > KEEP_BYTES) return false;
+  kept.set(key, { blob, url }); keptBytes += blob.size;
+  for (const [oldest, value] of kept) {
+    if (keptBytes <= KEEP_BYTES || oldest === key) break;
+    URL.revokeObjectURL(value.url); keptBytes -= value.blob.size; kept.delete(oldest);
+  }
+  return true;
+}
+function forgetKept() { kept.forEach(value => URL.revokeObjectURL(value.url)); kept.clear(); keptBytes = 0; }
+function closePreview() {
+  previewRun++; previewAbort?.abort(); previewAbort = undefined;
+  // Only a file that was not kept owns its address.
+  if (preview.value?.url && ![...kept.values()].some(value => value.url === preview.value?.url)) URL.revokeObjectURL(preview.value.url);
+  preview.value = null;
+}
 async function open(entry: NetworkEntry) {
   const kind = kindOf(entry);
   if (kind === "folder") return navigate(entry.path);
   if (!["image", "video", "audio", "pdf"].includes(kind)) return download(entry);
   closePreview();
-  const abort = previewAbort = new AbortController(), mine = previewRun;
+  const abort = previewAbort = new AbortController(), mine = previewRun, key = keyOf(entry);
   // The ref hands back a reactive proxy, never the object stored in it, so a run counter, not
   // object identity, says whether this preview is still the one on screen.
   const current = () => mine === previewRun && preview.value ? preview.value : null;
-  preview.value = { entry, kind, url: "", progress: 0, failure: entry.size > previewLimit(kind) ? t("This file is too large to open in the browser. Download it instead.") : "" };
-  if (preview.value.failure) return;
+  const held = kept.get(key);
+  if (held) { kept.delete(key); kept.set(key, held); }
+  preview.value = { entry, kind, url: held?.url ?? "", failure: entry.size > previewLimit(kind) ? t("This file is too large to open in the browser. Download it instead.") : "" };
+  // The photo loads behind its cover with no spinner or progress; only a failure is shown.
+  if (held || preview.value.failure) return;
   try {
-    const blob = await readNetworkFile(drive.value!, entry, (done, total) => { const shown = current(); if (shown) shown.progress = Math.round(done / Math.max(1, total) * 100); }, abort.signal);
+    const blob = await readNetworkFile(drive.value!, entry, () => {}, abort.signal);
     const shown = current();
-    if (shown) shown.url = URL.createObjectURL(blob.slice(0, blob.size, mimeOf(entry.name)));
+    const url = URL.createObjectURL(blob.slice(0, blob.size, mimeOf(entry.name)));
+    if (!shown) { URL.revokeObjectURL(url); return; }
+    keep(key, blob, url);
+    shown.url = url;
   } catch (failure) { const shown = current(); if (shown && !abort.signal.aborted) shown.failure = t((failure as Error).message); }
 }
 async function download(entry: NetworkEntry) {
@@ -118,7 +145,7 @@ async function download(entry: NetworkEntry) {
   finally { busy.value = ""; }
 }
 onMounted(loadDrives);
-onBeforeUnmount(() => { run++; closePreview(); });
+onBeforeUnmount(() => { run++; closePreview(); forgetKept(); });
 </script>
 
 <template>
@@ -213,10 +240,7 @@ onBeforeUnmount(() => { run++; closePreview(); });
         </header>
         <div class="preview-stage">
           <div v-if="preview.failure" class="preview-placeholder"><h3>{{ preview.entry.name }}</h3><p>{{ preview.failure }}</p></div>
-          <div v-else-if="!preview.url" class="preview-placeholder">
-            <img v-if="thumbs[preview.entry.path]" class="preview-image" :src="thumbs[preview.entry.path]" :alt="preview.entry.name" />
-            <RefreshCw class="preview-spinner" :size="32" /><strong>{{ t("Opening preview…") }} {{ preview.progress }}%</strong>
-          </div>
+          <img v-else-if="!preview.url && thumbs[preview.entry.path]" class="preview-image" :src="thumbs[preview.entry.path]" :alt="preview.entry.name" />
           <img v-else-if="preview.kind === 'image'" class="preview-image" :src="preview.url" :alt="preview.entry.name" />
           <video v-else-if="preview.kind === 'video'" class="preview-video" :src="preview.url" controls autoplay></video>
           <div v-else-if="preview.kind === 'audio'" class="preview-audio"><h3>{{ preview.entry.name }}</h3><audio :src="preview.url" controls autoplay></audio></div>

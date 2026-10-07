@@ -1435,5 +1435,11 @@
   "Read-only shared folders on your node’s network. Add, rename or remove connections in the mobile app.": "ノードのネットワーク上の読み取り専用の共有フォルダです。接続の追加・名前の変更・削除はモバイルアプリで行います。",
   "Loading network drives…": "ネットワークドライブを読み込み中…",
   "This part of LifeDrive could not be loaded. Check your connection and try again.": "LeDrive のこの部分を読み込めませんでした。接続を確認してもう一度お試しください。",
-  "This browser cannot play this media format. Download it instead.": "このブラウザではこのメディア形式を再生できません。ダウンロードしてください。"
+  "Cannot open this file or folder on the share.": "共有内のこのファイルまたはフォルダーを開けません。",
+  "Close the scanner and try again, or choose an identity file instead.": "スキャナーを閉じてもう一度お試しいただくか、IDファイルを選択してください。",
+  "Keep the whole QR code in view. Tap to focus; pinch to zoom.": "QRコード全体を画面に入れてください。タップでピントを合わせ、ピンチでズームできます。",
+  "Owner": "オーナー",
+  "This browser cannot play this media format. Download it instead.": "このブラウザーではこのメディア形式を再生できません。ダウンロードしてください。",
+  "Turn light off": "ライトをオフ",
+  "Turn light on": "ライトをオン"
 }

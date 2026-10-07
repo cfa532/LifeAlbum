@@ -296,7 +296,8 @@ import java.io.File
 fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".format(size / 1e9); size >= 1_000_000 -> "%.1f MB".format(size / 1e6); size >= 1000 -> "%.1f KB".format(size / 1e3); else -> L("{0} bytes", size) }
 
 @Composable private fun PairingScreen(model: AppModel) {
-    var name by rememberSaveable { mutableStateOf("") }; var label by rememberSaveable { mutableStateOf(L("My Android")) }
+    var name by rememberSaveable { mutableStateOf(L("Owner")) }
+    var label by rememberSaveable { mutableStateOf(defaultPairingDeviceName()) }
     var instructions by rememberSaveable { mutableStateOf(false) }
     var scanning by remember { mutableStateOf(false) }
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) model.work {

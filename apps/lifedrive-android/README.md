@@ -52,6 +52,14 @@ and backup-continuation fix; its version is independent of the node release.
 
 ## Mapping to iOS
 
+Phone setup prefills the display name with **Owner** and the device name with
+Android's reported model (for example, **Pixel 10a**); both remain editable and
+blank inputs use the same defaults. QR scanning uses the bundled ML Kit model,
+with a 1920×1080 capture preference, tap-to-focus, pinch-to-zoom, automatic zoom
+suggestions, and optional torch. The scanner receives rotation-aware camera
+frames and releases each frame after decoding, including cancellation. The model
+ships in the APK rather than requiring a Google Play model download.
+
 | iOS screen or behavior | Android implementation |
 | --- | --- |
 | Files / Synced / Settings | Same three tabs, native navigation, grouped settings, light and dark themes; original iOS launcher artwork |

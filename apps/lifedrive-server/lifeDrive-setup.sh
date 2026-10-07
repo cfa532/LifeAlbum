@@ -228,8 +228,10 @@ if (( ADD_DEVICE )); then
   identity_path=$(tr -d '\r\n' < "$LEITHER_WORKDIR/lifeDrive.identity-path")
   echo "Device authorized."
   echo "Identity file: $identity_path"
-  echo "Copy this file to that device and choose it in the LePan app (Settings > Set up users),"
-  echo "then keep the original somewhere safe and offline."
+  if [[ -z "${LIFEDRIVE_PAIRING_RESULT:-}" ]]; then
+    echo "Copy this file to that device and choose it in the LePan app (Settings > Set up users),"
+    echo "then keep the original somewhere safe and offline."
+  fi
   prepare_pairing_qr "$identity_path"
   exit 0
 fi
@@ -280,20 +282,23 @@ if (( UPGRADE_ONLY )); then
   # identity and used to print none. That is exactly when an owner goes looking
   # for one -- to pair a browser they had not paired before, or to pair again
   # after clearing site data -- and the file lives on a node they may only reach
-  # over SSH. Print the identity this installation already has.
+  # over SSH. Offer the existing identity through the launcher QR code or,
+  # when invoked directly, as a copyable invitation.
   identity_path_state="$LEITHER_WORKDIR/lifeDrive.identity-path"
   if [[ -s "$identity_path_state" ]]; then
     existing_identity=$(tr -d '\r\n' < "$identity_path_state")
     if [[ -r "$existing_identity" ]]; then
       echo
       echo "Identity file: $existing_identity"
-      echo "To connect a phone, paste the block below into the LePan app (Settings > Set up users):"
-      echo
-      cat "$existing_identity"
       prepare_pairing_qr "$existing_identity"
-      echo
-      echo "This block contains a device private key. Clear the terminal afterwards,"
-      echo "and give another device its own identity with --add-device LABEL."
+      if [[ -z "${LIFEDRIVE_PAIRING_RESULT:-}" ]]; then
+        echo "To connect a phone, paste the block below into the LePan app (Settings > Set up users):"
+        echo
+        cat "$existing_identity"
+        echo
+        echo "This block contains a device private key. Clear the terminal afterwards,"
+        echo "and give another device its own identity with --add-device LABEL."
+      fi
     else
       echo
       echo "Identity file recorded at $existing_identity but not readable now."
@@ -409,11 +414,13 @@ echo "  Application:   $app_mid"
 echo
 echo "The identity file is the key to this drive. Keep the original somewhere safe and offline."
 echo
-echo "Next steps"
-echo "  1. Install the LePan app on your phone: https://lepan.org/download/"
-echo "  2. Copy the identity file to the phone, open the app, and choose it under"
-echo "     Settings > Set up users. This connects your phone to this node."
-echo "  3. Keep this computer on and connected to the network."
-echo
+if [[ -z "${LIFEDRIVE_PAIRING_RESULT:-}" ]]; then
+  echo "Next steps"
+  echo "  1. Install the LePan app on your phone: https://lepan.org/download/"
+  echo "  2. Copy the identity file to the phone, open the app, and choose it under"
+  echo "     Settings > Set up users. This connects your phone to this node."
+  echo "  3. Keep this computer on and connected to the network."
+  echo
+fi
 print_open_instructions "$app_mid"
 prepare_pairing_qr "$identity_path"

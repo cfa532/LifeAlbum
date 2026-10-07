@@ -1435,5 +1435,11 @@
   "Read-only shared folders on your node’s network. Add, rename or remove connections in the mobile app.": "节点所在网络中的只读共享文件夹。请在手机应用中添加、重命名或移除连接。",
   "Loading network drives…": "正在加载网络驱动器…",
   "This part of LifeDrive could not be loaded. Check your connection and try again.": "无法加载乐盘的这一部分。请检查网络连接后重试。",
-  "This browser cannot play this media format. Download it instead.": "此浏览器无法播放这种媒体格式。请改为下载。"
+  "Cannot open this file or folder on the share.": "无法打开共享中的此文件或文件夹。",
+  "Close the scanner and try again, or choose an identity file instead.": "请关闭扫描器后重试，或选择身份文件。",
+  "Keep the whole QR code in view. Tap to focus; pinch to zoom.": "将整个二维码放入画面。轻点对焦，双指缩放。",
+  "Owner": "主人",
+  "This browser cannot play this media format. Download it instead.": "此浏览器无法播放这种媒体格式，请下载后播放。",
+  "Turn light off": "关闭补光灯",
+  "Turn light on": "打开补光灯"
 }

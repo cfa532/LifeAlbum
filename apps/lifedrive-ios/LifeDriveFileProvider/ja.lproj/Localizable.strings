@@ -131,6 +131,7 @@
 "Cannot open a folder" = "フォルダを開けません";
 "Cannot open photo backup state." = "写真バックアップの状態を読み込めません。";
 "Cannot open photo change index." = "写真の変更履歴を開けません。";
+"Cannot open this file or folder on the share." = "共有内のこのファイルまたはフォルダーを開けません。";
 "Cannot read this file from the share." = "共有フォルダからこのファイルを読み取れません。";
 "Cannot save photo backup access ({0})." = "写真バックアップのアクセス情報を保存できません（{0}）。";
 "Changes only the name shown in Files." = "「ファイル」に表示される名前だけを変更します。";
@@ -180,6 +181,7 @@
 "Close menu" = "メニューを閉じる";
 "Close preview" = "プレビューを閉じる";
 "Close setup" = "セットアップを閉じる";
+"Close the scanner and try again, or choose an identity file instead." = "スキャナーを閉じてもう一度お試しいただくか、IDファイルを選択してください。";
 "Close viewer" = "ビューアを閉じる";
 "Completed" = "完了";
 "Completed transfers cleared." = "完了した転送を消去しました。";
@@ -482,6 +484,7 @@
 "KB" = "KB";
 "Keep" = "保存する";
 "Keep the computer on" = "コンピュータの電源を入れておく";
+"Keep the whole QR code in view. Tap to focus; pinch to zoom." = "QRコード全体を画面に入れてください。タップでピントを合わせ、ピンチでズームできます。";
 "Keep this browser paired until it has been inactive for seven days. You can remove its access from My devices at any time." = "7日間使用しないとブラウザのペアリングが切れます。「マイデバイス」でいつでもアクセスを解除できます。";
 "Keeping family memories close." = "家族の思い出を、いつも身近に。";
 "Keywords" = "キーワード";
@@ -687,6 +690,7 @@
 "Opens the username editor" = "ユーザー名の編集を開く";
 "Opera" = "Opera";
 "Optional · case-sensitive, 4-64 characters" = "任意 · 大文字小文字を区別、4～64文字";
+"Owner" = "オーナー";
 "PB" = "PB";
 "PDF" = "PDF";
 "PPT" = "PPT";
@@ -1126,6 +1130,7 @@
 "This backup folder could not be loaded." = "このバックアップフォルダを読み込めませんでした。";
 "This backup folder listing is incomplete because the node’s listing limit was reached." = "ノードの一覧上限に達したため、バックアップフォルダの一覧は不完全です。";
 "This browser" = "このブラウザ";
+"This browser cannot play this media format. Download it instead." = "このブラウザーではこのメディア形式を再生できません。ダウンロードしてください。";
 "This browser could not open its saved session. Allow site storage to stay paired." = "保存したセッションを開けません。ペアリングを維持するにはサイトのストレージを許可してください。";
 "This browser could not save its session. Allow site storage to stay paired." = "セッションを保存できません。ペアリングを維持するにはサイトのストレージを許可してください。";
 "This browser is still paired. Reconnect when your node is available." = "このブラウザはペアリング済みです。ノードが利用可能になったら再接続してください。";
@@ -1212,6 +1217,8 @@
 "Try another name or filter." = "別の名前や絞り込み条件をお試しください。";
 "Try other keywords. Search includes this folder and all subfolders." = "別のキーワードをお試しください。このフォルダとすべてのサブフォルダが検索対象です。";
 "Try reconnecting" = "再接続を試す";
+"Turn light off" = "ライトをオフ";
+"Turn light on" = "ライトをオン";
 "Turn on {0} in Auto sync on your phone to copy it here." = "スマートフォンの自動同期で {0} を有効にすると、ここにコピーされます。";
 "Type" = "種類";
 "UPLOAD LINK" = "アップロードリンク";

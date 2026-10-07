@@ -1435,7 +1435,14 @@
     "This file is too large to open in the browser. Download it instead.": "This file is too large to open in the browser. Download it instead.",
     "Read-only shared folders on your node’s network. Add, rename or remove connections in the mobile app.": "Read-only shared folders on your node’s network. Add, rename or remove connections in the mobile app.",
     "Loading network drives…": "Loading network drives…",
-    "This part of LifeDrive could not be loaded. Check your connection and try again.": "This part of LifeDrive could not be loaded. Check your connection and try again."
+    "This part of LifeDrive could not be loaded. Check your connection and try again.": "This part of LifeDrive could not be loaded. Check your connection and try again.",
+    "Cannot open this file or folder on the share.": "Cannot open this file or folder on the share.",
+    "Close the scanner and try again, or choose an identity file instead.": "Close the scanner and try again, or choose an identity file instead.",
+    "Keep the whole QR code in view. Tap to focus; pinch to zoom.": "Keep the whole QR code in view. Tap to focus; pinch to zoom.",
+    "Owner": "Owner",
+    "This browser cannot play this media format. Download it instead.": "This browser cannot play this media format. Download it instead.",
+    "Turn light off": "Turn light off",
+    "Turn light on": "Turn light on"
   },
   "zh-Hans": {
     " Upload runs when LifeDrive opens.": "打开乐盘后开始上传。",
@@ -2873,7 +2880,14 @@
     "This file is too large to open in the browser. Download it instead.": "此文件太大，无法在浏览器中打开。请改为下载。",
     "Read-only shared folders on your node’s network. Add, rename or remove connections in the mobile app.": "节点所在网络中的只读共享文件夹。请在手机应用中添加、重命名或移除连接。",
     "Loading network drives…": "正在加载网络驱动器…",
-    "This part of LifeDrive could not be loaded. Check your connection and try again.": "无法加载乐盘的这一部分。请检查网络连接后重试。"
+    "This part of LifeDrive could not be loaded. Check your connection and try again.": "无法加载乐盘的这一部分。请检查网络连接后重试。",
+    "Cannot open this file or folder on the share.": "无法打开共享中的此文件或文件夹。",
+    "Close the scanner and try again, or choose an identity file instead.": "请关闭扫描器后重试，或选择身份文件。",
+    "Keep the whole QR code in view. Tap to focus; pinch to zoom.": "将整个二维码放入画面。轻点对焦，双指缩放。",
+    "Owner": "主人",
+    "This browser cannot play this media format. Download it instead.": "此浏览器无法播放这种媒体格式，请下载后播放。",
+    "Turn light off": "关闭补光灯",
+    "Turn light on": "打开补光灯"
   },
   "zh-Hant": {
     " Upload runs when LifeDrive opens.": "開啟樂盤後開始上傳。",
@@ -4311,7 +4325,14 @@
     "This file is too large to open in the browser. Download it instead.": "此檔案太大，無法在瀏覽器中開啟。請改為下載。",
     "Read-only shared folders on your node’s network. Add, rename or remove connections in the mobile app.": "節點所在網路中的唯讀共用資料夾。請在手機應用程式中新增、重新命名或移除連線。",
     "Loading network drives…": "正在載入網路磁碟機…",
-    "This part of LifeDrive could not be loaded. Check your connection and try again.": "無法載入樂盤的這一部分。請檢查網路連線後重試。"
+    "This part of LifeDrive could not be loaded. Check your connection and try again.": "無法載入樂盤的這一部分。請檢查網路連線後重試。",
+    "Cannot open this file or folder on the share.": "無法開啟共享中的此檔案或資料夾。",
+    "Close the scanner and try again, or choose an identity file instead.": "請關閉掃描器後重試，或選擇身分檔案。",
+    "Keep the whole QR code in view. Tap to focus; pinch to zoom.": "將整個 QR Code 放入畫面。輕點對焦，雙指縮放。",
+    "Owner": "擁有者",
+    "This browser cannot play this media format. Download it instead.": "此瀏覽器無法播放這種媒體格式，請下載後播放。",
+    "Turn light off": "關閉補光燈",
+    "Turn light on": "開啟補光燈"
   },
   "ja": {
     " Upload runs when LifeDrive opens.": "LePanを開くとアップロードが始まります。",
@@ -5749,6 +5770,13 @@
     "This file is too large to open in the browser. Download it instead.": "このファイルはブラウザで開くには大きすぎます。代わりにダウンロードしてください。",
     "Read-only shared folders on your node’s network. Add, rename or remove connections in the mobile app.": "ノードのネットワーク上の読み取り専用の共有フォルダです。接続の追加・名前の変更・削除はモバイルアプリで行います。",
     "Loading network drives…": "ネットワークドライブを読み込み中…",
-    "This part of LifeDrive could not be loaded. Check your connection and try again.": "LePan のこの部分を読み込めませんでした。接続を確認してもう一度お試しください。"
+    "This part of LifeDrive could not be loaded. Check your connection and try again.": "LePan のこの部分を読み込めませんでした。接続を確認してもう一度お試しください。",
+    "Cannot open this file or folder on the share.": "共有内のこのファイルまたはフォルダーを開けません。",
+    "Close the scanner and try again, or choose an identity file instead.": "スキャナーを閉じてもう一度お試しいただくか、IDファイルを選択してください。",
+    "Keep the whole QR code in view. Tap to focus; pinch to zoom.": "QRコード全体を画面に入れてください。タップでピントを合わせ、ピンチでズームできます。",
+    "Owner": "オーナー",
+    "This browser cannot play this media format. Download it instead.": "このブラウザーではこのメディア形式を再生できません。ダウンロードしてください。",
+    "Turn light off": "ライトをオフ",
+    "Turn light on": "ライトをオン"
   }
 }

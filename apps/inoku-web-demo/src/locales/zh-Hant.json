@@ -1435,5 +1435,11 @@
   "Read-only shared folders on your node’s network. Add, rename or remove connections in the mobile app.": "節點所在網路中的唯讀共用資料夾。請在手機應用程式中新增、重新命名或移除連線。",
   "Loading network drives…": "正在載入網路磁碟機…",
   "This part of LifeDrive could not be loaded. Check your connection and try again.": "無法載入樂盤的這一部分。請檢查網路連線後重試。",
-  "This browser cannot play this media format. Download it instead.": "此瀏覽器無法播放這種媒體格式。請改為下載。"
+  "Cannot open this file or folder on the share.": "無法開啟共享中的此檔案或資料夾。",
+  "Close the scanner and try again, or choose an identity file instead.": "請關閉掃描器後重試，或選擇身分檔案。",
+  "Keep the whole QR code in view. Tap to focus; pinch to zoom.": "將整個 QR Code 放入畫面。輕點對焦，雙指縮放。",
+  "Owner": "擁有者",
+  "This browser cannot play this media format. Download it instead.": "此瀏覽器無法播放這種媒體格式，請下載後播放。",
+  "Turn light off": "關閉補光燈",
+  "Turn light on": "開啟補光燈"
 }

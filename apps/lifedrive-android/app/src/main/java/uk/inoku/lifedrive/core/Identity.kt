@@ -2,6 +2,7 @@ package uk.inoku.lifedrive.core
 
 import android.content.Context
 import android.net.Uri
+import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import kotlinx.coroutines.*
@@ -19,6 +20,12 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
+
+/** Model only: no personal device name, serial number, or extra permission. */
+fun defaultPairingDeviceName(): String = Build.MODEL.orEmpty()
+    .filterNot { it.isISOControl() }.trim().take(60)
+    .takeUnless { it.isBlank() || it.equals("unknown", ignoreCase = true) }
+    ?: L("Android phone")
 
 data class Credential(val json: JSONObject) {
     val node get() = json.getString("node_id")
@@ -131,18 +138,21 @@ class HouseholdClient(val credential: Credential, private val context: Context) 
             if (invite.optString("transport") == "leither") {
                 check(uri.scheme in listOf("http", "https") && un64(invite.getString("transport_key")).size == 32) { L("Invalid node transport") }
             } else check(uri.scheme == "https" && invite.getString("certificate_sha256").matches(Regex("[A-Fa-f0-9]{64}"))) { L("A pinned secure node address is required") }
-            check(label.isNotBlank() && label.toByteArray().size <= 240 && label.none { it == '\n' || it == '\r' || it == '\u0000' }) { L("Enter a shorter device name on one line.") }
+            val deviceLabel = label.trim().ifBlank { defaultPairingDeviceName() }
+            val ownerName = displayName.trim().ifBlank { L("Owner") }
+            check(deviceLabel.toByteArray().size <= 240 && deviceLabel.none { it == '\n' || it == '\r' || it == '\u0000' }) { L("Enter a shorter device name on one line.") }
             val id = invite.getString("request_id"); val secret = invite.getString("secret")
             check(id.isNotBlank() && secret.isNotBlank()) { L("Incomplete invitation") }
             val store = IdentityStore(context); val account = "pending-${hex(sha(id.toByteArray()))}"
             val pending = store.load(account) ?: Credential(obj("node_id" to invite.getString("node_id"), "endpoint" to invite.getString("endpoint"),
                 "transport" to invite.optString("transport"), "transport_key" to invite.optString("transport_key"), "certificate_sha256" to invite.optString("certificate_sha256").lowercase(),
-                "seed" to b64(randomBytes(32)), "label" to label))
+                "seed" to b64(randomBytes(32)), "label" to deviceLabel))
             check(pending.node == invite.getString("node_id") && pending.transportKey == invite.optString("transport_key") && pending.fingerprint == invite.optString("certificate_sha256").lowercase() && pending.endpoint == invite.getString("endpoint").trimEnd('/')) { L("Invitation identity changed") }
+            pending.json.put("label", deviceLabel)
             store.save(pending, account)
             val client = HouseholdClient(pending, context)
             val op = when (kind) { "lifedrive-node-setup" -> "setup.claim"; "lifedrive-household-invite" -> "member.accept"; else -> "devices.request_binding" }
-            var result = client.call(op, mapOf("request_id" to id, "secret" to secret, "display_name" to displayName, "label" to label, "platform" to "android"))
+            var result = client.call(op, mapOf("request_id" to id, "secret" to secret, "display_name" to ownerName, "label" to deviceLabel, "platform" to "android"))
             withTimeout(600_000) {
                 while (kind == "lifedrive-user-identity" && !result.has("user_id")) {
                     waiting(result.optString("verification_code")); delay(3000)

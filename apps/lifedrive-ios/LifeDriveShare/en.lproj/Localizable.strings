@@ -131,6 +131,7 @@
 "Cannot open a folder" = "Cannot open a folder";
 "Cannot open photo backup state." = "Cannot open photo backup state.";
 "Cannot open photo change index." = "Cannot open photo change index.";
+"Cannot open this file or folder on the share." = "Cannot open this file or folder on the share.";
 "Cannot read this file from the share." = "Cannot read this file from the share.";
 "Cannot save photo backup access ({0})." = "Cannot save photo backup access ({0}).";
 "Changes only the name shown in Files." = "Changes only the name shown in Files.";
@@ -180,6 +181,7 @@
 "Close menu" = "Close menu";
 "Close preview" = "Close preview";
 "Close setup" = "Close setup";
+"Close the scanner and try again, or choose an identity file instead." = "Close the scanner and try again, or choose an identity file instead.";
 "Close viewer" = "Close viewer";
 "Completed" = "Completed";
 "Completed transfers cleared." = "Completed transfers cleared.";
@@ -482,6 +484,7 @@
 "KB" = "KB";
 "Keep" = "Keep";
 "Keep the computer on" = "Keep the computer on";
+"Keep the whole QR code in view. Tap to focus; pinch to zoom." = "Keep the whole QR code in view. Tap to focus; pinch to zoom.";
 "Keep this browser paired until it has been inactive for seven days. You can remove its access from My devices at any time." = "Keep this browser paired until it has been inactive for seven days. You can remove its access from My devices at any time.";
 "Keeping family memories close." = "Keeping family memories close.";
 "Keywords" = "Keywords";
@@ -687,6 +690,7 @@
 "Opens the username editor" = "Opens the username editor";
 "Opera" = "Opera";
 "Optional · case-sensitive, 4-64 characters" = "Optional · case-sensitive, 4-64 characters";
+"Owner" = "Owner";
 "PB" = "PB";
 "PDF" = "PDF";
 "PPT" = "PPT";
@@ -1126,6 +1130,7 @@
 "This backup folder could not be loaded." = "This backup folder could not be loaded.";
 "This backup folder listing is incomplete because the node’s listing limit was reached." = "This backup folder listing is incomplete because the node’s listing limit was reached.";
 "This browser" = "This browser";
+"This browser cannot play this media format. Download it instead." = "This browser cannot play this media format. Download it instead.";
 "This browser could not open its saved session. Allow site storage to stay paired." = "This browser could not open its saved session. Allow site storage to stay paired.";
 "This browser could not save its session. Allow site storage to stay paired." = "This browser could not save its session. Allow site storage to stay paired.";
 "This browser is still paired. Reconnect when your node is available." = "This browser is still paired. Reconnect when your node is available.";
@@ -1212,6 +1217,8 @@
 "Try another name or filter." = "Try another name or filter.";
 "Try other keywords. Search includes this folder and all subfolders." = "Try other keywords. Search includes this folder and all subfolders.";
 "Try reconnecting" = "Try reconnecting";
+"Turn light off" = "Turn light off";
+"Turn light on" = "Turn light on";
 "Turn on {0} in Auto sync on your phone to copy it here." = "Turn on {0} in Auto sync on your phone to copy it here.";
 "Type" = "Type";
 "UPLOAD LINK" = "UPLOAD LINK";

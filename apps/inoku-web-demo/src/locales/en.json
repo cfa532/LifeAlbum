@@ -1435,5 +1435,11 @@
   "Read-only shared folders on your node’s network. Add, rename or remove connections in the mobile app.": "Read-only shared folders on your node’s network. Add, rename or remove connections in the mobile app.",
   "Loading network drives…": "Loading network drives…",
   "This part of LifeDrive could not be loaded. Check your connection and try again.": "This part of LifeDrive could not be loaded. Check your connection and try again.",
-  "This browser cannot play this media format. Download it instead.": "This browser cannot play this media format. Download it instead."
+  "Cannot open this file or folder on the share.": "Cannot open this file or folder on the share.",
+  "Close the scanner and try again, or choose an identity file instead.": "Close the scanner and try again, or choose an identity file instead.",
+  "Keep the whole QR code in view. Tap to focus; pinch to zoom.": "Keep the whole QR code in view. Tap to focus; pinch to zoom.",
+  "Owner": "Owner",
+  "This browser cannot play this media format. Download it instead.": "This browser cannot play this media format. Download it instead.",
+  "Turn light off": "Turn light off",
+  "Turn light on": "Turn light on"
 }

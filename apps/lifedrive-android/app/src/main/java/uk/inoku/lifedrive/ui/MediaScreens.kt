@@ -3,9 +3,7 @@ package uk.inoku.lifedrive.ui
 
 import uk.inoku.lifedrive.core.L
 
-import android.Manifest
 import android.content.Context
-import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.pdf.PdfRenderer
@@ -26,11 +24,6 @@ import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.camera.core.*
-import androidx.camera.lifecycle.ProcessCameraProvider
-import androidx.camera.view.PreviewView
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -78,14 +71,6 @@ import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import androidx.core.content.ContextCompat
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.google.zxing.BinaryBitmap
-import com.google.zxing.PlanarYUVLuminanceSource
-import com.google.zxing.MultiFormatReader
-import com.google.zxing.DecodeHintType
-import com.google.zxing.BarcodeFormat
-import com.google.zxing.common.HybridBinarizer
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.sync.withLock
@@ -94,7 +79,6 @@ import uk.inoku.lifedrive.core.*
 import uk.inoku.lifedrive.platform.*
 import java.io.File
 import java.util.Base64
-import java.util.concurrent.Executors
 import kotlin.math.roundToInt
 import kotlin.math.abs
 
@@ -1054,44 +1038,4 @@ private class StreamPlayer(context: Context, model: AppModel, item: DriveObject,
     fun getCurrentPosition() = if (ready && !released) player.currentPosition else 0
     fun seekTo(pos: Int) { if (ready && !released) { seeking = true; updateSpinner(); player.seekTo(pos) } }
     fun isPlaying() = ready && !released && player.isPlaying
-}
-
-@Composable fun Scanner(scanned: (String) -> Unit) {
-    val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
-    var allowed by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) }
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed = it }
-    LaunchedEffect(Unit) { if (!allowed) permission.launch(Manifest.permission.CAMERA) }
-    if (!allowed) { Column(Modifier.padding(24.dp)) { Text(L("Camera access is needed to scan the pairing code.")); Button(onClick = { permission.launch(Manifest.permission.CAMERA) }) { Text(L("Allow camera access")) } }; return }
-    val executor = remember { Executors.newSingleThreadExecutor() }
-    val preview = remember { Preview.Builder().build() }
-    val analysis = remember { ImageAnalysis.Builder().setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build() }
-    val provider = remember { ProcessCameraProvider.getInstance(context) }
-    var sent by remember { mutableStateOf(false) }
-    var cameraError by remember { mutableStateOf<String?>(null) }
-    val currentScanned by rememberUpdatedState(scanned)
-    DisposableEffect(Unit) { onDispose { if (provider.isDone) runCatching { provider.get().unbind(preview, analysis) }; executor.shutdown() } }
-    if (cameraError != null) { EmptyState(L("Camera unavailable"), cameraError!!); return }
-    AndroidView(factory = { ctx -> PreviewView(ctx).apply {
-        scaleType = PreviewView.ScaleType.FILL_CENTER
-        val view = this
-        provider.addListener({
-            try {
-                preview.surfaceProvider = view.surfaceProvider
-                analysis.setAnalyzer(executor) { image ->
-                    try {
-                        if (!sent) {
-                            val plane = image.planes[0]; val buffer = plane.buffer; val bytes = ByteArray(image.width * image.height)
-                            for (row in 0 until image.height) for (column in 0 until image.width) bytes[row * image.width + column] = buffer.get(row * plane.rowStride + column * plane.pixelStride)
-                            val luminance = PlanarYUVLuminanceSource(bytes, image.width, image.height, 0, 0, image.width, image.height, false)
-                            val reader = MultiFormatReader().apply { setHints(mapOf(DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.QR_CODE))) }
-                            val text = reader.decodeWithState(BinaryBitmap(HybridBinarizer(luminance))).text
-                            Handler(Looper.getMainLooper()).post { if (!sent) { sent = true; currentScanned(text) } }
-                        }
-                    } catch (_: Exception) { } finally { image.close() }
-                }
-                provider.get().bindToLifecycle(lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
-            } catch (e: Exception) { cameraError = e.message ?: L("This device has no available camera.") }
-        }, ContextCompat.getMainExecutor(ctx))
-    } }, modifier = Modifier.fillMaxSize())
 }

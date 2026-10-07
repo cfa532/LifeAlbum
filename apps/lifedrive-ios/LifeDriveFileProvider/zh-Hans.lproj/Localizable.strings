@@ -131,6 +131,7 @@
 "Cannot open a folder" = "无法打开文件夹";
 "Cannot open photo backup state." = "无法打开照片备份状态。";
 "Cannot open photo change index." = "无法打开照片更改索引。";
+"Cannot open this file or folder on the share." = "无法打开共享中的此文件或文件夹。";
 "Cannot read this file from the share." = "无法读取共享中的此文件。";
 "Cannot save photo backup access ({0})." = "无法保存照片备份访问信息（{0}）。";
 "Changes only the name shown in Files." = "仅更改“文件”中显示的名称。";
@@ -180,6 +181,7 @@
 "Close menu" = "关闭菜单";
 "Close preview" = "关闭预览";
 "Close setup" = "关闭设置向导";
+"Close the scanner and try again, or choose an identity file instead." = "请关闭扫描器后重试，或选择身份文件。";
 "Close viewer" = "关闭查看器";
 "Completed" = "已完成";
 "Completed transfers cleared." = "已清除完成的传输。";
@@ -482,6 +484,7 @@
 "KB" = "KB";
 "Keep" = "保留";
 "Keep the computer on" = "保持电脑开机";
+"Keep the whole QR code in view. Tap to focus; pinch to zoom." = "将整个二维码放入画面。轻点对焦，双指缩放。";
 "Keep this browser paired until it has been inactive for seven days. You can remove its access from My devices at any time." = "浏览器会保持配对，连续七天未使用后过期。可随时在“我的设备”中移除其访问权限。";
 "Keeping family memories close." = "让家庭回忆常伴身边。";
 "Keywords" = "关键词";
@@ -687,6 +690,7 @@
 "Opens the username editor" = "打开用户名编辑器";
 "Opera" = "Opera";
 "Optional · case-sensitive, 4-64 characters" = "可选 · 区分大小写，4–64 个字符";
+"Owner" = "主人";
 "PB" = "PB";
 "PDF" = "PDF";
 "PPT" = "PPT";
@@ -1126,6 +1130,7 @@
 "This backup folder could not be loaded." = "无法加载此备份文件夹。";
 "This backup folder listing is incomplete because the node’s listing limit was reached." = "已达到节点列表上限，此备份文件夹的列表不完整。";
 "This browser" = "此浏览器";
+"This browser cannot play this media format. Download it instead." = "此浏览器无法播放这种媒体格式，请下载后播放。";
 "This browser could not open its saved session. Allow site storage to stay paired." = "浏览器无法打开已保存的会话。请允许站点存储以保持配对。";
 "This browser could not save its session. Allow site storage to stay paired." = "浏览器无法保存会话。请允许站点存储以保持配对。";
 "This browser is still paired. Reconnect when your node is available." = "此浏览器仍已配对，请在节点可用时重新连接。";
@@ -1212,6 +1217,8 @@
 "Try another name or filter." = "请换个名称或筛选条件。";
 "Try other keywords. Search includes this folder and all subfolders." = "请尝试其他关键词。搜索包含此文件夹和所有子文件夹。";
 "Try reconnecting" = "尝试重新连接";
+"Turn light off" = "关闭补光灯";
+"Turn light on" = "打开补光灯";
 "Turn on {0} in Auto sync on your phone to copy it here." = "在手机自动同步中开启 {0}，将其复制到这里。";
 "Type" = "类型";
 "UPLOAD LINK" = "上传链接";

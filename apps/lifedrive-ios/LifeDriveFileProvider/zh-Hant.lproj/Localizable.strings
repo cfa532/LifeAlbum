@@ -131,6 +131,7 @@
 "Cannot open a folder" = "無法開啟資料夾";
 "Cannot open photo backup state." = "無法開啟照片備份狀態。";
 "Cannot open photo change index." = "無法開啟照片變更索引。";
+"Cannot open this file or folder on the share." = "無法開啟共享中的此檔案或資料夾。";
 "Cannot read this file from the share." = "無法讀取共享中的此檔案。";
 "Cannot save photo backup access ({0})." = "無法儲存照片備份存取資訊（{0}）。";
 "Changes only the name shown in Files." = "僅更改「檔案」中顯示的名稱。";
@@ -180,6 +181,7 @@
 "Close menu" = "關閉選單";
 "Close preview" = "關閉預覽";
 "Close setup" = "關閉設定精靈";
+"Close the scanner and try again, or choose an identity file instead." = "請關閉掃描器後重試，或選擇身分檔案。";
 "Close viewer" = "關閉檢視器";
 "Completed" = "已完成";
 "Completed transfers cleared." = "已清除完成的傳輸。";
@@ -482,6 +484,7 @@
 "KB" = "KB";
 "Keep" = "保留";
 "Keep the computer on" = "保持電腦開機";
+"Keep the whole QR code in view. Tap to focus; pinch to zoom." = "將整個 QR Code 放入畫面。輕點對焦，雙指縮放。";
 "Keep this browser paired until it has been inactive for seven days. You can remove its access from My devices at any time." = "瀏覽器會保持配對，連續七天未使用後到期。可隨時在「我的裝置」中移除其存取權限。";
 "Keeping family memories close." = "讓家庭回憶常伴身邊。";
 "Keywords" = "關鍵字";
@@ -687,6 +690,7 @@
 "Opens the username editor" = "開啟使用者名稱編輯器";
 "Opera" = "Opera";
 "Optional · case-sensitive, 4-64 characters" = "選填 · 區分大小寫，4–64 個字元";
+"Owner" = "擁有者";
 "PB" = "PB";
 "PDF" = "PDF";
 "PPT" = "PPT";
@@ -1126,6 +1130,7 @@
 "This backup folder could not be loaded." = "無法載入此備份資料夾。";
 "This backup folder listing is incomplete because the node’s listing limit was reached." = "已達到節點清單上限，此備份資料夾的清單不完整。";
 "This browser" = "此瀏覽器";
+"This browser cannot play this media format. Download it instead." = "此瀏覽器無法播放這種媒體格式，請下載後播放。";
 "This browser could not open its saved session. Allow site storage to stay paired." = "瀏覽器無法開啟已儲存的工作階段。請允許網站儲存以保持配對。";
 "This browser could not save its session. Allow site storage to stay paired." = "瀏覽器無法儲存工作階段。請允許網站儲存以保持配對。";
 "This browser is still paired. Reconnect when your node is available." = "此瀏覽器仍已配對，請在節點可用時重新連接。";
@@ -1212,6 +1217,8 @@
 "Try another name or filter." = "請換個名稱或篩選條件。";
 "Try other keywords. Search includes this folder and all subfolders." = "請嘗試其他關鍵字。搜尋包含此資料夾和所有子資料夾。";
 "Try reconnecting" = "嘗試重新連接";
+"Turn light off" = "關閉補光燈";
+"Turn light on" = "開啟補光燈";
 "Turn on {0} in Auto sync on your phone to copy it here." = "在手機自動同步中開啟 {0}，將其複製到這裡。";
 "Type" = "類型";
 "UPLOAD LINK" = "上傳連結";

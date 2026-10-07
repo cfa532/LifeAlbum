@@ -57,7 +57,8 @@ dependencies {
         implementation("androidx.appcompat:appcompat:1.8.0") { because("camera-view pulls in appcompat 1.1.0") }
         implementation("androidx.fragment:fragment:1.9.1") { because("appcompat 1.1.0 pulls in fragment 1.1.0") }
     }
-    implementation("com.google.zxing:core:3.5.4")
+    // Bundle the QR model so scanning works immediately, including on non-Play devices.
+    implementation("com.google.mlkit:barcode-scanning:17.3.0")
     // Pinch, pan, double-tap and fling for the full-screen photo viewer.
     implementation("me.saket.telephoto:zoomable:0.16.0")
     implementation("org.bouncycastle:bcprov-jdk18on:1.80.2")

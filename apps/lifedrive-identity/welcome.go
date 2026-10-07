@@ -58,7 +58,11 @@ func (s *service) prepareFirstFiles(u *user) error {
 		}
 	}
 	if u.CatalogMID == "" {
-		mid, err := s.runtime.migrateCatalog(u, s.backupContainers(u))
+		// migrateCatalog resolves its MiMei before import/publication finishes.
+		// Keep that tentative ID off the live account until migration succeeds,
+		// so an interrupted attempt must resume import instead of skipping it.
+		owner := *u
+		mid, err := s.runtime.migrateCatalog(&owner, s.backupContainers(u))
 		if err != nil {
 			return err
 		}

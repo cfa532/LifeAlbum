@@ -256,7 +256,7 @@ async function loadInstalledVersion(){
 }
 async function loadOfficialVersion(){
   try{
-    const response=await fetch("https://registry.npmjs.org/@inoku%2Flifedrive/latest",{cache:"no-store"});
+    const response=await fetch("https://registry.npmjs.org/@inoku%2Flepan/latest",{cache:"no-store"});
     if(!response.ok)return;
     const release=await response.json() as {version?:unknown};
     if(typeof release.version==="string"&&release.version)updateManifest.value={product:"LifeDriveServerApp",version:release.version,releasedAt:"",command:"npx --yes @inoku/lepan@latest --upgrade"};

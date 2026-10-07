@@ -1430,5 +1430,8 @@
   "Scan QR code": "Scan QR code",
   "Scan the QR code shown after installation or open its saved PNG on your computer. You can also paste the private invitation or import the identity file.": "Scan the QR code shown after installation or open its saved PNG on your computer. You can also paste the private invitation or import the identity file.",
   "This file’s contents have changed.": "This file’s contents have changed.",
-  "The node returned an invalid thumbnail.": "The node returned an invalid thumbnail."
+  "The node returned an invalid thumbnail.": "The node returned an invalid thumbnail.",
+  "This file is too large to open in the browser. Download it instead.": "This file is too large to open in the browser. Download it instead.",
+  "Read-only shared folders on your node’s network. Add, rename or remove connections in the mobile app.": "Read-only shared folders on your node’s network. Add, rename or remove connections in the mobile app.",
+  "Loading network drives…": "Loading network drives…"
 }

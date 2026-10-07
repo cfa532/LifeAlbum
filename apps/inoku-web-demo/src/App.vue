@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { t, language, languageOptions, setLanguage } from "./i18n";
-import { computed, markRaw, nextTick, onBeforeUnmount, onMounted, ref, shallowReactive, watch } from "vue";
+import { computed, defineAsyncComponent, markRaw, nextTick, onBeforeUnmount, onMounted, ref, shallowReactive, watch } from "vue";
 import {
   ArchiveRestore, ArrowDownWideNarrow, ArrowLeft, ArrowRight, ArrowUpFromLine, ArrowUpNarrowWide, Camera, Check, ChevronDown, ChevronRight, CircleHelp,
   Clock3, Copy, Download, Ellipsis, File as FileIcon, FileArchive, FileAudio, FileCode2, FileImage,
   FileSpreadsheet, FileText, FileType2, FileVideo, Files, Folder, FolderOpen, Grid2X2, Info, LayoutList, Link2,
-  Layers, Menu, MoreHorizontal, Move, Pause, Play, Plus, RefreshCw, Search, Settings, Share2,
+  HardDrive, Layers, Menu, MoreHorizontal, Move, Pause, Play, Plus, RefreshCw, Search, Settings, Share2,
   Presentation, ShieldCheck, SlidersHorizontal, Trash2, Upload, Wifi, X,
 } from "lucide-vue-next";
 import { deleteFileBlob, getFileBlob, LIFEDRIVE_APP_ID, loadDriveState, putFileBlob, saveDriveState } from "./driveStorage";
@@ -15,12 +15,13 @@ import { beginBrowserPairing, finishBrowserPairing, forgetHouseholdDevice, house
 import { finishOpenTrace, traceStep } from "./openTrace";
 import { defaultBrowserName } from "./browserName";
 import { checkNode, nodeConnection, stopNodeConnection } from "./nodeConnection";
-import QRCode from "qrcode";
 import FilePagination from "./FilePagination.vue";
+import { fileBadge, fileIcon, fileKind, fileVisual, fileVisualClass, formatSize, type Kind } from "./fileVisuals";
 import brandIcon from "./assets/ledrive-icon.png?inline";
 
-type View = "files" | "search" | "synced" | "transfers" | "sharing" | "trash" | "settings";
-type Kind = "folder" | "image" | "audio" | "video" | "pdf" | "file";
+// Network drives load only when opened: they add nothing to the first page.
+const NetworkDrives=defineAsyncComponent(()=>import("./NetworkDrives.vue"));
+type View = "files" | "search" | "synced" | "network" | "transfers" | "sharing" | "trash" | "settings";
 type Modal = "folder" | "upload" | "rename" | "move" | "batchMove" | "share" | "requestFiles" | "shareAccess" | "backupPreview" | "update" | "help" | "profile" | "info" | "preview" | null;
 type Item = { id:string; name:string; kind:Kind; parentId:string|null; sizeBytes:number; size:string; modified:string; modifiedAt:number; detail:string; accent:string; protected:boolean; trashedAt?:number|null; originalParentId?:string|null; blobId?:string; mimeType?:string; remoteId?:string; trashPath?:string; demo?:boolean };
 type Transfer = { id:string; name:string; detail:string; progress:number; status:"active"|"paused"|"failed"|"complete"|"cancelling"; kind:Kind; itemId?:string; saving?:boolean; cancellation?:UploadCancellationTicket };
@@ -146,7 +147,7 @@ const previewCache=new Map<string,Blob>();
 type PreviewSource={key:string;load:(signal:AbortSignal)=>Promise<Blob|null>};
 
 const nav=computed(()=>[
-  {id:"files" as View,label:t("Files"),icon:Files},{id:"search" as View,label:t("Search"),icon:Search},{id:"synced" as View,label:t("Synced"),icon:Layers},
+  {id:"files" as View,label:t("Files"),icon:Files},{id:"search" as View,label:t("Search"),icon:Search},{id:"synced" as View,label:t("Synced"),icon:Layers},{id:"network" as View,label:t("Network drives"),icon:HardDrive},
   {id:"transfers" as View,label:t("Transfers"),icon:ArrowUpFromLine,badge:transfers.value.filter(t=>t.status==="active").length||undefined},
   // Files sent over request links wait on the Sharing page.
   {id:"sharing" as View,label:t("Sharing"),icon:Share2,badge:pendingDeliveries.value.length||undefined},
@@ -231,38 +232,7 @@ function closeFloatingMenus(){menuId.value=null;transferMenuId.value=null;addMen
 function clearSelection(){selectionMode.value=false;selectedIds.value=new Set()}
 function go(view:View){activeView.value=view;selected.value=null;if(view!=="files")clearSelection();closeFloatingMenus();mobileMenu.value=false;if(view==="settings"){void loadStorageSettings();void loadDevices()}if(view==="synced")showSyncedApps();if(view==="sharing"){void loadShares();void loadPendingDeliveries()}}
 function goHome(){clearSelection();requestedFilePage.value=1;folderId.value=null;go("files")}
-type FileVisual="folder"|"image"|"audio"|"video"|"pdf"|"word"|"sheet"|"presentation"|"archive"|"text"|"code"|"file";
-function extensionOf(name:string){const dot=name.lastIndexOf(".");return dot>=0?name.slice(dot+1).toLowerCase():""}
-function fileVisual(name:string,kind:Kind,mimeType=""):FileVisual{
-  const extension=extensionOf(name),mime=mimeType.toLowerCase();
-  if(kind==="folder")return"folder";if(kind==="image")return"image";if(kind==="audio")return"audio";if(kind==="video")return"video";
-  if(kind==="pdf"||extension==="pdf"||mime==="application/pdf")return"pdf";
-  if(["doc","docx","docm","dot","dotx","odt","rtf"].includes(extension)||mime.includes("wordprocessingml")||mime.includes("msword"))return"word";
-  if(["xls","xlsx","xlsm","ods","csv"].includes(extension)||mime.includes("spreadsheetml")||mime.includes("ms-excel"))return"sheet";
-  if(["ppt","pptx","pptm","odp","key"].includes(extension)||mime.includes("presentationml")||mime.includes("ms-powerpoint"))return"presentation";
-  if(["zip","rar","7z","tar","gz","bz2","xz"].includes(extension)||mime.includes("zip")||mime.includes("compressed"))return"archive";
-  if(["txt","md","markdown","log"].includes(extension)||mime.startsWith("text/plain"))return"text";
-  if(["json","xml","yaml","yml","html","css","js","jsx","ts","tsx","py","go","swift","kt","java","c","cpp","h"].includes(extension))return"code";
-  return"file";
-}
-function fileIcon(name:string,kind:Kind,mimeType=""){
-  const visual=fileVisual(name,kind,mimeType);
-  return visual==="folder"?FolderOpen:visual==="image"?FileImage:visual==="audio"?FileAudio:visual==="video"?FileVideo:visual==="pdf"?FileText:visual==="word"?FileType2:visual==="sheet"?FileSpreadsheet:visual==="presentation"?Presentation:visual==="archive"?FileArchive:visual==="code"?FileCode2:visual==="text"?FileText:FileIcon;
-}
-function fileBadge(name:string,kind:Kind,mimeType=""){const visual=fileVisual(name,kind,mimeType);return visual==="pdf"?t("PDF"):visual==="word"?t("DOC"):visual==="sheet"?t("XLS"):visual==="presentation"?t("PPT"):visual==="archive"?t("ZIP"):visual==="text"?t("TXT"):visual==="code"?"</>":""}
-function fileVisualClass(name:string,kind:Kind,mimeType=""){return`file-visual-${fileVisual(name,kind,mimeType)}`}
 function accent(kind:Kind){return kind==="folder"?"folder-new":kind==="image"?"memory-garden":kind==="audio"?"memory-audio":"memory-document"}
-function formatSize(n:number){if(!n)return"0 B";const u=["B",t("KB"),t("MB"),t("GB"),t("TB"),t("PB")],x=Math.min(Math.floor(Math.log(n)/Math.log(1024)),u.length-1),v=n/1024**x;return`${v>=10||!x?v.toFixed(0):v.toFixed(1)} ${u[x]}`}
-// Takes a name and MIME type rather than a File so a shared item, which arrives
-// as a name only, is classified the same way as an upload.
-function fileKind(name:string,type=""):Kind{
-  const extension=name.toLowerCase().split(".").pop()??"";
-  if(type.startsWith("image/")||["jpg","jpeg","png","gif","webp","svg","bmp","avif","heic","heif"].includes(extension))return"image";
-  if(type.startsWith("audio/")||["mp3","m4a","aac","wav","ogg","flac","opus"].includes(extension))return"audio";
-  if(type.startsWith("video/")||["mp4","mov","m4v","webm","avi","mkv"].includes(extension))return"video";
-  if(type==="application/pdf"||extension==="pdf")return"pdf";
-  return"file";
-}
 function notify(message:string,duration=3400){toast.value=message;if(toastTimer)clearTimeout(toastTimer);toastTimer=window.setTimeout(()=>toast.value="",duration)}
 async function loadInstalledVersion(){
   try{
@@ -730,6 +700,8 @@ async function startPairing(){
     if(run!==pairingRun)return;
     await nextTick();
     if(!pairCanvas.value)return;
+    // The QR library is needed only here, so it loads when pairing starts, not with the first page.
+    const {default:QRCode}=await import("qrcode");
     await QRCode.toCanvas(pairCanvas.value,request.payload,{width:232,margin:1});
     pairCodeReady.value=true;pairStatus.value=t("Scan this code in LifeDrive on your phone, then approve this browser.");
     const poll=async()=>{
@@ -1728,6 +1700,7 @@ onMounted(()=>{
         </section>
         <section v-else-if="activeView==='search'" class="page inner-page"><div class="page-title-row"><div><p class="eyebrow">{{ t("FIND A FILE") }}</p><h1>{{ t("Search") }}</h1></div><button class="secondary-button" @click="filtersOpen=!filtersOpen"><SlidersHorizontal :size="17"/>{{ t("Filters") }}</button></div><label class="search-hero"><Search :size="24"/><input v-model="query" :placeholder="t(&quot;Try a name or file type&quot;)"/><button v-if="query" :aria-label="t(&quot;Clear search&quot;)" @click="query=''"><X :size="18"/></button></label><label class="field-help"><input v-model="searchContents" type="checkbox"/>{{ t("Search file contents") }}</label><p v-if="contentSearching" class="field-help" role="status">{{ t("Searching inside text files…") }}</p><div class="filter-chips"><button :class="{active:kindFilter==='all'}" @click="setKindFilter('all')">{{ t("Everything") }}</button><button :class="{active:kindFilter==='image'}" @click="setKindFilter('image')">{{ t("Photos") }}</button><button :class="{active:kindFilter==='video'}" @click="setKindFilter('video')">{{ t("Videos") }}</button><button :class="{active:kindFilter==='pdf'}" @click="setKindFilter('pdf')">{{ t("Documents") }}</button><button :class="{active:kindFilter==='audio'}" @click="setKindFilter('audio')">{{ t("Audio") }}</button></div><div v-if="filtersOpen" class="search-filter-panel"><label>{{ t("Protection") }}<select v-model="protectionFilter"><option value="all">{{ t("Any status") }}</option><option value="protected">{{ t("Protected") }}</option><option value="pending">{{ t("Pending") }}</option></select></label><label>{{ t("Sort") }}<select v-model="sortBy"><option value="Recently modified">{{ t("Recently modified") }}</option><option value="Name">{{ t("Name") }}</option><option value="Size">{{ t("Size") }}</option><option value="Type">{{ t("Type") }}</option></select></label><button class="text-button" @click="sortAscending=!sortAscending">{{sortAscending?t("Ascending"):t("Descending")}}</button><button class="text-button clear-filters" @click="resetFilters">{{ t("Clear filters") }}</button></div><p v-if="searchLoading" role="status">{{ t("Loading files for search…") }}</p><div class="results-heading"><h2>{{query?t("{0} results", searchItems.length):t("Suggested from your drive")}}</h2></div><div class="search-results"><button v-for="item in searchItems" :key="item.id" class="search-result" @click="item.kind==='folder'?openFolder(item):openPreview(item)"><span class="result-thumb" :class="[item.accent,fileVisualClass(item.name,item.kind,item.mimeType)]" :data-file-badge="fileBadge(item.name,item.kind,item.mimeType)"><img v-if="thumbnailUrls[item.id]" :src="thumbnailUrls[item.id]" :alt="item.name"/><component v-else :is="fileIcon(item.name,item.kind,item.mimeType)" :size="28"/><span v-if="['video','audio'].includes(item.kind)" class="media-cover-play compact"><Play :size="10" fill="currentColor"/></span></span><span class="result-copy"><strong>{{item.name}}</strong><small>{{item.detail}}</small></span><ChevronRight :size="17"/></button><div v-if="!searchItems.length&&!searchLoading" class="empty-state"><h3>{{ t("No files found") }}</h3><p>{{ t("Try another name or filter.") }}</p></div></div></section>
         <section v-else-if="activeView==='transfers'" class="page inner-page"><div class="page-title-row"><div><p class="eyebrow">{{ t("ACTIVITY") }}</p><h1>{{ t("Transfers") }}</h1><p>{{ t("Only uploads performed in this browser appear here.") }}</p></div><button class="secondary-button" :disabled="!failedTransfers.length" @click="retry"><Upload :size="17"/>{{ t("Upload failed file again") }}</button></div><div class="panel transfer-panel"><div class="panel-heading"><h2>{{ t("In progress") }}</h2><span>{{activeTransfers.length?t("{0} active", activeTransfers.length):t("Idle")}}</span></div><article v-for="transfer in activeTransfers" :key="transfer.id" class="transfer-row compact"><span class="transfer-type" :class="[accent(transfer.kind),fileVisualClass(transfer.name,transfer.kind)]" :data-file-badge="fileBadge(transfer.name,transfer.kind)"><component :is="fileIcon(transfer.name,transfer.kind)" :size="25"/></span><div class="transfer-main"><div><strong>{{transfer.name}}</strong><span>{{transfer.detail}}</span></div><div class="progress-track"><span :style="{width:`${transfer.progress}%`}"></span></div><small>{{transfer.progress}}%</small></div><button v-if="!transfer.saving" class="text-button" :aria-label="t(&quot;Cancel {0}&quot;, transfer.name)" @click="cancelUpload(transfer.id)">{{ t("Cancel") }}</button></article><div v-if="!activeTransfers.length" class="empty-state"><h3>{{ t("Nothing is being transferred") }}</h3><p>{{ t("New uploads will appear here while they are being saved.") }}</p></div></div><div v-if="failedTransfers.length" class="panel transfer-panel completed-panel"><div class="panel-heading"><h2>{{ t("Needs attention") }}</h2></div><article v-for="transfer in failedTransfers" :key="transfer.id" class="transfer-row compact"><span class="transfer-type" :class="[accent(transfer.kind),fileVisualClass(transfer.name,transfer.kind)]" :data-file-badge="fileBadge(transfer.name,transfer.kind)"><component :is="fileIcon(transfer.name,transfer.kind)" :size="25"/></span><div class="transfer-main"><strong>{{transfer.name}}</strong><span>{{transfer.detail}}</span></div><button class="text-button" @click="retry">{{ t("Choose again") }}</button><button class="icon-button" :aria-label="t(&quot;Remove transfer record&quot;)" @click="removeTransfer(transfer)"><X :size="17"/></button></article></div><div class="panel transfer-panel completed-panel"><div class="panel-heading"><h2>{{ t("Completed") }}</h2><button :disabled="!completeTransfers.length" @click="clearCompleted">{{ t("Clear history") }}</button></div><article v-for="transfer in completeTransfers" :key="transfer.id" class="transfer-row compact"><span class="transfer-type" :class="[accent(transfer.kind),fileVisualClass(transfer.name,transfer.kind)]" :data-file-badge="fileBadge(transfer.name,transfer.kind)"><component :is="fileIcon(transfer.name,transfer.kind)" :size="25"/></span><div class="transfer-main"><strong>{{transfer.name}}</strong><span>{{transfer.detail}}</span></div><Check :size="17"/></article><div v-if="!completeTransfers.length" class="empty-state compact-empty"><p>{{ t("No completed uploads in this browser.") }}</p></div></div></section>
+        <NetworkDrives v-else-if="activeView==='network'" @notify="notify"/>
         <section v-else-if="activeView==='synced'" class="page inner-page">
           <div class="page-title-row synced-heading"><div><p class="eyebrow">{{ t("DEVICE BACKUPS") }}</p><h1>{{syncedTab==='trash'?t("Backup trash"):syncedPath?syncedTitle:t("Synced")}}</h1><p>{{ t("Copies your devices saved to this node. Turn on Auto sync on your phone to add more.") }}</p></div><div class="view-toggle view-toggle-text"><button :class="{active:syncedTab==='apps'}" @click="showSyncedApps">{{ t("Backups") }}</button><button :class="{active:syncedTab==='trash'}" @click="syncedTab='trash';syncedPath='';void loadSynced()">{{ t("Backup trash") }}</button></div></div>
           <p v-if="syncedError" class="capacity-error" role="alert">{{syncedError}}</p>

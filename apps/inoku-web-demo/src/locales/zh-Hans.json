@@ -1430,5 +1430,8 @@
   "Scan QR code": "扫描二维码",
   "Scan the QR code shown after installation or open its saved PNG on your computer. You can also paste the private invitation or import the identity file.": "扫描安装完成后显示的二维码，或在电脑上打开保存的 PNG 图片。你也可以粘贴私人邀请或导入身份文件。",
   "This file’s contents have changed.": "此文件的内容已更改。",
-  "The node returned an invalid thumbnail.": "节点返回了无效的缩略图。"
+  "The node returned an invalid thumbnail.": "节点返回了无效的缩略图。",
+  "This file is too large to open in the browser. Download it instead.": "此文件太大，无法在浏览器中打开。请改为下载。",
+  "Read-only shared folders on your node’s network. Add, rename or remove connections in the mobile app.": "节点所在网络中的只读共享文件夹。请在手机应用中添加、重命名或移除连接。",
+  "Loading network drives…": "正在加载网络驱动器…"
 }

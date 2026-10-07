@@ -544,6 +544,7 @@
 "Loading" = "読み込み中";
 "Loading files for search…" = "検索用のファイルを読み込み中…";
 "Loading folders…" = "フォルダを読み込み中…";
+"Loading network drives…" = "ネットワークドライブを読み込み中…";
 "Loading this backup folder…" = "バックアップフォルダを読み込み中…";
 "Loading this folder…" = "このフォルダを読み込み中…";
 "Loading video" = "動画を読み込み中";
@@ -788,6 +789,7 @@
 "RPC nesting limit exceeded" = "RPCの入れ子の上限を超えています";
 "Read only" = "読み取り専用";
 "Read shared files over Wi-Fi or mobile data through your node. Your node must be reachable and able to connect to the server." = "ノードを経由して、Wi-Fi やモバイル通信で共有ファイルを読み取れます。スマートフォンからノードに、ノードからサーバーに接続できる必要があります。";
+"Read-only shared folders on your node’s network. Add, rename or remove connections in the mobile app." = "ノードのネットワーク上の読み取り専用の共有フォルダです。接続の追加・名前の変更・削除はモバイルアプリで行います。";
 "Ready to send" = "送信準備完了";
 "Receiving files…" = "ファイルを受信中…";
 "Recently modified" = "最近更新した項目";
@@ -1149,6 +1151,7 @@
 "This file has an invalid name." = "ファイル名が無効です。";
 "This file has no confirmed content version yet" = "このファイルには確認済みの内容バージョンがありません";
 "This file is still being prepared on your node. Try sharing it shortly." = "ノードでこのファイルを準備中です。しばらくしてから共有してください。";
+"This file is too large to open in the browser. Download it instead." = "このファイルはブラウザで開くには大きすぎます。代わりにダウンロードしてください。";
 "This file no longer exists" = "このファイルは存在しません";
 "This file type does not have a browser preview. You can download it to open it in another app." = "この形式はブラウザでプレビューできません。ダウンロードして別のアプリで開けます。";
 "This file’s contents have changed." = "このファイルの内容が変更されました。";

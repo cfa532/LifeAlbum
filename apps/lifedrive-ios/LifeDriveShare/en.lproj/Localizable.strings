@@ -544,6 +544,7 @@
 "Loading" = "Loading";
 "Loading files for search…" = "Loading files for search…";
 "Loading folders…" = "Loading folders…";
+"Loading network drives…" = "Loading network drives…";
 "Loading this backup folder…" = "Loading this backup folder…";
 "Loading this folder…" = "Loading this folder…";
 "Loading video" = "Loading video";
@@ -788,6 +789,7 @@
 "RPC nesting limit exceeded" = "RPC nesting limit exceeded";
 "Read only" = "Read only";
 "Read shared files over Wi-Fi or mobile data through your node. Your node must be reachable and able to connect to the server." = "Read shared files over Wi-Fi or mobile data through your node. Your node must be reachable and able to connect to the server.";
+"Read-only shared folders on your node’s network. Add, rename or remove connections in the mobile app." = "Read-only shared folders on your node’s network. Add, rename or remove connections in the mobile app.";
 "Ready to send" = "Ready to send";
 "Receiving files…" = "Receiving files…";
 "Recently modified" = "Recently modified";
@@ -1149,6 +1151,7 @@
 "This file has an invalid name." = "This file has an invalid name.";
 "This file has no confirmed content version yet" = "This file has no confirmed content version yet";
 "This file is still being prepared on your node. Try sharing it shortly." = "This file is still being prepared on your node. Try sharing it shortly.";
+"This file is too large to open in the browser. Download it instead." = "This file is too large to open in the browser. Download it instead.";
 "This file no longer exists" = "This file no longer exists";
 "This file type does not have a browser preview. You can download it to open it in another app." = "This file type does not have a browser preview. You can download it to open it in another app.";
 "This file’s contents have changed." = "This file’s contents have changed.";

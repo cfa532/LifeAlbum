@@ -1430,5 +1430,8 @@
   "Scan QR code": "QRコードをスキャン",
   "Scan the QR code shown after installation or open its saved PNG on your computer. You can also paste the private invitation or import the identity file.": "インストール後に表示されるQRコードをスキャンするか、保存されたPNG画像をパソコンで開いてください。非公開の招待を貼り付けたり、IDファイルを読み込むこともできます。",
   "This file’s contents have changed.": "このファイルの内容が変更されました。",
-  "The node returned an invalid thumbnail.": "ノードが無効なサムネイルを返しました。"
+  "The node returned an invalid thumbnail.": "ノードが無効なサムネイルを返しました。",
+  "This file is too large to open in the browser. Download it instead.": "このファイルはブラウザで開くには大きすぎます。代わりにダウンロードしてください。",
+  "Read-only shared folders on your node’s network. Add, rename or remove connections in the mobile app.": "ノードのネットワーク上の読み取り専用の共有フォルダです。接続の追加・名前の変更・削除はモバイルアプリで行います。",
+  "Loading network drives…": "ネットワークドライブを読み込み中…"
 }

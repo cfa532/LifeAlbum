@@ -1,0 +1,49 @@
+// The node's thumbnail answer, one shape for personal files and shared drives. Every request
+// passes through the node's interpreter one at a time, so covers asked for within a few
+// milliseconds travel together as one request (up to eight), for one drive, in the order asked.
+export type NodeThumbnail = { status: "ready"; url: string } | { status: "pending"; retryAfter: number } | { status: "unavailable" };
+export type ThumbnailItem = { path: string; contentID: string };
+type Row = { path?: string; status?: string; retry_after?: number | string; bytes?: string; media_type?: string; content_id?: string };
+
+export function parseNodeThumbnail(row: Row | undefined): NodeThumbnail {
+  if (row?.status === "pending") return { status: "pending", retryAfter: Math.min(300, Math.max(3, Number(row.retry_after) || 3)) };
+  // The node sends the JPEG as base64; a data URL shows it with no further request.
+  if (row?.status === "ready" && row.bytes) return { status: "ready", url: `data:${row.media_type || "image/jpeg"};base64,${row.bytes}` };
+  return { status: "unavailable" };
+}
+
+type Waiting = { item: ThumbnailItem; resolve: (value: NodeThumbnail) => void; reject: (reason: unknown) => void };
+type Group = { waiting: Waiting[]; send: (items: ThumbnailItem[]) => Promise<Row[]>; single: (item: ThumbnailItem) => Promise<NodeThumbnail> };
+const MAXIMUM = 8;
+const open = new Map<string, Group>();
+let legacy = false;
+
+async function transmit(group: Group) {
+  const waiting = group.waiting;
+  try {
+    const rows = await group.send(waiting.map(entry => entry.item));
+    waiting.forEach((entry, index) => entry.resolve(rows[index]?.path === entry.item.path ? parseNodeThumbnail(rows[index]) : { status: "unavailable" }));
+  } catch (error) {
+    if (String((error as Error)?.message ?? error).includes("is not available in household mode")) {
+      // A node without batching: ask for each file on its own.
+      legacy = true;
+      waiting.forEach(entry => group.single(entry.item).then(entry.resolve, entry.reject));
+    } else waiting.forEach(entry => entry.reject(error));
+  }
+}
+
+export function requestThumbnail(name: string, item: ThumbnailItem, send: Group["send"], single: Group["single"]): Promise<NodeThumbnail> {
+  if (legacy) return single(item);
+  return new Promise((resolve, reject) => {
+    let group = open.get(name);
+    if (!group) {
+      const created: Group = { waiting: [], send, single };
+      group = created;
+      open.set(name, created);
+      setTimeout(() => { if (open.get(name) === created) { open.delete(name); void transmit(created); } }, 40);
+    }
+    group.waiting.push({ item, resolve, reject });
+    // A full batch goes now; a request after it starts the next one.
+    if (group.waiting.length >= MAXIMUM) { open.delete(name); void transmit(group); }
+  });
+}

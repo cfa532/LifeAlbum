@@ -544,6 +544,7 @@
 "Loading" = "正在加载";
 "Loading files for search…" = "正在加载用于搜索的文件…";
 "Loading folders…" = "正在加载文件夹…";
+"Loading network drives…" = "正在加载网络驱动器…";
 "Loading this backup folder…" = "正在加载此备份文件夹…";
 "Loading this folder…" = "正在加载此文件夹…";
 "Loading video" = "正在加载视频";
@@ -788,6 +789,7 @@
 "RPC nesting limit exceeded" = "超出 RPC 嵌套层数限制";
 "Read only" = "只读";
 "Read shared files over Wi-Fi or mobile data through your node. Your node must be reachable and able to connect to the server." = "通过节点，使用 Wi-Fi 或移动数据读取共享文件。手机必须能连接到节点，节点也必须能连接到共享服务器。";
+"Read-only shared folders on your node’s network. Add, rename or remove connections in the mobile app." = "节点所在网络中的只读共享文件夹。请在手机应用中添加、重命名或移除连接。";
 "Ready to send" = "准备发送";
 "Receiving files…" = "正在接收文件…";
 "Recently modified" = "最近修改";
@@ -1149,6 +1151,7 @@
 "This file has an invalid name." = "此文件的名称无效。";
 "This file has no confirmed content version yet" = "此文件尚无已确认的内容版本";
 "This file is still being prepared on your node. Try sharing it shortly." = "节点仍在准备此文件。请稍后再分享。";
+"This file is too large to open in the browser. Download it instead." = "此文件太大，无法在浏览器中打开。请改为下载。";
 "This file no longer exists" = "此文件已不存在";
 "This file type does not have a browser preview. You can download it to open it in another app." = "此文件类型不支持浏览器预览。你可以下载后在其他应用中打开。";
 "This file’s contents have changed." = "此文件的内容已更改。";

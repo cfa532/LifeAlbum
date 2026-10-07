@@ -1431,7 +1431,10 @@
     "Scan QR code": "Scan QR code",
     "Scan the QR code shown after installation or open its saved PNG on your computer. You can also paste the private invitation or import the identity file.": "Scan the QR code shown after installation or open its saved PNG on your computer. You can also paste the private invitation or import the identity file.",
     "This file’s contents have changed.": "This file’s contents have changed.",
-    "The node returned an invalid thumbnail.": "The node returned an invalid thumbnail."
+    "The node returned an invalid thumbnail.": "The node returned an invalid thumbnail.",
+    "This file is too large to open in the browser. Download it instead.": "This file is too large to open in the browser. Download it instead.",
+    "Read-only shared folders on your node’s network. Add, rename or remove connections in the mobile app.": "Read-only shared folders on your node’s network. Add, rename or remove connections in the mobile app.",
+    "Loading network drives…": "Loading network drives…"
   },
   "zh-Hans": {
     " Upload runs when LifeDrive opens.": "打开乐盘后开始上传。",
@@ -2865,7 +2868,10 @@
     "Scan QR code": "扫描二维码",
     "Scan the QR code shown after installation or open its saved PNG on your computer. You can also paste the private invitation or import the identity file.": "扫描安装完成后显示的二维码，或在电脑上打开保存的 PNG 图片。你也可以粘贴私人邀请或导入身份文件。",
     "This file’s contents have changed.": "此文件的内容已更改。",
-    "The node returned an invalid thumbnail.": "节点返回了无效的缩略图。"
+    "The node returned an invalid thumbnail.": "节点返回了无效的缩略图。",
+    "This file is too large to open in the browser. Download it instead.": "此文件太大，无法在浏览器中打开。请改为下载。",
+    "Read-only shared folders on your node’s network. Add, rename or remove connections in the mobile app.": "节点所在网络中的只读共享文件夹。请在手机应用中添加、重命名或移除连接。",
+    "Loading network drives…": "正在加载网络驱动器…"
   },
   "zh-Hant": {
     " Upload runs when LifeDrive opens.": "開啟樂盤後開始上傳。",
@@ -4299,7 +4305,10 @@
     "Scan QR code": "掃描 QR Code",
     "Scan the QR code shown after installation or open its saved PNG on your computer. You can also paste the private invitation or import the identity file.": "掃描安裝完成後顯示的 QR Code，或在電腦上開啟儲存的 PNG 圖片。你也可以貼上私人邀請或匯入身分檔案。",
     "This file’s contents have changed.": "此檔案的內容已更改。",
-    "The node returned an invalid thumbnail.": "節點傳回了無效的縮圖。"
+    "The node returned an invalid thumbnail.": "節點傳回了無效的縮圖。",
+    "This file is too large to open in the browser. Download it instead.": "此檔案太大，無法在瀏覽器中開啟。請改為下載。",
+    "Read-only shared folders on your node’s network. Add, rename or remove connections in the mobile app.": "節點所在網路中的唯讀共用資料夾。請在手機應用程式中新增、重新命名或移除連線。",
+    "Loading network drives…": "正在載入網路磁碟機…"
   },
   "ja": {
     " Upload runs when LifeDrive opens.": "LePanを開くとアップロードが始まります。",
@@ -5733,6 +5742,9 @@
     "Scan QR code": "QRコードをスキャン",
     "Scan the QR code shown after installation or open its saved PNG on your computer. You can also paste the private invitation or import the identity file.": "インストール後に表示されるQRコードをスキャンするか、保存されたPNG画像をパソコンで開いてください。非公開の招待を貼り付けたり、IDファイルを読み込むこともできます。",
     "This file’s contents have changed.": "このファイルの内容が変更されました。",
-    "The node returned an invalid thumbnail.": "ノードが無効なサムネイルを返しました。"
+    "The node returned an invalid thumbnail.": "ノードが無効なサムネイルを返しました。",
+    "This file is too large to open in the browser. Download it instead.": "このファイルはブラウザで開くには大きすぎます。代わりにダウンロードしてください。",
+    "Read-only shared folders on your node’s network. Add, rename or remove connections in the mobile app.": "ノードのネットワーク上の読み取り専用の共有フォルダです。接続の追加・名前の変更・削除はモバイルアプリで行います。",
+    "Loading network drives…": "ネットワークドライブを読み込み中…"
   }
 }

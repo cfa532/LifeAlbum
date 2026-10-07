@@ -158,7 +158,7 @@ class DriveClient(private val context: Context, val identity: Credential, val ar
         var offset = 0L
         while (offset < size) {
             currentCoroutineContext().ensureActive()
-            val bytes = reader(offset, minOf(1024 * 1024L, size - offset).toInt())
+            val bytes = reader(offset, minOf(if (item.network) NetworkMedia.maxRead.toLong() else 1024 * 1024L, size - offset).toInt())
             output.write(bytes); offset += bytes.size; progress(offset, size)
         }
     }

@@ -115,8 +115,10 @@ the last viewed item on dismissal. Only the active network page reads or plays;
 leaving a page cancels its work and discards buffered ranges. Network gallery
 actions offer Download without exposing personal-file mutations on the share.
 
-Photos open immediately with a cached cover and ImageIO incremental decoding as
-64 KiB/512 KiB chunks arrive. Native-format video/audio uses AVFoundation's range
+Photos open immediately with a cached cover and ImageIO decoding as each read arrives.
+A read carries as much as the node announces (`max_read`, 4 MiB by default; 512 KiB until it
+has), so a 7 MB photo is two trips, not fifteen: every request passes through the node's
+interpreter one at a time, which makes the number of requests the cost, not their size. Native-format video/audio uses AVFoundation's range
 loader, with seeking and at most 8 MiB of in-memory source chunks. File versions
 and account scope are checked on every range. MKV/WebM/AVI conversion is deferred;
 opening these formats explains the limitation instead of downloading the file.

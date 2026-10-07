@@ -12,6 +12,19 @@ extension NetworkEntry {
     var symbol: String { folder ? "folder.fill" : isImage ? "photo" : isVideo ? "play.rectangle" : isAudio ? "waveform" : contentType.conforms(to: .pdf) ? "doc.richtext" : "doc" }
 }
 
+/// How much one shared-drive read may carry, as the node announces it (`max_read` in its list and
+/// browse replies). Every request passes through the node's interpreter one at a time, so fewer,
+/// larger reads are what makes a file fast. Until the node has said, reads keep to 512 KiB.
+enum NetworkReadLimit {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var stored = 524_288
+    static var value: Int { lock.lock(); defer { lock.unlock() }; return stored }
+    static func learn(_ reply: [String: HproseValue]) {
+        guard let announced = reply["max_read"]?.intValue, announced >= 65_536 else { return }
+        lock.lock(); stored = Int(min(announced, 16 * 1024 * 1024)); lock.unlock()
+    }
+}
+
 /// Immutable file identity plus the enrolled client. Each read checks that the
 /// UI still belongs to the same account, and the node checks share permissions.
 @MainActor
@@ -71,7 +84,7 @@ final class NetworkMediaSource: Identifiable {
             if entry.size == 0 { await cache.write(Data(), key: contentKey, offset: 0, generation: generation) }
             return Data()
         }
-        let length = min(count, 524288, Int(min(entry.size - offset, Int64(Int.max))))
+        let length = min(count, NetworkReadLimit.value, Int(min(entry.size - offset, Int64(Int.max))))
         if let cached = await cache.read(contentKey, offset: offset, count: length) {
             try Task.checkCancellation()
             guard model?.identity?.cacheIdentity == scope else { throw CancellationError() }
@@ -227,7 +240,7 @@ final class NetworkPreviewStore: ObservableObject {
         defer { try? output.close() }
         var offset: Int64 = 0
         while offset < source.entry.size {
-            let part = try await source.read(offset: offset, count: 524288)
+            let part = try await source.read(offset: offset, count: NetworkReadLimit.value)
             try output.write(contentsOf: part)
             offset += Int64(part.count)
         }
@@ -277,7 +290,7 @@ final class NetworkVideoLoader: NSObject, AVAssetResourceLoaderDelegate, @unchec
                     var offset = start
                     while offset < end {
                         try Task.checkCancellation()
-                        let bytes = try await source.read(offset: offset, count: Int(min(end - offset, 524288)))
+                        let bytes = try await source.read(offset: offset, count: Int(min(end - offset, Int64(min(NetworkReadLimit.value, 2 * 1024 * 1024)))))
                         let accepted = await withCheckedContinuation { continuation in
                             queue.async {
                                 guard !self.cancelled, !request.isCancelled else { continuation.resume(returning: false); return }

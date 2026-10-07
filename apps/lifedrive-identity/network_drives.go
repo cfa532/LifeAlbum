@@ -87,6 +87,14 @@ func (n *networkDrive) authentication(v map[string]string) error {
 	}
 	return nil
 }
+
+// Every request from a phone or browser passes through Leither's interpreter one at a time, so the
+// number of requests, not the bytes in each, is what a shared-drive read costs. One read may carry
+// up to this many bytes, and the node announces the limit (max_read in network.list and
+// network.browse) so an app reads in pieces this large and the limit can be tuned here without
+// releasing the apps. An app that has not heard it keeps to 512 KiB.
+const maxNetworkRead = 4 * 1024 * 1024
+
 func networkComponent(v string) bool {
 	return v != "" && v != "." && v != ".." && len(v) <= 255 && !strings.ContainsAny(v, "/\\:\x00\r\n")
 }
@@ -131,7 +139,7 @@ func (s *service) networkOperation(u *user, d *device, r request) (any, error) {
 			}
 			return fmt.Sprint(rows[i]["name"]) < fmt.Sprint(rows[j]["name"])
 		})
-		return map[string]any{"drives": rows, "can_manage": mobile(d) && d.Manager}, nil
+		return map[string]any{"drives": rows, "can_manage": mobile(d) && d.Manager, "max_read": maxNetworkRead}, nil
 	}
 	if r.Op == "network.add" || r.Op == "network.remove" || r.Op == "network.rename" {
 		if !mobile(d) || !d.Manager {
@@ -326,11 +334,11 @@ func networkSMB(n networkDrive, password, op, remote string, v map[string]string
 			}
 			return fmt.Sprint(a["name"]) < fmt.Sprint(b["name"])
 		})
-		return map[string]any{"entries": rows}, nil
+		return map[string]any{"entries": rows, "max_read": maxNetworkRead}, nil
 	}
 	offset, e1 := strconv.ParseInt(v["offset"], 10, 64)
 	count, e2 := strconv.Atoi(v["count"])
-	if e1 != nil || e2 != nil || offset < 0 || count < 1 || count > maxReadChunk {
+	if e1 != nil || e2 != nil || offset < 0 || count < 1 || count > maxNetworkRead {
 		return nil, errors.New("Invalid file range.")
 	}
 	before, err := file.Stat()

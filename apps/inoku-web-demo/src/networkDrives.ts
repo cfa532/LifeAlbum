@@ -11,14 +11,22 @@ export type NetworkEntry = { name: string; path: string; folder: boolean; size: 
 // The node's version is size:modification-time-in-nanoseconds.
 export function modifiedAt(entry: NetworkEntry): number { return Number(entry.version.split(":")[1] ?? 0) / 1e6; }
 
+// How much one read may carry, as the node announces it (max_read in its list and browse replies).
+// Every request passes through the node's interpreter one at a time, so fewer, larger reads are what
+// makes a file fast. Until the node has said, reads keep to 512 KiB.
+let maxRead = 524288;
+function learn(reply: { max_read?: number }) { if (Number(reply.max_read) >= 65536) maxRead = Math.min(Number(reply.max_read), 16 * 1024 * 1024); }
+
 export async function listNetworkDrives(): Promise<NetworkDrive[]> {
-  const result = await householdCall<{ drives?: NetworkDrive[] }>("network.list");
+  const result = await householdCall<{ drives?: NetworkDrive[]; max_read?: number }>("network.list");
+  learn(result);
   if (!Array.isArray(result.drives)) throw new Error(t("The node refused this request."));
   return [...result.drives].sort((a, b) => (b.added_at - a.added_at) || a.name.localeCompare(b.name));
 }
 
 export async function browseNetwork(drive: NetworkDrive, path: string): Promise<NetworkEntry[]> {
-  const result = await householdCall<{ entries?: NetworkEntry[] }>("network.browse", { id: drive.id, path });
+  const result = await householdCall<{ entries?: NetworkEntry[]; max_read?: number }>("network.browse", { id: drive.id, path });
+  learn(result);
   if (!Array.isArray(result.entries)) throw new Error(t("Cannot list this folder."));
   return result.entries.filter(entry => !entry.name.startsWith(".")).map(entry => ({ ...entry, size: Number(entry.size) || 0 }));
 }
@@ -34,13 +42,14 @@ export function networkThumbnail(drive: NetworkDrive, entry: NetworkEntry): Prom
     });
 }
 
-const CHUNK = 524288, IN_FLIGHT = 4;
+// Requests are served one at a time by the node, so more than two in flight only queues.
+const IN_FLIGHT = 2;
 function bytes(data: string) { const binary = atob(data); const out = new Uint8Array(binary.length); for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i); return out; }
 
-// The whole file, read in 512 KiB ranges with a few in flight. Each range names the file's version,
+// The whole file, in as few reads as the node allows (a 7 MB photo is one). Each range names the file's version,
 // so a file that changes meanwhile fails rather than mixing two versions.
 export async function readNetworkFile(drive: NetworkDrive, entry: NetworkEntry, progress: (done: number, total: number) => void, signal?: AbortSignal): Promise<Blob> {
-  const total = entry.size, count = Math.ceil(total / CHUNK), parts: Uint8Array[] = new Array(count);
+  const total = entry.size, CHUNK = Math.max(1, Math.min(maxRead, total)), count = Math.ceil(total / CHUNK), parts: Uint8Array[] = new Array(count);
   let next = 0, done = 0;
   async function worker() {
     while (next < count) {

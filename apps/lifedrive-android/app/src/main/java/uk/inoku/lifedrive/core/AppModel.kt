@@ -198,6 +198,7 @@ class AppModel(val context: Context) {
             try {
                 val result = withContext(Dispatchers.IO) { client().household.call("network.list") }
                 if (NetworkListingCache.generation != generation || identity?.scope != held.scope || !result.has("drives")) return@launch
+                NetworkMedia.learn(result)
                 networkDrives = NetworkDrive.ordered(result.rows("drives").map(NetworkDrive::of))
                 withContext(Dispatchers.IO) { NetworkListingCache.saveDrives(context, networkDrives, held.scope, generation) }
             } catch (e: CancellationException) { throw e }

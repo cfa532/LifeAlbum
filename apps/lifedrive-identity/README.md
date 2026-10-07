@@ -182,8 +182,10 @@ same shape for a share's files. Formats FFmpeg cannot decode (such as HEIC) answ
 `unsupported`/`unavailable`, and the phone then uses its own decoder. A shared
 drive's thumbnail is keyed by connection, path and file version, survives restarts,
 needs no SMB session once stored, and is discarded when the connection is removed.
-Every request from a phone passes through Leither's interpreter one at a time, so covers are
-asked for in batches of up to eight: `thumbnails` for personal files, and `network.previews`
+Shared-drive file reads (`network.read`) carry up to `maxNetworkRead` bytes (4 MiB), announced to
+clients as `max_read` in `network.list` and `network.browse`; change the constant here to tune it,
+no app release needed. Every request from a phone passes through Leither's interpreter one at a
+time, so covers are asked for in batches of up to eight: `thumbnails` for personal files, and `network.previews`
 for a share, which opens one SMB session and makes up to four thumbnails at once. Each answer
 is in the order asked, and one file that fails never fails the rest; a node without these
 operations is asked one file at a time with `video_poster` and `network.preview`.

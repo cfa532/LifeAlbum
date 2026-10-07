@@ -22,7 +22,7 @@ const sortBy = ref("Recently modified"), ascending = ref(false);
 const page = ref(1), pageSize = ref(48);
 const preview = ref<{ entry: NetworkEntry; kind: Kind; url: string; progress: number; failure: string } | null>(null);
 const busy = ref("");
-let run = 0, previewAbort: AbortController | undefined;
+let run = 0, previewRun = 0, previewAbort: AbortController | undefined;
 
 const kindOf = (entry: NetworkEntry): Kind => entry.folder ? "folder" : fileKind(entry.name);
 const segments = computed(() => {
@@ -87,20 +87,23 @@ const mimeOf = (name: string) => MIME[name.toLowerCase().split(".").pop() ?? ""]
 // A browser cannot stream a range from a share, so a file is read whole before it plays.
 const previewLimit = (kind: Kind) => kind === "video" || kind === "audio" ? 512 * 1024 * 1024 : 128 * 1024 * 1024;
 
-function closePreview() { previewAbort?.abort(); previewAbort = undefined; if (preview.value?.url) URL.revokeObjectURL(preview.value.url); preview.value = null; }
+function closePreview() { previewRun++; previewAbort?.abort(); previewAbort = undefined; if (preview.value?.url) URL.revokeObjectURL(preview.value.url); preview.value = null; }
 async function open(entry: NetworkEntry) {
   const kind = kindOf(entry);
   if (kind === "folder") return navigate(entry.path);
   if (!["image", "video", "audio", "pdf"].includes(kind)) return download(entry);
   closePreview();
-  const abort = previewAbort = new AbortController();
-  const shown = preview.value = { entry, kind, url: "", progress: 0, failure: entry.size > previewLimit(kind) ? t("This file is too large to open in the browser. Download it instead.") : "" };
-  if (shown.failure) return;
+  const abort = previewAbort = new AbortController(), mine = previewRun;
+  // The ref hands back a reactive proxy, never the object stored in it, so a run counter, not
+  // object identity, says whether this preview is still the one on screen.
+  const current = () => mine === previewRun && preview.value ? preview.value : null;
+  preview.value = { entry, kind, url: "", progress: 0, failure: entry.size > previewLimit(kind) ? t("This file is too large to open in the browser. Download it instead.") : "" };
+  if (preview.value.failure) return;
   try {
-    const blob = await readNetworkFile(drive.value!, entry, (done, total) => { if (preview.value === shown) shown.progress = Math.round(done / Math.max(1, total) * 100); }, abort.signal);
-    if (preview.value !== shown) return;
-    shown.url = URL.createObjectURL(blob.slice(0, blob.size, mimeOf(entry.name)));
-  } catch (failure) { if (!abort.signal.aborted && preview.value === shown) shown.failure = t((failure as Error).message); }
+    const blob = await readNetworkFile(drive.value!, entry, (done, total) => { const shown = current(); if (shown) shown.progress = Math.round(done / Math.max(1, total) * 100); }, abort.signal);
+    const shown = current();
+    if (shown) shown.url = URL.createObjectURL(blob.slice(0, blob.size, mimeOf(entry.name)));
+  } catch (failure) { const shown = current(); if (shown && !abort.signal.aborted) shown.failure = t((failure as Error).message); }
 }
 async function download(entry: NetworkEntry) {
   if (busy.value) return;

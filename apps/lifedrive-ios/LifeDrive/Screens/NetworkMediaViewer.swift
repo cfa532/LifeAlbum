@@ -68,7 +68,8 @@ private struct NetworkProgressivePhoto: View {
                 let decoder = NetworkImageDecoder()
                 var offset: Int64 = 0
                 while offset < source.entry.size {
-                    let part = try await source.read(offset: offset, count: offset == 0 ? 65536 : 524288)
+                    // One read carries as much as the node allows: a 7 MB photo is one trip, not fifteen.
+                    let part = try await source.read(offset: offset, count: NetworkReadLimit.value)
                     offset += Int64(part.count)
                     let next = await decoder.append(part, final: offset == source.entry.size, pixels: 4096)
                     try Task.checkCancellation()

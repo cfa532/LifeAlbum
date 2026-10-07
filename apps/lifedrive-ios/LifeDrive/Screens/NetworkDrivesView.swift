@@ -402,6 +402,7 @@ struct NetworkDrivesView: View {
                 let result = try await client.householdCall("network.browse", ["id": drive.id, "path": requestedPath])
                 guard await cache.generation == generation, isCurrent() else { return }
                 guard let rows = result["entries"]?.listValue else { throw HouseholdError(L("Cannot list this folder.")) }
+                NetworkReadLimit.learn(result)
                 let fresh = rows.map(NetworkEntry.init).filter { !$0.name.hasPrefix(".") }
                 // Stable item identities and an unchanged container retain the scroll
                 // position. An unchanged listing doesn't trigger a list update at all.
@@ -412,6 +413,7 @@ struct NetworkDrivesView: View {
                 let result = try await client.householdCall("network.list")
                 guard await cache.generation == generation, isCurrent() else { return }
                 guard let rows = result["drives"]?.listValue else { throw HouseholdError(L("The node refused this request.")) }
+                NetworkReadLimit.learn(result)
                 let fresh = rows.map(NetworkDrive.init)
                 if drives != fresh { drives = fresh }
                 canManage = result["can_manage"]?.boolValue ?? false
@@ -458,7 +460,7 @@ struct NetworkDrivesView: View {
             defer { try? output.close() }
             var offset: Int64 = 0
             repeat {
-                let count = max(1, min(524288, entry.size - offset))
+                let count = max(1, min(Int64(NetworkReadLimit.value), entry.size - offset))
                 let data = try await source.read(offset: offset, count: Int(count))
                 try output.write(contentsOf: data); offset += Int64(data.count)
                 progress = "\(entry.name) · \(Int(Double(offset) / Double(max(1, entry.size)) * 100))%"

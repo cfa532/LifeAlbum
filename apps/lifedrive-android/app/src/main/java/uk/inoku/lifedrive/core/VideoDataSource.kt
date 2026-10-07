@@ -30,7 +30,8 @@ class VideoDataSource(
     private val cached = LinkedHashMap<Long, ByteArray>(8, 0.75f, true)
     private val pending = mutableMapOf<Long, Deferred<ByteArray>>()
     @Volatile private var closed = false
-    private val chunk = 1024 * 1024L
+    // A shared drive reads as much per trip as the node allows, up to 2 MiB so playback still starts quickly.
+    private val chunk = if (item.network) minOf(NetworkMedia.maxRead.toLong(), 2L * 1024 * 1024) else 1024 * 1024L
 
     private fun request(start: Long): Deferred<ByteArray> = synchronized(lock) {
         check(!closed) { L("Playback closed") }

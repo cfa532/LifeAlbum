@@ -549,6 +549,7 @@ struct FilesView: View {
         }
         do {
             let result = try await client.householdCall("network.list")
+            NetworkReadLimit.learn(result)
             guard await cache.generation == generation, !Task.isCancelled,
                   model.identity?.cacheIdentity == identity, networkRevision == revision,
                   let rows = result["drives"]?.listValue else { return }

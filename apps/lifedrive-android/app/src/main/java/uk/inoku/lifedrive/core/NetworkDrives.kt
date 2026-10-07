@@ -302,6 +302,14 @@ object NetworkListingCache {
 }
 
 object NetworkMedia {
+    /**
+     * How much one read may carry, as the node announces it (`max_read` in its list and browse replies).
+     * Every request passes through the node's interpreter one at a time, so fewer, larger reads are what
+     * makes a file fast. Until the node has said, reads keep to 512 KiB.
+     */
+    @Volatile var maxRead = 524288
+        private set
+    fun learn(reply: JSONObject) { reply.optInt("max_read").takeIf { it >= 65536 }?.let { maxRead = minOf(it, 16 * 1024 * 1024) } }
     private val unavailable = mutableSetOf<String>()
     /** A cover the node cannot make is not asked for again this session. */
     @Synchronized fun isUnavailable(key: String) = key in unavailable
@@ -322,7 +330,7 @@ object NetworkMedia {
         var checkedIdentity = false
         val changed = L("The file changed. Refresh the folder and download again.")
         return { start, count ->
-            check(start >= 0 && count in 1..(1024 * 1024) && start <= item.size && count <= item.size - start) { changed }
+            check(start >= 0 && count in 1..(16 * 1024 * 1024) && start <= item.size && count <= item.size - start) { changed }
             if (!checkedIdentity) {
                 check(IdentityStore(context).load()?.scope == identity.scope) { L("This file belongs to another identity.") }
                 checkedIdentity = true
@@ -331,7 +339,7 @@ object NetworkMedia {
             while (out.size() < count) {
                 currentCoroutineContext().ensureActive()
                 val offset = start + out.size()
-                val length = minOf(count - out.size(), 524288)
+                val length = minOf(count - out.size(), maxRead)
                 val bytes = (if (retain) withContext(Dispatchers.IO) { NetworkContentCache.read(context, key, offset, length) } else null) ?: run {
                     val generation = NetworkContentCache.generation
                     val reply = call(household, "network.read", item, mapOf("offset" to offset.toString(), "count" to length.toString()))
@@ -385,6 +393,7 @@ class NetworkBrowser(private val model: AppModel, val driveID: String) {
             val result = withContext(Dispatchers.IO) { model.client().household.call("network.browse", mapOf("id" to driveID, "path" to requested)) }
             if (NetworkListingCache.generation != generation || !current()) return
             if (!result.has("entries")) throw IllegalStateException(L("Cannot list this folder."))
+            NetworkMedia.learn(result)
             val fresh = result.rows("entries").map { networkEntry(driveID, it) }.filter { !it.name.startsWith(".") }
             // An unchanged listing does not replace the list, so scroll position is kept.
             if (entries.map { it.raw.toString() } != fresh.map { it.raw.toString() }) entries = fresh

@@ -162,6 +162,8 @@ Only a format the node cannot decode is downloaded whole, up to 128 MiB, and dec
 phone; that original is kept as the download. A cover the node cannot make is not asked for
 again this session. Text documents show their opening lines. Neighbor
 prefetching is off for network drives and the gallery reads only the page on screen.
+A read carries as much as the node announces (`max_read`, 4 MiB by default; 512 KiB until it has), because
+every request passes through the node's interpreter one at a time and the number of requests is the cost.
 Photos, PDFs and text open from a downloaded copy; video and audio stream through
 `MediaDataSource` ranges, seeking included, and each range is kept on disk so replaying
 fetches only what was not seen. Long-press offers Download only: images and videos save

@@ -10,7 +10,7 @@ const loaders: Record<AppLanguage, () => Promise<{ default: Record<string, strin
 };
 let catalog: Record<string, string> = {};
 function isAppLanguage(value: string): value is AppLanguage {
-  return Object.prototype.hasOwnProperty.call(catalogs, value);
+  return Object.prototype.hasOwnProperty.call(loaders, value);
 }
 export function supportedLanguage(tag: string): AppLanguage | undefined {
   const parts = tag.toLowerCase().replace(/_/g, "-").split("-");

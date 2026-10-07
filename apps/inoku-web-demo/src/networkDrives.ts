@@ -6,6 +6,9 @@ import { householdCall } from "./householdClient";
 import { parseNodeThumbnail, requestThumbnail, type NodeThumbnail } from "./thumbnails";
 
 export type NetworkDrive = { id: string; name: string; host: string; share: string; added_at: number };
+export const networkMediaSource = () => window.MediaSource ?? (window as Window & { ManagedMediaSource?: typeof MediaSource }).ManagedMediaSource;
+export const canStreamNetworkMedia = (name: string) => /\.(mp4|m4v|mov|m4a)$/i.test(name) && !!networkMediaSource();
+
 export type NetworkEntry = { name: string; path: string; folder: boolean; size: number; version: string };
 
 // The node's version is size:modification-time-in-nanoseconds.
@@ -46,6 +49,18 @@ export function networkThumbnail(drive: NetworkDrive, entry: NetworkEntry): Prom
 const IN_FLIGHT = 2;
 function bytes(data: string) { const binary = atob(data); const out = new Uint8Array(binary.length); for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i); return out; }
 
+// Both downloads and media playback use the same authenticated, version-pinned reads.
+export async function readNetworkRange(drive: NetworkDrive, entry: NetworkEntry, offset: number, count: number, signal?: AbortSignal): Promise<Uint8Array<ArrayBuffer>> {
+  signal?.throwIfAborted();
+  const length = Math.min(count, maxRead, entry.size - offset);
+  if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(length) || length <= 0) throw new Error(t("Cannot open this file or folder on the share."));
+  const reply = await householdCall<{ data?: string; size?: number }>("network.read", { id: drive.id, path: entry.path, version: entry.version, offset: String(offset), count: String(length) }, undefined, false, signal);
+  signal?.throwIfAborted();
+  const part = reply.data ? bytes(reply.data) : new Uint8Array();
+  if (Number(reply.size) !== entry.size || part.length !== length) throw new Error(t("The file changed. Refresh the folder and download again."));
+  return part;
+}
+
 // The whole file, in as few reads as the node allows (a 7 MB photo is one). Each range names the file's version,
 // so a file that changes meanwhile fails rather than mixing two versions.
 export async function readNetworkFile(drive: NetworkDrive, entry: NetworkEntry, progress: (done: number, total: number) => void, signal?: AbortSignal): Promise<Blob> {
@@ -55,9 +70,7 @@ export async function readNetworkFile(drive: NetworkDrive, entry: NetworkEntry, 
     while (next < count) {
       signal?.throwIfAborted();
       const index = next++, offset = index * CHUNK, length = Math.min(CHUNK, total - offset);
-      const reply = await householdCall<{ data?: string; size?: number }>("network.read", { id: drive.id, path: entry.path, version: entry.version, offset: String(offset), count: String(length) }, undefined, false, signal);
-      const part = reply.data ? bytes(reply.data) : new Uint8Array();
-      if (Number(reply.size) !== total || part.length !== length) throw new Error(t("The file changed. Refresh the folder and download again."));
+      const part = await readNetworkRange(drive, entry, offset, length, signal);
       parts[index] = part; done += part.length; progress(done, total);
     }
   }

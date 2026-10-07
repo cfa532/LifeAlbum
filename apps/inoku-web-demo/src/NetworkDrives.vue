@@ -6,8 +6,9 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { ArrowDownWideNarrow, ArrowUpNarrowWide, ChevronRight, Download, Grid2X2, HardDrive, LayoutList, Play, RefreshCw, SlidersHorizontal, X } from "lucide-vue-next";
 import { t, language } from "./i18n";
 import { fileBadge, fileIcon, fileKind, fileVisualClass, formatSize, type Kind } from "./fileVisuals";
-import { browseNetwork, listNetworkDrives, modifiedAt, networkThumbnail, readNetworkFile, type NetworkDrive, type NetworkEntry } from "./networkDrives";
+import { canStreamNetworkMedia, browseNetwork, listNetworkDrives, modifiedAt, networkThumbnail, readNetworkFile, type NetworkDrive, type NetworkEntry } from "./networkDrives";
 import FilePagination from "./FilePagination.vue";
+import NetworkMediaPlayer from "./NetworkMediaPlayer.vue";
 
 const emit = defineEmits<{ notify: [message: string] }>();
 const drives = ref<NetworkDrive[]>([]);
@@ -20,7 +21,7 @@ const thumbs = ref<Record<string, string>>({});
 const viewMode = ref<"grid" | "list">("grid");
 const sortBy = ref("Recently modified"), ascending = ref(false);
 const page = ref(1), pageSize = ref(48);
-const preview = ref<{ entry: NetworkEntry; kind: Kind; url: string; failure: string } | null>(null);
+const preview = ref<{ entry: NetworkEntry; kind: Kind; url: string; failure: string; streaming: boolean } | null>(null);
 const busy = ref("");
 let run = 0, previewRun = 0, previewAbort: AbortController | undefined;
 
@@ -84,7 +85,7 @@ watch([page, pageSize, sortBy, ascending], () => { void loadThumbnails(run); });
 const MIME: Record<string, string> = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", gif: "image/gif", webp: "image/webp", bmp: "image/bmp", avif: "image/avif", svg: "image/svg+xml",
   mp4: "video/mp4", m4v: "video/mp4", mov: "video/quicktime", webm: "video/webm", mkv: "video/x-matroska", mp3: "audio/mpeg", m4a: "audio/mp4", aac: "audio/aac", wav: "audio/wav", ogg: "audio/ogg", flac: "audio/flac", opus: "audio/ogg", pdf: "application/pdf" };
 const mimeOf = (name: string) => MIME[name.toLowerCase().split(".").pop() ?? ""] ?? "application/octet-stream";
-// A browser cannot stream a range from a share, so a file is read whole before it plays.
+// Non-streamable formats still use a bounded whole-file preview. MP4 playback reads ranges.
 const previewLimit = (kind: Kind) => kind === "video" || kind === "audio" ? 512 * 1024 * 1024 : 128 * 1024 * 1024;
 
 // A file already read is kept (the latest, up to 192 MiB), so opening it again shows it at once
@@ -109,7 +110,7 @@ function closePreview() {
   if (preview.value?.url && ![...kept.values()].some(value => value.url === preview.value?.url)) URL.revokeObjectURL(preview.value.url);
   preview.value = null;
 }
-async function open(entry: NetworkEntry) {
+async function open(entry: NetworkEntry, wholeFile = false) {
   const kind = kindOf(entry);
   if (kind === "folder") return navigate(entry.path);
   if (!["image", "video", "audio", "pdf"].includes(kind)) return download(entry);
@@ -118,11 +119,12 @@ async function open(entry: NetworkEntry) {
   // The ref hands back a reactive proxy, never the object stored in it, so a run counter, not
   // object identity, says whether this preview is still the one on screen.
   const current = () => mine === previewRun && preview.value ? preview.value : null;
+  const streaming = !wholeFile && (kind === "video" || kind === "audio") && canStreamNetworkMedia(entry.name);
   const held = kept.get(key);
   if (held) { kept.delete(key); kept.set(key, held); }
-  preview.value = { entry, kind, url: held?.url ?? "", failure: entry.size > previewLimit(kind) ? t("This file is too large to open in the browser. Download it instead.") : "" };
+  preview.value = { entry, kind, streaming, url: held?.url ?? "", failure: !streaming && entry.size > previewLimit(kind) ? t("This file is too large to open in the browser. Download it instead.") : "" };
   // The photo loads behind its cover with no spinner or progress; only a failure is shown.
-  if (held || preview.value.failure) return;
+  if (streaming || held || preview.value.failure) return;
   try {
     const blob = await readNetworkFile(drive.value!, entry, () => {}, abort.signal);
     const shown = current();
@@ -131,6 +133,14 @@ async function open(entry: NetworkEntry) {
     keep(key, blob, url);
     shown.url = url;
   } catch (failure) { const shown = current(); if (shown && !abort.signal.aborted) shown.failure = t((failure as Error).message); }
+}
+function streamFailed(message: string) {
+  const shown = preview.value;
+  if (!shown) return;
+  // Some browsers can decode a format natively but cannot accept it through MSE.
+  // Preserve the old preview for small files, without downloading a large video.
+  if (message === t("This browser cannot play this media format. Download it instead.") && shown.entry.size <= previewLimit(shown.kind)) void open(shown.entry, true);
+  else shown.failure = message;
 }
 async function download(entry: NetworkEntry) {
   if (busy.value) return;
@@ -240,6 +250,7 @@ onBeforeUnmount(() => { run++; closePreview(); forgetKept(); });
         </header>
         <div class="preview-stage">
           <div v-if="preview.failure" class="preview-placeholder"><h3>{{ preview.entry.name }}</h3><p>{{ preview.failure }}</p></div>
+          <NetworkMediaPlayer v-else-if="preview.streaming && drive" :key="keyOf(preview.entry)" :drive="drive" :entry="preview.entry" :poster="thumbs[preview.entry.path]" :audio="preview.kind === 'audio'" @failure="streamFailed" />
           <img v-else-if="!preview.url && thumbs[preview.entry.path]" class="preview-image" :src="thumbs[preview.entry.path]" :alt="preview.entry.name" />
           <img v-else-if="preview.kind === 'image'" class="preview-image" :src="preview.url" :alt="preview.entry.name" />
           <video v-else-if="preview.kind === 'video'" class="preview-video" :src="preview.url" controls autoplay></video>

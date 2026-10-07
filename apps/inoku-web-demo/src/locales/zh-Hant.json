@@ -1434,5 +1434,6 @@
   "This file is too large to open in the browser. Download it instead.": "此檔案太大，無法在瀏覽器中開啟。請改為下載。",
   "Read-only shared folders on your node’s network. Add, rename or remove connections in the mobile app.": "節點所在網路中的唯讀共用資料夾。請在手機應用程式中新增、重新命名或移除連線。",
   "Loading network drives…": "正在載入網路磁碟機…",
-  "This part of LifeDrive could not be loaded. Check your connection and try again.": "無法載入樂盤的這一部分。請檢查網路連線後重試。"
+  "This part of LifeDrive could not be loaded. Check your connection and try again.": "無法載入樂盤的這一部分。請檢查網路連線後重試。",
+  "This browser cannot play this media format. Download it instead.": "此瀏覽器無法播放這種媒體格式。請改為下載。"
 }

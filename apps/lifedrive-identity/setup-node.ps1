@@ -2,10 +2,12 @@
 param(
     [Parameter(Mandatory = $true)]
     [string]$LeitherRoot,
-    [switch]$Upgrade
+    [switch]$Upgrade,
+    [string]$RecoverDevice
 )
 
 $ErrorActionPreference = "Stop"
+if ($Upgrade -and $RecoverDevice) { throw "Choose upgrade or phone reconnect." }
 $taskName = "LifeDrive Identity"
 $identityDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $binary = Join-Path $identityDir "lifedrive-identity-windows-amd64.exe"
@@ -84,7 +86,9 @@ if (-not $Upgrade) {
             $state.users -isnot [System.Management.Automation.PSCustomObject]) {
             throw "Invalid household setup state. No invitation was changed."
         }
-        $skipInvitation = @($state.users.PSObject.Properties).Count -gt 0
+        $hasUsers = @($state.users.PSObject.Properties).Count -gt 0
+        if ($RecoverDevice -and -not $hasUsers) { throw "No existing account is available to reconnect." }
+        $skipInvitation = $hasUsers -and -not $RecoverDevice
     } elseif ($existing) {
         throw "The installed account service has no saved state. Restore its protected state before pairing."
     }
@@ -105,9 +109,13 @@ try {
 
     $invitation = $null
     if (-not $Upgrade -and -not $skipInvitation) {
-        $invitationOutput = & $binary -config $config -issue-setup 2>&1
+        if ($RecoverDevice) {
+            $invitationOutput = & $binary -config $config -issue-device-recovery $RecoverDevice 2>&1
+        } else {
+            $invitationOutput = & $binary -config $config -issue-setup 2>&1
+        }
         if ($LASTEXITCODE -ne 0) {
-            throw "Could not create the mobile invitation. Existing users or an interrupted claim must be resumed from the original phone."
+            throw "Could not create the mobile invitation. For reconnect, use an existing active account name or exact user ID."
         }
         $invitation = $invitationOutput -join [Environment]::NewLine
         try { $null = $invitation | ConvertFrom-Json } catch { throw "The identity service returned an invalid invitation." }

@@ -140,14 +140,18 @@ func main() {
 	photoCert := flag.String("photo-upload-cert", "", "absolute path to the public TLS full chain")
 	photoKey := flag.String("photo-upload-key", "", "absolute path to the node-local TLS private key")
 	issueSetup := flag.Bool("issue-setup", false, "write a new one-time setup invitation to stdout, then exit")
+	issueRecovery := flag.String("issue-device-recovery", "", "issue a one-time phone reconnect invitation for an existing user ID or unique name; service must be stopped")
 	issueReview := flag.String("issue-review", "", "issue a reusable invitation for a new isolated demo user; review_enrollment must be enabled")
 	inspectContent := flag.Bool("inspect-drive-content", false, "report content container counts and version history without reading file contents")
 	resetContent := flag.String("reset-drive-content", "", "delete all LifeDrive Files, Backups, shares and uploads on this exact node ID; service must be stopped")
 	resetMode := flag.String("reset-mode", "rebuild", "after reset: rebuild existing backups, or empty until each device resumes")
 	markReset := flag.String("record-completed-reset", "", "record a previously completed content.reset event on this exact node, without deleting content")
 	flag.Parse()
+	if *issueRecovery != "" && (*configureRoot != "" || *inspectContent || *resetContent != "" || *markReset != "") {
+		log.Fatal("issue a phone reconnect invitation separately from other maintenance operations")
+	}
 	if *photoHostname {
-		if *photoOrigin != "" || *photoACME != "" || *configureRoot != "" || *issueSetup || *issueReview != "" || *inspectContent || *resetContent != "" || *markReset != "" {
+		if *photoOrigin != "" || *photoACME != "" || *configureRoot != "" || *issueSetup || *issueReview != "" || *issueRecovery != "" || *inspectContent || *resetContent != "" || *markReset != "" {
 			log.Fatal("print the photo hostname separately from other maintenance operations")
 		}
 		host, err := configuredPhotoHostname(*configPath)
@@ -161,7 +165,7 @@ func main() {
 		log.Fatal("choose automatic ACME or existing certificate files for photo HTTPS")
 	}
 	if *photoACME != "" {
-		if *configureRoot != "" || *issueSetup || *issueReview != "" || *inspectContent || *resetContent != "" || *markReset != "" {
+		if *configureRoot != "" || *issueSetup || *issueReview != "" || *issueRecovery != "" || *inspectContent || *resetContent != "" || *markReset != "" {
 			log.Fatal("configure photo uploads separately from other maintenance operations")
 		}
 		if *photoCert != "" || *photoKey != "" {
@@ -173,7 +177,7 @@ func main() {
 		return
 	}
 	if *photoOrigin != "" {
-		if *configureRoot != "" || *issueSetup || *issueReview != "" || *inspectContent || *resetContent != "" || *markReset != "" {
+		if *configureRoot != "" || *issueSetup || *issueReview != "" || *issueRecovery != "" || *inspectContent || *resetContent != "" || *markReset != "" {
 			log.Fatal("configure photo uploads separately from other maintenance operations")
 		}
 		if *acceptACMETerms {
@@ -208,14 +212,14 @@ func main() {
 		}
 		return
 	}
-	if *issueSetup && *issueReview != "" {
-		log.Fatal("choose setup or review enrollment")
+	if (*issueSetup && (*issueReview != "" || *issueRecovery != "")) || (*issueReview != "" && *issueRecovery != "") {
+		log.Fatal("choose setup, review enrollment, or device recovery")
 	}
-	if err := start(*configPath, *issueSetup, *issueReview); err != nil {
+	if err := start(*configPath, *issueSetup, *issueReview, *issueRecovery); err != nil {
 		log.Fatal(err)
 	}
 }
-func start(path string, issue bool, reviewName string) error {
+func start(path string, issue bool, reviewName string, recoveryUser ...string) error {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return err
@@ -318,6 +322,9 @@ func start(path string, issue bool, reviewName string) error {
 	}
 	if reviewName != "" {
 		return s.issueReview(reviewName)
+	}
+	if len(recoveryUser) > 0 && recoveryUser[0] != "" {
+		return s.issueDeviceRecovery(recoveryUser[0])
 	}
 	photoServer, err := s.startPhotoUploadServer()
 	if err != nil {
@@ -846,6 +853,9 @@ func (s *service) accept(key string, r request) (any, error) {
 	if existing, _ := s.findDevice(key); existing != nil && inv.PublicKey == "" {
 		return nil, errors.New("generate a new key for this enrollment")
 	}
+	if inv.NodeRecovery {
+		return s.acceptDeviceRecovery(inv, key, r)
+	}
 	if inv.Kind != "setup" {
 		issuerUser, issuerDevice := s.deviceByID(inv.Issuer)
 		if issuerUser == nil || issuerUser.State != "active" || !active(issuerDevice) || !issuerDevice.Manager || (inv.Kind == "member" && !issuerUser.Admin) {
@@ -894,6 +904,9 @@ func (s *service) accept(key string, r request) (any, error) {
 		return nil, errors.New("claim requires local repair")
 	}
 	if err := s.runtime.provision(u); err != nil {
+		return nil, err
+	}
+	if err := s.prepareFirstFiles(u); err != nil {
 		return nil, err
 	}
 	if err := s.runtime.identity(u); err != nil {

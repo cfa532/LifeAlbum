@@ -69,10 +69,7 @@ func (rt *runtime) initializeContainer(sid string, owner *user) error {
 		return err
 	}
 	if len(versions) == 0 {
-		if _, err := rt.ensureDirectory(sid, workRoot(owner)); err != nil {
-			return err
-		}
-		if _, err := rt.commit(sid, owner); err != nil {
+		if err := rt.initializeProvisioningStage(sid, owner); err != nil {
 			return err
 		}
 	}

@@ -547,3 +547,20 @@ setup requires installing the updated iOS app (including its provisioned Photos
 extension), updating this native binary, configuring this listener and then
 enabling photo sync with Full Access. Compilation alone does not verify PhotoKit
 scheduling on a physical device.
+
+### First-phone setup and local reconnect
+
+First enrollment prepares the catalog and adds `Getting started with LePan.txt`
+before reporting success. Provisioning on Leither versions with Files ACLs uses
+the local CLI to create and grant write access to `/lifedrive-work/<drive-mid>`
+only for that drive's account authority. It never grants the shared parent or
+exports node-administrator credentials to a phone. Explicit permission failures
+are retried after the scoped grant; other failures retain the pending claim.
+
+The node-only `-issue-device-recovery <user ID or unique name>` maintenance action
+requires the service's exclusive state lock. The installer exposes it as
+`--recover-device USER`, stopping and restoring only the managed identity service.
+It creates a single-use, ten-minute device invitation backed by a protected journal
+flag. Ordinary remote invitations cannot set this flag. A new phone key is enrolled
+as a device manager of the existing account; old devices and data remain intact.
+Remove access for forgotten devices from My devices after reconnecting.

@@ -36,6 +36,7 @@ type device struct {
 	BackupVersions []string `json:"backup_versions,omitempty"`
 }
 type user struct {
+	WelcomeProvided   bool   `json:"welcome_provided,omitempty"`
 	Review            bool   `json:"review,omitempty"`
 	CatalogMID        string `json:"catalog_mid,omitempty"`
 	CatalogArea       string `json:"-"`
@@ -67,18 +68,19 @@ type user struct {
 	Devices           map[string]*device `json:"devices"`
 }
 type invitation struct {
-	Review     bool   `json:"review,omitempty"`
-	ID         string `json:"id"`
-	Kind       string `json:"kind"`
-	SecretHash string `json:"secret_hash"`
-	UserID     string `json:"user_id,omitempty"`
-	Issuer     string `json:"issuer,omitempty"`
-	Expires    int64  `json:"expires"`
-	PublicKey  string `json:"public_key,omitempty"`
-	Label      string `json:"label,omitempty"`
-	Platform   string `json:"platform,omitempty"`
-	DeviceID   string `json:"device_id,omitempty"`
-	State      string `json:"state"`
+	NodeRecovery bool   `json:"node_recovery,omitempty"`
+	Review       bool   `json:"review,omitempty"`
+	ID           string `json:"id"`
+	Kind         string `json:"kind"`
+	SecretHash   string `json:"secret_hash"`
+	UserID       string `json:"user_id,omitempty"`
+	Issuer       string `json:"issuer,omitempty"`
+	Expires      int64  `json:"expires"`
+	PublicKey    string `json:"public_key,omitempty"`
+	Label        string `json:"label,omitempty"`
+	Platform     string `json:"platform,omitempty"`
+	DeviceID     string `json:"device_id,omitempty"`
+	State        string `json:"state"`
 }
 type event struct {
 	At     int64  `json:"at"`

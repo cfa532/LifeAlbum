@@ -2,6 +2,7 @@
 set -euo pipefail
 umask 077
 root=$(cd -- "${1:?Leither root required}" && pwd)
+recover_user="${2:-}"
 identity_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 case "$(uname -s)" in Linux) os=linux ;; Darwin) os=darwin ;; *) echo "Unsupported platform" >&2; exit 1 ;; esac
 case "$(uname -m)" in x86_64|amd64) arch=amd64 ;; aarch64|arm64) arch=arm64 ;; *) echo "Unsupported architecture" >&2; exit 1 ;; esac
@@ -72,6 +73,10 @@ check_renewal_state() {
     echo "The running account service has no saved state. Restore its protected state before pairing." >&2
     exit 1
   fi
+  if [[ -n "$recover_user" ]]; then
+    (( has_users == 1 )) || { echo "No existing account is available to reconnect." >&2; exit 1; }
+    return
+  fi
   if (( has_users == 1 )); then explain_existing_users; exit 0; fi
 }
 identity_health_ready() {
@@ -95,7 +100,7 @@ if [[ "$os" == linux ]] && command -v systemctl >/dev/null; then
       exit 1
     fi
     check_renewal_state
-    echo "Renewing the first-phone invitation..."
+    if [[ -n "$recover_user" ]]; then echo "Preparing a phone reconnect invitation..."; else echo "Renewing the first-phone invitation..."; fi
     service_needs_restore=linux
     sudo systemctl stop lifedrive-identity.service
   fi
@@ -133,7 +138,7 @@ if [[ "$os" == darwin ]]; then
   if launchctl print "$service_target" >/dev/null 2>&1; then
     if macos_identity_ready; then
       check_renewal_state
-      echo "Renewing the first-phone invitation..."
+      if [[ -n "$recover_user" ]]; then echo "Preparing a phone reconnect invitation..."; else echo "Renewing the first-phone invitation..."; fi
       service_needs_restore=darwin
       sudo launchctl bootout "$service_target"
       # launchd can return before the old process releases its listener and lock.
@@ -154,7 +159,9 @@ if [[ "$os" == darwin ]]; then
   fi
 fi
 # Do not print a usable invitation until its service has started successfully.
-if ! "$binary" -config "$config" -issue-setup > "$setup_work/invitation.json"; then
+invitation_args=(-issue-setup)
+if [[ -n "$recover_user" ]]; then invitation_args=(-issue-device-recovery "$recover_user"); fi
+if ! "$binary" -config "$config" "${invitation_args[@]}" > "$setup_work/invitation.json"; then
   exit 1
 fi
 show_invitation() {

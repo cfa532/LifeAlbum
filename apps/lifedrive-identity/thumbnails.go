@@ -24,6 +24,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -143,11 +144,12 @@ func networkThumbnailKey(userID, drive, path, version string) string {
 // build makes a thumbnail now, for a source that already holds an open file.
 func (p *posterCache) build(job posterJob) ([]byte, error) {
 	started := time.Now()
+	job, spent := p.timed(job)
 	data, read, err := p.generate(job)
 	if err == nil {
 		err = p.save(job.key, data)
 	}
-	log.Printf("thumbnail source=network ready=%t image=%t source_bytes=%d poster_bytes=%d ms=%d", err == nil, job.image, read, len(data), time.Since(started).Milliseconds())
+	log.Printf("thumbnail source=network ready=%t image=%t source_bytes=%d poster_bytes=%d ms=%d read_ms=%d", err == nil, job.image, read, len(data), time.Since(started).Milliseconds(), time.Duration(spent.Load()).Milliseconds())
 	return data, err
 }
 
@@ -216,6 +218,7 @@ func validPoster(data []byte) bool {
 func (p *posterCache) work() {
 	for job := range p.jobs {
 		started := time.Now()
+		job, spent := p.timed(job)
 		data, read, err := p.generate(job)
 		if err == nil {
 			err = p.save(job.key, data)
@@ -228,7 +231,7 @@ func (p *posterCache) work() {
 		}
 		p.mu.Unlock()
 		// No file names, credentials or decoder stderr in the service log.
-		log.Printf("thumbnail source=ipfs ready=%t image=%t source_bytes=%d poster_bytes=%d ms=%d", err == nil, job.image, read, len(data), time.Since(started).Milliseconds())
+		log.Printf("thumbnail source=ipfs ready=%t image=%t source_bytes=%d poster_bytes=%d ms=%d read_ms=%d", err == nil, job.image, read, len(data), time.Since(started).Milliseconds(), time.Duration(spent.Load()).Milliseconds())
 	}
 }
 
@@ -374,6 +377,22 @@ func (p *posterCache) generate(job posterJob) ([]byte, int64, error) {
 		return nil, read, fmt.Errorf("poster unavailable")
 	}
 	return output.data, read, nil
+}
+
+// timed wraps a job's reads so the log can say how much of a thumbnail's time went to reading
+// the original (reads overlap, so this can exceed the total) and how much to decoding.
+func (p *posterCache) timed(job posterJob) (posterJob, *atomic.Int64) {
+	var spent atomic.Int64
+	inner := job.read
+	job.read = func(start, count int64) ([]byte, error) {
+		began := time.Now()
+		defer func() { spent.Add(int64(time.Since(began))) }()
+		if inner != nil {
+			return inner(start, count)
+		}
+		return p.read(job.cid, start, count)
+	}
+	return job, &spent
 }
 
 func (p *posterCache) readJob(job posterJob, start, count int64) ([]byte, error) {

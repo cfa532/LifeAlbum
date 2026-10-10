@@ -95,6 +95,7 @@
 "Background backup is requested." = "Background backup is requested.";
 "Background backup needs iOS 26 or later. Keep LifeDrive open on this iPhone." = "Background backup needs iOS 26 or later. Keep LePan open on this iPhone.";
 "Background backup stopped. Progress is saved; tap Sync now to continue." = "Background backup stopped. Progress is saved; tap Sync now to continue.";
+"Background uploads need iOS 26 or later. Keep LifeDrive open on this iPhone." = "Background uploads need iOS 26 or later. Keep LePan open on this iPhone.";
 "Backup Trash" = "Backup Trash";
 "Backup can continue when you lock the screen or switch apps." = "Backup can continue when you lock the screen or switch apps.";
 "Backup paused. Open LifeDrive to resume the unfinished upload." = "Backup paused. Open LePan to resume the unfinished upload.";
@@ -120,6 +121,7 @@
 "Camera access is needed to scan the pairing code." = "Camera access is needed to scan the pairing code.";
 "Camera unavailable" = "Camera unavailable";
 "Cancel" = "Cancel";
+"Cancel uploads" = "Cancel uploads";
 "Cancel {0}" = "Cancel {0}";
 "Cancellation pending. It will retry when you reopen the app." = "Cancellation pending. It will retry when you reopen the app.";
 "Cancellation pending. Return to this page to retry." = "Cancellation pending. Return to this page to retry.";
@@ -207,6 +209,7 @@
 "Connecting to your node for {0}…" = "Connecting to your node for {0}…";
 "Connecting to your node…" = "Connecting to your node…";
 "Connecting…" = "Connecting…";
+"Continue in background" = "Continue in background";
 "Copied" = "Copied";
 "Copied to {0}" = "Copied to {0}";
 "Copied {0} items" = "Copied {0} items";
@@ -365,14 +368,17 @@
 "FIND A FILE" = "FIND A FILE";
 "Family photos" = "Family photos";
 "Family picnic — West Lake.jpg" = "Family picnic — West Lake.jpg";
+"File" = "File";
 "File access was refused." = "File access was refused.";
 "File changed during read" = "File changed during read";
 "File details" = "File details";
 "File limit" = "File limit";
 "File options" = "File options";
+"File sent. Preparing to save…" = "File sent. Preparing to save…";
 "Files" = "Files";
 "Files Trash" = "Files Trash";
 "Files access is not configured in this build." = "Files access is not configured in this build.";
+"Files already being saved on the node cannot be cancelled." = "Files already being saved on the node cannot be cancelled.";
 "Files are still changing. Pull to refresh again shortly." = "Files are still changing. Pull to refresh again shortly.";
 "Files are stored on the hard drive of the computer running LifeDrive. They are not copied to a third-party cloud." = "Files are stored on the hard drive of the computer running LePan. They are not copied to a third-party cloud.";
 "Files integration" = "Files integration";
@@ -483,6 +489,7 @@
 "Just now" = "Just now";
 "KB" = "KB";
 "Keep" = "Keep";
+"Keep LifeDrive open. Background uploading is unavailable right now." = "Keep LePan open. Background uploading is unavailable right now.";
 "Keep the computer on" = "Keep the computer on";
 "Keep the whole QR code in view. Tap to focus; pinch to zoom." = "Keep the whole QR code in view. Tap to focus; pinch to zoom.";
 "Keep this browser paired until it has been inactive for seven days. You can remove its access from My devices at any time." = "Keep this browser paired until it has been inactive for seven days. You can remove its access from My devices at any time.";
@@ -599,6 +606,7 @@
 "Network discovery is unavailable. You can still enter a server manually." = "Network discovery is unavailable. You can still enter a server manually.";
 "Network drive connection" = "Network drive connection";
 "Network drives" = "Network drives";
+"New Shared Drive" = "New Shared Drive";
 "New connection" = "New connection";
 "New device" = "New device";
 "New folder" = "New folder";
@@ -722,6 +730,7 @@
 "Paste node identity" = "Paste node identity";
 "Paste the invitation from your node to create your personal drive, or import an invitation from another person or one of your devices." = "Paste the invitation from your node to create your personal drive, or import an invitation from another person or one of your devices.";
 "Pause" = "Pause";
+"Paused" = "Paused";
 "Pending" = "Pending";
 "People on this node" = "People on this node";
 "Per page" = "Per page";
@@ -764,7 +773,9 @@
 "Preparing backup…" = "Preparing backup…";
 "Preparing code…" = "Preparing code…";
 "Preparing download…" = "Preparing download…";
+"Preparing file…" = "Preparing file…";
 "Preparing photo {0} of {1}. Downloading its original if needed…" = "Preparing photo {0} of {1}. Downloading its original if needed…";
+"Preparing uploads…" = "Preparing uploads…";
 "Preparing your backup…" = "Preparing your backup…";
 "Preparing {0} folder{1} on LifeDrive…" = "Preparing {0} folder{1} on LePan…";
 "Preparing…" = "Preparing…";
@@ -829,8 +840,10 @@
 "Restore an item or remove it permanently." = "Restore an item or remove it permanently.";
 "Restored just now" = "Restored just now";
 "Results for “{0}”" = "Results for “{0}”";
+"Resume uploads" = "Resume uploads";
 "Retry" = "Retry";
 "Retry Files saves" = "Retry Files saves";
+"Retry uploads" = "Retry uploads";
 "Retrying upload automatically. {0}" = "Retrying upload automatically. {0}";
 "Return and reload" = "Return and reload";
 "Revoke" = "Revoke";
@@ -875,6 +888,7 @@
 "Saved. It uploads once this phone is paired." = "Saved. It uploads once this phone is paired.";
 "Saved. Restart the server to use the new limit." = "Saved. Restart the server to use the new limit.";
 "Saving in background" = "Saving in background";
+"Saving on your node…" = "Saving on your node…";
 "Saving to LifeDrive…" = "Saving to LePan…";
 "Saving to Photos…" = "Saving to Photos…";
 "Saving your profile in the background…" = "Saving your profile in the background…";
@@ -922,6 +936,7 @@
 "Sending" = "Sending";
 "Sending the pass…" = "Sending the pass…";
 "Sending to LifeDrive" = "Sending to LePan";
+"Sending · {0}%" = "Sending · {0}%";
 "Sending…" = "Sending…";
 "Sent as {0}. It is waiting for the owner to accept it." = "Sent as {0}. It is waiting for the owner to accept it.";
 "Sent to that browser — it should sign in right away." = "Sent to that browser — it should sign in right away.";
@@ -1256,6 +1271,7 @@
 "Upload a file or create a folder." = "Upload a file or create a folder.";
 "Upload cancelled." = "Upload cancelled.";
 "Upload complete" = "Upload complete";
+"Upload details" = "Upload details";
 "Upload failed file again" = "Upload failed file again";
 "Upload files" = "Upload files";
 "Upload is complete. The server is saving the file." = "Upload is complete. The server is saving the file.";
@@ -1265,10 +1281,13 @@
 "Upload password copied." = "Upload password copied.";
 "Upload photos and videos" = "Upload photos and videos";
 "Upload stopped. It retries when you next open LifeDrive. {0}" = "Upload stopped. It retries when you next open LePan. {0}";
+"Upload stopped. Tap Retry uploads." = "Upload stopped. Tap Retry uploads.";
 "Upload {0} file{1}" = "Upload {0} file{1}";
 "Uploading {0} shared file{1}…" = "Uploading {0} shared file{1}…";
 "Uploading {0} · {1}%" = "Uploading {0} · {1}%";
 "Uploads" = "Uploads";
+"Uploads can continue when you lock the screen or switch apps." = "Uploads can continue when you lock the screen or switch apps.";
+"Uploads paused. Progress is saved; tap Resume uploads to continue." = "Uploads paused. Progress is saved; tap Resume uploads to continue.";
 "Uploads queued. You can leave the app." = "Uploads queued. You can leave the app.";
 "Uploads stopped. They retry when you next open LifeDrive. {0}" = "Uploads stopped. They retry when you next open LePan. {0}";
 "Use Add my device in the mobile app to create this invitation." = "Use Add my device in the mobile app to create this invitation.";
@@ -1295,9 +1314,12 @@
 "Waiting for approval" = "Waiting for approval";
 "Waiting for approval on your phone…" = "Waiting for approval on your phone…";
 "Waiting for iOS to allow background backup." = "Waiting for iOS to allow background backup.";
+"Waiting for iOS to allow background uploads." = "Waiting for iOS to allow background uploads.";
 "Waiting for iOS to start background backup." = "Waiting for iOS to start background backup.";
 "Waiting for your file changes to finish." = "Waiting for your file changes to finish.";
 "Waiting to check for changes…" = "Waiting to check for changes…";
+"Waiting to retry automatically…" = "Waiting to retry automatically…";
+"Waiting to start…" = "Waiting to start…";
 "Waiting to upload…" = "Waiting to upload…";
 "Weekly" = "Weekly";
 "Where should it go?" = "Where should it go?";
@@ -1378,6 +1400,7 @@
 "{0} copies checked; {1} could not sync. Tap Sync now to retry." = "{0} copies checked; {1} could not sync. Tap Sync now to retry.";
 "{0} created on LifeDrive." = "{0} created on LePan.";
 "{0} files could not be searched by contents." = "{0} files could not be searched by contents.";
+"{0} files remaining" = "{0} files remaining";
 "{0} files sent. They are waiting for the owner to accept them." = "{0} files sent. They are waiting for the owner to accept them.";
 "{0} file{1} could not be searched: unavailable, unreadable, or over 20 MB." = "{0} file{1} could not be searched: unavailable, unreadable, or over 20 MB.";
 "{0} file{1} uploaded to LifeDrive." = "{0} file{1} uploaded to LePan.";
@@ -1431,6 +1454,7 @@
 "{0} · for {1}" = "{0} · for {1}";
 "{0} · the link that sent it is gone" = "{0} · the link that sent it is gone";
 "{0} · to {1}" = "{0} · to {1}";
+"{0} · {1} files remaining" = "{0} · {1} files remaining";
 "{0} · {1}% · {2} / {3} bytes" = "{0} · {1}% · {2} / {3} bytes";
 "{0}: {1}. Your edited copy is retained on this phone. Tap Retry Files saves in Settings." = "{0}: {1}. Your edited copy is retained on this phone. Tap Retry Files saves in Settings.";
 "{0}Upload failed · {1}" = "{0}Upload failed · {1}";

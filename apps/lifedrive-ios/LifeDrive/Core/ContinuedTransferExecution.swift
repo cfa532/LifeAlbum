@@ -5,7 +5,15 @@ import Foundation
 /// it or the user can cancel it; both stop the worker. A gracefully checkpointed
 /// session is separate from whether every source item has been backed up.
 @MainActor
-final class BackupBackgroundExecution {
+final class ContinuedTransferExecution {
+    enum Purpose { case backup, files }
+    private let purpose: Purpose
+    private var title: String { purpose == .backup ? L("LifeDrive backup") : L("LifeDrive uploads") }
+    private var preparing: String { purpose == .backup ? L("Preparing your backup…") : L("Preparing uploads…") }
+    private var foregroundOnly: String {
+        purpose == .backup ? L("Backup will continue while LifeDrive is open.")
+            : L("Keep LifeDrive open. Background uploading is unavailable right now.")
+    }
     /// Retained by a request's handler if delivery races queued cancellation.
     private final class Completion {
         var success: Bool?
@@ -21,19 +29,25 @@ final class BackupBackgroundExecution {
     var isGranted: Bool { task != nil }
     var isRequested: Bool { identifier != nil }
 
-    /// Call only in response to enabling backup, choosing folders or Sync now.
+    init(_ purpose: Purpose = .backup) { self.purpose = purpose }
+
+    /// Call only in response to a user starting or resuming transfers.
     /// Routine foreground polling must not submit user-visible system jobs.
     func request() -> String {
         guard #available(iOS 26.0, *) else {
-            return L("Background backup needs iOS 26 or later. Keep LifeDrive open on this iPhone.")
+            return purpose == .backup
+                ? L("Background backup needs iOS 26 or later. Keep LifeDrive open on this iPhone.")
+                : L("Background uploads need iOS 26 or later. Keep LifeDrive open on this iPhone.")
         }
-        if isRequested { return L("Background backup is requested.") }
-        let id = "uk.inoku.lifedrive.backup." + UUID().uuidString
+        if isRequested {
+            return purpose == .backup ? L("Background backup is requested.") : L("Waiting for iOS to allow background uploads.")
+        }
+        let id = "uk.inoku.lifedrive." + (purpose == .backup ? "backup." : "uploads.") + UUID().uuidString
         let completion = Completion()
         identifier = id
         self.completion = completion
         latestFraction = 0
-        latestMessage = L("Preparing your backup…")
+        latestMessage = preparing
         let registered = BGTaskScheduler.shared.register(forTaskWithIdentifier: id, using: .main) { [weak self] task in
             Task { @MainActor in
                 guard let self, self.identifier == id else {
@@ -62,18 +76,18 @@ final class BackupBackgroundExecution {
         guard registered else {
             identifier = nil
             self.completion = nil
-            return L("Backup will continue while LifeDrive is open.")
+            return foregroundOnly
         }
-        let request = BGContinuedProcessingTaskRequest(identifier: id, title: L("LifeDrive backup"),
+        let request = BGContinuedProcessingTaskRequest(identifier: id, title: title,
                                                        subtitle: latestMessage)
         request.strategy = .queue
         do {
             try BGTaskScheduler.shared.submit(request)
-            return L("Waiting for iOS to allow background backup.")
+            return purpose == .backup ? L("Waiting for iOS to allow background backup.") : L("Waiting for iOS to allow background uploads.")
         } catch {
             identifier = nil
             self.completion = nil
-            return L("Backup will continue while LifeDrive is open.")
+            return foregroundOnly
         }
     }
 
@@ -84,7 +98,7 @@ final class BackupBackgroundExecution {
         latestMessage = message
         if #available(iOS 26.0, *), let task = task as? BGContinuedProcessingTask {
             task.progress.completedUnitCount = Int64(latestFraction * Double(task.progress.totalUnitCount))
-            task.updateTitle(L("LifeDrive backup"), subtitle: message)
+            task.updateTitle(title, subtitle: message)
         }
     }
 
@@ -115,7 +129,7 @@ final class BackupBackgroundExecution {
         }
         // The session has either transferred its files or saved its resume
         // state. End that work normally so iOS does not post a failure alert.
-        // AutoSync alone records whether the backup itself is up to date;
+        // The caller alone records which files were actually confirmed;
         // pausing here never marks a file received or a source completed.
         task.setTaskCompleted(success: true)
     }

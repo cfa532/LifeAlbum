@@ -45,8 +45,6 @@ class MediaPreviewSession(items: List<DriveObject>, initialPage: Int) {
     }
 }
 
-data class UploadItem(val id: String, val name: String, val status: String, val cancellable: Boolean = true)
-
 data class FileSort(val field: String, val ascending: Boolean)
 
 class AppModel(val context: Context) {
@@ -95,8 +93,10 @@ class AppModel(val context: Context) {
     var pairing by mutableStateOf(false)
     var verificationCode by mutableStateOf(""); private set
     var transfer by mutableStateOf(""); private set
-    var uploadStatus by mutableStateOf(""); private set
+    val uploadStatus: String get() = uploadItems.maxByOrNull { it.phase.priority }
+        ?.let { "${it.name} · ${it.status}" }.orEmpty()
     var uploadsRunning by mutableStateOf(false); private set
+    val uploadsNeedRetry: Boolean get() = uploadItems.any { it.phase == UploadPhase.STOPPED || it.phase == UploadPhase.RETRYING }
     var uploadItems by mutableStateOf<List<UploadItem>>(emptyList()); private set
     private var uploadObserver: Job? = null
     private var deviceNameRevision = 0
@@ -344,7 +344,7 @@ class AppModel(val context: Context) {
         refreshJob?.cancel(); refreshJob = null; refreshInFlight = false; refreshing = false
         foregroundRefresh?.cancel()
         refreshAgain = false; refreshAgainVisible = false; hasFilesListing = false
-        uploadObserver?.cancel(); uploadStatus = ""; uploadsRunning = false; uploadItems = emptyList()
+        uploadObserver?.cancel(); uploadsRunning = false; uploadItems = emptyList()
         backupObserver?.cancel(); backupChangeJob?.cancel(); backupRefreshJob?.cancel()
         backupRefreshJob = null; backupsRunning = false; refreshingBackups = false
         backupPreferenceListener?.let { backupPreferences?.unregisterOnSharedPreferenceChangeListener(it) }
@@ -750,9 +750,7 @@ class AppModel(val context: Context) {
     }
     fun upload(uris: List<Uri>, parent: String) = work {
         val held = identity ?: error(L("Connect to your node first"))
-        toast = L("Adding files to background uploads…")
         Uploads.add(context, held, uris, parent)
-        if (identity?.scope == held.scope) toast = L("Uploads queued. You can leave the app.")
     }
     fun cancelUpload(id: String) {
         val held = identity ?: return
@@ -763,14 +761,13 @@ class AppModel(val context: Context) {
                     when (result) {
                         UploadCancellation.CANCELLED -> {
                             uploadItems = uploadItems.filterNot { it.id == id }
-                            toast = L("Upload cancelled.")
                         }
                         UploadCancellation.SAVING -> {
-                            uploadItems = uploadItems.map { if (it.id == id) it.copy(status = L("Upload is complete. The server is saving the file."), cancellable = false) else it }
+                            uploadItems = uploadItems.map { if (it.id == id) it.copy(phase = UploadPhase.SAVING, cancellable = false) else it }
                             message = L("This file has already finished uploading. It may still be saving on the server, so it could not be cancelled.")
                         }
                         UploadCancellation.PENDING -> {
-                            uploadItems = uploadItems.map { if (it.id == id) it.copy(status = L("Cancellation pending. It will retry when you reopen the app.")) else it }
+                            uploadItems = uploadItems.map { if (it.id == id) it.copy(phase = UploadPhase.CANCELLING, cancellable = false) else it }
                             message = L("Cancellation pending. It will retry when you reopen the app.")
                         }
                     }
@@ -784,8 +781,7 @@ class AppModel(val context: Context) {
     fun resumeUploads() {
         val held = identity ?: return
         work {
-            val shared = uk.inoku.lifedrive.platform.PendingShares.drain(context, held)
-            if (shared > 0) toast = L("Uploading {0} shared file{1}…", shared, if (shared == 1) "" else "s")
+            uk.inoku.lifedrive.platform.PendingShares.drain(context, held)
             Uploads.resume(context, held)
         }
     }
@@ -795,12 +791,12 @@ class AppModel(val context: Context) {
         uploadObserver = scope.launch {
             val metadata = context.getSharedPreferences("metadata-${held.scope}", Context.MODE_PRIVATE)
             var completed = metadata.getStringSet("observedUploads", emptySet()).orEmpty().toSet()
-            var firstEmission = true
             combine(WorkManager.getInstance(context).getWorkInfosByTagFlow(Uploads.tag(held.scope)), Uploads.changes) { jobs, _ -> jobs }.collect { jobs ->
                 if (identity?.scope != held.scope) return@collect
                 val pending = withContext(Dispatchers.IO) {
                     Uploads.queue(context, held.scope).listFiles().orEmpty()
                         .filter { File(it, ".metadata.json").exists() }
+                        .sortedBy { File(it, ".metadata.json").lastModified() }
                         .associate { directory ->
                             val name = runCatching { JSONObject(File(directory, ".metadata.json").readText()).getString("name") }.getOrDefault("File")
                             val error = runCatching { File(directory, ".last-error").readText().take(300) }.getOrDefault("")
@@ -811,34 +807,31 @@ class AppModel(val context: Context) {
                 val relevant = jobs.filter { job -> job.tags.any { it in pending } }
                 uploadItems = pending.map { (tag, info) ->
                     val work = relevant.firstOrNull { tag in it.tags && !it.state.isFinished }
-                    UploadItem(tag.removePrefix("upload-job-"), info.first,
-                        if (info.third) L("Cancellation pending. It will retry when you reopen the app.")
-                        else work?.progress?.getString("status") ?: info.second.takeIf(String::isNotBlank) ?: L("Waiting to upload…"),
-                        info.third || work?.progress?.getBoolean("cancellable", true) != false)
+                    val phase = when {
+                        info.third -> UploadPhase.CANCELLING
+                        work?.state == WorkInfo.State.RUNNING ->
+                            runCatching { UploadPhase.valueOf(work.progress.getString("phase").orEmpty()) }.getOrDefault(UploadPhase.WAITING)
+                        work != null && work.runAttemptCount > 0 -> UploadPhase.RETRYING
+                        work != null -> UploadPhase.WAITING
+                        info.second.isNotBlank() || relevant.any { tag in it.tags && it.state.isFinished } -> UploadPhase.STOPPED
+                        else -> UploadPhase.WAITING
+                    }
+                    UploadItem(tag.removePrefix("upload-job-"), info.first, phase,
+                        percent = work?.progress?.getInt("percent", 0) ?: 0,
+                        detail = if (phase == UploadPhase.STOPPED || phase == UploadPhase.RETRYING) info.second else "",
+                        cancellable = phase != UploadPhase.CANCELLING && phase != UploadPhase.SAVING
+                            && work?.progress?.getBoolean("cancellable", true) != false)
                 }
-                val running = relevant.filter { !it.state.isFinished && it.tags.none { tag -> pending[tag]?.third == true } }
-                uploadsRunning = running.isNotEmpty()
-                uploadStatus = if (running.isNotEmpty()) {
-                    val current = running.firstOrNull { it.state == WorkInfo.State.RUNNING } ?: running.first()
-                    val lastError = current.tags.firstNotNullOfOrNull { pending[it]?.second?.takeIf(String::isNotBlank) }
-                    val detail = current.progress.getString("status") ?: lastError?.let { L("Retrying upload automatically. {0}", it) }
-                        ?: L("Waiting for a connection or Android to start the upload…")
-                    if (running.size > 1) "${running.size} uploads · $detail" else detail
-                } else if (pending.values.any { it.third }) {
-                    L("Cancellation pending. It will retry when you reopen the app.")
-                } else if (relevant.any { it.state == WorkInfo.State.FAILED || it.state == WorkInfo.State.CANCELLED }) {
-                    L("Uploads stopped. They retry when you next open LifeDrive. {0}", pending.values.firstOrNull { it.second.isNotBlank() }?.second.orEmpty())
-                } else ""
-                val finished = jobs.filter { it.state == WorkInfo.State.SUCCEEDED }.map { it.id.toString() }.toSet()
+                uploadsRunning = uploadItems.any { it.phase.active }
+                val finished = jobs.filter { it.state == WorkInfo.State.SUCCEEDED && it.outputData.getBoolean("uploaded", false) }
+                    .map { it.id.toString() }.toSet()
                 if ((finished - completed).isNotEmpty()) {
                     // A read begun before this upload committed must not erase it.
                     revision++
                     refreshListings(visible = false)
-                    if (!firstEmission) toast = L("Upload complete")
                 }
                 metadata.edit().putStringSet("observedUploads", finished).apply()
                 completed = finished
-                firstEmission = false
             }
         }
     }

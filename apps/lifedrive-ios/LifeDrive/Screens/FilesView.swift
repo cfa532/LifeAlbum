@@ -184,7 +184,7 @@ struct FilesView: View {
             }
         } else if model.identity == nil {
             NotConnectedView(message: L("Tap here to connect to your node and see your files."))
-        } else if items.isEmpty && homeNetworkDrives.isEmpty && (!area.isFiles || model.uploadQueue.isEmpty) {
+        } else if items.isEmpty && homeNetworkDrives.isEmpty {
             ContentUnavailableView(L("Nothing here yet"), systemImage: "tray",
                                    description: Text(area.isFiles ? L("Add files with the button above.") : L("No backed-up files are listed in this folder.")))
         } else if gridView {
@@ -433,7 +433,7 @@ struct FilesView: View {
                     Button { creatingFolder = true } label: { Label(L("New folder"), systemImage: "folder.badge.plus") }
                     if model.identity?.household != nil {
                         Button { connectingNetworkDrive = true } label: {
-                            Label(L("New connection"), systemImage: "externaldrive.badge.plus")
+                            Label(L("New Shared Drive"), systemImage: "externaldrive.badge.plus")
                         }
                         .disabled(model.identity?.household?.manager != true)
                     }
@@ -467,7 +467,6 @@ struct FilesView: View {
     private func grid(_ items: [DriveObject]) -> some View {
         ScrollViewReader { proxy in
             ScrollView {
-                if area.isFiles && !isSearching { transfers }
                 // Every card reserves the same text rows, keeping lazy row-height
                 // estimates stable as different filename lengths enter the viewport.
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 14, alignment: .top)], spacing: 16) {
@@ -505,9 +504,6 @@ struct FilesView: View {
     private func list(_ items: [DriveObject]) -> some View {
         ScrollViewReader { proxy in
             List {
-                if area.isFiles && !isSearching && !model.uploadQueue.isEmpty {
-                    Section(L("Sending")) { transferRows }
-                }
                 ForEach(homeNetworkDrives) { drive in
                     networkDriveLink(drive, grid: false)
                 }
@@ -598,41 +594,6 @@ struct FilesView: View {
             }
             .disabled(selecting || networkActions.working)
             .id("network-drive-" + drive.id)
-    }
-
-    @ViewBuilder
-    private var transfers: some View {
-        if !model.uploadQueue.isEmpty {
-            VStack(alignment: .leading, spacing: 8) { transferRows }
-                .padding(.horizontal, 16)
-                .padding(.bottom, 12)
-        }
-    }
-
-    private var transferRows: some View {
-        ForEach(model.uploadQueue) { job in
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(job.name).font(.footnote).lineLimit(1)
-                    if job.cancellationRequested == true {
-                        Text(L("Cancellation pending. It will retry when you reopen the app.")).font(.caption).foregroundStyle(.secondary)
-                    } else if model.savingUploads.contains(job.id) {
-                        Text(L("Upload is complete. The server is saving the file.")).font(.caption).foregroundStyle(.secondary)
-                    } else if let fraction = model.transfers[job.id] {
-                        ProgressView(value: fraction)
-                    } else {
-                        Text(L("Waiting to upload…")).font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                if !model.savingUploads.contains(job.id) {
-                    Button(L("Cancel")) { model.cancelUpload(job.id) }
-                        .buttonStyle(.borderless)
-                        .accessibilityLabel(L("Cancel") + " " + job.name)
-                        .frame(minHeight: 44)
-                }
-            }
-        }
     }
 
     @ViewBuilder

@@ -109,12 +109,31 @@ import java.io.File
             }
             if ((model.busy && model.transfer.isNotEmpty()) || model.uploadItems.isNotEmpty()) Surface(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(12.dp),
                 shape = MaterialTheme.shapes.large, color = colors.surfaceContainerHigh, shadowElevation = 6.dp) {
-                Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                    val foreground = model.busy && model.transfer.isNotEmpty()
-                    Text(if (foreground) model.transfer else model.uploadStatus, Modifier.weight(1f).padding(horizontal = 12.dp), style = MaterialTheme.typography.bodySmall)
-                    if (foreground) TextButton(onClick = model::cancel) { Text(L("Cancel")) }
-                    if (model.uploadItems.isNotEmpty()) TextButton(onClick = { showingUploads = true }) { Text(L("Uploads")) }
+                val foreground = model.busy && model.transfer.isNotEmpty()
+                val upload = model.uploadItems.maxByOrNull { it.phase.priority }
+                Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (foreground) {
+                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                        Text(model.transfer, Modifier.weight(1f).padding(horizontal = 12.dp), style = MaterialTheme.typography.bodySmall)
+                        TextButton(onClick = model::cancel) { Text(L("Cancel")) }
+                    } else if (upload != null) {
+                        Column(Modifier.weight(1f).clickable(role = Role.Button, onClickLabel = L("Upload details")) { showingUploads = true }
+                            .padding(end = 12.dp)) {
+                            Text(upload.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            // Give status/percentage its own line: a long name
+                            // must never push actual progress out of the banner.
+                            Text(upload.status, style = MaterialTheme.typography.bodySmall)
+                            if (upload.phase == UploadPhase.SENDING) {
+                                LinearProgressIndicator(progress = { upload.percent.coerceIn(0, 100) / 100f },
+                                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
+                            } else if (upload.phase.active) {
+                                LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 6.dp))
+                            }
+                            if (model.uploadItems.size > 1) Text(L("{0} files remaining", model.uploadItems.size),
+                                style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                        }
+                        if (upload.cancellable) TextButton(onClick = { model.cancelUpload(upload.id) }) { Text(L("Cancel")) }
+                    }
                 }
             }
             // Floated over every page so a device manager sees the request wherever the app is, as on iOS.
@@ -130,12 +149,15 @@ import java.io.File
                         Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
                             Text(upload.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(upload.status, style = MaterialTheme.typography.bodySmall)
+                            if (upload.detail.isNotBlank()) Text(upload.detail, style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         if (upload.cancellable) TextButton(onClick = { model.cancelUpload(upload.id) }) { Text(L("Cancel")) }
                     }
                 }
             }
         },
+        dismissButton = { if (model.uploadsNeedRetry) TextButton(onClick = model::resumeUploads, enabled = !model.busy) { Text(L("Retry uploads")) } },
         confirmButton = { TextButton(onClick = { showingUploads = false }) { Text(L("Close")) } })
     approving?.let { request ->
         AlertDialog(onDismissRequest = { approving = null }, title = { Text(L("Approve this device?")) },
@@ -625,7 +647,7 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
                     if (!deleted && area == "files") {
                         HorizontalDivider()
                         DropdownMenuItem(text = { Text(L("New folder")) }, leadingIcon = { Icon(Icons.Outlined.CreateNewFolder, null) }, enabled = model.identity != null && !model.busy, onClick = { menu = false; folderDialog = true })
-                        if (household && back == null) DropdownMenuItem(text = { Text(L("New connection")) }, leadingIcon = { Icon(Icons.Outlined.AddLink, null) },
+                        if (household && back == null) DropdownMenuItem(text = { Text(L("New Shared Drive")) }, leadingIcon = { Icon(Icons.Outlined.AddLink, null) },
                             enabled = model.identity?.manager == true && !model.busy, onClick = { menu = false; model.openNetworkConnector() })
                         DropdownMenuItem(text = { Text(L("Trash")) }, leadingIcon = { Icon(Icons.Outlined.DeleteOutline, null) }, onClick = { menu = false; deleted = true; query = "" })
                         if (model.identity?.transport == "legacy") DropdownMenuItem(text = { Text(L("Sign a browser in")) }, leadingIcon = { Icon(Icons.Outlined.QrCodeScanner, null) }, onClick = { menu = false; legacyScan = true })

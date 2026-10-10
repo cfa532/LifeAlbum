@@ -50,7 +50,7 @@ class ShareReceiverActivity : ComponentActivity() {
         lifecycleScope.launch {
             val outcome = receive(intent)
             withContext(Dispatchers.Main) {
-                Toast.makeText(this@ShareReceiverActivity, outcome, Toast.LENGTH_LONG).show()
+                if (outcome != null) Toast.makeText(this@ShareReceiverActivity, outcome, Toast.LENGTH_LONG).show()
                 finish()
             }
         }
@@ -77,7 +77,7 @@ class ShareReceiverActivity : ComponentActivity() {
         }
     }
 
-    private suspend fun receive(intent: Intent): String = withContext(Dispatchers.IO) {
+    private suspend fun receive(intent: Intent): String? = withContext(Dispatchers.IO) {
         val uris = collect(intent)
         if (uris.isEmpty()) return@withContext L("Nothing to save. LifeDrive receives files, not text or links.")
         val folder = folderFor(sourcePackage())
@@ -90,7 +90,7 @@ class ShareReceiverActivity : ComponentActivity() {
         }
         try {
             Uploads.add(this@ShareReceiverActivity, credential, uris, folder)
-            L("Uploads queued. You can leave the app.")
+            null // The upload notification provides progress after this handoff.
         } catch (e: Exception) {
             L("LifeDrive could not save the shared file. {0}", e.message.orEmpty())
         }

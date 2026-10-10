@@ -95,6 +95,7 @@
 "Background backup is requested." = "バックグラウンドバックアップを要求しました。";
 "Background backup needs iOS 26 or later. Keep LifeDrive open on this iPhone." = "バックグラウンドバックアップにはiOS 26以降が必要です。このiPhoneでLePanを開いたままにしてください。";
 "Background backup stopped. Progress is saved; tap Sync now to continue." = "バックグラウンドバックアップを停止しました。進捗は保存済みです。「今すぐ同期」で再開できます。";
+"Background uploads need iOS 26 or later. Keep LifeDrive open on this iPhone." = "バックグラウンドアップロードにはiOS 26以降が必要です。このiPhoneではLePanを開いたままにしてください。";
 "Backup Trash" = "バックアップのゴミ箱";
 "Backup can continue when you lock the screen or switch apps." = "画面をロックしたり別のアプリに切り替えてもバックアップを続けられます。";
 "Backup paused. Open LifeDrive to resume the unfinished upload." = "バックアップを一時停止しました。LePanを開くと未完了のアップロードを再開します。";
@@ -120,6 +121,7 @@
 "Camera access is needed to scan the pairing code." = "ペアリングコードをスキャンするにはカメラへのアクセスが必要です。";
 "Camera unavailable" = "カメラを利用できません";
 "Cancel" = "キャンセル";
+"Cancel uploads" = "アップロードをキャンセル";
 "Cancel {0}" = "{0}をキャンセル";
 "Cancellation pending. It will retry when you reopen the app." = "キャンセルの確認待ちです。アプリを開き直すと再試行します。";
 "Cancellation pending. Return to this page to retry." = "キャンセルの確認待ちです。このページに戻ると再試行します。";
@@ -207,6 +209,7 @@
 "Connecting to your node for {0}…" = "{0} のためにノードへ接続中…";
 "Connecting to your node…" = "ノードに接続中…";
 "Connecting…" = "接続中…";
+"Continue in background" = "バックグラウンドで続行";
 "Copied" = "コピーしました";
 "Copied to {0}" = "{0} にコピーしました";
 "Copied {0} items" = "{0}件をコピーしました";
@@ -365,14 +368,17 @@
 "FIND A FILE" = "ファイルを探す";
 "Family photos" = "家族の写真";
 "Family picnic — West Lake.jpg" = "Family picnic — West Lake.jpg";
+"File" = "ファイル";
 "File access was refused." = "ファイルへのアクセスが拒否されました。";
 "File changed during read" = "読み取り中にファイルが変更されました";
 "File details" = "ファイルの詳細";
 "File limit" = "ファイル数の上限";
 "File options" = "ファイルのオプション";
+"File sent. Preparing to save…" = "送信済み。保存を準備中…";
 "Files" = "ファイル";
 "Files Trash" = "ファイルのゴミ箱";
 "Files access is not configured in this build." = "このビルドではファイルアプリへのアクセスが設定されていません。";
+"Files already being saved on the node cannot be cancelled." = "ノードで保存が始まったファイルはキャンセルできません。";
 "Files are still changing. Pull to refresh again shortly." = "ファイルを変更中です。しばらくしてから引き下げて更新してください。";
 "Files are stored on the hard drive of the computer running LifeDrive. They are not copied to a third-party cloud." = "ファイルはLePanを実行しているコンピュータのハードドライブに保存されます。第三者のクラウドにはコピーされません。";
 "Files integration" = "ファイルアプリ連携";
@@ -483,6 +489,7 @@
 "Just now" = "たった今";
 "KB" = "KB";
 "Keep" = "保存する";
+"Keep LifeDrive open. Background uploading is unavailable right now." = "LePanを開いたままにしてください。現在、バックグラウンドでアップロードできません。";
 "Keep the computer on" = "コンピュータの電源を入れておく";
 "Keep the whole QR code in view. Tap to focus; pinch to zoom." = "QRコード全体を画面に入れてください。タップでピントを合わせ、ピンチでズームできます。";
 "Keep this browser paired until it has been inactive for seven days. You can remove its access from My devices at any time." = "7日間使用しないとブラウザのペアリングが切れます。「マイデバイス」でいつでもアクセスを解除できます。";
@@ -599,6 +606,7 @@
 "Network discovery is unavailable. You can still enter a server manually." = "ネットワーク検索を利用できません。サーバーを手動で入力できます。";
 "Network drive connection" = "ネットワークドライブへの接続";
 "Network drives" = "ネットワークドライブ";
+"New Shared Drive" = "新しい共有ドライブ";
 "New connection" = "新規接続";
 "New device" = "新しいデバイス";
 "New folder" = "新規フォルダ";
@@ -722,6 +730,7 @@
 "Paste node identity" = "ノードIDを貼り付け";
 "Paste the invitation from your node to create your personal drive, or import an invitation from another person or one of your devices." = "ノードからの招待を貼り付けて個人ドライブを作成するか、別の人や自分のデバイスからの招待を読み込んでください。";
 "Pause" = "一時停止";
+"Paused" = "一時停止中";
 "Pending" = "保留中";
 "People on this node" = "このノードのユーザー";
 "Per page" = "表示件数";
@@ -764,7 +773,9 @@
 "Preparing backup…" = "バックアップを準備中…";
 "Preparing code…" = "コードを準備中…";
 "Preparing download…" = "ダウンロードを準備中…";
+"Preparing file…" = "ファイルを準備中…";
 "Preparing photo {0} of {1}. Downloading its original if needed…" = "写真 {0} / {1} を準備中です。必要に応じてオリジナルをダウンロードします…";
+"Preparing uploads…" = "アップロードを準備中…";
 "Preparing your backup…" = "バックアップを準備中…";
 "Preparing {0} folder{1} on LifeDrive…" = "LePanで{0}個のフォルダを準備中…";
 "Preparing…" = "準備中…";
@@ -829,8 +840,10 @@
 "Restore an item or remove it permanently." = "項目を復元するか完全に削除します。";
 "Restored just now" = "たった今復元";
 "Results for “{0}”" = "「{0}」の検索結果";
+"Resume uploads" = "アップロードを再開";
 "Retry" = "再試行";
 "Retry Files saves" = "ファイルの保存を再試行";
+"Retry uploads" = "アップロードを再試行";
 "Retrying upload automatically. {0}" = "アップロードを自動で再試行中です。{0}";
 "Return and reload" = "戻って再読み込み";
 "Revoke" = "無効にする";
@@ -875,6 +888,7 @@
 "Saved. It uploads once this phone is paired." = "保存しました。このスマートフォンをペアリングするとアップロードします。";
 "Saved. Restart the server to use the new limit." = "保存しました。新しい上限を使うにはサーバーを再起動してください。";
 "Saving in background" = "バックグラウンドで保存中";
+"Saving on your node…" = "ノードに保存中…";
 "Saving to LifeDrive…" = "LePanに保存中…";
 "Saving to Photos…" = "写真に保存中…";
 "Saving your profile in the background…" = "プロフィールをバックグラウンドで保存中…";
@@ -922,6 +936,7 @@
 "Sending" = "送信中";
 "Sending the pass…" = "認証情報を送信中…";
 "Sending to LifeDrive" = "LePanに送信中";
+"Sending · {0}%" = "送信中 · {0}%";
 "Sending…" = "送信中…";
 "Sent as {0}. It is waiting for the owner to accept it." = "{0} として送信しました。所有者の承認待ちです。";
 "Sent to that browser — it should sign in right away." = "ブラウザに送信しました。すぐにサインインします。";
@@ -1256,6 +1271,7 @@
 "Upload a file or create a folder." = "ファイルをアップロードするかフォルダを作成してください。";
 "Upload cancelled." = "アップロードをキャンセルしました。";
 "Upload complete" = "アップロード完了";
+"Upload details" = "アップロードの詳細";
 "Upload failed file again" = "失敗したファイルを再アップロード";
 "Upload files" = "ファイルをアップロード";
 "Upload is complete. The server is saving the file." = "アップロードは完了しました。サーバーでファイルを保存しています。";
@@ -1265,10 +1281,13 @@
 "Upload password copied." = "アップロード用パスワードをコピーしました。";
 "Upload photos and videos" = "写真と動画をアップロード";
 "Upload stopped. It retries when you next open LifeDrive. {0}" = "アップロードを停止しました。次回LePanを開くと再試行します。{0}";
+"Upload stopped. Tap Retry uploads." = "アップロードが停止しました。「アップロードを再試行」をタップしてください。";
 "Upload {0} file{1}" = "{0}個のファイルをアップロード";
 "Uploading {0} shared file{1}…" = "共有ファイル{0}件をアップロード中…";
 "Uploading {0} · {1}%" = "{0} をアップロード中 · {1}%";
 "Uploads" = "アップロード";
+"Uploads can continue when you lock the screen or switch apps." = "画面をロックしたり、ほかのアプリに切り替えたりしてもアップロードを続行できます。";
+"Uploads paused. Progress is saved; tap Resume uploads to continue." = "アップロードを一時停止しました。進行状況は保存されています。「アップロードを再開」をタップして続行してください。";
 "Uploads queued. You can leave the app." = "アップロードをキューに追加しました。アプリを閉じてもかまいません。";
 "Uploads stopped. They retry when you next open LifeDrive. {0}" = "アップロードを停止しました。次回LePanを開くと再試行します。{0}";
 "Use Add my device in the mobile app to create this invitation." = "モバイルアプリの「デバイスを追加」でこの招待を作成してください。";
@@ -1295,9 +1314,12 @@
 "Waiting for approval" = "承認待ち";
 "Waiting for approval on your phone…" = "スマートフォンでの承認を待っています…";
 "Waiting for iOS to allow background backup." = "iOSのバックグラウンドバックアップ許可を待っています。";
+"Waiting for iOS to allow background uploads." = "iOSがバックグラウンドアップロードを許可するのを待っています。";
 "Waiting for iOS to start background backup." = "iOSがバックグラウンドバックアップを開始するのを待っています。";
 "Waiting for your file changes to finish." = "ファイルの変更完了を待っています。";
 "Waiting to check for changes…" = "変更の確認を待っています…";
+"Waiting to retry automatically…" = "自動再試行を待機中…";
+"Waiting to start…" = "開始待ち…";
 "Waiting to upload…" = "アップロード待ち…";
 "Weekly" = "毎週";
 "Where should it go?" = "保存先はどこですか？";
@@ -1378,6 +1400,7 @@
 "{0} copies checked; {1} could not sync. Tap Sync now to retry." = "{0}件のコピーを確認し、{1}件を同期できませんでした。「今すぐ同期」で再試行してください。";
 "{0} created on LifeDrive." = "LePanに {0} を作成しました。";
 "{0} files could not be searched by contents." = "{0}個のファイルで内容を検索できませんでした。";
+"{0} files remaining" = "残り{0}ファイル";
 "{0} files sent. They are waiting for the owner to accept them." = "{0}個のファイルを送信しました。所有者の承認待ちです。";
 "{0} file{1} could not be searched: unavailable, unreadable, or over 20 MB." = "{0}個のファイルを検索できませんでした。利用不可、読み取り不可、または20 MBを超えています。";
 "{0} file{1} uploaded to LifeDrive." = "{0}個のファイルをLePanにアップロードしました。";
@@ -1431,6 +1454,7 @@
 "{0} · for {1}" = "{0} · {1}宛て";
 "{0} · the link that sent it is gone" = "{0} · このファイルの送信リンクは削除されています";
 "{0} · to {1}" = "{0} · {1}宛て";
+"{0} · {1} files remaining" = "{0} · 残り{1}ファイル";
 "{0} · {1}% · {2} / {3} bytes" = "{0} · {1}% · {2} / {3} バイト";
 "{0}: {1}. Your edited copy is retained on this phone. Tap Retry Files saves in Settings." = "{0}：{1}。編集済みのコピーはこのスマートフォンに残っています。設定の「ファイルの保存を再試行」をタップしてください。";
 "{0}Upload failed · {1}" = "{0}アップロード失敗 · {1}";

@@ -81,6 +81,28 @@ final class AppModel: ObservableObject {
     private var activeUpload: (id: UUID, task: Task<DriveObject?, Error>)?
     @Published private(set) var savingUploads: Set<UUID> = []
     private var uploadWorker: Task<Void, Never>?
+    @Published private(set) var uploadsPaused = false
+    @Published private(set) var uploadBackgroundRequested = false
+    private var uploadSessionProgress: [UUID: Double] = [:]
+    private lazy var uploadBackground: ContinuedTransferExecution = {
+        let background = ContinuedTransferExecution(.files)
+        background.didStart = { [weak self] in
+            guard let self else { return }
+            if self.uploadWorker == nil || self.uploadWorker?.isCancelled == true {
+                Task { await self.runUploads() }
+            }
+        }
+        background.didExpire = { [weak self] in
+            guard let self, let scope = self.identity?.cacheIdentity else { return }
+            // The system Stop button and expiration both preserve the queue.
+            // Never silently restart a stopped session on the next foreground.
+            self.uploadsPaused = true
+            PendingUploads.setPaused(true, scope: scope)
+            self.uploadBackgroundRequested = false
+            self.uploadWorker?.cancel()
+        }
+        return background
+    }()
     private var hasStarted = false
     @Published var sharedFileLink: SharedFileLink?
     /// Whether the setup sheet is showing, as Android's `pairing`. It opens by
@@ -347,6 +369,10 @@ final class AppModel: ObservableObject {
         }
         await autoSync.forget()
         uploadWorker?.cancel()
+        uploadBackground.finish(success: false)
+        uploadBackgroundRequested = false
+        uploadsPaused = false
+        await uploadWorker?.value
         uploadQueue = []
         if let scope = identity?.cacheIdentity { PendingUploads.forget(scope: scope) }
         SharedInbox.clear()
@@ -391,6 +417,8 @@ final class AppModel: ObservableObject {
         contentGeneration = ContentReset.generation(credential)
         listingRevision += 1; refreshSequence += 1
         foregroundRefresh?.cancel(); uploadWorker?.cancel()
+        uploadBackground.finish(success: false)
+        uploadBackgroundRequested = false
         fileChanges = [:]; objects = []; backupObjects = []; trashed = []; backupTrash = []; shares = []; pending = []
         observedTimes = [:]; persistObservedTimes()
         DriveListingCache.forget(nodeID: stored.cacheIdentity)
@@ -409,6 +437,10 @@ final class AppModel: ObservableObject {
     }
 
     private func adopt(_ stored: DeviceIdentity) async {
+        uploadWorker?.cancel()
+        uploadBackground.finish(success: false)
+        uploadBackgroundRequested = false
+        await uploadWorker?.value
         hasStarted = true
         observePhotoReceipts(false)
         cancelBackupChangeRefresh()
@@ -427,6 +459,7 @@ final class AppModel: ObservableObject {
         backupListingRequestID = nil
         noteSeen(backupObjects)
         uploadQueue = PendingUploads.load(scope: stored.cacheIdentity)
+        uploadsPaused = PendingUploads.isPaused(scope: stored.cacheIdentity)
         for index in uploadQueue.indices where (uploadQueue[index].checkpointGeneration ?? 0) != contentGeneration {
             uploadQueue[index].checkpoint = nil; uploadQueue[index].checkpointGeneration = contentGeneration
         }
@@ -522,6 +555,11 @@ final class AppModel: ObservableObject {
         }
         observePhotoReceipts(active)
         NodeConnection.shared.setActive(active)
+        if !active && !uploadBackground.isGranted {
+            // A queued request is not a grant. Its handler can resume this
+            // worker later; meanwhile retain the confirmed upload checkpoint.
+            uploadWorker?.cancel()
+        }
         if active {
             if !hasStarted { Task { await self.start() } }
             if !NodeConnection.shared.offline { scheduleForegroundRefresh() }
@@ -631,7 +669,7 @@ final class AppModel: ObservableObject {
             }
         }
         if imported > 0 {
-            showToast(L("Uploading {0} shared file{1}…", imported, imported == 1 ? "" : "s"))
+            if isForeground && !uploadsPaused { requestUploadBackground() }
         }
         await runUploads()
     }
@@ -1382,10 +1420,64 @@ final class AppModel: ObservableObject {
             }
         }
         PendingUploads.save(uploadQueue, scope: scope)
+        if !uploadQueue.isEmpty {
+            uploadsPaused = false
+            PendingUploads.setPaused(false, scope: scope)
+            requestUploadBackground()
+        }
         await runUploads()
     }
 
+    private func requestUploadBackground() {
+        guard isForeground, !uploadQueue.isEmpty, !uploadsPaused, !uploadBackground.isRequested else { return }
+        uploadSessionProgress = Dictionary(uniqueKeysWithValues: uploadQueue.map { ($0.id, 0) })
+        _ = uploadBackground.request()
+        uploadBackgroundRequested = uploadBackground.isRequested
+    }
+
+    func resumeUploads() {
+        guard let scope = identity?.cacheIdentity else { return }
+        if !uploadsPaused, let uploadWorker, !uploadWorker.isCancelled {
+            requestUploadBackground()
+            return
+        }
+        Task {
+            // Let a cancelled pass relinquish its file handle and checkpoint
+            // before a new pass asks the node for the confirmed offset.
+            await uploadWorker?.value
+            guard identity?.cacheIdentity == scope, isForeground else { return }
+            uploadsPaused = false
+            PendingUploads.setPaused(false, scope: scope)
+            requestUploadBackground()
+            await runUploads()
+        }
+    }
+
+    private func updateUploadBackground(_ id: UUID, fraction: Double, message: String) {
+        guard uploadBackground.isRequested else { return }
+        for job in uploadQueue where uploadSessionProgress[job.id] == nil { uploadSessionProgress[job.id] = 0 }
+        uploadSessionProgress[id] = fraction
+        let overall = uploadSessionProgress.values.reduce(0, +) / Double(max(1, uploadSessionProgress.count))
+        uploadBackground.update(fraction: overall, message: message)
+    }
+
     /// The main actor serializes Cancel with the final-save transition.
+    func cancelUploads() {
+        guard let scope = identity?.cacheIdentity else { return }
+        // Mark the whole cancellable set before yielding, so the worker cannot
+        // advance to another selected file while the first abort is in flight.
+        for index in uploadQueue.indices where !savingUploads.contains(uploadQueue[index].id) {
+            uploadQueue[index].cancellationRequested = true
+            transfers[uploadQueue[index].id] = nil
+        }
+        PendingUploads.save(uploadQueue, scope: scope)
+        if let activeUpload, !savingUploads.contains(activeUpload.id) { activeUpload.task.cancel() }
+        if !savingUploads.isEmpty {
+            message = L("Files already being saved on the node cannot be cancelled.")
+        }
+        Task { await runUploads() }
+    }
+
     func cancelUpload(_ id: UUID) {
         guard let scope = identity?.cacheIdentity,
               let index = uploadQueue.firstIndex(where: { $0.id == id }) else { return }
@@ -1406,6 +1498,7 @@ final class AppModel: ObservableObject {
               let index = uploadQueue.firstIndex(where: { $0.id == id }),
               uploadQueue[index].cancellationRequested != true else { throw CancellationError() }
         savingUploads.insert(id)
+        updateUploadBackground(id, fraction: 0.95, message: L("Saving {0}. Upload is complete.", uploadQueue[index].name))
         uploadQueue[index].completionRequested = true
         PendingUploads.save(uploadQueue, scope: scope)
     }
@@ -1421,11 +1514,13 @@ final class AppModel: ObservableObject {
         switch result {
         case .cancelled:
             finishUpload(job, scope: scope)
-            showToast(L("Upload cancelled."))
+            uploadSessionProgress.removeValue(forKey: job.id)
         case .saving:
             finishUpload(job, scope: scope)
+            uploadSessionProgress.removeValue(forKey: job.id)
             message = L("This file has already finished uploading. It may still be saving on the server, so it could not be cancelled.")
         case .pending:
+            message = L("Cancellation pending. It will retry when you reopen the app.")
             break // Keep the cancellation marker and handle for foreground retry.
         }
     }
@@ -1435,15 +1530,27 @@ final class AppModel: ObservableObject {
     private func runUploads() async {
         if let uploadWorker {
             await uploadWorker.value
-            return
+            // The grant can arrive while an ungranted foreground pass is
+            // unwinding. Start again only if there is still execution time.
+            guard self.uploadWorker == nil else { return }
         }
+        guard !Task.isCancelled, client != nil, !uploadQueue.isEmpty, isForeground || uploadBackground.isGranted,
+              !uploadsPaused || uploadQueue.contains(where: { $0.cancellationRequested == true }) else { return }
         let worker = Task { [weak self] in
             guard let self else { return }
             await self.drainUploads()
+            self.uploadWorker = nil
+            // A grant delivered while the foreground pass was cancelling
+            // belongs to its successor. Keep it until that pass can run.
+            let handingOff = Task.isCancelled && !self.uploadsPaused && !self.uploadQueue.isEmpty
+                && self.uploadBackground.isRequested
+            if !handingOff && (self.uploadBackground.isGranted || self.isForeground) {
+                self.uploadBackground.finish(success: self.uploadQueue.isEmpty)
+                self.uploadBackgroundRequested = false
+            }
         }
         uploadWorker = worker
         await worker.value
-        uploadWorker = nil
     }
 
     /// Sends queued files one at a time.
@@ -1458,7 +1565,9 @@ final class AppModel: ObservableObject {
         let expectedGeneration = contentGeneration
         var committed = false
         var attemptedCancellations: Set<UUID> = []
-        while let job = uploadQueue.first(where: { !attemptedCancellations.contains($0.id) }), !Task.isCancelled, scope == identity?.cacheIdentity {
+        while let job = uploadQueue.first(where: { !attemptedCancellations.contains($0.id) && (!uploadsPaused || $0.cancellationRequested == true) }),
+              !Task.isCancelled, scope == identity?.cacheIdentity, expectedGeneration == contentGeneration,
+              isForeground || uploadBackground.isGranted {
             if job.cancellationRequested == true {
                 attemptedCancellations.insert(job.id)
                 await resolveUploadCancellation(job, client: client, scope: scope)
@@ -1471,6 +1580,7 @@ final class AppModel: ObservableObject {
                 continue
             }
             transfers[job.id] = 0
+            updateUploadBackground(job.id, fraction: 0, message: L("Uploading {0} · {1}%", job.name, 0))
             defer {
                 transfers[job.id] = nil
                 activeUpload = nil
@@ -1482,11 +1592,15 @@ final class AppModel: ObservableObject {
                     checkpoint: { [weak self] checkpoint in
                         await self?.saveUploadCheckpoint(checkpoint, for: job.id, scope: scope, generation: expectedGeneration)
                     },
+                    confirmedProgress: { [weak self] done, total in
+                        await self?.confirmedUploadProgress(job.id, name: job.name, done: done, total: total,
+                                                            scope: scope, generation: expectedGeneration)
+                    },
                     beforeComplete: { [weak self] in
                         guard let self else { throw CancellationError() }
                         try await self.beginUploadSave(job.id, scope: scope, generation: expectedGeneration)
                     },
-                    progress: { fraction in
+                    progress: { [weak self] fraction in
                         Task { @MainActor [weak self] in
                             guard let self, self.contentGeneration == expectedGeneration,
                                   self.activeUpload?.id == job.id,
@@ -1520,6 +1634,7 @@ final class AppModel: ObservableObject {
                     committed = true
                 }
                 finishUpload(job, scope: scope)
+                updateUploadBackground(job.id, fraction: 1, message: L("Upload complete"))
             } catch {
                 if scope == identity?.cacheIdentity,
                    let cancelled = uploadQueue.first(where: { $0.id == job.id && $0.cancellationRequested == true }) {
@@ -1539,6 +1654,14 @@ final class AppModel: ObservableObject {
             }
         }
         if committed { await refresh(automatically: true) }
+    }
+
+    private func confirmedUploadProgress(_ id: UUID, name: String, done: Int64, total: Int64, scope: String, generation: UInt64) {
+        guard scope == identity?.cacheIdentity, generation == contentGeneration,
+              activeUpload?.id == id, !Task.isCancelled else { return }
+        let fraction = Double(done) / Double(max(1, total))
+        updateUploadBackground(id, fraction: fraction * 0.95,
+                               message: L("Uploading {0} · {1}%", name, Int(fraction * 100)))
     }
 
     private func saveUploadCheckpoint(_ checkpoint: UploadCheckpoint?, for id: UUID, scope: String, generation: UInt64) {

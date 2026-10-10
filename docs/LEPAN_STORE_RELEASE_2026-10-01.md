@@ -432,3 +432,109 @@ identical to build 59's.
 
 Approval and public availability of the Google and Apple builds remain pending.
 The web client, node and npm releases were not changed by these store submissions.
+
+## October 10 — Apple build 81 and Google Play 0.1.24 (28)
+
+Built from `b453f7e65aa69f9ed52a98ef151a93c8d5c49592` plus the current
+uncommitted mobile changes, including shared-drive browsing, QR pairing,
+thumbnail improvements and the latest upload presentation/background-transfer
+work. Existing worktree changes were preserved. No commit, push, direct APK
+publication, device installation or node/npm release was performed.
+
+Production builds and signature verification passed for both platforms;
+`git diff --check` passed. No tests were run. Physical-device verification of
+the new iOS background-transfer scheduling remains outstanding. All four iOS
+targets use **0.7.26 (81)**. Only the Google Play flavor advances to
+**0.1.24 (28)**; the direct flavor remains **0.1.23 (26)**.
+
+### Google Play
+
+The owner signed the bundle with the existing Tweet upload key. Signature
+verification confirmed the expected Fireshare / Thomas Hugo certificate,
+SHA-256 `42:B9:90:AF:10:57:F6:2B:14:02:F2:14:BC:C1:F8:87:57:64:FA:AC:9C:8A:15:D2:B7:16:02:77:6B:F2:37:39`.
+Google accepted **28 (0.1.24)** and confirmed **Changes in review** on October 10.
+Preliminary automated checks were still running at the final read, with up to
+12 minutes remaining; Google sends the change onward when those checks succeed.
+Full rollout targets all existing 178 countries/regions, with managed publishing
+off. Supported devices are unchanged. The only validation warning is missing
+native debug symbols; the ReTrace mapping is included. Release notes were saved
+in English, Simplified Chinese, Hong Kong Chinese and Traditional Chinese.
+
+- [Google publishing overview](https://play.google.com/console/u/0/developers/5409025064841357258/app/4972427127281417133/publishing)
+- Signed bundle: `/private/tmp/LePan-0.1.24-28.aab`
+- Size: 18,464,652 bytes
+- SHA-256: `34d1a4e1b55a6af498e401758617a5b104e97fa72286a9a6696e0b917050e34d`
+- Build log: `/private/tmp/lepan-google-28-build.log`
+- Confirmation: `/private/tmp/lepan-google-review-0.1.24-28-20261010.jpg`
+
+### Apple App Store
+
+Xcode confirmed upload success at **15:52 Asia/Taipei**. Build 81 processed as
+**Ready to Submit**, without a new export-compliance prompt. After the owner's
+explicit approval, build 59's pending submission was cancelled, losing its
+queue position, and build 81 replaced it. English, Simplified Chinese and
+Traditional Chinese release notes were updated while preserving the prior
+items. Reviewer access and the private attachment were preserved. Automatic
+release to all users after approval remains selected.
+
+Apple confirmed **Waiting for Review** for **0.7.26 (81)** at **15:57 Asia/Taipei**
+on October 10. Submission ID: `4ff56d7a-3357-4e11-ae74-fce957f4e921`.
+Approval and public availability of both new builds remain pending.
+
+- [Apple submission](https://appstoreconnect.apple.com/apps/6814447480/distribution/reviewsubmissions/details/4ff56d7a-3357-4e11-ae74-fce957f4e921)
+- Archive: `/private/tmp/LePan-store-0.7.26-81.xcarchive`
+- Archive log: `/private/tmp/lepan-store-81-archive.log`
+- Upload log: `/private/tmp/lepan-store-81-upload.log`
+- Confirmation: `/private/tmp/lepan-apple-review-build81-20261010.jpg`
+- Mobile source hashes: `/private/tmp/lepan-store-20261010-source-sha256.json`
+- Submitted release notes: `/private/tmp/lepan-store-20261010-release-notes.json`
+
+### Apple review-status support request
+
+At the owner's request on October 10, sent an App Review Status inquiry through
+Apple Developer Support asking for prompt review of version 0.7.26 (81), and
+whether any blocker or further information was outstanding. The message
+describes the first September 30 submission and subsequent replacement builds,
+explicitly acknowledging that replacement resets the review-queue position.
+It identifies the current October 10 submission without claiming build 81 has
+been waiting since September 30. No private reviewer credential was included.
+
+Apple confirmed receipt with **case ID `102992112096`** and said it would reply
+as soon as possible. This is receipt of a support inquiry, not confirmation of
+expedited review or app approval.
+
+- Message: `/private/tmp/lepan-apple-support-102992112096-message.txt`
+- Confirmation: `/private/tmp/lepan-apple-support-102992112096-20261010.jpg`
+
+### App Store description updated while waiting for review
+
+Added a Shared Drive paragraph to the main App Store descriptions in English,
+Simplified Chinese and Traditional Chinese. It describes SMB server discovery
+through the node, shared-folder browsing, previews and downloads, and the
+read-only access and permission requirements. The existing description text
+and release notes were preserved. All three saved descriptions were verified
+after reloading the page.
+
+The existing submission `4ff56d7a-3357-4e11-ae74-fce957f4e921` still showed
+**Waiting for Review**, with the original October 10 **15:57 Asia/Taipei**
+submission time. Build 81 was not withdrawn or resubmitted.
+
+- Descriptions: `/private/tmp/lepan-apple-descriptions-20261010.json`
+- Confirmation: `/private/tmp/lepan-apple-shared-drive-description-20261010.jpg`
+
+### Google Play full descriptions saved, submission deferred
+
+Added Shared Drive access to the default listing's full descriptions in English
+(en-US), Simplified Chinese (zh-CN), Traditional Chinese (zh-TW), and Hong Kong
+Chinese (zh-HK). The additions describe SMB discovery through the node,
+shared-folder browsing, previews, downloads, and read-only access requirements.
+Other description text, short descriptions and graphics were preserved.
+
+Google confirmed all four changes were saved and ready to send for review.
+Attempting submission displayed: “Sending this now will cancel and restart
+this review, which adds to your wait time.” Cancelled that dialog; the text
+changes remain **not yet submitted**, while build **28 (0.1.24)** remains
+**in review**. Owner choice is pending before restarting that review.
+
+- Descriptions: `/private/tmp/lepan-google-shared-drive-descriptions-20261010.json`
+- Confirmation: `/private/tmp/lepan-google-description-saved-20261010.jpg`

@@ -20,15 +20,66 @@ installed in the paired iPhone 17 simulator; see its
 
 ## Files
 
-Manual uploads appear in Files in both grid and list layouts, including items
-waiting in the queue. Each item has a **Cancel** button until final saving begins.
-Cancelling first saves a cancellation marker and stops the active request. The
-job and staged copy are removed only after the server confirms cancellation.
-Uncertain replies stay pending and are checked again when the app returns to the
-foreground, without resuming the upload; other queued items continue. If the
-server already accepted the file, the app explains that it is saving instead of
-claiming cancellation. Interrupted uploads that were not cancelled still resume
-normally.
+Submitting files leaves the Files browser unchanged until saved files arrive.
+iOS provides the upload progress display; neither grid nor list adds an upload
+queue, status text, progress bar, Cancel button or submission toast. Existing
+files and the normal empty-folder state remain visible while uploads run.
+
+On iOS 26 or later, selecting Files uploads (including newly imported shares)
+requests Apple's `BGContinuedProcessingTask`. Once granted, the complete
+chunk-and-finalize loop continues when the screen locks or another app opens.
+Files and backups use independent instances of `ContinuedTransferExecution`
+and distinct permitted identifier prefixes.
+The system progress display advances with node-confirmed bytes and reserves
+the final portion for saving the file. Staged files and queue metadata use
+protection until first device unlock so locking does not block later chunks.
+
+System Stop or expiration pauses the Files queue, keeps its checkpoints and
+persists that pause across reopening. The Files overflow menu has no upload
+Cancel or Resume actions. Routine foreground visits never request new system
+jobs.
+The app shows no successful-upload or successful-cancellation toast; confirmed
+files appear in the browser and failures retain their error messages.
+Older iOS versions or a refused grant keep the foreground/resume behavior.
+Force-quitting stops this worker; it cannot upload indefinitely after the app
+process ends, and expired server handles restart from zero. This uses continued
+processing for the existing authenticated chunk protocol, not the backup-only
+background URLSession transport, and requires no node API change.
+
+Physical-device verification of granting, screen lock, system Stop and resume
+is still required; a successful compilation alone does not verify iOS scheduling.
+See [Apple's continued-processing documentation](https://developer.apple.com/documentation/backgroundtasks/bgcontinuedprocessingtask).
+
+The signed Release build **0.7.26 (75)** was installed in place on **cPhone
+(iPhone 13)** on 2026-10-09. Device inventory confirmed build 75 after installation;
+the simulator/device builds and signature verification passed. Build 75 was set
+with a `CURRENT_PROJECT_VERSION=75` build override. No tests or live background
+uploads were run; the physical-device scheduling checks above remain pending.
+
+Build **0.7.26 (76)** was subsequently installed and confirmed on cPhone on
+2026-10-09, using the same build override. That build showed **Sending** instead
+of an in-app progress bar; the system background progress display remains.
+The signed device build and signature verification passed; no tests were run.
+
+Build **0.7.26 (77)** was installed and confirmed on cPhone on 2026-10-09.
+It removes the remaining in-app upload rows, status messages and submission
+toast, leaving progress to iOS. Recovery for paused/stopped uploads is available
+only in the Files overflow menu. The signed device build, signature verification
+and static checks passed; no tests or live upload checks were run.
+
+Build **0.7.26 (78)** was installed and confirmed on cPhone on 2026-10-09.
+It adds **Cancel uploads** to the Files menu and keeps successful cancellation
+silent. The device build and signature verification passed. No tests or live
+cancellation checks were run.
+
+Build **0.7.26 (79)** removes the Cancel and Resume upload actions from the Files
+overflow menu. The signed device build passed and installation on cPhone
+succeeded on 2026-10-09. No tests or live upload checks were run.
+
+Build **0.7.26 (80)** was installed and confirmed on cPhone on 2026-10-09.
+It renames the Files corner-menu action to **New Shared Drive**, with translations
+in all four languages. The device build and signature verification passed;
+no tests were run.
 
 ### Network drives (iOS first)
 
@@ -49,7 +100,7 @@ checks passed; no automated tests were run. Uninterrupted Wi-Fi/mobile handoff
 during an active transfer and throughput remain unverified. See the
 [remote shared-drive design and verification](../../docs/LIFEDRIVE_REACHING_A_NODE.md#remote-shared-drives-through-the-node-ios-2026-10-06).
 
-In Files, the corner menu has **New connection** immediately below **New folder**.
+In Files, the corner menu has **New Shared Drive** immediately below **New folder**.
 It opens a sheet that automatically searches the node's LAN for reachable SMB
 servers. A server shortcut fills the address and immediately finds shares using
 the current sign-in option when credentials are ready. A single share is selected

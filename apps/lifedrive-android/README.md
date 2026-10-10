@@ -225,13 +225,15 @@ videos and other files, with multiple selection supported.
 Files uploads are stored as individual WorkManager jobs, outside the screen's
 busy state. Picker read access is retained until a private durable copy is ready.
 Jobs survive navigation and app process recreation, wait for connectivity, and
-retain confirmed upload offsets. As on iOS, there is no pause or manual resume:
-every queued job restarts when LifeDrive returns to the foreground, including jobs
+retain confirmed upload offsets. Every queued job restarts when LifeDrive returns to the foreground, including jobs
 that exhausted their automatic retries. Failed jobs waiting in retry backoff get
 a fresh attempt on return; active transfers and newly queued work are kept.
 Saved payloads and upload checkpoints remain available across these retries.
-Tap **Uploads** in the progress bar to cancel an individual active or waiting
-item; the upload notification also offers **Cancel**. Cancellation is recorded
+The status banner shows a separate filename and status/percentage line, a
+determinate bar while sending, and a direct **Cancel** button for the displayed
+file. It has no separate **Uploads** button. Tap the banner's text/progress area
+to inspect the queue, cancel another waiting item or retry stopped uploads;
+the upload notification also offers **Cancel**. Cancellation is recorded
 without waiting for the batch-copy queue and checked before each chunk and the
 final save request. The transition to saving and the cancellation marker share
 one gate: after saving starts, Cancel is removed from the row and notification.
@@ -241,10 +243,54 @@ The app checks the server's abort response: `aborted` confirms cancellation;
 on the drive. An uncertain response keeps the cancellation marker and checkpoint,
 shows cancellation pending, and retries the abort on foregrounding. It never
 resumes that upload. Other queued uploads continue.
+
+Upload status uses explicit waiting, preparing, sending, saving, automatic-retry,
+stopped and cancellation-pending phases. WorkManager can have several running
+workers waiting for the transfer lock, so its RUNNING state alone never means
+bytes are being sent. The banner follows the active file, names it and shows the
+remaining file count; waiting, retrying and stopped jobs do not spin. The Uploads
+dialog and active-file notification use the same localized phase wording. Only
+the worker holding the transfer lock posts a progress notification.
+Submitting files or draining shared files does not also show an initial
+"adding", "queued" or "uploading shared files" toast.
+
+Sending percentage measures confirmed bytes. At the end of sending, **Saving on
+your node…** replaces the percentage until the node confirms the saved file.
+Only a worker that actually saved a file triggers a silent listing refresh;
+successful upload and cancellation do not emit a toast. Failed or retrying uploads expose **Retry uploads**, with the last
+error in the dialog instead of using it as the banner status. Automatic retry
+and retained upload checkpoints are unchanged.
+
+The direct release **0.1.23 (26)** with these status changes was installed in
+place on **Mate30** on 2026-10-09. The release build and static release analysis
+passed, and its local development signing certificate matched the installed app.
+The installed APK SHA-256 was confirmed as
+`c4e510573b3c62549a73c1241cc246043c8def7d1d9a8653b5cc9bf517bdf3a7`.
+The original installation time was retained and the updated app is non-debuggable.
+This is a same-version local refresh, not a published direct-update release.
+No tests or live upload checks were run.
+
+A subsequent same-version direct refresh on Mate30 on 2026-10-09 removed the
+initial upload toasts for selected and shared files. Its installed APK matched
+SHA-256 `2eca1fa629da38b8cd24cdfbe949aa0f9e9055a42ceb2fd2ee14cb4929bfd416`.
+The release build and signature verification passed; no tests were run.
+
+The visible-progress/direct-Cancel revision, including silent upload completion,
+was installed on Mate30 on 2026-10-09 as direct **0.1.23 (26)**. The installed APK
+matched SHA-256 `e7eda0b335e2bce15451f0ad166dbfb5680e5a1ba5d5af735e29496ca3c28eb4`.
+The original installation time was retained. The direct release build and
+signature verification passed; no tests or live upload checks were run.
+
+The **New Shared Drive** menu-label update was installed on Mate30 on 2026-10-09
+as direct **0.1.23 (26)**. The installed APK matched SHA-256
+`4ba6d6d7a8c3dcf973396e2f22991f906cb4d5fcf8f53afcc2a7075f0113a32c`.
+The direct release build and signature verification passed; no tests were run.
+
 The Android share receiver shows **Preparing…** only while securing access to
 the incoming file or copying it from the sending app. Once WorkManager has
-accepted the upload, it says **Uploads queued. You can leave the app.** and
-closes the share screen. Uploads into `Shared/<sending app>` then continue
+accepted the upload, it closes the share screen without a success toast.
+Errors and the unpaired-device handoff still explain what needs attention.
+Uploads into `Shared/<sending app>` then continue
 through the same background worker as uploads selected in Files.
 Photos and selected-folder backups are separate jobs with the configured Wi-Fi
 policy. Changing or stopping backup jobs does not cancel manual Files uploads.

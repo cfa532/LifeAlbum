@@ -202,13 +202,14 @@ class UploadWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
         ?: error(L("The active identity changed"))
 
     private var saving = false
-    private fun notification(status: String, progress: Int): android.app.Notification {
+    private var filename = L("File")
+    private fun notification(phase: UploadPhase, progress: Int): android.app.Notification {
         val manager = applicationContext.getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(NotificationChannel("uploads", L("LifeDrive uploads"), NotificationManager.IMPORTANCE_LOW))
         val open = PendingIntent.getActivity(applicationContext, 0, Intent(applicationContext, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val note = NotificationCompat.Builder(applicationContext, "uploads").setSmallIcon(R.drawable.ic_lifedrive)
-            .setContentTitle("${L("LifeDrive")} · ${L("Uploads")}").setContentText(status).setContentIntent(open)
-            .setOngoing(true).setOnlyAlertOnce(true).setProgress(100, progress, progress == 0)
+            .setContentTitle(filename).setContentText(phase.status(progress)).setContentIntent(open)
+            .setOngoing(true).setOnlyAlertOnce(true).setProgress(100, progress, phase != UploadPhase.SENDING)
         if (!saving) note.addAction(0, L("Cancel"), PendingIntent.getBroadcast(applicationContext, id.hashCode(),
                 Intent(applicationContext, CancelUploadReceiver::class.java)
                     .setData(Uri.parse("lifedrive://cancel-upload/$account/$jobID"))
@@ -216,9 +217,11 @@ class UploadWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
         return note.build()
     }
-    private suspend fun report(status: String, progress: Int = 0) {
-        setProgress(workDataOf("status" to status, "cancellable" to !saving))
-        postTransferNotification(applicationContext, id.hashCode(), notification(status, progress))
+    private suspend fun report(phase: UploadPhase, progress: Int = 0) {
+        setProgress(workDataOf("phase" to phase.name, "percent" to progress, "cancellable" to !saving))
+        // Waiting workers do not each post a spinning notification. Only the
+        // worker holding the transfer lock is preparing/sending/saving a file.
+        if (phase.active) postTransferNotification(applicationContext, id.hashCode(), notification(phase, progress))
     }
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
@@ -228,7 +231,8 @@ class UploadWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
         if (!metadata.exists() || File(directory, ".cancelled").exists()) return@withContext Result.success()
         try {
             val held = credential()
-            report(L("Waiting to upload…"))
+            report(UploadPhase.WAITING)
+            var uploaded = false
             val finished = withTimeoutOrNull(8 * 60_000L) { Uploads.transferLock.withLock {
                 Uploads.jobLock(account, jobID).withLock job@ {
                     // A replaced retry can finish before cancellation reaches it.
@@ -236,7 +240,8 @@ class UploadWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
                     if (!metadata.exists() || File(directory, ".cancelled").exists()) return@job
                     File(directory, ".last-error").delete()
                     val job = JSONObject(metadata.readText())
-                    report("Preparing ${job.getString("name")}…")
+                    filename = job.getString("name")
+                    report(UploadPhase.PREPARING)
                     val file = Uploads.preparePayload(applicationContext, directory, job)
                     Uploads.releaseCopiedGrants(applicationContext, account)
                     credential()
@@ -245,27 +250,27 @@ class UploadWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
                         beforeComplete = {
                             Uploads.beginFinalizing(applicationContext, account, jobID, id.toString())
                             saving = true
-                            report(L("Saving {0}. Upload is complete.", file.name), 100)
+                            report(UploadPhase.SAVING)
                         }) { done, total ->
                         credential()
                         if (File(directory, ".cancelled").exists()) throw CancellationException("Upload cancelled")
-                        report(L("Uploading {0} · {1}%", file.name, percent(done, total)), percent(done, total))
+                        report(UploadPhase.SENDING, percent(done, total))
                     }
                     credential()
+                    uploaded = true
                     directory.deleteRecursively()
                     applicationContext.contentResolver.notifyChange(android.provider.DocumentsContract.buildRootsUri("${applicationContext.packageName}.documents"), null)
                 }
             }; true }
-            if (finished == true) Result.success() else Result.retry()
+            if (finished == true) Result.success(workDataOf("uploaded" to uploaded)) else Result.retry()
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) {
             val retry = runAttemptCount < 5 && e !is SecurityException && e !is IllegalArgumentException && runCatching { credential() }.isSuccess
             val reason = e.message.orEmpty().take(300)
-            val status = if (retry) L("Retrying upload automatically. {0}", reason) else L("Upload stopped. It retries when you next open LifeDrive. {0}", reason)
             // Keep the reason when WorkManager clears transient progress between retries.
             if (directory.exists()) runCatching { File(directory, ".last-error").writeText(reason) }
-            setProgress(workDataOf("status" to status))
-            if (retry) Result.retry() else Result.failure(workDataOf("status" to status))
+            setProgress(workDataOf("phase" to if (retry) UploadPhase.RETRYING.name else UploadPhase.STOPPED.name))
+            if (retry) Result.retry() else Result.failure()
         } finally {
             Uploads.endFinalizing(account, jobID, id.toString())
             applicationContext.getSystemService(NotificationManager::class.java).cancel(id.hashCode())

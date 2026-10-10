@@ -137,7 +137,7 @@ final class AutoSync: ObservableObject {
     /// the setting.
     private var userRequestedPass = false
     private var userWrites = 0
-    private let background = BackupBackgroundExecution()
+    private let background = ContinuedTransferExecution()
     private var backgroundStopped = false
     private var scheduledCompletion: ((Bool) -> Void)?
     private let reminders = BackupReminders()

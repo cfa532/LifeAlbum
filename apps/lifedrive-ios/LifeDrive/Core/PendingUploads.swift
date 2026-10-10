@@ -7,7 +7,7 @@ import Foundation
 /// backgrounded app, the transfer fails, and the node's half-written staging
 /// object was abandoned. Each file is now a saved job with its own copy of the
 /// bytes and the checkpoint the upload last confirmed, so the same transfer
-/// continues when the app is back in the foreground.
+/// continues under a background execution grant or when the app is reopened.
 struct PendingUpload: Codable, Identifiable, Sendable {
     let id: UUID
     let parentPath: String
@@ -40,13 +40,30 @@ enum PendingUploads {
 
     static func load(scope: String) -> [PendingUpload] {
         guard let data = try? Data(contentsOf: index(scope: scope)) else { return [] }
-        return (try? JSONDecoder().decode([PendingUpload].self, from: data)) ?? []
+        let uploads = (try? JSONDecoder().decode([PendingUpload].self, from: data)) ?? []
+        // Upgrade copies staged by versions that inherited a provider's
+        // complete protection. These jobs can now continue after screen lock.
+        for upload in uploads {
+            try? FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
+                                                  ofItemAtPath: stagedFile(upload, scope: scope).path)
+        }
+        return uploads
     }
 
     static func save(_ uploads: [PendingUpload], scope: String) {
         let url = index(scope: scope)
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        if let data = try? JSONEncoder().encode(uploads) { try? data.write(to: url, options: .atomic) }
+        if let data = try? JSONEncoder().encode(uploads) {
+            try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        }
+    }
+
+    static func isPaused(scope: String) -> Bool {
+        UserDefaults.standard.bool(forKey: "uploads-paused-" + root(scope: scope).lastPathComponent)
+    }
+
+    static func setPaused(_ paused: Bool, scope: String) {
+        UserDefaults.standard.set(paused, forKey: "uploads-paused-" + root(scope: scope).lastPathComponent)
     }
 
     /// Copies a picked file into the job's own folder. A photo from the library
@@ -55,8 +72,18 @@ enum PendingUploads {
     static func stage(_ source: URL, into parentPath: String, kind: String, scope: String) throws -> PendingUpload {
         let upload = PendingUpload(id: UUID(), parentPath: parentPath, name: source.lastPathComponent, kind: kind, checkpoint: nil, completionRequested: false)
         let destination = stagedFile(upload, scope: scope)
-        try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try FileManager.default.copyItem(at: source, to: destination)
+        try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true,
+            attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
+        do {
+            try FileManager.default.copyItem(at: source, to: destination)
+            // Provider copies can retain complete protection, which prevents
+            // the worker reading subsequent chunks after the phone locks.
+            try FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
+                                                 ofItemAtPath: destination.path)
+        } catch {
+            discard(upload, scope: scope)
+            throw error
+        }
         return upload
     }
 
@@ -65,6 +92,7 @@ enum PendingUploads {
     }
 
     static func forget(scope: String) {
+        UserDefaults.standard.removeObject(forKey: "uploads-paused-" + root(scope: scope).lastPathComponent)
         try? FileManager.default.removeItem(at: root(scope: scope))
     }
 }

@@ -95,6 +95,7 @@
 "Background backup is requested." = "已请求后台备份。";
 "Background backup needs iOS 26 or later. Keep LifeDrive open on this iPhone." = "后台备份需要 iOS 26 或更高版本。请在此 iPhone 上保持乐盘打开。";
 "Background backup stopped. Progress is saved; tap Sync now to continue." = "后台备份已停止，进度已保存。点按“立即同步”继续。";
+"Background uploads need iOS 26 or later. Keep LifeDrive open on this iPhone." = "后台上传需要 iOS 26 或更新版本。请在此 iPhone 上保持乐盘打开。";
 "Backup Trash" = "备份回收站";
 "Backup can continue when you lock the screen or switch apps." = "锁屏或切换应用时，备份仍可继续。";
 "Backup paused. Open LifeDrive to resume the unfinished upload." = "备份已暂停。打开乐盘以继续未完成的上传。";
@@ -120,6 +121,7 @@
 "Camera access is needed to scan the pairing code." = "需要相机权限才能扫描配对码。";
 "Camera unavailable" = "相机不可用";
 "Cancel" = "取消";
+"Cancel uploads" = "取消上传";
 "Cancel {0}" = "取消 {0}";
 "Cancellation pending. It will retry when you reopen the app." = "正在等待取消确认。重新打开应用时会重试取消。";
 "Cancellation pending. Return to this page to retry." = "正在等待取消确认。返回此页面时会重试取消。";
@@ -207,6 +209,7 @@
 "Connecting to your node for {0}…" = "正在为 {0} 连接节点…";
 "Connecting to your node…" = "正在连接节点…";
 "Connecting…" = "正在连接…";
+"Continue in background" = "在后台继续";
 "Copied" = "已复制";
 "Copied to {0}" = "已复制到 {0}";
 "Copied {0} items" = "已复制 {0} 个项目";
@@ -365,14 +368,17 @@
 "FIND A FILE" = "查找文件";
 "Family photos" = "家庭照片";
 "Family picnic — West Lake.jpg" = "Family picnic — West Lake.jpg";
+"File" = "文件";
 "File access was refused." = "文件访问被拒绝。";
 "File changed during read" = "读取期间文件发生更改";
 "File details" = "文件详情";
 "File limit" = "文件数量上限";
 "File options" = "文件选项";
+"File sent. Preparing to save…" = "文件已发送，正在准备保存…";
 "Files" = "文件";
 "Files Trash" = "文件回收站";
 "Files access is not configured in this build." = "此版本尚未配置“文件”访问。";
+"Files already being saved on the node cannot be cancelled." = "已在节点上开始保存的文件无法取消。";
 "Files are still changing. Pull to refresh again shortly." = "文件仍在更改，请稍后再次下拉刷新。";
 "Files are stored on the hard drive of the computer running LifeDrive. They are not copied to a third-party cloud." = "文件存储在运行乐盘的电脑硬盘上，不会复制到第三方云端。";
 "Files integration" = "文件集成";
@@ -483,6 +489,7 @@
 "Just now" = "刚刚";
 "KB" = "KB";
 "Keep" = "保留";
+"Keep LifeDrive open. Background uploading is unavailable right now." = "请保持乐盘打开。目前无法在后台上传。";
 "Keep the computer on" = "保持电脑开机";
 "Keep the whole QR code in view. Tap to focus; pinch to zoom." = "将整个二维码放入画面。轻点对焦，双指缩放。";
 "Keep this browser paired until it has been inactive for seven days. You can remove its access from My devices at any time." = "浏览器会保持配对，连续七天未使用后过期。可随时在“我的设备”中移除其访问权限。";
@@ -599,6 +606,7 @@
 "Network discovery is unavailable. You can still enter a server manually." = "网络发现暂不可用。您仍可手动输入服务器。";
 "Network drive connection" = "网络驱动器连接";
 "Network drives" = "网络驱动器";
+"New Shared Drive" = "新建共享盘";
 "New connection" = "新建连接";
 "New device" = "新设备";
 "New folder" = "新建文件夹";
@@ -722,6 +730,7 @@
 "Paste node identity" = "粘贴节点身份";
 "Paste the invitation from your node to create your personal drive, or import an invitation from another person or one of your devices." = "粘贴节点提供的邀请以创建个人网盘，或导入他人或你的其他设备提供的邀请。";
 "Pause" = "暂停";
+"Paused" = "已暂停";
 "Pending" = "待处理";
 "People on this node" = "此节点上的用户";
 "Per page" = "每页";
@@ -764,7 +773,9 @@
 "Preparing backup…" = "正在准备备份…";
 "Preparing code…" = "正在准备配对码…";
 "Preparing download…" = "正在准备下载…";
+"Preparing file…" = "正在准备文件…";
 "Preparing photo {0} of {1}. Downloading its original if needed…" = "正在准备第 {0} / {1} 张照片，必要时将下载原件…";
+"Preparing uploads…" = "正在准备上传…";
 "Preparing your backup…" = "正在准备你的备份…";
 "Preparing {0} folder{1} on LifeDrive…" = "正在乐盘上准备 {0} 个文件夹…";
 "Preparing…" = "正在准备…";
@@ -829,8 +840,10 @@
 "Restore an item or remove it permanently." = "恢复项目或永久删除。";
 "Restored just now" = "刚刚恢复";
 "Results for “{0}”" = "“{0}”的搜索结果";
+"Resume uploads" = "继续上传";
 "Retry" = "重试";
 "Retry Files saves" = "重试文件保存";
+"Retry uploads" = "重试上传";
 "Retrying upload automatically. {0}" = "正在自动重试上传。{0}";
 "Return and reload" = "返回并重新加载";
 "Revoke" = "撤销";
@@ -875,6 +888,7 @@
 "Saved. It uploads once this phone is paired." = "已保存，此手机配对后会上传。";
 "Saved. Restart the server to use the new limit." = "已保存，重启服务器以使用新上限。";
 "Saving in background" = "正在后台保存";
+"Saving on your node…" = "正在保存到你的节点…";
 "Saving to LifeDrive…" = "正在保存到乐盘…";
 "Saving to Photos…" = "正在保存到照片…";
 "Saving your profile in the background…" = "正在后台保存个人资料…";
@@ -922,6 +936,7 @@
 "Sending" = "正在发送";
 "Sending the pass…" = "正在发送通行凭证…";
 "Sending to LifeDrive" = "正在发送到乐盘";
+"Sending · {0}%" = "正在发送 · {0}%";
 "Sending…" = "正在发送…";
 "Sent as {0}. It is waiting for the owner to accept it." = "已作为 {0} 发送，等待所有者接收。";
 "Sent to that browser — it should sign in right away." = "已发送到该浏览器，应会立即登录。";
@@ -1256,6 +1271,7 @@
 "Upload a file or create a folder." = "上传文件或创建文件夹。";
 "Upload cancelled." = "上传已取消。";
 "Upload complete" = "上传完成";
+"Upload details" = "上传详情";
 "Upload failed file again" = "重新上传失败的文件";
 "Upload files" = "上传文件";
 "Upload is complete. The server is saving the file." = "上传已完成。服务器正在保存文件。";
@@ -1265,10 +1281,13 @@
 "Upload password copied." = "上传密码已复制。";
 "Upload photos and videos" = "上传照片和视频";
 "Upload stopped. It retries when you next open LifeDrive. {0}" = "上传已停止，下次打开乐盘时会重试。{0}";
+"Upload stopped. Tap Retry uploads." = "上传已停止。轻点“重试上传”。";
 "Upload {0} file{1}" = "上传 {0} 个文件";
 "Uploading {0} shared file{1}…" = "正在上传 {0} 个分享文件…";
 "Uploading {0} · {1}%" = "正在上传 {0} · {1}%";
 "Uploads" = "上传";
+"Uploads can continue when you lock the screen or switch apps." = "锁定屏幕或切换应用后，上传仍可继续。";
+"Uploads paused. Progress is saved; tap Resume uploads to continue." = "上传已暂停，进度已保存。轻点“继续上传”即可继续。";
 "Uploads queued. You can leave the app." = "上传已加入队列，可以离开应用。";
 "Uploads stopped. They retry when you next open LifeDrive. {0}" = "上传已停止，下次打开乐盘时会重试。{0}";
 "Use Add my device in the mobile app to create this invitation." = "请在移动应用中使用“添加我的设备”创建此邀请。";
@@ -1295,9 +1314,12 @@
 "Waiting for approval" = "等待批准";
 "Waiting for approval on your phone…" = "正在等待手机批准…";
 "Waiting for iOS to allow background backup." = "正在等待 iOS 允许后台备份。";
+"Waiting for iOS to allow background uploads." = "正在等待 iOS 允许后台上传。";
 "Waiting for iOS to start background backup." = "正在等待 iOS 开始后台备份。";
 "Waiting for your file changes to finish." = "正在等待文件更改完成。";
 "Waiting to check for changes…" = "等待检查更改…";
+"Waiting to retry automatically…" = "等待自动重试…";
+"Waiting to start…" = "等待开始…";
 "Waiting to upload…" = "等待上传…";
 "Weekly" = "每周";
 "Where should it go?" = "保存到哪里？";
@@ -1378,6 +1400,7 @@
 "{0} copies checked; {1} could not sync. Tap Sync now to retry." = "已检查 {0} 个副本，{1} 个无法同步。点按“立即同步”重试。";
 "{0} created on LifeDrive." = "已在乐盘上创建 {0}。";
 "{0} files could not be searched by contents." = "{0} 个文件无法搜索内容。";
+"{0} files remaining" = "剩余 {0} 个文件";
 "{0} files sent. They are waiting for the owner to accept them." = "已发送 {0} 个文件，等待所有者接收。";
 "{0} file{1} could not be searched: unavailable, unreadable, or over 20 MB." = "{0} 个文件无法搜索：不可用、不可读或超过 20 MB。";
 "{0} file{1} uploaded to LifeDrive." = "已上传 {0} 个文件到乐盘。";
@@ -1431,6 +1454,7 @@
 "{0} · for {1}" = "{0} · 用于 {1}";
 "{0} · the link that sent it is gone" = "{0} · 发送此文件的链接已不存在";
 "{0} · to {1}" = "{0} · 至 {1}";
+"{0} · {1} files remaining" = "{0} · 剩余 {1} 个文件";
 "{0} · {1}% · {2} / {3} bytes" = "{0} · {1}% · {2} / {3} 字节";
 "{0}: {1}. Your edited copy is retained on this phone. Tap Retry Files saves in Settings." = "{0}：{1}。编辑后的副本保留在此手机上。请在设置中点按“重试文件保存”。";
 "{0}Upload failed · {1}" = "{0}上传失败 · {1}";

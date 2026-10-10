@@ -356,8 +356,9 @@ actor DriveClient {
 
     /// Uploads one file in chunks, growing or shrinking them by how fast the
     /// last one went. The staging MiMei is marked with a fresh token so two
-    /// uploads at once cannot share one. Manual uploads abort on failure;
-    /// backups can persist a checkpoint and resume a device-bound handle.
+    /// uploads at once cannot share one. Queued Files uploads and backups
+    /// persist checkpoints and resume a device-bound handle; callers without
+    /// checkpoint storage abort on failure.
     func upload(_ fileURL: URL, into parentPath: String, kind: String,
                 replacingContentID: String? = nil,
                 validateAccess: @Sendable () throws -> Void = {},
@@ -503,9 +504,9 @@ actor DriveClient {
             progress(1)
             return completed["object"].flatMap { tagged($0) }
         } catch {
-            // Backups retain their device-bound handle across suspension and
+            // Queued uploads retain their device-bound handle across suspension and
             // network failures. The next pass reconciles the confirmed offset;
-            // unused handles expire on the node. Manual uploads still abort.
+            // unused handles expire on the node. Uncheckpointed uploads abort.
             if household != nil && checkpoint != nil { throw error }
             // A cancelled URLSession task cannot send its own abort. Drain an
             // independent cleanup before sign-out or the next upload proceeds.

@@ -93,11 +93,10 @@ type runtime struct {
 	messages struct {
 		PullMsg func(string, int) (map[string]any, error)
 	}
-	// Guards `sessions` alone. Requests no longer hold the service lock across
-	// a Leither call, so two of them can be logging in at the same time, and a
-	// Go map does not survive that.
+	// Guards the session and login-lock maps, never a Leither call.
 	sessionsMu      sync.Mutex
 	sessions        map[string]session
+	loginLocks      map[string]*sync.Mutex
 	storageMu       sync.Mutex
 	uploadBackupsMu sync.Mutex
 	uploadBackups   map[string]*uploadBackupJob
@@ -258,6 +257,24 @@ func (rt *runtime) forgetSession(u *user, sid string) {
 }
 
 func (rt *runtime) login(u *user) (string, error) {
+	// Files, backups and previews can arrive together after a session expires.
+	// Serialize the whole login for this user, including the cache check:
+	// gencert/signppt share authority.ca and login.ppt, and racing writers can
+	// truncate or remove another request's passport before LoginWithPPT reads it.
+	// Other users and requests using the session map must remain independent.
+	rt.sessionsMu.Lock()
+	if rt.loginLocks == nil {
+		rt.loginLocks = map[string]*sync.Mutex{}
+	}
+	gate := rt.loginLocks[u.ID]
+	if gate == nil {
+		gate = &sync.Mutex{}
+		rt.loginLocks[u.ID] = gate
+	}
+	rt.sessionsMu.Unlock()
+	gate.Lock()
+	defer gate.Unlock()
+
 	// Reuse the session until it actually expires. Signing a passport and
 	// logging in again costs two lpki subprocesses and a round trip, and the
 	// old code could only discover an expired session by spending a request to

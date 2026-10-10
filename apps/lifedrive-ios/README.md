@@ -18,6 +18,17 @@ for the household browser flow. The Synced browser build from `05c0a73` is
 installed in the paired iPhone 17 simulator; see its
 [verification record](../../docs/LIFEDRIVE_SYNC_BROWSER_SIMULATOR_2026-09-10.md).
 
+## Startup login recovery
+
+Household reads, including opening the drive, retry once after two seconds when
+the account service returns `Leither user login failed`. The retry signs a new
+request nonce and respects cancellation. Writes, enrollment and other errors
+are not retried by this policy, and a repeated login failure still reaches the
+caller. The node remains reachable; this response is not an offline condition.
+This helps with older nodes while the per-user session-renewal fix in the
+identity service is rolled out. Both changes require their respective updated
+app/service builds and have not yet been verified on a physical iPhone.
+
 ## Files
 
 Submitting files leaves the Files browser unchanged until saved files arrive.

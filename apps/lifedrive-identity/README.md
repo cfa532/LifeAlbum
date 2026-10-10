@@ -18,6 +18,13 @@ contract; dated deployment and failure history lives in the session records.
 - Older encrypted recovery APIs and formats remain for compatibility. Recovery export and secret entry are removed from the app; a dedicated node-operator repair command remains future work.
 - Fresh household setup with an empty personal drive; no legacy-file migration or old owner credential is required.
 
+Session renewal is serialized per user across Files, backups and previews.
+Concurrent requests reuse the newly opened session instead of overwriting or
+removing one another's `authority.ca` and `login.ppt` files. This fixes a login
+race that can produce `Leither user login failed` when an app opens after the
+cached session expires. The fix requires an updated identity-service binary;
+the published MApp alone does not change this behavior.
+
 ## Node discovery and setup
 
 The default transport follows `docs/LIFEDRIVE_REACHING_A_NODE.md`: the browser opens `http://drive.lepan.org/?n=<node-id>` and the phone resolves the node through `NodeEndpoint`, preferring LAN addresses. The identity service listens only on `127.0.0.1:4811`. Public clients call the fixed `household_request` MApp entry through the node's existing Leither endpoint. The MApp uses `lapi.InitStubByUrl` to call the service directly over Hprose WebSocket at `ws://127.0.0.1:4811/ws3/`. The two data operations are `HouseholdRequest` and `HouseholdFile`; the former carries the existing encrypted envelope and the latter checks the temporary file ticket on every bounded chunk. Calls have a 60-second client timeout, requests and connections are bounded, and `HouseholdClose` releases the connection when the MApp finishes. Abandoned connections close after 90 seconds. No temporary request files or polling are used. No additional public port, household DNS name, certificate, or Tailscale membership is needed.

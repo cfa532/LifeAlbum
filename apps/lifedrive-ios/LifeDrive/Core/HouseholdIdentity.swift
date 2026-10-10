@@ -132,7 +132,22 @@ actor HouseholdClient {
 
     func call(_ op: String, _ values: [String: String] = [:], chunk: Data? = nil, binaryChunk: Bool = false) async throws -> [String: HproseValue] {
         try await NodeConnection.shared.request(node: credential.nodeID, readOnly: NodeConnection.readOnly(op)) {
-            try await self.callOnce(op, values, chunk: chunk, binaryChunk: binaryChunk)
+            try await self.callRecoveringLogin(op, values, chunk: chunk, binaryChunk: binaryChunk)
+        }
+    }
+
+    private func callRecoveringLogin(_ op: String, _ values: [String: String], chunk: Data?, binaryChunk: Bool) async throws -> [String: HproseValue] {
+        do {
+            return try await callOnce(op, values, chunk: chunk, binaryChunk: binaryChunk)
+        } catch let error as HouseholdError where error.message == "Leither user login failed"
+            && (op == "drive_open" || NodeConnection.readOnly(op)) {
+            // Older nodes can race their own session renewal when startup
+            // reads arrive together. Retry once with a fresh signed nonce;
+            // a reply from the account service does not mean the node is offline.
+            // Never replay mutations or hide a persistent authentication error.
+            try await Task.sleep(for: .seconds(2))
+            try Task.checkCancellation()
+            return try await callOnce(op, values, chunk: chunk, binaryChunk: binaryChunk)
         }
     }
 

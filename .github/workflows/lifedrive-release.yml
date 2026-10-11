@@ -242,6 +242,9 @@ jobs:
         run: gh release upload "$STAGING_TAG" native-installers/LePan-Setup-macos-*.pkg --clobber
 
   publish:
+    # GitHub requires push access even to read an unpublished draft release.
+    permissions:
+      contents: write
     needs: [credentials, package, windows_installer, macos_installer]
     runs-on: ubuntu-latest
     steps:

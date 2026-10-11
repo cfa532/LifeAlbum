@@ -14,8 +14,16 @@ on:
         type: boolean
         default: false
 
+concurrency:
+  group: lifedrive-release-${{ inputs.release_tag || github.ref_name }}
+  cancel-in-progress: false
+
 permissions:
   contents: read
+
+# Private draft-release assets avoid the shared Actions artifact-storage quota.
+env:
+  STAGING_TAG: ${{ inputs.release_tag || github.ref_name }}
 
 jobs:
   credentials:
@@ -49,6 +57,8 @@ jobs:
           echo "Release credential and Git push authentication verified; no refs or releases changed."
 
   package:
+    permissions:
+      contents: write
     needs: credentials
     if: ${{ !inputs.verify_credentials }}
     runs-on: ubuntu-latest
@@ -130,15 +140,23 @@ jobs:
           cp lifedrive-bundle.tar.gz lifedrive-bundle.tar.gz.sha256 installer-input/dist/
           npm --prefix installer-input version "$VERSION" --no-git-tag-version --allow-same-version
 
-      - name: Upload cross-platform installer input
-        uses: actions/upload-artifact@v4
-        with:
-          name: lifedrive-installer-input
-          path: installer-input
-          if-no-files-found: error
-          retention-days: 7
+      - name: Stage installer input in a private draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$STAGING_TAG" --json isDraft > staging-release.json 2>/dev/null; then
+            jq -e '.isDraft == true' staging-release.json >/dev/null
+          else
+            gh release create "$STAGING_TAG" --verify-tag --draft \
+              --title "$STAGING_TAG build staging" \
+              --notes "Private intermediate installer files. Public distribution is in cfa532/lifedrive-installer."
+          fi
+          tar -czf installer-input.tar.gz -C installer-input .
+          gh release upload "$STAGING_TAG" installer-input.tar.gz --clobber
 
   windows_installer:
+    permissions:
+      contents: write
     needs: package
     runs-on: windows-latest
     env:
@@ -150,11 +168,15 @@ jobs:
           ref: ${{ inputs.release_tag || github.ref }}
           persist-credentials: false
 
-      - name: Download cross-platform installer input
-        uses: actions/download-artifact@v4
-        with:
-          name: lifedrive-installer-input
-          path: installer-input
+      - name: Download staged installer input
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$STAGING_TAG" --pattern installer-input.tar.gz
+          mkdir -p installer-input
+          tar -xzf installer-input.tar.gz -C installer-input
+          (cd installer-input/dist && if command -v sha256sum >/dev/null; then sha256sum -c lifedrive-bundle.tar.gz.sha256; else shasum -a 256 -c lifedrive-bundle.tar.gz.sha256; fi)
 
       - name: Install the Windows package builder
         shell: pwsh
@@ -173,15 +195,15 @@ jobs:
             -PackageDirectory installer-input `
             -OutputDirectory native-installers
 
-      - name: Upload the Windows setup executable
-        uses: actions/upload-artifact@v4
-        with:
-          name: lifedrive-windows-installer
-          path: native-installers/LePan-Setup-windows-x64.exe
-          if-no-files-found: error
-          retention-days: 7
+      - name: Stage the Windows setup executable
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$STAGING_TAG" native-installers/LePan-Setup-windows-x64.exe --clobber
 
   macos_installer:
+    permissions:
+      contents: write
     needs: package
     runs-on: macos-latest
     env:
@@ -193,11 +215,15 @@ jobs:
           ref: ${{ inputs.release_tag || github.ref }}
           persist-credentials: false
 
-      - name: Download cross-platform installer input
-        uses: actions/download-artifact@v4
-        with:
-          name: lifedrive-installer-input
-          path: installer-input
+      - name: Download staged installer input
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$STAGING_TAG" --pattern installer-input.tar.gz
+          mkdir -p installer-input
+          tar -xzf installer-input.tar.gz -C installer-input
+          (cd installer-input/dist && if command -v sha256sum >/dev/null; then sha256sum -c lifedrive-bundle.tar.gz.sha256; else shasum -a 256 -c lifedrive-bundle.tar.gz.sha256; fi)
 
       - name: Build the macOS installer packages
         env:
@@ -210,13 +236,10 @@ jobs:
           apps/lifedrive-installer-public/packaging/macos/build.sh \
             "$VERSION" installer-input native-installers
 
-      - name: Upload the macOS installer packages
-        uses: actions/upload-artifact@v4
-        with:
-          name: lifedrive-macos-installers
-          path: native-installers/LePan-Setup-macos-*.pkg
-          if-no-files-found: error
-          retention-days: 7
+      - name: Stage the macOS installer packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$STAGING_TAG" native-installers/LePan-Setup-macos-*.pkg --clobber
 
   publish:
     needs: [credentials, package, windows_installer, macos_installer]
@@ -228,18 +251,20 @@ jobs:
           ref: ${{ inputs.release_tag || github.ref }}
           persist-credentials: false
 
-      - name: Download cross-platform installer input
-        uses: actions/download-artifact@v4
-        with:
-          name: lifedrive-installer-input
-          path: installer-input
+      - name: Download staged installer input
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$STAGING_TAG" --pattern installer-input.tar.gz
+          mkdir -p installer-input
+          tar -xzf installer-input.tar.gz -C installer-input
+          (cd installer-input/dist && if command -v sha256sum >/dev/null; then sha256sum -c lifedrive-bundle.tar.gz.sha256; else shasum -a 256 -c lifedrive-bundle.tar.gz.sha256; fi)
 
-      - name: Download native installers
-        uses: actions/download-artifact@v4
-        with:
-          pattern: lifedrive-*-installer*
-          path: native-installers
-          merge-multiple: true
+      - name: Download staged native installers
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download "$STAGING_TAG" --pattern 'LePan-Setup-*' --dir native-installers
 
       - name: Synchronize the public installer repository
         env:

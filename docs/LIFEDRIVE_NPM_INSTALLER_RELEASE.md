@@ -239,7 +239,7 @@ Replace `0.7.5` with the new version. Pushing the tag starts `.github/workflows/
 3. Builds the Vue application with `npm run build:vue`.
 4. Copies the Go entries, shell scripts, server README, and built web objects into `release/lifeDrive`.
 5. Creates `lifedrive-bundle.tar.gz` without platform extended attributes and writes its SHA-256 file.
-6. Uploads the versioned npm payload as a private workflow artifact.
+6. Stages the versioned npm payload as an asset of a private draft release.
 7. Builds the Windows setup executable with Inno Setup and the macOS arm64/x64 packages with `pkgbuild`, embedding a verified Node.js runtime in each.
 8. Clones `cfa532/lifedrive-installer` using `LIFEDRIVE_RELEASE_TOKEN` and synchronizes the allowlisted npm source and distribution files.
 9. Creates the matching release in `cfa532/lifedrive-installer` and uploads the shell bootstrap, archive, checksum, Windows executable, and two macOS packages.
@@ -493,3 +493,16 @@ For each release, retain these facts in the source commit, tag, workflow logs, o
 - Public GitHub release URL.
 - Non-production Leither node used for the installer rerun.
 - Resulting App MID and active application `last` version, excluding all credentials.
+
+### GitHub Actions artifact storage quota
+
+The release workflow stages its installer input and native setup packages as assets
+of a draft release in the private LifeAlbum repository. These allowlisted build
+files stay private and avoid the shared Actions artifact-storage quota. The public
+release still contains only the six final distribution assets. The draft is kept
+for recovery; it must never be published as a public distribution release.
+
+If an older tagged workflow fails at `Upload cross-platform installer input` with
+`Artifact storage quota has been hit`, dispatch the current main-branch workflow
+with `release_tag` set to the existing immutable source tag. The workflow checks
+out that tag for all application and packaging source; do not move the tag.

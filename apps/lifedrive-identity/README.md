@@ -25,7 +25,59 @@ race that can produce `Leither user login failed` when an app opens after the
 cached session expires. The fix requires an updated identity-service binary;
 the published MApp alone does not change this behavior.
 
+On 2026-10-10, MiniPC received a direct binary hotfix built with Go 1.23.0 from
+its previously running source revision `c95bf246a253792516cd89e2d6202614d2fc6b0b`,
+with only `runtime.go` changed for this login lock. The running executable's
+SHA-256 is `800f870ad04b8fb6cf2405179139a69bf098fc2d62a60b5934b0a2eb2ed5ef3f`.
+Restart initially exposed a stale `upstream` port: the service still pointed
+at loopback 8080 while Leither listened on 8088. Both old and new binaries
+failed the startup compatibility check until that configuration value was
+corrected, after verifying the node identity and protocol on 8088.
+
+The service then started successfully at 23:19 Asia/Taipei; its health endpoint,
+running executable hash and zero automatic restarts were verified. Leither's
+process was preserved. The previous binary and a private configuration backup
+are retained under
+`/mnt/tweet/tweet/lifedrive-identity/login-renewal-20261010.KaW3Us/`.
+The published application remains 0.7.64; this is not an npm release or an
+application publish. The login protocol and storage format are unchanged and
+remain compatible with submitted iOS build 81. No tests were run; reproduction
+of the intermittent login error remains unverified. A later installer upgrade
+can replace this direct binary, so include the source fix in that release.
+
 ## Node discovery and setup
+
+The service reads `ServicePort` from the node root's `SystemVars.json` (or
+`systemvars.json`) before every outbound request. This applies to ordinary RPC,
+long-running publication RPC, probes, message pulls, IPFS content reads and web
+assets. Port changes take effect on the next request without restarting the
+identity service or rewriting `identity.json`. The stored `upstream` address is
+only a compatibility fallback when neither Leither configuration file exists;
+an invalid or incomplete configuration is rejected instead of using a stale
+address. New setup requires a discovered port rather than assuming port 4800.
+
+A changed endpoint must answer the anonymous native `GetVar("", "hostid")`
+probe with the configured node identity before receiving authenticated traffic.
+Successful identity checks are shared for up to 30 seconds; failures are shared
+for one second, and transport failures invalidate the check. The endpoint stays
+on loopback, bypasses proxies and refuses redirects. Routing never retries an
+interrupted mutation, because it may already have committed. If Leither is
+temporarily unavailable while its listener moves, that request may fail; the
+next request re-reads the port. The companion's own inbound loopback port 4811
+remains part of the existing household transport contract.
+
+The dynamic-port update was deployed to MiniPC on 2026-10-10, retaining its
+existing service baseline plus the login and endpoint fixes. The Linux binary
+was built with Go 1.23.0; its running SHA-256 is
+`d3fad7775164063ef9a632d7184317eff81840ef963d904e1c7b9de6257a39b7`.
+Startup compatibility and node-identity verification passed, service health
+returned successfully, and its proxied `lifedrive.js` returned HTTP 200. The
+service had zero automatic restarts and Leither's original process remained
+running. The previous binary is retained in
+`/mnt/tweet/tweet/lifedrive-identity/dynamic-port-20261010.xWpKoT/previous`.
+macOS, Linux and Windows compilation/static checks passed. No tests or forced
+live port changes were run. There was no npm publication, iPhone reinstall or
+App Store submission; the wire protocol and stored data remain unchanged.
 
 The default transport follows `docs/LIFEDRIVE_REACHING_A_NODE.md`: the browser opens `http://drive.lepan.org/?n=<node-id>` and the phone resolves the node through `NodeEndpoint`, preferring LAN addresses. The identity service listens only on `127.0.0.1:4811`. Public clients call the fixed `household_request` MApp entry through the node's existing Leither endpoint. The MApp uses `lapi.InitStubByUrl` to call the service directly over Hprose WebSocket at `ws://127.0.0.1:4811/ws3/`. The two data operations are `HouseholdRequest` and `HouseholdFile`; the former carries the existing encrypted envelope and the latter checks the temporary file ticket on every bounded chunk. Calls have a 60-second client timeout, requests and connections are bounded, and `HouseholdClose` releases the connection when the MApp finishes. Abandoned connections close after 90 seconds. No temporary request files or polling are used. No additional public port, household DNS name, certificate, or Tailscale membership is needed.
 

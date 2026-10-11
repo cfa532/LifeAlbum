@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"strings"
 	"time"
 )
 
@@ -14,18 +13,16 @@ import (
 // RPC (1101 Permission denied, V0.24.27), while its gateway serves any local
 // content by CID with byte ranges. Authorization happens before this call:
 // the caller has resolved the CID from the user's own catalog.
-var contentClient = &http.Client{Timeout: 60 * time.Second}
-
 func (rt *runtime) readContent(cid string, start int64, count int64) ([]byte, error) {
 	if !validSharedCID(cid) || start < 0 || count <= 0 {
 		return nil, errors.New("invalid content range")
 	}
-	req, err := http.NewRequest("GET", strings.TrimRight(rt.cfg.Upstream, "/")+"/ipfs/"+cid, nil)
+	req, err := http.NewRequest("GET", localLeitherOrigin+"/ipfs/"+cid, nil)
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", start, start+count-1))
-	resp, err := contentClient.Do(req)
+	resp, err := rt.localHTTPClient(60 * time.Second).Do(req)
 	if err != nil {
 		return nil, err
 	}

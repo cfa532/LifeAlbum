@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -17,24 +16,6 @@ func configureNode(root string) error {
 	if err != nil {
 		return err
 	}
-	port := 4800
-	for _, name := range []string{"SystemVars.json", "systemvars.json"} {
-		raw, e := os.ReadFile(filepath.Join(root, name))
-		if os.IsNotExist(e) {
-			continue
-		}
-		if e != nil {
-			return e
-		}
-		var vars map[string]any
-		if json.Unmarshal(raw, &vars) != nil {
-			return errors.New("invalid Leither system variables")
-		}
-		if value := number(vars["ServicePort"]); value > 0 && value <= 65535 {
-			port = int(value)
-		}
-		break
-	}
 	dir := filepath.Join(root, ".lifedrive-household")
 	if err = os.MkdirAll(dir, 0700); err != nil {
 		return err
@@ -45,6 +26,13 @@ func configureNode(root string) error {
 		return nil
 	} else if !os.IsNotExist(err) {
 		return err
+	}
+	port, found, err := leitherServicePort(root)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return errors.New("start Leither before configuring its local service port")
 	}
 	leitherName := "Leither"
 	if goruntime.GOOS == "windows" {

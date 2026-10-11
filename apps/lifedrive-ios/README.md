@@ -27,7 +27,15 @@ are not retried by this policy, and a repeated login failure still reaches the
 caller. The node remains reachable; this response is not an offline condition.
 This helps with older nodes while the per-user session-renewal fix in the
 identity service is rolled out. Both changes require their respective updated
-app/service builds and have not yet been verified on a physical iPhone.
+app/service builds. Startup recovery behavior still needs observation on a
+physical iPhone.
+
+LePan **0.7.26 (82)** was installed in place over build 80 on **cPhone (iPhone
+13)** on 2026-10-10. The signed Release build, all three embedded extensions,
+signature verification and device inventory passed. Build 82 uses a
+`CURRENT_PROJECT_VERSION=82` build override. Compared with the recorded source
+hashes for submitted build 81, the only iOS code change is the household-login
+retry. Apple's build 81 submission was not changed. No tests were run.
 
 ## Files
 

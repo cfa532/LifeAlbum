@@ -33,8 +33,8 @@ func (s *service) web(w http.ResponseWriter, r *http.Request) {
 	// Fetch only these two public app objects from the configured loopback
 	// Leither. Following app:last keeps web updates on the stable application
 	// MID; a stale installer copy is never substituted for an unavailable app.
-	client := &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	request, err := http.NewRequestWithContext(r.Context(), "GET", strings.TrimRight(s.cfg.Upstream, "/")+"/mm/"+s.cfg.AppID+":last/"+name, nil)
+	client := s.runtime.localHTTPClient(15 * time.Second)
+	request, err := http.NewRequestWithContext(r.Context(), "GET", localLeitherOrigin+"/mm/"+s.cfg.AppID+":last/"+name, nil)
 	if err != nil {
 		http.Error(w, "Application unavailable", 503)
 		return

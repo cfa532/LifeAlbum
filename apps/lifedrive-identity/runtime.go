@@ -9,12 +9,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
-
-	"github.com/hprose/hprose-golang/v3/rpc/core"
-	rpchttp "github.com/hprose/hprose-golang/v3/rpc/http"
 )
 
 type loginReply struct {
@@ -83,8 +79,10 @@ type lsLink struct {
 	Target string
 }
 type runtime struct {
-	cfg config
-	rpc leitherRPC
+	cfg          config
+	rpc          leitherRPC
+	upstreamOnce sync.Once
+	upstream     *localUpstream
 	// probe answers quickly or not at all; see probeFiles.
 	probe struct {
 		FilesLs func(string, string) ([]lsLink, error)
@@ -135,10 +133,8 @@ func (rt *runtime) prepare() error {
 }
 
 func newRuntime(cfg config) *runtime {
-	rpchttp.RegisterTransport()
-	client := core.NewClient(strings.TrimRight(cfg.Upstream, "/") + "/webapi/")
-	client.Timeout = 45 * time.Second
 	rt := &runtime{cfg: cfg, sessions: map[string]session{}}
+	client := rt.localRPCClient(45 * time.Second)
 	client.UseService(&rt.rpc)
 	// Finalizing a large staged video can outlast ordinary metadata/chunk RPCs,
 	// and MFSetCid pins the whole drive tree recursively (51 seconds for a
@@ -148,19 +144,16 @@ func newRuntime(cfg config) *runtime {
 	// received file. Give only these calls a longer deadline, within the HTTP
 	// server's five-minute response window; do not slow failure detection for
 	// other operations.
-	commitClient := core.NewClient(strings.TrimRight(cfg.Upstream, "/") + "/webapi/")
-	commitClient.Timeout = 3 * time.Minute
+	commitClient := rt.localRPCClient(3 * time.Minute)
 	var commitRPC struct {
 		MMBackup func(string, string, string, ...string) (string, error)
 		MFSetCid func(string, string, string) (string, error)
 		IpfsAdd  func(string, string) (string, error)
 	}
 	commitClient.UseService(&commitRPC)
-	probeClient := core.NewClient(strings.TrimRight(cfg.Upstream, "/") + "/webapi/")
-	probeClient.Timeout = probeTimeout
+	probeClient := rt.localRPCClient(probeTimeout)
 	probeClient.UseService(&rt.probe)
-	messageClient := core.NewClient(strings.TrimRight(cfg.Upstream, "/") + "/webapi/")
-	messageClient.Timeout = time.Duration(messagePullSeconds+10) * time.Second
+	messageClient := rt.localRPCClient(time.Duration(messagePullSeconds+10) * time.Second)
 	messageClient.UseService(&rt.messages)
 	rt.rpc.MMBackup = commitRPC.MMBackup
 	rt.rpc.MFSetCid = commitRPC.MFSetCid

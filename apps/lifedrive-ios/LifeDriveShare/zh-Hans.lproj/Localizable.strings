@@ -354,6 +354,7 @@
 "Enter share manually" = "手动输入共享名称";
 "Enter the recovery secret saved separately from this backup." = "输入与此备份分开保存的恢复密钥。";
 "Enter the server and share separately, for example 192.168.1.10 and Family. The node stores your credentials securely and connects on your behalf." = "请分别输入服务器和共享名称，例如 192.168.1.10 和 Family。节点会安全存储凭据并代您连接。";
+"Enter your name before pairing." = "请先输入你的名字，再配对。";
 "Enter your sign-in details to find shared folders, or enter the share name yourself. Files remain read-only." = "输入登录信息以查找共享文件夹，或自行输入共享名称。文件保持只读。";
 "Enter your username and sign-in details, or select Guest." = "请输入用户名和登录信息，或选择访客。";
 "Every three days" = "每三天";

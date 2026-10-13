@@ -354,6 +354,7 @@
 "Enter share manually" = "Enter share manually";
 "Enter the recovery secret saved separately from this backup." = "Enter the recovery secret saved separately from this backup.";
 "Enter the server and share separately, for example 192.168.1.10 and Family. The node stores your credentials securely and connects on your behalf." = "Enter the server and share separately, for example 192.168.1.10 and Family. The node stores your credentials securely and connects on your behalf.";
+"Enter your name before pairing." = "Enter your name before pairing.";
 "Enter your sign-in details to find shared folders, or enter the share name yourself. Files remain read-only." = "Enter your sign-in details to find shared folders, or enter the share name yourself. Files remain read-only.";
 "Enter your username and sign-in details, or select Guest." = "Enter your username and sign-in details, or select Guest.";
 "Every three days" = "Every three days";

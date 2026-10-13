@@ -9,6 +9,7 @@ if [[ "$(basename "$default_root")" == lepan && -f "$default_root/.installer-lay
   default_root=$(cd "$default_root/.." && pwd)
 fi
 root=$(cd "${LIFEDRIVE_WORKDIR:-$default_root}" && pwd -P)
+pairing_launcher="${LIFEDRIVE_PAIRING_COMMAND:-npx --yes @inoku/lepan@latest}"
 leither="${LIFEDRIVE_LEITHER_PATH:-$root/Leither}"
 app_mid=$(tr -d '[:space:]' < "$root/lifeDrive.appid")
 [[ "$app_mid" =~ ^[A-Za-z0-9_-]{20,64}$ ]] || { echo "Invalid saved LePan application identity." >&2; exit 1; }
@@ -102,6 +103,9 @@ for attempt in {1..15}; do
   health=$(curl --noproxy '*' -fsS --max-time 2 http://127.0.0.1:4811/health 2>/dev/null || true)
   if identity_process_ready && [[ "$health" =~ \"service\"[[:space:]]*:[[:space:]]*\"lifedrive-identity\" ]]; then
     echo "LePan $expected_version is active. Existing users and device keys were preserved."
+    echo
+    echo "Saved pairing files, if retained: $root/lepan-pairing-*.json (with matching .png images)."
+    printf '\nHelp:\n  %s --help\n' "$pairing_launcher"
     exit 0
   fi
   sleep 1

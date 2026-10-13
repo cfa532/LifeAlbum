@@ -1465,5 +1465,6 @@
   "Cancel uploads": "取消上传",
   "Files already being saved on the node cannot be cancelled.": "已在节点上开始保存的文件无法取消。",
   "New Shared Drive": "新建共享盘",
-  "File": "文件"
+  "File": "文件",
+  "Enter your name before pairing.": "请先输入你的名字，再配对。"
 }

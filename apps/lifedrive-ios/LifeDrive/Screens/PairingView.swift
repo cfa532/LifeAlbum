@@ -14,8 +14,12 @@ struct PairingView: View {
     @State private var choosingFile = false
     @State private var showingInstructions = false
     @State private var scanning = false
-    @State private var displayName = ""
-    @State private var deviceLabel = L("My iPhone")
+    @State private var displayName = "Owner"
+    @State private var deviceLabel = defaultPairingDeviceName()
+
+    private var hasDisplayName: Bool {
+        !displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
 
     var body: some View {
         // Closable while nothing is in flight, as Android ignores dismissing
@@ -81,14 +85,22 @@ struct PairingView: View {
                 .underline()
 
                 TextField(L("Your name"), text: $displayName).textContentType(.name).textFieldStyle(.roundedBorder)
+                    .disabled(model.busy)
+                if !hasDisplayName {
+                    Text(L("Enter your name before pairing."))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
                 TextField(L("This device’s name"), text: $deviceLabel).textFieldStyle(.roundedBorder)
+                    .disabled(model.busy)
 
                 Button { scanning = true } label: {
                     Label(L("Scan QR code"), systemImage: "qrcode.viewfinder")
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(model.busy)
+                .disabled(model.busy || !hasDisplayName)
 
                 Button {
                     choosingFile = true
@@ -97,7 +109,7 @@ struct PairingView: View {
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(model.busy)
+                .disabled(model.busy || !hasDisplayName)
 
                 // A button that reads the clipboard when it is tapped.
                 //
@@ -126,7 +138,7 @@ struct PairingView: View {
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.bordered)
-                .disabled(model.busy)
+                .disabled(model.busy || !hasDisplayName)
 
                 // Waiting for someone to approve this device is the one part of
                 // pairing that takes as long as a person takes, so it says what

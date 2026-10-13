@@ -18,6 +18,27 @@ for the household browser flow. The Synced browser build from `05c0a73` is
 installed in the paired iPhone 17 simulator; see its
 [verification record](../../docs/LIFEDRIVE_SYNC_BROWSER_SIMULATOR_2026-09-10.md).
 
+## Pairing defaults
+
+Setup, including after forgetting a device, prefills the user name with English
+**Owner** in every interface language and the device name with the detected
+iPhone model (for example, **iPhone 13**). Unknown models and iPads fall back to
+the device type. Both are editable.
+A nonblank user name is required for scanning, importing or pasting an identity;
+a blank device name uses the same detected default.
+
+The pairing-default update was installed in place on **cPhone (iPhone 13)** on
+2026-10-13 as signed Release **0.7.26 (83)**, using a build-number override.
+The app and all three extensions passed signature verification and share build
+83; device inventory confirmed the installed app. No tests or live pairing
+checks were run.
+
+The model-detection and English-default correction was installed on cPhone the
+same day as signed Release **0.7.26 (84)**. Its reported hardware identifier is
+`iPhone14,5`, mapped to **iPhone 13**. The app and all three extensions passed
+signature verification; device inventory confirmed build 84. No tests or live
+pairing checks were run.
+
 ## Startup login recovery
 
 Household reads, including opening the drive, retry once after two seconds when

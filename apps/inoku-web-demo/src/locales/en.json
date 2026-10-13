@@ -1465,5 +1465,6 @@
   "Cancel uploads": "Cancel uploads",
   "Files already being saved on the node cannot be cancelled.": "Files already being saved on the node cannot be cancelled.",
   "New Shared Drive": "New Shared Drive",
-  "File": "File"
+  "File": "File",
+  "Enter your name before pairing.": "Enter your name before pairing."
 }

@@ -318,10 +318,11 @@ import java.io.File
 fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".format(size / 1e9); size >= 1_000_000 -> "%.1f MB".format(size / 1e6); size >= 1000 -> "%.1f KB".format(size / 1e3); else -> L("{0} bytes", size) }
 
 @Composable private fun PairingScreen(model: AppModel) {
-    var name by rememberSaveable { mutableStateOf(L("Owner")) }
+    var name by rememberSaveable { mutableStateOf("Owner") }
     var label by rememberSaveable { mutableStateOf(defaultPairingDeviceName()) }
     var instructions by rememberSaveable { mutableStateOf(false) }
     var scanning by remember { mutableStateOf(false) }
+    val canPair = !model.busy && name.isNotBlank()
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) model.work {
         val text = withContext(Dispatchers.IO) { model.context.contentResolver.openInputStream(uri)?.use { it.readBounded(65537).toString(Charsets.UTF_8) } ?: error(L("The invitation could not be read")) }
         model.pair(text, name, label)
@@ -358,18 +359,20 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
         Text(L("Setup Instructions"), modifier = Modifier.clickable(role = Role.Button) { instructions = true }.padding(4.dp),
             style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
             textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline)
-        OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text(L("Your name")) }, singleLine = true)
-        OutlinedTextField(label, { label = it }, Modifier.fillMaxWidth(), label = { Text(L("This device’s name")) }, singleLine = true)
-        Button(onClick = { scanning = true }, enabled = !model.busy, modifier = Modifier.fillMaxWidth()) {
+        OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), enabled = !model.busy,
+            label = { Text(L("Your name")) }, singleLine = true, isError = name.isBlank(),
+            supportingText = { if (name.isBlank()) Text(L("Enter your name before pairing.")) })
+        OutlinedTextField(label, { label = it }, Modifier.fillMaxWidth(), enabled = !model.busy, label = { Text(L("This device’s name")) }, singleLine = true)
+        Button(onClick = { scanning = true }, enabled = canPair, modifier = Modifier.fillMaxWidth()) {
             Icon(Icons.Outlined.QrCodeScanner, null, Modifier.size(ButtonDefaults.IconSize)); Spacer(Modifier.width(ButtonDefaults.IconSpacing)); Text(L("Scan QR code"))
         }
-        Button(onClick = { importer.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }, enabled = !model.busy, modifier = Modifier.fillMaxWidth()) {
+        Button(onClick = { importer.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }, enabled = canPair, modifier = Modifier.fillMaxWidth()) {
             Icon(Icons.Outlined.NoteAdd, null, Modifier.size(ButtonDefaults.IconSize)); Spacer(Modifier.width(ButtonDefaults.IconSpacing)); Text(L("Choose identity file"))
         }
         OutlinedButton(onClick = {
             val text = model.context.getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.coerceToText(model.context)?.toString()
             if (text.isNullOrBlank()) model.message = L("Copy a LifeDrive invitation first.") else model.pair(text, name, label)
-        }, enabled = !model.busy, modifier = Modifier.fillMaxWidth()) {
+        }, enabled = canPair, modifier = Modifier.fillMaxWidth()) {
             Icon(Icons.Outlined.ContentPaste, null, Modifier.size(ButtonDefaults.IconSize)); Spacer(Modifier.width(ButtonDefaults.IconSpacing)); Text(L("Paste invitation"))
         }
         if (model.busy) Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {

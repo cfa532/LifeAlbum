@@ -217,7 +217,14 @@ final class AppModel: ObservableObject {
 #endif
     }
 
-    func pair(with data: Data, displayName: String = "", deviceLabel: String = L("My iPhone"), recoverySecret: String = "") async {
+    func pair(with data: Data, displayName: String, deviceLabel: String, recoverySecret: String = "") async {
+        let ownerName = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !ownerName.isEmpty else {
+            message = L("Enter your name before pairing.")
+            return
+        }
+        let trimmedLabel = deviceLabel.trimmingCharacters(in: .whitespacesAndNewlines)
+        let label = trimmedLabel.isEmpty ? defaultPairingDeviceName() : trimmedLabel
         busy = true
         defer { busy = false; pairingCode = nil }
         do {
@@ -227,7 +234,7 @@ final class AppModel: ObservableObject {
             let raw = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
             let installed: DeviceIdentity
             if (raw?["type"] as? String) != "lifedrive-device-identity" {
-                installed = try await HouseholdClient.pair(data: data, displayName: displayName, label: deviceLabel,
+                installed = try await HouseholdClient.pair(data: data, displayName: ownerName, label: label,
                                                            recoverySecret: recoverySecret) { [weak self] code in
                     self?.pairingCode = code
                 }

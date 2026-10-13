@@ -354,6 +354,7 @@
 "Enter share manually" = "共有名を手動で入力";
 "Enter the recovery secret saved separately from this backup." = "このバックアップとは別に保存した復旧シークレットを入力してください。";
 "Enter the server and share separately, for example 192.168.1.10 and Family. The node stores your credentials securely and connects on your behalf." = "サーバーと共有名を別々に入力してください（例：192.168.1.10 と Family）。ノードが認証情報を安全に保存し、接続します。";
+"Enter your name before pairing." = "ペアリングする前に名前を入力してください。";
 "Enter your sign-in details to find shared folders, or enter the share name yourself. Files remain read-only." = "認証情報を入力して共有フォルダを検索するか、共有名を直接入力してください。ファイルは読み取り専用です。";
 "Enter your username and sign-in details, or select Guest." = "ユーザー名とログイン情報を入力するか、ゲストを選択してください。";
 "Every three days" = "3日ごと";

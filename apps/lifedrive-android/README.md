@@ -52,13 +52,28 @@ and backup-continuation fix; its version is independent of the node release.
 
 ## Mapping to iOS
 
-Phone setup prefills the display name with **Owner** and the device name with
-Android's reported model (for example, **Pixel 10a**); both remain editable and
-blank inputs use the same defaults. QR scanning uses the bundled ML Kit model,
+Phone setup prefills the display name with English **Owner** in every interface
+language and the device name with
+Android's reported model (for example, **Pixel 10a**). Both remain editable.
+The owner name is required before pairing, and a blank device name uses the model
+default. QR scanning uses the bundled ML Kit model,
 with a 1920×1080 capture preference, tap-to-focus, pinch-to-zoom, automatic zoom
 suggestions, and optional torch. The scanner receives rotation-aware camera
 frames and releases each frame after decoding, including cancellation. The model
 ships in the APK rather than requiring a Google Play model download.
+
+The required-owner-name update was installed in place on **Mate30** on
+2026-10-13 as direct Release **0.1.23 (26)**. The existing development signing
+certificate matched; device inventory retained the original installation date
+and confirmed a non-debuggable app. The installed APK matched SHA-256
+`73aa0a158f668a886c6e23d38b70e957b76a53f43c15ead6db9c9180e8c27a48`.
+No tests or live pairing checks were run.
+
+A subsequent same-version direct refresh on 2026-10-13 keeps the default
+**Owner** in English in all interface languages. Mate30's installed APK matched
+SHA-256 `71cce375b6e79ac30ccf26626eae3a5755ef6b548bb0d92cab5468c8af372475`;
+its original installation date was preserved. Build and signature checks passed;
+no tests or live pairing checks were run.
 
 | iOS screen or behavior | Android implementation |
 | --- | --- |

@@ -1466,7 +1466,8 @@
     "Cancel uploads": "Cancel uploads",
     "Files already being saved on the node cannot be cancelled.": "Files already being saved on the node cannot be cancelled.",
     "New Shared Drive": "New Shared Drive",
-    "File": "File"
+    "File": "File",
+    "Enter your name before pairing.": "Enter your name before pairing."
   },
   "zh-Hans": {
     " Upload runs when LifeDrive opens.": "打开乐盘后开始上传。",
@@ -2935,7 +2936,8 @@
     "Cancel uploads": "取消上传",
     "Files already being saved on the node cannot be cancelled.": "已在节点上开始保存的文件无法取消。",
     "New Shared Drive": "新建共享盘",
-    "File": "文件"
+    "File": "文件",
+    "Enter your name before pairing.": "请先输入你的名字，再配对。"
   },
   "zh-Hant": {
     " Upload runs when LifeDrive opens.": "開啟樂盤後開始上傳。",
@@ -4404,7 +4406,8 @@
     "Cancel uploads": "取消上傳",
     "Files already being saved on the node cannot be cancelled.": "已在節點上開始儲存的檔案無法取消。",
     "New Shared Drive": "新增共用磁碟",
-    "File": "檔案"
+    "File": "檔案",
+    "Enter your name before pairing.": "請先輸入你的名字，再配對。"
   },
   "ja": {
     " Upload runs when LifeDrive opens.": "LePanを開くとアップロードが始まります。",
@@ -5873,6 +5876,7 @@
     "Cancel uploads": "アップロードをキャンセル",
     "Files already being saved on the node cannot be cancelled.": "ノードで保存が始まったファイルはキャンセルできません。",
     "New Shared Drive": "新しい共有ドライブ",
-    "File": "ファイル"
+    "File": "ファイル",
+    "Enter your name before pairing.": "ペアリングする前に名前を入力してください。"
   }
 }

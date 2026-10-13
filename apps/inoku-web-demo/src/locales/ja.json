@@ -1465,5 +1465,6 @@
   "Cancel uploads": "アップロードをキャンセル",
   "Files already being saved on the node cannot be cancelled.": "ノードで保存が始まったファイルはキャンセルできません。",
   "New Shared Drive": "新しい共有ドライブ",
-  "File": "ファイル"
+  "File": "ファイル",
+  "Enter your name before pairing.": "ペアリングする前に名前を入力してください。"
 }

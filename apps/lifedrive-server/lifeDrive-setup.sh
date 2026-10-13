@@ -37,6 +37,15 @@ Options:
   --registry-url URL        AV1 public-address registration endpoint.
   --publisher-key FILE      Publish with a retained key instead of hostkey.cfg (publishing node only).
   -h, --help                Show this help.
+
+Create an identity for another phone or browser (legacy browser-owner setup):
+  npx --yes @inoku/lepan@latest --add-device "My iPhone"
+
+LABEL is a name you choose to recognize the device, such as "My iPhone".
+Each device gets its own key and can be revoked independently. The npm installer
+displays the new identity's QR code and file path for pairing.
+Run this command on the computer running Leither.
+For household accounts, invite another device from Settings > My devices on a paired phone.
 EOF
 }
 
@@ -152,13 +161,13 @@ leither_node_id() {
 # the node's own address serves the same app directly while at home. There is no
 # per-household or gateway address to print.
 print_open_instructions() {
-  local app_id="$1" node_id lan_ip service_port
+  local app_id="$1" node_id lan_addresses lan_ip lan_interface service_port
   if [[ -s "$domain_state" ]]; then
     echo "Open LePan: https://$(tr -d '\r\n' < "$domain_state")/"
     return
   fi
   node_id=$(leither_node_id)
-  lan_ip=$(leither_lan_ip)
+  lan_addresses=$(leither_lan_addresses)
   service_port=$(leither_service_port)
   echo "To use LePan in a browser, open this address and scan the code it shows with the"
   echo "LePan app on your phone (Settings > My devices > Pair a browser):"
@@ -168,30 +177,36 @@ print_open_instructions() {
   else
     echo "  http://drive.lepan.org/"
   fi
-  if [[ -n "$lan_ip" ]]; then
+  if [[ -n "$lan_addresses" ]]; then
     echo
-    echo "At home, this node also serves LePan itself:"
-    echo "  http://$lan_ip:$service_port/entry?aid=$app_id&ver=last"
+    echo "Local network addresses detected on this node (not router/gateway addresses):"
+    while read -r lan_interface lan_ip; do
+      echo "  $lan_interface: http://$lan_ip:$service_port/entry?aid=$app_id&ver=last"
+    done <<< "$lan_addresses"
+    echo "Use the address for the network your phone or browser is connected to."
   fi
 }
-leither_lan_ip() {
-  local candidates="" candidate="" fallback=""
-  if command -v hostname >/dev/null 2>&1; then
-    candidates=$(hostname -I 2>/dev/null || true)
+leither_lan_addresses() {
+  local candidates="" interface="" candidate=""
+  if command -v ip >/dev/null 2>&1; then
+    candidates=$(ip -o -4 address show scope global 2>/dev/null | awk '{ split($4, address, "/"); sub(/@.*/, "", $2); print $2, address[1] }' || true)
+  elif command -v ifconfig >/dev/null 2>&1; then
+    candidates=$(ifconfig 2>/dev/null | awk '/^[^[:space:]]/ { interface=$1; sub(/:$/, "", interface) } /inet / { print interface, $2 }' || true)
   fi
-  if [[ -z "$candidates" ]] && command -v ifconfig >/dev/null 2>&1; then
-    candidates=$(ifconfig 2>/dev/null | awk '/inet / { print $2 }' | tr '\n' ' ')
-  fi
-  for candidate in $candidates; do
+  # Report each LAN interface instead of guessing from hostname -I order, which
+  # includes VPN/container addresses. Never substitute a default-route gateway.
+  while read -r interface candidate; do
     [[ "$candidate" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || continue
-    [[ "$candidate" == 127.* || "$candidate" == 169.254.* ]] && continue
-    if [[ "$candidate" == 10.* || "$candidate" == 192.168.* || "$candidate" =~ ^172\.(1[6-9]|2[0-9]|3[01])\. ]]; then
-      printf '%s' "$candidate"
-      return
+    case "$interface" in lo*|docker*|veth*|virbr*|br-*|tun*|tap*|wg*|tailscale*|ppp*|utun*) continue ;; esac
+    if [[ -d /sys/class/net ]]; then
+      [[ -e "/sys/class/net/$interface/device" || -d "/sys/class/net/$interface/bridge" || -f "/sys/class/net/$interface/iflink" && "$interface" =~ ^(en|eth|wl) ]] || continue
+    else
+      [[ "$interface" =~ ^(en[0-9]+|bridge[0-9]+)$ ]] || continue
     fi
-    fallback="${fallback:-$candidate}"
-  done
-  printf '%s' "$fallback"
+    if [[ "$candidate" == 10.* || "$candidate" == 192.168.* || "$candidate" =~ ^172\.(1[6-9]|2[0-9]|3[01])\. ]]; then
+      printf '%s %s\n' "$interface" "$candidate"
+    fi
+  done <<< "$candidates"
 }
 
 if [[ -n "$DEVICE_COMMAND" ]]; then
@@ -283,30 +298,30 @@ if (( UPGRADE_ONLY )); then
   # for one -- to pair a browser they had not paired before, or to pair again
   # after clearing site data -- and the file lives on a node they may only reach
   # over SSH. Offer the existing identity through the launcher QR code or,
-  # when invoked directly, as a copyable invitation.
+  # when invoked directly, explain how to display or import its saved file.
   identity_path_state="$LEITHER_WORKDIR/lifeDrive.identity-path"
   if [[ -s "$identity_path_state" ]]; then
     existing_identity=$(tr -d '\r\n' < "$identity_path_state")
     if [[ -r "$existing_identity" ]]; then
       echo
       echo "Identity file: $existing_identity"
+      echo "Keep it private."
       prepare_pairing_qr "$existing_identity"
       if [[ -z "${LIFEDRIVE_PAIRING_RESULT:-}" ]]; then
-        echo "To connect a phone, paste the block below into the LePan app (Settings > Set up users):"
-        echo
-        cat "$existing_identity"
-        echo
-        echo "This block contains a device private key. Clear the terminal afterwards,"
-        echo "and give another device its own identity with --add-device LABEL."
+        printf '\nHow to pair your phone:\nOpen LePan > Settings > Set up users > Scan QR code.\n'
+        printf '\nTo display the QR code, run:\n  npx --yes @inoku/lepan@latest --show-qr %q\n' "$existing_identity"
       fi
     else
       echo
       echo "Identity file recorded at $existing_identity but not readable now."
-      echo "Pair another browser with --add-device LABEL."
     fi
+  else
+    echo
+    echo "No saved identity path was found."
   fi
-  echo
-  print_open_instructions "$upgraded_app_mid"
+  if [[ -z "${LIFEDRIVE_PAIRING_RESULT:-}" || ! -s "${LIFEDRIVE_PAIRING_RESULT:-}" ]]; then
+    printf '\nHelp:\n  %s --help\n' "${LIFEDRIVE_PAIRING_COMMAND:-npx --yes @inoku/lepan@latest}"
+  fi
   exit 0
 fi
 

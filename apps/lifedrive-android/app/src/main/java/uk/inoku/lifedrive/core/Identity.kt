@@ -127,6 +127,8 @@ class HouseholdClient(val credential: Credential, private val context: Context) 
     }
     companion object {
         suspend fun pair(context: Context, text: String, displayName: String, label: String, waiting: suspend (String) -> Unit): Credential {
+            val ownerName = displayName.trim()
+            check(ownerName.isNotBlank()) { L("Enter your name before pairing.") }
             check(text.toByteArray().size < 65536) { L("Invitation is too large") }
             val invite = JSONObject(text)
             val kind = invite.optString("type")
@@ -139,7 +141,6 @@ class HouseholdClient(val credential: Credential, private val context: Context) 
                 check(uri.scheme in listOf("http", "https") && un64(invite.getString("transport_key")).size == 32) { L("Invalid node transport") }
             } else check(uri.scheme == "https" && invite.getString("certificate_sha256").matches(Regex("[A-Fa-f0-9]{64}"))) { L("A pinned secure node address is required") }
             val deviceLabel = label.trim().ifBlank { defaultPairingDeviceName() }
-            val ownerName = displayName.trim().ifBlank { L("Owner") }
             check(deviceLabel.toByteArray().size <= 240 && deviceLabel.none { it == '\n' || it == '\r' || it == '\u0000' }) { L("Enter a shorter device name on one line.") }
             val id = invite.getString("request_id"); val secret = invite.getString("secret")
             check(id.isNotBlank() && secret.isNotBlank()) { L("Incomplete invitation") }

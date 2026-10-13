@@ -158,7 +158,7 @@ struct DevicesView: View {
 
     @ViewBuilder private func deviceRow(_ row: [String: HproseValue]) -> some View {
         VStack(alignment: .leading, spacing: 5) {
-            // Every phone defaults to the name "My iPhone", so two
+            // Phones of the same type default to the same name, so two
             // of them are told apart only by this badge. It sat
             // below the platform line as plain caption text, where
             // it read as one more grey detail rather than the one

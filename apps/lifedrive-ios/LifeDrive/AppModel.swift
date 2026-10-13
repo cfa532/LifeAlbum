@@ -460,7 +460,6 @@ final class AppModel: ObservableObject {
         renamingDevices.removeAll()
         objects = []; trashed = []; shares = []; pending = []; storage = nil; profile = nil
         stage = .unpaired
-        message = L("This phone no longer holds a LifeDrive identity.")
     }
 
     private func reconcileReset(_ credential: HouseholdCredential, mode: String) {
@@ -789,7 +788,9 @@ final class AppModel: ObservableObject {
     /// Reuse the listing until another confirmed photo backup advances its
     /// saved marker. This read belongs to browsing, never the sync worker.
     func refreshBackups(automatically: Bool = false) async {
-        guard !Task.isCancelled, let backupClient, let expected = identity else { return }
+        // Only a household has separate backup storage. A key-auth identity has none, and
+        // asking for it was refused with "Pair a household node..." on every refresh.
+        guard !Task.isCancelled, let backupClient, let expected = identity, expected.household != nil else { return }
         if automatically {
             guard isForeground else { return }
             if backupListingRequestID != nil {

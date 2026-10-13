@@ -1197,7 +1197,6 @@
 "This phone is not connected to a network." = "このスマートフォンはネットワークに接続されていません。";
 "This phone is not holding a LifeDrive identity." = "このスマートフォンにLePanのIDがありません。";
 "This phone is not paired." = "このスマートフォンは未ペアリングです。";
-"This phone no longer holds a LifeDrive identity." = "このスマートフォンのLePan IDは削除されました。";
 "This picture could not be loaded from your node." = "ノードからこの画像を読み込めませんでした。";
 "This picture could not be shown." = "この画像を表示できませんでした。";
 "This request belongs to another identity." = "この要求は別のIDに属しています。";

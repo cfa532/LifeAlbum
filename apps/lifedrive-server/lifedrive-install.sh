@@ -799,7 +799,10 @@ if [[ -s "$LEITHER_WORKDIR/lifeDrive.owner" && "$(sed -n '1p' "$LEITHER_WORKDIR/
   echo "This key-auth release intentionally requires a fresh LePan owner state." >&2
   exit 1
 fi
-if [[ -s "$LEITHER_WORKDIR/lifeDrive.owner" && -z "$HOUSEHOLD_CONFIG" ]] && (( ! UPGRADE_ONLY && ! MANAGEMENT_ONLY )); then
+# --recover-device reconnects an account of a household that already exists; it creates
+# no owner, so key-auth state left behind from before the node became a household must
+# not stop it (minipc kept its lifeDrive.owner and answered "an initialized LePan exists").
+if [[ -s "$LEITHER_WORKDIR/lifeDrive.owner" && -z "$HOUSEHOLD_CONFIG" && -z "$RECOVER_DEVICE" ]] && (( ! UPGRADE_ONLY && ! MANAGEMENT_ONLY )); then
   echo "LePan installation stopped: an initialized LePan already exists at $LEITHER_WORKDIR." >&2
   echo "Use --upgrade for application files or --add-device for another browser." >&2
   exit 1

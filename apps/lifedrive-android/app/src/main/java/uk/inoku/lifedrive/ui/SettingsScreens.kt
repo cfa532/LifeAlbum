@@ -197,6 +197,10 @@ import java.util.Date
         }
         invitation = invitationQrPayload(body) to file
     }
+    // The other device scanned the code and is waiting: the dialog would cover the approve button.
+    LaunchedEffect(model.pendingDevices.size, invitation) {
+        if (invitation != null && model.pendingDevices.isNotEmpty()) invitation = null
+    }
     invitation?.let { (payload, file) ->
         InvitationQrDialog(payload, onSend = { shareAttachment(model.context, file, "application/json") }, onDone = { invitation = null })
     }

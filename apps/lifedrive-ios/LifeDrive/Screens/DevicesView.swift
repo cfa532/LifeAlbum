@@ -145,6 +145,11 @@ struct DevicesView: View {
                 }
             }
         }
+        // The other device scanned the code and is waiting: the sheet would cover the
+        // approve button, so it closes.
+        .onChange(of: model.pendingDevices.isEmpty) { _, empty in
+            if !empty { invitationAttachment = nil }
+        }
         .onDisappear { invitationTask?.cancel() }
     }
 

@@ -656,7 +656,6 @@
 "OUTSIDE YOUR DRIVE" = "OUTSIDE YOUR DRIVE";
 "Off" = "Off";
 "Offline" = "Offline";
-"On a device you already use, open Settings → My devices, check the match code is the same, and approve. If no request is listed, pull the list down to refresh. This screen continues on its own." = "On a device you already use, open Settings → My devices, check the match code is the same, and approve. If no request is listed, pull the list down to refresh. This screen continues on its own.";
 "On the same Wi-Fi or local network, devices connect directly. For access away from home, forward the Leither port (4800 by default) on your router and allow it through the computer’s firewall. Windows and Mac setup configure the firewall automatically." = "On the same Wi-Fi or local network, devices connect directly. For access away from home, forward the Leither port (4800 by default) on your router and allow it through the computer’s firewall. Windows and Mac setup configure the firewall automatically.";
 "On your computer, open" = "On your computer, open";
 "On your phone: Settings → My devices → Pair a browser. This browser stays paired when you close or reopen it, until seven days without use. Remove it from My devices on your phone at any time." = "On your phone: Settings → My devices → Pair a browser. This browser stays paired when you close or reopen it, until seven days without use. Remove it from My devices on your phone at any time.";
@@ -1469,3 +1468,5 @@
 "Scan this code on the other device" = "Scan this code on the other device";
 "On that device, open LePan and go to Settings → Set up users → Scan QR code. The code works for ten minutes. Keep it private." = "On that device, open LePan and go to Settings → Set up users → Scan QR code. The code works for ten minutes. Keep it private.";
 "Send invitation" = "Send invitation";
+"“{0}” wants to join. Confirm it with match code {1}." = "“{0}” wants to join. Confirm it with match code {1}.";
+"Ask the person who invited you to confirm on their device. They will see this match code. This screen continues on its own." = "Ask the person who invited you to confirm on their device. They will see this match code. This screen continues on its own.";

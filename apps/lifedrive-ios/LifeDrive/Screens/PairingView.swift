@@ -140,7 +140,7 @@ struct PairingView: View {
                         // That screen only reloads when it is opened or pulled,
                         // so a request made while it was already open is not
                         // listed until someone refreshes it.
-                        Text(L("On a device you already use, open Settings → My devices, check the match code is the same, and approve. If no request is listed, pull the list down to refresh. This screen continues on its own."))
+                        Text(L("Ask the person who invited you to confirm on their device. They will see this match code. This screen continues on its own."))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)

@@ -381,7 +381,7 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
             else {
                 Text(L("Match code"), style = MaterialTheme.typography.titleSmall)
                 Text(model.verificationCode, style = MaterialTheme.typography.headlineSmall.copy(fontFamily = FontFamily.Monospace))
-                Text(L("Approve this device from My devices on your other device. If no request is listed there, refresh that list."), textAlign = TextAlign.Center,
+                Text(L("Ask the person who invited you to confirm on their device. They will see this match code. This screen continues on its own."), textAlign = TextAlign.Center,
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             TextButton(onClick = model::cancel) { Text(L("Cancel")) }

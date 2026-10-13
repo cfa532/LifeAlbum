@@ -165,9 +165,9 @@ func newRuntime(cfg config) *runtime {
 const messagePullSeconds = 5
 
 // drainMessages reads and discards the session's messages until stop closes.
-// IpfsAdd sends progress messages to the calling session, whose queue holds
-// ten; once it is full every send waits three seconds, which made a 100 KB add
-// take nine seconds. Nothing here uses the messages.
+// A session's queue holds ten; once it is full every send to it waits three
+// seconds. IpfsAdd progress and Leither's own notifications both land there,
+// and nothing here uses them. login starts one drain per cached session.
 func (rt *runtime) drainMessages(sid string, stop <-chan struct{}) {
 	for {
 		select {
@@ -230,13 +230,26 @@ const sessionLifetime = 55 * time.Minute
 type session struct {
 	sid     string
 	expires time.Time
+	// stop ends the loop that empties this session's message queue.
+	stop chan struct{}
 }
 
 // forget drops a user's cached session, so the next call logs in afresh.
 func (rt *runtime) forget(u *user) {
 	rt.sessionsMu.Lock()
-	delete(rt.sessions, u.ID)
+	rt.dropSessionLocked(u.ID)
 	rt.sessionsMu.Unlock()
+}
+
+// dropSessionLocked removes a user's cached session and stops its message drain.
+// The caller holds sessionsMu.
+func (rt *runtime) dropSessionLocked(id string) {
+	if held, ok := rt.sessions[id]; ok {
+		if held.stop != nil {
+			close(held.stop)
+		}
+		delete(rt.sessions, id)
+	}
 }
 
 // An in-flight request may fail after another request has renewed the session.
@@ -244,7 +257,7 @@ func (rt *runtime) forget(u *user) {
 func (rt *runtime) forgetSession(u *user, sid string) {
 	rt.sessionsMu.Lock()
 	if rt.sessions[u.ID].sid == sid {
-		delete(rt.sessions, u.ID)
+		rt.dropSessionLocked(u.ID)
 	}
 	rt.sessionsMu.Unlock()
 }
@@ -321,8 +334,19 @@ func (rt *runtime) login(u *user) (string, error) {
 		return "", errors.New("user authority changed; refusing replacement")
 	}
 	u.AuthorityUID = result.Uid
+	// Leither pushes notifications to a session whose queue holds ten. Once full,
+	// every push waits three seconds (logged as sendmsg-timeout), which stalls the
+	// node's calls: on gen8 a device approval took long enough that the waiting
+	// phone gave up. Nothing here uses those messages, so empty the queue for as
+	// long as the session is held.
+	var stop chan struct{}
+	if rt.messages.PullMsg != nil {
+		stop = make(chan struct{})
+		go rt.drainMessages(result.Sid, stop)
+	}
 	rt.sessionsMu.Lock()
-	rt.sessions[u.ID] = session{sid: result.Sid, expires: time.Now().Add(sessionLifetime)}
+	rt.dropSessionLocked(u.ID)
+	rt.sessions[u.ID] = session{sid: result.Sid, expires: time.Now().Add(sessionLifetime), stop: stop}
 	rt.sessionsMu.Unlock()
 	return result.Sid, nil
 }

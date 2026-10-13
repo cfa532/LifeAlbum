@@ -535,7 +535,7 @@ wait_for_leither() {
   local version="$1" port="$2" previous_pid="${3:-}" attempt response current_pid
   for attempt in {1..30}; do
     current_pid=$(leither_service_pid || true)
-    response=$(curl --noproxy '*' -fsS --max-time 2 "http://127.0.0.1:$port/getvar?name=ver" 2>/dev/null || true)
+    response=$(curl -q --noproxy '*' -fsS --max-time 2 "http://127.0.0.1:$port/getvar?name=ver" 2>/dev/null || true)
     if [[ -z "$previous_pid" || "$current_pid" != "$previous_pid" ]] &&
        leither_service_owns_process &&
        node -e 'try { process.exit(JSON.parse(process.argv[1]).replace(/^V/, "") === process.argv[2] ? 0 : 1); } catch { process.exit(1); }' "$response" "$version"; then

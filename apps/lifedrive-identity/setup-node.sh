@@ -79,8 +79,10 @@ check_renewal_state() {
   fi
   if (( has_users == 1 )); then explain_existing_users; exit 0; fi
 }
+# -q: a user's ~/.curlrc (for example `interface = wg-tahoe`) must not redirect a probe of
+# this machine; gen8's did, and the service looked dead while answering in 1 ms.
 identity_health_ready() {
-  curl --fail --silent --max-time 2 http://127.0.0.1:4811/health | node -e '
+  curl -q --fail --silent --max-time 2 http://127.0.0.1:4811/health | node -e '
     const fs = require("node:fs");
     try {
       const expected = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));

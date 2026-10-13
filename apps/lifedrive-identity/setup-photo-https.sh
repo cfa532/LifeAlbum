@@ -122,7 +122,7 @@ configured=1
 restart_identity
 
 identity_ready() {
-  curl --fail --silent --max-time 2 http://127.0.0.1:4811/health | node -e '
+  curl -q --fail --silent --max-time 2 http://127.0.0.1:4811/health | node -e '
     const fs = require("node:fs");
     try {
       const expected = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));

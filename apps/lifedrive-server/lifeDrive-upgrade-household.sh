@@ -43,7 +43,7 @@ fi
 if [[ ! "$port" =~ ^[0-9]+$ ]] || (( port < 1 || port > 65535 )); then port=4800; fi
 active_version=""
 for attempt in {1..15}; do
-  manifest=$(curl --noproxy '*' -fsS --max-time 3 "http://127.0.0.1:$port/mm/$app_mid:last/lifedrive-release.json" 2>/dev/null || true)
+  manifest=$(curl -q --noproxy '*' -fsS --max-time 3 "http://127.0.0.1:$port/mm/$app_mid:last/lifedrive-release.json" 2>/dev/null || true)
   active_version=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([0-9][0-9.]*\)".*/\1/p' <<< "$manifest" | head -1)
   [[ "$active_version" == "$expected_version" ]] && break
   sleep 2
@@ -100,7 +100,7 @@ identity_process_ready() {
   fi
 }
 for attempt in {1..15}; do
-  health=$(curl --noproxy '*' -fsS --max-time 2 http://127.0.0.1:4811/health 2>/dev/null || true)
+  health=$(curl -q --noproxy '*' -fsS --max-time 2 http://127.0.0.1:4811/health 2>/dev/null || true)
   if identity_process_ready && [[ "$health" =~ \"service\"[[:space:]]*:[[:space:]]*\"lifedrive-identity\" ]]; then
     node_name=$(hostname -s 2>/dev/null || hostname 2>/dev/null || printf 'unknown')
     echo

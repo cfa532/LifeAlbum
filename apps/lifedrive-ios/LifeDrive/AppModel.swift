@@ -410,7 +410,7 @@ final class AppModel: ObservableObject {
         do {
             _ = try await client.householdCall(op, values)
             if op == "devices.revoke", values["device_id"] == identity?.household?.deviceID {
-                await forgetIdentity()
+                await forgetIdentity(removeAccessFirst: false)
                 return
             }
             loadDevices()
@@ -419,12 +419,27 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func forgetIdentity() async {
+    /// Asks the node to remove this phone from the account, so the inviting phone's list does not keep it as
+    /// active. The node refuses when this is its last manager or last phone, and may be out of reach; forgetting
+    /// goes ahead either way, because the key is gone regardless.
+    private func removeThisDeviceFromNode() async {
+        guard let client, let deviceID = identity?.household?.deviceID, !deviceID.isEmpty else { return }
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask { _ = try? await client.householdCall("devices.revoke", ["device_id": deviceID]) }
+            group.addTask { try? await Task.sleep(for: .seconds(8)) }
+            await group.next()
+            group.cancelAll()
+        }
+    }
+
+    /// `removeAccessFirst` is false when the node was just asked to remove this phone.
+    func forgetIdentity(removeAccessFirst: Bool = true) async {
         cancelSettingsLoad()
         if let credential = identity?.household {
             do { try await FilesIntegration.shared.setEnabled(false, credential: credential) }
             catch { report(error); return }
         }
+        if removeAccessFirst { await removeThisDeviceFromNode() }
         await autoSync.forget()
         uploadWorker?.cancel()
         uploadBackground.finish(success: false)

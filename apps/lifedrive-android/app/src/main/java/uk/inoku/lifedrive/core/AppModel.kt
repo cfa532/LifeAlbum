@@ -365,7 +365,19 @@ class AppModel(val context: Context) {
         withContext(Dispatchers.IO) { c.call("profile_set", mapOf("display_name" to name, "bio" to current.optString("bio"), "avatar_action" to "keep")) }
         loadSettings()
     }
+    /** Asks the node to remove this phone from the account, so the inviting phone's list does not keep it as
+     *  active. The node refuses when this is its last manager or last phone, and may be out of reach; forgetting
+     *  goes ahead either way, because the key is gone regardless. */
+    private suspend fun removeThisDeviceFromNode() {
+        val held = identity?.takeIf { it.transport != "legacy" && it.device.isNotEmpty() } ?: return
+        try {
+            withTimeoutOrNull(8_000) {
+                withContext(Dispatchers.IO) { HouseholdClient(held, context).call("devices.revoke", mapOf("device_id" to held.device)) }
+            }
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+    }
     suspend fun forget() {
+        removeThisDeviceFromNode()
         discardPreview()
         generation++; revision++
         refreshJob?.cancel(); refreshJob = null; refreshInFlight = false; refreshing = false

@@ -1466,3 +1466,6 @@
 "· used up" = "· 已用完";
 "“{0}” is asking to use your drive. Approve only if it shows the match code {1}." = "“{0}”请求使用你的网盘。仅在它显示核对码 {1} 时批准。";
 "← → to browse · Esc to close" = "← → 浏览 · Esc 关闭";
+"Scan this code on the other device" = "在另一台设备上扫描此二维码";
+"On that device, open LePan and go to Settings → Set up users → Scan QR code. The code works for ten minutes. Keep it private." = "在那台设备上打开 LePan，进入 设置 → 设置用户 → 扫描二维码。此二维码十分钟内有效，请勿泄露。";
+"Send invitation" = "发送邀请";

@@ -4,8 +4,11 @@ private final class InvitationAttachment: Identifiable {
     let id = UUID()
     let directory: URL
     let file: URL
+    /// What the other device scans. Nil only if the invitation could not be encoded.
+    let qrPayload: String?
 
-    init(data: Data) throws {
+    init(data: Data, qrPayload: String?) throws {
+        self.qrPayload = qrPayload
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("lifedrive-invitation-\(UUID().uuidString)", isDirectory: true)
         let file = directory.appendingPathComponent("lifedrive-user.identity.json")
@@ -41,6 +44,7 @@ struct DevicesView: View {
     @State private var invitationAttachment: InvitationAttachment?
     @State private var invitationTask: Task<Void, Never>?
     @State private var preparingInvitation = false
+    @State private var sharingInvitationFile = false
     @State private var working = false
     @State private var selectedID = ""
     @State private var newName = ""
@@ -126,9 +130,19 @@ struct DevicesView: View {
             Button(L("OK")) { error = nil }
         } message: { Text(error ?? "") }
         .sheet(item: $invitationAttachment) { attachment in
-            InvitationShareSheet(file: attachment.file) { failure in
-                if let failure { error = failure.localizedDescription }
-                invitationAttachment = nil
+            if let payload = attachment.qrPayload {
+                InvitationQRView(payload: payload, shareFile: { sharingInvitationFile = true }, done: { invitationAttachment = nil })
+                    .sheet(isPresented: $sharingInvitationFile) {
+                        InvitationShareSheet(file: attachment.file) { failure in
+                            if let failure { error = failure.localizedDescription }
+                            sharingInvitationFile = false
+                        }
+                    }
+            } else {
+                InvitationShareSheet(file: attachment.file) { failure in
+                    if let failure { error = failure.localizedDescription }
+                    invitationAttachment = nil
+                }
             }
         }
         .onDisappear { invitationTask?.cancel() }
@@ -216,7 +230,7 @@ struct DevicesView: View {
                     switch value { case .int(let n): json[key] = n; case .string(let s): json[key] = s; default: break }
                 }
                 let data = try JSONSerialization.data(withJSONObject: json, options: [.prettyPrinted, .sortedKeys])
-                invitationAttachment = try InvitationAttachment(data: data)
+                invitationAttachment = try InvitationAttachment(data: data, qrPayload: InvitationQR.payload(json))
                 // Watched from the model, so the approve button appears on any page.
                 if op == "devices.invite" { model.watchForApprovalRequests() }
             } catch is CancellationError {

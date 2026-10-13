@@ -60,6 +60,8 @@ dependencies {
     }
     // Bundle the QR model so scanning works immediately, including on non-Play devices.
     implementation("com.google.mlkit:barcode-scanning:17.3.0")
+    // Draws the invitation QR code shown when pairing another device (ML Kit above only reads codes).
+    implementation("com.google.zxing:core:3.5.3")
     // Pinch, pan, double-tap and fling for the full-screen photo viewer.
     implementation("me.saket.telephoto:zoomable:0.16.0")
     implementation("org.bouncycastle:bcprov-jdk18on:1.80.2")

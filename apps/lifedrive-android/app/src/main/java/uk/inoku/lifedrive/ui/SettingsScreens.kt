@@ -184,15 +184,21 @@ import java.util.Date
     // Loaded when the screen opens and on pull, as on iOS. Polling for as long
     // as the screen stayed open sent two node requests every ten seconds.
     LaunchedEffect(model.identity?.scope) { model.loadDevices(automatically = true) }
+    // What the other device scans, and the file behind "Send invitation".
+    var invitation by remember { mutableStateOf<Pair<String, File>?>(null) }
     fun invite(op: String) = model.exclusive {
         val result = withContext(Dispatchers.IO) { model.client().household.call(op) }
         // Watched from the model, so the approve button appears on any page.
         if (op == "devices.invite") model.watchForApprovalRequests()
+        val body = result.optJSONObject("file") ?: result
         val file = withContext(Dispatchers.IO) {
             val dir = File(model.context.cacheDir, "exports/${b64(randomBytes(12))}").apply { mkdirs() }
-            File(dir, "LifeDrive-invitation.json").apply { writeText((result.optJSONObject("file") ?: result).toString(2)) }
+            File(dir, "LifeDrive-invitation.json").apply { writeText(body.toString(2)) }
         }
-        shareAttachment(model.context, file, "application/json")
+        invitation = invitationQrPayload(body) to file
+    }
+    invitation?.let { (payload, file) ->
+        InvitationQrDialog(payload, onSend = { shareAttachment(model.context, file, "application/json") }, onDone = { invitation = null })
     }
     Column { PageBar(L("My devices"), back)
         PullToRefreshBox(isRefreshing = false, onRefresh = model::loadDevices, modifier = Modifier.fillMaxSize()) { Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {

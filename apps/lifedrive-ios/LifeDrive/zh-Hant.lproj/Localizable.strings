@@ -1466,3 +1466,6 @@
 "· used up" = "· 已用完";
 "“{0}” is asking to use your drive. Approve only if it shows the match code {1}." = "「{0}」請求使用你的雲端硬碟。僅在它顯示核對碼 {1} 時核准。";
 "← → to browse · Esc to close" = "← → 瀏覽 · Esc 關閉";
+"Scan this code on the other device" = "在另一台裝置上掃描此 QR Code";
+"On that device, open LePan and go to Settings → Set up users → Scan QR code. The code works for ten minutes. Keep it private." = "在那台裝置上開啟 LePan，前往 設定 → 設定使用者 → 掃描 QR Code。此 QR Code 十分鐘內有效，請勿外流。";
+"Send invitation" = "傳送邀請";

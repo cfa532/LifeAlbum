@@ -62,6 +62,7 @@ struct FilesView: View {
     @State private var openingFile: String?
     @State private var chosen: Set<String> = []
     @State private var previewing: URL?
+    @State private var reading: MarkdownDocument?
     @State private var viewing: MediaGallerySession?
     @State private var viewerSelectionID: String?
     @State private var viewerReturnID: String?
@@ -321,6 +322,7 @@ struct FilesView: View {
                 NavigationStack { FolderPickerView(move: move, area: move.copy ? .files : area) }
             }
             .quickLookPreview($previewing)
+            .fullScreenCover(item: $reading) { MarkdownViewer(document: $0) }
             .fullScreenCover(item: $viewing, onDismiss: {
                 model.mediaArrived()
                 if let id = viewerSelectionID, items.contains(where: { $0.id == id }) {
@@ -800,7 +802,15 @@ struct FilesView: View {
             }
             openingFile = object.path
             defer { if openingFile == object.path { openingFile = nil } }
-            previewing = await model.localCopy(of: object)
+            let local = await model.localCopy(of: object)
+            // Markdown is read in the app, formatted; anything else, or a file too large
+            // to format comfortably, goes to the system preview.
+            if object.isMarkdown, object.size <= 1_048_576, let local,
+               let text = try? String(contentsOf: local, encoding: .utf8) {
+                reading = MarkdownDocument(name: object.displayName, text: text)
+            } else {
+                previewing = local
+            }
         }
     }
 }

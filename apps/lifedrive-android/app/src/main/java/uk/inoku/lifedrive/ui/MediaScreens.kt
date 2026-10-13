@@ -686,9 +686,12 @@ private fun Modifier.swipeDownToDismiss(enabled: () -> Boolean, onDrag: (Offset)
                 }
             }
             item.mime == "application/pdf" -> PDFPreview(file)
-            item.mime.startsWith("text/") || item.name.substringAfterLast('.').lowercase() in listOf("json", "md", "xml", "log", "yaml", "yml", "swift", "kt", "go", "py", "js", "ts") -> {
+            item.mime.startsWith("text/") || item.name.substringAfterLast('.').lowercase() in listOf("json", "md", "markdown", "xml", "log", "yaml", "yml", "swift", "kt", "go", "py", "js", "ts") -> {
                 val text by produceState("", file) { value = withContext(Dispatchers.IO) { file.inputStream().use { it.readBounded(1024 * 1024).toString(Charsets.UTF_8) } } }
-                Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp)) { if (item.size > 1024 * 1024) Text(L("Showing the first 1 MiB."), color = MaterialTheme.colorScheme.onSurfaceVariant); androidx.compose.foundation.text.selection.SelectionContainer { Text(text) } }
+                Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp)) { if (item.size > 1024 * 1024) Text(L("Showing the first 1 MiB."), color = MaterialTheme.colorScheme.onSurfaceVariant); androidx.compose.foundation.text.selection.SelectionContainer {
+                    // Markdown is shown formatted; every other text file stays plain.
+                    if (item.name.substringAfterLast('.').lowercase() in listOf("md", "markdown")) MarkdownText(text) else Text(text)
+                } }
             }
             else -> Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 EmptyState(item.name, L("Open this file with a compatible app on your phone."))

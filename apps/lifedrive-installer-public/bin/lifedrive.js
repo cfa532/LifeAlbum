@@ -161,19 +161,17 @@ async function showPairingCode(resultPath, savedFile = false) {
     }
     return;
   }
-  // Only print a terminal QR when the complete code fits. Otherwise, explain
-  // the required size and offer the saved image instead of a wrapped/clipped QR.
+  // Prevent horizontal wrapping; terminal height does not restrict printing.
+  // Users can scroll vertically when the QR is taller than the window.
   const width = modules.size + options.margin * 2;
   const widthMarker = `|${"-".repeat(width - 1)}|`;
-  const height = Math.ceil(width / 2);
   const fitsWidth = process.stdout.isTTY && process.stdout.columns > width;
-  const fitsScreen = fitsWidth && process.stdout.rows >= height + 3;
   // Redisplaying is deliberately quiet and creates no additional files.
   if (savedFile) {
     if (!process.stdout.isTTY) {
       process.stdout.write("Run --show-qr in an interactive terminal.\n");
-    } else if (!fitsScreen) {
-      process.stdout.write(`Terminal too small for the QR code: ${width + 1} columns and ${height + 3} rows needed.\n${widthMarker}\nResize the terminal, then run the same command again.\n`);
+    } else if (!fitsWidth) {
+      process.stdout.write(`Terminal too narrow for the QR code: ${width + 1} columns needed.\n${widthMarker}\nWiden the terminal, then run the same command again.\n`);
     } else {
       process.stdout.write("Keep it private.\n");
       process.stdout.write(expiry);
@@ -181,13 +179,13 @@ async function showPairingCode(resultPath, savedFile = false) {
     }
     return;
   }
-  const imageOpened = !fitsScreen && openPairingImage(imagePath);
+  const imageOpened = !fitsWidth && openPairingImage(imagePath);
   if (compact) {
     process.stdout.write("\nHow to pair your phone:\nOpen LePan > Settings > Set up users > Scan QR code.\n");
     if (imageOpened) process.stdout.write("\nThe QR image has opened automatically.\n");
-    if (!fitsScreen) {
+    if (!fitsWidth) {
       process.stdout.write(process.stdout.isTTY
-        ? `\nThe QR code needs ${width + 1} columns and ${height + 3} rows. Resize this terminal or open the saved image.\n${widthMarker}\nTo display it here, resize and run:\n`
+        ? `\nThe QR code needs ${width + 1} columns. Widen this terminal or open the saved image.\n${widthMarker}\nTo display it here, widen and run:\n`
         : "\nTo display the QR code, run in an interactive terminal:\n");
       process.stdout.write(`\n  ${pairingCommand} --show-qr ${quoteArgument(identityPath)}\n`);
     }
@@ -199,11 +197,11 @@ async function showPairingCode(resultPath, savedFile = false) {
     process.stdout.write("Open LePan > Settings > Set up users > Scan QR code.\n");
     process.stdout.write(imageOpened
       ? "The QR image has opened automatically. Scan it with your phone.\n"
-      : fitsScreen ? "Scan the QR code below with your phone.\n"
+      : fitsWidth ? "Scan the QR code below with your phone.\n"
       : process.stdout.isTTY
-        ? `The QR code needs ${width + 1} columns and ${height + 3} rows. Resize this terminal or open the saved image.\n`
+        ? `The QR code needs ${width + 1} columns. Widen this terminal or open the saved image.\n`
         : "A QR code cannot be displayed in this output. Run the --show-qr command below in an interactive terminal, or open the saved QR image.\n");
-    if (!fitsScreen && process.stdout.isTTY) process.stdout.write(`${widthMarker}\n`);
+    if (!fitsWidth && process.stdout.isTTY) process.stdout.write(`${widthMarker}\n`);
     process.stdout.write(`${privacyNote}\n`);
     process.stdout.write(expiry);
     process.stdout.write(`\nSaved QR image: ${imagePath}\n`);
@@ -216,7 +214,7 @@ async function showPairingCode(resultPath, savedFile = false) {
       process.stdout.write("Redisplaying the QR does not extend the invitation's ten-minute expiry.\n");
     }
   }
-  if (fitsScreen) {
+  if (fitsWidth) {
     printTerminalQr(modules, options.margin);
   }
 }
@@ -301,8 +299,9 @@ async function main() {
   Example:
     ${pairingCommand} --show-qr '/path/to/lepan-pairing.json'
 
-Run pairing commands on the computer running Leither. If the QR does not fit,
-resize to the printed columns and rows and run --show-qr again.
+Run pairing commands on the computer running Leither. If the terminal is too narrow,
+widen it to the printed number of columns and run --show-qr again.
+There is no minimum height; scroll vertically as needed.
 You can also open the saved PNG, or transfer the JSON privately to your phone
 and use LePan > Settings > Set up users > Choose identity file.
 

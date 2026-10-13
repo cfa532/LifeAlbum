@@ -130,9 +130,11 @@ class HouseholdClient(val credential: Credential, private val context: Context) 
             val ownerName = displayName.trim()
             check(ownerName.isNotBlank()) { L("Enter your name before pairing.") }
             check(text.toByteArray().size < 65536) { L("Invitation is too large") }
-            val invite = JSONObject(text)
+            val invite = CompactIdentity.expand(JSONObject(text))
             val kind = invite.optString("type")
-            if (kind == "lifedrive-device-identity") return LegacySession.install(context, invite)
+            // A key-auth identity file names the device it was made for ("Primary browser"). On this phone,
+            // Settings should show the name typed while pairing, as it does for a household device.
+            if (kind == "lifedrive-device-identity") return LegacySession.install(context, invite.put("label", label.trim().ifBlank { defaultPairingDeviceName() }.take(80)))
             check(kind in listOf("lifedrive-node-setup", "lifedrive-household-invite", "lifedrive-user-identity") && invite.optInt("version") == 1 && invite.optString("app_id") == APP_ID) { L("This is not a valid node or user invitation.") }
             val uri = Uri.parse(invite.getString("endpoint"))
             check(uri.host != null && uri.userInfo == null && uri.query == null && uri.fragment == null && uri.path.orEmpty() in listOf("", "/")) { L("Invalid node address") }

@@ -337,6 +337,33 @@ class AppModel(val context: Context) {
         check(identity == null) { L("Forget the current identity before importing another invitation.") }
         val paired = withContext(Dispatchers.IO) { HouseholdClient.pair(context, text, name, label) { code -> withContext(Dispatchers.Main) { verificationCode = code } } }
         identity = paired; generation++; pairing = false; configureNodeConnection(); restoreCache(); refresh(); loadSettings(); observeUploads(); observeBackups(); resumeUploads()
+        if (paired.transport == "legacy") nameLegacyOwner(name.trim())
+        placeGuide()
+    }
+    /** First pairing leaves the user guide in the drive's Files: English, and the phone's language when it is translated.
+     *  A file already there is left alone, so pairing a second device does not add duplicates. */
+    private suspend fun placeGuide() {
+        val expected = generation; val c = client()
+        withContext(Dispatchers.IO) {
+            val present = c.list().filter { it.parent == "/" }.map { it.name }.toSet()
+            val folder = File(context.cacheDir, "guide-${System.nanoTime()}").apply { mkdirs() }
+            try {
+                for (guide in WelcomeGuide.files(context)) {
+                    if (guide.name in present) continue
+                    c.upload(File(folder, guide.name).apply { writeBytes(guide.text) }, "/")
+                }
+            } finally { folder.deleteRecursively() }
+        }
+        if (expected == generation) refresh()
+    }
+    /** A key-auth identity has no account to carry the name typed while pairing, so it was dropped and Settings showed "Add username".
+     *  The node's profile is where that name lives. Only an empty name is filled; one set from another device of this owner is kept. */
+    private suspend fun nameLegacyOwner(name: String) {
+        val expected = generation; val c = client()
+        val current = withContext(Dispatchers.IO) { c.call("profile_get").optJSONObject("profile") } ?: JSONObject()
+        if (current.optString("display_name").isNotEmpty() || expected != generation) return
+        withContext(Dispatchers.IO) { c.call("profile_set", mapOf("display_name" to name, "bio" to current.optString("bio"), "avatar_action" to "keep")) }
+        loadSettings()
     }
     suspend fun forget() {
         discardPreview()

@@ -23,9 +23,13 @@ object Localization {
         }
         else -> null
     }
-    fun text(key: String, args: Array<out Any?>): String {
+    /** The catalog language the interface is shown in: en, ja, zh-Hans or zh-Hant. */
+    fun language(): String {
         val locales = if (::context.isInitialized) context.resources.configuration.locales else null
-        val language = locales?.let { list -> (0 until list.size()).firstNotNullOfOrNull { supported(list[it]) } } ?: "en"
+        return locales?.let { list -> (0 until list.size()).firstNotNullOfOrNull { supported(list[it]) } } ?: "en"
+    }
+    fun text(key: String, args: Array<out Any?>): String {
+        val language = language()
         val text = catalogs.optJSONObject(language)?.optString(key)?.takeIf { it.isNotEmpty() }
             ?: catalogs.optJSONObject("en")?.optString(key)?.takeIf { it.isNotEmpty() } ?: key
         return Regex("\\{(\\d+)\\}").replace(text) { match ->

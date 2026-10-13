@@ -231,6 +231,7 @@ final class AppModel: ObservableObject {
             if let previous = identity?.household {
                 try await FilesIntegration.shared.setEnabled(false, credential: previous)
             }
+            let data = try CompactIdentity.expanded(data)
             let raw = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
             let installed: DeviceIdentity
             if (raw?["type"] as? String) != "lifedrive-device-identity" {
@@ -239,12 +240,56 @@ final class AppModel: ObservableObject {
                     self?.pairingCode = code
                 }
             } else {
-                installed = try DeviceIdentityStore.install(bundle: data, expecting: LifeDrive.appID)
+                // A key-auth identity file names the device it was made for ("Primary
+                // browser"). On this phone, Settings should show the name typed on the
+                // pairing screen, as it does for a household device.
+                var bundle = raw ?? [:]
+                bundle["label"] = String(label.prefix(80))
+                installed = try DeviceIdentityStore.install(bundle: try JSONSerialization.data(withJSONObject: bundle),
+                                                            expecting: LifeDrive.appID)
             }
             await adopt(installed)
+            if (raw?["type"] as? String) == "lifedrive-device-identity" { await nameLegacyOwner(ownerName) }
+            await placeGuide()
         } catch {
             message = error.localizedDescription
             stage = .unpaired
+        }
+    }
+
+    /// First pairing leaves the user guide in the drive's Files: English, and the
+    /// phone's language when it is translated. A file already there is left alone,
+    /// so pairing a second device does not add duplicates.
+    private func placeGuide() async {
+        guard let client else { return }
+        do {
+            let present = Set(try await client.list().filter { $0.parentPath == "/" }.map(\.displayName))
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("lepan-guide-\(UUID().uuidString)")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: folder) }
+            for guide in try WelcomeGuide.files() where !present.contains(guide.name) {
+                let file = folder.appendingPathComponent(guide.name)
+                try guide.text.write(to: file)
+                _ = try await client.upload(file, into: "/", kind: driveKind(for: guide.name), progress: { _ in })
+            }
+            await refresh(automatically: true)
+        } catch {
+            message = phrase(error)
+        }
+    }
+
+    /// A key-auth identity has no account to carry the name typed on the pairing
+    /// screen, so it was dropped and Settings showed "Add username". The node's
+    /// profile is where that name lives. Only an empty name is filled; one set
+    /// from another device of this owner is kept.
+    private func nameLegacyOwner(_ name: String) async {
+        guard client != nil else { return }
+        do {
+            let current = try await client!.profile()
+            guard current.displayName.isEmpty else { return }
+            if let failure = await setProfile(displayName: name, bio: current.bio) { message = failure }
+        } catch {
+            message = phrase(error)
         }
     }
 

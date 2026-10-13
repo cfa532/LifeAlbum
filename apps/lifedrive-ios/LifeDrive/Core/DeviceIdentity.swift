@@ -227,3 +227,66 @@ func encodeBase64URL(_ data: Data) -> String {
         .replacingOccurrences(of: "/", with: "_")
         .replacingOccurrences(of: "=", with: "")
 }
+
+/// Expands the compact device QR (`"t":"ldq"`) into the full device identity that
+/// `DeviceIdentityStore.install(bundle:)` already imports.
+///
+/// A full identity QR is 113x113 modules because `signer_info` is a ~770 character Go
+/// certificate that repeats the device ID and public key around constant type metadata.
+/// The compact QR carries only what is unique (seed, the certificate's signature and
+/// name); this rebuilds the same certificate bytes. `signerInfo` must stay identical to
+/// `buildSignerInfo` in the installer (apps/lifedrive-installer-public/bin/lifedrive.js)
+/// and to CompactIdentity in the Android app.
+enum CompactIdentity {
+    private static func bytes(_ hex: String) -> Data {
+        var data = Data()
+        var index = hex.startIndex
+        while index < hex.endIndex {
+            let next = hex.index(index, offsetBy: 2)
+            data.append(UInt8(hex[index..<next], radix: 16)!)
+            index = next
+        }
+        return data
+    }
+
+    private static let certificatePrefix = bytes("307f030101085369676e496e666f01ff80000102010c426173655369676e496e666f01ff8200010444617461010c0000002eff810301010c426173655369676e496e666f01ff82000101010e426173655369676e496e666f563101ff8400000065ff830301010e426173655369676e496e666f563101ff8400010601095369676e6174757265010a0001085369676e65724944010c00010a5369676e6572496e666f010a0001074b657954797065010c00010756657273696f6e0106000102504b010a000000")
+    private static let keyPrefix = bytes("0b0c0008736f6469756d76322f7f0301010f536f6469756d4b657950616972563201ff80000101010d536f6469756d4b65795061697201ff8200000029ff810301010d536f6469756d4b65795061697201ff820001020102536b010a000102506b010a00000027ff80010220")
+    private static let bodyHead = bytes("ff8001010140")
+    private static let afterID = bytes("0208") + Data("sodiumv2".utf8) + bytes("0101000001")
+
+    /// Go gob unsigned integer: one byte below 128, else a byte-count marker and the big-endian value.
+    private static func gobUint(_ value: Int) -> Data {
+        if value < 128 { return Data([UInt8(value)]) }
+        var digits: [UInt8] = []
+        var rest = value
+        while rest > 0 { digits.insert(UInt8(rest % 256), at: 0); rest /= 256 }
+        return Data([UInt8(256 - digits.count)] + digits)
+    }
+
+    static func signerInfo(signature: Data, uid: String, publicKey: Data, name: String) -> String {
+        let keyBlob = keyPrefix + publicKey + Data([0, 0])
+        let certificate = Data("CertPK=\(encodeBase64URL(keyBlob))==;CertPKID=\(uid);name=\(name);".utf8)
+        let body = bodyHead + signature + Data([1, 27]) + Data(uid.utf8) + afterID + gobUint(certificate.count) + certificate + Data([0])
+        return (certificatePrefix + gobUint(body.count) + body).base64EncodedString()
+    }
+
+    /// Returns `data` unchanged unless it is a compact device QR.
+    static func expanded(_ data: Data) throws -> Data {
+        guard let raw = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], raw["t"] as? String == "ldq" else { return data }
+        guard let appID = raw["a"] as? String, let nodeID = raw["n"] as? String, let uid = raw["u"] as? String,
+              let label = raw["l"] as? String, let name = raw["c"] as? String,
+              let encodedSeed = raw["s"] as? String, let seed = decodeBase64URL(encodedSeed), seed.count == 32,
+              let encodedSignature = raw["g"] as? String, let signature = decodeBase64URL(encodedSignature), signature.count == 64,
+              let signingKey = try? Curve25519.Signing.PrivateKey(rawRepresentation: seed) else {
+            throw DeviceIdentityError.invalidFile
+        }
+        let publicKey = signingKey.publicKey.rawRepresentation
+        let bundle: [String: Any] = [
+            "type": "lifedrive-device-identity", "version": 1, "key_type": "sodiumv2", "app_id": appID, "node_id": nodeID,
+            "uid": uid, "label": label, "public_username": raw["o"] as? String ?? "",
+            "public_key": encodeBase64URL(publicKey), "private_key": encodedSeed,
+            "signer_info": signerInfo(signature: signature, uid: uid, publicKey: publicKey, name: name),
+        ]
+        return try JSONSerialization.data(withJSONObject: bundle)
+    }
+}

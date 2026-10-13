@@ -59,6 +59,8 @@ object Hprose {
     private class Reader(val data: ByteArray) {
         var p = 0
         val refs = mutableListOf<Any?>()
+        // A Go struct crosses as a class definition (c) naming its fields, then objects (o) that cite it by index.
+        val classes = mutableListOf<List<String>>()
         fun byte(): Int { check(p < data.size) { L("Incomplete RPC reply") }; return data[p++].toInt() and 255 }
         fun expect(c: Char) { check(byte() == c.code) { L("Invalid RPC reply") } }
         fun until(c: Char): String { val start = p; while (p < data.size && data[p].toInt() != c.code) p++; check(p < data.size); val s = data.copyOfRange(start, p).toString(Charsets.UTF_8); p++; return s }
@@ -89,6 +91,13 @@ object Hprose {
                 'r' -> refs[until(';').toInt()]
                 'a' -> { val n = count('{'); val a = JSONArray(); refs.add(a); repeat(n) { a.put(value(depth + 1) ?: JSONObject.NULL) }; expect('}'); a }
                 'm' -> { val n = count('{'); val m = JSONObject(); refs.add(m); repeat(n) { val key = value(depth + 1).toString(); val v = value(depth + 1); m.put(key, if (v is ByteArray) Base64.getEncoder().encodeToString(v) else v ?: JSONObject.NULL) }; expect('}'); m }
+                'c' -> { utf16(count('"')); expect('"'); val n = count('{'); classes.add(List(n) { value(depth + 1).toString() }); expect('}'); value(depth) }
+                'o' -> {
+                    val fields = classes.getOrNull(count('{')) ?: error(L("Invalid RPC reply"))
+                    val m = JSONObject(); refs.add(m)
+                    fields.forEach { key -> val v = value(depth + 1); m.put(key, if (v is ByteArray) Base64.getEncoder().encodeToString(v) else v ?: JSONObject.NULL) }
+                    expect('}'); m
+                }
                 else -> error(L("Unsupported RPC reply tag: {0}", tag))
             }
         }

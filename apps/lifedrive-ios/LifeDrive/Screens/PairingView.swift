@@ -44,21 +44,7 @@ struct PairingView: View {
             SetupInstructionsView()
         }
         .fullScreenCover(isPresented: $scanning) {
-            NavigationStack {
-                CodeScanner(isActive: scanning && !model.busy) { text in
-                    guard scanning, !model.busy else { return }
-                    scanning = false
-                    Task { await model.pair(with: Data(text.utf8), displayName: displayName, deviceLabel: deviceLabel) }
-                }
-                .ignoresSafeArea(edges: .bottom)
-                .navigationTitle(L("Scan QR code"))
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button(L("Cancel")) { scanning = false }
-                    }
-                }
-            }
+            PairingScanner(scanning: $scanning, displayName: $displayName, deviceLabel: $deviceLabel)
         }
     }
 
@@ -333,5 +319,35 @@ private struct SetupDetailRow: View {
             }
         }
         .padding(.vertical, 4)
+    }
+}
+
+/// The scan cover is its own view so it reads `scanning`, the name and the device
+/// name live, through bindings. The cover's content closure runs outside
+/// PairingView's body and saw `scanning` as false, so the scanner was told to stay
+/// off until some unrelated update happened to re-evaluate it: the camera showed
+/// but nothing scanned.
+private struct PairingScanner: View {
+    @EnvironmentObject private var model: AppModel
+    @Binding var scanning: Bool
+    @Binding var displayName: String
+    @Binding var deviceLabel: String
+
+    var body: some View {
+        NavigationStack {
+            CodeScanner(isActive: scanning && !model.busy) { text in
+                guard scanning, !model.busy else { return }
+                scanning = false
+                Task { await model.pair(with: Data(text.utf8), displayName: displayName, deviceLabel: deviceLabel) }
+            }
+            .ignoresSafeArea(edges: .bottom)
+            .navigationTitle(L("Scan QR code"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(L("Cancel")) { scanning = false }
+                }
+            }
+        }
     }
 }

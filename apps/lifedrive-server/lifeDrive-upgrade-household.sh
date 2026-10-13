@@ -102,7 +102,11 @@ identity_process_ready() {
 for attempt in {1..15}; do
   health=$(curl --noproxy '*' -fsS --max-time 2 http://127.0.0.1:4811/health 2>/dev/null || true)
   if identity_process_ready && [[ "$health" =~ \"service\"[[:space:]]*:[[:space:]]*\"lifedrive-identity\" ]]; then
+    node_name=$(hostname -s 2>/dev/null || hostname 2>/dev/null || printf 'unknown')
+    echo
+    echo "------------------------------------------------------------"
     echo "LePan $expected_version is active. Existing users and device keys were preserved."
+    echo "Node: $node_name"
     echo
     echo "Saved pairing files, if retained: $root/lepan-pairing-*.json (with matching .png images)."
     printf '\nHelp:\n  %s --help\n' "$pairing_launcher"

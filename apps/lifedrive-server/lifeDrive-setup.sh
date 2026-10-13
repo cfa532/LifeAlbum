@@ -289,9 +289,12 @@ if (( UPGRADE_ONLY )); then
   fi
 
   "$SCRIPT_DIR/lifeDrive-remove-stream-service.sh"
+  # Identify the upgraded machine, rather than its saved legacy owner account.
+  node_name=$(hostname -s 2>/dev/null || hostname 2>/dev/null || printf 'unknown')
   echo
+  echo "------------------------------------------------------------"
   echo "LePan upgrade complete."
-  echo "Owner: $saved_owner_name"
+  echo "Node: $node_name"
   echo "App MID: $upgraded_app_mid"
   # An upgrade keeps the existing device authorization, so it creates no
   # identity and used to print none. That is exactly when an owner goes looking

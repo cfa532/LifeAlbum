@@ -93,13 +93,9 @@ struct NetworkDriveConnectionSheet: View {
                         host = value
                     }))
                         .keyboardType(.URL)
-                    Picker(L("Connect as"), selection: $isGuest) {
+                    Picker(L("Connect as"), selection: Binding(get: { isGuest }, set: chooseGuest)) {
                         Text(L("Registered user")).tag(false)
                         Text(L("Guest")).tag(true)
-                    }
-                    .onChange(of: isGuest) { _, _ in
-                        password = ""; shares = []; error = ""
-                        connectionID = UUID().uuidString
                     }
                     if isGuest {
                         Text(L("Connect without a username or password. The server must allow guest access."))
@@ -118,8 +114,7 @@ struct NetworkDriveConnectionSheet: View {
                     Button {
                         operation = Task { await findShares() }
                     } label: {
-                        if listingShares { ProgressView(L("Finding shared folders…")) }
-                        else { Label(L("Find shared folders"), systemImage: "folder.badge.magnifyingglass") }
+                        Label(L("Find shared folders"), systemImage: "folder.badge.magnifyingglass")
                     }.disabled(working || host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !authenticationReady)
                     ForEach(shares, id: \.self) { value in
                         Button {
@@ -150,7 +145,6 @@ struct NetworkDriveConnectionSheet: View {
                     Text(L("Choose a shared folder. Alias is the name shown in Files. Files remain read-only."))
                 }
                 if !error.isEmpty { Section { Text(error).foregroundStyle(.red) } }
-                if working && !listingShares { Section { ProgressView(L("Connecting…")) } }
             }
             .confirmationDialog(L("Choose a shared folder"), isPresented: $choosingShare, titleVisibility: .visible) {
                 ForEach(shares, id: \.self) { value in
@@ -177,11 +171,7 @@ struct NetworkDriveConnectionSheet: View {
                     Button(L("Cancel")) { dismiss() }.disabled(working)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    if working {
-                        ProgressView(listingShares ? L("Finding shared folders…") : L("Connecting…"))
-                    } else {
-                        Button(L("Connect")) { operation = Task { await connect() } }.disabled(!connectionReady)
-                    }
+                    Button(L("Connect")) { operation = Task { await connect() } }.disabled(!connectionReady)
                 }
             }
             .task {
@@ -193,12 +183,46 @@ struct NetworkDriveConnectionSheet: View {
                 discoveryTask?.cancel(); operation?.cancel(); password = ""
             }
         }
+        // Progress is a centred dialog rather than a toolbar label, which clips long text. Only the
+        // share search can be cancelled: it changes nothing on the node, while Connect saves a drive.
+        .overlay {
+            if working {
+                ZStack {
+                    Color.black.opacity(0.25).ignoresSafeArea()
+                    VStack(spacing: 16) {
+                        ProgressView()
+                        Text(listingShares ? L("Finding shared folders…") : L("Connecting…"))
+                            .multilineTextAlignment(.center)
+                        if listingShares { Button(L("Cancel"), role: .cancel) { operation?.cancel() } }
+                    }
+                    .padding(24).frame(maxWidth: 280)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+                }
+            }
+        }
     }
     private func resetServerSelection() {
         password = ""; share = ""; shares = []; error = ""
         enteringShareManually = false
         choosingShare = false; connectAfterChoosingShare = false
         connectionID = UUID().uuidString
+    }
+    private func chooseGuest(_ value: Bool) {
+        guard isGuest != value else { return }
+        isGuest = value
+        password = ""; shares = []; error = ""
+        connectionID = UUID().uuidString
+    }
+    /// A server that refuses guest access cannot be reached as a guest, so show the account fields
+    /// at once instead of leaving the user to find the picker.
+    private func showFailure(_ message: String) {
+        if isGuest && message == "Cannot open this share. Check its name and permissions." {
+            chooseGuest(false)
+            showError(L("This shared folder does not allow this guest connection. Choose Registered user and enter an account allowed to access it."))
+        } else if isGuest && message.hasPrefix("Guest access was refused.") {
+            chooseGuest(false)
+            showError(message)
+        } else { showError(message) }
     }
     private func choose(_ server: NetworkServer) {
         guard !working else { return }
@@ -273,7 +297,7 @@ struct NetworkDriveConnectionSheet: View {
             else if share.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 choosingShare = true
             }
-        } catch is CancellationError {} catch { showError(error.localizedDescription) }
+        } catch is CancellationError {} catch { showFailure(error.localizedDescription) }
     }
     private func connect() async {
         guard !working else { return }
@@ -307,10 +331,6 @@ struct NetworkDriveConnectionSheet: View {
             password = ""
             onConnected(drive)
             dismiss()
-        } catch is CancellationError {} catch {
-            if isGuest && error.localizedDescription == "Cannot open this share. Check its name and permissions." {
-                showError(L("This shared folder does not allow this guest connection. Choose Registered user and enter an account allowed to access it."))
-            } else { showError(error.localizedDescription) }
-        }
+        } catch is CancellationError {} catch { showFailure(error.localizedDescription) }
     }
 }

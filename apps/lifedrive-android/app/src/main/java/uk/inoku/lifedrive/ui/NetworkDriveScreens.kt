@@ -200,16 +200,21 @@ import uk.inoku.lifedrive.core.*
                 CenterAlignedTopAppBar(title = { Text(L("New connection"), style = MaterialTheme.typography.titleMedium) },
                     navigationIcon = { IconButton(onClick = dismiss, enabled = !working) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, L("Cancel")) } },
                     actions = {
-                        if (working) Row(Modifier.padding(end = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                            Text(if (connector.listingShares) L("Finding shared folders…") else L("Connecting…"), style = MaterialTheme.typography.labelMedium)
-                        } else TextButton(onClick = connector::connect, enabled = connector.connectionReady) { Text(L("Connect")) }
+                        TextButton(onClick = connector::connect, enabled = connector.connectionReady) { Text(L("Connect")) }
                     })
             }) { padding ->
                 ConnectionForm(connector, Modifier.padding(padding).imePadding())
             }
         }
     }
+    // Progress is a centred dialog rather than a top-bar label, which clips long text. Only the share
+    // search can be cancelled: it changes nothing on the node, while Connect saves a drive.
+    if (working) AlertDialog(onDismissRequest = { if (connector.listingShares) connector.cancelSearch() },
+        text = { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 3.dp)
+            Text(if (connector.listingShares) L("Finding shared folders…") else L("Connecting…"))
+        } },
+        confirmButton = { if (connector.listingShares) TextButton(onClick = connector::cancelSearch) { Text(L("Cancel")) } })
     if (connector.choosingShare) AlertDialog(onDismissRequest = connector::cancelChoosingShare, title = { Text(L("Choose a shared folder")) },
         text = { LazyColumn(Modifier.heightIn(max = 320.dp)) { items(connector.shares) { value ->
             Row(Modifier.fillMaxWidth().clickable { connector.choosingShare = false; connector.chooseShareThenConnect(value) }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -267,9 +272,7 @@ import uk.inoku.lifedrive.core.*
             }
         }
         Group(L("Shared folder"), footer = L("Choose a shared folder. Alias is the name shown in Files. Files remain read-only.")) {
-            if (connector.listingShares) Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp); Text(L("Finding shared folders…"))
-            } else ActionRow(L("Find shared folders"), Icons.Outlined.FolderOpen,
+            ActionRow(L("Find shared folders"), Icons.Outlined.FolderOpen,
                 enabled = !connector.working && connector.host.isNotBlank() && connector.authenticationReady, action = connector::findSharesNow)
             connector.shares.forEach { value ->
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(enabled = !connector.working) { connector.chooseShare(value) }.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -513,6 +513,16 @@ class NetworkConnector(private val model: AppModel) {
         isGuest = value
         password = ""; shares = emptyList(); error = ""; connectionID = java.util.UUID.randomUUID().toString()
     }
+    /** A server that refuses guest access cannot be reached as a guest, so show the account fields at once. */
+    private fun showFailure(message: String) {
+        if (isGuest && message == "Cannot open this share. Check its name and permissions.") {
+            chooseGuest(false)
+            showError(L("This shared folder does not allow this guest connection. Choose Registered user and enter an account allowed to access it."))
+        } else if (isGuest && message.startsWith("Guest access was refused.")) {
+            chooseGuest(false)
+            showError(L(message))
+        } else showError(L(message))
+    }
     fun enterUsername(value: String) { username = value; shares = emptyList() }
     fun enterPassword(value: String) { password = value; shares = emptyList() }
     fun enterDomain(value: String) { domain = value; shares = emptyList() }
@@ -537,6 +547,8 @@ class NetworkConnector(private val model: AppModel) {
         if (connectAfterChoosingShare) { connectAfterChoosingShare = false; connect() }
     }
     fun cancelChoosingShare() { choosingShare = false; connectAfterChoosingShare = false }
+    /** Stops the share search; the node is unchanged by it, so nothing needs undoing. */
+    fun cancelSearch() { operation?.cancel() }
     fun findSharesNow() { operation = model.scope.launch { findShares() } }
     fun connect() { operation = model.scope.launch { connectNow() } }
 
@@ -581,7 +593,7 @@ class NetworkConnector(private val model: AppModel) {
             loadShares()
             if (shares.isEmpty()) showError(error) else if (share.isBlank()) choosingShare = true
         } catch (e: CancellationException) { throw e }
-        catch (e: Exception) { showError(e.message ?: L("The node refused this request.")) }
+        catch (e: Exception) { showFailure(e.message ?: L("The node refused this request.")) }
         finally { working = false; listingShares = false; operation = null }
     }
     private suspend fun connectNow() {
@@ -609,10 +621,7 @@ class NetworkConnector(private val model: AppModel) {
             model.networkDriveConnected(drive)
             connected = drive
         } catch (e: CancellationException) { throw e }
-        catch (e: Exception) {
-            if (isGuest && e.message == "Cannot open this share. Check its name and permissions.") {
-                showError(L("This shared folder does not allow this guest connection. Choose Registered user and enter an account allowed to access it."))
-            } else showError(L(e.message ?: "The node refused this request."))
-        } finally { working = false; operation = null }
+        catch (e: Exception) { showFailure(e.message ?: L("The node refused this request.")) }
+        finally { working = false; operation = null }
     }
 }

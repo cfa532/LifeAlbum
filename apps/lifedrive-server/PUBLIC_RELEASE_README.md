@@ -160,9 +160,9 @@ private and expires in ten minutes; rerun the same command if it expires before
 being claimed. The account service briefly restarts, while Leither keeps running.
 Normal phone-to-phone invitations still require device-manager approval.
 
-First-account pairing prepares the file catalog before opening Files and adds
-`Getting started with LePan.txt` once. The guide can be renamed or deleted and is
-not duplicated when another phone joins. First setup also grants each account
+First-account pairing prepares the file catalog before opening Files. The phone app
+then adds `LePan Guide.md`, and a copy in the phone's language when LePan is translated
+into it. A guide already in Files is not added again. First setup also grants each account
 write access only to its own node staging directory when Leither requires it.
 
 An existing installation is backed up before replacement. The explicit `--upgrade` path requires the saved application and key-auth owner state before changing files, synchronizes the same published application MID, and does not rerun device or domain setup. This release intentionally does not migrate the earlier password-owner prototype. Application files are active only after Leither advances the application from `cur` to `last`; a publication timeout leaves the prior `last` version serving users.

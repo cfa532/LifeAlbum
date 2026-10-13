@@ -609,8 +609,8 @@ scheduling on a physical device.
 
 ### First-phone setup and local reconnect
 
-First enrollment prepares the catalog and adds `Getting started with LePan.txt`
-before reporting success. Provisioning on Leither versions with Files ACLs uses
+First enrollment prepares the catalog before reporting success. The service adds no
+guide file; the phone app does (`LePan Guide.md`). Provisioning on Leither versions with Files ACLs uses
 the local CLI to create and grant write access to `/lifedrive-work/<drive-mid>`
 only for that drive's account authority. It never grants the shared parent or
 exports node-administrator credentials to a phone. Explicit permission failures

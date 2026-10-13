@@ -100,7 +100,7 @@ The node operator remains trusted with locally stored plaintext and per-user key
 3. On mobile, **Settings → Set up users → Scan QR code** (or **Paste node identity** / **Choose identity file**) validates the format and establishes an encrypted authenticated connection pinned to the setup identity. Reading a public `health.node_id` response is insufficient proof against an active network attacker.
 4. The phone generates its own device key in platform-protected storage and proves possession. The user can edit their display name and device name. Android defaults these to localized **Owner** and the phone model. No Internet account or public username is required.
 5. The service atomically reserves the claim for that device, creates the user authority, creates separate personal Files, Backups and identity File MiMeis, enrolls the mobile as a device manager, and records the first household administrator.
-6. It commits and reads back the initial identity and drive state, prepares the file catalog, and adds **Getting started with LePan.txt** once. Only then does it activate membership, consume the claim, and mark the node ready.
+6. It commits and reads back the initial identity and drive state, and prepares the file catalog. Only then does it activate membership, consume the claim, and mark the node ready.
 7. The mobile stores its user binding and opens the personal drive. **My devices** contains **Pair a browser**, **Pair another device**, and, for a node administrator, **Invite another user**. The account list is labeled **People on this node**.
 
 An interrupted claim resumes using the same operation ID and device proof. The service records a reserved invitation and a provisioning user before creating the authority and committing the MiMeis, then activates the user. A second claimant cannot win after reservation, and a retry must not create extra users or drives. A reserved claim can resume on the same phone with its original invitation after the ten-minute expiry. Issuing a new invitation does not reset a reserved claim; do not discard the pending device key.
@@ -113,7 +113,7 @@ Unused setup invitations expire after ten minutes and can be regenerated locally
 2. The node issues a short-lived, single-use invitation scoped to creating one ordinary member, bound to this node and administrator.
 3. The other person opens their mobile app, pastes or scans the invitation, names their profile, and proves their new device key.
 4. The node creates that person's authority, identity MiMei, Files MiMei and Backups MiMei using the same resumable enrollment process.
-5. Their phone opens their own drive containing the getting-started guide. Joining never copies the administrator's device identity or grants access to the administrator's files.
+5. Their phone opens their own drive and adds the LePan guide to Files (see the user manual). Joining never copies the administrator's device identity or grants access to the administrator's files.
 
 The administrator can list members, invite, suspend membership, and transfer administration to another member. Suspension blocks the member's access to this node; it does not delete files or transfer ownership. Destructive removal and data retention are separate actions. Prevent removal of the last administrator until a replacement is active. Names are labels; duplicate names do not merge people.
 

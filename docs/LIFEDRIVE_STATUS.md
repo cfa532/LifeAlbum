@@ -18,8 +18,9 @@ a mobile store update.
   (`5006`) with a write grant limited to that account's staging directory.
   Catalog initialization finishes before setup succeeds; an interrupted import
   remains retryable instead of saving an incomplete catalog as ready.
-- Files receives **Getting started with LePan.txt** once per account. Reconnecting
-  does not duplicate it, and renaming or deleting it does not restore it.
+- The phone app adds **LePan Guide.md** (and a copy in the phone's language) to Files
+  when it pairs. A guide already there is not duplicated; a deleted one returns at the
+  next pairing. The node no longer adds its own guide file.
 - `--recover-device Owner` issues a new invitation for the existing account after
   **Forget identity**. It preserves Files, Backups and other devices. Old device
   access is removed separately in **My devices**. `--household` renews an unclaimed

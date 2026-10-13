@@ -182,10 +182,12 @@ Within ten minutes of the invitation being printed:
 4. Tap **Scan QR code** and point the phone at the terminal or saved image. You can also use **Paste node identity** or **Choose identity file**.
 
 The phone creates its own device key, claims the node, and opens your personal
-drive after its file list is ready. Files contains **Getting started with LePan.txt**,
-a short guide to Files, Backups, connecting other phones, and keeping access to
-your account. It is added once per account; reconnecting a phone does not duplicate
-it, and deleting or renaming it does not cause it to return. You are now the node's first user and its **administrator**, and
+drive after its file list is ready. When a phone first pairs, the app adds **LePan Guide.md**
+to Files, a short guide to the tabs, photo backup, sharing, adding devices and keeping
+the computer on. If LePan is translated into the phone's language (简体中文, 繁體中文 or
+日本語) it adds a copy in that language too. A guide already in Files is not added
+again, so another phone does not duplicate it; one you delete comes back the next
+time a phone pairs. Tap a Markdown file in Files to read it formatted. You are now the node's first user and its **administrator**, and
 this phone is a **device manager**.
 
 You can close the setup screen without pairing to look around the app. Tapping an

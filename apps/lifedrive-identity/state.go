@@ -36,7 +36,6 @@ type device struct {
 	BackupVersions []string `json:"backup_versions,omitempty"`
 }
 type user struct {
-	WelcomeProvided   bool   `json:"welcome_provided,omitempty"`
 	Review            bool   `json:"review,omitempty"`
 	CatalogMID        string `json:"catalog_mid,omitempty"`
 	CatalogArea       string `json:"-"`

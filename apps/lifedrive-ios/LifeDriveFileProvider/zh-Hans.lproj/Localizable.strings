@@ -17,6 +17,7 @@
 "A folder cannot be moved into itself." = "不能将文件夹移入自身。";
 "A folder cannot be placed inside itself." = "不能将文件夹放入自身。";
 "A folder could not be opened" = "无法打开文件夹";
+"A folder download is already in progress." = "已有文件夹正在下载。";
 "A folder is blocking {0}." = "文件夹阻挡了 {0}。";
 "A photo could not sync: {0}" = "照片无法同步：{0}";
 "A pinned secure node address is required" = "需要已固定的安全节点地址";
@@ -34,6 +35,7 @@
 "Add files" = "添加文件";
 "Add files with the button above." = "使用上方按钮添加文件。";
 "Add username" = "添加用户名";
+"Adding file {0} of {1}…" = "正在添加第 {0} 个文件，共 {1} 个…";
 "Adding files to background uploads…" = "正在将文件加入后台上传…";
 "Address" = "地址";
 "Adds LifeDrive as a location in the Files app, where you can browse, open and save your drive. It runs independently of Auto sync." = "将乐盘添加为“文件”App 中的位置，以浏览、打开和保存网盘文件。此功能独立于自动同步。";
@@ -781,6 +783,7 @@
 "Preparing uploads…" = "正在准备上传…";
 "Preparing your backup…" = "正在准备你的备份…";
 "Preparing {0} folder{1} on LifeDrive…" = "正在乐盘上准备 {0} 个文件夹…";
+"Preparing {0}…" = "正在准备 {0}…";
 "Preparing…" = "正在准备…";
 "Preview" = "预览";
 "Preview {0}" = "预览 {0}";
@@ -1074,6 +1077,7 @@
 "The file could not be read from LifeDrive." = "无法从乐盘读取文件。";
 "The file list could not be refreshed." = "无法刷新文件列表。";
 "The files on the original share will remain unchanged." = "原共享位置中的文件不会改变。";
+"The folder could not be downloaded. Try again." = "无法下载该文件夹。请重试。";
 "The folder provider returned an incomplete listing. Try again when it is available." = "文件夹提供者返回了不完整的列表，请在可用时重试。";
 "The full picture could not be loaded from LifeDrive." = "无法从乐盘加载完整图片。";
 "The full picture could not be loaded from your node." = "无法从节点加载完整图片。";
@@ -1184,6 +1188,7 @@
 "This folder" = "此文件夹";
 "This folder could not be read. Choose it again." = "无法读取此文件夹，请重新选择。";
 "This folder is empty" = "此文件夹为空";
+"This folder is too large for one ZIP file. Download its subfolders separately." = "此文件夹太大，无法放入一个 ZIP 文件。请分别下载其子文件夹。";
 "This folder listing is incomplete because the node’s listing limit was reached." = "已达到节点列表上限，此文件夹的列表不完整。";
 "This identity is not authorized for that LifeDrive." = "此身份无权访问该乐盘。";
 "This image is too large to preview." = "此图片太大，无法预览。";
@@ -1405,6 +1410,7 @@
 "{0} copies checked; retrying {1} automatically…" = "已检查 {0} 个副本，正在自动重试 {1}…";
 "{0} copies checked; {1} could not sync. Tap Sync now to retry." = "已检查 {0} 个副本，{1} 个无法同步。点按“立即同步”重试。";
 "{0} created on LifeDrive." = "已在乐盘上创建 {0}。";
+"{0} downloaded as a ZIP file." = "已将 {0} 下载为 ZIP 文件。";
 "{0} files could not be searched by contents." = "{0} 个文件无法搜索内容。";
 "{0} files remaining" = "剩余 {0} 个文件";
 "{0} files sent. They are waiting for the owner to accept them." = "已发送 {0} 个文件，等待所有者接收。";

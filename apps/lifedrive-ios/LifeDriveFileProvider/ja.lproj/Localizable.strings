@@ -17,6 +17,7 @@
 "A folder cannot be moved into itself." = "フォルダを自分自身の中に移動できません。";
 "A folder cannot be placed inside itself." = "フォルダを自分自身の中に配置できません。";
 "A folder could not be opened" = "フォルダを開けません";
+"A folder download is already in progress." = "すでにフォルダをダウンロード中です。";
 "A folder is blocking {0}." = "{0} がフォルダで塞がれています。";
 "A photo could not sync: {0}" = "写真を同期できません：{0}";
 "A pinned secure node address is required" = "固定された安全なノードアドレスが必要です";
@@ -34,6 +35,7 @@
 "Add files" = "ファイルを追加";
 "Add files with the button above." = "上のボタンでファイルを追加してください。";
 "Add username" = "ユーザー名を追加";
+"Adding file {0} of {1}…" = "ファイルを追加中（{0}/{1}）…";
 "Adding files to background uploads…" = "バックグラウンドアップロードに追加中…";
 "Address" = "アドレス";
 "Adds LifeDrive as a location in the Files app, where you can browse, open and save your drive. It runs independently of Auto sync." = "ファイルアプリにLePanを追加し、閲覧・開く・保存を行えます。自動同期とは独立して動作します。";
@@ -781,6 +783,7 @@
 "Preparing uploads…" = "アップロードを準備中…";
 "Preparing your backup…" = "バックアップを準備中…";
 "Preparing {0} folder{1} on LifeDrive…" = "LePanで{0}個のフォルダを準備中…";
+"Preparing {0}…" = "{0} を準備しています…";
 "Preparing…" = "準備中…";
 "Preview" = "プレビュー";
 "Preview {0}" = "{0} をプレビュー";
@@ -1074,6 +1077,7 @@
 "The file could not be read from LifeDrive." = "LePanからファイルを読み取れませんでした。";
 "The file list could not be refreshed." = "ファイル一覧を更新できませんでした。";
 "The files on the original share will remain unchanged." = "元の共有先のファイルは変更されません。";
+"The folder could not be downloaded. Try again." = "フォルダをダウンロードできませんでした。もう一度お試しください。";
 "The folder provider returned an incomplete listing. Try again when it is available." = "フォルダの提供元が不完全な一覧を返しました。利用可能になったら再試行してください。";
 "The full picture could not be loaded from LifeDrive." = "LePanから完全な画像を読み込めませんでした。";
 "The full picture could not be loaded from your node." = "ノードから完全な画像を読み込めませんでした。";
@@ -1184,6 +1188,7 @@
 "This folder" = "このフォルダ";
 "This folder could not be read. Choose it again." = "このフォルダを読み取れません。選び直してください。";
 "This folder is empty" = "このフォルダは空です";
+"This folder is too large for one ZIP file. Download its subfolders separately." = "このフォルダは1つのZIPファイルには大きすぎます。サブフォルダを個別にダウンロードしてください。";
 "This folder listing is incomplete because the node’s listing limit was reached." = "ノードの一覧上限に達したため、このフォルダの一覧は不完全です。";
 "This identity is not authorized for that LifeDrive." = "このIDにはLePanへのアクセス権がありません。";
 "This image is too large to preview." = "この画像は大きすぎるためプレビューできません。";
@@ -1405,6 +1410,7 @@
 "{0} copies checked; retrying {1} automatically…" = "{0}件のコピーを確認しました。{1}を自動で再試行中…";
 "{0} copies checked; {1} could not sync. Tap Sync now to retry." = "{0}件のコピーを確認し、{1}件を同期できませんでした。「今すぐ同期」で再試行してください。";
 "{0} created on LifeDrive." = "LePanに {0} を作成しました。";
+"{0} downloaded as a ZIP file." = "{0} をZIPファイルとしてダウンロードしました。";
 "{0} files could not be searched by contents." = "{0}個のファイルで内容を検索できませんでした。";
 "{0} files remaining" = "残り{0}ファイル";
 "{0} files sent. They are waiting for the owner to accept them." = "{0}個のファイルを送信しました。所有者の承認待ちです。";

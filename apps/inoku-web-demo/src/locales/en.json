@@ -1472,5 +1472,11 @@
   "Scan this code on the other device": "Scan this code on the other device",
   "On that device, open LePan and go to Settings → Set up users → Scan QR code. The code works for ten minutes. Keep it private.": "On that device, open LeDrive and go to Settings → Set up users → Scan QR code. The code works for ten minutes. Keep it private.",
   "Send invitation": "Send invitation",
-  "Ask the person who invited you to confirm on their device. They will see this match code. This screen continues on its own.": "Ask the person who invited you to confirm on their device. They will see this match code. This screen continues on its own."
+  "Ask the person who invited you to confirm on their device. They will see this match code. This screen continues on its own.": "Ask the person who invited you to confirm on their device. They will see this match code. This screen continues on its own.",
+  "A folder download is already in progress.": "A folder download is already in progress.",
+  "Preparing {0}…": "Preparing {0}…",
+  "Adding file {0} of {1}…": "Adding file {0} of {1}…",
+  "{0} downloaded as a ZIP file.": "{0} downloaded as a ZIP file.",
+  "This folder is too large for one ZIP file. Download its subfolders separately.": "This folder is too large for one ZIP file. Download its subfolders separately.",
+  "The folder could not be downloaded. Try again.": "The folder could not be downloaded. Try again."
 }

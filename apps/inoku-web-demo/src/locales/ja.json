@@ -1472,5 +1472,11 @@
   "Scan this code on the other device": "別のデバイスでこのコードをスキャンしてください",
   "On that device, open LePan and go to Settings → Set up users → Scan QR code. The code works for ten minutes. Keep it private.": "そのデバイスでLeDriveを開き、「設定 → ユーザーを設定 → QRコードをスキャン」を選びます。コードの有効期間は10分です。他人に見せないでください。",
   "Send invitation": "招待を送信",
-  "Ask the person who invited you to confirm on their device. They will see this match code. This screen continues on its own.": "招待した人に、そのデバイスで確認してもらってください。この確認コードが相手に表示されます。この画面は自動で進みます。"
+  "Ask the person who invited you to confirm on their device. They will see this match code. This screen continues on its own.": "招待した人に、そのデバイスで確認してもらってください。この確認コードが相手に表示されます。この画面は自動で進みます。",
+  "A folder download is already in progress.": "すでにフォルダをダウンロード中です。",
+  "Preparing {0}…": "{0} を準備しています…",
+  "Adding file {0} of {1}…": "ファイルを追加中（{0}/{1}）…",
+  "{0} downloaded as a ZIP file.": "{0} をZIPファイルとしてダウンロードしました。",
+  "This folder is too large for one ZIP file. Download its subfolders separately.": "このフォルダは1つのZIPファイルには大きすぎます。サブフォルダを個別にダウンロードしてください。",
+  "The folder could not be downloaded. Try again.": "フォルダをダウンロードできませんでした。もう一度お試しください。"
 }

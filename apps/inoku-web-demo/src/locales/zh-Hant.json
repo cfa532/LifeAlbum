@@ -1472,5 +1472,11 @@
   "Scan this code on the other device": "在另一台裝置上掃描此 QR Code",
   "On that device, open LePan and go to Settings → Set up users → Scan QR code. The code works for ten minutes. Keep it private.": "在那台裝置上開啟樂盤，前往「設定 → 設定使用者 → 掃描 QR Code」。此 QR Code 十分鐘內有效，請妥善保密。",
   "Send invitation": "傳送邀請",
-  "Ask the person who invited you to confirm on their device. They will see this match code. This screen continues on its own.": "請讓邀請你的人在其裝置上確認，對方會看到此核對碼。此頁面將自動繼續。"
+  "Ask the person who invited you to confirm on their device. They will see this match code. This screen continues on its own.": "請讓邀請你的人在其裝置上確認，對方會看到此核對碼。此頁面將自動繼續。",
+  "A folder download is already in progress.": "已有檔案夾正在下載。",
+  "Preparing {0}…": "正在準備 {0}…",
+  "Adding file {0} of {1}…": "正在加入第 {0} 個檔案，共 {1} 個…",
+  "{0} downloaded as a ZIP file.": "已將 {0} 下載為 ZIP 檔案。",
+  "This folder is too large for one ZIP file. Download its subfolders separately.": "此檔案夾太大，無法放入單一 ZIP 檔案。請分別下載其子檔案夾。",
+  "The folder could not be downloaded. Try again.": "無法下載該檔案夾。請再試一次。"
 }

@@ -1473,7 +1473,13 @@
     "Scan this code on the other device": "Scan this code on the other device",
     "On that device, open LePan and go to Settings → Set up users → Scan QR code. The code works for ten minutes. Keep it private.": "On that device, open LePan and go to Settings → Set up users → Scan QR code. The code works for ten minutes. Keep it private.",
     "Send invitation": "Send invitation",
-    "Ask the person who invited you to confirm on their device. They will see this match code. This screen continues on its own.": "Ask the person who invited you to confirm on their device. They will see this match code. This screen continues on its own."
+    "Ask the person who invited you to confirm on their device. They will see this match code. This screen continues on its own.": "Ask the person who invited you to confirm on their device. They will see this match code. This screen continues on its own.",
+    "A folder download is already in progress.": "A folder download is already in progress.",
+    "Preparing {0}…": "Preparing {0}…",
+    "Adding file {0} of {1}…": "Adding file {0} of {1}…",
+    "{0} downloaded as a ZIP file.": "{0} downloaded as a ZIP file.",
+    "This folder is too large for one ZIP file. Download its subfolders separately.": "This folder is too large for one ZIP file. Download its subfolders separately.",
+    "The folder could not be downloaded. Try again.": "The folder could not be downloaded. Try again."
   },
   "zh-Hans": {
     " Upload runs when LifeDrive opens.": "打开乐盘后开始上传。",
@@ -2949,7 +2955,13 @@
     "Scan this code on the other device": "在另一台设备上扫描此二维码",
     "On that device, open LePan and go to Settings → Set up users → Scan QR code. The code works for ten minutes. Keep it private.": "在那台设备上打开乐盘，进入“设置 → 设置用户 → 扫描二维码”。此二维码十分钟内有效，请勿泄露。",
     "Send invitation": "发送邀请",
-    "Ask the person who invited you to confirm on their device. They will see this match code. This screen continues on its own.": "请让邀请你的人在其设备上确认，对方会看到此核对码。此页面将自动继续。"
+    "Ask the person who invited you to confirm on their device. They will see this match code. This screen continues on its own.": "请让邀请你的人在其设备上确认，对方会看到此核对码。此页面将自动继续。",
+    "A folder download is already in progress.": "已有文件夹正在下载。",
+    "Preparing {0}…": "正在准备 {0}…",
+    "Adding file {0} of {1}…": "正在添加第 {0} 个文件，共 {1} 个…",
+    "{0} downloaded as a ZIP file.": "已将 {0} 下载为 ZIP 文件。",
+    "This folder is too large for one ZIP file. Download its subfolders separately.": "此文件夹太大，无法放入一个 ZIP 文件。请分别下载其子文件夹。",
+    "The folder could not be downloaded. Try again.": "无法下载该文件夹。请重试。"
   },
   "zh-Hant": {
     " Upload runs when LifeDrive opens.": "開啟樂盤後開始上傳。",
@@ -4425,7 +4437,13 @@
     "Scan this code on the other device": "在另一台裝置上掃描此 QR Code",
     "On that device, open LePan and go to Settings → Set up users → Scan QR code. The code works for ten minutes. Keep it private.": "在那台裝置上開啟樂盤，前往「設定 → 設定使用者 → 掃描 QR Code」。此 QR Code 十分鐘內有效，請妥善保密。",
     "Send invitation": "傳送邀請",
-    "Ask the person who invited you to confirm on their device. They will see this match code. This screen continues on its own.": "請讓邀請你的人在其裝置上確認，對方會看到此核對碼。此頁面將自動繼續。"
+    "Ask the person who invited you to confirm on their device. They will see this match code. This screen continues on its own.": "請讓邀請你的人在其裝置上確認，對方會看到此核對碼。此頁面將自動繼續。",
+    "A folder download is already in progress.": "已有檔案夾正在下載。",
+    "Preparing {0}…": "正在準備 {0}…",
+    "Adding file {0} of {1}…": "正在加入第 {0} 個檔案，共 {1} 個…",
+    "{0} downloaded as a ZIP file.": "已將 {0} 下載為 ZIP 檔案。",
+    "This folder is too large for one ZIP file. Download its subfolders separately.": "此檔案夾太大，無法放入單一 ZIP 檔案。請分別下載其子檔案夾。",
+    "The folder could not be downloaded. Try again.": "無法下載該檔案夾。請再試一次。"
   },
   "ja": {
     " Upload runs when LifeDrive opens.": "LePanを開くとアップロードが始まります。",
@@ -5901,6 +5919,12 @@
     "Scan this code on the other device": "別のデバイスでこのコードをスキャンしてください",
     "On that device, open LePan and go to Settings → Set up users → Scan QR code. The code works for ten minutes. Keep it private.": "そのデバイスでLePanを開き、「設定 → ユーザーを設定 → QRコードをスキャン」を選びます。コードの有効期間は10分です。他人に見せないでください。",
     "Send invitation": "招待を送信",
-    "Ask the person who invited you to confirm on their device. They will see this match code. This screen continues on its own.": "招待した人に、そのデバイスで確認してもらってください。この確認コードが相手に表示されます。この画面は自動で進みます。"
+    "Ask the person who invited you to confirm on their device. They will see this match code. This screen continues on its own.": "招待した人に、そのデバイスで確認してもらってください。この確認コードが相手に表示されます。この画面は自動で進みます。",
+    "A folder download is already in progress.": "すでにフォルダをダウンロード中です。",
+    "Preparing {0}…": "{0} を準備しています…",
+    "Adding file {0} of {1}…": "ファイルを追加中（{0}/{1}）…",
+    "{0} downloaded as a ZIP file.": "{0} をZIPファイルとしてダウンロードしました。",
+    "This folder is too large for one ZIP file. Download its subfolders separately.": "このフォルダは1つのZIPファイルには大きすぎます。サブフォルダを個別にダウンロードしてください。",
+    "The folder could not be downloaded. Try again.": "フォルダをダウンロードできませんでした。もう一度お試しください。"
   }
 }

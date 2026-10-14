@@ -17,6 +17,7 @@
 "A folder cannot be moved into itself." = "A folder cannot be moved into itself.";
 "A folder cannot be placed inside itself." = "A folder cannot be placed inside itself.";
 "A folder could not be opened" = "A folder could not be opened";
+"A folder download is already in progress." = "A folder download is already in progress.";
 "A folder is blocking {0}." = "A folder is blocking {0}.";
 "A photo could not sync: {0}" = "A photo could not sync: {0}";
 "A pinned secure node address is required" = "A pinned secure node address is required";
@@ -34,6 +35,7 @@
 "Add files" = "Add files";
 "Add files with the button above." = "Add files with the button above.";
 "Add username" = "Add username";
+"Adding file {0} of {1}…" = "Adding file {0} of {1}…";
 "Adding files to background uploads…" = "Adding files to background uploads…";
 "Address" = "Address";
 "Adds LifeDrive as a location in the Files app, where you can browse, open and save your drive. It runs independently of Auto sync." = "Adds LePan as a location in the Files app, where you can browse, open and save your drive. It runs independently of Auto sync.";
@@ -781,6 +783,7 @@
 "Preparing uploads…" = "Preparing uploads…";
 "Preparing your backup…" = "Preparing your backup…";
 "Preparing {0} folder{1} on LifeDrive…" = "Preparing {0} folder{1} on LePan…";
+"Preparing {0}…" = "Preparing {0}…";
 "Preparing…" = "Preparing…";
 "Preview" = "Preview";
 "Preview {0}" = "Preview {0}";
@@ -1074,6 +1077,7 @@
 "The file could not be read from LifeDrive." = "The file could not be read from LePan.";
 "The file list could not be refreshed." = "The file list could not be refreshed.";
 "The files on the original share will remain unchanged." = "The files on the original share will remain unchanged.";
+"The folder could not be downloaded. Try again." = "The folder could not be downloaded. Try again.";
 "The folder provider returned an incomplete listing. Try again when it is available." = "The folder provider returned an incomplete listing. Try again when it is available.";
 "The full picture could not be loaded from LifeDrive." = "The full picture could not be loaded from LePan.";
 "The full picture could not be loaded from your node." = "The full picture could not be loaded from your node.";
@@ -1184,6 +1188,7 @@
 "This folder" = "This folder";
 "This folder could not be read. Choose it again." = "This folder could not be read. Choose it again.";
 "This folder is empty" = "This folder is empty";
+"This folder is too large for one ZIP file. Download its subfolders separately." = "This folder is too large for one ZIP file. Download its subfolders separately.";
 "This folder listing is incomplete because the node’s listing limit was reached." = "This folder listing is incomplete because the node’s listing limit was reached.";
 "This identity is not authorized for that LifeDrive." = "This identity is not authorized for that LePan.";
 "This image is too large to preview." = "This image is too large to preview.";
@@ -1405,6 +1410,7 @@
 "{0} copies checked; retrying {1} automatically…" = "{0} copies checked; retrying {1} automatically…";
 "{0} copies checked; {1} could not sync. Tap Sync now to retry." = "{0} copies checked; {1} could not sync. Tap Sync now to retry.";
 "{0} created on LifeDrive." = "{0} created on LePan.";
+"{0} downloaded as a ZIP file." = "{0} downloaded as a ZIP file.";
 "{0} files could not be searched by contents." = "{0} files could not be searched by contents.";
 "{0} files remaining" = "{0} files remaining";
 "{0} files sent. They are waiting for the owner to accept them." = "{0} files sent. They are waiting for the owner to accept them.";

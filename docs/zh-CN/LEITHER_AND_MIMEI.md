@@ -127,8 +127,8 @@ Leither 有两个相关但不同的文件系统界面：
 #### `/.mm/<mid>`：Files 命名空间中文件型弥媒的可写目录树（实验性）
 
 **状态：实验性。** 2026-10-14 在 gen8（Leither V0.24.62）上以节点系统用户运行 CLI 观察到。
-本文已查阅的 Leither 仓库文档没有记载它，下列行为也没有用家庭用户或作者会话测试过。
-测试之前，不要让应用代码依赖它。
+先以节点系统用户运行 CLI，再用非系统会话测试。本文已查阅的 Leither 仓库文档没有记载它。
+通过它的读取不受访问控制（见下文），不要让应用代码依赖它。
 
 节点 Files 根目录下有一个 `.mm` 目录，节点上每个文件型弥媒在其中有一个以 `mid` 命名的子目录。
 `/.mm/<mid>` 就是该弥媒的 `cur` 目录树，可以用普通 `Files*` 调用访问：
@@ -153,20 +153,46 @@ Leither 有两个相关但不同的文件系统界面：
 第二次写入后，未改动的 `photos` 子树保持原 CID，只有根变化，符合 Merkle 树的预期。单独的 `FilesFlush`
 不提交；提交的是 `mimei setcid`（`MFSetCid`），与 5.6 节一致。
 
+2026-10-14 在同一节点上用非系统会话做了测试。身份是新生成的密钥、自签证书和 `CertFor=Self` 通行证，
+通过 `LoginWithPPT` 登录，方式与 LifeDrive 身份服务登录家庭用户相同。除非另有说明，它没有任何授权。
+对照组：普通 Files 目录加上 `files setright -u <uid> -d <目录> -r write` 后，该身份的 `mkdir`、`cp`、`rm`
+都成功，所以探针本身是可靠的。
+
+| 情形 | 结果 |
+|---|---|
+| 无授权，对 `/.mm/<mid>` 做 `FilesLs`/`FilesStat` | **允许**。权限为 `72f6f04` 的弥媒和权限为 `0` 的私有弥媒都可以；对第二个私有弥媒还列出了 `secret/a.txt` 及其 CID 和大小。 |
+| 无授权，`FilesLs("/.mm")` | **允许**，返回节点上全部 12 个 `mid`。 |
+| 同一会话 `FilesLs("mm://<私有 mid>:cur")` | `invalid mimei id`。`mm://` 路径拒绝，而 `/.mm/<mid>` 会回答。 |
+| 无授权，在 `/.mm/<mid>` 下 `FilesMkdir` | `5006: Insufficient permissions Run as administrator` |
+| 执行 `files setright -u <uid> -d /.mm/<mid> -r write`（对 `/.mm/<mid>/photos` 也试过）之后 | 仍为 `5006`；`listrights` 显示有授权，但写路径不理会 |
+| 执行 `mimei setright --mid <mid> <uid> 0x07276704` 之后 | 仍为 `5006`；`getright` 把该 uid 读回为仅 `Read` |
+| 执行 `mimei setright --mid <mid> <uid> 0x07`（读+写+执行）之后 | **允许**：`mkdir`、`cp ipfs/<cid>`、`mv`、`rm`、`flush` 全部成功 |
+| 执行 `mimei setright --mid <mid> <uid> 0` 之后 | 再次 `5006` |
+
+结论：
+
+- `/.mm/<mid>` 下的写入由弥媒按 uid 授予的权限决定，需要写位。目录级 `files setright` 在这里不起作用。
+  这与「按弥媒作者定的权限走」一致，但不是 LifeDrive 对 `/lifedrive-work/<用户>` 使用的机制。
+- 会话的写入进入 `cur`。非系统会话 `flush` 之后 `last` 没有变化（仍是 `QmSTU…`），只有提交才会移动它。
+  测试没有从该会话调用 `MFSetCid`，所以谁能通过它提交尚未验证。
+- **读取不受弥媒权限限制。** 任何已登录身份都能枚举 `/.mm`，再按 `mid` 列出任意文件型弥媒的 `cur` 目录树，
+  包括权限为 `0` 的弥媒。这会暴露文件名、大小和 CID；而 CID 可以从环回地址的 `/ipfs/<cid>` 取得，
+  那条路由不需要 RPC 会话（见上文「按 CID 读取内容」）。本次测试没有取回内容。对 LifeDrive 而言，
+  以权限 `0` 创建的私有网盘，在同一节点上并不能通过这条路径对抗其他家庭用户。这是 Leither 的行为，
+  应向其维护者报告，应用无法修复。在此之前，不要把 `/.mm` 上的 `FilesLs`/`FilesStat` 结果当作受访问控制的数据。
+
 尚未确认：
 
-- 家庭用户或作者会话能否写入 `/.mm/<mid>`，以及授权依据是弥媒作者权限（`MMSetRight`）还是下面的目录级授权。
-  上面的测试使用系统用户，它能通过所有检查。
-- CLI 提供 `files listrights -d <目录>` 和 `files setright -u <uid> -d <目录> -r <权限>`，
-  用于给 Files 目录设置对象级授权。在测试弥媒上，`listrights` 报告 `/.mm/<mid>` 没有对象级授权，
-  判定因此回落到节点级 Files 写授权（`files` 服务授权或 `SystemVars.FilesPublic`）。
-- `/.mm/<mid>` 下的 `FilesCopy`、`FilesRm`、`FilesMv` 是否与 `mm://<mid>:cur` 表现一致，
-  以及在大目录树上的开销。只测试了 `mkdir`、`cp`、`flush` 和 `stat`。
-- gen8 的根目录还有一个名为 `mm:` 的目录，其子项是 `<mid>:cur`，哈希与 `/.mm/<mid>` 不同；
-  只有当时存在 `cur` 目录树的三个弥媒有这类子项。用途不明，看起来是已打开的 `mm://…:cur` 树的内部缓存。
+- 非系统会话能否提交（`MFSetCid`）它通过 `/.mm/<mid>` 能写入的文件型弥媒。
+- V0.24.62 的这种读取行为在更早版本中是否存在，以及是否为有意设计。
+- 泄露的 CID 背后的内容，除了环回 HTTP 之外，能否通过已认证的 RPC 调用读取。
 
-测试用弥媒 `R8F75nZSJitgtGwPn952zk2bLye`（mark `claude-mm-probe-20261014`）仍留在 gen8 上；
-CLI 没有删除弥媒的命令。
+gen8 的根目录还有一个名为 `mm:` 的目录，其子项是 `<mid>:cur`，哈希与 `/.mm/<mid>` 不同；
+只有当时存在 `cur` 目录树的三个弥媒有这类子项。用途不明，看起来是已打开的 `mm://…:cur` 树的内部缓存。
+
+测试用弥媒 `R8F75nZSJitgtGwPn952zk2bLye`（mark `claude-mm-probe-20261014`，权限 `72f6f04`）和
+`xLAtmWH4DgvO4rBKFXoYEzPgQI7`（mark `claude-mm-probe-private-20261014`，权限 `0`）仍留在 gen8 上；
+CLI 没有删除弥媒的命令。测试身份、授权和探针程序已清除。
 
 ### 5.3 主要文件操作
 

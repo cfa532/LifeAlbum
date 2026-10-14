@@ -140,9 +140,9 @@ This workflow is useful for large uploads and whole-tree assembly. It does not t
 #### `/.mm/<mid>`: the writable tree of a File MiMei in the Files namespace (experimental)
 
 **Status: experimental.** Observed on gen8 (Leither V0.24.62, 2026-10-14) with the
-CLI running as the node's system user. It is not in the Leither repository
-documentation reviewed here, and the behavior below has not been tested with a
-household or author session. Do not build application code on it until it has been.
+CLI as the node's system user, then with a non-system session. It is not in the
+Leither repository documentation reviewed here. Reads through it are not
+access-controlled (see below); do not build application code on it.
 
 The node Files root contains a `.mm` directory. It holds one subdirectory per
 File-type MiMei on the node, named by `mid`. `/.mm/<mid>` is the MiMei's `cur`
@@ -172,27 +172,63 @@ After the second write the unchanged `photos` subtree kept its CID and only the
 root changed, as expected for a Merkle tree. `FilesFlush` alone does not commit;
 `mimei setcid` (`MFSetCid`) does, consistent with section 5.6.
 
+Tested with a non-system session (2026-10-14, same node). The identity was a
+fresh key, self-signed certificate and `CertFor=Self` passport, logged in with
+`LoginWithPPT`, the way LifeDrive's identity service logs in a household user.
+It had no grants unless stated. A control, a plain Files directory with
+`files setright -u <uid> -d <dir> -r write`, accepted `mkdir`, `cp` and `rm` from
+this identity, so the probe itself was sound.
+
+| Case | Result |
+|---|---|
+| `FilesLs`/`FilesStat` on `/.mm/<mid>`, no grant | **Allowed**, for a MiMei with rights `72f6f04` and for a private MiMei created with rights `0`. A second private-MiMei probe listed `secret/a.txt` with its CID and size. |
+| `FilesLs("/.mm")`, no grant | **Allowed**; returned every `mid` on the node (12). |
+| `FilesLs("mm://<private mid>:cur")`, same session | `invalid mimei id`. The `mm://` path refuses where `/.mm/<mid>` answers. |
+| `FilesMkdir` under `/.mm/<mid>`, no grant | `5006: Insufficient permissions Run as administrator` |
+| after `files setright -u <uid> -d /.mm/<mid> -r write` (also on `/.mm/<mid>/photos`) | still `5006`; `listrights` shows the grant but the write path ignores it |
+| after `mimei setright --mid <mid> <uid> 0x07276704` | still `5006`; `getright` reads that uid back as `Read` only |
+| after `mimei setright --mid <mid> <uid> 0x07` (read+write+execute) | **Allowed**: `mkdir`, `cp ipfs/<cid>`, `mv`, `rm`, `flush` all succeeded |
+| after `mimei setright --mid <mid> <uid> 0` | `5006` again |
+
+Consequences:
+
+- Writes under `/.mm/<mid>` are governed by the MiMei's per-uid right, which needs
+  the write bit. Directory-level `files setright` grants do not apply there. This
+  matches "follow the MiMei author's permissions"; it is not the same mechanism
+  LifeDrive uses for `/lifedrive-work/<user>`.
+- A session's writes land in `cur`. After the non-system `flush`, `last` was
+  unchanged (still `QmSTU…`); only the commit moves it. The test did not call
+  `MFSetCid` from that session, so who may commit through it is untested.
+- **Reads are not gated by the MiMei's rights.** Any logged-in identity can
+  enumerate `/.mm`, then list the `cur` tree of any File MiMei by `mid`, including
+  a MiMei with rights `0`. That exposes file names, sizes and CIDs, and a CID can
+  be fetched from the loopback `/ipfs/<cid>` route, which needs no RPC session
+  (see "Reading content by CID" above). This test did not fetch content. For
+  LifeDrive it means a private drive created with rights `0` is not private
+  against another household user on the same node through this path. This is
+  Leither behavior, to be reported to its maintainers; the application cannot
+  fix it. Until it is, do not treat `FilesLs`/`FilesStat` results on `/.mm`
+  as access-controlled.
+
 Not yet established:
 
-- Whether a household or author session may write under `/.mm/<mid>`, and
-  whether that follows the MiMei author's rights (`MMSetRight`) or the
-  directory-level rights below. The test above used the system user, which
-  passes every check.
-- The CLI has `files listrights -d <dir>` and `files setright -u <uid> -d <dir> -r
-  <right>` for object-level grants on a Files directory. On the test MiMei,
-  `listrights` reported no object-level grant for `/.mm/<mid>`, so the check
-  fell back to the node-wide Files write grant (the `files` service grant or
-  `SystemVars.FilesPublic`).
-- Whether `FilesCopy`, `FilesRm` and `FilesMv` under `/.mm/<mid>` behave like
-  `mm://<mid>:cur`, and their cost on a large tree. Only `mkdir`, `cp`, `flush`
-  and `stat` were exercised.
-- Gen8 also has a root directory named `mm:` whose children are
-  `<mid>:cur` entries with hashes that differ from `/.mm/<mid>`. It exists for
-  only the three MiMeis that had a live `cur` tree. Its purpose is unknown; it
-  appears to be an internal cache of opened `mm://…:cur` trees.
+- Whether a non-system session may commit (`MFSetCid`) a File MiMei it can write
+  to through `/.mm/<mid>`.
+- Whether this V0.24.62 read behavior was present on earlier releases, and
+  whether it was intended.
+- Whether the content behind a leaked CID can be read through an authenticated
+  RPC call as well as over loopback HTTP.
 
-The probe MiMei `R8F75nZSJitgtGwPn952zk2bLye` (mark `claude-mm-probe-20261014`)
-remains on gen8; the CLI has no command to delete a MiMei.
+Gen8 also has a root directory named `mm:` whose children are `<mid>:cur`
+entries with hashes that differ from `/.mm/<mid>`. It exists for only the three
+MiMeis that had a live `cur` tree. Its purpose is unknown; it appears to be an
+internal cache of opened `mm://…:cur` trees.
+
+The probe MiMeis `R8F75nZSJitgtGwPn952zk2bLye` (mark `claude-mm-probe-20261014`,
+rights `72f6f04`) and `xLAtmWH4DgvO4rBKFXoYEzPgQI7` (mark
+`claude-mm-probe-private-20261014`, rights `0`) remain on gen8; the CLI has no
+command to delete a MiMei. The test identity, its grants and the probe binary
+were removed.
 
 #### Retaining a received IPFS file
 

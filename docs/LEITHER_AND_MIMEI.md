@@ -137,6 +137,63 @@ temporary file -> MFTemp2Files(node path)
 
 This workflow is useful for large uploads and whole-tree assembly. It does not turn `/appDrive` or any other node path into the MiMei identity: the stable identity remains `mid`, and committed readers open a MiMei version.
 
+#### `/.mm/<mid>`: the writable tree of a File MiMei in the Files namespace (experimental)
+
+**Status: experimental.** Observed on gen8 (Leither V0.24.62, 2026-10-14) with the
+CLI running as the node's system user. It is not in the Leither repository
+documentation reviewed here, and the behavior below has not been tested with a
+household or author session. Do not build application code on it until it has been.
+
+The node Files root contains a `.mm` directory. It holds one subdirectory per
+File-type MiMei on the node, named by `mid`. `/.mm/<mid>` is the MiMei's `cur`
+tree, reachable through ordinary `Files*` calls:
+
+- Its hash from `files stat` equals `mm://<mid>:cur` at every step of the test
+  below, and differs from `mm://<mid>:last` whenever `cur` has uncommitted
+  changes. When `cur` equals the latest commit, all three are the same.
+- The directory does not exist until the first write: a newly created MiMei
+  answers `file does not exist` for `/.mm/<mid>`, `mm://<mid>:cur` and
+  `mm://<mid>:last`, and the first `files mkdir /.mm/<mid>/photos` creates it.
+- Writes go to `cur` only. `last` does not appear, and does not move once it
+  exists, until a commit.
+
+Test on a throwaway MiMei (`mimei create -t file -e probe.test`):
+
+| Step | `/.mm/<mid>` | `mm://<mid>:cur` | `mm://<mid>:last` |
+|---|---|---|---|
+| after create | does not exist | `file does not exist` | `ver[last] not find!` |
+| `files mkdir /.mm/<mid>/photos` | new root | same | `ver[last] not find!` |
+| `files cp ipfs/<cid> /.mm/<mid>/photos/a.txt` | new root | same | `ver[last] not find!` |
+| `files flush /.mm/<mid>` (returns the root CID) | same | same | `ver[last] not find!` |
+| `mimei setcid --mid <mid> <root CID>` | same | same | same (version 1) |
+| `files mkdir /.mm/<mid>/docs`, flush | new root | same | unchanged |
+
+After the second write the unchanged `photos` subtree kept its CID and only the
+root changed, as expected for a Merkle tree. `FilesFlush` alone does not commit;
+`mimei setcid` (`MFSetCid`) does, consistent with section 5.6.
+
+Not yet established:
+
+- Whether a household or author session may write under `/.mm/<mid>`, and
+  whether that follows the MiMei author's rights (`MMSetRight`) or the
+  directory-level rights below. The test above used the system user, which
+  passes every check.
+- The CLI has `files listrights -d <dir>` and `files setright -u <uid> -d <dir> -r
+  <right>` for object-level grants on a Files directory. On the test MiMei,
+  `listrights` reported no object-level grant for `/.mm/<mid>`, so the check
+  fell back to the node-wide Files write grant (the `files` service grant or
+  `SystemVars.FilesPublic`).
+- Whether `FilesCopy`, `FilesRm` and `FilesMv` under `/.mm/<mid>` behave like
+  `mm://<mid>:cur`, and their cost on a large tree. Only `mkdir`, `cp`, `flush`
+  and `stat` were exercised.
+- Gen8 also has a root directory named `mm:` whose children are
+  `<mid>:cur` entries with hashes that differ from `/.mm/<mid>`. It exists for
+  only the three MiMeis that had a live `cur` tree. Its purpose is unknown; it
+  appears to be an internal cache of opened `mm://…:cur` trees.
+
+The probe MiMei `R8F75nZSJitgtGwPn952zk2bLye` (mark `claude-mm-probe-20261014`)
+remains on gen8; the CLI has no command to delete a MiMei.
+
 #### Retaining a received IPFS file
 
 The Leither repository's `lapi/lapi.go` pin interface and `Install.md` entry for

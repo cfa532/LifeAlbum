@@ -124,6 +124,50 @@ Leither 有两个相关但不同的文件系统界面：
 
 这条流程适合大文件上传和整棵目录树组装，但节点路径不是弥媒身份；稳定身份仍然是 `mid`，正式读取应打开弥媒版本。
 
+#### `/.mm/<mid>`：Files 命名空间中文件型弥媒的可写目录树（实验性）
+
+**状态：实验性。** 2026-10-14 在 gen8（Leither V0.24.62）上以节点系统用户运行 CLI 观察到。
+本文已查阅的 Leither 仓库文档没有记载它，下列行为也没有用家庭用户或作者会话测试过。
+测试之前，不要让应用代码依赖它。
+
+节点 Files 根目录下有一个 `.mm` 目录，节点上每个文件型弥媒在其中有一个以 `mid` 命名的子目录。
+`/.mm/<mid>` 就是该弥媒的 `cur` 目录树，可以用普通 `Files*` 调用访问：
+
+- 下面测试的每一步里，`files stat` 返回的哈希都等于 `mm://<mid>:cur`；只要 `cur` 有未提交的改动，
+  它就不同于 `mm://<mid>:last`。`cur` 与最新提交相同时，三者一致。
+- 目录在第一次写入前不存在：新建的弥媒对 `/.mm/<mid>`、`mm://<mid>:cur` 和 `mm://<mid>:last`
+  都返回 `file does not exist`；第一次 `files mkdir /.mm/<mid>/photos` 才创建它。
+- 写入只进入 `cur`。提交之前 `last` 不出现；出现之后也不会移动。
+
+在一个临时弥媒上的测试（`mimei create -t file -e probe.test`）：
+
+| 步骤 | `/.mm/<mid>` | `mm://<mid>:cur` | `mm://<mid>:last` |
+|---|---|---|---|
+| 创建后 | 不存在 | `file does not exist` | `ver[last] not find!` |
+| `files mkdir /.mm/<mid>/photos` | 新根 | 相同 | `ver[last] not find!` |
+| `files cp ipfs/<cid> /.mm/<mid>/photos/a.txt` | 新根 | 相同 | `ver[last] not find!` |
+| `files flush /.mm/<mid>`（返回根 CID） | 相同 | 相同 | `ver[last] not find!` |
+| `mimei setcid --mid <mid> <根 CID>` | 相同 | 相同 | 相同（版本 1） |
+| `files mkdir /.mm/<mid>/docs` 并 flush | 新根 | 相同 | 不变 |
+
+第二次写入后，未改动的 `photos` 子树保持原 CID，只有根变化，符合 Merkle 树的预期。单独的 `FilesFlush`
+不提交；提交的是 `mimei setcid`（`MFSetCid`），与 5.6 节一致。
+
+尚未确认：
+
+- 家庭用户或作者会话能否写入 `/.mm/<mid>`，以及授权依据是弥媒作者权限（`MMSetRight`）还是下面的目录级授权。
+  上面的测试使用系统用户，它能通过所有检查。
+- CLI 提供 `files listrights -d <目录>` 和 `files setright -u <uid> -d <目录> -r <权限>`，
+  用于给 Files 目录设置对象级授权。在测试弥媒上，`listrights` 报告 `/.mm/<mid>` 没有对象级授权，
+  判定因此回落到节点级 Files 写授权（`files` 服务授权或 `SystemVars.FilesPublic`）。
+- `/.mm/<mid>` 下的 `FilesCopy`、`FilesRm`、`FilesMv` 是否与 `mm://<mid>:cur` 表现一致，
+  以及在大目录树上的开销。只测试了 `mkdir`、`cp`、`flush` 和 `stat`。
+- gen8 的根目录还有一个名为 `mm:` 的目录，其子项是 `<mid>:cur`，哈希与 `/.mm/<mid>` 不同；
+  只有当时存在 `cur` 目录树的三个弥媒有这类子项。用途不明，看起来是已打开的 `mm://…:cur` 树的内部缓存。
+
+测试用弥媒 `R8F75nZSJitgtGwPn952zk2bLye`（mark `claude-mm-probe-20261014`）仍留在 gen8 上；
+CLI 没有删除弥媒的命令。
+
 ### 5.3 主要文件操作
 
 | 目的 | CLI 示例 | API 职责 |

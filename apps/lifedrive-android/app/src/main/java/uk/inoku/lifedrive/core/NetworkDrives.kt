@@ -515,13 +515,13 @@ class NetworkConnector(private val model: AppModel) {
     }
     /** A server that refuses guest access cannot be reached as a guest, so show the account fields at once. */
     private fun showFailure(message: String) {
-        if (isGuest && message == "Cannot open this share. Check its name and permissions.") {
+        if (isGuest && (message == "Cannot open this share. Check its name and permissions." || message.startsWith("Guest access was refused."))) {
             chooseGuest(false)
             showError(L("This shared folder does not allow this guest connection. Choose Registered user and enter an account allowed to access it."))
-        } else if (isGuest && message.startsWith("Guest access was refused.")) {
-            chooseGuest(false)
-            showError(L(message))
-        } else showError(L(message))
+        } else {
+            // The node's reply is an English diagnostic, often long; the user needs only the outcome.
+            showError(L("The connection failed. Check the server and sign-in details, then try again."))
+        }
     }
     fun enterUsername(value: String) { username = value; shares = emptyList() }
     fun enterPassword(value: String) { password = value; shares = emptyList() }

@@ -1466,5 +1466,11 @@
   "Files already being saved on the node cannot be cancelled.": "ノードで保存が始まったファイルはキャンセルできません。",
   "New Shared Drive": "新しい共有ドライブ",
   "File": "ファイル",
-  "Enter your name before pairing.": "ペアリングする前に名前を入力してください。"
+  "Enter your name before pairing.": "ペアリングする前に名前を入力してください。",
+  "The connection failed. Check the server and sign-in details, then try again.": "接続に失敗しました。サーバーとサインイン情報を確認して、もう一度お試しください。",
+  "“{0}” wants to join. Confirm it with match code {1}.": "「{0}」が参加を求めています。確認コード {1} で確認してください。",
+  "Scan this code on the other device": "別のデバイスでこのコードをスキャンしてください",
+  "On that device, open LePan and go to Settings → Set up users → Scan QR code. The code works for ten minutes. Keep it private.": "そのデバイスでLeDriveを開き、「設定 → ユーザーを設定 → QRコードをスキャン」を選びます。コードの有効期間は10分です。他人に見せないでください。",
+  "Send invitation": "招待を送信",
+  "Ask the person who invited you to confirm on their device. They will see this match code. This screen continues on its own.": "招待した人に、そのデバイスで確認してもらってください。この確認コードが相手に表示されます。この画面は自動で進みます。"
 }

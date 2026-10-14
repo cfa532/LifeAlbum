@@ -1466,5 +1466,11 @@
   "Files already being saved on the node cannot be cancelled.": "已在節點上開始儲存的檔案無法取消。",
   "New Shared Drive": "新增共用磁碟",
   "File": "檔案",
-  "Enter your name before pairing.": "請先輸入你的名字，再配對。"
+  "Enter your name before pairing.": "請先輸入你的名字，再配對。",
+  "The connection failed. Check the server and sign-in details, then try again.": "連線失敗。請檢查伺服器和登入資訊，然後再試一次。",
+  "“{0}” wants to join. Confirm it with match code {1}.": "「{0}」請求加入。請用核對碼 {1} 確認。",
+  "Scan this code on the other device": "在另一台裝置上掃描此 QR Code",
+  "On that device, open LePan and go to Settings → Set up users → Scan QR code. The code works for ten minutes. Keep it private.": "在那台裝置上開啟樂盤，前往「設定 → 設定使用者 → 掃描 QR Code」。此 QR Code 十分鐘內有效，請妥善保密。",
+  "Send invitation": "傳送邀請",
+  "Ask the person who invited you to confirm on their device. They will see this match code. This screen continues on its own.": "請讓邀請你的人在其裝置上確認，對方會看到此核對碼。此頁面將自動繼續。"
 }

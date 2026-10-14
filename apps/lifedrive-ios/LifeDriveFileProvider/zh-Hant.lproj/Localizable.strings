@@ -83,6 +83,7 @@
 "Approve {0}" = "核准 {0}";
 "Ascending" = "遞增";
 "Ask someone to send you files" = "請別人傳送檔案";
+"Ask the person who invited you to confirm on their device. They will see this match code. This screen continues on its own." = "請讓邀請你的人在其裝置上確認，對方會看到此核對碼。此頁面將自動繼續。";
 "Audio" = "音訊";
 "Auto sync" = "自動同步";
 "Auto sync is off." = "自動同步已關閉。";
@@ -657,6 +658,7 @@
 "Off" = "關閉";
 "Offline" = "離線";
 "On a device you already use, open Settings → My devices, check the match code is the same, and approve. If no request is listed, pull the list down to refresh. This screen continues on its own." = "在已使用的裝置上開啟「設定 → 我的裝置」，核對相同的確認碼並核准。若沒有請求，請下拉重新整理。此頁面將自動繼續。";
+"On that device, open LePan and go to Settings → Set up users → Scan QR code. The code works for ten minutes. Keep it private." = "在那台裝置上開啟樂盤，前往「設定 → 設定使用者 → 掃描 QR Code」。此 QR Code 十分鐘內有效，請妥善保密。";
 "On the same Wi-Fi or local network, devices connect directly. For access away from home, forward the Leither port (4800 by default) on your router and allow it through the computer’s firewall. Windows and Mac setup configure the firewall automatically." = "在同一個 Wi-Fi 或區域網路上，裝置可直接連線。若要從外部網路存取，請在路由器上轉送 Leither 連接埠（預設為 4800），並允許該連接埠通過電腦的防火牆。Windows 和 Mac 安裝程式會自動設定防火牆。";
 "On your computer, open" = "在電腦上開啟";
 "On your phone: Settings → My devices → Pair a browser. This browser stays paired when you close or reopen it, until seven days without use. Remove it from My devices on your phone at any time." = "在手機上開啟「設定 → 我的裝置 → 配對瀏覽器」。關閉或重新開啟瀏覽器後仍保持配對，連續七天未使用後到期。可隨時從手機的「我的裝置」中移除。";
@@ -905,6 +907,7 @@
 "Scan the QR code shown after installation or open its saved PNG on your computer. You can also paste the private invitation or import the identity file." = "掃描安裝完成後顯示的 QR Code，或在電腦上開啟儲存的 PNG 圖片。你也可以貼上私人邀請或匯入身分檔案。";
 "Scan the code shown by LifeDrive in your browser." = "掃描瀏覽器中樂盤顯示的配對碼。";
 "Scan this code in LifeDrive on your phone, then approve this browser." = "使用手機上的樂盤掃描此碼，然後核准此瀏覽器。";
+"Scan this code on the other device" = "在另一台裝置上掃描此 QR Code";
 "Scan this pairing code with LifeDrive on your phone" = "使用手機上的樂盤掃描此配對碼";
 "Scan to sign in" = "掃碼登入";
 "Scan with your phone" = "使用手機掃描";
@@ -933,6 +936,7 @@
 "Send" = "傳送";
 "Send files in your browser" = "在瀏覽器中傳送檔案";
 "Send files to this LifeDrive. You can add files here; you cannot see what the drive already holds." = "向此樂盤傳送檔案。你可以新增檔案，但無法檢視已有內容。";
+"Send invitation" = "傳送邀請";
 "Send the password separately from the link." = "請將密碼與連結分開傳送。";
 "Sending" = "正在傳送";
 "Sending the pass…" = "正在傳送通行憑證…";
@@ -1053,6 +1057,7 @@
 "The browser cannot safely install private-node software by itself, so this version requires one terminal command." = "瀏覽器無法自行安全安裝私有節點軟體，因此此版本需要執行一條終端機指令。";
 "The change was saved, but its refreshed listing could not be loaded. Tap Refresh." = "變更已儲存，但無法載入重新整理後的清單。請點一下「重新整理」。";
 "The computer running LifeDrive must stay powered on and connected to the network. Keep invitations and identity files private; anyone who has one may be able to access that personal drive." = "執行樂盤的電腦必須保持開機並連接網路。請妥善保管邀請和身分檔案；任何取得這些內容的人都可能存取對應的個人雲端硬碟。";
+"The connection failed. Check the server and sign-in details, then try again." = "連線失敗。請檢查伺服器和登入資訊，然後再試一次。";
 "The download was incomplete." = "下載不完整。";
 "The download was incomplete. Please try again." = "下載不完整，請重試。";
 "The downloaded file is not the expected LifeDrive update." = "下載的檔案不是預期的樂盤更新。";
@@ -1466,4 +1471,5 @@
 "· password" = "· 密碼保護";
 "· used up" = "· 已用完";
 "“{0}” is asking to use your drive. Approve only if it shows the match code {1}." = "「{0}」請求使用你的雲端硬碟。僅在它顯示核對碼 {1} 時核准。";
+"“{0}” wants to join. Confirm it with match code {1}." = "「{0}」請求加入。請用核對碼 {1} 確認。";
 "← → to browse · Esc to close" = "← → 瀏覽 · Esc 關閉";

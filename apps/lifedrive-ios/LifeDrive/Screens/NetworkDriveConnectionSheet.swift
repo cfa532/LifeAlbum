@@ -216,13 +216,13 @@ struct NetworkDriveConnectionSheet: View {
     /// A server that refuses guest access cannot be reached as a guest, so show the account fields
     /// at once instead of leaving the user to find the picker.
     private func showFailure(_ message: String) {
-        if isGuest && message == "Cannot open this share. Check its name and permissions." {
+        if isGuest && (message == "Cannot open this share. Check its name and permissions." || message.hasPrefix("Guest access was refused.")) {
             chooseGuest(false)
             showError(L("This shared folder does not allow this guest connection. Choose Registered user and enter an account allowed to access it."))
-        } else if isGuest && message.hasPrefix("Guest access was refused.") {
-            chooseGuest(false)
-            showError(message)
-        } else { showError(message) }
+        } else {
+            // The node's reply is an English diagnostic, often long; the user needs only the outcome.
+            showError(L("The connection failed. Check the server and sign-in details, then try again."))
+        }
     }
     private func choose(_ server: NetworkServer) {
         guard !working else { return }

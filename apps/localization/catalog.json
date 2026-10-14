@@ -1467,7 +1467,13 @@
     "Files already being saved on the node cannot be cancelled.": "Files already being saved on the node cannot be cancelled.",
     "New Shared Drive": "New Shared Drive",
     "File": "File",
-    "Enter your name before pairing.": "Enter your name before pairing."
+    "Enter your name before pairing.": "Enter your name before pairing.",
+    "The connection failed. Check the server and sign-in details, then try again.": "The connection failed. Check the server and sign-in details, then try again.",
+    "“{0}” wants to join. Confirm it with match code {1}.": "“{0}” wants to join. Confirm it with match code {1}.",
+    "Scan this code on the other device": "Scan this code on the other device",
+    "On that device, open LePan and go to Settings → Set up users → Scan QR code. The code works for ten minutes. Keep it private.": "On that device, open LePan and go to Settings → Set up users → Scan QR code. The code works for ten minutes. Keep it private.",
+    "Send invitation": "Send invitation",
+    "Ask the person who invited you to confirm on their device. They will see this match code. This screen continues on its own.": "Ask the person who invited you to confirm on their device. They will see this match code. This screen continues on its own."
   },
   "zh-Hans": {
     " Upload runs when LifeDrive opens.": "打开乐盘后开始上传。",
@@ -2937,7 +2943,13 @@
     "Files already being saved on the node cannot be cancelled.": "已在节点上开始保存的文件无法取消。",
     "New Shared Drive": "新建共享盘",
     "File": "文件",
-    "Enter your name before pairing.": "请先输入你的名字，再配对。"
+    "Enter your name before pairing.": "请先输入你的名字，再配对。",
+    "The connection failed. Check the server and sign-in details, then try again.": "连接失败。请检查服务器和登录信息，然后重试。",
+    "“{0}” wants to join. Confirm it with match code {1}.": "“{0}”请求加入。请用核对码 {1} 确认。",
+    "Scan this code on the other device": "在另一台设备上扫描此二维码",
+    "On that device, open LePan and go to Settings → Set up users → Scan QR code. The code works for ten minutes. Keep it private.": "在那台设备上打开乐盘，进入“设置 → 设置用户 → 扫描二维码”。此二维码十分钟内有效，请勿泄露。",
+    "Send invitation": "发送邀请",
+    "Ask the person who invited you to confirm on their device. They will see this match code. This screen continues on its own.": "请让邀请你的人在其设备上确认，对方会看到此核对码。此页面将自动继续。"
   },
   "zh-Hant": {
     " Upload runs when LifeDrive opens.": "開啟樂盤後開始上傳。",
@@ -4407,7 +4419,13 @@
     "Files already being saved on the node cannot be cancelled.": "已在節點上開始儲存的檔案無法取消。",
     "New Shared Drive": "新增共用磁碟",
     "File": "檔案",
-    "Enter your name before pairing.": "請先輸入你的名字，再配對。"
+    "Enter your name before pairing.": "請先輸入你的名字，再配對。",
+    "The connection failed. Check the server and sign-in details, then try again.": "連線失敗。請檢查伺服器和登入資訊，然後再試一次。",
+    "“{0}” wants to join. Confirm it with match code {1}.": "「{0}」請求加入。請用核對碼 {1} 確認。",
+    "Scan this code on the other device": "在另一台裝置上掃描此 QR Code",
+    "On that device, open LePan and go to Settings → Set up users → Scan QR code. The code works for ten minutes. Keep it private.": "在那台裝置上開啟樂盤，前往「設定 → 設定使用者 → 掃描 QR Code」。此 QR Code 十分鐘內有效，請妥善保密。",
+    "Send invitation": "傳送邀請",
+    "Ask the person who invited you to confirm on their device. They will see this match code. This screen continues on its own.": "請讓邀請你的人在其裝置上確認，對方會看到此核對碼。此頁面將自動繼續。"
   },
   "ja": {
     " Upload runs when LifeDrive opens.": "LePanを開くとアップロードが始まります。",
@@ -5877,6 +5895,12 @@
     "Files already being saved on the node cannot be cancelled.": "ノードで保存が始まったファイルはキャンセルできません。",
     "New Shared Drive": "新しい共有ドライブ",
     "File": "ファイル",
-    "Enter your name before pairing.": "ペアリングする前に名前を入力してください。"
+    "Enter your name before pairing.": "ペアリングする前に名前を入力してください。",
+    "The connection failed. Check the server and sign-in details, then try again.": "接続に失敗しました。サーバーとサインイン情報を確認して、もう一度お試しください。",
+    "“{0}” wants to join. Confirm it with match code {1}.": "「{0}」が参加を求めています。確認コード {1} で確認してください。",
+    "Scan this code on the other device": "別のデバイスでこのコードをスキャンしてください",
+    "On that device, open LePan and go to Settings → Set up users → Scan QR code. The code works for ten minutes. Keep it private.": "そのデバイスでLePanを開き、「設定 → ユーザーを設定 → QRコードをスキャン」を選びます。コードの有効期間は10分です。他人に見せないでください。",
+    "Send invitation": "招待を送信",
+    "Ask the person who invited you to confirm on their device. They will see this match code. This screen continues on its own.": "招待した人に、そのデバイスで確認してもらってください。この確認コードが相手に表示されます。この画面は自動で進みます。"
   }
 }

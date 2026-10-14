@@ -83,6 +83,7 @@
 "Approve {0}" = "{0} を承認";
 "Ascending" = "昇順";
 "Ask someone to send you files" = "ファイルを送ってもらう";
+"Ask the person who invited you to confirm on their device. They will see this match code. This screen continues on its own." = "招待した人に、そのデバイスで確認してもらってください。この確認コードが相手に表示されます。この画面は自動で進みます。";
 "Audio" = "音声";
 "Auto sync" = "自動同期";
 "Auto sync is off." = "自動同期は無効です。";
@@ -657,6 +658,7 @@
 "Off" = "オフ";
 "Offline" = "オフライン";
 "On a device you already use, open Settings → My devices, check the match code is the same, and approve. If no request is listed, pull the list down to refresh. This screen continues on its own." = "使用中のデバイスで「設定 → マイデバイス」を開き、確認コードが一致することを確認して承認してください。要求がなければ一覧を引き下げて更新します。この画面は自動で進みます。";
+"On that device, open LePan and go to Settings → Set up users → Scan QR code. The code works for ten minutes. Keep it private." = "そのデバイスでLePanを開き、「設定 → ユーザーを設定 → QRコードをスキャン」を選びます。コードの有効期間は10分です。他人に見せないでください。";
 "On the same Wi-Fi or local network, devices connect directly. For access away from home, forward the Leither port (4800 by default) on your router and allow it through the computer’s firewall. Windows and Mac setup configure the firewall automatically." = "同じWi-Fiまたはローカルネットワークでは、デバイスは直接接続します。外出先からアクセスするには、ルーターでLeitherポート（既定は4800）を転送し、コンピュータのファイアウォールで許可します。WindowsとMacのセットアップはファイアウォールを自動設定します。";
 "On your computer, open" = "コンピュータで開く";
 "On your phone: Settings → My devices → Pair a browser. This browser stays paired when you close or reopen it, until seven days without use. Remove it from My devices on your phone at any time." = "スマートフォンで「設定 → マイデバイス → ブラウザをペアリング」を開きます。ブラウザを閉じてもペアリングは維持され、7日間使用しないと解除されます。「マイデバイス」でいつでも解除できます。";
@@ -905,6 +907,7 @@
 "Scan the QR code shown after installation or open its saved PNG on your computer. You can also paste the private invitation or import the identity file." = "インストール後に表示されるQRコードをスキャンするか、保存されたPNG画像をパソコンで開いてください。非公開の招待を貼り付けたり、IDファイルを読み込むこともできます。";
 "Scan the code shown by LifeDrive in your browser." = "ブラウザのLePanに表示されたコードを読み取ってください。";
 "Scan this code in LifeDrive on your phone, then approve this browser." = "スマートフォンのLePanでコードを読み取り、ブラウザを承認してください。";
+"Scan this code on the other device" = "別のデバイスでこのコードをスキャンしてください";
 "Scan this pairing code with LifeDrive on your phone" = "スマートフォンのLePanでこのペアリングコードを読み取る";
 "Scan to sign in" = "スキャンしてサインイン";
 "Scan with your phone" = "スマートフォンでスキャン";
@@ -933,6 +936,7 @@
 "Send" = "送信";
 "Send files in your browser" = "ブラウザでファイルを送信";
 "Send files to this LifeDrive. You can add files here; you cannot see what the drive already holds." = "このLePanにファイルを送信します。ファイルを追加できますが、既存の内容は見られません。";
+"Send invitation" = "招待を送信";
 "Send the password separately from the link." = "パスワードはリンクとは別に送ってください。";
 "Sending" = "送信中";
 "Sending the pass…" = "認証情報を送信中…";
@@ -1053,6 +1057,7 @@
 "The browser cannot safely install private-node software by itself, so this version requires one terminal command." = "ブラウザだけでノードのソフトウェアを安全にインストールできないため、このバージョンではターミナルでコマンドを実行する必要があります。";
 "The change was saved, but its refreshed listing could not be loaded. Tap Refresh." = "変更は保存されましたが、最新の一覧を取得できませんでした。「更新」をタップしてください。";
 "The computer running LifeDrive must stay powered on and connected to the network. Keep invitations and identity files private; anyone who has one may be able to access that personal drive." = "LePanを実行するコンピュータは、電源を入れたままネットワークに接続しておく必要があります。招待やIDファイルを持つ人は個人ドライブにアクセスできる可能性があるため、安全に保管してください。";
+"The connection failed. Check the server and sign-in details, then try again." = "接続に失敗しました。サーバーとサインイン情報を確認して、もう一度お試しください。";
 "The download was incomplete." = "ダウンロードが不完全です。";
 "The download was incomplete. Please try again." = "ダウンロードが不完全です。再試行してください。";
 "The downloaded file is not the expected LifeDrive update." = "ダウンロードしたファイルは目的のLePan更新ではありません。";
@@ -1466,4 +1471,5 @@
 "· password" = "· パスワード保護";
 "· used up" = "· 上限に到達";
 "“{0}” is asking to use your drive. Approve only if it shows the match code {1}." = "「{0}」がドライブへのアクセスを要求しています。確認コード {1} が表示されている場合のみ承認してください。";
+"“{0}” wants to join. Confirm it with match code {1}." = "「{0}」が参加を求めています。確認コード {1} で確認してください。";
 "← → to browse · Esc to close" = "← → で移動 · Escで閉じる";

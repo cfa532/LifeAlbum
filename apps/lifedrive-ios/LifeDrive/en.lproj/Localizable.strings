@@ -83,6 +83,7 @@
 "Approve {0}" = "Approve {0}";
 "Ascending" = "Ascending";
 "Ask someone to send you files" = "Ask someone to send you files";
+"Ask the person who invited you to confirm on their device. They will see this match code. This screen continues on its own." = "Ask the person who invited you to confirm on their device. They will see this match code. This screen continues on its own.";
 "Audio" = "Audio";
 "Auto sync" = "Auto sync";
 "Auto sync is off." = "Auto sync is off.";
@@ -656,6 +657,8 @@
 "OUTSIDE YOUR DRIVE" = "OUTSIDE YOUR DRIVE";
 "Off" = "Off";
 "Offline" = "Offline";
+"On a device you already use, open Settings → My devices, check the match code is the same, and approve. If no request is listed, pull the list down to refresh. This screen continues on its own." = "On a device you already use, open Settings → My devices, check the match code is the same, and approve. If no request is listed, pull the list down to refresh. This screen continues on its own.";
+"On that device, open LePan and go to Settings → Set up users → Scan QR code. The code works for ten minutes. Keep it private." = "On that device, open LePan and go to Settings → Set up users → Scan QR code. The code works for ten minutes. Keep it private.";
 "On the same Wi-Fi or local network, devices connect directly. For access away from home, forward the Leither port (4800 by default) on your router and allow it through the computer’s firewall. Windows and Mac setup configure the firewall automatically." = "On the same Wi-Fi or local network, devices connect directly. For access away from home, forward the Leither port (4800 by default) on your router and allow it through the computer’s firewall. Windows and Mac setup configure the firewall automatically.";
 "On your computer, open" = "On your computer, open";
 "On your phone: Settings → My devices → Pair a browser. This browser stays paired when you close or reopen it, until seven days without use. Remove it from My devices on your phone at any time." = "On your phone: Settings → My devices → Pair a browser. This browser stays paired when you close or reopen it, until seven days without use. Remove it from My devices on your phone at any time.";
@@ -904,6 +907,7 @@
 "Scan the QR code shown after installation or open its saved PNG on your computer. You can also paste the private invitation or import the identity file." = "Scan the QR code shown after installation or open its saved PNG on your computer. You can also paste the private invitation or import the identity file.";
 "Scan the code shown by LifeDrive in your browser." = "Scan the code shown by LePan in your browser.";
 "Scan this code in LifeDrive on your phone, then approve this browser." = "Scan this code in LePan on your phone, then approve this browser.";
+"Scan this code on the other device" = "Scan this code on the other device";
 "Scan this pairing code with LifeDrive on your phone" = "Scan this pairing code with LePan on your phone";
 "Scan to sign in" = "Scan to sign in";
 "Scan with your phone" = "Scan with your phone";
@@ -932,6 +936,7 @@
 "Send" = "Send";
 "Send files in your browser" = "Send files in your browser";
 "Send files to this LifeDrive. You can add files here; you cannot see what the drive already holds." = "Send files to this LePan. You can add files here; you cannot see what the drive already holds.";
+"Send invitation" = "Send invitation";
 "Send the password separately from the link." = "Send the password separately from the link.";
 "Sending" = "Sending";
 "Sending the pass…" = "Sending the pass…";
@@ -1052,6 +1057,7 @@
 "The browser cannot safely install private-node software by itself, so this version requires one terminal command." = "The browser cannot safely install private-node software by itself, so this version requires one terminal command.";
 "The change was saved, but its refreshed listing could not be loaded. Tap Refresh." = "The change was saved, but its refreshed listing could not be loaded. Tap Refresh.";
 "The computer running LifeDrive must stay powered on and connected to the network. Keep invitations and identity files private; anyone who has one may be able to access that personal drive." = "The computer running LePan must stay powered on and connected to the network. Keep invitations and identity files private; anyone who has one may be able to access that personal drive.";
+"The connection failed. Check the server and sign-in details, then try again." = "The connection failed. Check the server and sign-in details, then try again.";
 "The download was incomplete." = "The download was incomplete.";
 "The download was incomplete. Please try again." = "The download was incomplete. Please try again.";
 "The downloaded file is not the expected LifeDrive update." = "The downloaded file is not the expected LePan update.";
@@ -1196,6 +1202,7 @@
 "This phone is not connected to a network." = "This phone is not connected to a network.";
 "This phone is not holding a LifeDrive identity." = "This phone is not holding a LePan identity.";
 "This phone is not paired." = "This phone is not paired.";
+"This phone no longer holds a LifeDrive identity." = "This phone no longer holds a LePan identity.";
 "This picture could not be loaded from your node." = "This picture could not be loaded from your node.";
 "This picture could not be shown." = "This picture could not be shown.";
 "This request belongs to another identity." = "This request belongs to another identity.";
@@ -1464,9 +1471,5 @@
 "· password" = "· password";
 "· used up" = "· used up";
 "“{0}” is asking to use your drive. Approve only if it shows the match code {1}." = "“{0}” is asking to use your drive. Approve only if it shows the match code {1}.";
-"← → to browse · Esc to close" = "← → to browse · Esc to close";
-"Scan this code on the other device" = "Scan this code on the other device";
-"On that device, open LePan and go to Settings → Set up users → Scan QR code. The code works for ten minutes. Keep it private." = "On that device, open LePan and go to Settings → Set up users → Scan QR code. The code works for ten minutes. Keep it private.";
-"Send invitation" = "Send invitation";
 "“{0}” wants to join. Confirm it with match code {1}." = "“{0}” wants to join. Confirm it with match code {1}.";
-"Ask the person who invited you to confirm on their device. They will see this match code. This screen continues on its own." = "Ask the person who invited you to confirm on their device. They will see this match code. This screen continues on its own.";
+"← → to browse · Esc to close" = "← → to browse · Esc to close";

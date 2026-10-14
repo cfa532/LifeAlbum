@@ -183,7 +183,10 @@ this identity, so the probe itself was sound.
 |---|---|
 | `FilesLs`/`FilesStat` on `/.mm/<mid>`, no grant | **Allowed**, for a MiMei with rights `72f6f04` and for a private MiMei created with rights `0`. A second private-MiMei probe listed `secret/a.txt` with its CID and size. |
 | `FilesLs("/.mm")`, no grant | **Allowed**; returned every `mid` on the node (12). |
-| `FilesLs("mm://<private mid>:cur")`, same session | `invalid mimei id`. The `mm://` path refuses where `/.mm/<mid>` answers. |
+| `FilesLs`/`FilesStat` on `mm://<private mid>:last/…` and `:cur/…`, non-owner session | **Allowed**, same as `/.mm/<mid>`. (An earlier version of this row recorded `invalid mimei id`; that was a defect in the probe, which truncated the URL at its first colon.) |
+| the same calls with **no login at all** (guest), also from the internet to gen8's public port | **Allowed** |
+| `MMOpenUrl`/`MFGetData` on `mm://<private mid>:last/…` or on `/.mm/<mid>/…`, non-owner or guest | `1101: Permission denied` (contents are protected on this route) |
+| `MFOpenTempFile` for a non-owner session (the first step of a MApp-style `MFTemp2Files` write) | `1101: Permission denied`; the maintainers' unchecked-`MFTemp2Files` claim could not be exercised |
 | `FilesMkdir` under `/.mm/<mid>`, no grant | `5006: Insufficient permissions Run as administrator` |
 | after `files setright -u <uid> -d /.mm/<mid> -r write` (also on `/.mm/<mid>/photos`) | still `5006`; `listrights` shows the grant but the write path ignores it |
 | after `mimei setright --mid <mid> <uid> 0x07276704` | still `5006`; `getright` reads that uid back as `Read` only |
@@ -199,25 +202,81 @@ Consequences:
 - A session's writes land in `cur`. After the non-system `flush`, `last` was
   unchanged (still `QmSTU…`); only the commit moves it. The test did not call
   `MFSetCid` from that session, so who may commit through it is untested.
-- **Reads are not gated by the MiMei's rights.** Any logged-in identity can
-  enumerate `/.mm`, then list the `cur` tree of any File MiMei by `mid`, including
-  a MiMei with rights `0`. That exposes file names, sizes and CIDs, and a CID can
-  be fetched from the loopback `/ipfs/<cid>` route, which needs no RPC session
-  (see "Reading content by CID" above). This test did not fetch content. For
-  LifeDrive it means a private drive created with rights `0` is not private
-  against another household user on the same node through this path. This is
-  Leither behavior, to be reported to its maintainers; the application cannot
-  fix it. Until it is, do not treat `FilesLs`/`FilesStat` results on `/.mm`
-  as access-controlled.
+- **Directory and metadata reads are not gated by the MiMei's rights, on any
+  path form.** `FilesLs` and `FilesStat` answer for `/.mm/<mid>`, `mm://<mid>:cur/`
+  and `mm://<mid>:last/` to a non-owner and to a caller with no login, including
+  for a MiMei with rights `0`. gen8's public port answered an anonymous call from
+  another machine, and an anonymous `FilesLs("/.mm")` returned every File MiMei id
+  on the node (13). Names, sizes and CIDs of a private tree are therefore visible
+  to anyone who can reach the node, with or without the `mid` (a `mid` is enough
+  without `/.mm`). The byte route `MMOpenUrl` does enforce rights, but a CID
+  obtained from the listing can be fetched with no session from
+  `GET /ipfs/<cid>`: gen8's public port returned `200` for a CID with no login,
+  and minipc's loopback port did the same for a household identity record
+  (status and byte count only; the content was not read).
+- **What that means for LifeDrive on minipc.** The identity MiMei is a File-type
+  MiMei, and an anonymous `FilesStat("mm://<identity mid>:last/")` returned its
+  hash and size (5,271 bytes); `/ipfs/<hash>` returned the same size. Anyone
+  holding the identity `mid` could therefore read that user's identity record
+  without a session. The `mid` is not secret in the current design (it is in the
+  pairing payload and the profile reply). The legacy drive and backups MiMeis
+  there are empty directories after the catalog migration, so they expose
+  nothing. The Database-type catalog and user-root MiMeis answered `type is
+  MiMei` and `not ipfs file id`, so they are **not** reachable through the Files
+  RPC.
+- This is Leither behavior, to be reported to its maintainers; the application
+  cannot fix it. Until it is fixed, treat any File-type MiMei's names, sizes and
+  CIDs, and the bytes behind its CIDs, as readable by anyone.
+
+Leither maintainers' memo (2026-10-14, "files-mm-read-permission", measured on a
+temporary V0.24.62 node) confirms and explains these results:
+
+- Reads under `/.mm/<mid>` are not checked: `FilesLs`, `FilesStat` and `MFLs`
+  take no rights decision, and a MApp reading `/.mm/<mid>/secret.txt` as an
+  unauthorized user or a guest received the contents of a MiMei created with no
+  Guest right. So content, not only names and CIDs, was readable.
+- The data plane (`mm://<mid>:<ver>` read through `MMOpenUrl`/`MFGetData`) does
+  check `DataRight_Read`: `1101: Permission denied` for a MiMei created with no
+  Guest right. The leak is the Files-namespace path, not the MiMei.
+- Writes under `/.mm/<mid>` check the MiMei's `DataRight_Write`; `files setright`
+  grants are not consulted there. This matches the table above.
+- A per-user `setright` value contributes only its low byte (`0x07276704` becomes
+  `0x04`, Read) plus the group slot defaults, which is why it read back as Read.
+  The full table in `Right :072f6f04` is for `mimei create -r`: the low byte is the
+  Guest slot, so `0x072f6f04` (the `mimei create` default) is Guest-readable and
+  `0x072f6f00` is not.
+- They list it as gap A and propose a read gate with `off`, `observe` and `enforce`
+  modes (the `FilesGateMode` family), covering `FilesLs`, `FilesStat`, `MFLs` and
+  `MMOpenUrl("files://…")`, judging `DataRight_Read` and failing closed when the
+  subject is unknown. Not in V0.24.62.
+- They also state that `MFTemp2Files` to a `/.mm/<mid>` path is unchecked when
+  `FilesGateMode=off`, the default. This document has not tested that.
+
+What LifeDrive needs from any such gate:
+
+- Share verification, `FilesStat("", mm://<share>:last/<name>)` in
+  `apps/lifedrive-identity/shares.go`, uses an empty session on a share MiMei
+  created with `0x07276704` (Guest Read). "Fail closed on an unknown subject"
+  must mean checking the Guest slot, not rejecting.
+- The identity service reads drives and catalogs through `mm://<mid>:last` with
+  the user's authority session, which authored the MiMei and always passes.
+- The memo gates `/.mm/<mid>` paths, while LifeDrive uses `mm://` URLs with
+  `FilesLs` and `FilesStat` everywhere. The tests above show those forms are
+  equally ungated today, so a fix limited to `/.mm/<mid>` would leave the leak
+  open. The gate has to cover `mm://<mid>:<ver>/…` as well, and must not reject
+  the empty-session share check on a Guest-readable MiMei.
+- The memo says `MMOpenUrl("files://…")` is not judged. In this test
+  `MMOpenUrl` on `files:///.mm/<mid>/…` returned `1101` for a non-owner, so the
+  byte route already refuses there; the unprotected route is the listing and
+  `/ipfs/<cid>`, which a read gate on `FilesLs`/`FilesStat` alone does not
+  close. Whether `/ipfs/<cid>` should require a session is a question for the
+  maintainers.
 
 Not yet established:
 
 - Whether a non-system session may commit (`MFSetCid`) a File MiMei it can write
   to through `/.mm/<mid>`.
-- Whether this V0.24.62 read behavior was present on earlier releases, and
-  whether it was intended.
-- Whether the content behind a leaked CID can be read through an authenticated
-  RPC call as well as over loopback HTTP.
+- Whether this V0.24.62 read behavior was present on earlier releases.
 
 Gen8 also has a root directory named `mm:` whose children are `<mid>:cur`
 entries with hashes that differ from `/.mm/<mid>`. It exists for only the three
@@ -225,10 +284,12 @@ MiMeis that had a live `cur` tree. Its purpose is unknown; it appears to be an
 internal cache of opened `mm://…:cur` trees.
 
 The probe MiMeis `R8F75nZSJitgtGwPn952zk2bLye` (mark `claude-mm-probe-20261014`,
-rights `72f6f04`) and `xLAtmWH4DgvO4rBKFXoYEzPgQI7` (mark
-`claude-mm-probe-private-20261014`, rights `0`) remain on gen8; the CLI has no
-command to delete a MiMei. The test identity, its grants and the probe binary
-were removed.
+rights `72f6f04`), `xLAtmWH4DgvO4rBKFXoYEzPgQI7` (mark
+`claude-mm-probe-private-20261014`, rights `0`) and `JSj2uUxGAe0e8BcVVqLn3Q9cmLg`
+(mark `claude-mm-probe-share-20261014`, rights `0x07276704`, authored by a
+throwaway identity whose key was deleted) remain on gen8; the CLI has no
+command to delete a MiMei. The test identities, grants and probe binaries were
+removed from gen8 and minipc.
 
 #### Retaining a received IPFS file
 

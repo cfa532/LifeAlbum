@@ -162,7 +162,10 @@ Leither 有两个相关但不同的文件系统界面：
 |---|---|
 | 无授权，对 `/.mm/<mid>` 做 `FilesLs`/`FilesStat` | **允许**。权限为 `72f6f04` 的弥媒和权限为 `0` 的私有弥媒都可以；对第二个私有弥媒还列出了 `secret/a.txt` 及其 CID 和大小。 |
 | 无授权，`FilesLs("/.mm")` | **允许**，返回节点上全部 12 个 `mid`。 |
-| 同一会话 `FilesLs("mm://<私有 mid>:cur")` | `invalid mimei id`。`mm://` 路径拒绝，而 `/.mm/<mid>` 会回答。 |
+| 非所有者会话对 `mm://<私有 mid>:last/…` 和 `:cur/…` 做 `FilesLs`/`FilesStat` | **允许**，与 `/.mm/<mid>` 相同。（本行早先版本记录为 `invalid mimei id`，那是探针的缺陷：它在第一个冒号处截断了 URL。） |
+| 完全不登录（guest）的同样调用，包括从互联网访问 gen8 的公网端口 | **允许** |
+| 非所有者或 guest 对 `mm://<私有 mid>:last/…` 或 `/.mm/<mid>/…` 做 `MMOpenUrl`/`MFGetData` | `1101: Permission denied`（这条路由保护内容） |
+| 非所有者会话 `MFOpenTempFile`（MApp 式 `MFTemp2Files` 写入的第一步） | `1101: Permission denied`；维护者所说「`MFTemp2Files` 不判权」无法验证 |
 | 无授权，在 `/.mm/<mid>` 下 `FilesMkdir` | `5006: Insufficient permissions Run as administrator` |
 | 执行 `files setright -u <uid> -d /.mm/<mid> -r write`（对 `/.mm/<mid>/photos` 也试过）之后 | 仍为 `5006`；`listrights` 显示有授权，但写路径不理会 |
 | 执行 `mimei setright --mid <mid> <uid> 0x07276704` 之后 | 仍为 `5006`；`getright` 把该 uid 读回为仅 `Read` |
@@ -175,24 +178,59 @@ Leither 有两个相关但不同的文件系统界面：
   这与「按弥媒作者定的权限走」一致，但不是 LifeDrive 对 `/lifedrive-work/<用户>` 使用的机制。
 - 会话的写入进入 `cur`。非系统会话 `flush` 之后 `last` 没有变化（仍是 `QmSTU…`），只有提交才会移动它。
   测试没有从该会话调用 `MFSetCid`，所以谁能通过它提交尚未验证。
-- **读取不受弥媒权限限制。** 任何已登录身份都能枚举 `/.mm`，再按 `mid` 列出任意文件型弥媒的 `cur` 目录树，
-  包括权限为 `0` 的弥媒。这会暴露文件名、大小和 CID；而 CID 可以从环回地址的 `/ipfs/<cid>` 取得，
-  那条路由不需要 RPC 会话（见上文「按 CID 读取内容」）。本次测试没有取回内容。对 LifeDrive 而言，
-  以权限 `0` 创建的私有网盘，在同一节点上并不能通过这条路径对抗其他家庭用户。这是 Leither 的行为，
-  应向其维护者报告，应用无法修复。在此之前，不要把 `/.mm` 上的 `FilesLs`/`FilesStat` 结果当作受访问控制的数据。
+- **目录和元数据的读取不受弥媒权限限制，任何路径形式都一样。** `FilesLs` 和 `FilesStat` 对 `/.mm/<mid>`、
+  `mm://<mid>:cur/` 和 `mm://<mid>:last/` 都会回答非所有者，也回答完全不登录的调用，包括权限为 `0` 的弥媒。
+  gen8 的公网端口回答了来自另一台机器的匿名调用；匿名 `FilesLs("/.mm")` 返回了节点上全部 13 个文件型弥媒 id。
+  所以任何能访问节点的人，无论是否知道 `mid`（知道 `mid` 就不需要 `/.mm`），都能看到私有目录树的文件名、大小和 CID。
+  字节读取路由 `MMOpenUrl` 会判权，但从列表得到的 CID 可以不带会话直接 `GET /ipfs/<cid>`：
+  gen8 公网端口对未登录请求返回 `200`；minipc 的环回端口对一份家庭身份记录也是如此（只记录了状态码和字节数，没有读取内容）。
+- **这对 minipc 上的 LifeDrive 意味着什么。** 身份弥媒是文件型弥媒；对 `mm://<身份 mid>:last/` 做匿名 `FilesStat`
+  返回了它的哈希和大小（5,271 字节），`/ipfs/<哈希>` 返回同样大小。因此任何持有身份 `mid` 的人都能不经会话读取该用户的身份记录。
+  `mid` 在当前设计中并不保密（它在配对载荷和资料回复里）。目录迁移之后，那里的旧网盘和备份弥媒是空目录，没有暴露内容。
+  数据库型的目录弥媒和 user-root 弥媒返回 `type is MiMei` 和 `not ipfs file id`，**不能**通过 Files RPC 访问。
+- 这是 Leither 的行为，应向其维护者报告，应用无法修复。在修复之前，应把任何文件型弥媒的名称、大小、CID 以及这些 CID 背后的字节
+  都视为人人可读。
+
+Leither 维护者的备忘录（2026-10-14，「files-mm-read-permission」，在临时 V0.24.62 节点上实测）
+证实并解释了上述结果：
+
+- `/.mm/<mid>` 下的读取不判权：`FilesLs`、`FilesStat`、`MFLs` 都不做权限判断；未授权用户或 guest 通过 MApp
+  读取 `/.mm/<mid>/secret.txt`，得到了一个「Guest 无权限」弥媒中的内容。所以可读的不只是名称和 CID，还有内容。
+- 数据面（经 `MMOpenUrl`/`MFGetData` 读取 `mm://<mid>:<版本>`）会判 `DataRight_Read`：对 Guest 无权限的弥媒返回
+  `1101: Permission denied`。泄露出在 Files 命名空间的路径，而不在弥媒本身。
+- `/.mm/<mid>` 下的写入判弥媒的 `DataRight_Write`，不看 `files setright` 授权，与上表一致。
+- 按用户 `setright` 的值只取低字节（`0x07276704` 变成 `0x04`，即 Read）再加上组槽默认位，所以读回只有 Read。
+  `Right :072f6f04` 这种完整位图用于 `mimei create -r`：低字节是 Guest 槽，所以 `0x072f6f04`（`mimei create`
+  的默认值）Guest 可读，`0x072f6f00` 不可读。
+- 他们把它列为缺口 A，建议加一个读闸，有 `off`、`observe`、`enforce` 三档（与 `FilesGateMode` 同族），
+  覆盖 `FilesLs`、`FilesStat`、`MFLs` 和 `MMOpenUrl("files://…")`，判 `DataRight_Read`，主体未知时拒绝。
+  V0.24.62 没有。
+- 他们还说明：`FilesGateMode=off`（缺省）时，`MFTemp2Files` 写入 `/.mm/<mid>` 路径同样不判权。本文没有测试这一点。
+
+LifeDrive 对这类读闸的要求：
+
+- 分享校验 `apps/lifedrive-identity/shares.go` 中的 `FilesStat("", mm://<share>:last/<name>)` 用空会话访问以
+  `0x07276704`（Guest 可读）创建的分享弥媒。「主体未知时拒绝」必须理解为检查 Guest 槽，而不是直接拒绝。
+- 身份服务用用户的 authority 会话经 `mm://<mid>:last` 读取网盘和目录；该会话是弥媒作者，恒可通过。
+- 备忘录针对的是 `/.mm/<mid>` 路径，而 LifeDrive 处处用 `mm://` URL 配合 `FilesLs`、`FilesStat`。
+  上面的测试表明这些形式今天同样不判权，所以只修 `/.mm/<mid>` 会让泄露继续存在。读闸必须同时覆盖
+  `mm://<mid>:<版本>/…`，并且不能拒绝对 Guest 可读弥媒的空会话分享校验。
+- 备忘录说 `MMOpenUrl("files://…")` 不判权。本测试中，非所有者对 `files:///.mm/<mid>/…` 做 `MMOpenUrl` 返回了 `1101`，
+  即字节路由在那里已经拒绝；没有保护的是目录列表和 `/ipfs/<cid>`，只给 `FilesLs`/`FilesStat` 加读闸并不能关闭后者。
+  `/ipfs/<cid>` 是否应要求会话，需要问维护者。
 
 尚未确认：
 
 - 非系统会话能否提交（`MFSetCid`）它通过 `/.mm/<mid>` 能写入的文件型弥媒。
-- V0.24.62 的这种读取行为在更早版本中是否存在，以及是否为有意设计。
-- 泄露的 CID 背后的内容，除了环回 HTTP 之外，能否通过已认证的 RPC 调用读取。
+- V0.24.62 的这种读取行为在更早版本中是否存在。
 
 gen8 的根目录还有一个名为 `mm:` 的目录，其子项是 `<mid>:cur`，哈希与 `/.mm/<mid>` 不同；
 只有当时存在 `cur` 目录树的三个弥媒有这类子项。用途不明，看起来是已打开的 `mm://…:cur` 树的内部缓存。
 
-测试用弥媒 `R8F75nZSJitgtGwPn952zk2bLye`（mark `claude-mm-probe-20261014`，权限 `72f6f04`）和
-`xLAtmWH4DgvO4rBKFXoYEzPgQI7`（mark `claude-mm-probe-private-20261014`，权限 `0`）仍留在 gen8 上；
-CLI 没有删除弥媒的命令。测试身份、授权和探针程序已清除。
+测试用弥媒 `R8F75nZSJitgtGwPn952zk2bLye`（mark `claude-mm-probe-20261014`，权限 `72f6f04`）、
+`xLAtmWH4DgvO4rBKFXoYEzPgQI7`（mark `claude-mm-probe-private-20261014`，权限 `0`）和
+`JSj2uUxGAe0e8BcVVqLn3Q9cmLg`（mark `claude-mm-probe-share-20261014`，权限 `0x07276704`，作者是一个已删除密钥的临时身份）
+仍留在 gen8 上；CLI 没有删除弥媒的命令。gen8 和 minipc 上的测试身份、授权和探针程序已清除。
 
 ### 5.3 主要文件操作
 

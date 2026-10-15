@@ -161,6 +161,39 @@ object Http {
         continuation.invokeOnCancellation { connection.disconnect(); future.cancel(true) }
         } } finally { if (received.get()) onResponse?.invoke() }
     }
+    /** One GET streamed to a file, for immutable content of known size. A retry starts the file over. */
+    suspend fun download(url: String, target: java.io.File, expectedSize: Long, timeout: Int = 60_000,
+                         progress: ((Long) -> Unit)? = null, onResponse: (suspend () -> Unit)? = null): Unit = withContext(Dispatchers.IO) {
+        val connection = URL(url).openConnection() as HttpURLConnection
+        connection.instanceFollowRedirects = false
+        connection.connectTimeout = minOf(timeout, 8000); connection.readTimeout = timeout
+        connection.useCaches = false
+        val received = java.util.concurrent.atomic.AtomicBoolean(false)
+        try { suspendCancellableCoroutine<Unit> { continuation ->
+        val future = requests.submit {
+        try {
+            if (!continuation.isActive) return@submit
+            val status = connection.responseCode
+            received.set(true)
+            if (status != 200) throw HttpStatusException(status)
+            var total = 0L
+            connection.inputStream.use { input -> target.outputStream().use { out ->
+                val buffer = ByteArray(65536)
+                while (true) {
+                    if (!continuation.isActive) throw CancellationException()
+                    val n = input.read(buffer); if (n < 0) break
+                    total += n; check(total <= expectedSize) { L("Node response exceeded its size limit") }
+                    out.write(buffer, 0, n); progress?.invoke(total)
+                }
+            } }
+            check(total == expectedSize) { L("Incomplete file range") }
+            continuation.resume(Unit)
+        } catch (e: Exception) { if (continuation.isActive) continuation.resumeWithException(e) }
+        finally { connection.disconnect() }
+        }
+        continuation.invokeOnCancellation { connection.disconnect(); future.cancel(true) }
+        } } finally { if (received.get()) onResponse?.invoke() }
+    }
     suspend fun rpc(origin: String, method: String, args: List<Any?>, timeout: Int = 60_000, onResponse: (suspend () -> Unit)? = null): Any? = Hprose.result(request(origin.trimEnd('/') + "/webapi/", Hprose.call(method, args), mapOf("Content-Type" to "application/hprose"), timeout = timeout, onResponse = onResponse))
     suspend fun run(origin: String, entry: String, values: Map<String, String> = emptyMap(), arguments: List<Any> = emptyList(), onResponse: (suspend () -> Unit)? = null): JSONObject = checked(rpc(origin, "RunMApp", listOf(entry,
         mapOf("aid" to APP_ID, "ver" to "last", "api_version" to "v1", "request_id" to "android_${b64(randomBytes(12))}") + values, arguments), onResponse = onResponse) as? JSONObject ?: error(L("Invalid node response")))

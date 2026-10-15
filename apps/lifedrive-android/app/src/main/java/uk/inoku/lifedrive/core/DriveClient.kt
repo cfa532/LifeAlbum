@@ -137,16 +137,40 @@ class DriveClient(private val context: Context, val identity: Credential, val ar
     }
 
     private suspend fun contentRange(item: DriveObject, start: Long, count: Int): ByteArray {
-        val url = Uri.parse(household.resolver.current()).buildUpon().appendPath("ipfs").appendPath(item.cid).build()
+        val url = contentUrl(item)
         return NodeConnection.request(identity.scope, true) {
-            Http.request(url.toString(), headers = mapOf("Range" to "bytes=$start-${start + count - 1}"),
+            Http.request(url, headers = mapOf("Range" to "bytes=$start-${start + count - 1}"),
                 maxBytes = count, expectedRange = start..(start + count - 1), onResponse = { NodeConnection.responded(identity.scope) })
         }
     }
     suspend fun download(item: DriveObject, target: File, progress: suspend (Long, Long) -> Unit = { _, _ -> }) {
         target.parentFile?.mkdirs()
-        try { target.outputStream().use { downloadTo(item, it, progress) } }
+        try {
+            // Like iOS, take node content in one request. 1 MiB ranges each cost a connection
+            // and a TCP slow start, which made a few-megabyte photo take seconds.
+            if (directContent(item)) downloadWhole(item, target, progress)
+            else target.outputStream().use { downloadTo(item, it, progress) }
+        }
         catch (e: Exception) { target.delete(); throw e }
+    }
+    private fun directContent(item: DriveObject) = !item.network && identity.transport == "leither" && validContentID(item.cid)
+    private suspend fun contentUrl(item: DriveObject) =
+        Uri.parse(household.resolver.current()).buildUpon().appendPath("ipfs").appendPath(item.cid).build().toString()
+    private suspend fun downloadWhole(item: DriveObject, target: File, progress: suspend (Long, Long) -> Unit) = coroutineScope {
+        check(!item.folder)
+        val size = item.size; check(size >= 0)
+        check(IdentityStore(context).load()?.scope == identity.scope) { L("This file belongs to another identity.") }
+        if (household.contentGeneration != ContentReset.generation(context, identity)) throw ContentResetException()
+        progress(0, size)
+        // The transfer runs on an I/O thread; a conflated channel carries its byte count back to the suspend callback.
+        val ticks = kotlinx.coroutines.channels.Channel<Long>(kotlinx.coroutines.channels.Channel.CONFLATED)
+        launch { for (done in ticks) progress(done, size) }
+        try {
+            NodeConnection.request(identity.scope, true) {
+                Http.download(contentUrl(item), target, size, progress = { ticks.trySend(it) },
+                    onResponse = { NodeConnection.responded(identity.scope) })
+            }
+        } finally { ticks.close() }
     }
     /** Reads immutable content directly from the node, without a ticket or metadata probe. */
     suspend fun downloadTo(item: DriveObject, output: OutputStream, progress: suspend (Long, Long) -> Unit = { _, _ -> }) {
@@ -166,7 +190,7 @@ class DriveClient(private val context: Context, val identity: Credential, val ar
     fun ranges(item: DriveObject): suspend (Long, Int) -> ByteArray {
         // Shared-drive bytes come from the node's SMB connection, never from the drive's own content.
         if (item.network) return NetworkMedia.reader(context, identity, item, retain = true)
-        val direct = identity.transport == "leither" && validContentID(item.cid)
+        val direct = directContent(item)
         val lock = kotlinx.coroutines.sync.Mutex()
         var checkedIdentity = false
         return { start, count ->

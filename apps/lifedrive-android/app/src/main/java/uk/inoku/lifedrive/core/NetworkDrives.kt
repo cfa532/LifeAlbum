@@ -402,6 +402,8 @@ class NetworkBrowser(private val model: AppModel, val driveID: String) {
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) {
             if (!current()) return
+            // NodeConnection already retried and updates the Offline row, as on the Files page; the saved listing stays.
+            if (NodeConnection.connectionFailure(e)) return
             val reason = e.message.orEmpty()
             val drive = model.networkDrives.firstOrNull { it.id == driveID }
             if ("revoked" in reason || "not enrolled" in reason) {

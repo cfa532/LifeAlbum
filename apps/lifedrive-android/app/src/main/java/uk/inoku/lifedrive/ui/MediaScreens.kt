@@ -634,14 +634,15 @@ private fun Modifier.swipeDownToDismiss(enabled: () -> Boolean, onDrag: (Offset)
     }
     LaunchedEffect(prefetcher, item.id, item.cid, model.isForeground) {
         if (!model.isForeground) return@LaunchedEffect
+        // Prefer the original on disk even for an inactive/backward page.
+        // Do not flash a thumbnail while a cached full image is decoding, and
+        // do not show a spinner before a cached text or markdown file.
+        if (!streaming) {
+            try {
+                prefetcher.loadCached(item)?.let { loaded = it; return@LaunchedEffect }
+            } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+        }
         if (Covers.kind(item)) {
-            // Prefer the original on disk even for an inactive/backward page.
-            // Do not flash a thumbnail while a cached full image is decoding.
-            if (item.mime.startsWith("image/")) {
-                try {
-                    prefetcher.loadCached(item)?.let { loaded = it; return@LaunchedEffect }
-                } catch (e: CancellationException) { throw e } catch (_: Exception) { }
-            }
             cover = model.identity?.let { held -> withContext(Dispatchers.IO) { CoverCache.load(model.context, held.scope, item) } }
             coverChecked = true
         }

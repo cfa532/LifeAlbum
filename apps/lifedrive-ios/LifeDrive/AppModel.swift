@@ -1127,6 +1127,9 @@ final class AppModel: ObservableObject {
     /// Video does not come through here at all. It streams into the same
     /// cache as it plays; see videoStream.
     func localCopy(of object: DriveObject) async -> URL? {
+        // A copy already here opens at once; resolving the node's address first
+        // made every reopen of a cached .md or text file wait on the network.
+        if let finished = await FileCache.shared.completedCopy(of: object) { return finished }
         guard let remote = await fileURL(for: object) else {
             message = L("LifeDrive does not know where that file lives.")
             return nil

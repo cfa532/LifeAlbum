@@ -133,6 +133,7 @@ struct NetworkDrivesView: View {
         })
         .navigationTitle(selected?.name ?? L("Network drives"))
         .navigationBarTitleDisplayMode(.inline)
+        .nodeOfflineBar()
         .navigationBarBackButtonHidden(selected != nil && path != "/")
         .toolbar {
             if selected != nil && path != "/" {
@@ -422,6 +423,9 @@ struct NetworkDrivesView: View {
             }
         } catch is CancellationError {} catch {
             guard isCurrent() else { return }
+            // The shared request policy already retried and checked the node.
+            // Like the Files page, keep the cached listing and let the Offline row speak.
+            if NodeConnection.connectionFailure(error) { return }
             let reason = error.localizedDescription
             if reason.contains("revoked") || reason.contains("not enrolled") {
                 await cache.forget(scope: scope)

@@ -1,5 +1,9 @@
 # Leither 与弥媒技术基础
 
+> **归档快照（2026-10-16）。** 持续维护的 Leither 文档已迁至
+> [cfa532/Leither](https://github.com/cfa532/Leither/blob/main/cfa532-docs/README.md)。
+> 本文保留 LifeAlbum 已引用的历史内容与章节锚点；后续通用技术更新请在新位置维护。
+
 **状态：** 与具体应用无关的技术参考
 **核对版本：** Leither CLI V0.24.02，API 合约版本 1  
 **源码参考：** `github.com/3and4/Leither`，2026 年 8 月

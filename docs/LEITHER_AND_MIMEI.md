@@ -1,9 +1,15 @@
 # Leither and MiMei Technical Foundation
 
+> **Archived snapshot (2026-10-16).** The maintained Leither reference has moved to
+> [cfa532/Leither](https://github.com/cfa532/Leither/blob/main/cfa532-docs/reference/LEITHER_AND_MIMEI.md).
+> This copy preserves the evidence and section anchors cited by LifeAlbum. Make
+> future general Leither documentation changes in the fork-owned collection.
+
 **Status:** Application-independent technical reference
 **Leither CLI reviewed:** V0.24.02, API contract version 1; commit, pin and node-Files behavior rechecked on V0.24.23 (2026-09-16, section 5.6) and on V0.24.27 (2026-09-19, section 5.7)  
 **Online documentation reviewed:** `vzhan.cn/#doc.html`, August 2026
-**Source repository reviewed:** `github.com/3and4/Leither`, August 2026
+**Source repository reviewed:** [3and4/Leither](https://github.com/3and4/Leither), originally August 2026; documentation index, README, historical changelog and key-authentication guide refreshed on 2026-10-16 at commit `90362aef401c4d7ff53eb3573443f031f0be880f`
+**CLI inspection refreshed:** gen8 `/home/pi/demo/Leither`, V0.24.63, amd64, API 1, 2026-10-16; all 159 help entries inspected recursively (section 12.1). Earlier runtime observations retain their own version and date.
 **Reference implementation reviewed:** TweetBackendApp JavaScript and Go MApps, plus TweetWeb's browser RPC client
 **Purpose:** Explain Leither, MiMei, storage types, versioning, distribution, identity, and the boundary between applications and a Leither node.
 
@@ -720,13 +726,17 @@ terms: there is nothing to pull from yourself.
 
 Leither identities are rooted in asymmetric keys. A node creates and retains a host key; its public-key digest identifies the node. The intended architecture uses certificates and passports for identity and delegated access, sessions for API use, and MiMei rights for authorization.
 
-That full authentication and authorization system is still under development and should not yet be described as a production-ready application security boundary. A current practical mechanism is a per-user key file supplied to privileged operations. For example, the installed CLI exposes `--key-file` on `mimei publish` and `mimei setright`. Each user should have a distinct key; a shared node or application key would collapse user authority.
+The upstream [key-authentication guide](https://github.com/3and4/Leither/blob/90362aef401c4d7ff53eb3573443f031f0be880f/doc/KEY_AUTH_GUIDE.md), dated 2026-09-06 and reviewed here on 2026-10-16, publishes a narrower supported contract: self-signed `CertFor=Self` passport login, the `IAuth` methods, key/certificate/passport CLI operations, and identity lookup with `GetVar(sid, "userid")`. It specifies Ed25519 with `sodiumv2` as the default for new keys. The same key derives the same user ID on different nodes, while authentication records remain node-local; synchronization of those records is not promised. `CertFor=Bind` and username/password login are outside that published contract.
+
+The guide specifies a one-hour in-memory session lifetime and loss of sessions on node restart. Passport expiry is checked at login and does not shorten an already established session. These are upstream documented semantics, not a new runtime verification of every authentication path. In particular, they do not resolve the V0.24.62 Files-namespace and CID disclosure observations in section 5.2.
+
+The installed CLI exposes `--key-file` on privileged operations such as `mimei publish` and `mimei setright`. Each user should have a distinct key; a shared node or application key would collapse user authority.
 
 MiMei rights are stored per MiMei and recipient UID. The API shape is `MMSetRight(authorSID, mid, recipientUID, right)`, with `MMGetRight(sid, mid, uid)` available to retrieve the current value. The author SID identifies the authenticated authority making the change; the recipient UID is the stable identity receiving the permission. Consequently, the grant survives the expiry of the particular browser SID used by the recipient: a later authenticated SID is mapped back to the UID when File-MiMei data operations evaluate access. On MiniPC (2026-09-08), anonymous `MMOpen` returned a non-empty handle even with rights `0`, while `MFGetData` and `MFReaddir` both returned `1101:Permission denied`, through both loopback and public RPC. A successful open is not evidence of permission to read or list contents.
 
 The `right` argument is a packed `uint64` made from Linux-style permission groups. Inside a group, read is `4`, write is `2`, and execute/use is `1`; combinations use bitwise OR, as with Unix file modes. For example, `6` is read plus write and `7` is read plus write plus execute. A larger value such as LifeDrive's `0x07276704` contains several such groups and must be interpreted using Leither's group layout rather than as one `rwx` triplet. Software changing only part of an existing grant should read it with `MMGetRight`, update the intended bits, and then call `MMSetRight` with the resulting complete mask.
 
-Until native delegation, verification, session, revocation, and rights behavior are production-ready, applications may place a fail-closed compatibility authorization layer in front of Leither. Such a layer can enforce application rights and then execute an allowlisted operation with the owner's configured key, but this is application-level enforcement: a node administrator or anyone holding the owner key may bypass it. Applications must disclose that limitation and retain an adapter boundary for later native enforcement.
+Where the installed node's authorization behavior does not meet an application's requirements, applications may place a fail-closed compatibility authorization layer in front of Leither. Such a layer can enforce application rights and then execute an allowlisted operation with the owner's configured key, but this is application-level enforcement: a node administrator or anyone holding the owner key may bypass it. Applications must disclose that limitation and retain an adapter boundary for later native enforcement.
 
 The private key file must remain outside distributed content, application repositories, logs, diagnostics, and client requests. It is an authority/signing credential, not a content-encryption key. Loss or compromise of the only owner key may cause loss or compromise of owner authority, so encrypted offline recovery and a tested future rotation procedure are required.
 
@@ -1187,11 +1197,12 @@ A file-oriented cloud-drive application can preserve the following invariants:
 
 ## 12. Common Command Families
 
-The installed V0.24.02 CLI contains these major families:
+The command families below combine the original V0.24.02 review with the V0.24.63 inspection in section 12.1:
 
 - `mimei`: Creation, file-tree mutation, versions, references, rights, publication, provision, synchronization, and inspection.
 - `files`: Mutable IPFS filesystem operations.
 - `ipfs`: Immutable content add/get, pinning, provider discovery, and announcements.
+- `dag`: DAG-node retrieval and inspection; confirmed in V0.24.63 (section 12.1).
 - `lpki`: Keys, certificates, passports, sessions, services, and application execution.
 - `lapp`: Application upload, versioning, release, restoration, and domain binding.
 - `getvar` and `stat`: Node identity, health, capacity, and resource information.
@@ -1200,9 +1211,88 @@ The installed V0.24.02 CLI contains these major families:
 - `route`: Path-prefix routing to MiMei applications.
 - `user`: User information associated with the node.
 
-A storage-oriented application can initially restrict its runtime dependency to `mimei`, file operations, per-user key-file authority, security-capability detection, node health, and provider discovery. Native identity/session enforcement should be adopted only after its application contract is production-ready. Application hosting, generalized DHT operations, consensus, and credit can remain separate concerns.
+A storage-oriented application can initially restrict its runtime dependency to `mimei`, file operations, per-user key-file authority, security-capability detection, node health, and provider discovery. Select identity and rights integration using the supported contract and observed enforcement boundaries in sections 5.2 and 8. Application hosting, generalized DHT operations, consensus, and credit can remain separate concerns.
+
+### 12.1 Inspecting an IPFS file from the CLI (2026-10-16)
+
+On gen8, recursive traversal of every `Available Commands` section from
+`./Leither -h` inspected **159 help entries**, including parent commands, on
+V0.24.63 (amd64, API 1). The installed help exposes:
+
+| Operation | Command | Output or boundary |
+|---|---|---|
+| List a File MiMei | `./Leither mimei ls <mid-or-path>` | Child names, CIDs, types and sizes; not file contents |
+| Retrieve an IPFS DAG node | `./Leither dag get /ipfs/<cid>` | DAG JSON representation, including encoded `Data` and `Links` for DAG-PB nodes |
+| Retrieve a file to a local path | `./Leither ipfs get /ipfs/<cid> -o <local-file>` | `get` and `--outfile` are exposed by help; the requested tweet CID was unavailable on the inspected node, so its download was not verified |
+| Retrieve through a MiMei path | `./Leither mimei get <path> -o <local-file>` | `get` and `--outfile` are exposed by help; use the target runtime's supported path form |
+
+For the `core.json` CID from the tweet listing discussed on this date:
+
+```bash
+./Leither dag get /ipfs/QmXQ9LjYkvQYyASnAzRkA5kvv5Hw9kL5t6wEWEDAPAUZvv
+```
+
+This is a DAG inspection command, not a plain-text JSON-file reader. A successful
+read of an existing directory DAG on the inspected node returned:
+
+```json
+{"Data":{"/":{"bytes":"CAE"}},"Links":[]}
+```
+
+The `Data` field is encoded DAG data. For a UnixFS file, decoding its base64 bytes
+alone can still leave a UnixFS structure; a multi-block file also requires following
+its links. Do not describe this output as the original `core.json` text.
+
+No dedicated `cat` or `read` command appeared anywhere in that installed command
+tree. `ipfs get -o /dev/stdout` is an output-file workaround, not a separately
+exposed print command; successful content retrieval through that workaround was
+not established. A bare CID was rejected by both `dag get` and `ipfs get` during
+inspection, so retain the `/ipfs/` prefix for these commands. This observation is
+specific to these read commands and does not replace the different `files cp`
+source-path rules recorded in section 5.6.
+
+To check another installation, follow each command family recursively rather than
+assuming that `ipfs -h` lists every content-inspection operation:
+
+```bash
+./Leither version
+./Leither -h
+./Leither dag -h
+./Leither dag get -h
+./Leither ipfs get -h
+./Leither mimei get -h
+```
 
 ## 13. Verification Sources
+
+### 13.1 Upstream documentation repository
+
+The most complete relevant public repository found in the 2026-10-16 review is
+[3and4/Leither](https://github.com/3and4/Leither). Use its documentation, RPC stubs
+and examples together. The local checkout at
+`/Users/cfa532/Documents/GitHub/Leither` is the `cfa532/Leither` fork at
+`1ced531dc7c35a9a45e67b27d82dba787fa1dfb3`; it is not the upstream snapshot reviewed
+on this date and lacks the newer key-authentication guide.
+
+The following links pin the upstream snapshot to
+`90362aef401c4d7ff53eb3573443f031f0be880f`:
+
+| Source | Use |
+|---|---|
+| [README](https://github.com/3and4/Leither/blob/90362aef401c4d7ff53eb3573443f031f0be880f/README.md) | System overview, setup and introductory CLI/HTTP examples |
+| [API index](https://github.com/3and4/Leither/blob/90362aef401c4d7ff53eb3573443f031f0be880f/api/Api.md) and [MiMei API](https://github.com/3and4/Leither/blob/90362aef401c4d7ff53eb3573443f031f0be880f/api/MiMei.md) | Interface families and storage operations; verify signatures against the deployed binding |
+| [Architecture documents](https://github.com/3and4/Leither/tree/90362aef401c4d7ff53eb3573443f031f0be880f/doc) | MiMei, directories, PKI and system concepts |
+| [Key-authentication guide](https://github.com/3and4/Leither/blob/90362aef401c4d7ff53eb3573443f031f0be880f/doc/KEY_AUTH_GUIDE.md) | Supported self-key login contract, wire shapes, session semantics and exclusions |
+| [RPC stubs](https://github.com/3and4/Leither/tree/90362aef401c4d7ff53eb3573443f031f0be880f/lapi) and [examples](https://github.com/3and4/Leither/tree/90362aef401c4d7ff53eb3573443f031f0be880f/example) | Typed interfaces and intended call sequences |
+| [Install.md](https://github.com/3and4/Leither/blob/90362aef401c4d7ff53eb3573443f031f0be880f/Install.md) | Historical installation notes and changelog; its listed V0.21.03 is not the current installed version or a complete CLI reference |
+
+Documentation-index review does not mean every API or example was rerun. Preserve
+the version/date attached to each earlier observation, and use installed recursive
+help for the current CLI surface. The upstream tree reviewed here does not contain
+`docs/skill-schema.md`, although the installed binary advertises a
+`gen-skill-doc` command; do not link to that file as an existing upstream manual.
+
+### 13.2 Runtime and application evidence
 
 This reference was reconciled against:
 

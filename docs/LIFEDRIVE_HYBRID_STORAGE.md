@@ -6,7 +6,7 @@ the file-tree design and [Backup Rolls](LIFEDRIVE_BACKUP_ROLLS.md), whose
 implementation has been removed.
 
 Leither behaviour this design depends on was measured on minipc (V0.24.27) and is
-recorded in [Leither and MiMei §5.8](LEITHER_AND_MIMEI.md#58-database-mimei-behaviour-verified-on-v02427).
+recorded in [Leither and MiMei §5.8](https://github.com/cfa532/Leither/blob/main/cfa532-docs/reference/LEITHER_AND_MIMEI.md#58-database-mimei-behaviour-verified-on-v02427).
 
 ## Structure
 

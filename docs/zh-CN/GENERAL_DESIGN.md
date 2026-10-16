@@ -226,7 +226,7 @@ VIP 客户可以获得一台由 LifeAlbum 管理的本地高性能 AI 设备，�
 
 ## 12. 开发重点
 
-存储实现以 `LEITHER_AND_MIMEI.md` 和 `LIFEDRIVE_DESIGN.md` 为准。各项工作应协调推进：
+存储实现以 [LEITHER_AND_MIMEI.md](https://github.com/cfa532/Leither/blob/main/cfa532-docs/reference/LEITHER_AND_MIMEI.md) 和 `LIFEDRIVE_DESIGN.md` 为准。各项工作应协调推进：
 
 - **产品：** 用户、贡献者、查看者和受托人的完整体验。
 - **档案：** 稳定标识符、清单、人生实体、版本管理和导出。

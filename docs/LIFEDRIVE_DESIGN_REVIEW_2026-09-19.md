@@ -76,9 +76,9 @@ Keeping the last ten versions of a frozen roll can retain deleted content indefi
 
 ### R8 — P2: Correct the measurement label and qualify projected guarantees
 
-The table in [§1](LIFEDRIVE_BACKUP_ROLLS.md#1-the-cost-being-removed) calls 3m44.5s and 2m26.4s measurements of a 64-file batch. Their cited source, [Leither §5.7](LEITHER_AND_MIMEI.md#57-improvements-and-open-costs-rechecked-on-v02427), records adding one empty directory and then another to a copied 19,756-block tree. The whole-root cost remains relevant, but the workload attribution is wrong.
+The table in [§1](LIFEDRIVE_BACKUP_ROLLS.md#1-the-cost-being-removed) calls 3m44.5s and 2m26.4s measurements of a 64-file batch. Their cited source, [Leither §5.7](https://github.com/cfa532/Leither/blob/main/cfa532-docs/reference/LEITHER_AND_MIMEI.md#57-improvements-and-open-costs-rechecked-on-v02427), records adding one empty directory and then another to a copied 19,756-block tree. The whole-root cost remains relevant, but the workload attribution is wrong.
 
-The warm/cold estimates in §5 extrapolate from small-tree observations; they are targets for measurement, not upper bounds. Reference growth is approximately twelve per device-year only without size rollover. Likewise, parent references establish discoverability for synchronization, not proof that another node has received a committed roll or its bytes. Keep local commit, configured replication, remote readback and disaster recovery separate, as [Leither §7](LEITHER_AND_MIMEI.md#7-publication-provision-and-synchronization) already requires.
+The warm/cold estimates in §5 extrapolate from small-tree observations; they are targets for measurement, not upper bounds. Reference growth is approximately twelve per device-year only without size rollover. Likewise, parent references establish discoverability for synchronization, not proof that another node has received a committed roll or its bytes. Keep local commit, configured replication, remote readback and disaster recovery separate, as [Leither §7](https://github.com/cfa532/Leither/blob/main/cfa532-docs/reference/LEITHER_AND_MIMEI.md#7-publication-provision-and-synchronization) already requires.
 
 ## Findings across the legacy documents
 
@@ -120,7 +120,7 @@ This inventory records the role of every document in the reviewed set. “Histor
 |---|---|
 | `docs/LIFEDRIVE_BACKUP_ROLLS.md` | New proposal; resolve R1–R8 and retain not-implemented status. |
 | `docs/LIFEDRIVE_BACKUP_STORAGE_PLAN.md` | Closest current backup implementation reference; add rolls as the next stage, preserving measured dates. |
-| `docs/LEITHER_AND_MIMEI.md` | Technical evidence; preserve version-specific results and distinguish general advice from current application behavior. |
+| [LEITHER_AND_MIMEI.md](https://github.com/cfa532/Leither/blob/main/cfa532-docs/reference/LEITHER_AND_MIMEI.md) | Technical evidence; preserve version-specific results and distinguish general advice from current application behavior. |
 | `docs/LIFEDRIVE_DESIGN.md` | Refresh/scope single-owner baseline. |
 | `docs/LIFEDRIVE_DATA_MODEL.md` | Refresh topology, ownership, paths and staged/committed state contract. |
 | `docs/LIFEDRIVE_PHASE1.md` | Separate original goals from implemented household/mobile behavior. |
@@ -152,8 +152,8 @@ This inventory records the role of every document in the reviewed set. “Histor
 | `docs/LIFEDRIVE_SYNC_BROWSER_SIMULATOR_2026-09-10.md`, `docs/LIFEDRIVE_PREVIEW_FIX_2026-09-12.md` | Historical simulator coverage and explicit remaining limits. |
 | `docs/zh-CN/LIFEDRIVE_DESIGN.md`, `docs/zh-CN/LIFEDRIVE_DATA_MODEL.md` | Superseded JSON-object architecture; add local notice. |
 | `docs/zh-CN/LIFEDRIVE_FUNCTIONAL_REQUIREMENTS.md`, `docs/zh-CN/LIFEDRIVE_PHASE1.md`, `docs/zh-CN/LIFEDRIVE_UI_SPEC.md` | Historical partner translations; link authoritative current contracts. |
-| `docs/zh-CN/LEITHER_AND_MIMEI.md` | Older technical translation; English has newer runtime/pin findings. |
-| `docs/zh-CN/LIFEDRIVE_LEITHER_AUTH_REVIEW.md` | Legacy native-key decision record; not household browser authorization. |
+| [LEITHER_AND_MIMEI.md](https://github.com/cfa532/Leither/blob/main/cfa532-docs/reference/zh-CN/LEITHER_AND_MIMEI.md) | Older technical translation; English has newer runtime/pin findings. |
+| [LIFEDRIVE_LEITHER_AUTH_REVIEW.md](https://github.com/cfa532/Leither/blob/main/cfa532-docs/integrations/lifedrive/KEY_AUTH_REVIEW.zh-CN.md) | Legacy native-key decision record; not household browser authorization. |
 | `docs/zh-CN/GENERAL_DESIGN.md`, `docs/zh-CN/BUSINESS_PLAN.md` | Partner concept documents; preserve conceptual scope. |
 | `apps/lifedrive-identity/README.md` | Refresh accumulated storage, sharing and sync statements against current code. |
 | `apps/lifedrive-ios/README.md` | Refresh introductory sharing and older transfer claims; retain current screen/source guidance. |

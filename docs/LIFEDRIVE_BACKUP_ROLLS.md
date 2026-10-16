@@ -9,7 +9,7 @@ commit's pin to the current month of one device, instead of the device's whole
 history. Identity service only; iOS, Android, web and the MApp are unchanged.
 **Depends on:** [Backup storage plan](LIFEDRIVE_BACKUP_STORAGE_PLAN.md)
 phases 1–3 — batched commits, per-device containers and merged listings,
-implemented; [Leither and MiMei](LEITHER_AND_MIMEI.md) sections 5.6–5.7 —
+implemented; [Leither and MiMei](https://github.com/cfa532/Leither/blob/main/cfa532-docs/reference/LEITHER_AND_MIMEI.md) sections 5.6–5.7 —
 pin behavior, verified.
 
 ## 1. The cost being removed

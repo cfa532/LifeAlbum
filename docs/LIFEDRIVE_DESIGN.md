@@ -171,7 +171,7 @@ Clients may keep local item IDs for UI stability, but the Phase I remote identit
 
 ## 8. Security
 
-The detailed device-key decision record, lifecycle, operational commands, and residual risks are maintained in [`docs/zh-CN/LIFEDRIVE_LEITHER_AUTH_REVIEW.md`](zh-CN/LIFEDRIVE_LEITHER_AUTH_REVIEW.md).
+The detailed device-key decision record, lifecycle, operational commands, and residual risks are maintained in [[LIFEDRIVE_LEITHER_AUTH_REVIEW.md](https://github.com/cfa532/Leither/blob/main/cfa532-docs/integrations/lifedrive/KEY_AUTH_REVIEW.zh-CN.md)](https://github.com/cfa532/Leither/blob/main/cfa532-docs/integrations/lifedrive/KEY_AUTH_REVIEW.zh-CN.md).
 
 All privileged operations pass through the shared Go authorization boundary. Each approved browser holds a distinct Ed25519 `sodiumv2` key and locally signs a 15-minute `CertFor=Self` PPT. Leither's `LoginWithPPT` returns a one-hour SID; the client verifies that `GetVar(sid, "userid")` equals both the login reply and expected device-key UID. The server derives the drive with the publisher identity and verifies the caller's native MiMei rights by opening `last` for views or `cur` for mutations. A newly granted empty drive has no `last` yet, so its first owner check falls back to the same MiMei's `cur` rights and initializes the first committed root through `drive_open`.
 

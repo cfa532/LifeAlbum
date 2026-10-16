@@ -226,7 +226,7 @@ Support separately controlled family archives, shared events, storage providers,
 
 ## 12. Development Priorities
 
-The storage implementation is defined in `LEITHER_AND_MIMEI.md` and `LIFEDRIVE_DESIGN.md`. Development should advance through coordinated workstreams:
+The storage implementation is defined in [LEITHER_AND_MIMEI.md](https://github.com/cfa532/Leither/blob/main/cfa532-docs/reference/LEITHER_AND_MIMEI.md) and `LIFEDRIVE_DESIGN.md`. Development should advance through coordinated workstreams:
 
 - **Product:** Owner, contributor, viewer, and trustee journeys.
 - **Archive:** Stable identifiers, manifests, life entities, versioning, and export.

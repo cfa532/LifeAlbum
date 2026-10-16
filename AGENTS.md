@@ -9,6 +9,11 @@
 - Do not run tests unless the user explicitly asks. Static checks, compilers, and production builds are allowed when needed to validate a release.
 - Preserve unrelated user changes in a dirty worktree. Never discard or overwrite them to prepare a release.
 
+## Leither and MiMei documentation
+
+- General Leither/MiMei references and Leither-specific integration notes are maintained in `/Users/cfa532/Documents/GitHub/Leither/cfa532-docs/`; start with its `README.md`.
+- Old `docs/LEITHER_AND_MIMEI.md` and Leither authentication-review paths contain relocation notices only. Read the central document and update it there; do not recreate local copies.
+
 ## What “deploy LifeDrive” means
 
 Deploying the hosted Inoku demo and publishing an installable LifeDrive upgrade are separate operations.

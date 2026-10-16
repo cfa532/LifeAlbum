@@ -35,7 +35,7 @@ forever. The node log showed 111, then 216, then 360 Mate 30 uploads accepted bu
 never committed, while other household requests queued behind the commits.
 
 Related Leither behavior is recorded in
-[Leither and MiMei, section 5.6](LEITHER_AND_MIMEI.md#56-commit-cost-and-node-files-behavior-verified-on-v02423).
+[Leither and MiMei, section 5.6](https://github.com/cfa532/Leither/blob/main/cfa532-docs/reference/LEITHER_AND_MIMEI.md#56-commit-cost-and-node-files-behavior-verified-on-v02423).
 
 ## 2. Target structure
 
@@ -279,7 +279,7 @@ was removed.)
   3 minutes (section 7, item 5).
 
 Rechecked on Leither V0.24.27 (2026-09-19, minipc; details in
-[Leither and MiMei, section 5.7](LEITHER_AND_MIMEI.md#57-improvements-and-open-costs-rechecked-on-v02427)):
+[Leither and MiMei, section 5.7](https://github.com/cfa532/Leither/blob/main/cfa532-docs/reference/LEITHER_AND_MIMEI.md#57-improvements-and-open-costs-rechecked-on-v02427)):
 
 - **FilesRm is no longer administrator-only.** A household session that
   created a tree under `/lifedrive-work` can remove it again (mkdir, recursive
@@ -304,4 +304,4 @@ The roll code was then removed before being committed, and the quiet-hour
 scheduling of this plan no longer applies: the household catalog in
 [Hybrid Storage](LIFEDRIVE_HYBRID_STORAGE.md) commits database transactions in
 each request and batches catalog backups. That design's measured costs are in
-[Leither and MiMei §5.8](LEITHER_AND_MIMEI.md#58-database-mimei-behaviour-verified-on-v02427).
+[Leither and MiMei §5.8](https://github.com/cfa532/Leither/blob/main/cfa532-docs/reference/LEITHER_AND_MIMEI.md#58-database-mimei-behaviour-verified-on-v02427).

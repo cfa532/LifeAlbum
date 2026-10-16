@@ -161,7 +161,7 @@ The distinction between an asset and an assertion is important. A photograph is 
 
 ## 7. Leither, MiMei, and Distributed Storage
 
-Leither is the authoritative versioned storage and distribution platform, not merely an IPFS serving node. LifeDrive stores all durable data in File-type MiMei. JSON files represent application objects, encrypted files carry binary payloads, and directory nesting represents parent-child relationships. The detailed contract is defined in `LEITHER_AND_MIMEI.md` and `LIFEDRIVE_DESIGN.md`.
+Leither is the authoritative versioned storage and distribution platform, not merely an IPFS serving node. LifeDrive stores all durable data in File-type MiMei. JSON files represent application objects, encrypted files carry binary payloads, and directory nesting represents parent-child relationships. The detailed contract is defined in [LEITHER_AND_MIMEI.md](https://github.com/cfa532/Leither/blob/main/cfa532-docs/reference/LEITHER_AND_MIMEI.md) and `LIFEDRIVE_DESIGN.md`.
 
 ### 7.1 Intended role
 

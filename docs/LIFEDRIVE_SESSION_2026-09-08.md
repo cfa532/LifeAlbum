@@ -36,7 +36,7 @@ A LAN URL requires the browser to be on that network. This path loads the node's
 - Corrected private-access validation: anonymous `MMOpen` may return a handle, while native `MFGetData` and `MFReaddir` return `1101:Permission denied`. Setup checks stored rights `0` and authenticated committed-data readback.
 - Removed raw `/mm/…` HTTP status as an enrollment gate. Generic HTTP 500 is not a native MiMei permission response.
 - First provisioning checks `mmversions` before opening `last`; runtime errors identify the failed operation and recognized timeouts. The exact cause of the earlier slow operation was not established.
-- Confirmed public client and identity-service upstream calls use Hprose HTTP `/webapi/`. The exported `lapi.InitStubByUrl` helper is used only on the fixed local MApp-to-identity WebSocket connection. It is not the public HTTP client path. See [Leither API notes](LEITHER_AND_MIMEI.md#94-browser-rpc-and-binary-arguments).
+- Confirmed public client and identity-service upstream calls use Hprose HTTP `/webapi/`. The exported `lapi.InitStubByUrl` helper is used only on the fixed local MApp-to-identity WebSocket connection. It is not the public HTTP client path. See [Leither API notes](https://github.com/cfa532/Leither/blob/main/cfa532-docs/reference/LEITHER_AND_MIMEI.md#94-browser-rpc-and-binary-arguments).
 
 ## Earlier setup verification and initial deployment attempt
 

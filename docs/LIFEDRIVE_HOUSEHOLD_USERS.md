@@ -27,7 +27,7 @@ Read from the adjacent Leither checkout, revision `1ced531` (2025-10-26):
 - [`api/Auth.md`](../../Leither/api/Auth.md): login returns a SID and UID; `Register` and `SetUserInfo` describe user and passport binding; `Logout` invalidates a SID; `SignPPT` has a documented period in hours. The documented `father`, `newppt`, and `delppt` fields suggest identity relationships, but do not establish independently revocable device sessions on the deployed runtime.
 - [`api/MiMei.md`](../../Leither/api/MiMei.md): `MMCreate` supports deterministic marks; `MMSetRight` grants rights to a member; `cur` is mutable and backup advances `last`.
 - [`lapi/stub.go`](../../Leither/lapi/stub.go): exposes `LoginWithPPT`, `MMCreate`, `MMSetRight`, and `MMGetRight`. It does not establish a complete device-enrollment or delegation protocol.
-- [The project's Leither reference](LEITHER_AND_MIMEI.md): File-type storage, installed-runtime differences, private-key boundaries, and interpreter restrictions.
+- [The project's Leither reference](https://github.com/cfa532/Leither/blob/main/cfa532-docs/reference/LEITHER_AND_MIMEI.md): File-type storage, installed-runtime differences, private-key boundaries, and interpreter restrictions.
 
 The local upstream checkout is older than the deployed runtime. The original design review did not establish current runtime behavior. Subsequent MiniPC diagnostics verified the specific native permission and public HTTP API behavior recorded in sections 11–13 and the service notes; they do not validate every upstream contract.
 

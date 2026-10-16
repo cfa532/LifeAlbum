@@ -25,7 +25,7 @@ and dated verification records. Current status and historical evidence are index
 
 ## English: product and architecture
 
-- [Leither documentation](https://github.com/cfa532/Leither/blob/main/cfa532-docs/README.md) — Canonical, independently maintained technical reference in the Leither fork, source-document index and upstream-sync procedure. LifeAlbum retains a [dated reference snapshot](LEITHER_AND_MIMEI.md) for existing evidence and section links.
+- [Leither documentation](https://github.com/cfa532/Leither/blob/main/cfa532-docs/README.md) — Canonical, independently maintained technical reference in the Leither fork, source-document index and upstream-sync procedure. Leither/MiMei references and integration evidence are maintained there; old local paths are relocation notices.
 - [LifeDrive Design](LIFEDRIVE_DESIGN.md) — Original file-tree design; household storage is superseded by Hybrid Storage.
 - [Household Users and Mobile Setup](LIFEDRIVE_HOUSEHOLD_USERS.md) — Multi-user architecture, personal drives, mobile enrollment and device authority; verification boundaries are tracked in current status.
 - [LifeDrive Phase I](LIFEDRIVE_PHASE1.md) — Fundamental functions and the Vue, Swift/UIKit, and Kotlin client contract.
@@ -66,7 +66,7 @@ About/profile test or installation statement is not the current deployment statu
 
 ## 中文
 
-- [Leither 文档中心](https://github.com/cfa532/Leither/blob/main/cfa532-docs/README.md)——通用参考文档统一在 Leither fork 中独立维护；LifeAlbum 保留[中文归档快照](zh-CN/LEITHER_AND_MIMEI.md)。
+- [Leither 文档中心](https://github.com/cfa532/Leither/blob/main/cfa532-docs/README.md)——通用参考文档统一在 Leither fork 中独立维护；本仓库旧路径仅保留迁移提示。
 - [LifeDrive 云盘设计](zh-CN/LIFEDRIVE_DESIGN.md)——只使用文件型弥媒、JSON 对象和目录关系的独立云盘设计。
 - [LifeDrive 第一阶段](zh-CN/LIFEDRIVE_PHASE1.md)——基础功能以及 Vue、Swift/UIKit、Kotlin 三端客户端合约。
 - [LifeDrive 功能需求](zh-CN/LIFEDRIVE_FUNCTIONAL_REQUIREMENTS.md)——带编号的第一阶段行为、优先级、验收规则和发布场景。

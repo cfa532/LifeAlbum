@@ -88,7 +88,7 @@ private struct SyncAppBackupsView: View {
                     BackupDateLabel(source: source, state: sync.sourceState(source))
                     LabeledContent(L("Status")) {
                         HStack {
-                            Text(sync.sourceState(source).message)
+                            Text(withoutEndingPeriod(sync.sourceState(source).message))
                             if source == .photos ? !sync.photosEnabled : !sync.filesEnabled {
                                 Button(L("Turn on")) {
                                     enableScope = sync.scopeID
@@ -100,8 +100,9 @@ private struct SyncAppBackupsView: View {
                         }
                     }
                 } header: {
-                    Text(L((source == .photos ? sync.photosEnabled : sync.filesEnabled)
-                           ? "Auto sync is on." : "Auto sync is off."))
+                    Text(withoutEndingPeriod(L((source == .photos ? sync.photosEnabled : sync.filesEnabled)
+                           ? "Auto sync is on." : "Auto sync is off.")))
+                        .font(.footnote)
                         .textCase(nil)
                 }
             }
@@ -215,6 +216,11 @@ private struct SyncAppBackupsView: View {
             model.loadDevices(automatically: true)
             await model.refreshBackups(automatically: true)
         }
+    }
+
+    private func withoutEndingPeriod(_ text: String) -> String {
+        guard text.hasSuffix(".") || text.hasSuffix("。") else { return text }
+        return String(text.dropLast())
     }
 
     /// A folder is named by the device that reported it as its sync folder;

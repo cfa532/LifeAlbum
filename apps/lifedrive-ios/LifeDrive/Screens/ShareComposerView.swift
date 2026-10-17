@@ -96,8 +96,10 @@ struct ShareComposerView: View {
                             Text(path == "/" ? L("Drive root") : path).tag(path)
                         }
                     }
-                    TextField(L("Maximum file size (MB)"), value: $sizeLimitMB, format: .number)
-                        .keyboardType(.numberPad)
+                    LabeledContent(L("Maximum file size (MB)")) {
+                        TextField("1–2048", value: $sizeLimitMB, format: .number)
+                            .keyboardType(.numberPad).multilineTextAlignment(.trailing)
+                    }
                 }
             }
             Section {
@@ -131,7 +133,7 @@ struct ShareComposerView: View {
         let digits = Array("23456789")
         let all = upper + lower + digits
         var characters = [upper.randomElement()!, lower.randomElement()!, digits.randomElement()!]
-        while characters.count < 6 { characters.append(all.randomElement()!) }
+        while characters.count < 4 { characters.append(all.randomElement()!) }
         password = String(characters.shuffled())
     }
 

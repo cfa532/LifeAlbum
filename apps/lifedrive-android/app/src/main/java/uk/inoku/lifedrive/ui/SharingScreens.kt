@@ -165,7 +165,7 @@ private fun deliveryCaption(model: AppModel, row: JSONObject): String {
 }
 
 @Composable fun ShareComposer(model: AppModel, item: DriveObject?, dismiss: () -> Unit) {
-    var destination by remember { mutableStateOf(item?.path ?: "/") }; var password by remember { mutableStateOf(if (item == null) b64(randomBytes(9)) else "") }
+    var destination by remember { mutableStateOf(item?.path ?: "/") }; var password by remember { mutableStateOf(if (item == null) b64(randomBytes(3)) else "") }
     var days by remember { mutableStateOf("7") }; var viewers by remember { mutableStateOf(if (item == null) "5" else "10") }; var maxMB by remember { mutableStateOf("100") }
     var createdURL by remember { mutableStateOf<String?>(null) }
     if (createdURL != null) {
@@ -185,7 +185,8 @@ private fun deliveryCaption(model: AppModel, row: JSONObject): String {
     AlertDialog(onDismissRequest = dismiss, title = { Text(if (item == null) L("Create upload link") else L("Share {0}", item.name)) }, text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (item == null) OutlinedTextField(destination, { destination = it }, label = { Text(L("Destination folder")) }, singleLine = true)
         SettingsHelp(L("Password"), L("Passwords are case-sensitive. The password and expiry control opening the link; copies already saved cannot be recalled."))
-        OutlinedTextField(password, { password = it }, label = { Text(if (item == null) "Password (required)" else "Password (optional)") }, singleLine = true, visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
+        OutlinedTextField(password, { password = it }, label = { Text(if (item == null) "Password (required)" else "Password (optional)") }, singleLine = true,
+            visualTransformation = if (item == null) androidx.compose.ui.text.input.VisualTransformation.None else androidx.compose.ui.text.input.PasswordVisualTransformation())
         OutlinedTextField(days, { days = it }, label = { Text(L("Expires in days")) }, singleLine = true)
         OutlinedTextField(viewers, { viewers = it }, label = { Text(if (item == null) L("Maximum files") else L("Maximum downloads")) }, singleLine = true)
         if (item == null) OutlinedTextField(maxMB, { maxMB = it }, label = { Text(L("Maximum upload size in MB")) }, singleLine = true)

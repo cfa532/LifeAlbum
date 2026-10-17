@@ -47,8 +47,7 @@ import java.time.Instant
         PullToRefreshBox(isRefreshing = false, onRefresh = model::loadSharing, modifier = Modifier.fillMaxSize()) { Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             val waiting = model.deliveries
             // Only shown while something waits, as on iOS.
-            if (waiting.isNotEmpty()) Group(L("Needs your approval ({0})", waiting.size),
-                footer = L("Anyone with an upload link can send a file. Nothing reaches your drive until you keep it.")) {
+            if (waiting.isNotEmpty()) HelpGroup(L("Needs your approval ({0})", waiting.size), L("Anyone with an upload link can send a file. Nothing reaches your drive until you keep it.")) {
                 waiting.forEach { row -> Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(row.optString("display_name"), maxLines = 2, style = MaterialTheme.typography.titleSmall)
                     Text(deliveryCaption(model, row), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -63,13 +62,13 @@ import java.time.Instant
                 } }
             }
             // Request links let others send files in, so they sit with the button that makes them.
-            Group(L("Request links"), L("A request link lets someone with no LifeDrive account send files into one folder. It always needs a password. What they send waits above until you keep it.")) {
+            HelpGroup(L("Request links"), L("Let anyone upload files to a folder using a link. Files are saved only after you approve them.")) {
                 ActionRow(L("Ask someone to send you files"), Icons.Outlined.MoveToInbox) { compose = true }
                 LinkList(model, requests) { revoke = it }
             }
             Group(L("Links you shared")) {
                 LinkList(model, shared) { revoke = it }
-                if (shared.isEmpty()) Note(L("No links yet. Hold a file or folder and choose Share."))
+                if (shared.isEmpty()) SettingRow(L("No links yet"))
             }
         } }
     }
@@ -78,9 +77,12 @@ import java.time.Instant
     keep?.let { row ->
         var destination by remember { mutableStateOf(row.optString("destination").ifEmpty { "/" }) }
         AlertDialog(onDismissRequest = { keep = null }, title = { Text(L("Where should it go?")) }, text = {
-            LazyColumn(Modifier.heightIn(max = 300.dp)) { items(listOf("/") + model.objects.filter { it.folder }.map { it.path }) { folder ->
+            Column {
+                SettingsHelp(L("Folder"), L("Choose the folder where this incoming file will be saved when you keep it. A folder is needed because its original request link no longer exists."))
+                LazyColumn(Modifier.heightIn(max = 300.dp)) { items(listOf("/") + model.objects.filter { it.folder }.map { it.path }) { folder ->
                 Row(Modifier.fillMaxWidth().clickable { destination = folder }, verticalAlignment = Alignment.CenterVertically) { RadioButton(folder == destination, { destination = folder }); Text(folder) }
             } }
+            }
         }, confirmButton = { TextButton(onClick = { operate("pending_accept", mapOf("pending_path" to row.getString("pending_path"), "destination_parent" to destination)); keep = null }) { Text(L("Keep")) } }, dismissButton = { TextButton(onClick = { keep = null }) { Text(L("Cancel")) } })
     }
     if (compose) ShareComposer(model, null) { compose = false }
@@ -176,12 +178,13 @@ private fun deliveryCaption(model: AppModel, row: JSONObject): String {
                 Text(L("Password: {0}", password))
                 TextButton(onClick = { model.context.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText(L("LifeDrive password"), password)); model.toast = L("Copied") }) { Text(L("Copy password")) }
             }
-            Text(L("Anyone with the link{0} can open it until its expiry or opening limit. Copies already saved cannot be recalled.", if (password.isNotEmpty()) L(" and password") else ""), style = MaterialTheme.typography.bodySmall)
+            SettingsHelp(L("Share link"), L("Anyone with the link{0} can open it until its expiry or opening limit. Copies already saved cannot be recalled.", if (password.isNotEmpty()) L(" and password") else ""))
         } }, confirmButton = { TextButton(onClick = { shareText(model.context, createdURL!!) }) { Text(L("Share link")) } }, dismissButton = { TextButton(onClick = dismiss) { Text(L("Done")) } })
         return
     }
     AlertDialog(onDismissRequest = dismiss, title = { Text(if (item == null) L("Create upload link") else L("Share {0}", item.name)) }, text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (item == null) OutlinedTextField(destination, { destination = it }, label = { Text(L("Destination folder")) }, singleLine = true)
+        SettingsHelp(L("Password"), L("Passwords are case-sensitive. The password and expiry control opening the link; copies already saved cannot be recalled."))
         OutlinedTextField(password, { password = it }, label = { Text(if (item == null) "Password (required)" else "Password (optional)") }, singleLine = true, visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
         OutlinedTextField(days, { days = it }, label = { Text(L("Expires in days")) }, singleLine = true)
         OutlinedTextField(viewers, { viewers = it }, label = { Text(if (item == null) L("Maximum files") else L("Maximum downloads")) }, singleLine = true)
@@ -272,7 +275,8 @@ private fun shareFailureText(error: Exception): String? {
                 Text(name.ifEmpty { L("A file shared with you") }, style = MaterialTheme.typography.headlineSmall)
                 failure?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
                 if (!resolved && token.isNotEmpty()) {
-                    OutlinedTextField(password, { password = it }, label = { Text(L("Password, if required")) }, visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
+                    SettingsHelp(L("Password"), L("Passwords are case-sensitive. The password and expiry control opening the link; copies already saved cannot be recalled."))
+        OutlinedTextField(password, { password = it }, label = { Text(L("Password, if required")) }, visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
                     Button(onClick = ::resolve, enabled = !busy) { Text(L("Open shared file")) }
                 }
                 if (resolved && uploadURL != null) Button(onClick = { model.context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(uploadURL)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }) { Text(L("Open upload link in browser")) }

@@ -42,8 +42,7 @@ import java.util.Date
         // Pull to reload profile, storage and version, as on iOS.
         PullToRefreshBox(isRefreshing = false, onRefresh = model::loadSettings, modifier = Modifier.fillMaxSize()) { Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             if (model.identity == null) {
-                Group {
-                    Note(L("Connect this phone to your node to use files, backups, and device settings. Choose an identity file or paste an invitation in Set up users."))
+                HelpGroup(L("Set up users"), L("Connect this phone to your node to use files, backups, and device settings. Choose an identity file or paste an invitation in Set up users.")) {
                     SettingRow(L("Set up users"), icon = Icons.Outlined.PersonAdd, action = { model.pairing = true })
                 }
             }
@@ -54,9 +53,6 @@ import java.util.Date
                 Group(L("This phone")) {
                     SettingRow(L("Device name"), model.identity!!.label, editable = true, action = { editor = "Device name" })
                     SettingRow(L("Node"), model.identity!!.node)
-                    if (model.serverVersion.isNotEmpty()) SettingRow(L("Node version"), model.serverVersion)
-                }
-                Group {
                     if (model.identity?.transport != "legacy") SettingRow(L("Auto sync"), icon = Icons.Outlined.Sync, action = { navigate("sync") })
                     SettingRow(L("Sharing"), icon = Icons.Outlined.Link, action = { navigate("sharing") })
                 }
@@ -67,10 +63,7 @@ import java.util.Date
                     SettingRow(L("Limit"), "${model.storage.optLong("storage_max_gb")} GB", editable = true, action = { editor = "Storage limit" })
                     if (model.storage.optBoolean("restart_required")) Note(L("Restart Leither to apply the new limit"), error = true)
                 }
-                Group { ActionRow(L("Forget this device"), destructive = true) { forget = true } }
-            }
-            Group(L("About {0}", L("LifeDrive"))) {
-                SettingRow(L("App version"), "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+                if (model.identity?.transport != "legacy") FilesIntegrationSettings(model)
             }
             if (model.appUpdater.supported && model.identity != null) Group(L("Updates")) {
                 val update = model.appUpdater.available
@@ -87,14 +80,11 @@ import java.util.Date
                 }
                 model.appUpdater.status?.let { Note(it) }
             }
-            Group(L("Cache")) {
+            Group {
                 ActionRow(L(if (model.clearingCache) "Clearing cache…" else "Clear cache"), Icons.Outlined.CleaningServices,
                     enabled = !model.clearingCache) { model.clearCache() }
                 if (model.clearingCache) LinearProgressIndicator(Modifier.fillMaxWidth())
-                Note(L("Removes downloaded media and previews from this phone. Your files, uploads, sync settings, and account are kept. Previews load again as needed."))
-            }
-            Group {
-                ActionRow(L("Help and support"), Icons.Outlined.HelpOutline) {
+                ActionRow(L("Support"), Icons.Outlined.HelpOutline) {
                     model.context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://lepan.org/support")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }
                 ActionRow(L("Privacy policy"), Icons.Outlined.PrivacyTip) {
@@ -103,6 +93,11 @@ import java.util.Date
                 ActionRow(L("Delete your data"), Icons.Outlined.DeleteOutline) {
                     model.context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://lepan.org/delete-data")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }
+            }
+            if (model.identity != null) Group { ActionRow(L("Forget this device"), destructive = true) { forget = true } }
+            Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("${L("LifeDrive")} ${model.serverVersion.ifEmpty { "—" }}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("${L("App version")} ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         } }
     }
@@ -206,7 +201,7 @@ import java.util.Date
     }
     Column { PageBar(L("My devices"), back)
         PullToRefreshBox(isRefreshing = false, onRefresh = model::loadDevices, modifier = Modifier.fillMaxSize()) { Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-            Group(footer = L("Pair your own devices with your drive, or invite another person to create their own private drive on this node.")) {
+            HelpGroup(L("My devices"), L("Pair your own devices with your drive, or invite another person to create their own private drive on this node.")) {
                 SettingRow(L("Pair a browser"), icon = Icons.Outlined.Computer, action = browser)
                 if (model.identity?.manager == true) ActionRow(L("Pair another device"), Icons.Outlined.AddToHomeScreen, enabled = !model.busy) { invite("devices.invite") }
                 if (model.identity?.admin == true) ActionRow(L("Invite another user"), Icons.Outlined.PersonAdd, enabled = !model.busy) { invite("household.invite") }
@@ -244,7 +239,7 @@ import java.util.Date
             try { code = browserCode(text, model.identity ?: error(L("Pair this phone first"))); scanning = false }
             catch (e: Exception) { scanning = false; model.message = e.message }
         } else Column(Modifier.verticalScroll(rememberScrollState())) {
-            Group(L("Open LifeDrive on your computer")) {
+            HelpGroup(L("Open LifeDrive on your computer"), L("This address opens your node in a browser so you can pair the computer with your personal drive. For a local node address, the computer must be on the same network.")) {
                 if (address.isEmpty()) Note(L("Finding your node…")) else {
                     Text(address, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
                     ActionRow(L("Copy browser URL"), Icons.Outlined.ContentCopy) { model.context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(L("LifeDrive"), address)); model.toast = L("Copied") }
@@ -254,8 +249,7 @@ import java.util.Date
             Button(onClick = { scanning = true }, Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 8.dp)) {
                 Icon(Icons.Outlined.QrCodeScanner, null, Modifier.size(ButtonDefaults.IconSize)); Spacer(Modifier.width(ButtonDefaults.IconSpacing)); Text(L("Scan browser QR code"))
             }
-            Text(L("Open the address in your browser, then scan its QR code here and approve. The browser receives its own removable session for your personal drive."), Modifier.padding(horizontal = 32.dp, vertical = 8.dp),
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            SettingsHelp(L("Scan browser QR code"), L("Open the address in your browser, then scan its QR code here and approve. The browser receives its own removable session for your personal drive."), Modifier.padding(horizontal = 32.dp))
         }
     }
     code?.let { values -> AlertDialog(onDismissRequest = { code = null }, title = { Text(L("Pair {0}?", values["label"])) },
@@ -328,13 +322,18 @@ import java.util.Date
     var tick by remember { mutableIntStateOf(0) }
     LaunchedEffect(source) { while (true) { delay(1000); tick++ } }
     val prefs = remember(tick, credential.scope) { model.settings() }
-    val syncing = model.backupsRunning
     val latest = prefs.getLong("latest-$source", 0)
-    Group(if (syncing) L("Syncing…") else if (prefs.getBoolean("user-paused", false)) L("Sync stopped.") else if (prefs.getBoolean("Photos", false) || prefs.getBoolean("Files", false)) L("Auto sync is on.") else L("Auto sync is off."),
-        footer = L("Your node automatically saves and shares new backups with your other nodes."), busy = syncing) {
+    val enableSync = rememberSyncEnableAction(model)
+    Group(if (prefs.getBoolean(source, false)) L("Auto sync is on.") else L("Auto sync is off."),
+        footer = if (source in listOf("Photos", "Files")) "" else L("Your node automatically saves and shares new backups with your other nodes.")) {
         SettingRow(if (source == "Photos") L("Latest photo backed up") else L("Latest file backed up"),
             if (latest == 0L) L("Nothing yet") else DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(latest)), valueLines = 2)
-        SettingRow(L("Status"), backupStatus(prefs, source), valueLines = 4)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) { SettingRow(L("Status"), backupStatus(prefs, source), valueLines = 4) }
+            if (credential.transport != "legacy" && source in listOf("Photos", "Files") && !prefs.getBoolean(source, false)) {
+                TextButton(onClick = { enableSync(source) }, modifier = Modifier.padding(end = 8.dp)) { Text(L("Turn on")) }
+            }
+        }
         prefs.getString("error-$source", null)?.let { Note(it, error = true) }
     }
 }
@@ -369,7 +368,7 @@ import java.util.Date
     prefs.getString("error-$source", null)?.let { Note(it, error = true) }
 }
 
-/** Laid out as iOS's Auto sync: each source's switch, access and status in one section, then network and Files, then where copies go. */
+/** Each source's switch, access and status, followed by network conditions and destinations. */
 @Composable fun AutoSyncScreen(model: AppModel, back: () -> Unit) {
     val credential = model.identity ?: return
     val prefs = remember(credential.scope) { model.settings() }
@@ -377,17 +376,14 @@ import java.util.Date
     var files by remember { mutableStateOf(prefs.getBoolean("Files", false)) }
     var wifi by remember { mutableStateOf(prefs.getBoolean("wifi", true)) }
     var folders by remember { mutableStateOf(prefs.getStringSet("folders", emptySet()).orEmpty().toSet()) }
-    var consent by remember { mutableStateOf("") }
     var help by remember { mutableStateOf("") }
-    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     fun schedule() { Backups.schedule(model.context, credential, true) }
     var locations by remember { mutableStateOf(ContextCompat.checkSelfPermission(model.context, Manifest.permission.ACCESS_MEDIA_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED) }
-    val photoPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
-        photos = grants.filterKeys { it != Manifest.permission.ACCESS_MEDIA_LOCATION }.any { it.value }
-        locations = grants[Manifest.permission.ACCESS_MEDIA_LOCATION] == true
-        prefs.edit().putBoolean("Photos", photos).commit()
-        if (photos) { if (Build.VERSION.SDK_INT >= 33) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS); schedule() }
-        else model.message = L("Photo access is off. Allow access in Android Settings to enable photo sync.")
+    val enableSync = rememberSyncEnableAction(model) {
+        photos = prefs.getBoolean("Photos", false)
+        files = prefs.getBoolean("Files", false)
+        folders = prefs.getStringSet("folders", emptySet()).orEmpty().toSet()
+        locations = ContextCompat.checkSelfPermission(model.context, Manifest.permission.ACCESS_MEDIA_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
     }
     val locationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { locations = it; if (it) schedule() }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> if (uri != null) {
@@ -401,7 +397,7 @@ import java.util.Date
     Column { PageBar(L("Auto sync"), back) { SyncControl(model, enabled = photos || files) }
         Column(Modifier.verticalScroll(rememberScrollState())) {
             Group(L("Photos"), help = { help = "Photos" }) {
-                ToggleRow(L("Sync photos and videos"), photos) { if (it) consent = "Photos" else { photos = false; prefs.edit().putBoolean("Photos", false).putBackupStatus("Photos", "Sync is off.").remove("error-Photos").commit(); Backups.schedule(model.context, credential) } }
+                ToggleRow(L("Sync photos and videos"), photos) { if (it) enableSync("Photos") else { photos = false; prefs.edit().putBoolean("Photos", false).putBackupStatus("Photos", "Sync is off.").remove("error-Photos").commit(); Backups.schedule(model.context, credential) } }
                 if (Build.VERSION.SDK_INT >= 34 && photos && ContextCompat.checkSelfPermission(model.context, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) == android.content.pm.PackageManager.PERMISSION_GRANTED && ContextCompat.checkSelfPermission(model.context, Manifest.permission.READ_MEDIA_IMAGES) != android.content.pm.PackageManager.PERMISSION_GRANTED) Note(L("Only selected photos can sync"), error = true)
                 if (photos && !locations) {
                     Note(L("Photo locations are removed from backups until LifeDrive may read them."), error = true)
@@ -411,7 +407,7 @@ import java.util.Date
                 SourceStatus(model, "Photos", photos)
             }
             Group(L("Android Files"), help = { help = "Files" }) {
-                ToggleRow(L("Sync selected folders"), files) { if (it) consent = "Files" else { files = false; prefs.edit().putBoolean("Files", false).putBackupStatus("Files", "Sync is off.").remove("error-Files").commit(); Backups.schedule(model.context, credential) } }
+                ToggleRow(L("Sync selected folders"), files) { if (it) enableSync("Files") else { files = false; prefs.edit().putBoolean("Files", false).putBackupStatus("Files", "Sync is off.").remove("error-Files").commit(); Backups.schedule(model.context, credential) } }
                 folders.forEach { uri -> Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Outlined.Folder, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primary); Spacer(Modifier.width(14.dp))
                     Text(DocumentFile.fromTreeUri(model.context, Uri.parse(uri))?.name ?: L("Folder"), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
@@ -420,20 +416,8 @@ import java.util.Date
                 ActionRow(L("Choose folders…")) { picker.launch(null) }
                 SourceStatus(model, "Files", files)
             }
-            Group {
+            Group(L("Auto sync on")) {
                 ToggleRow(L("Wi-Fi only"), wifi) { wifi = it; prefs.edit().putBoolean("wifi", it).commit(); Backups.stop(model.context, credential); Backups.schedule(model.context, credential) }
-                // Adds LifeDrive as a location in the system Files picker, where iOS puts its Apple Files switch.
-                var enabled by remember(model.identity?.scope) { mutableStateOf(model.settings().getBoolean("provider", false)) }
-                ToggleRow(L("Show LifeDrive in Files"), enabled, enabled = !model.busy) { next -> model.exclusive {
-                    if (next) { val health = withContext(Dispatchers.IO) { model.client().household.call("health") }; check(health.optInt("file_provider_writes") == 1) { L("Update your LifeDrive node before enabling Files integration.") } }
-                    model.settings().edit().putBoolean("provider", next).commit(); enabled = next
-                    model.context.contentResolver.notifyChange(DocumentsContract.buildRootsUri("${model.context.packageName}.documents"), null)
-                } }
-                val providerError = model.settings().getString("provider-error", null)
-                if (providerError != null) {
-                    Note(providerError, error = true)
-                    ActionRow(L("Retry Files saves")) { model.exclusive { retryProviderSaves(model.context, model.identity!!); model.toast = L("Files saved") } }
-                }
             }
             Group(L("Destination")) {
                 SettingRow(L("User"), model.profile.optString("display_name").ifEmpty { "—" })
@@ -450,15 +434,30 @@ import java.util.Date
         text = { Text(if (help == "Photos") L("Copies existing and future allowed photos and videos, with their originals. Original media may include location metadata.")
             else L("Includes files in selected folders and their subfolders. Android does not give LifeDrive access to other apps’ private storage.")) },
         confirmButton = { TextButton(onClick = { help = "" }) { Text(L("OK")) } })
-    if (consent.isNotEmpty()) AlertDialog(onDismissRequest = { consent = "" }, title = { Text(if (consent == "Photos") L("Enable photo sync?") else L("Enable folder sync?")) },
-        text = { Text(if (consent == "Photos") L("Allow LifeDrive to automatically copy all existing and future photos and videos that you permit, with their original metadata, to node {0} in {1}/Photos. Sync never deletes originals. You can turn this off anytime.", credential.node, root)
-            else L("Allow LifeDrive to automatically copy existing, new and changed files from folders you select, including subfolders, to node {0} in {1}/Files. Sync never deletes originals. You can remove folders or turn this off anytime.", credential.node, root)) },
-        confirmButton = { TextButton(onClick = {
-            if (consent == "Photos") photoPermission.launch(arrayOf(Manifest.permission.ACCESS_MEDIA_LOCATION) + if (Build.VERSION.SDK_INT >= 34) arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) else if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO) else arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE))
-            else {
-                if (Build.VERSION.SDK_INT >= 33) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS); files = true; prefs.edit().putBoolean("Files", true).commit(); schedule()
-                if (folders.isEmpty()) picker.launch(null)
+
+}
+
+@Composable private fun FilesIntegrationSettings(model: AppModel) {
+    var showingHelp by remember { mutableStateOf(false) }
+    Group(L("Files integration")) {
+        var enabled by remember(model.identity?.scope) { mutableStateOf(model.settings().getBoolean("provider", false)) }
+        ToggleRow(L("Show LifeDrive in Files"), enabled, enabled = !model.busy, help = { showingHelp = true }) { next -> model.exclusive {
+            if (next) {
+                val health = withContext(Dispatchers.IO) { model.client().household.call("health") }
+                check(health.optInt("file_provider_writes") == 1) { L("Update your LifeDrive node before enabling Files integration.") }
             }
-            consent = ""
-        }) { Text(L("Agree and enable")) } }, dismissButton = { TextButton(onClick = { consent = "" }) { Text(L("Cancel")) } })
+            model.settings().edit().putBoolean("provider", next).commit()
+            enabled = next
+            model.context.contentResolver.notifyChange(DocumentsContract.buildRootsUri("${model.context.packageName}.documents"), null)
+        } }
+        val providerError = model.settings().getString("provider-error", null)
+        if (providerError != null) {
+            Note(providerError, error = true)
+            ActionRow(L("Retry Files saves")) { model.exclusive { retryProviderSaves(model.context, model.identity!!); model.toast = L("Files saved") } }
+        }
+    }
+    if (showingHelp) AlertDialog(onDismissRequest = { showingHelp = false }, title = { Text(L("Files integration")) },
+        text = { Text(L("Adds LePan as a location in Android's file picker, where you can browse, open and save files on your drive. It works independently of Auto sync.")) },
+        confirmButton = { TextButton(onClick = { showingHelp = false }) { Text(L("OK")) } })
+
 }

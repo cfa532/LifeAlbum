@@ -50,6 +50,27 @@ then installed with `adb install -r`. This is a device release build, not a
 store-signed distribution. Android version 0.1.1 (3) contains the localization
 and backup-continuation fix; its version is independent of the node release.
 
+## Settings and sync UI parity (2026-10-17)
+
+The Android UI now follows the iOS updates through source commit `649183a`:
+Auto sync and Sharing are in This phone; Files integration is below Storage;
+Clear cache shares the Support group without a heading or info button. The
+node and app versions appear as fine print at the bottom without a build
+number. Settings explanations open from info buttons, and Request links uses
+the approved upload-and-approval wording. Links you shared has no info button.
+Auto sync labels its network section Auto sync on without an info button;
+Android has no backup-reminder section. Photos and Files in Synced offer
+Turn on while disabled, using the same explicit consent and Android permission
+flow as Auto sync. Android-specific access and error messages remain visible.
+
+Direct Release **0.1.24 (27)** was installed in place on **Mate30** on
+2026-10-17. The APK signature matched the installed app, and device inventory
+confirmed version 27, a non-debuggable app, and the original installation date.
+The direct release build and lint completed with no lint errors (warnings
+remain). No tests or live permission/backup exercises were run. Local device
+signing was supplied through a temporary build configuration; no signing
+configuration or credentials were added to the source tree.
+
 ## Mapping to iOS
 
 Phone setup prefills the display name with English **Owner** in every interface

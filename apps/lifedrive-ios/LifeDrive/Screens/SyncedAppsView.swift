@@ -100,22 +100,9 @@ private struct SyncAppBackupsView: View {
                         }
                     }
                 } header: {
-                    // Where the backup is looked at, rather than in its settings.
-                    // While a pass runs, the shared status carries whichever
-                    // source reported last ("iOS Files: …" on the Photos page),
-                    // so it shows only once both are done; the Status row below
-                    // is this source's own progress.
-                    HStack(spacing: 8) {
-                        if sync.isRunning {
-                            Text(L("Syncing…"))
-                            ProgressView()
-                        } else {
-                            Text(sync.status)
-                        }
-                    }
-                    .textCase(nil)
-                } footer: {
-                    Text(L("Your node automatically saves and shares new backups with your other nodes."))
+                    Text(L((source == .photos ? sync.photosEnabled : sync.filesEnabled)
+                           ? "Auto sync is on." : "Auto sync is off."))
+                        .textCase(nil)
                 }
             }
             if app.archives.isEmpty {

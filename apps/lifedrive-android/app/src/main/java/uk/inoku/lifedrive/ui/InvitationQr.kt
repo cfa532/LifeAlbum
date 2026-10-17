@@ -66,9 +66,7 @@ fun InvitationQrDialog(payload: String, onSend: () -> Unit, onDone: () -> Unit) 
                 // Dark modules on white whatever the theme: a scanner needs the contrast.
                 Image(bitmap.asImageBitmap(), null, Modifier.size(260.dp).clip(RoundedCornerShape(12.dp)).background(Color.White),
                     contentScale = ContentScale.Fit, filterQuality = androidx.compose.ui.graphics.FilterQuality.None)
-                Text(L("On that device, open LePan and go to Settings → Set up users → Scan QR code. The code works for ten minutes. Keep it private."),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = 4.dp))
+                SettingsHelp(L("Pair another device"), L("Pair another device with your existing personal drive using this invitation. On that device, open LePan and go to Settings → Set up users → Scan QR code. The code works for ten minutes. Keep it private."))
             }
         },
         confirmButton = { TextButton(onClick = onDone) { Text(L("Done")) } },

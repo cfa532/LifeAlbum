@@ -215,9 +215,10 @@ import java.io.File
         if (title.isNotEmpty()) Row(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(title, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             if (busy) CircularProgressIndicator(Modifier.padding(start = 8.dp).size(12.dp), strokeWidth = 1.5.dp)
-            // A header's help, as the iOS section headers carry a question mark.
-            if (help != null) Icon(Icons.Outlined.HelpOutline, L("About {0}", title), Modifier.padding(start = 6.dp).size(16.dp).clickable(role = Role.Button, onClick = help),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            // Keep explanations behind the same info icon used on iOS.
+            if (help != null) IconButton(onClick = help) {
+                Icon(Icons.Outlined.Info, L("About {0}", title), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
         Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLow) { Separated(content) }
         if (footer.isNotEmpty()) Text(footer, Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
@@ -269,9 +270,10 @@ import java.io.File
         Text(title, style = MaterialTheme.typography.bodyLarge, color = color)
     }
 }
-@Composable fun ToggleRow(title: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
+@Composable fun ToggleRow(title: String, checked: Boolean, enabled: Boolean = true, help: (() -> Unit)? = null, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onChange).padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+        if (help != null) IconButton(onClick = help) { Icon(Icons.Outlined.Info, L("About {0}", title)) }
         Switch(checked, null, enabled = enabled)
     }
 }
@@ -381,8 +383,7 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
             else {
                 Text(L("Match code"), style = MaterialTheme.typography.titleSmall)
                 Text(model.verificationCode, style = MaterialTheme.typography.headlineSmall.copy(fontFamily = FontFamily.Monospace))
-                Text(L("Ask the person who invited you to confirm on their device. They will see this match code. This screen continues on its own."), textAlign = TextAlign.Center,
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                SettingsHelp(L("Waiting for approval"), L("Ask the person who invited you to confirm on their device. They will see this match code. This screen continues on its own."))
             }
             TextButton(onClick = model::cancel) { Text(L("Cancel")) }
         }
@@ -881,4 +882,21 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
             Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null)
         }
     }
+}
+
+@Composable fun HelpGroup(title: String, message: String, content: @Composable () -> Unit) {
+    var showing by remember { mutableStateOf(false) }
+    Group(title, help = { showing = true }, content = content)
+    if (showing) AlertDialog(onDismissRequest = { showing = false }, title = { Text(title) },
+        text = { Text(message) }, confirmButton = { TextButton(onClick = { showing = false }) { Text(L("OK")) } })
+}
+
+@Composable fun SettingsHelp(title: String, message: String, modifier: Modifier = Modifier) {
+    var showing by remember { mutableStateOf(false) }
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        Text(title, style = MaterialTheme.typography.bodyMedium)
+        IconButton(onClick = { showing = true }) { Icon(Icons.Outlined.Info, L("About {0}", title)) }
+    }
+    if (showing) AlertDialog(onDismissRequest = { showing = false }, title = { Text(title) },
+        text = { Text(message) }, confirmButton = { TextButton(onClick = { showing = false }) { Text(L("OK")) } })
 }

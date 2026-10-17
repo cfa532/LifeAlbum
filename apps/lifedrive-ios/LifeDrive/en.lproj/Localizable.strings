@@ -1493,3 +1493,5 @@
 "Pair another device with your existing personal drive using this invitation. On that device, open LePan and go to Settings → Set up users → Scan QR code. The code works for ten minutes. Keep it private." = "Pair another device with your existing personal drive using this invitation. On that device, open LePan and go to Settings → Set up users → Scan QR code. The code works for ten minutes. Keep it private.";
 
 "No links yet" = "No links yet";
+
+"Let anyone upload files to a folder using a link. Files are saved only after you approve them." = "Let anyone upload files to a folder using a link. Files are saved only after you approve them.";

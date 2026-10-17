@@ -149,7 +149,7 @@ struct SharingView: View {
             }
             linkList(model.shares.filter(\.isUploadLink))
         } header: {
-            SettingsInfoHeader(title: L("Request links"), message: L("A request link lets someone with no LifeDrive account send files into one folder. It always needs a password. What they send waits above until you keep it."))
+            SettingsInfoHeader(title: L("Request links"), message: L("Let anyone upload files to a folder using a link. Files are saved only after you approve them."))
         }
 
         Section {
@@ -158,7 +158,7 @@ struct SharingView: View {
                 Text(L("No links yet"))
             }
         } header: {
-            SettingsInfoHeader(title: L("Links you shared"), message: L("Share links let other people open a file or folder without a LePan account. Hold a file or folder and choose Share to create one. You can copy or revoke your links here."))
+            Text(L("Links you shared"))
         }
     }
 

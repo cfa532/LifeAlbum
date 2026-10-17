@@ -1493,3 +1493,5 @@
 "Pair another device with your existing personal drive using this invitation. On that device, open LePan and go to Settings → Set up users → Scan QR code. The code works for ten minutes. Keep it private." = "この招待で別のデバイスを既存の個人用ドライブにペアリングします。そのデバイスで LePan を開き、「設定 → ユーザー設定 → QR コードをスキャン」に進んでください。コードは10分間有効です。他人に公開しないでください。";
 
 "No links yet" = "リンクはまだありません";
+
+"Let anyone upload files to a folder using a link. Files are saved only after you approve them." = "リンクを使って誰でもフォルダにファイルをアップロードできます。ファイルはあなたが承認した後に保存されます。";

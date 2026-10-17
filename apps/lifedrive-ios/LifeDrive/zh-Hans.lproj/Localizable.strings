@@ -1493,3 +1493,5 @@
 "Pair another device with your existing personal drive using this invitation. On that device, open LePan and go to Settings → Set up users → Scan QR code. The code works for ten minutes. Keep it private." = "使用此邀请将另一台设备与现有个人网盘配对。在另一台设备上打开 LePan，进入“设置 → 设置用户 → 扫描二维码”。二维码十分钟内有效，请勿泄露。";
 
 "No links yet" = "暂无链接";
+
+"Let anyone upload files to a folder using a link. Files are saved only after you approve them." = "任何人都可以通过链接向文件夹上传文件。只有在你批准后，文件才会保存。";

@@ -1479,3 +1479,17 @@
 "“{0}” is asking to use your drive. Approve only if it shows the match code {1}." = "「{0}」がドライブへのアクセスを要求しています。確認コード {1} が表示されている場合のみ承認してください。";
 "“{0}” wants to join. Confirm it with match code {1}." = "「{0}」が参加を求めています。確認コード {1} で確認してください。";
 "← → to browse · Esc to close" = "← → で移動 · Escで閉じる";
+
+"Turn on" = "オンにする";
+
+"Auto sync on" = "自動同期の条件";
+
+"Choose the folder where this incoming file will be saved when you keep it. A folder is needed because its original request link no longer exists." = "受信したファイルを保存するフォルダを選びます。元のリクエストリンクがなくなったため、保存先を指定する必要があります。";
+
+"Share links let other people open a file or folder without a LePan account. Hold a file or folder and choose Share to create one. You can copy or revoke your links here." = "共有リンクを使うと、LePan アカウントがない人もファイルやフォルダを開けます。ファイルやフォルダを長押しして「共有」を選ぶと作成できます。ここでリンクをコピーしたり無効にしたりできます。";
+
+"This address opens your node in a browser so you can pair the computer with your personal drive. For a local node address, the computer must be on the same network." = "このアドレスでブラウザからノードを開き、パソコンを個人用ドライブにペアリングします。ローカルのノードアドレスを使う場合、パソコンも同じネットワークに接続する必要があります。";
+
+"Pair another device with your existing personal drive using this invitation. On that device, open LePan and go to Settings → Set up users → Scan QR code. The code works for ten minutes. Keep it private." = "この招待で別のデバイスを既存の個人用ドライブにペアリングします。そのデバイスで LePan を開き、「設定 → ユーザー設定 → QR コードをスキャン」に進んでください。コードは10分間有効です。他人に公開しないでください。";
+
+"No links yet" = "リンクはまだありません";

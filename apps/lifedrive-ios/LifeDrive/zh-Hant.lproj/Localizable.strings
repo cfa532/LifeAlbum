@@ -1479,3 +1479,17 @@
 "“{0}” is asking to use your drive. Approve only if it shows the match code {1}." = "「{0}」請求使用你的雲端硬碟。僅在它顯示核對碼 {1} 時核准。";
 "“{0}” wants to join. Confirm it with match code {1}." = "「{0}」請求加入。請用核對碼 {1} 確認。";
 "← → to browse · Esc to close" = "← → 瀏覽 · Esc 關閉";
+
+"Turn on" = "開啟";
+
+"Auto sync on" = "自動同步條件";
+
+"Choose the folder where this incoming file will be saved when you keep it. A folder is needed because its original request link no longer exists." = "選擇保留此傳入檔案時的儲存資料夾。由於原來的檔案請求連結已不存在，需要重新選擇資料夾。";
+
+"Share links let other people open a file or folder without a LePan account. Hold a file or folder and choose Share to create one. You can copy or revoke your links here." = "分享連結讓沒有 LePan 帳號的人也能開啟檔案或資料夾。長按檔案或資料夾並選擇「分享」來建立連結。你可以在這裡複製或撤銷連結。";
+
+"This address opens your node in a browser so you can pair the computer with your personal drive. For a local node address, the computer must be on the same network." = "此位址可在瀏覽器中開啟你的節點，將電腦與個人雲端硬碟配對。如果使用本機節點位址，電腦必須連接相同網路。";
+
+"Pair another device with your existing personal drive using this invitation. On that device, open LePan and go to Settings → Set up users → Scan QR code. The code works for ten minutes. Keep it private." = "使用此邀請將另一台裝置與現有個人雲端硬碟配對。在另一台裝置上開啟 LePan，進入「設定 → 設定使用者 → 掃描 QR 碼」。QR 碼十分鐘內有效，請勿洩露。";
+
+"No links yet" = "尚無連結";

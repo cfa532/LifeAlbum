@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct SyncedAppsView: View {
     @EnvironmentObject private var model: AppModel
@@ -70,6 +71,10 @@ private struct SyncAppBackupsView: View {
     @ObservedObject var sync: AutoSync
     @EnvironmentObject private var model: AppModel
     @State private var deleting: SyncAppArchive?
+    @State private var enablingSource: SyncSource?
+    @State private var enableScope: UUID?
+    @State private var choosingFolders = false
+    @State private var requestingPhotos = false
 
     private var app: SyncAppEntry {
         SyncArchives.apps(in: model.backupObjects, currentDeviceRoot: sync.destination)
@@ -81,7 +86,19 @@ private struct SyncAppBackupsView: View {
             if let source = app.source {
                 Section {
                     BackupDateLabel(source: source, state: sync.sourceState(source))
-                    LabeledContent(L("Status"), value: sync.sourceState(source).message)
+                    LabeledContent(L("Status")) {
+                        HStack {
+                            Text(sync.sourceState(source).message)
+                            if source == .photos ? !sync.photosEnabled : !sync.filesEnabled {
+                                Button(L("Turn on")) {
+                                    enableScope = sync.scopeID
+                                    enablingSource = source
+                                }
+                                .buttonStyle(.borderless)
+                                .disabled(requestingPhotos)
+                            }
+                        }
+                    }
                 } header: {
                     // Where the backup is looked at, rather than in its settings.
                     // While a pass runs, the shared status carries whichever
@@ -140,6 +157,45 @@ private struct SyncAppBackupsView: View {
                 }
             }
         }
+        .confirmationDialog(enablingSource == .photos ? L("Enable photo sync?") : L("Enable folder sync?"),
+                            isPresented: Binding(get: { enablingSource != nil }, set: { if !$0 { enablingSource = nil } }),
+                            titleVisibility: .visible, presenting: enablingSource) { source in
+            Button(L("Agree and enable")) {
+                enablingSource = nil
+                guard enableScope == sync.scopeID else { return }
+                switch source {
+                case .photos:
+                    requestingPhotos = true
+                    Task {
+                        await sync.setPhotos(true)
+                        requestingPhotos = false
+                    }
+                case .files:
+                    sync.setFiles(true)
+                    choosingFolders = sync.folders.isEmpty
+                }
+            }
+            Button(L("Cancel"), role: .cancel) { enablingSource = nil }
+        } message: { source in
+            Text(source == .photos
+                 ? L("Allow LifeDrive to automatically copy all existing and future photos and videos that you permit, with their original metadata, to node {0} in {1}. Sync never deletes originals. You can turn this off anytime.", model.identity?.nodeID ?? "", sync.photosDestination)
+                 : L("Allow LifeDrive to automatically copy existing, new and changed files from folders you select, including subfolders, to node {0} in {1}. Sync never deletes originals. You can remove folders or turn this off anytime.", model.identity?.nodeID ?? "", sync.filesDestination))
+        }
+        .fileImporter(isPresented: $choosingFolders, allowedContentTypes: [.folder], allowsMultipleSelection: true) { result in
+            guard enableScope == sync.scopeID else { return }
+            switch result {
+            case .success(let urls):
+                let expectedScope = enableScope
+                Task {
+                    guard expectedScope == sync.scopeID else { return }
+                    await sync.addFolders(urls)
+                }
+            case .failure(let error): sync.error = error.localizedDescription
+            }
+        }
+        .alert(L("Auto sync"), isPresented: Binding(get: { sync.error != nil }, set: { if !$0 { sync.error = nil } })) {
+            Button(L("OK"), role: .cancel) { sync.error = nil }
+        } message: { Text(sync.error ?? "") }
         .confirmationDialog(L("Delete this backup folder?"),
                             isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
                             titleVisibility: .visible) {

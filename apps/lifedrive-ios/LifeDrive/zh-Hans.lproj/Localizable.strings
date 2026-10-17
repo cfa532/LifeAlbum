@@ -1479,3 +1479,17 @@
 "“{0}” is asking to use your drive. Approve only if it shows the match code {1}." = "“{0}”请求使用你的网盘。仅在它显示核对码 {1} 时批准。";
 "“{0}” wants to join. Confirm it with match code {1}." = "“{0}”请求加入。请用核对码 {1} 确认。";
 "← → to browse · Esc to close" = "← → 浏览 · Esc 关闭";
+
+"Turn on" = "开启";
+
+"Auto sync on" = "自动同步条件";
+
+"Choose the folder where this incoming file will be saved when you keep it. A folder is needed because its original request link no longer exists." = "选择保留此传入文件时的保存文件夹。由于原来的文件请求链接已不存在，需要重新选择文件夹。";
+
+"Share links let other people open a file or folder without a LePan account. Hold a file or folder and choose Share to create one. You can copy or revoke your links here." = "分享链接让没有 LePan 账号的人也能打开文件或文件夹。长按文件或文件夹并选择“分享”来创建链接。你可以在这里复制或撤销链接。";
+
+"This address opens your node in a browser so you can pair the computer with your personal drive. For a local node address, the computer must be on the same network." = "此地址可在浏览器中打开你的节点，将电脑与个人网盘配对。如果使用本地节点地址，电脑必须连接同一网络。";
+
+"Pair another device with your existing personal drive using this invitation. On that device, open LePan and go to Settings → Set up users → Scan QR code. The code works for ten minutes. Keep it private." = "使用此邀请将另一台设备与现有个人网盘配对。在另一台设备上打开 LePan，进入“设置 → 设置用户 → 扫描二维码”。二维码十分钟内有效，请勿泄露。";
+
+"No links yet" = "暂无链接";

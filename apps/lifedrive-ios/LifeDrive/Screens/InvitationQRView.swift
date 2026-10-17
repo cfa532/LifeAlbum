@@ -52,8 +52,7 @@ struct InvitationQRView: View {
                             .frame(maxWidth: 360)
                             .accessibilityHidden(true)
                     }
-                    Text(L("On that device, open LePan and go to Settings → Set up users → Scan QR code. The code works for ten minutes. Keep it private."))
-                        .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    SettingsInfoHeader(title: L("Pair another device"), message: L("Pair another device with your existing personal drive using this invitation. On that device, open LePan and go to Settings → Set up users → Scan QR code. The code works for ten minutes. Keep it private."))
                     Button(L("Send invitation"), action: shareFile).buttonStyle(.bordered)
                 }
                 .padding(20)

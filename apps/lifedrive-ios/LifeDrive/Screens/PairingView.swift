@@ -132,18 +132,11 @@ struct PairingView: View {
                 if let code = model.pairingCode {
                     VStack(spacing: 9) {
                         ProgressView()
-                        Text(L("Waiting for approval"))
+                        SettingsInfoHeader(title: L("Waiting for approval"), message: L("Ask the person who invited you to confirm on their device. They will see this match code. This screen continues on its own."))
                             .font(.callout.weight(.semibold))
                         Text(code)
                             .font(.title3.monospaced().weight(.semibold))
                             .textSelection(.enabled)
-                        // That screen only reloads when it is opened or pulled,
-                        // so a request made while it was already open is not
-                        // listed until someone refreshes it.
-                        Text(L("Ask the person who invited you to confirm on their device. They will see this match code. This screen continues on its own."))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
                     }
                     .padding(.top, 6)
                 } else if model.busy {

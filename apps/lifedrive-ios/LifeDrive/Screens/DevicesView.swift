@@ -59,7 +59,9 @@ struct DevicesView: View {
                 NavigationLink(L("Pair a browser")) { BrowserPairingView() }
                 Button(L("Pair another device")) { invite("devices.invite") }
                 if model.identity?.household?.administrator == true { Button(L("Invite another user")) { invite("household.invite") } }
-            } footer: { Text(L("Pair your own devices with your drive, or invite another person to create their own private drive on this node.")) }
+            } header: {
+                SettingsInfoHeader(title: L("My devices"), message: L("Pair your own devices with your drive, or invite another person to create their own private drive on this node."))
+            }
             if !model.pendingDevices.isEmpty {
                 Section(L("Waiting for approval")) {
                     ForEach(model.pendingDevices.indices, id: \.self) { index in

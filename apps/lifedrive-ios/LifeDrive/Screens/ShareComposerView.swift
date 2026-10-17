@@ -54,9 +54,7 @@ struct ShareComposerView: View {
                     }
                     ShareLink(item: createdURL) { Label(L("Share link"), systemImage: "square.and.arrow.up") }
                 } header: {
-                    Text(L("Share link"))
-                } footer: {
-                    Text(L("Anyone with the link{0} can open it until its expiry or opening limit. Copies already saved cannot be recalled.", needsPassword ? L(" and password") : ""))
+                    SettingsInfoHeader(title: L("Share link"), message: L("Anyone with the link{0} can open it until its expiry or opening limit. Copies already saved cannot be recalled.", needsPassword ? L(" and password") : ""))
                 }
             } else {
                 settings.disabled(publishing)
@@ -121,8 +119,8 @@ struct ShareComposerView: View {
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                     Button(L("Generate password"), systemImage: "arrow.clockwise") { generatePassword() }
                 }
-            } footer: {
-                Text(L("Passwords are case-sensitive. The password and expiry control opening the link; copies already saved cannot be recalled."))
+            } header: {
+                SettingsInfoHeader(title: L("Password"), message: L("Passwords are case-sensitive. The password and expiry control opening the link; copies already saved cannot be recalled."))
             }
         }
     }

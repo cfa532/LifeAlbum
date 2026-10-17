@@ -75,8 +75,8 @@ struct SharingView: View {
                         }
                         .pickerStyle(.inline)
                         .labelsHidden()
-                    } footer: {
-                        Text(L("The link that accepted this file no longer exists, so LifeDrive does not know where it was meant to go."))
+                    } header: {
+                        SettingsInfoHeader(title: L("Folder"), message: L("Choose the folder where this incoming file will be saved when you keep it. A folder is needed because its original request link no longer exists."))
                     }
                 }
                 .navigationTitle(L("Where should it go?"))
@@ -130,9 +130,7 @@ struct SharingView: View {
                     .padding(.vertical, 4)
                 }
             } header: {
-                Text(L("Needs your approval ({0})", model.pending.count))
-            } footer: {
-                Text(L("Anyone with an upload link can send a file. Nothing reaches your drive until you keep it."))
+                SettingsInfoHeader(title: L("Needs your approval ({0})", model.pending.count), message: L("Anyone with an upload link can send a file. Nothing reaches your drive until you keep it."))
             }
         }
     }
@@ -151,17 +149,16 @@ struct SharingView: View {
             }
             linkList(model.shares.filter(\.isUploadLink))
         } header: {
-            Text(L("Request links"))
-        } footer: {
-            Text(L("A request link lets someone with no LifeDrive account send files into one folder. It always needs a password. What they send waits above until you keep it."))
+            SettingsInfoHeader(title: L("Request links"), message: L("A request link lets someone with no LifeDrive account send files into one folder. It always needs a password. What they send waits above until you keep it."))
         }
 
-        Section(L("Links you shared")) {
+        Section {
             linkList(model.shares.filter { !$0.isUploadLink })
             if !model.shares.contains(where: { !$0.isUploadLink }) {
-                Text(L("No links yet. Hold a file or folder and choose Share."))
-                    .font(.footnote).foregroundStyle(.secondary)
+                Text(L("No links yet"))
             }
+        } header: {
+            SettingsInfoHeader(title: L("Links you shared"), message: L("Share links let other people open a file or folder without a LePan account. Hold a file or folder and choose Share to create one. You can copy or revoke your links here."))
         }
     }
 

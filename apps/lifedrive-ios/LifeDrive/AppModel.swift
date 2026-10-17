@@ -562,8 +562,6 @@ final class AppModel: ObservableObject {
             guard let self, self.sameDevice(as: stored) else { return }
             self.backupReceiptsChanged()
         }
-        await autoSync.configure(identity: stored, client: backups)
-        observePhotoReceipts(isForeground)
         autoSync.didStoreBackup = { [weak self] object in
             guard let self, self.sameDevice(as: stored), object.isBackup else { return }
             // Invalidate reads begun before this commit so they cannot erase
@@ -575,9 +573,13 @@ final class AppModel: ObservableObject {
             self.backupObjects = self.applyingFileChanges(to: self.backupObjects, backups: true)
             self.saveBackupListing()
         }
-        // A paired phone can use its tabs even with an empty listing cache.
-        // Network access checks must not hold Settings behind the startup screen.
+        // Show the restored Files listing before backup initialization suspends
+        // to reconcile iOS background transfers. Startup owns that work, so
+        // replacing the opening screen does not cancel it.
         stage = .ready
+        await autoSync.configure(identity: stored, client: backups)
+        guard !Task.isCancelled, sameDevice(as: stored) else { return }
+        observePhotoReceipts(isForeground)
         // Background processing restores only the backup identity and workers.
         // UI listings, profiles and health checks consume the limited grant.
         guard UIApplication.shared.applicationState != .background else { return }

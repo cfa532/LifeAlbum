@@ -7,14 +7,14 @@ struct SettingsView: View {
     @State private var showInFiles = false
     @State private var filesBusy = true
     @State private var filesError: String?
+    @State private var showingFilesInfo = false
     /// Renewed each time the page appears, so the form is rebuilt scrolled to
     /// the top -- large title included -- instead of where it was left.
     @State private var formID = UUID()
 
     private static let appVersion: String = {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"
-        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "—"
-        return "\(version) (\(build))"
+        return version
     }()
 
     var body: some View {
@@ -57,10 +57,12 @@ struct SettingsView: View {
                  : L("To reconnect you will need an invitation from another paired device, or the node operator."))
         }
         .alert(L("Files integration"),
-               isPresented: Binding(get: { filesError != nil }, set: { if !$0 { filesError = nil } })) {
-            Button(L("OK"), role: .cancel) { filesError = nil }
+               isPresented: Binding(get: { showingFilesInfo || filesError != nil }, set: {
+                   if !$0 { showingFilesInfo = false; filesError = nil }
+               })) {
+            Button(L("OK"), role: .cancel) { showingFilesInfo = false; filesError = nil }
         } message: {
-            Text(filesError ?? "")
+            Text(filesError ?? L("Adds LifeDrive as a location in the Files app, where you can browse, open and save your drive. It runs independently of Auto sync."))
         }
     }
 
@@ -87,13 +89,7 @@ struct SettingsView: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .textSelection(.enabled)
-                LabeledContent(L("LifeDrive"), value: model.serverVersion.isEmpty ? "—" : model.serverVersion)
-                LabeledContent(L("App version"), value: Self.appVersion)
-                    .textSelection(.enabled)
-            }
-
-            if let identity = model.identity {
-                Section {
+                if let identity = model.identity {
                     NavigationLink(L("Auto sync")) {
                         AutoSyncView(sync: model.autoSync, nodeID: identity.nodeID)
                     }
@@ -101,35 +97,6 @@ struct SettingsView: View {
                     NavigationLink { SharingView() } label: {
                         LabeledContent(L("Sharing"), value: model.pending.isEmpty ? "" : L("{0} to approve", model.pending.count))
                     }
-                }
-            }
-
-            // Household-only, like the capability it gates: the file provider
-            // reads the household credential from the shared Keychain group.
-            if let credential = model.identity?.household {
-                Section {
-                    Toggle(L("Show LifeDrive in Apple Files"), isOn: Binding(get: { showInFiles }, set: { value in
-                        filesBusy = true
-                        Task {
-                            do {
-                                try await FilesIntegration.shared.setEnabled(value, credential: credential)
-                                showInFiles = value
-                            } catch {
-                                filesError = error.localizedDescription
-                                showInFiles = await FilesIntegration.shared.enabled(for: credential)
-                            }
-                            filesBusy = false
-                        }
-                    }))
-                    .disabled(filesBusy)
-                    .task {
-                        showInFiles = await FilesIntegration.shared.enabled(for: credential)
-                        filesBusy = false
-                    }
-                } header: {
-                    Text(L("Files integration"))
-                } footer: {
-                    Text(L("Adds LifeDrive as a location in the Files app, where you can browse, open and save your drive. It runs independently of Auto sync."))
                 }
             }
 
@@ -171,22 +138,54 @@ struct SettingsView: View {
                 Text(L("Storage"))
             }
 
-            Section {
-                Button { model.clearCache() } label: {
-                    HStack {
-                        Text(L(model.clearingCache ? "Clearing cache…" : "Clear cache"))
-                        Spacer()
-                        if model.clearingCache { ProgressView() }
+            // Household-only, like the capability it gates: the file provider
+            // reads the household credential from the shared Keychain group.
+            if let credential = model.identity?.household {
+                Section {
+                    Toggle(isOn: Binding(get: { showInFiles }, set: { value in
+                        filesBusy = true
+                        Task {
+                            do {
+                                try await FilesIntegration.shared.setEnabled(value, credential: credential)
+                                showInFiles = value
+                            } catch {
+                                filesError = error.localizedDescription
+                                showInFiles = await FilesIntegration.shared.enabled(for: credential)
+                            }
+                            filesBusy = false
+                        }
+                    })) {
+                        HStack {
+                            Text(L("Show LifeDrive in Apple Files"))
+                            Button { showingFilesInfo = true } label: {
+                                Image(systemName: "info.circle")
+                            }
+                            .buttonStyle(.borderless)
+                            .accessibilityLabel(L("Files integration"))
+                        }
                     }
+                    .disabled(filesBusy)
+                    .task {
+                        showInFiles = await FilesIntegration.shared.enabled(for: credential)
+                        filesBusy = false
+                    }
+                } header: {
+                    Text(L("Files integration"))
                 }
-                .disabled(model.clearingCache)
-            } header: {
-                Text(L("Cache"))
-            } footer: {
-                Text(L("Removes downloaded media and previews from this phone. Your files, uploads, sync settings, and account are kept. Previews load again as needed."))
             }
 
             Section {
+                HStack {
+                    Button { model.clearCache() } label: {
+                        HStack {
+                            Text(L(model.clearingCache ? "Clearing cache…" : "Clear cache"))
+                            Spacer()
+                            if model.clearingCache { ProgressView() }
+                        }
+                    }
+                    .buttonStyle(.borderless)
+                    .disabled(model.clearingCache)
+                }
                 Link(L("Support"), destination: URL(string: "https://lepan.org/support")!)
                 Link(L("Privacy policy"), destination: URL(string: "https://lepan.org/privacy")!)
                 Link(L("Delete your data"), destination: URL(string: "https://lepan.org/delete-data")!)
@@ -197,6 +196,18 @@ struct SettingsView: View {
                 Section {
                     Button(L("Forget this device"), role: .destructive) { confirmingForget = true }
                 }
+            }
+            Section {
+                VStack(spacing: 4) {
+                    Text("\(L("LifeDrive")) \(model.serverVersion.isEmpty ? "—" : model.serverVersion)")
+                    Text("\(L("App version")) \(Self.appVersion)")
+                }
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity)
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
             }
         }
     }
@@ -438,5 +449,31 @@ private struct ProfileEditor: View {
         .tint(.accentColor)
         .interactiveDismissDisabled(saving)
         .onChange(of: displayName) { _, _ in saveError = nil }
+    }
+}
+
+/// Explanations stay available without filling Settings with footers.
+struct SettingsInfoHeader: View {
+    let title: String
+    let message: String
+    var showsTitle = true
+    @State private var showingInfo = false
+
+    var body: some View {
+        HStack(spacing: 6) {
+            if showsTitle { Text(title) }
+            Button { showingInfo = true } label: {
+                Image(systemName: "info.circle")
+                    .padding(4)
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel(L("About {0}", title))
+        }
+        .textCase(nil)
+        .alert(title, isPresented: $showingInfo) {
+            Button(L("OK"), role: .cancel) {}
+        } message: {
+            Text(message)
+        }
     }
 }

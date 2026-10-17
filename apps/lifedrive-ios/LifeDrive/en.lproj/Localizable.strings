@@ -1479,3 +1479,17 @@
 "“{0}” is asking to use your drive. Approve only if it shows the match code {1}." = "“{0}” is asking to use your drive. Approve only if it shows the match code {1}.";
 "“{0}” wants to join. Confirm it with match code {1}." = "“{0}” wants to join. Confirm it with match code {1}.";
 "← → to browse · Esc to close" = "← → to browse · Esc to close";
+
+"Turn on" = "Turn on";
+
+"Auto sync on" = "Auto sync on";
+
+"Choose the folder where this incoming file will be saved when you keep it. A folder is needed because its original request link no longer exists." = "Choose the folder where this incoming file will be saved when you keep it. A folder is needed because its original request link no longer exists.";
+
+"Share links let other people open a file or folder without a LePan account. Hold a file or folder and choose Share to create one. You can copy or revoke your links here." = "Share links let other people open a file or folder without a LePan account. Hold a file or folder and choose Share to create one. You can copy or revoke your links here.";
+
+"This address opens your node in a browser so you can pair the computer with your personal drive. For a local node address, the computer must be on the same network." = "This address opens your node in a browser so you can pair the computer with your personal drive. For a local node address, the computer must be on the same network.";
+
+"Pair another device with your existing personal drive using this invitation. On that device, open LePan and go to Settings → Set up users → Scan QR code. The code works for ten minutes. Keep it private." = "Pair another device with your existing personal drive using this invitation. On that device, open LePan and go to Settings → Set up users → Scan QR code. The code works for ten minutes. Keep it private.";
+
+"No links yet" = "No links yet";

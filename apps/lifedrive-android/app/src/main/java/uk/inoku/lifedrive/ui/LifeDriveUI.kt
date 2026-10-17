@@ -52,6 +52,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import kotlinx.coroutines.*
 import uk.inoku.lifedrive.core.*
 import uk.inoku.lifedrive.platform.*
@@ -190,10 +191,10 @@ import java.io.File
     }
 }
 
-@Composable fun PageBar(title: String, back: (() -> Unit)? = null, container: Color = MaterialTheme.colorScheme.background, actions: @Composable RowScope.() -> Unit = {}) {
+@Composable fun PageBar(title: String, back: (() -> Unit)? = null, container: Color = MaterialTheme.colorScheme.background, leading: (@Composable () -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {}) {
     Column {
     CenterAlignedTopAppBar(title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium) },
-        navigationIcon = { if (back != null) IconButton(onClick = back) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, L("Back")) } }, actions = actions,
+        navigationIcon = { if (leading != null) leading() else if (back != null) IconButton(onClick = back) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, L("Back")) } }, actions = actions,
         colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = container, scrolledContainerColor = container))
     if (NodeConnection.offline) Row(
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
@@ -220,19 +221,20 @@ import java.io.File
                 Icon(Icons.Outlined.Info, L("About {0}", title), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLow) { Separated(content) }
+        Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLow) { Separated(content = content) }
         if (footer.isNotEmpty()) Text(footer, Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
     }
 }
 
 /** Stacks rows and draws a separator between each pair that has height, inset like iOS lists. */
-@Composable private fun Separated(content: @Composable () -> Unit) {
+@Composable internal fun Separated(endInset: Dp = 0.dp, content: @Composable () -> Unit) {
     val line = MaterialTheme.colorScheme.outlineVariant
     var edges by remember { mutableStateOf(IntArray(0)) }
     Layout(content, Modifier.drawWithContent {
         drawContent()
         val stroke = 0.5.dp.toPx().coerceAtLeast(1f); val inset = 16.dp.toPx()
-        val (from, to) = if (layoutDirection == LayoutDirection.Rtl) 0f to size.width - inset else inset to size.width
+        val end = endInset.toPx()
+        val (from, to) = if (layoutDirection == LayoutDirection.Rtl) end to size.width - inset else inset to size.width - end
         edges.forEach { y -> drawLine(line, Offset(from, y - stroke / 2), Offset(to, y - stroke / 2), stroke) }
     }) { measurables, constraints ->
         val rows = measurables.map { it.measure(constraints.copy(minHeight = 0)) }

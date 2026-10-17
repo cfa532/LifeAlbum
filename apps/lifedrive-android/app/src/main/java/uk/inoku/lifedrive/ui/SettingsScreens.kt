@@ -16,6 +16,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -25,6 +30,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.documentfile.provider.DocumentFile
@@ -39,67 +47,85 @@ import java.util.Date
     var editor by remember { mutableStateOf("") }; var forget by remember { mutableStateOf(false) }
     LaunchedEffect(model.identity?.scope) { model.loadSettings(automatically = true) }
     Column { PageBar(L("Settings"))
-        // Pull to reload profile, storage and version, as on iOS.
-        PullToRefreshBox(isRefreshing = false, onRefresh = model::loadSettings, modifier = Modifier.fillMaxSize()) { Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-            if (model.identity == null) {
-                HelpGroup(L("Set up users"), L("Connect this phone to your node to use files, backups, and device settings. Choose an identity file or paste an invitation in Set up users.")) {
-                    SettingRow(L("Set up users"), icon = Icons.Outlined.PersonAdd, action = { model.pairing = true })
+        PullToRefreshBox(isRefreshing = false, onRefresh = model::loadSettings, modifier = Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 12.dp, bottom = 24.dp)) {
+                val identity = model.identity
+                if (identity == null) {
+                    InsetSection(L("Set up users"), L("Connect this phone to your node to use files, backups, and device settings. Choose an identity file or paste an invitation in Set up users.")) {
+                        SettingsListRow(L("Set up users"), accent = true, action = { model.pairing = true })
+                    }
+                } else if (identity.transport != "legacy") {
+                    InsetSection { SettingsListRow(L("My devices"), navigation = true, action = { navigate("devices") }) }
+                }
+                InsetSection(L("This phone")) {
+                    SettingsListRow(L("Device name"), identity?.label ?: "—", action = if (identity != null) {{ editor = "Device name" }} else null)
+                    InsetDivider()
+                    SettingsListRow(L("Node"), identity?.node ?: "—", middleEllipsis = true)
+                    if (identity != null) {
+                        if (identity.transport != "legacy") {
+                            InsetDivider()
+                            SettingsListRow(L("Auto sync"), navigation = true, action = { navigate("sync") })
+                        }
+                        InsetDivider()
+                        SettingsListRow(L("Sharing"), navigation = true, action = { navigate("sharing") })
+                    }
+                }
+                if (identity != null) {
+                    if (model.uploadStatus.isNotEmpty()) InsetSection { Note(model.uploadStatus) }
+                    InsetSection(L("Storage")) {
+                        SettingsListRow(L("Username"), model.profile.optString("display_name").ifBlank { L("Add username") }, action = { editor = "Username" })
+                        if (model.storage.optBoolean("usage_available")) {
+                            InsetDivider()
+                            SettingsListRow(L("Used"), android.text.format.Formatter.formatShortFileSize(model.context, model.storage.optLong("used_bytes")))
+                        }
+                        InsetDivider()
+                        SettingsListRow(L("Limit"), "${model.storage.optLong("storage_max_gb")} GB", action = { editor = "Storage limit" })
+                        if (model.storage.optBoolean("restart_required")) Note(L("Restart Leither to apply the new limit"), error = true)
+                    }
+                    if (identity.transport != "legacy") FilesIntegrationSettings(model)
+                }
+                if (model.appUpdater.supported && identity != null &&
+                    (model.appUpdater.available != null || model.appUpdater.checking || model.appUpdater.downloading || model.appUpdater.status != null)) InsetSection(L("Updates")) {
+                    val update = model.appUpdater.available
+                    when {
+                        model.appUpdater.checking -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                        model.appUpdater.downloading -> Unit
+                        update != null -> SettingsListRow(L("Download update {0}", update.versionName), accent = true,
+                            action = { model.appUpdater.startDownload(model.context) })
+                        else -> Unit
+                    }
+                    if (model.appUpdater.downloading) {
+                        LinearProgressIndicator(progress = { model.appUpdater.progress }, modifier = Modifier.fillMaxWidth())
+                        Note(L("Downloading update…"))
+                    }
+                    model.appUpdater.status?.let { Note(it) }
+                }
+                InsetSection {
+                    SettingsListRow(L(if (model.clearingCache) "Clearing cache…" else "Clear cache"), accent = true,
+                        enabled = !model.clearingCache, action = { model.clearCache() })
+                    if (model.clearingCache) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    InsetDivider()
+                    SettingsListRow(L("Support"), accent = true, action = {
+                        model.context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://lepan.org/support")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    })
+                    InsetDivider()
+                    SettingsListRow(L("Privacy policy"), accent = true, action = {
+                        model.context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://lepan.org/privacy")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    })
+                    InsetDivider()
+                    SettingsListRow(L("Delete your data"), accent = true, action = {
+                        model.context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://lepan.org/delete-data")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    })
+                }
+                if (identity != null) InsetSection {
+                    SettingsListRow(L("Forget this device"), destructive = true, action = { forget = true })
+                }
+                Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("${L("LifeDrive")} ${model.serverVersion.ifEmpty { "—" }}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("${L("App version")} ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            if (model.identity != null) {
-                if (model.identity?.transport != "legacy") Group {
-                    SettingRow(L("My devices"), icon = Icons.Outlined.Devices, action = { navigate("devices") })
-                }
-                Group(L("This phone")) {
-                    SettingRow(L("Device name"), model.identity!!.label, editable = true, action = { editor = "Device name" })
-                    SettingRow(L("Node"), model.identity!!.node)
-                    if (model.identity?.transport != "legacy") SettingRow(L("Auto sync"), icon = Icons.Outlined.Sync, action = { navigate("sync") })
-                    SettingRow(L("Sharing"), icon = Icons.Outlined.Link, action = { navigate("sharing") })
-                }
-                if (model.uploadStatus.isNotEmpty()) Group { Note(model.uploadStatus) }
-                Group(L("Storage")) {
-                    SettingRow(L("Username"), model.profile.optString("display_name", L("Add username")), editable = true, action = { editor = "Username" })
-                    if (model.storage.optBoolean("usage_available")) SettingRow(L("Used"), android.text.format.Formatter.formatShortFileSize(model.context, model.storage.optLong("used_bytes")))
-                    SettingRow(L("Limit"), "${model.storage.optLong("storage_max_gb")} GB", editable = true, action = { editor = "Storage limit" })
-                    if (model.storage.optBoolean("restart_required")) Note(L("Restart Leither to apply the new limit"), error = true)
-                }
-                if (model.identity?.transport != "legacy") FilesIntegrationSettings(model)
-            }
-            if (model.appUpdater.supported && model.identity != null) Group(L("Updates")) {
-                val update = model.appUpdater.available
-                when {
-                    model.appUpdater.checking -> LinearProgressIndicator(Modifier.fillMaxWidth())
-                    model.appUpdater.downloading -> Unit
-                    update != null -> ActionRow(L("Download update {0}", update.versionName), Icons.Outlined.SystemUpdate,
-                        enabled = !model.appUpdater.downloading) { model.appUpdater.startDownload(model.context) }
-                    else -> SettingRow(L("Status"), L("No update offered by this node"))
-                }
-                if (model.appUpdater.downloading) {
-                    LinearProgressIndicator(progress = { model.appUpdater.progress }, modifier = Modifier.fillMaxWidth())
-                    Note(L("Downloading update…"))
-                }
-                model.appUpdater.status?.let { Note(it) }
-            }
-            Group {
-                ActionRow(L(if (model.clearingCache) "Clearing cache…" else "Clear cache"), Icons.Outlined.CleaningServices,
-                    enabled = !model.clearingCache) { model.clearCache() }
-                if (model.clearingCache) LinearProgressIndicator(Modifier.fillMaxWidth())
-                ActionRow(L("Support"), Icons.Outlined.HelpOutline) {
-                    model.context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://lepan.org/support")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                }
-                ActionRow(L("Privacy policy"), Icons.Outlined.PrivacyTip) {
-                    model.context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://lepan.org/privacy")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                }
-                ActionRow(L("Delete your data"), Icons.Outlined.DeleteOutline) {
-                    model.context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://lepan.org/delete-data")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                }
-            }
-            if (model.identity != null) Group { ActionRow(L("Forget this device"), destructive = true) { forget = true } }
-            Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("${L("LifeDrive")} ${model.serverVersion.ifEmpty { "—" }}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("${L("App version")} ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        } }
+        }
     }
     if (forget) Confirm(L("Forget this device?"), L("Remove this phone’s saved identity and stop backups. Files on the node stay there. Copies exported to other apps stay on this phone."), L("Forget"), { model.work { model.forget() } }, { forget = false })
     if (editor == "Device name") model.identity?.let { held ->
@@ -111,6 +137,30 @@ import java.util.Date
             else -> if ((value.toLongOrNull() ?: 0) in 1..9_223_372_036L) model.saveSetting("storage_set_limit", mapOf("storage_max_gb" to value)) else model.message = L("Enter a whole number from 1 to 9223372036 GB.")
         }
     }, dismiss = { editor = "" })
+}
+
+/** Settings uses plain labels, trailing values and inset separators like the iOS form. */
+@Composable internal fun SettingsListRow(title: String, value: String = "", navigation: Boolean = false,
+    accent: Boolean = false, destructive: Boolean = false, enabled: Boolean = true,
+    middleEllipsis: Boolean = false, action: (() -> Unit)? = null) {
+    val titleColor = when {
+        destructive -> MaterialTheme.colorScheme.error
+        accent -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.onSurface
+    }.let { if (enabled) it else it.copy(alpha = 0.38f) }
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+        .then(if (action != null) Modifier.clickable(enabled = enabled, onClick = action) else Modifier)
+        .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = titleColor)
+        if (value.isNotEmpty()) {
+            Text(value, Modifier.weight(1.4f), textAlign = TextAlign.End, style = MaterialTheme.typography.bodyLarge,
+                color = if (action != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = if (middleEllipsis) 1 else 2,
+                overflow = if (middleEllipsis) TextOverflow.MiddleEllipsis else TextOverflow.Ellipsis)
+        }
+        if (navigation) Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.outline)
+    }
 }
 
 @Composable private fun DeviceNameDialog(model: AppModel, deviceID: String, initial: String, dismiss: () -> Unit) {
@@ -155,8 +205,10 @@ import java.util.Date
     val deviceRow: @Composable (org.json.JSONObject) -> Unit = { row ->
         Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(row.optString("label", L("Device")), Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodyLarge)
-                if (row.optString("id") == model.identity?.device) Text(L("This device"), Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                Text(row.optString("label", L("Device")), Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleMedium)
+                if (row.optString("id") == model.identity?.device) Surface(Modifier.padding(start = 8.dp), shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.primary) {
+                    Text(L("This device"), Modifier.padding(horizontal = 7.dp, vertical = 3.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimary)
+                }
             }
             Text("${row.optString("platform")} · ${L(row.optString("state"))}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (model.identity?.manager != true) Spacer(Modifier.height(8.dp)) // No action buttons below to pad the row.
@@ -200,21 +252,21 @@ import java.util.Date
         InvitationQrDialog(payload, onSend = { shareAttachment(model.context, file, "application/json") }, onDone = { invitation = null })
     }
     Column { PageBar(L("My devices"), back)
-        PullToRefreshBox(isRefreshing = false, onRefresh = model::loadDevices, modifier = Modifier.fillMaxSize()) { Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-            HelpGroup(L("My devices"), L("Pair your own devices with your drive, or invite another person to create their own private drive on this node.")) {
-                SettingRow(L("Pair a browser"), icon = Icons.Outlined.Computer, action = browser)
-                if (model.identity?.manager == true) ActionRow(L("Pair another device"), Icons.Outlined.AddToHomeScreen, enabled = !model.busy) { invite("devices.invite") }
-                if (model.identity?.admin == true) ActionRow(L("Invite another user"), Icons.Outlined.PersonAdd, enabled = !model.busy) { invite("household.invite") }
+        PullToRefreshBox(isRefreshing = false, onRefresh = model::loadDevices, modifier = Modifier.fillMaxSize()) { Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 12.dp, bottom = 24.dp)) {
+            InsetSection(L("My devices"), L("Pair your own devices with your drive, or invite another person to create their own private drive on this node."), separated = true) {
+                SettingsListRow(L("Pair a browser"), navigation = true, action = browser)
+                if (model.identity?.manager == true) SettingsListRow(L("Pair another device"), accent = true, enabled = !model.busy, action = { invite("devices.invite") })
+                if (model.identity?.admin == true) SettingsListRow(L("Invite another user"), accent = true, enabled = !model.busy, action = { invite("household.invite") })
             }
-            if (model.pendingDevices.isNotEmpty()) Group(L("Waiting for approval")) {
+            if (model.pendingDevices.isNotEmpty()) InsetSection(L("Waiting for approval"), separated = true) {
                 model.pendingDevices.forEach { row -> Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(row.optString("label", L("New device")), style = MaterialTheme.typography.bodyLarge)
                     Text(L("Match code: {0}", row.optString("verification_code")), style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Monospace))
                     Button(onClick = { model.approveDevice(row) }, enabled = !model.busy) { Text(L("Approve this device")) }
                 } }
             }
-            Group(L("My devices")) { currentDevices.forEach { deviceRow(it) } }
-            if (model.identity?.admin == true) Group(L("People on this node")) { model.members.forEach { SettingRow(it.optString("display_name", L("User")), L(it.optString("state"))) } }
+            InsetSection(L("My devices"), separated = true) { currentDevices.forEach { deviceRow(it) } }
+            if (model.identity?.admin == true) InsetSection(L("People on this node"), separated = true) { model.members.forEach { SettingsListRow(it.optString("display_name", L("User")), L(it.optString("state"))) } }
             if (model.busy) Surface(Modifier.fillMaxWidth().padding(16.dp), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                 Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp); Text(L("Preparing…"), Modifier.weight(1f).padding(horizontal = 12.dp)); TextButton(onClick = model::cancel) { Text(L("Cancel")) }
@@ -238,12 +290,12 @@ import java.util.Date
         if (scanning) Scanner { text ->
             try { code = browserCode(text, model.identity ?: error(L("Pair this phone first"))); scanning = false }
             catch (e: Exception) { scanning = false; model.message = e.message }
-        } else Column(Modifier.verticalScroll(rememberScrollState())) {
-            HelpGroup(L("Open LifeDrive on your computer"), L("This address opens your node in a browser so you can pair the computer with your personal drive. For a local node address, the computer must be on the same network.")) {
+        } else Column(Modifier.verticalScroll(rememberScrollState()).padding(top = 12.dp, bottom = 24.dp)) {
+            InsetSection(L("Open LifeDrive on your computer"), L("This address opens your node in a browser so you can pair the computer with your personal drive. For a local node address, the computer must be on the same network."), separated = true) {
                 if (address.isEmpty()) Note(L("Finding your node…")) else {
                     Text(address, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
-                    ActionRow(L("Copy browser URL"), Icons.Outlined.ContentCopy) { model.context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(L("LifeDrive"), address)); model.toast = L("Copied") }
-                    ActionRow(L("Share browser URL"), Icons.Outlined.Share) { shareText(model.context, address) }
+                    SettingsListRow(L("Copy browser URL"), accent = true, action = { model.context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(L("LifeDrive"), address)); model.toast = L("Copied") })
+                    SettingsListRow(L("Share browser URL"), accent = true, action = { shareText(model.context, address) })
                 }
             }
             Button(onClick = { scanning = true }, Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 8.dp)) {
@@ -269,28 +321,43 @@ import java.util.Date
     val roots = folders.filter { it.parent == "/" }.map { it.path }.toSet()
     val archives = folders.filter { it.parent in roots && it.name != "iOS" || (it.parent.endsWith("/iOS") && parentOf(it.parent) in roots && it.name in listOf("Photos", "Files")) }
     val sources = (listOf("Photos", "Files") + archives.map { it.name }.filter { it !in listOf("Photos", "Files") }.sorted()).distinct()
-    Column { PageBar(source.ifEmpty { L("Synced") }, if (source.isNotEmpty()) {{ source = "" }} else null) {
-        if (source.isEmpty()) { IconButton(onClick = { trash = true }) { Icon(Icons.Outlined.DeleteOutline, L("Backup Trash")) }; IconButton(onClick = settings) { Icon(Icons.Outlined.Settings, L("Auto sync settings")) } }
+    Column { PageBar(if (source.isEmpty()) L("Synced") else syncedSourceName(source), if (source.isNotEmpty()) {{ source = "" }} else null,
+        leading = if (source.isEmpty()) {{ IconButton(onClick = { trash = true }) { Icon(Icons.Outlined.DeleteOutline, L("Backup Trash")) } }} else null) {
+        if (source.isEmpty()) { IconButton(onClick = settings) { Icon(Icons.Outlined.Settings, L("Auto sync settings")) } }
         else SyncControl(model)
     }
         if (model.identity == null) EmptyState(L("Not connected"), L("Tap here to connect to your node and browse your synced files."), Icons.Outlined.CloudOff, onClick = { model.pairing = true })
         // Pull to refresh, as on iOS, instead of a toolbar button.
-        else PullToRefreshBox(isRefreshing = model.refreshingBackups, onRefresh = { model.refreshBackups() }, modifier = Modifier.fillMaxSize()) { Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-            if (source.isEmpty()) Group { sources.forEach { name -> SettingRow(if (name in listOf("Photos", "Files")) L(name) else name, icon = if (name == "Photos") Icons.Outlined.PhotoLibrary else Icons.Outlined.Folder, detail = archives.count { it.name == name }.let { if (it == 0) L("No backups listed") else L("{0} backup folder{1}", it, if (it == 1) "" else "s") }, action = { source = name; model.loadDevices(automatically = true) }) } }
+        else PullToRefreshBox(isRefreshing = model.refreshingBackups, onRefresh = { model.refreshBackups() }, modifier = Modifier.fillMaxSize()) { Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 12.dp, bottom = 24.dp)) {
+            if (source.isEmpty()) InsetSection { sources.forEachIndexed { index, name ->
+                if (index > 0) InsetDivider(start = 52)
+                SyncedNavigationRow(syncedSourceName(name), icon = when (name) { "Photos" -> Icons.Outlined.PhotoLibrary; "Files" -> Icons.Outlined.Folder; else -> Icons.Outlined.Layers }, detail = archives.count { it.name == name }.let { if (it == 0) L("No backups listed") else L("{0} backup folder{1}", it, if (it == 1) "" else "s") }, action = { source = name; model.loadDevices(automatically = true) }) } }
             else {
                 SyncedSourceStatus(model, source)
                 val selected = archives.filter { it.name == source }
-                if (selected.isEmpty()) EmptyState(L("No {0} backups listed", if (source in listOf("Photos", "Files")) L(source) else source), L("Pull to refresh copies saved on your node. To start copying from this phone, open Auto sync in Settings."), if (source == "Photos") Icons.Outlined.PhotoLibrary else Icons.Outlined.Folder)
-                else Group { selected.forEach { folder ->
+                if (selected.isEmpty()) EmptyState(L("No {0} backups listed", syncedSourceName(source)), L("Pull to refresh copies saved on your node. To start copying from this phone, open Auto sync in Settings."), if (source == "Photos") Icons.Outlined.PhotoLibrary else Icons.Outlined.Folder)
+                else InsetSection { selected.sortedWith(compareBy<DriveObject> {
+                    val root = if (it.parent.endsWith("/iOS")) parentOf(it.parent) else it.parent
+                    root != model.settings().getString("root", "")
+                }.thenBy { it.parent.endsWith("/iOS") }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.path }).forEachIndexed { index, folder ->
+                    if (index > 0) InsetDivider(start = 52)
                     val root = if (folder.parent.endsWith("/iOS")) parentOf(folder.parent) else folder.parent
-                    val device = model.devices.firstOrNull { it.optString("sync_root") == root }?.optString("label") ?: root.substringAfterLast('/')
+                    val thisDevice = root == model.settings().getString("root", "")
+                    val device = if (thisDevice) model.identity?.label.orEmpty() else model.devices.firstOrNull { it.optString("sync_root") == root }?.optString("label").orEmpty()
+                    val deviceName = device.ifBlank { root.substringAfterLast('/') }
+                    val detail = when {
+                        thisDevice -> L("This device")
+                        folder.parent.endsWith("/iOS") -> L("Earlier backup · iOS/{0}", L(source))
+                        source in listOf("Photos", "Files") -> syncedSourceName(source)
+                        else -> source
+                    }
                     // A phone that is gone should be able to take its backups
                     // with it. Revoking its access deliberately does not,
                     // because the copies belong to the person rather than to
                     // the phone that sent them -- so this is where they go, on
                     // the same trash-then-purge terms as any other delete.
                     SwipeToReveal(L("Delete"), { discard = folder }, enabled = !model.busy) {
-                        SettingRow(device, icon = Icons.Outlined.Folder, detail = if (root == model.settings().getString("root", "")) L("This device") else source, action = { archive = folder.path })
+                        SyncedNavigationRow(deviceName, icon = Icons.Outlined.Folder, detail = detail, action = { archive = folder.path })
                     }
                 } }
             }
@@ -316,25 +383,77 @@ import java.util.Date
         L("Move to Backup Trash"), { model.mutate("object_trash", "backups", mapOf("path" to folder.path), folder) }, dismiss)
 }
 
-/** The top of a Synced source page, laid out as on iOS: the overall sync state heads one section holding this source's latest backup and status. */
+private fun syncedSourceName(source: String): String = when (source) {
+    "Photos" -> L("Photos")
+    "Files" -> L("Android Files")
+    else -> source
+}
+
+/** Source state stays above the card; progress belongs in the Status row. */
 @Composable private fun SyncedSourceStatus(model: AppModel, source: String) {
     val credential = model.identity ?: return
+    if (source !in listOf("Photos", "Files")) return
     var tick by remember { mutableIntStateOf(0) }
     LaunchedEffect(source) { while (true) { delay(1000); tick++ } }
     val prefs = remember(tick, credential.scope) { model.settings() }
     val latest = prefs.getLong("latest-$source", 0)
     val enableSync = rememberSyncEnableAction(model)
-    Group(if (prefs.getBoolean(source, false)) L("Auto sync is on.") else L("Auto sync is off."),
-        footer = if (source in listOf("Photos", "Files")) "" else L("Your node automatically saves and shares new backups with your other nodes.")) {
-        SettingRow(if (source == "Photos") L("Latest photo backed up") else L("Latest file backed up"),
-            if (latest == 0L) L("Nothing yet") else DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(latest)), valueLines = 2)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) { SettingRow(L("Status"), backupStatus(prefs, source), valueLines = 4) }
-            if (credential.transport != "legacy" && source in listOf("Photos", "Files") && !prefs.getBoolean(source, false)) {
-                TextButton(onClick = { enableSync(source) }, modifier = Modifier.padding(end = 8.dp)) { Text(L("Turn on")) }
+    InsetSection(if (prefs.getBoolean(source, false)) L("Auto sync is on.") else L("Auto sync is off.")) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(if (source == "Photos") L("Latest photo backed up") else L("Latest file backed up"), style = MaterialTheme.typography.bodyLarge)
+            Text(if (latest == 0L) L("Nothing yet") else DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(latest)),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        InsetDivider()
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(L("Status"), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+            Row(Modifier.weight(2f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(backupStatus(prefs, source), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End)
+                if (credential.transport != "legacy" && !prefs.getBoolean(source, false)) {
+                    TextButton(onClick = { enableSync(source) }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text(L("Turn on")) }
+                }
             }
         }
         prefs.getString("error-$source", null)?.let { Note(it, error = true) }
+    }
+}
+
+/** Shared inset section geometry for Settings and Synced. */
+@Composable internal fun InsetSection(title: String = "", helpMessage: String? = null, separated: Boolean = false, emphasizedHeader: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+    var showingHelp by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
+        if (title.isNotEmpty()) Row(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, style = if (emphasizedHeader) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (helpMessage != null) Icon(Icons.Outlined.Info, L("About {0}", title),
+                Modifier.padding(start = 2.dp).size(28.dp).clickable(role = androidx.compose.ui.semantics.Role.Button) { showingHelp = true }.padding(5.dp),
+                tint = MaterialTheme.colorScheme.primary)
+        }
+        Surface(shape = RoundedCornerShape(if (emphasizedHeader) 20.dp else 16.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+            Column(Modifier.fillMaxWidth()) {
+                if (separated) Separated(endInset = 16.dp) { content() } else content()
+            }
+        }
+    }
+    if (showingHelp && helpMessage != null) AlertDialog(onDismissRequest = { showingHelp = false }, title = { Text(title) },
+        text = { Text(helpMessage) }, confirmButton = { TextButton(onClick = { showingHelp = false }) { Text(L("OK")) } })
+}
+
+@Composable private fun InsetDivider(start: Int = 16) {
+    HorizontalDivider(Modifier.padding(start = start.dp, end = 16.dp), thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+}
+
+@Composable private fun SyncedNavigationRow(title: String, icon: ImageVector, detail: String, action: () -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).clickable(onClick = action).padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Icon(icon, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.outline)
     }
 }
 
@@ -343,28 +462,50 @@ import java.util.Date
  * (with a spinner while a pass runs), the newest item backed up, how many copies
  * are saved, and when a pass last completed.
  */
+/** Match SwiftUI's adaptive labeled rows: long values move below their label. */
+@Composable private fun AutoSyncValueRow(title: String, value: String, running: Boolean = false, path: Boolean = false, stacked: Boolean = false) {
+    val style = MaterialTheme.typography.bodyLarge
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    BoxWithConstraints(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 12.dp)) {
+        val titleWidth = measurer.measure(AnnotatedString(title), style = style, softWrap = false).size.width
+        val valueWidth = measurer.measure(AnnotatedString(value), style = style, softWrap = false).size.width
+        val available = with(density) { maxWidth.toPx() }
+        val gap = with(density) { (if (running) 40.dp else 16.dp).toPx() }
+        val secondary = MaterialTheme.colorScheme.onSurfaceVariant
+        if (stacked || titleWidth + valueWidth + gap > available) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(title, style = style)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (running) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                    Text(value, style = style, color = secondary, maxLines = if (path) 1 else Int.MAX_VALUE,
+                        overflow = if (path) TextOverflow.MiddleEllipsis else TextOverflow.Clip)
+                }
+            }
+        } else {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Text(title, style = style)
+                Spacer(Modifier.weight(1f))
+                if (running) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                Text(value, style = style, color = secondary, textAlign = TextAlign.End)
+            }
+        }
+    }
+}
+
 @Composable private fun SourceStatus(model: AppModel, source: String, enabled: Boolean) {
     val credential = model.identity ?: return
     var tick by remember { mutableIntStateOf(0) }
     LaunchedEffect(source) { while (true) { delay(1000); tick++ } }
     val prefs = remember(tick, credential.scope) { model.settings() }
-    val running = enabled && model.backupsRunning
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(L("Status"), style = MaterialTheme.typography.bodyLarge)
-        Spacer(Modifier.width(16.dp).weight(1f))
-        if (running) { CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp); Spacer(Modifier.width(8.dp)) }
-        Text(backupStatus(prefs, source), color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodyLarge, textAlign = androidx.compose.ui.text.style.TextAlign.End, maxLines = 4)
-    }
+    AutoSyncValueRow(L("Status"), backupStatus(prefs, source), running = enabled && model.backupsRunning)
     val latest = prefs.getLong("latest-$source", 0)
-    SettingRow(if (source == "Photos") L("Latest photo backed up") else L("Latest file backed up"),
-        if (latest == 0L) L("Nothing yet") else DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(latest)), valueLines = 2)
-    // Counted from the receipts themselves: a count written at the end of a pass
-    // read 0 on a phone whose passes had not finished, over thousands of receipts.
+    AutoSyncValueRow(if (source == "Photos") L("Latest photo backed up") else L("Latest file backed up"),
+        if (latest == 0L) L("Nothing yet") else DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(latest)), stacked = true)
     val receiptPrefix = "receipt-g${ContentReset.generation(model.context, credential)}-$source-"
-    SettingRow(L("Saved"), prefs.all.keys.count { it.startsWith(receiptPrefix) }.toString())
+    AutoSyncValueRow(L("Saved"), prefs.all.keys.count { it.startsWith(receiptPrefix) }.toString())
     val completed = prefs.getLong("completed-$source", 0)
-    if (completed != 0L) SettingRow(L("Last completed"), android.text.format.DateUtils.getRelativeTimeSpanString(completed, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS).toString())
+    if (completed != 0L) AutoSyncValueRow(L("Last completed"), android.text.format.DateUtils.getRelativeTimeSpanString(completed, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS).toString())
     prefs.getString("error-$source", null)?.let { Note(it, error = true) }
 }
 
@@ -376,7 +517,6 @@ import java.util.Date
     var files by remember { mutableStateOf(prefs.getBoolean("Files", false)) }
     var wifi by remember { mutableStateOf(prefs.getBoolean("wifi", true)) }
     var folders by remember { mutableStateOf(prefs.getStringSet("folders", emptySet()).orEmpty().toSet()) }
-    var help by remember { mutableStateOf("") }
     fun schedule() { Backups.schedule(model.context, credential, true) }
     var locations by remember { mutableStateOf(ContextCompat.checkSelfPermission(model.context, Manifest.permission.ACCESS_MEDIA_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED) }
     val enableSync = rememberSyncEnableAction(model) {
@@ -395,51 +535,46 @@ import java.util.Date
     } }
     val root = prefs.getString("root", "/Phone sync ${credential.scope.take(16)}").orEmpty()
     Column { PageBar(L("Auto sync"), back) { SyncControl(model, enabled = photos || files) }
-        Column(Modifier.verticalScroll(rememberScrollState())) {
-            Group(L("Photos"), help = { help = "Photos" }) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(top = 12.dp, bottom = 24.dp)) {
+            InsetSection(L("Photos"), L("Copies existing and future allowed photos and videos, with their originals. Original media may include location metadata."), separated = true, emphasizedHeader = true) {
                 ToggleRow(L("Sync photos and videos"), photos) { if (it) enableSync("Photos") else { photos = false; prefs.edit().putBoolean("Photos", false).putBackupStatus("Photos", "Sync is off.").remove("error-Photos").commit(); Backups.schedule(model.context, credential) } }
                 if (Build.VERSION.SDK_INT >= 34 && photos && ContextCompat.checkSelfPermission(model.context, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) == android.content.pm.PackageManager.PERMISSION_GRANTED && ContextCompat.checkSelfPermission(model.context, Manifest.permission.READ_MEDIA_IMAGES) != android.content.pm.PackageManager.PERMISSION_GRANTED) Note(L("Only selected photos can sync"), error = true)
                 if (photos && !locations) {
                     Note(L("Photo locations are removed from backups until LifeDrive may read them."), error = true)
-                    ActionRow(L("Allow photo locations")) { locationPermission.launch(Manifest.permission.ACCESS_MEDIA_LOCATION) }
+                    SettingsListRow(L("Allow photo locations"), accent = true, action = { locationPermission.launch(Manifest.permission.ACCESS_MEDIA_LOCATION) })
                 }
-                ActionRow(L("Photo access in Android Settings")) { model.context.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${model.context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                SettingsListRow(L("Photo access in Android Settings"), accent = true, action = { model.context.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${model.context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) })
                 SourceStatus(model, "Photos", photos)
             }
-            Group(L("Android Files"), help = { help = "Files" }) {
+            InsetSection(L("Android Files"), L("Includes files in selected folders and their subfolders. Android does not give LifeDrive access to other apps’ private storage."), separated = true, emphasizedHeader = true) {
                 ToggleRow(L("Sync selected folders"), files) { if (it) enableSync("Files") else { files = false; prefs.edit().putBoolean("Files", false).putBackupStatus("Files", "Sync is off.").remove("error-Files").commit(); Backups.schedule(model.context, credential) } }
                 folders.forEach { uri -> Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Outlined.Folder, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primary); Spacer(Modifier.width(14.dp))
                     Text(DocumentFile.fromTreeUri(model.context, Uri.parse(uri))?.name ?: L("Folder"), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
                     IconButton(onClick = { folders = folders - uri; prefs.edit().putStringSet("folders", folders).commit(); Backups.stop(model.context, credential); Backups.schedule(model.context, credential) }) { Icon(Icons.Outlined.RemoveCircleOutline, L("Stop syncing this folder"), tint = MaterialTheme.colorScheme.error) }
                 } }
-                ActionRow(L("Choose folders…")) { picker.launch(null) }
+                SettingsListRow(L("Choose folders…"), accent = true, action = { picker.launch(null) })
                 SourceStatus(model, "Files", files)
             }
-            Group(L("Auto sync on")) {
+            InsetSection(L("Auto sync on"), emphasizedHeader = true) {
                 ToggleRow(L("Wi-Fi only"), wifi) { wifi = it; prefs.edit().putBoolean("wifi", it).commit(); Backups.stop(model.context, credential); Backups.schedule(model.context, credential) }
             }
-            Group(L("Destination")) {
-                SettingRow(L("User"), model.profile.optString("display_name").ifEmpty { "—" })
-                SettingRow(L("This device"), credential.label)
+            InsetSection(L("Destination"), separated = true, emphasizedHeader = true) {
+                AutoSyncValueRow(L("User"), model.profile.optString("display_name").ifEmpty { "—" })
+                AutoSyncValueRow(L("This device"), credential.label)
                 // Truncated in the middle, as on iOS: the ends of an ID or a path are what tell them apart.
-                SettingRow(L("Node"), credential.node, middleEllipsis = true)
-                SettingRow(L("Photos"), "$root/Photos", middleEllipsis = true)
-                SettingRow(L("Files"), "$root/Files", middleEllipsis = true)
+                SettingsListRow(L("Node"), credential.node, middleEllipsis = true)
+                AutoSyncValueRow(L("Photos"), "$root/Photos", path = true)
+                AutoSyncValueRow(L("Android Files"), "$root/Files", path = true)
             }
             Spacer(Modifier.height(16.dp))
         }
     }
-    if (help.isNotEmpty()) AlertDialog(onDismissRequest = { help = "" }, title = { Text(if (help == "Photos") L("Photos") else L("Android Files")) },
-        text = { Text(if (help == "Photos") L("Copies existing and future allowed photos and videos, with their originals. Original media may include location metadata.")
-            else L("Includes files in selected folders and their subfolders. Android does not give LifeDrive access to other apps’ private storage.")) },
-        confirmButton = { TextButton(onClick = { help = "" }) { Text(L("OK")) } })
-
 }
 
 @Composable private fun FilesIntegrationSettings(model: AppModel) {
     var showingHelp by remember { mutableStateOf(false) }
-    Group(L("Files integration")) {
+    InsetSection(L("Files integration")) {
         var enabled by remember(model.identity?.scope) { mutableStateOf(model.settings().getBoolean("provider", false)) }
         ToggleRow(L("Show LifeDrive in Files"), enabled, enabled = !model.busy, help = { showingHelp = true }) { next -> model.exclusive {
             if (next) {

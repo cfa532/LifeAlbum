@@ -44,10 +44,10 @@ import java.time.Instant
     val requests = model.shares.filter { it.optString("kind") == "upload" }
     val shared = model.shares.filter { it.optString("kind") != "upload" }
     Column { PageBar(L("Sharing"), back)
-        PullToRefreshBox(isRefreshing = false, onRefresh = model::loadSharing, modifier = Modifier.fillMaxSize()) { Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        PullToRefreshBox(isRefreshing = false, onRefresh = model::loadSharing, modifier = Modifier.fillMaxSize()) { Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 12.dp, bottom = 24.dp)) {
             val waiting = model.deliveries
             // Only shown while something waits, as on iOS.
-            if (waiting.isNotEmpty()) HelpGroup(L("Needs your approval ({0})", waiting.size), L("Anyone with an upload link can send a file. Nothing reaches your drive until you keep it.")) {
+            if (waiting.isNotEmpty()) InsetSection(L("Needs your approval ({0})", waiting.size), L("Anyone with an upload link can send a file. Nothing reaches your drive until you keep it."), separated = true) {
                 waiting.forEach { row -> Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(row.optString("display_name"), maxLines = 2, style = MaterialTheme.typography.titleSmall)
                     Text(deliveryCaption(model, row), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -62,13 +62,13 @@ import java.time.Instant
                 } }
             }
             // Request links let others send files in, so they sit with the button that makes them.
-            HelpGroup(L("Request links"), L("Let anyone upload files to a folder using a link. Files are saved only after you approve them.")) {
-                ActionRow(L("Ask someone to send you files"), Icons.Outlined.MoveToInbox) { compose = true }
+            InsetSection(L("Request links"), L("Let anyone upload files to a folder using a link. Files are saved only after you approve them."), separated = true) {
+                SettingsListRow(L("Ask someone to send you files"), accent = true, action = { compose = true })
                 LinkList(model, requests) { revoke = it }
             }
-            Group(L("Links you shared")) {
+            InsetSection(L("Links you shared")) {
                 LinkList(model, shared) { revoke = it }
-                if (shared.isEmpty()) SettingRow(L("No links yet"))
+                if (shared.isEmpty()) SettingsListRow(L("No links yet"))
             }
         } }
     }

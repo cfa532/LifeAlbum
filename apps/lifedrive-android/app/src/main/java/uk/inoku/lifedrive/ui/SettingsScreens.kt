@@ -60,7 +60,7 @@ import java.util.Date
                 InsetSection(L("This phone")) {
                     SettingsListRow(L("Device name"), identity?.label ?: "—", action = if (identity != null) {{ editor = "Device name" }} else null)
                     InsetDivider()
-                    SettingsListRow(L("Node"), identity?.node ?: "—", middleEllipsis = true)
+                    NodeIdentityRow(model, identity?.node)
                     if (identity != null) {
                         if (identity.transport != "legacy") {
                             InsetDivider()
@@ -139,17 +139,31 @@ import java.util.Date
     }, dismiss = { editor = "" })
 }
 
+/** Copy the complete ID on long press without changing its compact appearance. */
+@Composable private fun NodeIdentityRow(model: AppModel, node: String?) {
+    SettingsListRow(L("Node"), node?.takeIf { it.isNotBlank() } ?: "—", middleEllipsis = true,
+        onLongClick = if (!node.isNullOrBlank()) {{
+            model.context.getSystemService(ClipboardManager::class.java)
+                .setPrimaryClip(ClipData.newPlainText(L("Node"), node))
+            model.toast = L("Copied")
+        }} else null)
+}
+
 /** Settings uses plain labels, trailing values and inset separators like the iOS form. */
 @Composable internal fun SettingsListRow(title: String, value: String = "", navigation: Boolean = false,
     accent: Boolean = false, destructive: Boolean = false, enabled: Boolean = true,
-    middleEllipsis: Boolean = false, action: (() -> Unit)? = null) {
+    middleEllipsis: Boolean = false, onLongClick: (() -> Unit)? = null, action: (() -> Unit)? = null) {
     val titleColor = when {
         destructive -> MaterialTheme.colorScheme.error
         accent -> MaterialTheme.colorScheme.primary
         else -> MaterialTheme.colorScheme.onSurface
     }.let { if (enabled) it else it.copy(alpha = 0.38f) }
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
-        .then(if (action != null) Modifier.clickable(enabled = enabled, onClick = action) else Modifier)
+        .then(when {
+            onLongClick != null -> Modifier.combinedClickable(enabled = enabled, onLongClickLabel = L("Copy"), onLongClick = onLongClick, onClick = { action?.invoke() })
+            action != null -> Modifier.clickable(enabled = enabled, onClick = action)
+            else -> Modifier
+        })
         .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = titleColor)
@@ -563,7 +577,7 @@ private fun syncedSourceName(source: String): String = when (source) {
                 AutoSyncValueRow(L("User"), model.profile.optString("display_name").ifEmpty { "—" })
                 AutoSyncValueRow(L("This device"), credential.label)
                 // Truncated in the middle, as on iOS: the ends of an ID or a path are what tell them apart.
-                SettingsListRow(L("Node"), credential.node, middleEllipsis = true)
+                NodeIdentityRow(model, credential.node)
                 AutoSyncValueRow(L("Photos"), "$root/Photos", path = true)
                 AutoSyncValueRow(L("Android Files"), "$root/Files", path = true)
             }

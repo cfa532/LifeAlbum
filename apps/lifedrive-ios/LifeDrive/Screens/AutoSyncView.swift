@@ -82,7 +82,8 @@ struct AutoSyncView: View {
                 LabeledContent(L("User"), value: currentUserName)
                 LabeledContent(L("This device"), value: model.identity?.label ?? sync.deviceName)
                 LabeledContent(L("Node"), value: nodeID)
-                    .lineLimit(1).truncationMode(.middle).textSelection(.enabled)
+                    .lineLimit(1).truncationMode(.middle)
+                    .copyNodeIDOnLongPress(nodeID)
                 ForEach(SyncSource.allCases) { source in
                     LabeledContent(source.name, value: sync.sourceDestination(source))
                         .lineLimit(1).truncationMode(.middle).textSelection(.enabled)

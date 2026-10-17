@@ -88,7 +88,7 @@ struct SettingsView: View {
                 LabeledContent(L("Node"), value: model.identity?.nodeID ?? "—")
                     .lineLimit(1)
                     .truncationMode(.middle)
-                    .textSelection(.enabled)
+                    .copyNodeIDOnLongPress(model.identity?.nodeID)
                 if let identity = model.identity {
                     NavigationLink(L("Auto sync")) {
                         AutoSyncView(sync: model.autoSync, nodeID: identity.nodeID)
@@ -475,5 +475,29 @@ struct SettingsInfoHeader: View {
         } message: {
             Text(message)
         }
+    }
+}
+
+private struct NodeIDCopyModifier: ViewModifier {
+    @EnvironmentObject private var model: AppModel
+    let nodeID: String?
+
+    private func copy() {
+        guard let nodeID, !nodeID.isEmpty else { return }
+        UIPasteboard.general.string = nodeID
+        model.showToast(L("Copied"))
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .contentShape(Rectangle())
+            .onLongPressGesture(perform: copy)
+            .accessibilityAction(named: Text(L("Copy")), copy)
+    }
+}
+
+extension View {
+    func copyNodeIDOnLongPress(_ nodeID: String?) -> some View {
+        modifier(NodeIDCopyModifier(nodeID: nodeID))
     }
 }

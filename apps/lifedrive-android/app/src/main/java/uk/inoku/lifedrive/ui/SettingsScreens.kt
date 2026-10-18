@@ -153,7 +153,7 @@ import java.util.Date
 /** Settings uses plain labels, trailing values and inset separators like the iOS form. */
 @Composable internal fun SettingsListRow(title: String, value: String = "", navigation: Boolean = false,
     accent: Boolean = false, destructive: Boolean = false, enabled: Boolean = true,
-    middleEllipsis: Boolean = false, onLongClick: (() -> Unit)? = null, action: (() -> Unit)? = null) {
+    middleEllipsis: Boolean = false, onLongClick: (() -> Unit)? = null, icon: ImageVector? = null, action: (() -> Unit)? = null) {
     val titleColor = when {
         destructive -> MaterialTheme.colorScheme.error
         accent -> MaterialTheme.colorScheme.primary
@@ -167,6 +167,7 @@ import java.util.Date
         })
         .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        if (icon != null) Icon(icon, null, Modifier.size(24.dp), tint = titleColor)
         Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = titleColor)
         if (value.isNotEmpty()) {
             Text(value, Modifier.weight(1.4f), textAlign = TextAlign.End, style = MaterialTheme.typography.bodyLarge,
@@ -284,7 +285,7 @@ import java.util.Date
         PullToRefreshBox(isRefreshing = false, onRefresh = model::loadDevices, modifier = Modifier.fillMaxSize()) { Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 12.dp, bottom = 24.dp)) {
             if (model.identity?.admin == true && model.members.isNotEmpty()) InsetSection(L("People on this node"), separated = true) { model.members.forEach { SettingsListRow(it.optString("display_name", L("User")), L(it.optString("state"))) } }
             InsetSection(separated = true) {
-                SettingsListRow(L("Pair a browser"), navigation = true, action = browser)
+                SettingsListRow(L("Pair a browser"), navigation = true, accent = true, action = browser)
                 if (model.identity?.manager == true) SettingsListRow(L("Pair another device"), accent = true, enabled = !model.busy, action = { invite("devices.invite") })
                 if (model.identity?.admin == true) SettingsListRow(L("Invite another user"), accent = true, enabled = !model.busy, action = { invite("household.invite") })
             }
@@ -320,17 +321,16 @@ import java.util.Date
             try { code = browserCode(text, model.identity ?: error(L("Pair this phone first"))); scanning = false }
             catch (e: Exception) { scanning = false; model.message = e.message }
         } else Column(Modifier.verticalScroll(rememberScrollState()).padding(top = 12.dp, bottom = 24.dp)) {
-            InsetSection(L("Open LifeDrive on your computer"), L("This address opens your node in a browser so you can pair the computer with your personal drive. For a local node address, the computer must be on the same network."), separated = true) {
+            InsetSection(L("Open LifeDrive on your computer"), separated = true) {
                 if (address.isEmpty()) Note(L("Finding your node…")) else {
                     Text(address, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
-                    SettingsListRow(L("Copy browser URL"), accent = true, action = { model.context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(L("LifeDrive"), address)); model.toast = L("Copied") })
-                    SettingsListRow(L("Share browser URL"), accent = true, action = { shareText(model.context, address) })
+                    SettingsListRow(L("Copy browser URL"), accent = true, icon = Icons.Outlined.ContentCopy, action = { model.context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(L("LifeDrive"), address)); model.toast = L("Copied") })
+                    SettingsListRow(L("Share browser URL"), accent = true, icon = Icons.Outlined.Share, action = { shareText(model.context, address) })
                 }
             }
             Button(onClick = { scanning = true }, Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 8.dp)) {
                 Icon(Icons.Outlined.QrCodeScanner, null, Modifier.size(ButtonDefaults.IconSize)); Spacer(Modifier.width(ButtonDefaults.IconSpacing)); Text(L("Scan browser QR code"))
             }
-            SettingsHelp(L("Scan browser QR code"), L("Open the address in your browser, then scan its QR code here and approve. The browser receives its own removable session for your personal drive."), Modifier.padding(horizontal = 32.dp))
         }
     }
     code?.let { values -> AlertDialog(onDismissRequest = { code = null }, title = { Text(L("Pair {0}?", values["label"])) },

@@ -55,14 +55,14 @@ struct BrowserPairingView: View {
             Section(L("Open LifeDrive on your computer")) {
                 if let address {
                     Text(address.absoluteString).textSelection(.enabled)
-                    Button(copied ? L("Copied") : L("Copy browser URL")) {
+                    Button {
                         UIPasteboard.general.url = address
                         copied = true
+                    } label: {
+                        Label(copied ? L("Copied") : L("Copy browser URL"), systemImage: "doc.on.doc")
+                            .labelStyle(.titleAndIcon)
                     }
                     ShareLink(L("Share browser URL"), item: address)
-                    if let node, LifeDrive.isHouseholdAddress(node) {
-                        SettingsInfoHeader(title: L("Open LifeDrive on your computer"), message: L("This address opens your node in a browser so you can pair the computer with your personal drive. For a local node address, the computer must be on the same network."))
-                    }
                 } else if locating {
                     ProgressView(L("Finding your node…"))
                 } else {
@@ -84,8 +84,6 @@ struct BrowserPairingView: View {
                 .controlSize(.large)
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets())
-            } header: {
-                SettingsInfoHeader(title: L("Scan browser QR code"), message: L("Open the address in your browser, then scan its QR code here and approve. The browser receives its own removable session for your personal drive."))
             }
         }
         .navigationTitle(L("Pair a browser"))

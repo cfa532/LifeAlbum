@@ -65,6 +65,7 @@ struct DevicesView: View {
             }
             Section {
                 NavigationLink(L("Pair a browser")) { BrowserPairingView() }
+                    .foregroundStyle(Color.accentColor)
                 Button(L("Pair another device")) { invite("devices.invite") }
                 if model.identity?.household?.administrator == true { Button(L("Invite another user")) { invite("household.invite") } }
             }

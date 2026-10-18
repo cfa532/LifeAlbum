@@ -629,10 +629,8 @@ class AppModel(val context: Context) {
                 delay(4000)
                 if (isForeground && !NodeConnection.offline) loadDevices(automatically = true)
             }
-            // The other device scanned the code: say so, whatever page this phone is on.
-            if (identity?.scope == expected) pendingDevices.firstOrNull()?.let { request ->
-                toast = L("“{0}” wants to join. Confirm it with match code {1}.", request.optString("label", L("New device")), request.optString("verification_code"))
-            }
+            // No toast when the request arrives: the approve dialog appears on whatever
+            // page this phone is on, and a toast only repeated it.
         }
     }
     /** Approves a device waiting in the queue, from the floating button or from My devices. */

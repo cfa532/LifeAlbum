@@ -335,12 +335,8 @@ final class AppModel: ObservableObject {
                 do { try await Task.sleep(for: .seconds(4)) } catch { return }
                 if self.isForeground && !NodeConnection.shared.offline { self.loadDevices(automatically: true) }
             }
-            // The other device scanned the code: say so, whatever page this phone is on.
-            if let self, self.sameDevice(as: expected), let request = self.pendingDevices.first {
-                self.showToast(L("“{0}” wants to join. Confirm it with match code {1}.",
-                                 request["label"]?.stringValue ?? L("New device"),
-                                 request["verification_code"]?.stringValue ?? ""), duration: .seconds(8))
-            }
+            // No toast when the request arrives: the floating Approve prompt appears
+            // on whatever page this phone is on, and a toast only repeated it.
         }
     }
 

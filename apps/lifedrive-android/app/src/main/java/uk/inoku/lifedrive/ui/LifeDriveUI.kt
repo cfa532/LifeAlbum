@@ -274,8 +274,15 @@ import java.io.File
 }
 @Composable fun ToggleRow(title: String, checked: Boolean, enabled: Boolean = true, help: (() -> Unit)? = null, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onChange).padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-        if (help != null) IconButton(onClick = help) { Icon(Icons.Outlined.Info, L("About {0}", title)) }
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodyLarge)
+            if (help != null) Box(
+                Modifier.padding(start = 4.dp).size(28.dp).clickable(role = Role.Button, onClick = help),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Outlined.Info, L("About {0}", title), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+            }
+        }
         Switch(checked, null, enabled = enabled)
     }
 }

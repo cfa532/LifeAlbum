@@ -159,8 +159,12 @@ struct SettingsView: View {
                             Text(L("Show LifeDrive in Apple Files"))
                             Button { showingFilesInfo = true } label: {
                                 Image(systemName: "info.circle")
+                                    .font(.system(size: 16))
+                                    .foregroundStyle(Color.accentColor)
+                                    .frame(width: 28, height: 28)
+                                    .contentShape(Rectangle())
                             }
-                            .buttonStyle(.borderless)
+                            .buttonStyle(.plain)
                             .accessibilityLabel(L("Files integration"))
                         }
                     }

@@ -76,6 +76,8 @@ configuration or credentials were added to the source tree.
 Phone setup prefills the display name with English **Owner** in every interface
 language and the device name with
 Android's reported model (for example, **Pixel 10a**). Both remain editable.
+An invitation that creates another user (a household invitation) sends **user1**
+instead of the untouched **Owner** default, so the new user is not a second Owner.
 The owner name is required before pairing, and a blank device name uses the model
 default. QR scanning uses the bundled ML Kit model,
 with a 1920×1080 capture preference, tap-to-focus, pinch-to-zoom, automatic zoom

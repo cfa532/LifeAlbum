@@ -21,6 +21,13 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
+/** The setup screen cannot know what an invitation is for until it is read, so it always prefills
+ *  [DEFAULT_PAIRING_USER_NAME]. An invitation that creates another user on a node that already has an Owner
+ *  must not leave that user named Owner too, so [HouseholdClient.pair] swaps in [DEFAULT_INVITED_USER_NAME]
+ *  when the prefilled name was not changed. */
+const val DEFAULT_PAIRING_USER_NAME = "Owner"
+const val DEFAULT_INVITED_USER_NAME = "user1"
+
 /** Model only: no personal device name, serial number, or extra permission. */
 fun defaultPairingDeviceName(): String = Build.MODEL.orEmpty()
     .filterNot { it.isISOControl() }.trim().take(60)
@@ -132,6 +139,7 @@ class HouseholdClient(val credential: Credential, private val context: Context) 
             check(text.toByteArray().size < 65536) { L("Invitation is too large") }
             val invite = CompactIdentity.expand(JSONObject(text))
             val kind = invite.optString("type")
+            val userName = if (kind == "lifedrive-household-invite" && ownerName == DEFAULT_PAIRING_USER_NAME) DEFAULT_INVITED_USER_NAME else ownerName
             // A key-auth identity file names the device it was made for ("Primary browser"). On this phone,
             // Settings should show the name typed while pairing, as it does for a household device.
             if (kind == "lifedrive-device-identity") return LegacySession.install(context, invite.put("label", label.trim().ifBlank { defaultPairingDeviceName() }.take(80)))
@@ -155,7 +163,7 @@ class HouseholdClient(val credential: Credential, private val context: Context) 
             store.save(pending, account)
             val client = HouseholdClient(pending, context)
             val op = when (kind) { "lifedrive-node-setup" -> "setup.claim"; "lifedrive-household-invite" -> "member.accept"; else -> "devices.request_binding" }
-            var result = client.call(op, mapOf("request_id" to id, "secret" to secret, "display_name" to ownerName, "label" to deviceLabel, "platform" to "android"))
+            var result = client.call(op, mapOf("request_id" to id, "secret" to secret, "display_name" to userName, "label" to deviceLabel, "platform" to "android"))
             withTimeout(600_000) {
                 while (kind == "lifedrive-user-identity" && !result.has("user_id")) {
                     waiting(result.optString("verification_code")); delay(3000)

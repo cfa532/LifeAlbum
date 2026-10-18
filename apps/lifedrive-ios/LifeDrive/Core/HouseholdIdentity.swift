@@ -95,6 +95,14 @@ final class HouseholdTLS: NSObject, URLSessionDelegate, URLSessionTaskDelegate, 
     }
 }
 
+/// The setup screen cannot know what an invitation is for until it is read, so it
+/// always prefills `defaultPairingUserName`. An invitation that creates another
+/// user on a node that already has an Owner must not leave that user named Owner
+/// too, so `HouseholdClient.pair` swaps in `defaultInvitedUserName` when the
+/// prefilled name was not changed.
+let defaultPairingUserName = "Owner"
+let defaultInvitedUserName = "user1"
+
 actor HouseholdClient {
     static let reads: URLSession = {
         let config = URLSessionConfiguration.ephemeral
@@ -292,7 +300,7 @@ actor HouseholdClient {
 
     /// `waiting` reports the match code while this device sits in the approval
     /// queue, so the screen can show it and say what it is for.
-    static func pair(data: Data, displayName: String, label: String, recoverySecret: String = "",
+    static func pair(data: Data, displayName requestedName: String, label: String, recoverySecret: String = "",
                      waiting: @MainActor @Sendable (String) -> Void = { _ in }) async throws -> DeviceIdentity {
         if let raw = try? JSONSerialization.jsonObject(with: data) as? [String: Any], raw["type"] as? String == "lifedrive-recovery" {
             return try await recover(data: data, secret: recoverySecret, label: label)
@@ -310,6 +318,8 @@ actor HouseholdClient {
               let id = invitation["request_id"] as? String, let secret = invitation["secret"] as? String else {
             throw HouseholdError(L("This is not a valid node or user invitation."))
         }
+        let displayName = kind == "lifedrive-household-invite" && requestedName == defaultPairingUserName
+            ? defaultInvitedUserName : requestedName
         let account = "pending-" + id
         var credential = HouseholdStore.load(account) ?? HouseholdCredential(
             endpoint: endpoint.trimmingCharacters(in: CharacterSet(charactersIn: "/")), fingerprint: fingerprint.lowercased(),

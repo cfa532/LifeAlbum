@@ -14,7 +14,7 @@ struct PairingView: View {
     @State private var choosingFile = false
     @State private var showingInstructions = false
     @State private var scanning = false
-    @State private var displayName = "Owner"
+    @State private var displayName = defaultPairingUserName
     @State private var deviceLabel = defaultPairingDeviceName()
 
     private var hasDisplayName: Bool {

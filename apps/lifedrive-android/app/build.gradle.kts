@@ -17,7 +17,7 @@ android {
         create("googlePlay") {
             dimension = "distribution"
             // Store releases advance independently of the direct package.
-            versionCode = 28
+            versionCode = 29
             versionName = "0.1.24"
         }
         create("direct") {

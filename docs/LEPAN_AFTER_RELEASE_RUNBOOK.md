@@ -2,8 +2,9 @@
 
 How to put a built release in front of users once the installer release described in
 [LIFEDRIVE_NPM_INSTALLER_RELEASE.md](LIFEDRIVE_NPM_INSTALLER_RELEASE.md) is verified.
-`LEPAN_STORE_RELEASE_2026-10-01.md` is the dated log of what was actually submitted;
-this file is the procedure. Facts that change (addresses, versions, IDs) are in the log.
+This file is the procedure. Store history is in `LEPAN_STORE_RELEASE_2026-10-01.md`
+and `LEPAN_STORE_UPLOAD_2026-10-18.md`; the latest backend/web deployment is recorded
+in `LEPAN_DEPLOYMENT_2026-10-18.md`.
 
 ## Rules that apply to every step
 
@@ -47,24 +48,32 @@ npx --yes @inoku/lepan@<version> --upgrade
 ```
 
 Run on the node, from a directory the user owns. Leither is never restarted by the installer.
-On minipc the upgrade also restarted the identity service by itself; gen8 has none.
+On both MiniPC and gen8, the household upgrade restarts only the identity service
+and verifies readiness. Both nodes have an active identity service as of October 18.
 
-- **minipc** (publisher; holds the publisher key): `ssh pi@ksbox`. The upgrade also
+- **minipc** (holds the retained application publishing key): `ssh minipc` uses
+  the configured public connection; `ksbox` was unreachable during the October 18
+  deployment. The upgrade also
   republishes the application, which every other node then syncs. Check
-  `http://127.0.0.1:8080/entry?aid=<app>&ver=last&entry=health` reports the new
+  `http://127.0.0.1:<ServicePort>/entry?aid=<app>&ver=last&entry=health` reports the new
   `server_version`.
-- **gen8** (key-auth node): resolve a fresh address first (`nslookup gen8.leither.uk`), then
+- **gen8** (original application publication node): use the configured `ssh gen8`
+  connection when available. For its public connection, resolve a fresh address
+  first (`nslookup gen8.leither.uk`), then
   `ssh -p 220 -o HostKeyAlias='[gen8.leither.uk]:220' pi@<ip>`. `npx` is not on a
   non-interactive PATH there; Node is under nvm, so prefix
-  `PATH=$HOME/.nvm/versions/node/<version>/bin:$PATH`. Leither root `/mnt/2T3/demo`. Loopback
-  and the node's own LAN address do not serve the application, so check health through its
-  public address from outside, on port 8002.
+  `PATH=$HOME/.nvm/versions/node/<version>/bin:$PATH`. Leither root `/mnt/2T3/demo`.
+  Loopback port 8002 served the active application during the October 18 verification;
+  older observations that loopback failed do not describe the current node.
 - **AV1** syncs by itself. Check `http://127.0.0.1:4801/mm/<aid>:last/lifedrive-release.json`.
 - **The upgrade can print a device's private key** (the identity block). Send the output
   to a private file (`umask 077`), read it with the block filtered out
   (`awk '/block below/{skip=1;next} /This block contains/{skip=0} !skip'`), then `shred -u`
   it. A count of "private key" strings in the log is not a valid check.
 - Allow Leither's cache a moment after a publish before reading `ver=last`.
+- Verify `mimei isprovider --mid <app> --json` on installed nodes, the active
+  `:last/lifedrive-release.json`, and matching served web-bundle checksums. A
+  successful `mimei sync` alone does not establish that the active version changed.
 - **Do not use the old package.** `@inoku/lifedrive` is frozen at 0.7.57 and the installer has
   no downgrade guard, so `@inoku/lifedrive@latest --upgrade` would downgrade a newer node.
 

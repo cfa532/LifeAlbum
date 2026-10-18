@@ -1481,5 +1481,7 @@
   "The folder could not be downloaded. Try again.": "フォルダをダウンロードできませんでした。もう一度お試しください。",
   "Node ID": "ノード ID",
   "Enter a valid 27-character node ID.": "有効な27文字のノード IDを入力してください。",
-  "Copy the node ID from Settings on your phone.": "スマートフォンの設定からノード IDをコピーしてください。"
+  "Copy the node ID from Settings on your phone.": "スマートフォンの設定からノード IDをコピーしてください。",
+  "{0} of {1} downloads started.": "{1} 件中 {0} 件のダウンロードを開始しました。",
+  "Move selected items to Backup trash?": "選択した項目をバックアップのゴミ箱に移動しますか？"
 }

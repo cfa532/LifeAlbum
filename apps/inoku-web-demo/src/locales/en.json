@@ -1481,5 +1481,7 @@
   "The folder could not be downloaded. Try again.": "The folder could not be downloaded. Try again.",
   "Node ID": "Node ID",
   "Enter a valid 27-character node ID.": "Enter a valid 27-character node ID.",
-  "Copy the node ID from Settings on your phone.": "Copy the node ID from Settings on your phone."
+  "Copy the node ID from Settings on your phone.": "Copy the node ID from Settings on your phone.",
+  "{0} of {1} downloads started.": "{0} of {1} downloads started.",
+  "Move selected items to Backup trash?": "Move selected items to Backup trash?"
 }

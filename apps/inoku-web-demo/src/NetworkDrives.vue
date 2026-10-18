@@ -3,10 +3,11 @@
 // this works from any network the browser can reach the node from. Linking, renaming and removing
 // a drive is done in a native app; the node refuses a browser those requests.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { ArrowDownWideNarrow, ArrowUpNarrowWide, ChevronRight, Download, Grid2X2, HardDrive, LayoutList, Play, RefreshCw, SlidersHorizontal, X } from "lucide-vue-next";
+import { ArrowDownWideNarrow, ArrowUpNarrowWide, ChevronRight, Download, Grid2X2, HardDrive, LayoutList, Play, RefreshCw, SlidersHorizontal, X, Check, Ellipsis, ArrowLeft, ArrowRight } from "lucide-vue-next";
 import { t, language } from "./i18n";
 import { fileBadge, fileIcon, fileKind, fileVisualClass, formatSize, type Kind } from "./fileVisuals";
 import { canStreamNetworkMedia, browseNetwork, listNetworkDrives, modifiedAt, networkThumbnail, readNetworkFile, type NetworkDrive, type NetworkEntry } from "./networkDrives";
+import { ZipBuilder, ZipTooLarge } from "./zipArchive";
 import FilePagination from "./FilePagination.vue";
 import NetworkMediaPlayer from "./NetworkMediaPlayer.vue";
 
@@ -20,9 +21,42 @@ const loading = ref(false), error = ref("");
 const thumbs = ref<Record<string, string>>({});
 const viewMode = ref<"grid" | "list">("grid");
 const sortBy = ref("Recently modified"), ascending = ref(false);
-const page = ref(1), pageSize = ref(48);
+const page = ref(1), pageSize = ref(50);
 const preview = ref<{ entry: NetworkEntry; kind: Kind; url: string; failure: string; streaming: boolean } | null>(null);
 const busy = ref("");
+const selecting=ref(false),selectedPaths=ref(new Set<string>()),menuPath=ref<string|null>(null),batchBusy=ref(false);
+const selectedEntries=computed(()=>sorted.value.filter(entry=>selectedPaths.value.has(entry.path)));
+const pageSelected=computed(()=>paged.value.length>0&&paged.value.every(entry=>selectedPaths.value.has(entry.path)));
+function clearSelection(){selecting.value=false;selectedPaths.value=new Set();menuPath.value=null}
+function toggleSelection(entry:NetworkEntry){if(batchBusy.value)return;const next=new Set(selectedPaths.value);next.has(entry.path)?next.delete(entry.path):next.add(entry.path);selectedPaths.value=next}
+function selectPage(){const next=new Set(selectedPaths.value);for(const entry of paged.value)pageSelected.value?next.delete(entry.path):next.add(entry.path);selectedPaths.value=next}
+function activate(entry:NetworkEntry){if(batchBusy.value)return;if(selecting.value)toggleSelection(entry);else void open(entry)}
+function saveDownload(blob:Blob,name:string){
+  const url=URL.createObjectURL(blob),link=document.createElement("a");link.href=url;link.download=name;link.style.display="none";document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+}
+async function downloadEntry(current:NetworkDrive,entry:NetworkEntry){
+  busy.value=t("Downloading {0} · {1}%",entry.name,0);
+  if(entry.folder){
+    const zip=new ZipBuilder(),visited=new Set<string>();
+    async function add(folder:NetworkEntry,name:string):Promise<void>{
+      if(visited.has(folder.path))throw new Error(t("Cannot list this folder."));
+      visited.add(folder.path);zip.addDirectory(name,modifiedAt(folder)||Date.now());
+      for(const child of await browseNetwork(current,folder.path,true)){
+        if(!child.path.startsWith(folder.path.replace(/\/$/,"")+"/"))throw new Error(t("Cannot list this folder."));
+        if(child.folder)await add(child,`${name}/${child.name}`);
+        else{busy.value=t("Preparing {0}…",child.name);await zip.addFile(`${name}/${child.name}`,await readNetworkFile(current,child,()=>{}),modifiedAt(child)||Date.now())}
+      }
+    }
+    await add(entry,entry.name);saveDownload(zip.finish(),`${entry.name}.zip`);
+  }else saveDownload(await readNetworkFile(current,entry,(done,total)=>{busy.value=t("Downloading {0} · {1}%",entry.name,Math.round(done/Math.max(1,total)*100))}),entry.name);
+}
+async function downloadSelected(){
+  if(batchBusy.value||busy.value||!drive.value)return;
+  const chosen=[...selectedEntries.value],current=drive.value;if(!chosen.length)return;
+  batchBusy.value=true;let completed=0;
+  try{for(const entry of chosen){try{await downloadEntry(current,entry);completed++}catch(failure){emit("notify",failure instanceof ZipTooLarge?t("This folder is too large for one ZIP file. Download its subfolders separately."):t((failure as Error).message))}}emit("notify",t("{0} of {1} downloads started.",completed,chosen.length))}
+  finally{busy.value="";batchBusy.value=false}
+}
 let run = 0, previewRun = 0, previewAbort: AbortController | undefined;
 
 const kindOf = (entry: NetworkEntry): Kind => entry.folder ? "folder" : fileKind(entry.name);
@@ -41,6 +75,17 @@ const sorted = computed(() => {
     return (compare(a, b) || a.name.localeCompare(b.name, language.value, { numeric: true })) * direction;
   });
 });
+const previewEntries=computed(()=>sorted.value.filter(entry=>!entry.folder));
+function navigatePreview(direction:number){
+  const listing=previewEntries.value,index=listing.findIndex(entry=>entry.path===preview.value?.entry.path);
+  if(index<0||listing.length<2)return;
+  void open(listing[(index+direction+listing.length)%listing.length]!);
+}
+function previewKeydown(event:KeyboardEvent){
+  if(!preview.value)return;
+  if(event.key==="Escape"){event.preventDefault();closePreview()}
+  else if(event.key==="ArrowLeft"||event.key==="ArrowRight"){event.preventDefault();navigatePreview(event.key==="ArrowLeft"?-1:1)}
+}
 const paged = computed(() => sorted.value.slice((page.value - 1) * pageSize.value, page.value * pageSize.value));
 const dateOf = (entry: NetworkEntry) => modifiedAt(entry) ? new Date(modifiedAt(entry)).toLocaleDateString(language.value) : "—";
 
@@ -53,6 +98,7 @@ async function loadDrives() {
 async function loadFolder() {
   const current = drive.value, requested = path.value, mine = ++run;
   if (!current) return;
+  clearSelection();menuPath.value=null;entries.value=[];
   loading.value = true; error.value = "";
   try {
     const listed = await browseNetwork(current, requested);
@@ -79,7 +125,8 @@ async function loadThumbnails(mine: number) {
 }
 function openDrive(next: NetworkDrive) { drive.value = next; path.value = "/"; thumbs.value = {}; void loadFolder(); }
 function navigate(next: string) { path.value = next; void loadFolder(); }
-function leave() { run++; drive.value = null; entries.value = []; thumbs.value = {}; closePreview(); forgetKept(); void loadDrives(); }
+function leave() { clearSelection();run++; drive.value = null; entries.value = []; thumbs.value = {}; closePreview(); forgetKept(); void loadDrives(); }
+watch([pageSize,sortBy,ascending],()=>{page.value=1});
 watch([page, pageSize, sortBy, ascending], () => { void loadThumbnails(run); });
 
 const MIME: Record<string, string> = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", gif: "image/gif", webp: "image/webp", bmp: "image/bmp", avif: "image/avif", svg: "image/svg+xml",
@@ -113,7 +160,7 @@ function closePreview() {
 async function open(entry: NetworkEntry, wholeFile = false) {
   const kind = kindOf(entry);
   if (kind === "folder") return navigate(entry.path);
-  if (!["image", "video", "audio", "pdf"].includes(kind)) return download(entry);
+
   closePreview();
   const abort = previewAbort = new AbortController(), mine = previewRun, key = keyOf(entry);
   // The ref hands back a reactive proxy, never the object stored in it, so a run counter, not
@@ -124,7 +171,7 @@ async function open(entry: NetworkEntry, wholeFile = false) {
   if (held) { kept.delete(key); kept.set(key, held); }
   preview.value = { entry, kind, streaming, url: held?.url ?? "", failure: !streaming && entry.size > previewLimit(kind) ? t("This file is too large to open in the browser. Download it instead.") : "" };
   // The photo loads behind its cover with no spinner or progress; only a failure is shown.
-  if (streaming || held || preview.value.failure) return;
+  if (streaming || held || preview.value.failure || !["image","video","audio","pdf"].includes(kind)) return;
   try {
     const blob = await readNetworkFile(drive.value!, entry, () => {}, abort.signal);
     const shown = current();
@@ -143,29 +190,24 @@ function streamFailed(message: string) {
   else shown.failure = message;
 }
 async function download(entry: NetworkEntry) {
-  if (busy.value) return;
-  busy.value = t("Downloading {0} · {1}%", entry.name, 0);
-  try {
-    const blob = await readNetworkFile(drive.value!, entry, (done, total) => { busy.value = t("Downloading {0} · {1}%", entry.name, Math.round(done / Math.max(1, total) * 100)); });
-    const url = URL.createObjectURL(blob), link = document.createElement("a");
-    link.href = url; link.download = entry.name; document.body.append(link); link.click(); link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 60_000);
-    emit("notify", t("Saved {0}", entry.name));
-  } catch (failure) { emit("notify", t((failure as Error).message)); }
+  if (busy.value||batchBusy.value||!drive.value) return;
+  const current=drive.value;
+  try { await downloadEntry(current,entry);emit("notify",t("Saved {0}",entry.name)); }
+  catch (failure) { emit("notify",failure instanceof ZipTooLarge?t("This folder is too large for one ZIP file. Download its subfolders separately."):t((failure as Error).message)); }
   finally { busy.value = ""; }
 }
-onMounted(loadDrives);
-onBeforeUnmount(() => { run++; closePreview(); forgetKept(); });
+onMounted(()=>{void loadDrives();window.addEventListener("keydown",previewKeydown)});
+onBeforeUnmount(() => { window.removeEventListener("keydown",previewKeydown);run++; closePreview(); forgetKept(); });
 </script>
 
 <template>
-  <section class="page inner-page">
+  <section class="page inner-page" @click="menuPath=null" @keydown.esc="menuPath=null">
     <div class="page-title-row">
       <div>
         <h1>{{ drive ? drive.name : t("Network drives") }}</h1>
         <p>{{ t("Read-only shared folders on your node’s network. Add, rename or remove connections in the mobile app.") }}</p>
       </div>
-      <button v-if="drive" class="secondary-button" @click="leave">{{ t("Network drives") }}</button>
+      <button v-if="drive" :disabled="batchBusy||!!busy" class="secondary-button" @click="leave">{{ t("Network drives") }}</button>
     </div>
     <p v-if="busy" class="field-help" role="status">{{ busy }}</p>
 
@@ -184,14 +226,15 @@ onBeforeUnmount(() => { run++; closePreview(); forgetKept(); });
     <template v-else>
       <div class="browser-heading compact-browser-heading">
         <div class="breadcrumbs">
-          <button class="network-crumb" :title="drive.name" @click="navigate('/')">{{ drive.name }}</button>
+          <button class="network-crumb" :title="drive.name" :disabled="batchBusy||!!busy" @click="navigate('/')">{{ drive.name }}</button>
           <template v-for="segment in segments" :key="segment.path">
             <ChevronRight :size="14" />
-            <button class="network-crumb" :title="segment.name" @click="navigate(segment.path)">{{ segment.name }}</button>
+            <button class="network-crumb" :title="segment.name" :disabled="batchBusy||!!busy" @click="navigate(segment.path)">{{ segment.name }}</button>
           </template>
         </div>
         <div class="browser-tools">
-          <button class="icon-button" :disabled="loading" :aria-label="t('Refresh this folder')" :title="t('Refresh')" @click="loadFolder"><RefreshCw :size="16" :class="{ 'preview-spinner': loading }" /></button>
+          <button class="icon-button" :disabled="loading||batchBusy||!!busy" :aria-label="t('Refresh this folder')" :title="t('Refresh')" @click="loadFolder"><RefreshCw :size="16" :class="{ 'preview-spinner': loading }" /></button>
+          <button class="select-mode-button" :disabled="loading||batchBusy||!!busy" :class="{active:selecting}" @click="selecting?clearSelection():selecting=true">{{selecting?t("Cancel"):t("Select")}}</button>
           <label class="sort-control"><SlidersHorizontal :size="16" />
             <select v-model="sortBy" :aria-label="t('Sort files')">
               <option value="Recently modified">{{ t("Recently modified") }}</option><option value="Name">{{ t("Name") }}</option>
@@ -207,25 +250,29 @@ onBeforeUnmount(() => { run++; closePreview(); forgetKept(); });
           </div>
         </div>
       </div>
+      <div v-if="selecting" class="selection-toolbar"><strong>{{t("{0} selected",selectedEntries.length)}}</strong><button class="text-button" :disabled="batchBusy" @click="selectPage">{{pageSelected?t("Deselect page"):t("Select page")}}</button><span></span><button :disabled="!selectedEntries.length||batchBusy||!!busy" @click="downloadSelected"><Download :size="16"/>{{batchBusy?t("Downloading…"):t("Download")}}</button></div>
       <p v-if="error" class="capacity-error" role="alert">{{ error }}</p>
       <FilePagination v-if="entries.length > 25" :page="page" :page-size="pageSize" :total="entries.length" @page="page = $event" @page-size="pageSize = $event; page = 1" />
       <div v-if="loading && !entries.length" class="empty-state roomy-empty" role="status"><RefreshCw :size="25" class="preview-spinner" /><p>{{ t("Loading this folder…") }}</p></div>
       <div v-else-if="!entries.length && !error" class="empty-state"><h3>{{ t("This folder is empty") }}</h3></div>
       <div v-else-if="viewMode === 'grid'" class="file-grid">
-        <article v-for="entry in paged" :key="entry.path" class="file-card" tabindex="0" @click="open(entry)" @keydown.enter="open(entry)">
+        <article v-for="entry in paged" :key="entry.path" class="file-card" :class="{selected:selectedPaths.has(entry.path),selecting}" tabindex="0" :aria-selected="selecting?selectedPaths.has(entry.path):undefined" @click="activate(entry)" @keydown.enter="activate(entry)" @contextmenu.prevent.stop="!selecting&&!batchBusy&&(menuPath=entry.path)">
           <div class="thumbnail" :class="fileVisualClass(entry.name, kindOf(entry))" :data-file-badge="fileBadge(entry.name, kindOf(entry))">
+            <button v-if="selecting" class="selection-check" :class="{checked:selectedPaths.has(entry.path)}" :disabled="batchBusy" :aria-label="t(selectedPaths.has(entry.path)?'Deselect':'Select')+' '+entry.name" @click.stop="toggleSelection(entry)"><Check v-if="selectedPaths.has(entry.path)" :size="15"/></button>
+            <button v-else class="card-menu visible" :aria-label="t('More actions for {0}',entry.name)" @click.stop="menuPath=menuPath===entry.path?null:entry.path"><Ellipsis :size="18"/></button>
             <img v-if="thumbs[entry.path]" class="content-thumbnail" :src="thumbs[entry.path]" :alt="entry.name" />
             <component :is="fileIcon(entry.name, kindOf(entry))" v-else :size="48" />
             <span v-if="kindOf(entry) === 'video' || kindOf(entry) === 'audio'" class="media-cover-play"><Play :size="21" fill="currentColor" /></span>
           </div>
+          <div v-if="!selecting&&menuPath===entry.path" class="item-action-menu card-action-menu" role="menu" @click.stop="menuPath=null"><button :disabled="batchBusy||!!busy" @click="open(entry)">{{entry.folder?t("Open"):t("Preview")}}</button><button :disabled="batchBusy||!!busy" @click="download(entry)"><Download :size="16"/>{{t("Download")}}</button></div>
           <div class="file-card-copy"><strong>{{ entry.name }}</strong><span>{{ entry.folder ? t("Folder") : formatSize(entry.size) }}</span></div>
         </article>
       </div>
       <div v-else class="file-list">
         <div class="file-list-head"><span>{{ t("Name") }}</span><span>{{ t("Modified") }}</span><span>{{ t("Size") }}</span><span></span></div>
-        <div v-for="entry in paged" :key="entry.path" class="file-row file-row-functional">
-          <button class="row-main-button" @click="open(entry)">
-            <span class="row-name">
+        <div v-for="entry in paged" :key="entry.path" class="file-row file-row-functional" :class="{selected:selectedPaths.has(entry.path)}" @contextmenu.prevent.stop="!selecting&&!batchBusy&&(menuPath=entry.path)">
+          <button class="row-main-button" :aria-pressed="selecting?selectedPaths.has(entry.path):undefined" @click="activate(entry)">
+            <span class="row-name"><span v-if="selecting" class="selection-check inline" :class="{checked:selectedPaths.has(entry.path)}"><Check v-if="selectedPaths.has(entry.path)" :size="13"/></span>
               <span class="row-icon" :class="fileVisualClass(entry.name, kindOf(entry))" :data-file-badge="fileBadge(entry.name, kindOf(entry))">
                 <img v-if="thumbs[entry.path]" class="row-thumbnail" :src="thumbs[entry.path]" :alt="entry.name" />
                 <component :is="fileIcon(entry.name, kindOf(entry))" v-else :size="28" />
@@ -234,6 +281,8 @@ onBeforeUnmount(() => { run++; closePreview(); forgetKept(); });
             </span>
             <span>{{ dateOf(entry) }}</span><span>{{ entry.folder ? t("Folder") : formatSize(entry.size) }}</span><span class="row-status"></span>
           </button>
+          <button v-if="!selecting" class="icon-button row-more" :aria-label="t('More actions for {0}',entry.name)" @click.stop="menuPath=menuPath===entry.path?null:entry.path"><Ellipsis :size="18"/></button>
+          <div v-if="!selecting&&menuPath===entry.path" class="item-action-menu" role="menu" @click.stop="menuPath=null"><button :disabled="batchBusy||!!busy" @click="open(entry)">{{entry.folder?t("Open"):t("Preview")}}</button><button :disabled="batchBusy||!!busy" @click="download(entry)"><Download :size="16"/>{{t("Download")}}</button></div>
         </div>
       </div>
       <FilePagination v-if="entries.length > 25" :page="page" :page-size="pageSize" :total="entries.length" @page="page = $event" @page-size="pageSize = $event; page = 1" />
@@ -252,11 +301,16 @@ onBeforeUnmount(() => { run++; closePreview(); forgetKept(); });
           <div v-if="preview.failure" class="preview-placeholder"><h3>{{ preview.entry.name }}</h3><p>{{ preview.failure }}</p></div>
           <NetworkMediaPlayer v-else-if="preview.streaming && drive" :key="keyOf(preview.entry)" :drive="drive" :entry="preview.entry" :poster="thumbs[preview.entry.path]" :audio="preview.kind === 'audio'" @failure="streamFailed" />
           <img v-else-if="!preview.url && thumbs[preview.entry.path]" class="preview-image" :src="thumbs[preview.entry.path]" :alt="preview.entry.name" />
+          <div v-else-if="!preview.url&&!preview.streaming&&['image','video','audio','pdf'].includes(preview.kind)" class="preview-placeholder"><RefreshCw class="preview-spinner" :size="32"/><strong>{{t("Opening preview…")}}</strong></div>
           <img v-else-if="preview.kind === 'image'" class="preview-image" :src="preview.url" :alt="preview.entry.name" />
           <video v-else-if="preview.kind === 'video'" class="preview-video" :src="preview.url" controls autoplay></video>
           <div v-else-if="preview.kind === 'audio'" class="preview-audio"><h3>{{ preview.entry.name }}</h3><audio :src="preview.url" controls autoplay></audio></div>
-          <iframe v-else class="preview-pdf" :src="preview.url" :title="preview.entry.name"></iframe>
+          <iframe v-else-if="preview.kind==='pdf'" class="preview-pdf" :src="preview.url" :title="preview.entry.name"></iframe>
+          <div v-else class="preview-placeholder"><component :is="fileIcon(preview.entry.name,preview.kind)" :size="84"/><h3>{{preview.entry.name}}</h3><p>{{t("This file type does not have a browser preview. You can download it to open it in another app.")}}</p><button class="preview-download" :disabled="!!busy||batchBusy" @click="download(preview.entry)"><Download :size="18"/>{{t("Download file")}}</button></div>
+          <button v-if="previewEntries.length>1" class="preview-nav preview-previous" :aria-label="t('Previous file')" @click="navigatePreview(-1)"><ArrowLeft :size="24"/></button>
+          <button v-if="previewEntries.length>1" class="preview-nav preview-next" :aria-label="t('Next file')" @click="navigatePreview(1)"><ArrowRight :size="24"/></button>
         </div>
+        <footer class="preview-footer"><span>{{t("{0} of {1} in {2}",previewEntries.findIndex(entry=>entry.path===preview?.entry.path)+1,previewEntries.length,path==='/'?drive?.name:path)}}</span><span>{{t("← → to browse · Esc to close")}}</span></footer>
       </section>
     </div>
   </section>

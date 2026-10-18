@@ -1481,5 +1481,7 @@
   "The folder could not be downloaded. Try again.": "無法下載該檔案夾。請再試一次。",
   "Node ID": "節點 ID",
   "Enter a valid 27-character node ID.": "請輸入有效的 27 位節點 ID。",
-  "Copy the node ID from Settings on your phone.": "從手機的設定中複製節點 ID。"
+  "Copy the node ID from Settings on your phone.": "從手機的設定中複製節點 ID。",
+  "{0} of {1} downloads started.": "已開始 {0} 項下載，共 {1} 項。",
+  "Move selected items to Backup trash?": "將所選項目移至備份垃圾桶？"
 }

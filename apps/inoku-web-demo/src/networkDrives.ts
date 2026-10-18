@@ -27,11 +27,11 @@ export async function listNetworkDrives(): Promise<NetworkDrive[]> {
   return [...result.drives].sort((a, b) => (b.added_at - a.added_at) || a.name.localeCompare(b.name));
 }
 
-export async function browseNetwork(drive: NetworkDrive, path: string): Promise<NetworkEntry[]> {
+export async function browseNetwork(drive: NetworkDrive, path: string, includeHidden = false): Promise<NetworkEntry[]> {
   const result = await householdCall<{ entries?: NetworkEntry[]; max_read?: number }>("network.browse", { id: drive.id, path });
   learn(result);
   if (!Array.isArray(result.entries)) throw new Error(t("Cannot list this folder."));
-  return result.entries.filter(entry => !entry.name.startsWith(".")).map(entry => ({ ...entry, size: Number(entry.size) || 0 }));
+  return result.entries.filter(entry => entry.name !== "." && entry.name !== ".." && (includeHidden || !entry.name.startsWith("."))).map(entry => ({ ...entry, size: Number(entry.size) || 0 }));
 }
 
 // The node's thumbnail for a photo or video: asked together with the other covers on screen.

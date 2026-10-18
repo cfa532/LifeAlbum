@@ -93,6 +93,16 @@ const syncedRoot=ref(""),syncedPath=ref(""),syncedTitle=ref(""),syncedObjects=re
 // Covers for backup files, by path, drawn the way Files draws its own.
 const syncedThumbs=ref<Record<string,string>>({});
 const backupPreview=ref<RemoteObject|null>(null),backupPreviewUrl=ref("");
+const syncedSortBy=ref("Recently modified"),syncedSortAscending=ref(false);
+const backupPreviewItems=computed(()=>[...syncedObjects.value].filter(object=>object.kind!=="folder").sort((a,b)=>{
+  const value=syncedSortBy.value==="Name"?a.display_name.localeCompare(b.display_name):syncedSortBy.value==="Size"?Number(a.plaintext_size||0)-Number(b.plaintext_size||0):syncedSortBy.value==="Type"?remoteKind(a.kind).localeCompare(remoteKind(b.kind)):remoteDate(a.modified_at)-remoteDate(b.modified_at);
+  return (value||a.display_name.localeCompare(b.display_name))*(syncedSortAscending.value?1:-1);
+}));
+function navigateBackupPreview(direction:number){
+  const listing=backupPreviewItems.value,index=listing.findIndex(object=>object.path===backupPreview.value?.path);
+  if(index<0||listing.length<2)return;
+  void openBackupObject(listing[(index+direction+listing.length)%listing.length]!);
+}
 let syncedRun=0;
 // Sharing: links this user published, and a file someone else shared that can
 // be kept on this node.
@@ -328,8 +338,8 @@ function previewWindow():PreviewSource[]{
     return [current,...next].map(itemPreviewSource);
   }
   if(modal.value==="backupPreview"&&backupPreview.value){
-    const current=backupPreview.value,index=syncedObjects.value.findIndex(item=>item.path===current.path);
-    const next=index<0?[]:syncedObjects.value.slice(index+1).filter(item=>["image","video"].includes(remoteKind(item.kind))).slice(0,2);
+    const current=backupPreview.value,index=backupPreviewItems.value.findIndex(item=>item.path===current.path);
+    const next=index<0?[]:backupPreviewItems.value.slice(index+1).filter(item=>["image","video"].includes(remoteKind(item.kind))).slice(0,2);
     return [current,...next].map(item=>remotePreviewSource(item,"backups"));
   }
   return [];
@@ -966,11 +976,29 @@ function saveBlob(blob:Blob,name:string){
 // The node has no archive entry, so the browser lists the tree and reads each file the way a single-file
 // download does, then stores them in one ZIP. The listing is paged to completion or fails, so an archive
 // is never silently partial.
+const batchDownloadRunning=ref(false);
 let folderZipRunning=false;
 async function downloadFolder(item:Item){
-  if(folderZipRunning)return notify(t("A folder download is already in progress."));
+  if(folderZipRunning){notify(t("A folder download is already in progress."));return false}
   folderZipRunning=true;
   try{
+    if(!item.remoteId){
+      const zip=new ZipBuilder();
+      async function addLocal(entry:Item,path:string):Promise<void>{
+        if(entry.kind==="folder"){
+          zip.addDirectory(path,entry.modifiedAt);
+          for(const child of items.value.filter(candidate=>candidate.parentId===entry.id&&!candidate.trashedAt))await addLocal(child,`${path}/${child.name}`);
+        }else{
+          const blob=await downloadBlob(entry);
+          if(!blob)throw new Error("File unavailable");
+          await zip.addFile(path,blob,entry.modifiedAt);
+        }
+      }
+      await addLocal(item,item.name);
+      saveBlob(zip.finish(),`${item.name}.zip`);
+      notify(t("{0} downloaded as a ZIP file.",item.name));
+      return true;
+    }
     const root=itemPath(item);
     notify(t("Preparing {0}…",item.name),60000);
     const below=(await listLeitherObjects(root,{recursive:true})).objects.filter(object=>object.path.startsWith(root+"/"));
@@ -984,19 +1012,38 @@ async function downloadFolder(item:Item){
     }
     saveBlob(zip.finish(),`${item.name}.zip`);
     notify(t("{0} downloaded as a ZIP file.",item.name));
+    return true;
   }catch(error){
     notify(error instanceof ZipTooLarge?t("This folder is too large for one ZIP file. Download its subfolders separately."):t("The folder could not be downloaded. Try again."),6500);
+    return false;
   }finally{folderZipRunning=false}
 }
+async function downloadBlob(item:Item){
+  const blob=await ensureItemBlob(item);
+  return blob??(item.demo?new Blob([t("Inoku demo item\nName: {0}\n{1}\n", item.name, item.detail)],{type:"text/plain"}):null);
+}
 async function download(item:Item){
-  if(item.kind==="folder")return openFolder(item);
+  if(item.kind==="folder")return downloadFolder(item);
   const share=activeShareToken.value&&location.hash===`#share=${activeShareToken.value}`?shares.value.find(candidate=>candidate.token===activeShareToken.value&&candidate.itemId===item.id):undefined;
-  if(share&&share.expiresAt<=Date.now())return notify(t("This share link has expired."));
-  if(share&&share.downloads>=share.maxDownloads)return notify(t("This share link has reached its download limit."));
-  let blob=await ensureItemBlob(item);if(!blob&&item.demo)blob=new Blob([t("Inoku demo item\nName: {0}\n{1}\n", item.name, item.detail)],{type:"text/plain"});if(!blob)return notify(t("The file could not be read from LifeDrive."));
+  if(share&&share.expiresAt<=Date.now()){notify(t("This share link has expired."));return false}
+  if(share&&share.downloads>=share.maxDownloads){notify(t("This share link has reached its download limit."));return false}
+  const blob=await downloadBlob(item);if(!blob){notify(t("The file could not be read from LifeDrive."));return false}
   saveBlob(blob,item.name);
   if(share)share.downloads+=1;
-  notify(share?`${item.name} downloaded · ${share.maxDownloads-share.downloads} remaining.`:`${item.name} downloaded.`)
+  notify(share?`${item.name} downloaded · ${share.maxDownloads-share.downloads} remaining.`:`${item.name} downloaded.`);
+  return true;
+}
+async function downloadSelected(){
+  if(batchDownloadRunning.value||folderZipRunning)return;
+  const chosen=[...selectedItems.value];if(!chosen.length)return;
+  batchDownloadRunning.value=true;
+  let completed=0;
+  try{
+    for(const item of chosen){
+      try{if(await download(item))completed++}catch{/* Continue with the remaining selected items. */}
+    }
+    notify(t("{0} of {1} downloads started.",completed,chosen.length),6500);
+  }finally{batchDownloadRunning.value=false}
 }
 function openRename(item:Item){modalItemId.value=item.id;editName.value=item.name;menuId.value=null;modal.value="rename"}
 async function rename(){
@@ -1444,24 +1491,35 @@ async function downloadBackup(object:RemoteObject){
   if(syncedBusy.value)return;
   syncedBusy.value=true;
   try{
-    const blob=await readFromLeither(object,"backups"),url=URL.createObjectURL(blob),link=document.createElement("a");
-    link.href=url;link.download=object.display_name;link.style.display="none";document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
-    notify(`${object.display_name} downloaded.`);
-  }catch{notify(t("The backup could not be read from LifeDrive."))}
+    if(object.kind==="folder"){
+      const root=object.path,zip=new ZipBuilder();
+      notify(t("Preparing {0}…",object.display_name),60000);
+      const listing=await listLeitherObjects(root,{recursive:true,area:"backups"});
+      if(listing.truncated)throw new Error("Incomplete folder listing");
+      zip.addDirectory(object.display_name,remoteDate(object.modified_at)||Date.now());
+      for(const child of listing.objects.filter(child=>child.path.startsWith(root+"/"))){
+        const name=`${object.display_name}/${child.path.slice(root.length+1)}`;
+        if(child.kind==="folder")zip.addDirectory(name,remoteDate(child.modified_at)||Date.now());
+        else await zip.addFile(name,await readFromLeither(child,"backups"),remoteDate(child.modified_at)||Date.now());
+      }
+      saveBlob(zip.finish(),`${object.display_name}.zip`);
+    }else saveBlob(await readFromLeither(object,"backups"),object.display_name);
+    notify(`${object.display_name} downloaded.`);return true;
+  }catch(error){notify(error instanceof ZipTooLarge?t("This folder is too large for one ZIP file. Download its subfolders separately."):t("The backup could not be read from LifeDrive."));return false}
   finally{syncedBusy.value=false}
 }
 async function copyBackup(object:RemoteObject){
   if(syncedBusy.value)return;
   syncedBusy.value=true;
-  try{await copyBackupToFiles(object.path,"/",object.display_name);notify(t("{0} copied to My files.", object.display_name));if(!folderId.value)void syncFromLeither()}
-  catch(error){notify(error instanceof Error&&error.message?t("Copy failed: {0}", error.message):t("Copy to My files could not be completed."))}
+  try{await copyBackupToFiles(object.path,"/",object.display_name);notify(t("{0} copied to My files.", object.display_name));if(!folderId.value)void syncFromLeither();return true}
+  catch(error){notify(error instanceof Error&&error.message?t("Copy failed: {0}", error.message):t("Copy to My files could not be completed."));return false}
   finally{syncedBusy.value=false}
 }
-async function trashBackup(object:RemoteObject){
-  if(syncedBusy.value||!confirm(t("Move {0} to Backup trash?", object.display_name)))return;
+async function trashBackup(object:RemoteObject,confirmed=false){
+  if(syncedBusy.value||(!confirmed&&!confirm(t("Move {0} to Backup trash?", object.display_name))))return;
   syncedBusy.value=true;
-  try{await trashOnLeither(object.path,"backups");syncedObjects.value=syncedObjects.value.filter(candidate=>candidate.path!==object.path);backupTrash.value=await listLeitherTrash("backups");notify(t("{0} moved to Backup trash.", object.display_name))}
-  catch{notify(t("The backup could not be moved to Backup trash."))}
+  try{await trashOnLeither(object.path,"backups");syncedObjects.value=syncedObjects.value.filter(candidate=>candidate.path!==object.path);syncedFolders.value=syncedFolders.value.filter(candidate=>candidate.path!==object.path&&!candidate.path.startsWith(object.path+"/"));backupTrash.value=await listLeitherTrash("backups");notify(t("{0} moved to Backup trash.", object.display_name));return true}
+  catch{notify(t("The backup could not be moved to Backup trash."));return false}
   finally{syncedBusy.value=false}
 }
 // Removing one device's backup folder. Revoking a device deliberately leaves
@@ -1470,7 +1528,7 @@ async function trashBackup(object:RemoteObject){
 // other delete.
 // A whole device backup goes to the backup trash like any other backup item.
 function deleteBackupFolder(archive:{path:string}){
-  const folder=syncedObjects.value.find(object=>object.path===archive.path);
+  const folder=syncedFolders.value.find(object=>object.path===archive.path);
   if(!folder){notify(t("That backup folder is no longer listed. Refresh and try again."));return}
   void trashBackup(folder);
 }
@@ -1607,6 +1665,7 @@ function submitSharePassword(){if(sharePasswordEntry.value&&!sharePasswordBusy.v
 function keydown(e:KeyboardEvent){
   if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==="k"){e.preventDefault();go("search");nextTick(()=>searchInput.value?.focus())}
   if(modal.value==="preview"&&(e.key==="ArrowLeft"||e.key==="ArrowRight")){e.preventDefault();navigatePreview(e.key==="ArrowLeft"?-1:1)}
+  if(modal.value==="backupPreview"&&(e.key==="ArrowLeft"||e.key==="ArrowRight")){e.preventDefault();navigateBackupPreview(e.key==="ArrowLeft"?-1:1)}
   if(e.key==="Escape"){modal.value=null;selected.value=null;menuId.value=null;addMenu.value=false;clearSelection()}
 }
 function nodeRecovered(){if(authState.value==="authenticated")refreshCurrentListing();retryPendingCancellations()}
@@ -1630,7 +1689,7 @@ onMounted(()=>{
 // setup, so a template reads and writes them as it did here; plain `let` bindings go through accessors.
 provide("lifedrive-app", {
   Files, Folder, LIFEDRIVE_APP_ID, Move, Search, Settings, accent, acceptDelivery, activeProfile, activeTransfers,
-  approveDevice, backupPoster, backupPreview, backupPreviewUrl, backupTrash, batchDestinationUnchanged,
+  approveDevice, backupPoster, backupPreview, backupPreviewUrl, backupPreviewItems, navigateBackupPreview, syncedSortBy, syncedSortAscending, backupTrash, batchDestinationUnchanged,
   batchMoveFolders, cancelUpload, chooseFiles, chooseProfileAvatar, clearCompleted, completeTransfers,
   connectionState, contentSearching, copyBackup, copyItem, copyLink, copyRequestPassword, copyShareLink,
   copySharePassword, copyUpdateCommand, createFolder, createRequestLink, createShareLink, createdShare,
@@ -1640,7 +1699,7 @@ provide("lifedrive-app", {
   folderChoicesLoading, folderName, forgetDevice, formatSize, generateRequestPassword, generateSharePassword,
   inviteDevice, itemLocation, items, keydown, kindFilter, language, loadPendingDeliveries, loadShares, loadSynced,
   localDateTime, manageDevice, mediaUnavailable, members, menuId, modal, modalItem, move, moveFolders, moveSelected,
-  nav, navigatePreview, nodeId, nodeUrl, onDrop, onFileInput, onProfileAvatar, openBackupObject, openFolder,
+  nav, navigatePreview, nodeId, nodeUrl, notify, onDrop, onFileInput, onProfileAvatar, openBackupObject, openFolder,
   openMove, openPreview, openReceivedLink, openRename, openRequestFiles, openShare, openSynced, openSyncedArchive,
   ownerMid, ownerSession, pairedBinding, pendingBusy, pendingDeliveries, pendingDevices, pendingFiles,
   previewDetails, previewError, previewItems, previewLoading, previewMediaLoaded, previewPoster, previewRun,
@@ -1777,7 +1836,7 @@ provide("lifedrive-app", {
           <div class="files-topbar"><div class="files-title"><div><p class="eyebrow">{{ t("MY DRIVE") }}</p><h1>{{currentFolder?.name??t("Files")}}</h1></div><button class="local-save-status" @click="modal='info'"><ShieldCheck :size="16"/><span>{{storageStatusLabel}}</span><ChevronRight :size="14"/></button></div><div class="welcome-actions"><div class="add-action-wrap" @click.stop><button class="primary-button" @click="addMenu=!addMenu"><Plus :size="18"/>{{ t("Add") }}<ChevronDown :size="15"/></button><div v-if="addMenu" class="add-menu"><button @click="openUpload"><Upload :size="17"/>{{ t("Upload files") }}</button><button @click="modal='folder';addMenu=false"><Folder :size="17"/>{{ t("New folder") }}</button><button @click="openRequestFiles(currentFolder)"><Link2 :size="17"/>{{ t("Request files here") }}</button></div></div></div></div>
           <div ref="filesHeading" class="browser-heading compact-browser-heading" tabindex="-1"><div class="breadcrumbs"><button @click="folderId=null">{{ t("Home") }}</button><template v-for="c in crumbs" :key="c.id"><ChevronRight :size="14"/><button @click="folderId=c.id">{{c.name}}</button></template><span class="folder-count">{{ t("{0} item{1}", folderItems.length, folderItems.length===1?'':'s') }}</span></div><div class="browser-tools"><button class="icon-button" :disabled="folderLoading" :aria-label="t(&quot;Refresh this folder&quot;)" :title="t(&quot;Refresh&quot;)" @click="syncFromLeither()"><RefreshCw :size="16" :class="{'preview-spinner':folderLoading}"/></button><button class="select-mode-button" :class="{active:selectionMode}" @click="selectionMode?clearSelection():beginSelection()">{{selectionMode?t("Cancel"):t("Select")}}</button><label class="sort-control"><SlidersHorizontal :size="16"/><select v-model="sortBy" :aria-label="t(&quot;Sort files&quot;)"><option value="Recently modified">{{ t("Recently modified") }}</option><option value="Name">{{ t("Name") }}</option><option value="Size">{{ t("Size") }}</option><option value="Type">{{ t("Type") }}</option></select></label><button class="icon-button" :aria-label="sortAscending?t(&quot;Sort ascending&quot;):t(&quot;Sort descending&quot;)" :title="sortAscending?t(&quot;Ascending&quot;):t(&quot;Descending&quot;)" @click="sortAscending=!sortAscending"><ArrowUpNarrowWide v-if="sortAscending" :size="16"/><ArrowDownWideNarrow v-else :size="16"/></button><div class="view-toggle"><button :aria-label="t(&quot;Grid view&quot;)" :class="{active:viewMode==='grid'}" @click="viewMode='grid'"><Grid2X2 :size="17"/></button><button :aria-label="t(&quot;List view&quot;)" :class="{active:viewMode==='list'}" @click="viewMode='list'"><LayoutList :size="18"/></button></div></div></div>
           <FilePagination v-if="folderItems.length>25" :page="filePage" :page-size="filePageSize" :total="folderItems.length" @page="changeFilePage" @page-size="changeFilePageSize"/>
-          <div v-if="selectionMode" class="selection-toolbar"><strong>{{ t("{0} selected", selectedItems.length) }}</strong><button class="text-button" @click="selectPage">{{pageSelected?t("Deselect page"):t("Select page")}}</button><span></span><button :disabled="!selectedItems.length" @click="openBatchMove"><Move :size="16"/>{{ t("Move") }}</button><button :disabled="!selectedItems.length" @click="copySelected"><Copy :size="16"/>{{ t("Copy") }}</button><button class="selection-delete" :disabled="!selectedItems.length" @click="trashSelected"><Trash2 :size="16"/>{{ t("Move to Trash") }}</button></div>
+          <div v-if="selectionMode" class="selection-toolbar"><strong>{{ t("{0} selected", selectedItems.length) }}</strong><button class="text-button" @click="selectPage">{{pageSelected?t("Deselect page"):t("Select page")}}</button><span></span><button :disabled="!selectedItems.length||batchDownloadRunning" @click="downloadSelected"><Download :size="16"/>{{ batchDownloadRunning?t("Downloading…"):t("Download") }}</button><button :disabled="!selectedItems.length||batchDownloadRunning" @click="openBatchMove"><Move :size="16"/>{{ t("Move") }}</button><button :disabled="!selectedItems.length||batchDownloadRunning" @click="copySelected"><Copy :size="16"/>{{ t("Copy") }}</button><button class="selection-delete" :disabled="!selectedItems.length||batchDownloadRunning" @click="trashSelected"><Trash2 :size="16"/>{{ t("Move to Trash") }}</button></div>
           <div v-if="folderItems.length&&viewMode==='grid'" class="file-grid"><article v-for="item in pagedFolderItems" :key="item.id" class="file-card" tabindex="0" :aria-selected="selectionMode?selectedIds.has(item.id):undefined" :class="{selected:selectionMode?selectedIds.has(item.id):selected?.id===item.id,selecting:selectionMode}" @click="handleItemClick(item)" @dblclick.stop="handleItemDoubleClick(item)" @keydown.enter="handleItemActivate(item)"><div class="thumbnail" :class="[item.accent,fileVisualClass(item.name,item.kind,item.mimeType)]" :data-file-badge="fileBadge(item.name,item.kind,item.mimeType)"><button v-if="selectionMode" class="selection-check" :class="{checked:selectedIds.has(item.id)}" :aria-label="`${selectedIds.has(item.id)?t(&quot;Deselect&quot;):t(&quot;Select&quot;)} ${item.name}`" @click.stop="toggleSelection(item)"><Check v-if="selectedIds.has(item.id)" :size="15"/></button><img v-if="thumbnailUrls[item.id]" class="content-thumbnail" :src="thumbnailUrls[item.id]" :alt="item.name"/><component :is="fileIcon(item.name,item.kind,item.mimeType)" v-else-if="['folder','pdf','file'].includes(item.kind)" :size="48"/><span v-else-if="item.kind==='image'" class="landscape-shape"></span><span v-else-if="item.kind==='audio'" class="audio-wave"><i v-for="n in 9" :key="n"></i></span><span v-if="['video','audio'].includes(item.kind)" class="media-cover-play"><Play :size="21" fill="currentColor"/></span><button v-if="!selectionMode" class="card-menu visible" :aria-label="t(&quot;More actions for {0}&quot;, item.name)" @click.stop="menuId=menuId===item.id?null:item.id"><Ellipsis :size="18"/></button></div><div v-if="!selectionMode&&menuId===item.id" class="item-action-menu card-action-menu" role="menu" @click.stop="menuId=null"><button v-if="item.kind==='folder'" @click="openFolder(item)">{{ t("Open") }}</button><button @click="openShare(item)"><Link2 :size="16"/>{{ t("Share") }}</button><button v-if="item.kind==='folder'" @click="openRequestFiles(item)"><Upload :size="16"/>{{ t("Request files") }}</button><button v-if="item.kind!=='folder'" @click="download(item)">{{ t("Download") }}</button><button v-else-if="!demoMode" @click="menuId=null;downloadFolder(item)">{{ t("Download") }}</button><button @click="openRename(item)">{{ t("Rename") }}</button><button @click="openMove(item)"><Move :size="16"/>{{ t("Move") }}</button><button @click="copyItem(item)"><Copy :size="16"/>{{ t("Copy") }}</button><button class="danger-menu-item" @click="trashItem(item)"><Trash2 :size="16"/>{{ t("Move to Trash") }}</button></div><div class="file-card-copy"><strong>{{item.name}}</strong><span>{{item.size}} · {{item.protected?item.modified:t("Pending")}}</span></div><span class="status-dot" :class="item.protected?'protected':'pending'"></span></article></div>
           <div v-else-if="folderItems.length" class="file-list"><div class="file-list-head"><span>{{ t("Name") }}</span><span>{{ t("Modified") }}</span><span>{{ t("Size") }}</span><span>{{ t("Status") }}</span></div><div v-for="item in pagedFolderItems" :key="item.id" class="file-row file-row-functional" :class="{selected:selectionMode&&selectedIds.has(item.id)}"><button class="row-main-button" :aria-pressed="selectionMode?selectedIds.has(item.id):undefined" @click="handleItemClick(item)" @dblclick.stop="handleItemDoubleClick(item)" @keydown.enter="handleItemActivate(item)"><span class="row-name"><span v-if="selectionMode" class="selection-check inline" :class="{checked:selectedIds.has(item.id)}"><Check v-if="selectedIds.has(item.id)" :size="13"/></span><span class="row-icon" :class="[item.accent,fileVisualClass(item.name,item.kind,item.mimeType)]" :data-file-badge="fileBadge(item.name,item.kind,item.mimeType)"><img v-if="thumbnailUrls[item.id]" class="row-thumbnail" :src="thumbnailUrls[item.id]" :alt="item.name"/><component v-else :is="fileIcon(item.name,item.kind,item.mimeType)" :size="28"/><span v-if="['video','audio'].includes(item.kind)" class="media-cover-play compact"><Play :size="10" fill="currentColor"/></span></span><strong>{{item.name}}</strong></span><span>{{item.modified}}</span><span>{{item.size}}</span><span class="row-status">{{item.protected?t("Protected"):t("Pending")}}</span></button><button v-if="!selectionMode" class="icon-button row-more" :aria-label="t(&quot;More actions for {0}&quot;, item.name)" @click.stop="menuId=menuId===item.id?null:item.id"><MoreHorizontal :size="18"/></button><div v-if="!selectionMode&&menuId===item.id" class="item-action-menu list-menu" @click.stop="menuId=null"><button v-if="item.kind==='folder'" @click="openFolder(item)">{{ t("Open") }}</button><button @click="openShare(item)"><Link2 :size="16"/>{{ t("Share") }}</button><button v-if="item.kind==='folder'" @click="openRequestFiles(item)"><Upload :size="16"/>{{ t("Request files") }}</button><button v-if="item.kind!=='folder'" @click="download(item)">{{ t("Download") }}</button><button v-else-if="!demoMode" @click="menuId=null;downloadFolder(item)">{{ t("Download") }}</button><button @click="openRename(item)">{{ t("Rename") }}</button><button @click="openMove(item)">{{ t("Move") }}</button><button @click="copyItem(item)">{{ t("Copy") }}</button><button class="danger-menu-item" @click="trashItem(item)">{{ t("Move to Trash") }}</button></div></div></div>
           <div v-else-if="folderLoading" class="empty-state roomy-empty" role="status"><RefreshCw :size="25" class="preview-spinner"/><p>{{ t("Loading this folder…") }}</p></div>

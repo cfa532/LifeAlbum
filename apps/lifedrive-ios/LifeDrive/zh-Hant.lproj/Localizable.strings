@@ -482,7 +482,7 @@
 "Invitation node transport key changed." = "邀請中的節點傳輸金鑰已變更。";
 "Invitation saved. Open it on the new device within ten minutes, then approve it here." = "邀請已儲存。請在十分鐘內在新裝置上開啟，然後在此核准。";
 "Invitation saved. Send it to the person you are inviting; it works for ten minutes." = "邀請已儲存。請傳送給受邀者，十分鐘內有效。";
-"Invite another user" = "邀請其他使用者";
+"Invite another user" = "邀請其他使用者建立其網盤";
 "It already has no access. This removes it from the list for good." = "它已無存取權限，此操作會將其從清單中永久移除。";
 "It is deleted rather than moved to the trash." = "檔案將直接刪除，不會移入垃圾桶。";
 "It will stop receiving new files and updates. Copies already downloaded stay on that device." = "它將不再接收新檔案和更新。已下載的副本會保留在該裝置上。";
@@ -713,7 +713,7 @@
 "Pair a browser" = "配對瀏覽器";
 "Pair a household node to manage devices." = "請配對節點以管理裝置。";
 "Pair a household node to use separate backup storage." = "請配對節點以使用獨立的備份儲存空間。";
-"Pair another device" = "配對其他裝置";
+"Pair another device" = "新增其他裝置";
 "Pair this browser again" = "重新配對此瀏覽器";
 "Pair this browser from your mobile app first." = "請先從行動 App 配對此瀏覽器。";
 "Pair this phone first" = "請先配對此手機";

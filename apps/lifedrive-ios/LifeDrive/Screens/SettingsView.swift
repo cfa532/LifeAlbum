@@ -73,7 +73,7 @@ struct SettingsView: View {
             } else {
                 Section { Button(L("Set up users")) { model.pairing = true } }
             }
-            Section(L("This phone")) {
+            Section {
                 if let identity = model.identity {
                     Button {
                         editor = SettingsEditorDraft(content: .deviceName(identity.label))

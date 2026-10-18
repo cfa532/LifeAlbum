@@ -57,7 +57,7 @@ import java.util.Date
                 } else if (identity.transport != "legacy") {
                     InsetSection { SettingsListRow(L("My devices"), navigation = true, action = { navigate("devices") }) }
                 }
-                InsetSection(L("This phone")) {
+                InsetSection {
                     SettingsListRow(L("Device name"), identity?.label ?: "—", action = if (identity != null) {{ editor = "Device name" }} else null)
                     InsetDivider()
                     NodeIdentityRow(model, identity?.node)
@@ -267,7 +267,8 @@ import java.util.Date
     }
     Column { PageBar(L("My devices"), back)
         PullToRefreshBox(isRefreshing = false, onRefresh = model::loadDevices, modifier = Modifier.fillMaxSize()) { Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 12.dp, bottom = 24.dp)) {
-            InsetSection(L("My devices"), L("Pair your own devices with your drive, or invite another person to create their own private drive on this node."), separated = true) {
+            if (model.identity?.admin == true) InsetSection(L("People on this node"), separated = true) { model.members.forEach { SettingsListRow(it.optString("display_name", L("User")), L(it.optString("state"))) } }
+            InsetSection(separated = true) {
                 SettingsListRow(L("Pair a browser"), navigation = true, action = browser)
                 if (model.identity?.manager == true) SettingsListRow(L("Pair another device"), accent = true, enabled = !model.busy, action = { invite("devices.invite") })
                 if (model.identity?.admin == true) SettingsListRow(L("Invite another user"), accent = true, enabled = !model.busy, action = { invite("household.invite") })
@@ -279,8 +280,7 @@ import java.util.Date
                     Button(onClick = { model.approveDevice(row) }, enabled = !model.busy) { Text(L("Approve this device")) }
                 } }
             }
-            InsetSection(L("My devices"), separated = true) { currentDevices.forEach { deviceRow(it) } }
-            if (model.identity?.admin == true) InsetSection(L("People on this node"), separated = true) { model.members.forEach { SettingsListRow(it.optString("display_name", L("User")), L(it.optString("state"))) } }
+            InsetSection(separated = true) { currentDevices.forEach { deviceRow(it) } }
             if (model.busy) Surface(Modifier.fillMaxWidth().padding(16.dp), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                 Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp); Text(L("Preparing…"), Modifier.weight(1f).padding(horizontal = 12.dp)); TextButton(onClick = model::cancel) { Text(L("Cancel")) }

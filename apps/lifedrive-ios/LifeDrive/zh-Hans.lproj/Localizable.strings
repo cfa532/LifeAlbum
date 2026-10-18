@@ -482,7 +482,7 @@
 "Invitation node transport key changed." = "邀请中的节点传输密钥已更改。";
 "Invitation saved. Open it on the new device within ten minutes, then approve it here." = "邀请已保存。请在十分钟内在新设备上打开，然后在此批准。";
 "Invitation saved. Send it to the person you are inviting; it works for ten minutes." = "邀请已保存。请发送给受邀者，十分钟内有效。";
-"Invite another user" = "邀请其他用户";
+"Invite another user" = "邀请其他用户创建其网盘";
 "It already has no access. This removes it from the list for good." = "它已无访问权限，此操作会将其从列表中永久移除。";
 "It is deleted rather than moved to the trash." = "文件将直接删除，不会移入回收站。";
 "It will stop receiving new files and updates. Copies already downloaded stay on that device." = "它将不再接收新文件和更新。已下载的副本会保留在该设备上。";
@@ -713,7 +713,7 @@
 "Pair a browser" = "配对浏览器";
 "Pair a household node to manage devices." = "请配对节点以管理设备。";
 "Pair a household node to use separate backup storage." = "请配对节点以使用独立的备份存储。";
-"Pair another device" = "配对其他设备";
+"Pair another device" = "添加其他设备";
 "Pair this browser again" = "重新配对此浏览器";
 "Pair this browser from your mobile app first." = "请先从移动应用配对此浏览器。";
 "Pair this phone first" = "请先配对此手机";

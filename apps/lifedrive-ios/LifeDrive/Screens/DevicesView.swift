@@ -55,12 +55,18 @@ struct DevicesView: View {
 
     var body: some View {
         List {
+            if !model.members.isEmpty {
+                Section(L("People on this node")) {
+                    ForEach(model.members.indices, id: \.self) { index in
+                        let row = model.members[index]
+                        LabeledContent(row["display_name"]?.stringValue ?? L("Member"), value: L(row["state"]?.stringValue ?? ""))
+                    }
+                }
+            }
             Section {
                 NavigationLink(L("Pair a browser")) { BrowserPairingView() }
                 Button(L("Pair another device")) { invite("devices.invite") }
                 if model.identity?.household?.administrator == true { Button(L("Invite another user")) { invite("household.invite") } }
-            } header: {
-                SettingsInfoHeader(title: L("My devices"), message: L("Pair your own devices with your drive, or invite another person to create their own private drive on this node."))
             }
             if !model.pendingDevices.isEmpty {
                 Section(L("Waiting for approval")) {
@@ -74,20 +80,12 @@ struct DevicesView: View {
                     }
                 }
             }
-            Section(L("My devices")) {
+            Section {
                 if model.devicesLoading && model.devices.isEmpty {
                     ProgressView(L("Loading"))
                 }
                 ForEach(currentDevices.indices, id: \.self) { index in
                     deviceRow(currentDevices[index])
-                }
-            }
-            if !model.members.isEmpty {
-                Section(L("People on this node")) {
-                    ForEach(model.members.indices, id: \.self) { index in
-                        let row = model.members[index]
-                        LabeledContent(row["display_name"]?.stringValue ?? L("Member"), value: L(row["state"]?.stringValue ?? ""))
-                    }
                 }
             }
         }

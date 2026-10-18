@@ -1478,5 +1478,8 @@
   "Adding file {0} of {1}…": "正在添加第 {0} 个文件，共 {1} 个…",
   "{0} downloaded as a ZIP file.": "已将 {0} 下载为 ZIP 文件。",
   "This folder is too large for one ZIP file. Download its subfolders separately.": "此文件夹太大，无法放入一个 ZIP 文件。请分别下载其子文件夹。",
-  "The folder could not be downloaded. Try again.": "无法下载该文件夹。请重试。"
+  "The folder could not be downloaded. Try again.": "无法下载该文件夹。请重试。",
+  "Node ID": "节点 ID",
+  "Enter a valid 27-character node ID.": "请输入有效的 27 位节点 ID。",
+  "Copy the node ID from Settings on your phone.": "从手机的设置中复制节点 ID。"
 }

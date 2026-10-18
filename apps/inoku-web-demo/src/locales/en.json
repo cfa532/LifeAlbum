@@ -1478,5 +1478,8 @@
   "Adding file {0} of {1}…": "Adding file {0} of {1}…",
   "{0} downloaded as a ZIP file.": "{0} downloaded as a ZIP file.",
   "This folder is too large for one ZIP file. Download its subfolders separately.": "This folder is too large for one ZIP file. Download its subfolders separately.",
-  "The folder could not be downloaded. Try again.": "The folder could not be downloaded. Try again."
+  "The folder could not be downloaded. Try again.": "The folder could not be downloaded. Try again.",
+  "Node ID": "Node ID",
+  "Enter a valid 27-character node ID.": "Enter a valid 27-character node ID.",
+  "Copy the node ID from Settings on your phone.": "Copy the node ID from Settings on your phone."
 }

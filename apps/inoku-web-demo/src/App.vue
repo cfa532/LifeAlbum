@@ -104,6 +104,8 @@ let contentSearchRun=0;
 // Pairing this browser: it draws a code the phone scans and approves, then
 // polls until that approval arrives. See householdClient.ts.
 const pairLabel=ref(defaultBrowserName()),pairCanvas=ref<HTMLCanvasElement|null>(null),pairCodeReady=ref(false),pairStatus=ref("");
+const showPairNodeInput=window.location.hostname==="drive.lepan.org";
+const pairNodeId=ref(linkedNodeId());
 let pairingRun=0,pairPollTimer:number|undefined;
 const ownerMid=ref("");
 const storageSettings=ref<StorageSettings|null>(null),storageLimitGb=ref(""),storageBusy=ref(false),storageSaving=ref(false),storageError=ref(""),storageRestartRequired=ref(false);
@@ -705,6 +707,14 @@ function stopPairing(){pairingRun++;window.clearTimeout(pairPollTimer);pairCodeR
 async function startPairing(){
   if(authBusy.value)return;
   if(plainHTTPNotice){authError.value=plainHTTPNotice;return}
+  if(showPairNodeInput){
+    const node=pairNodeId.value.trim();
+    if(!isNodeId(node)){authError.value=t("Enter a valid 27-character node ID.");return}
+    pairNodeId.value=node;
+    const url=new URL(window.location.href);url.searchParams.set("n",node);
+    window.history.replaceState(window.history.state,"",url);
+    linkedNodeId();
+  }
   stopPairing();const run=pairingRun;
   authBusy.value=true;authError.value="";pairStatus.value=t("Connecting to your node…");
   try{
@@ -1738,6 +1748,10 @@ provide("lifedrive-app", {
         </template>
         <form v-else @submit.prevent="startPairing">
           <p>{{ t("Open LifeDrive on your phone and scan this code. Approve this browser to open your drive; your phone’s identity stays on the phone.") }}</p>
+          <template v-if="showPairNodeInput">
+            <label class="field-label">{{ t("Node ID") }}<input v-model="pairNodeId" autocomplete="off" autocapitalize="none" :spellcheck="false" required :disabled="authBusy||pairCodeReady"/></label>
+            <p class="field-help">{{ t("Copy the node ID from Settings on your phone.") }}</p>
+          </template>
           <label class="field-label">{{ t("This browser’s name") }}<input v-model="pairLabel" maxlength="80" autocomplete="off" required :disabled="authBusy||pairCodeReady"/></label>
           <canvas v-show="pairCodeReady" ref="pairCanvas" class="qr-login-code" width="232" height="232" role="img" :aria-label="t(&quot;Scan this pairing code with LifeDrive on your phone&quot;)"></canvas>
           <p v-if="authError" class="owner-auth-error" role="alert">{{authError}}</p>

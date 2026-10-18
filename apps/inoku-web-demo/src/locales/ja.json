@@ -1478,5 +1478,8 @@
   "Adding file {0} of {1}…": "ファイルを追加中（{0}/{1}）…",
   "{0} downloaded as a ZIP file.": "{0} をZIPファイルとしてダウンロードしました。",
   "This folder is too large for one ZIP file. Download its subfolders separately.": "このフォルダは1つのZIPファイルには大きすぎます。サブフォルダを個別にダウンロードしてください。",
-  "The folder could not be downloaded. Try again.": "フォルダをダウンロードできませんでした。もう一度お試しください。"
+  "The folder could not be downloaded. Try again.": "フォルダをダウンロードできませんでした。もう一度お試しください。",
+  "Node ID": "ノード ID",
+  "Enter a valid 27-character node ID.": "有効な27文字のノード IDを入力してください。",
+  "Copy the node ID from Settings on your phone.": "スマートフォンの設定からノード IDをコピーしてください。"
 }

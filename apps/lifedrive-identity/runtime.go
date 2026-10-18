@@ -121,13 +121,20 @@ func (rt *runtime) prepare() error {
 		return ok && (rt.cfg.Transport != "leither" || (number(data["household_transport"]) == 1 && number(data["household_rpc"]) == 1)) && env["success"] == true && number(data["household_protocol"]) == 1 && str(data, "node_id") == rt.cfg.NodeID
 	}
 	if check() {
-		return nil
+		return rt.provideApplication()
 	}
 	if err := rt.command("mimei", "sync", "--mid", rt.cfg.AppID); err != nil {
 		return errors.New("matching household application is not available on this node")
 	}
 	if !check() {
 		return errors.New("install the matching LifeDrive household application before starting the identity service")
+	}
+	return rt.provideApplication()
+}
+
+func (rt *runtime) provideApplication() error {
+	if err := rt.command("mimei", "provide", "--mid", rt.cfg.AppID); err != nil {
+		return errors.New("could not provide the LifeDrive application on this node")
 	}
 	return nil
 }

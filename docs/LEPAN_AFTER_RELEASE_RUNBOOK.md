@@ -23,6 +23,22 @@ this file is the procedure. Facts that change (addresses, versions, IDs) are in 
 
 ## 1. Upgrading nodes
 
+Every new node must advertise the shared application after synchronization:
+
+```bash
+./Leither mimei provide --mid FKI2uZtAp6ZjUeecxQ4PvBq4bvK
+```
+
+The original node, gen8, must publish the shared application. This is a developer
+operation, not a task for each installation:
+
+```bash
+./Leither mimei publish --mid FKI2uZtAp6ZjUeecxQ4PvBq4bvK
+```
+
+The owner confirmed completing this publication on gen8 on October 18, 2026.
+Do not confuse `provide` on each node with publishing the application.
+
 A node gets the application by syncing the published `lifeDrive` application, but its
 installer-side files (identity service, scripts) update only through the installer:
 

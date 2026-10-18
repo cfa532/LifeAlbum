@@ -32,6 +32,7 @@ else
   echo "Synchronizing the published LePan application..."
   "$leither" mimei sync --mid "$app_mid"
 fi
+"$leither" mimei provide --mid "$app_mid"
 [[ "$(tr -d '[:space:]' < "$root/lifeDrive.appid")" == "$app_mid" ]] || { echo "The application identity changed unexpectedly." >&2; exit 1; }
 
 vars="$root/SystemVars.json"

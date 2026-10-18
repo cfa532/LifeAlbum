@@ -278,6 +278,10 @@ if (( UPGRADE_ONLY )); then
     echo "The node needs to reach a peer that provides it. Details: $detail_log" >&2
     exit 1
   fi
+  if ! "$LEITHER_BIN" mimei provide --mid "$saved_app_mid" >> "$detail_log" 2>&1; then
+    echo "LePan upgrade stopped: could not provide application $saved_app_mid. Details: $detail_log" >&2
+    exit 1
+  fi
   # Leither refreshes published applications automatically. Its shared service
   # may host other apps and must not be restarted just to clear a cached entry.
   echo "Synchronized. Allow Leither's application cache to refresh."
@@ -372,12 +376,16 @@ fi
 # It used to publish, which made every household its own application with its own
 # MID, and made an upgrade an N-node operation. One published MID that every node
 # syncs is what makes publishing a new version reach those nodes without anyone
-# touching them. Syncing is a one-time step -- Leither tracks later versions on
-# its own. See docs/LIFEDRIVE_UNIVERSAL_APP_AND_HTTPS.md.
+# touching them. Each installed node also provides the shared application so
+# peers can discover it. See docs/LIFEDRIVE_UNIVERSAL_APP_AND_HTTPS.md.
 echo "Synchronizing the published LePan application..."
 if ! "$LEITHER_BIN" mimei sync --mid "$PUBLISHED_APP_MID" >> "$detail_log" 2>&1; then
   echo "LePan setup stopped: could not synchronize application $PUBLISHED_APP_MID." >&2
   echo "The node needs to reach a peer that provides it. Details: $detail_log" >&2
+  exit 1
+fi
+if ! "$LEITHER_BIN" mimei provide --mid "$PUBLISHED_APP_MID" >> "$detail_log" 2>&1; then
+  echo "LePan setup stopped: could not provide application $PUBLISHED_APP_MID. Details: $detail_log" >&2
   exit 1
 fi
 umask 077

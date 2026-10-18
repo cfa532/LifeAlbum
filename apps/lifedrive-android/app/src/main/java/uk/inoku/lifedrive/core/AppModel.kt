@@ -156,6 +156,7 @@ class AppModel(val context: Context) {
         try { identity = store.load(); pairing = identity == null; restoreCache() }
         catch (_: Exception) { message = L("The saved identity could not be opened. Its Android Keystore key is unavailable.") }
         configureNodeConnection()
+        identity?.takeIf { it.transport != "legacy" }?.let { Backups.appRestarted(context, it) }
         observeUploads(); observeBackups(); resumeUploads()
     }
     private fun reconcileReset(credential: Credential, mode: String) {

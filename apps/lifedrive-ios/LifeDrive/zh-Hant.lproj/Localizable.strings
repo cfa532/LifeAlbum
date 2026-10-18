@@ -1495,3 +1495,5 @@
 "No links yet" = "尚無連結";
 
 "Let anyone upload files to a folder using a link. Files are saved only after you approve them." = "任何人都可以透過連結將檔案上傳至資料夾。只有在你核准後，檔案才會儲存。";
+
+"Sync paused for 30 minutes or until the app restarts." = "同步已暫停，將在30分鐘後或重新啟動應用程式時恢復。";

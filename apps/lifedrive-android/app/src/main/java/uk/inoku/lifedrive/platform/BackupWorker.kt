@@ -39,15 +39,26 @@ object Backups {
 
     fun resume(context: Context, credential: Credential) = schedule(context, credential, resume = true)
 
+    fun appRestarted(context: Context, credential: Credential) {
+        context.getSharedPreferences("sync-${credential.scope}", Context.MODE_PRIVATE)
+            .edit().remove("user-paused").remove("pause-until").commit()
+        WorkManager.getInstance(context).cancelUniqueWork("backup-${credential.scope}-resume")
+        resume(context, credential)
+    }
+
     fun schedule(context: Context, credential: Credential, now: Boolean = false, resume: Boolean = false) {
         val prefs = context.getSharedPreferences("sync-${credential.scope}", Context.MODE_PRIVATE)
-        if (now) prefs.edit().remove("user-paused").commit()
-        else if (prefs.getBoolean("user-paused", false)) { stop(context, credential); return }
+        val pauseUntil = prefs.getLong("pause-until", 0)
+        if (now || (prefs.getBoolean("user-paused", false) && pauseUntil <= System.currentTimeMillis())) {
+            prefs.edit().remove("user-paused").remove("pause-until").commit()
+            WorkManager.getInstance(context).cancelUniqueWork("backup-${credential.scope}-resume")
+        } else if (prefs.getBoolean("user-paused", false)) return
         if (now && prefs.getBoolean("reset-paused", false)) prefs.edit().putBoolean("reset-resume-requested", true).commit()
         val manager = WorkManager.getInstance(context)
         for (source in listOf("Photos", "Files")) {
             val name = "backup-${credential.scope}-$source"
-            if (!prefs.getBoolean(source, false)) {
+            if (!prefs.getBoolean(source, false) ||
+                (source == "Files" && prefs.getStringSet("folders", emptySet()).orEmpty().isEmpty())) {
                 manager.cancelUniqueWork(name); manager.cancelUniqueWork("$name-now"); manager.cancelUniqueWork("$name-watch"); continue
             }
             val data = workDataOf("scope" to credential.scope, "source" to source)
@@ -121,11 +132,25 @@ object Backups {
     fun pause(context: Context, credential: Credential) {
         val prefs = context.getSharedPreferences("sync-${credential.scope}", Context.MODE_PRIVATE)
         val edit = prefs.edit().putBoolean("user-paused", true)
+            .putLong("pause-until", System.currentTimeMillis() + TimeUnit.MINUTES.toMillis(30))
         for (source in listOf("Photos", "Files")) {
-            if (prefs.getBoolean(source, false)) edit.putBackupStatus(source, "Sync stopped. Progress is saved; tap Sync now to continue.")
+            if (prefs.getBoolean(source, false)) edit.putBackupStatus(source, "Sync paused for 30 minutes or until the app restarts.")
         }
         edit.commit()
         stop(context, credential)
+        WorkManager.getInstance(context).enqueueUniqueWork("backup-${credential.scope}-resume", ExistingWorkPolicy.REPLACE,
+            OneTimeWorkRequestBuilder<ResumeBackupsWorker>()
+                .setInputData(workDataOf("scope" to credential.scope))
+                .setInitialDelay(30, TimeUnit.MINUTES).build())
+    }
+}
+
+class ResumeBackupsWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
+    override suspend fun doWork(): Result {
+        val credential = IdentityStore(applicationContext).load() ?: return Result.success()
+        if (credential.scope != inputData.getString("scope")) return Result.success()
+        Backups.resume(applicationContext, credential)
+        return Result.success()
     }
 }
 
@@ -160,8 +185,14 @@ class BackupWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
                 }
             } }
             catch (e: CancellationException) {
-                // Switching the source off cancels its pass; that is off, not paused.
-                prefs.edit().putBackupStatus(source, if (prefs.getBoolean(source, false)) "Sync paused. Tap Sync now to resume." else "Sync is off.").apply()
+                // WorkManager cancels a pass when network constraints change, too.
+                // Only an explicit user stop requires manual resumption.
+                val message = when {
+                    !prefs.getBoolean(source, false) -> "Sync is off."
+                    prefs.getBoolean("user-paused", false) -> "Sync paused for 30 minutes or until the app restarts."
+                    else -> "Sync interrupted. Retrying automatically…"
+                }
+                prefs.edit().putBackupStatus(source, message).apply()
                 throw e
             }
             catch (e: ContentResetException) { return@withContext Result.retry() }
@@ -170,7 +201,7 @@ class BackupWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
                 // delivers cancellation. That is a user stop, not a failure.
                 if (prefs.getBoolean("user-paused", false) || !prefs.getBoolean(source, false)) {
                     prefs.edit().putBackupStatus(source, if (prefs.getBoolean(source, false))
-                        "Sync stopped. Progress is saved; tap Sync now to continue." else "Sync is off.").remove("error-$source").apply()
+                        "Sync paused for 30 minutes or until the app restarts." else "Sync is off.").remove("error-$source").apply()
                     return@withContext Result.success()
                 }
                 val retry = runAttemptCount < 5 && e !is SecurityException && runCatching { validate() }.isSuccess

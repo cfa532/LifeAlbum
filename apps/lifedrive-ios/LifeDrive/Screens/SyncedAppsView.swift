@@ -74,7 +74,9 @@ private struct SyncAppBackupsView: View {
     @State private var enablingSource: SyncSource?
     @State private var enableScope: UUID?
     @State private var choosingFolders = false
+    @State private var syncAfterFolderSelection = false
     @State private var requestingPhotos = false
+    @State private var showingCurrentErrors = false
 
     private var app: SyncAppEntry {
         SyncArchives.apps(in: model.backupObjects, currentDeviceRoot: sync.destination)
@@ -85,25 +87,33 @@ private struct SyncAppBackupsView: View {
         List {
             if let source = app.source {
                 Section {
+                    Toggle(L("Auto sync"), isOn: Binding(
+                        get: { isEnabled(source) },
+                        set: { enabled in
+                            if enabled {
+                                enableScope = sync.scopeID
+                                enablingSource = source
+                            } else if source == .photos {
+                                Task { await sync.setPhotos(false) }
+                            } else {
+                                sync.setFiles(false)
+                            }
+                        }))
+                        .disabled(requestingPhotos)
+                }
+                if source == .files {
+                    Section {
+                        ForEach(sync.folders) { folder in
+                            Label(folder.name, systemImage: "folder")
+                        }
+                        Button(L("Choose folders…")) { chooseFilesFolder() }
+                    }
+                }
+                Section {
                     BackupDateLabel(source: source, state: sync.sourceState(source))
                     LabeledContent(L("Status")) {
-                        HStack {
-                            Text(withoutEndingPeriod(sync.sourceState(source).message))
-                            if source == .photos ? !sync.photosEnabled : !sync.filesEnabled {
-                                Button(L("Turn on")) {
-                                    enableScope = sync.scopeID
-                                    enablingSource = source
-                                }
-                                .buttonStyle(.borderless)
-                                .disabled(requestingPhotos)
-                            }
-                        }
+                        Text(withoutEndingPeriod(sync.sourceState(source).message))
                     }
-                } header: {
-                    Text(withoutEndingPeriod(L((source == .photos ? sync.photosEnabled : sync.filesEnabled)
-                           ? "Auto sync is on." : "Auto sync is off.")))
-                        .font(.footnote)
-                        .textCase(nil)
                 }
             }
             if app.archives.isEmpty {
@@ -177,11 +187,18 @@ private struct SyncAppBackupsView: View {
                 Task {
                     guard expectedScope == sync.scopeID else { return }
                     await sync.addFolders(urls)
+                    guard expectedScope == sync.scopeID else { return }
+                    if syncAfterFolderSelection && sync.filesEnabled && !sync.folders.isEmpty {
+                        sync.syncNow()
+                    }
+                    syncAfterFolderSelection = false
                 }
-            case .failure(let error): sync.error = error.localizedDescription
+            case .failure(let error):
+                syncAfterFolderSelection = false
+                sync.error = error.localizedDescription
             }
         }
-        .alert(L("Auto sync"), isPresented: Binding(get: { sync.error != nil }, set: { if !$0 { sync.error = nil } })) {
+        .alert(L("Auto sync"), isPresented: Binding(get: { showingCurrentErrors && sync.error != nil }, set: { if !$0 { sync.error = nil } })) {
             Button(L("OK"), role: .cancel) { sync.error = nil }
         } message: { Text(sync.error ?? "") }
         .confirmationDialog(L("Delete this backup folder?"),
@@ -204,13 +221,22 @@ private struct SyncAppBackupsView: View {
         .nodeOfflineBar()
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button(sync.isRunning ? L("Stop sync") : L("Sync now")) {
-                    if sync.isRunning { sync.stopSync() }
+                Button(sync.isRunning && sourceEnabled && !needsFilesFolder ? L("Stop sync") : L("Sync now")) {
+                    if needsFilesFolder {
+                        syncAfterFolderSelection = true
+                        chooseFilesFolder()
+                    }
+                    else if sync.isRunning { sync.stopSync() }
                     else { sync.syncNow() }
                 }
-                .disabled(!sync.isRunning && !sync.photosEnabled && !sync.filesEnabled)
+                .disabled(!sourceEnabled)
             }
         }
+        .onAppear {
+            sync.error = nil
+            showingCurrentErrors = true
+        }
+        .onDisappear { showingCurrentErrors = false }
         .refreshable { await model.refreshBackups() }
         .task {
             model.loadDevices(automatically: true)
@@ -218,9 +244,29 @@ private struct SyncAppBackupsView: View {
         }
     }
 
+    private var needsFilesFolder: Bool {
+        app.source == .files && sync.folders.isEmpty
+    }
+
+    private func chooseFilesFolder() {
+        enableScope = sync.scopeID
+        if sync.filesEnabled { choosingFolders = true }
+        else { enablingSource = .files }
+    }
+
+    private func isEnabled(_ source: SyncSource) -> Bool {
+        source == .photos ? sync.photosEnabled : sync.filesEnabled
+    }
+
+    private var sourceEnabled: Bool {
+        if let source = app.source { return isEnabled(source) }
+        return sync.photosEnabled || sync.filesEnabled
+    }
+
     private func withoutEndingPeriod(_ text: String) -> String {
-        guard text.hasSuffix(".") || text.hasSuffix("。") else { return text }
-        return String(text.dropLast())
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.hasSuffix(".") || trimmed.hasSuffix("。") else { return trimmed }
+        return String(trimmed.dropLast())
     }
 
     /// A folder is named by the device that reported it as its sync folder;

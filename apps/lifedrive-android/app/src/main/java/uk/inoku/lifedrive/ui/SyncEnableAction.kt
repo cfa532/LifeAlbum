@@ -31,7 +31,7 @@ fun rememberSyncEnableAction(model: AppModel, onChanged: () -> Unit = {}): (Stri
             else try {
                 model.context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 val folders = prefs.getStringSet("folders", emptySet()).orEmpty() + uri.toString()
-                prefs.edit().putStringSet("folders", folders).commit()
+                prefs.edit().putStringSet("folders", folders).remove("error-Files").commit()
                 changed()
                 Backups.schedule(model.context, credential, true)
             } catch (error: Exception) { model.message = error.message }
@@ -45,8 +45,9 @@ fun rememberSyncEnableAction(model: AppModel, onChanged: () -> Unit = {}): (Stri
     }
     fun enabled(source: String) {
         changed()
-        Backups.schedule(model.context, credential, true)
         chooseAfterNotification = source == "Files" && prefs.getStringSet("folders", emptySet()).orEmpty().isEmpty()
+        // Files cannot run until the picker has supplied a source folder.
+        if (!chooseAfterNotification) Backups.schedule(model.context, credential, true)
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(model.context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
         } else if (chooseAfterNotification) {
@@ -89,7 +90,8 @@ fun rememberSyncEnableAction(model: AppModel, onChanged: () -> Unit = {}): (Stri
     return { source ->
         if (model.identity?.scope == credential.scope && source in listOf("Photos", "Files")) {
             requestedScope = credential.scope
-            consent = source
+            if (source == "Files" && prefs.getBoolean("Files", false)) folderPicker.launch(null)
+            else consent = source
         }
     }
 }

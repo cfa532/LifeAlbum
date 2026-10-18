@@ -106,7 +106,11 @@ final class BackgroundBackupScheduler {
         }
     }
 
-    private func schedule(after delay: TimeInterval, replace: Bool = false) {
+    func resumeAfterPause(at date: Date) {
+        schedule(after: max(0, date.timeIntervalSinceNow), replace: true, postpone: true)
+    }
+
+    private func schedule(after delay: TimeInterval, replace: Bool = false, postpone: Bool = false) {
         revision += 1
         let expected = revision
         scheduling?.cancel()
@@ -119,7 +123,7 @@ final class BackgroundBackupScheduler {
             guard expected == revision, !Task.isCancelled, enabled == true else { return }
             let date = Date().addingTimeInterval(delay)
             if let existing = pending.first(where: { $0.identifier == Self.identifier }) {
-                if !replace || (existing.earliestBeginDate ?? .distantPast) <= date { return }
+                if !replace || (!postpone && (existing.earliestBeginDate ?? .distantPast) <= date) { return }
                 BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.identifier)
             }
             let request = BGProcessingTaskRequest(identifier: Self.identifier)

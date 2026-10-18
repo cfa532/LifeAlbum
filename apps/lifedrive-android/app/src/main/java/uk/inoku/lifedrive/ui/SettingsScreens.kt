@@ -29,6 +29,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -202,6 +203,15 @@ import java.util.Date
     }, dismissButton = { TextButton(enabled = !saving, onClick = dismiss) { Text(L("Cancel")) } })
 }
 
+@Composable private fun DeviceAction(title: String, enabled: Boolean, destructive: Boolean = false, action: () -> Unit) {
+    TextButton(
+        onClick = action,
+        enabled = enabled,
+        contentPadding = PaddingValues(0.dp),
+        colors = ButtonDefaults.textButtonColors(contentColor = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+    ) { Text(title, style = MaterialTheme.typography.bodyLarge) }
+}
+
 @Composable fun DevicesScreen(model: AppModel, back: () -> Unit, browser: () -> Unit) {
     var rename by remember { mutableStateOf<org.json.JSONObject?>(null) }; var remove by remember { mutableStateOf<org.json.JSONObject?>(null) }
     var forget by remember { mutableStateOf<org.json.JSONObject?>(null) }
@@ -217,28 +227,33 @@ import java.util.Date
             (lostAccessAt != null && now - lostAccessAt <= 24 * 60 * 60)
     }
     val deviceRow: @Composable (org.json.JSONObject) -> Unit = { row ->
-        Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(row.optString("label", L("Device")), Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleMedium)
+                Text(row.optString("label", L("Device")), Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
                 if (row.optString("id") == model.identity?.device) Surface(Modifier.padding(start = 8.dp), shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.primary) {
                     Text(L("This device"), Modifier.padding(horizontal = 7.dp, vertical = 3.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimary)
                 }
             }
-            Text("${row.optString("platform")} · ${L(row.optString("state"))}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (model.identity?.manager != true) Spacer(Modifier.height(8.dp)) // No action buttons below to pad the row.
+            Text("${row.optString("platform")} · ${L(row.optString("state"))}", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val lastSeen = row.optLong("last_seen")
+            if (lastSeen > 0) Text(
+                L("Last active: {0}", android.text.format.DateUtils.getRelativeTimeSpanString(
+                    lastSeen * 1000, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS
+                ).toString()),
+                style = MaterialTheme.typography.bodySmall
+            )
             if (row.optString("state") == "active") {
-                if (model.identity?.manager == true) Row {
-                    TextButton(onClick = { rename = row }, enabled = !model.busy) { Text(L("Rename")) }
-                    if (row.optString("id") != model.identity?.device) {
-                        TextButton(onClick = { remove = row }, enabled = !model.busy, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text(L("Remove access")) }
-                    }
+                if (model.identity?.manager == true) FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    DeviceAction(L("Rename"), !model.busy) { rename = row }
+                    if (!row.optBoolean("manage_devices") && row.optString("platform") != "browser")
+                        DeviceAction(L("Allow device management"), !model.busy) {
+                            model.manage("devices.promote", mapOf("device_id" to row.optString("id")))
+                        }
+                    if (row.optString("id") != model.identity?.device)
+                        DeviceAction(L("Remove access"), !model.busy, destructive = true) { remove = row }
                 }
-                if (model.identity?.manager == true && !row.optBoolean("manage_devices") && row.optString("platform") != "browser") TextButton(onClick = { model.manage("devices.promote", mapOf("device_id" to row.optString("id"))) }, enabled = !model.busy) { Text(L("Allow device management")) }
             } else if (model.identity?.manager == true) {
-                // Deleting the record of a device that already lost access. The
-                // node keeps that record otherwise, and it is the history, not
-                // the active devices, that fills its 256-device limit.
-                TextButton(onClick = { forget = row }, enabled = !model.busy) { Text(L("Forget")) }
+                DeviceAction(L("Forget"), !model.busy) { forget = row }
             }
         }
     }
@@ -267,7 +282,7 @@ import java.util.Date
     }
     Column { PageBar(L("My devices"), back)
         PullToRefreshBox(isRefreshing = false, onRefresh = model::loadDevices, modifier = Modifier.fillMaxSize()) { Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 12.dp, bottom = 24.dp)) {
-            if (model.identity?.admin == true) InsetSection(L("People on this node"), separated = true) { model.members.forEach { SettingsListRow(it.optString("display_name", L("User")), L(it.optString("state"))) } }
+            if (model.identity?.admin == true && model.members.isNotEmpty()) InsetSection(L("People on this node"), separated = true) { model.members.forEach { SettingsListRow(it.optString("display_name", L("User")), L(it.optString("state"))) } }
             InsetSection(separated = true) {
                 SettingsListRow(L("Pair a browser"), navigation = true, action = browser)
                 if (model.identity?.manager == true) SettingsListRow(L("Pair another device"), accent = true, enabled = !model.busy, action = { invite("devices.invite") })
@@ -338,6 +353,7 @@ import java.util.Date
     Column { PageBar(if (source.isEmpty()) L("Synced") else syncedSourceName(source), if (source.isNotEmpty()) {{ source = "" }} else null,
         leading = if (source.isEmpty()) {{ IconButton(onClick = { trash = true }) { Icon(Icons.Outlined.DeleteOutline, L("Backup Trash")) } }} else null) {
         if (source.isEmpty()) { IconButton(onClick = settings) { Icon(Icons.Outlined.Settings, L("Auto sync settings")) } }
+        else if (source in listOf("Photos", "Files")) SyncedSourceControl(model, source)
         else SyncControl(model)
     }
         if (model.identity == null) EmptyState(L("Not connected"), L("Tap here to connect to your node and browse your synced files."), Icons.Outlined.CloudOff, onClick = { model.pairing = true })
@@ -383,6 +399,30 @@ import java.util.Date
     }
 }
 
+@Composable private fun SyncedSourceControl(model: AppModel, source: String) {
+    val credential = model.identity ?: return
+    val prefs = remember(credential.scope) { model.settings() }
+    var autoSync by remember(credential.scope, source) { mutableStateOf(prefs.getBoolean(source, false)) }
+    var hasFolders by remember(credential.scope) { mutableStateOf(prefs.getStringSet("folders", emptySet()).orEmpty().isNotEmpty()) }
+    DisposableEffect(prefs, source) {
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { settings, key ->
+            if (key == source || key == null) autoSync = settings.getBoolean(source, false)
+            if (key == "folders" || key == null) hasFolders = settings.getStringSet("folders", emptySet()).orEmpty().isNotEmpty()
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        autoSync = prefs.getBoolean(source, false)
+        hasFolders = prefs.getStringSet("folders", emptySet()).orEmpty().isNotEmpty()
+        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+    val chooseFolder = rememberSyncEnableAction(model)
+    if (autoSync && source == "Files" && !hasFolders) {
+        TextButton(onClick = { chooseFolder("Files") }, enabled = !model.busy) { Text(L("Sync now")) }
+    } else if (autoSync) SyncControl(model, enabled = true)
+    else TextButton(onClick = {}, enabled = false) {
+        Text(L("Sync now"))
+    }
+}
+
 @Composable private fun SyncControl(model: AppModel, enabled: Boolean = model.settings().let { it.getBoolean("Photos", false) || it.getBoolean("Files", false) }) {
     TextButton(onClick = { if (model.backupsRunning) model.stopSync() else model.syncNow() },
         enabled = model.backupsRunning || enabled) {
@@ -410,9 +450,32 @@ private fun syncedSourceName(source: String): String = when (source) {
     var tick by remember { mutableIntStateOf(0) }
     LaunchedEffect(source) { while (true) { delay(1000); tick++ } }
     val prefs = remember(tick, credential.scope) { model.settings() }
+    var errorsReady by remember(credential.scope, source) { mutableStateOf(false) }
+    LaunchedEffect(credential.scope, source) {
+        // Opening this page dismisses the previous error; later failures remain visible.
+        prefs.edit().remove("error-$source").apply()
+        errorsReady = true
+    }
     val latest = prefs.getLong("latest-$source", 0)
-    val enableSync = rememberSyncEnableAction(model)
-    InsetSection(if (prefs.getBoolean(source, false)) L("Auto sync is on.") else L("Auto sync is off.")) {
+    val enableSync = rememberSyncEnableAction(model) { tick++ }
+    InsetSection {
+        ToggleRow(L("Auto sync"), prefs.getBoolean(source, false)) { enabled ->
+            if (enabled) enableSync(source)
+            else {
+                prefs.edit().putBoolean(source, false).putBackupStatus(source, "Sync is off.").remove("error-$source").commit()
+                Backups.schedule(model.context, credential)
+                tick++
+            }
+        }
+    }
+    if (source == "Files") InsetSection(separated = true) {
+        prefs.getStringSet("folders", emptySet()).orEmpty().forEach { uri ->
+            SettingsListRow(DocumentFile.fromTreeUri(model.context, Uri.parse(uri))?.name ?: L("Folder"))
+        }
+        SettingsListRow(L("Choose folders…"), accent = true, enabled = !model.busy,
+            action = { enableSync("Files") })
+    }
+    InsetSection {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(if (source == "Photos") L("Latest photo backed up") else L("Latest file backed up"), style = MaterialTheme.typography.bodyLarge)
             Text(if (latest == 0L) L("Nothing yet") else DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(latest)),
@@ -422,15 +485,10 @@ private fun syncedSourceName(source: String): String = when (source) {
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(L("Status"), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-            Row(Modifier.weight(2f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(backupStatus(prefs, source), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End)
-                if (credential.transport != "legacy" && !prefs.getBoolean(source, false)) {
-                    TextButton(onClick = { enableSync(source) }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text(L("Turn on")) }
-                }
-            }
+            Text(backupStatus(prefs, source).trimEnd().removeSuffix(".").removeSuffix("。"), Modifier.weight(2f), style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End)
         }
-        prefs.getString("error-$source", null)?.let { Note(it, error = true) }
+        if (errorsReady) prefs.getString("error-$source", null)?.let { Note(it, error = true) }
     }
 }
 

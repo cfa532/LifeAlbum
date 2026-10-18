@@ -1495,3 +1495,5 @@
 "No links yet" = "No links yet";
 
 "Let anyone upload files to a folder using a link. Files are saved only after you approve them." = "Let anyone upload files to a folder using a link. Files are saved only after you approve them.";
+
+"Sync paused for 30 minutes or until the app restarts." = "Sync paused for 30 minutes or until the app restarts.";

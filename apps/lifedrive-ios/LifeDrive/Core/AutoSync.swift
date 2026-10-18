@@ -139,6 +139,8 @@ final class AutoSync: ObservableObject {
     private var userWrites = 0
     private let background = ContinuedTransferExecution()
     private var backgroundStopped = false
+    private var pauseUntil: Date?
+    private var pauseResumeTask: Task<Void, Never>?
     private var scheduledCompletion: ((Bool) -> Void)?
     private let reminders = BackupReminders()
     private var photoObserver: BackupPhotoObserver?
@@ -253,7 +255,12 @@ final class AutoSync: ObservableObject {
         // Labels can change and are not identities. Existing roots stay put;
         // new roots derive from enrollment identity, independently of labels.
         preferences = decoded ?? SyncPreferences(destination: "Phone sync " + String(syncDigest(Data(key.utf8)).prefix(16)))
-        backgroundStopped = preferences.userPaused
+        // A user pause lasts only in this app session, never across a restart.
+        pauseResumeTask?.cancel()
+        pauseResumeTask = nil
+        pauseUntil = nil
+        preferences.userPaused = false
+        backgroundStopped = false
         if let credential = identity.household, preferences.contentGeneration != ContentReset.generation(credential) {
             resetServerState(mode: ContentReset.mode(credential), generation: ContentReset.generation(credential))
         }
@@ -287,6 +294,9 @@ final class AutoSync: ObservableObject {
     }
 
     func forget() async {
+        pauseResumeTask?.cancel()
+        pauseResumeTask = nil
+        pauseUntil = nil
         photoBackup.configure(scope: nil, credential: nil, generation: 0, root: "", enabled: false, wifiOnly: true)
         photoCredential = nil
         cancelScheduledBackup()
@@ -318,6 +328,7 @@ final class AutoSync: ObservableObject {
     func setActive(_ value: Bool) {
         guard active != value else { return }
         active = value
+        resumeExpiredPause()
         if value && !preferences.userPaused { backgroundStopped = false }
         if value { mergePhotoReceipts() }
         refreshBackgroundServices()
@@ -436,17 +447,35 @@ final class AutoSync: ObservableObject {
         // Keep automatic checks from restarting the worker as it drains.
         backgroundStopped = true
         preferences.userPaused = true
+        pauseUntil = Date().addingTimeInterval(30 * 60)
+        pauseResumeTask?.cancel()
+        let expectedScope = scopeID
+        pauseResumeTask = Task { [weak self] in
+            do { try await Task.sleep(nanoseconds: 30 * 60 * 1_000_000_000) }
+            catch { return }
+            guard let self, self.scopeID == expectedScope else { return }
+            self.resumeExpiredPause()
+            self.restart()
+        }
         cancelScheduledBackup()
         invalidateTransfers()
         userRequestedPass = false
         background.finish(success: false)
-        backgroundStatus = L("Sync stopped. Progress is saved; tap Sync now to continue.")
+        backgroundStatus = L("Sync paused for 30 minutes or until the app restarts.")
         worker?.cancel()
         save()
         updateIdleStatus()
     }
 
+    private func resumeExpiredPause() {
+        guard preferences.userPaused, let pauseUntil, Date() >= pauseUntil else { return }
+        requestBackgroundBackup()
+    }
+
     private func requestBackgroundBackup() {
+        pauseResumeTask?.cancel()
+        pauseResumeTask = nil
+        pauseUntil = nil
         backgroundStopped = false
         preferences.userPaused = false
         save()
@@ -544,7 +573,10 @@ final class AutoSync: ObservableObject {
                                   root: destination, enabled: photoEnabled, wifiOnly: preferences.wifiOnly)
         }
         let enabled = client != nil && !enabledTransferSources.isEmpty
-        BackgroundBackupScheduler.shared.setEnabled(enabled)
+        let pausedSources = client != nil && !preferences.resetPaused && preferences.userPaused && pauseUntil != nil &&
+            (preferences.photos || (preferences.files && !preferences.folders.isEmpty))
+        BackgroundBackupScheduler.shared.setEnabled(enabled || pausedSources)
+        if pausedSources, let pauseUntil { BackgroundBackupScheduler.shared.resumeAfterPause(at: pauseUntil) }
         reminders.configure(scope: storageKey, days: preferences.reminderDays,
                             checkedAt: preferences.lastCompleted, enabled: enabled)
         photoObserver?.setEnabled(enabled && preferences.photos)
@@ -584,6 +616,7 @@ final class AutoSync: ObservableObject {
     }
 
     func beginScheduledBackup(completion: @escaping (Bool) -> Void) {
+        resumeExpiredPause()
         guard scheduledCompletion == nil else { completion(false); return }
         if !preferences.userPaused { backgroundStopped = false }
         scheduledCompletion = completion
@@ -609,6 +642,7 @@ final class AutoSync: ObservableObject {
     }
 
     private func restart() {
+        resumeExpiredPause()
         if !preferences.photos && (!preferences.files || preferences.folders.isEmpty) {
             background.finish(success: false)
             finishScheduledBackup(success: false)

@@ -25,8 +25,9 @@ Setup, including after forgetting a device, prefills the user name with English
 iPhone model (for example, **iPhone 13**). Unknown models and iPads fall back to
 the device type. Both are editable.
 When the invitation creates another user (a household invitation) and the user
-name was left as the prefilled **Owner**, the node receives **user1** instead, so
-the new user is not a second Owner. Android does the same.
+name was left as the prefilled **Owner**, the node receives **user** plus three
+random digits (for example, **user482**) instead, so the new user is not a second
+Owner. Android does the same.
 A nonblank user name is required for scanning, importing or pasting an identity;
 a blank device name uses the same detected default.
 

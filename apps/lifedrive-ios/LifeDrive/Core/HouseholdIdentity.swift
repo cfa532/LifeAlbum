@@ -98,10 +98,10 @@ final class HouseholdTLS: NSObject, URLSessionDelegate, URLSessionTaskDelegate, 
 /// The setup screen cannot know what an invitation is for until it is read, so it
 /// always prefills `defaultPairingUserName`. An invitation that creates another
 /// user on a node that already has an Owner must not leave that user named Owner
-/// too, so `HouseholdClient.pair` swaps in `defaultInvitedUserName` when the
-/// prefilled name was not changed.
+/// too, so `HouseholdClient.pair` swaps in `generatedInvitedUserName()` (user plus
+/// three random digits) when the prefilled name was not changed.
 let defaultPairingUserName = "Owner"
-let defaultInvitedUserName = "user1"
+func generatedInvitedUserName() -> String { "user\(Int.random(in: 100...999))" }
 
 actor HouseholdClient {
     static let reads: URLSession = {
@@ -319,7 +319,7 @@ actor HouseholdClient {
             throw HouseholdError(L("This is not a valid node or user invitation."))
         }
         let displayName = kind == "lifedrive-household-invite" && requestedName == defaultPairingUserName
-            ? defaultInvitedUserName : requestedName
+            ? generatedInvitedUserName() : requestedName
         let account = "pending-" + id
         var credential = HouseholdStore.load(account) ?? HouseholdCredential(
             endpoint: endpoint.trimmingCharacters(in: CharacterSet(charactersIn: "/")), fingerprint: fingerprint.lowercased(),

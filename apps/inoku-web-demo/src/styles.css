@@ -404,6 +404,7 @@ kbd {
 }
 
 .avatar-button {
+  padding: 0; /* the default button padding squeezed the photo into a narrow strip */
   border: 0;
   cursor: pointer;
 }

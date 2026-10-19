@@ -74,15 +74,12 @@ export default {
       <section v-else-if="modal==='requestFiles'" class="modal-card share-modal" role="dialog" aria-modal="true">
         <div class="modal-header"><div><p class="eyebrow">{{ t("UPLOAD LINK") }}</p><h2>{{ t("Request files into {0}", modalItem?.name??t("Home")) }}</h2></div><button class="icon-button" :aria-label="t(&quot;Close&quot;)" @click="modal=null"><X :size="19"/></button></div>
         <template v-if="!shareLink">
-          <p class="share-intro">{{ t("Anyone with this link and its password can send files into this folder. They cannot browse, open or delete anything.") }}</p>
           <div class="share-settings">
             <label class="field-label">{{ t("Expiry date") }}<input v-model="shareExpiresAt" type="datetime-local" :min="localDateTime(Date.now()+60000)"/></label>
             <label class="field-label">{{ t("Size limit per file (MB)") }}<input v-model.number="requestMaxMb" type="number" min="1" max="2048" inputmode="numeric"/></label>
           </div>
           <label class="field-label">{{ t("File limit") }}<input v-model.number="requestMaxUploads" type="number" min="1" max="5000" inputmode="numeric"/></label>
-          <p class="field-help">{{ t("The link stops accepting files once this many have arrived, however many people send them. The size limit applies to each file, up to 2048 MB (2 GB).") }}<template v-if="!requestAutoApprove"> {{ t("Files wait under Needs your approval until you keep them.") }}</template></p>
           <label class="share-option"><input v-model="requestAutoApprove" type="checkbox"/><span>{{ t("Approve files automatically") }}</span></label>
-          <p v-if="requestAutoApprove" class="field-help">{{ t("Files from this link go straight into the folder without waiting for your approval. Anyone with the link and password can add files, within the limits you set.") }}</p>
           <div class="share-password-panel">
             <label class="field-label">{{ t("Password (required)") }}<div class="share-password-control"><input v-model="requestPassword" :aria-label="t(&quot;Upload link password&quot;)" autocomplete="off" spellcheck="false" :placeholder="t('4-64 characters')"/><button type="button" class="secondary-button" @click="generateRequestPassword"><RefreshCw :size="15"/>{{ t("Generate") }}</button></div></label>
           </div>

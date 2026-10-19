@@ -82,7 +82,7 @@ const pairedBinding=ref<HouseholdBinding|null>(null);
 const pendingDeliveries=ref<PendingDelivery[]>([]),pendingBusy=ref("");
 // Request files: an upload link, a password-protected way for someone with no
 // LifeDrive account to send files into one folder.
-const requestMaxMb=ref(100), requestMaxUploads=ref(5), requestPassword=ref(""), requestBusy=ref(false);
+const requestMaxMb=ref(100), requestMaxUploads=ref(5), requestPassword=ref(""), requestBusy=ref(false), requestAutoApprove=ref(false);
 // My devices, as the phone shows it: this user's devices, requests waiting for
 // approval, and for an administrator the people on this node.
 type DeviceRow={id:string;label:string;platform:string;state:string;last_seen?:number;manage_devices?:boolean;added_at?:number;revoked_at?:number;expires_at?:number;sync_root?:string};
@@ -1211,7 +1211,7 @@ function openNetworkShare(drive:NetworkDrive,entry:NetworkEntry){
 function toggleSharePassword(){sharePasswordEnabled.value=!sharePasswordEnabled.value;if(sharePasswordEnabled.value&&!sharePassword.value)generateSharePassword()}
 function openRequestFiles(item:Item|null){
   modalItemId.value=item?.id??null;shareExpiresAt.value=localDateTime(Date.now()+7*24*60*60*1000);
-  requestMaxMb.value=100;requestMaxUploads.value=5;requestPassword.value="";generateRequestPassword();
+  requestMaxMb.value=100;requestMaxUploads.value=5;requestAutoApprove.value=false;requestPassword.value="";generateRequestPassword();
   shareCreatedToken.value="";shareLink.value="";menuId.value=null;addMenu.value=false;modal.value="requestFiles";
 }
 function generateRequestPassword(){generateSharePassword();requestPassword.value=sharePassword.value}
@@ -1224,7 +1224,7 @@ async function createRequestLink(){
   requestBusy.value=true;
   try{
     const created=await createShareOnLeither(folder?itemPath(folder):"/","upload",new Date(expiresAt).toISOString(),
-      requestMaxUploads.value,requestPassword.value,Math.round(Number(requestMaxMb.value)*1024*1024));
+      requestMaxUploads.value,requestPassword.value,Math.round(Number(requestMaxMb.value)*1024*1024),requestAutoApprove.value);
     shareCreatedToken.value=created.share.token;shareLink.value=shareLinkFor(created.share.token);
     if(activeView.value==="sharing")void loadShares();
   }catch(error){
@@ -1419,6 +1419,23 @@ async function acceptDelivery(delivery:PendingDelivery){
     const code=error instanceof Error?error.message:"";
     notify(code.includes("destination_unknown")?t("That upload link is gone. Choose a folder for this file."):code.includes("already_exists")?t("A file with that name is already in the folder. Rename or move it, then keep this one."):t("LifeDrive could not save that file."));
   }finally{pendingBusy.value=""}
+}
+// Keeps every delivery whose link still names a folder, one after another: the node commits each move
+// separately. A delivery with no destination (its link is gone) or one the node refuses is left waiting,
+// so the owner can still choose a folder for it or discard it.
+async function approveAllDeliveries(){
+  if(pendingBusy.value)return;
+  const waiting=pendingDeliveries.value.filter(delivery=>delivery.destination);
+  if(!waiting.length)return;
+  let kept=0;
+  for(const delivery of waiting){
+    pendingBusy.value=delivery.pending_path;
+    try{await acceptPendingDelivery(delivery.pending_path);kept++}catch{/* left waiting; counted below */}
+  }
+  pendingBusy.value="";
+  await Promise.all([loadPendingDeliveries(),syncFromLeither()]);
+  const left=pendingDeliveries.value.length;
+  notify(left?t("Approved {0} files. {1} still need your attention.",kept,left):t("Approved {0} files.",kept));
 }
 async function rejectDelivery(delivery:PendingDelivery){
   if(pendingBusy.value||!confirm(t("Discard {0}? It is deleted rather than moved to the trash.", delivery.display_name)))return;
@@ -1773,7 +1790,7 @@ onMounted(()=>{
 // The lazily loaded views (src/views) draw with this app's state. Refs are unwrapped by the view's
 // setup, so a template reads and writes them as it did here; plain `let` bindings go through accessors.
 provide("lifedrive-app", {
-  Files, Folder, LIFEDRIVE_APP_ID, Move, Search, Settings, accent, acceptDelivery, activeProfile, activeTransfers,
+  Files, Folder, LIFEDRIVE_APP_ID, Move, Search, Settings, accent, acceptDelivery, approveAllDeliveries, requestAutoApprove, activeProfile, activeTransfers,
   approveDevice, backupPoster, backupPreview, backupPreviewUrl, backupPreviewItems, navigateBackupPreview, syncedSortBy, syncedSortAscending, backupTrash, batchDestinationUnchanged,
   batchMoveFolders, cancelUpload, chooseFiles, chooseProfileAvatar, clearCompleted, completeTransfers,
   connectionState, contentSearching, copyBackup, copyItem, copyLink, copyRequestPassword, copyShareLink,

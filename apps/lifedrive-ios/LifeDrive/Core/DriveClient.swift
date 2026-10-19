@@ -548,15 +548,17 @@ actor DriveClient {
     /// published without a password, because it is a write path open to anyone
     /// holding it.
     func createShare(path: String, kind: String, expires: Date, maxViewers: Int,
-                     password: String, maxBytes: Int64) async throws -> ShareRecord? {
+                     password: String, maxBytes: Int64, autoApprove: Bool = false) async throws -> ShareRecord? {
         let token = freshToken()
-        let record = try await run("share_create", [
+        var values = [
             "token": token, "path": path, "kind": kind,
             "expires_at": ISO8601DateFormatter().string(from: expires),
             "max_viewers": String(maxViewers),
             "password_hash": password.isEmpty ? "" : Self.passwordDigest(token: token, password: password),
             "max_bytes": String(maxBytes),
-        ])
+        ]
+        if autoApprove { values["auto_approve"] = "1" }
+        let record = try await run("share_create", values)
         return record["share"].flatMap(ShareRecord.init)
     }
 

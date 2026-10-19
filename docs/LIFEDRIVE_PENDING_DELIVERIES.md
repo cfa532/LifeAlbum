@@ -69,6 +69,24 @@ A delivery still counts against the link when it lands, not when it is accepted.
 Refunding a rejected file would let a sender the owner is refusing retry
 indefinitely.
 
+## Approving automatically, and approving everything waiting
+
+Two conveniences sit on top of the same accept step; neither changes who may write.
+
+- **Approve all.** The clients keep every waiting delivery whose link still names a
+  folder by calling `pending_accept` for each in turn (the node commits each move
+  separately). A delivery whose link is gone, or one the node refuses, stays waiting
+  so the owner can still choose a folder for it or discard it. No new entry exists.
+- **Approve files automatically.** An upload link may be created with
+  `auto_approve: "1"` (household mode, `shares.go`). When `link_upload_complete`
+  finishes holding a file on such a link it runs the same accept into the link's folder
+  at once and answers `held_for_owner: false`. The file is held and recorded first, so
+  if keeping it fails it simply stays waiting like any other delivery. The choice is
+  per link and off by default: it removes the owner's review, so anyone with the link
+  and password can add files to that folder within the link's size and count limits.
+  The clients say so when it is switched on. It cannot be changed after the link is
+  created; make a new link instead.
+
 ## Household mode
 
 A household drive is private to its user, so the MApp entries above cannot

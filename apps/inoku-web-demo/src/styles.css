@@ -4781,3 +4781,18 @@ button:disabled {
   gap: 9px;
   width: 100%;
 }
+
+/* Keeping received files */
+.share-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 4px 0;
+  font-size: 14px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.sharing-approve-all {
+  margin-left: 10px;
+}

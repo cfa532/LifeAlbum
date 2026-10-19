@@ -1494,7 +1494,15 @@
     "Download ZIP": "Download ZIP",
     "Adjust profile picture": "Adjust profile picture",
     "Zoom": "Zoom",
-    "Use photo": "Use photo"
+    "Use photo": "Use photo",
+    "Approve all": "Approve all",
+    "Approve files automatically": "Approve files automatically",
+    "· approves automatically": "· approves automatically",
+    "Approved {0} files. {1} still need your attention.": "Approved {0} files. {1} still need your attention.",
+    "Approved {0} files.": "Approved {0} files.",
+    "Files from this link go straight into the folder without waiting for your approval. Anyone with the link and password can add files, within the limits you set.": "Files from this link go straight into the folder without waiting for your approval. Anyone with the link and password can add files, within the limits you set.",
+    "The link stops accepting files once this many have arrived, however many people send them. The size limit applies to each file, up to 2048 MB (2 GB).": "The link stops accepting files once this many have arrived, however many people send them. The size limit applies to each file, up to 2048 MB (2 GB).",
+    "Files wait under Needs your approval until you keep them.": "Files wait under Needs your approval until you keep them."
   },
   "zh-Hans": {
     " Upload runs when LifeDrive opens.": "打开乐盘后开始上传。",
@@ -2991,7 +2999,15 @@
     "Download ZIP": "下载 ZIP",
     "Adjust profile picture": "调整头像",
     "Zoom": "缩放",
-    "Use photo": "使用照片"
+    "Use photo": "使用照片",
+    "Approve all": "全部批准",
+    "Approve files automatically": "自动批准文件",
+    "· approves automatically": "· 自动批准",
+    "Approved {0} files. {1} still need your attention.": "已批准 {0} 个文件，还有 {1} 个需要你处理。",
+    "Approved {0} files.": "已批准 {0} 个文件。",
+    "Files from this link go straight into the folder without waiting for your approval. Anyone with the link and password can add files, within the limits you set.": "通过此链接发送的文件会直接存入文件夹，无需等待你的批准。任何持有链接和密码的人都可以在你设定的限制内添加文件。",
+    "The link stops accepting files once this many have arrived, however many people send them. The size limit applies to each file, up to 2048 MB (2 GB).": "收到指定数量的文件后，链接将停止接收，无论有多少人发送。大小上限适用于每个文件，最高 2048 MB（2 GB）。",
+    "Files wait under Needs your approval until you keep them.": "文件会在“等待你的批准”中保留，直到你确认接收。"
   },
   "zh-Hant": {
     " Upload runs when LifeDrive opens.": "開啟樂盤後開始上傳。",
@@ -4488,7 +4504,15 @@
     "Download ZIP": "下載 ZIP",
     "Adjust profile picture": "調整大頭貼",
     "Zoom": "縮放",
-    "Use photo": "使用照片"
+    "Use photo": "使用照片",
+    "Approve all": "全部核准",
+    "Approve files automatically": "自動核准檔案",
+    "· approves automatically": "· 自動核准",
+    "Approved {0} files. {1} still need your attention.": "已核准 {0} 個檔案，還有 {1} 個需要你處理。",
+    "Approved {0} files.": "已核准 {0} 個檔案。",
+    "Files from this link go straight into the folder without waiting for your approval. Anyone with the link and password can add files, within the limits you set.": "透過此連結傳送的檔案會直接存入資料夾，無需等待你的核准。任何持有連結和密碼的人都可以在你設定的限制內新增檔案。",
+    "The link stops accepting files once this many have arrived, however many people send them. The size limit applies to each file, up to 2048 MB (2 GB).": "收到指定數量的檔案後，連結將停止接收，無論有多少人傳送。大小上限適用於每個檔案，最高 2048 MB（2 GB）。",
+    "Files wait under Needs your approval until you keep them.": "檔案會在「等待你的核准」中保留，直到你確認接收。"
   },
   "ja": {
     " Upload runs when LifeDrive opens.": "LePanを開くとアップロードが始まります。",
@@ -5985,6 +6009,14 @@
     "Download ZIP": "ZIP をダウンロード",
     "Adjust profile picture": "プロフィール画像を調整",
     "Zoom": "ズーム",
-    "Use photo": "この写真を使う"
+    "Use photo": "この写真を使う",
+    "Approve all": "すべて承認",
+    "Approve files automatically": "ファイルを自動的に承認",
+    "· approves automatically": "· 自動承認",
+    "Approved {0} files. {1} still need your attention.": "{0} 件のファイルを承認しました。{1} 件は確認が必要です。",
+    "Approved {0} files.": "{0} 件のファイルを承認しました。",
+    "Files from this link go straight into the folder without waiting for your approval. Anyone with the link and password can add files, within the limits you set.": "このリンクから送られたファイルは、承認を待たずにそのままフォルダに保存されます。リンクとパスワードを知っている人は誰でも、設定した制限内でファイルを追加できます。",
+    "The link stops accepting files once this many have arrived, however many people send them. The size limit applies to each file, up to 2048 MB (2 GB).": "送信者の人数に関係なく、指定したファイル数に達すると受付を停止します。サイズ上限はファイルごとで最大2048 MB（2 GB）です。",
+    "Files wait under Needs your approval until you keep them.": "保存するまで「承認待ち」に表示されます。"
   }
 }

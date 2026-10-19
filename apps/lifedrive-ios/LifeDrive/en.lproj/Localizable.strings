@@ -1497,3 +1497,11 @@
 "Let anyone upload files to a folder using a link. Files are saved only after you approve them." = "Let anyone upload files to a folder using a link. Files are saved only after you approve them.";
 
 "Sync paused for 30 minutes or until the app restarts." = "Sync paused for 30 minutes or until the app restarts.";
+
+"Approve all" = "Approve all";
+
+"Approve files automatically" = "Approve files automatically";
+
+"Files from this link go straight into the folder without waiting for your approval. Anyone with the link and password can add files, within the limits you set." = "Files from this link go straight into the folder without waiting for your approval. Anyone with the link and password can add files, within the limits you set.";
+
+"· approves automatically" = "· approves automatically";

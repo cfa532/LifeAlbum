@@ -104,6 +104,10 @@ struct SharingView: View {
     private var waiting: some View {
         if !model.pending.isEmpty {
             Section {
+                if model.pending.count > 1 {
+                    Button(L("Approve all")) { Task { await model.acceptAllDeliveries() } }
+                        .disabled(model.busy)
+                }
                 ForEach(model.pending) { delivery in
                     VStack(alignment: .leading, spacing: 6) {
                         Text(delivery.displayName).font(.callout.weight(.medium)).lineLimit(2)
@@ -251,5 +255,6 @@ struct SharingView: View {
             ? L("{0} of {1} files", share.viewersUsed, share.maxViewers)
             : L("{0} of {1} opens", share.viewersUsed, share.maxViewers)
         return L("{0} · expires {1}{2}", limit, share.expiresAt.prefix(10), share.passwordProtected ? L(" · password") : "")
+            + (share.autoApprove ? " " + L("· approves automatically") : "")
     }
 }

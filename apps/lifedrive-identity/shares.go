@@ -37,6 +37,9 @@ type managedShare struct {
 	// files that landed against MaxViewers.
 	MaxBytes int64 `json:"max_bytes,omitempty"`
 	Uploads  int   `json:"uploads,omitempty"`
+	// AutoApprove keeps each delivery in Path as it arrives instead of holding it for
+	// the owner's decision. The owner chose it for this link when creating it.
+	AutoApprove bool `json:"auto_approve,omitempty"`
 }
 
 func shareToken(value string) bool {
@@ -70,7 +73,7 @@ func (r *managedShare) view() map[string]any {
 	return map[string]any{"token": r.Token, "path": r.Path, "kind": r.Kind,
 		"created_at": r.CreatedAt, "expires_at": r.ExpiresAt, "max_viewers": r.MaxViewers,
 		"viewers_used": used, "password_protected": r.PasswordHash != "",
-		"source": source, "max_bytes": r.MaxBytes, "exhausted": used >= r.MaxViewers}
+		"source": source, "max_bytes": r.MaxBytes, "auto_approve": r.AutoApprove, "exhausted": used >= r.MaxViewers}
 }
 
 // Called with s.mu held. The drive gate protects publication against file
@@ -197,7 +200,8 @@ func (s *service) shareEntry(u *user, d *device, request request) (map[string]an
 	}
 	record := &managedShare{Token: token, UserID: u.ID, Area: area, Path: path, Kind: kind,
 		CreatedAt: time.Now().UTC().Format(time.RFC3339), ExpiresAt: expires.UTC().Format(time.RFC3339),
-		MaxViewers: limit, PasswordHash: password, Viewers: map[string]bool{}, MaxBytes: maxBytes}
+		MaxViewers: limit, PasswordHash: password, Viewers: map[string]bool{}, MaxBytes: maxBytes,
+		AutoApprove: kind == "upload" && values["auto_approve"] == "1"}
 	// Reserve before publication so an interrupted request can be cleaned up.
 	s.state.Shares[token] = record
 	if err := s.save(); err != nil {

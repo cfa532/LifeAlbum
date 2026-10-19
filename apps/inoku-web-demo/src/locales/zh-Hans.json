@@ -1501,5 +1501,13 @@
   "Download ZIP": "下载 ZIP",
   "Adjust profile picture": "调整头像",
   "Zoom": "缩放",
-  "Use photo": "使用照片"
+  "Use photo": "使用照片",
+  "Approve all": "全部批准",
+  "Approve files automatically": "自动批准文件",
+  "· approves automatically": "· 自动批准",
+  "Approved {0} files. {1} still need your attention.": "已批准 {0} 个文件，还有 {1} 个需要你处理。",
+  "Approved {0} files.": "已批准 {0} 个文件。",
+  "Files from this link go straight into the folder without waiting for your approval. Anyone with the link and password can add files, within the limits you set.": "通过此链接发送的文件会直接存入文件夹，无需等待你的批准。任何持有链接和密码的人都可以在你设定的限制内添加文件。",
+  "The link stops accepting files once this many have arrived, however many people send them. The size limit applies to each file, up to 2048 MB (2 GB).": "收到指定数量的文件后，链接将停止接收，无论有多少人发送。大小上限适用于每个文件，最高 2048 MB（2 GB）。",
+  "Files wait under Needs your approval until you keep them.": "文件会在“等待你的批准”中保留，直到你确认接收。"
 }

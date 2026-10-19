@@ -126,6 +126,8 @@ struct ShareRecord: Identifiable, Hashable, Sendable {
     let exhausted: Bool
     let passwordProtected: Bool
     let maxBytes: Int64
+    /// An upload link that keeps files as they arrive instead of holding them for approval.
+    let autoApprove: Bool
 
     var id: String { token }
     var isUploadLink: Bool { kind == "upload" }
@@ -142,6 +144,7 @@ struct ShareRecord: Identifiable, Hashable, Sendable {
         exhausted = record["exhausted"]?.boolValue ?? false
         passwordProtected = record["password_protected"]?.boolValue ?? false
         maxBytes = record["max_bytes"]?.intValue ?? 0
+        autoApprove = record["auto_approve"]?.boolValue ?? false
     }
 }
 

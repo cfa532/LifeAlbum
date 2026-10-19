@@ -1501,5 +1501,13 @@
   "Download ZIP": "Download ZIP",
   "Adjust profile picture": "Adjust profile picture",
   "Zoom": "Zoom",
-  "Use photo": "Use photo"
+  "Use photo": "Use photo",
+  "Approve all": "Approve all",
+  "Approve files automatically": "Approve files automatically",
+  "· approves automatically": "· approves automatically",
+  "Approved {0} files. {1} still need your attention.": "Approved {0} files. {1} still need your attention.",
+  "Approved {0} files.": "Approved {0} files.",
+  "Files from this link go straight into the folder without waiting for your approval. Anyone with the link and password can add files, within the limits you set.": "Files from this link go straight into the folder without waiting for your approval. Anyone with the link and password can add files, within the limits you set.",
+  "The link stops accepting files once this many have arrived, however many people send them. The size limit applies to each file, up to 2048 MB (2 GB).": "The link stops accepting files once this many have arrived, however many people send them. The size limit applies to each file, up to 2048 MB (2 GB).",
+  "Files wait under Needs your approval until you keep them.": "Files wait under Needs your approval until you keep them."
 }

@@ -1497,3 +1497,11 @@
 "Let anyone upload files to a folder using a link. Files are saved only after you approve them." = "リンクを使って誰でもフォルダにファイルをアップロードできます。ファイルはあなたが承認した後に保存されます。";
 
 "Sync paused for 30 minutes or until the app restarts." = "同期を30分間、またはアプリを再起動するまで一時停止します。";
+
+"Approve all" = "すべて承認";
+
+"Approve files automatically" = "ファイルを自動的に承認";
+
+"Files from this link go straight into the folder without waiting for your approval. Anyone with the link and password can add files, within the limits you set." = "このリンクから送られたファイルは、承認を待たずにそのままフォルダに保存されます。リンクとパスワードを知っている人は誰でも、設定した制限内でファイルを追加できます。";
+
+"· approves automatically" = "· 自動承認";

@@ -1497,3 +1497,11 @@
 "Let anyone upload files to a folder using a link. Files are saved only after you approve them." = "任何人都可以通过链接向文件夹上传文件。只有在你批准后，文件才会保存。";
 
 "Sync paused for 30 minutes or until the app restarts." = "同步已暂停，将在30分钟后或重新启动应用时恢复。";
+
+"Approve all" = "全部批准";
+
+"Approve files automatically" = "自动批准文件";
+
+"Files from this link go straight into the folder without waiting for your approval. Anyone with the link and password can add files, within the limits you set." = "通过此链接发送的文件会直接存入文件夹，无需等待你的批准。任何持有链接和密码的人都可以在你设定的限制内添加文件。";
+
+"· approves automatically" = "· 自动批准";

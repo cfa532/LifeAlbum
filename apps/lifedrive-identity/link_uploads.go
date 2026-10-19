@@ -288,9 +288,24 @@ func (s *service) linkUploadComplete(owner *user, r *managedShare, viewer string
 	if err := s.save(); err != nil {
 		return nil, linkFailure("lifedrive.upload.complete_failed", nil)
 	}
-	// "held", not "stored in the drive": the file waits for the owner.
+	// A link the owner made with automatic approval keeps the file at once. The file is already
+	// held and recorded, so a keep that fails leaves it held for the owner as for any other link.
+	approved := false
+	if r.AutoApprove {
+		s.mu.Unlock()
+		_, keepErr := s.runtime.pendingAccept(owner, target, r.Path, baseName(target))
+		s.mu.Lock()
+		if keepErr == nil {
+			delete(s.state.Deliveries, deliveryKey(owner.ID, target))
+			if err := s.save(); err != nil {
+				return nil, linkFailure("lifedrive.upload.complete_failed", nil)
+			}
+			approved = true
+		}
+	}
+	// "held", not "stored in the drive": unless approved automatically, the file waits for the owner.
 	return map[string]any{
-		"stored": true, "held_for_owner": true, "display_name": baseName(target),
+		"stored": true, "held_for_owner": !approved, "display_name": baseName(target),
 		"plaintext_size": up.Size, "uploads_used": uploads, "max_uploads": limit,
 	}, nil
 }

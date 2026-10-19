@@ -48,6 +48,18 @@ import java.time.Instant
             val waiting = model.deliveries
             // Only shown while something waits, as on iOS.
             if (waiting.isNotEmpty()) InsetSection(L("Needs your approval ({0})", waiting.size), L("Anyone with an upload link can send a file. Nothing reaches your drive until you keep it."), separated = true) {
+                // Keeps every delivery whose link still names a folder; one the node refuses, and one whose link is gone,
+                // stays waiting for the owner to decide.
+                if (waiting.size > 1) SettingsListRow(L("Approve all"), accent = true, action = {
+                    model.exclusive {
+                        withContext(Dispatchers.IO) {
+                            waiting.filter { it.optString("destination").isNotEmpty() }.forEach { row ->
+                                runCatching { model.client().call("pending_accept", mapOf("pending_path" to row.getString("pending_path"), "destination_parent" to "")) }
+                            }
+                        }
+                        model.loadSharing(); model.refresh()
+                    }
+                })
                 waiting.forEach { row -> Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(row.optString("display_name"), maxLines = 2, style = MaterialTheme.typography.titleSmall)
                     Text(deliveryCaption(model, row), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -152,7 +164,8 @@ private fun linkTitle(row: JSONObject): String {
 private fun linkDetail(row: JSONObject): String {
     val upload = row.optString("kind") == "upload"
     val limit = L("{0} of {1} {2}", row.optInt("viewers_used"), row.optInt("max_viewers"), if (upload) L("files") else L("opens"))
-    return L("{0} · expires {1}{2}", limit, row.optString("expires_at").take(10), if (row.optBoolean("password_protected")) L(" · password") else "")
+    return L("{0} · expires {1}{2}", limit, row.optString("expires_at").take(10), if (row.optBoolean("password_protected")) L(" · password") else "") +
+        if (row.optBoolean("auto_approve")) " " + L("· approves automatically") else ""
 }
 
 private fun deliveryCaption(model: AppModel, row: JSONObject): String {
@@ -167,6 +180,7 @@ private fun deliveryCaption(model: AppModel, row: JSONObject): String {
 @Composable fun ShareComposer(model: AppModel, item: DriveObject?, dismiss: () -> Unit) {
     var destination by remember { mutableStateOf(item?.path ?: "/") }; var password by remember { mutableStateOf(if (item == null) b64(randomBytes(3)) else "") }
     var days by remember { mutableStateOf("7") }; var viewers by remember { mutableStateOf(if (item == null) "5" else "10") }; var maxMB by remember { mutableStateOf("100") }
+    var autoApprove by remember { mutableStateOf(false) }
     var createdURL by remember { mutableStateOf<String?>(null) }
     if (createdURL != null) {
         AlertDialog(onDismissRequest = dismiss, title = { Text(L("Share link created")) }, text = { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -190,6 +204,12 @@ private fun deliveryCaption(model: AppModel, row: JSONObject): String {
         OutlinedTextField(days, { days = it }, label = { Text(L("Expires in days")) }, singleLine = true)
         OutlinedTextField(viewers, { viewers = it }, label = { Text(if (item == null) L("Maximum files") else L("Maximum downloads")) }, singleLine = true)
         if (item == null) OutlinedTextField(maxMB, { maxMB = it }, label = { Text(L("Maximum upload size in MB")) }, singleLine = true)
+        if (item == null) {
+            Row(Modifier.fillMaxWidth().clickable { autoApprove = !autoApprove }, verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(autoApprove, { autoApprove = it }); Text(L("Approve files automatically"))
+            }
+            if (autoApprove) SettingsHelp(L("Approve files automatically"), L("Files from this link go straight into the folder without waiting for your approval. Anyone with the link and password can add files, within the limits you set."))
+        }
     } }, confirmButton = { TextButton(onClick = {
         model.exclusive {
             val duration = days.toLongOrNull() ?: error(L("Enter a number of days")); check(duration in 1..365)
@@ -198,7 +218,8 @@ private fun deliveryCaption(model: AppModel, row: JSONObject): String {
             if (item == null || password.isNotEmpty()) check(password.length in 4..64) { L("Use a password from 4 to 64 characters.") }
             val token = b64(randomBytes(24))
             withContext(Dispatchers.IO) { model.client(item?.area ?: "files").call("share_create", mapOf("token" to token, "path" to destination, "kind" to if (item == null) "upload" else if (item.folder) "folder" else "file",
-                "expires_at" to Instant.now().plusSeconds(duration * 86400).toString(), "max_viewers" to limit.toString(), "password_hash" to if (password.isEmpty()) "" else hex(sha("$token:$password".toByteArray())), "max_bytes" to bytes.toString())) }
+                "expires_at" to Instant.now().plusSeconds(duration * 86400).toString(), "max_viewers" to limit.toString(), "password_hash" to if (password.isEmpty()) "" else hex(sha("$token:$password".toByteArray())), "max_bytes" to bytes.toString()) +
+                if (item == null && autoApprove) mapOf("auto_approve" to "1") else emptyMap()) }
             createdURL = if (item == null) "http://drive.lepan.org/?n=${model.identity?.node}#share=$token" else "https://lepan.org/share/$token?n=${model.identity?.node}"
             model.loadSharing()
         }

@@ -1793,7 +1793,7 @@ final class AppModel: ObservableObject {
     }
 
     func createShare(object: DriveObject?, path: String, kind: String, expires: Date,
-                     maxViewers: Int, password: String, maxBytes: Int64) async throws -> ShareRecord {
+                     maxViewers: Int, password: String, maxBytes: Int64, autoApprove: Bool = false) async throws -> ShareRecord {
         let shareClient: DriveClient?
         if let object { shareClient = client(for: object) }
         else { shareClient = client }
@@ -1802,7 +1802,7 @@ final class AppModel: ObservableObject {
         }
         let expected = identity
         guard let created = try await scopedClient.createShare(path: path, kind: kind, expires: expires,
-            maxViewers: maxViewers, password: password, maxBytes: maxBytes) else {
+            maxViewers: maxViewers, password: password, maxBytes: maxBytes, autoApprove: autoApprove) else {
             throw HouseholdError(L("The node did not confirm that the share link was created."))
         }
         guard expected == identity else { throw CancellationError() }
@@ -1847,6 +1847,15 @@ final class AppModel: ObservableObject {
     /// is gone needs the owner to name one, which the screen asks for.
     func acceptDelivery(_ delivery: PendingDelivery, destination: String = "") async {
         await mutate { try await $0.acceptDelivery(delivery.pendingPath, destinationParent: destination) }
+    }
+
+    /// Keeps every delivery whose link still names a folder, one after another. One the node
+    /// refuses, and one whose link is gone, stays waiting for the owner to decide.
+    func acceptAllDeliveries() async {
+        let waiting = pending.filter { !$0.destination.isEmpty }
+        await mutate { client in
+            for delivery in waiting { _ = try? await client.acceptDelivery(delivery.pendingPath) }
+        }
     }
 
     /// Rejecting deletes rather than trashing: the trash is for things the owner

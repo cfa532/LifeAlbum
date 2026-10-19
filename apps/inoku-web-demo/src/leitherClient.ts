@@ -232,7 +232,7 @@ export async function runPublic<T>(entry: string, values: Record<string, unknown
 export type ShareRecordRemote = {
   token: string; path: string; kind: string; created_at: string; expires_at: string;
   max_viewers: number; viewers_used: number; exhausted?: boolean; password_protected?: boolean;
-  max_bytes?: number; source?: "files" | "network"; network_name?: string;
+  max_bytes?: number; auto_approve?: boolean; source?: "files" | "network"; network_name?: string;
 };
 
 // The MApp interpreter has no crypto/sha256, so the share password is digested
@@ -271,12 +271,13 @@ export function viewerToken() {
   }
 }
 
-export async function createShareOnLeither(path: string, kind: string, expiresAt: string, maxViewers: number, password = "", maxBytes = 0) {
+export async function createShareOnLeither(path: string, kind: string, expiresAt: string, maxViewers: number, password = "", maxBytes = 0, autoApprove = false) {
   const token = freshToken();
   return run<{ share: ShareRecordRemote }>("share_create", {
     token, path, kind, expires_at: expiresAt, max_viewers: String(maxViewers),
     password_hash: password ? await sharePasswordDigest(token, password) : "",
     max_bytes: String(maxBytes),
+    ...(autoApprove ? { auto_approve: "1" } : {}),
   });
 }
 

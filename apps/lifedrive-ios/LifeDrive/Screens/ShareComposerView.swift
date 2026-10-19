@@ -13,6 +13,7 @@ struct ShareComposerView: View {
     @State private var password = ""
     @State private var chosenDestination = "/"
     @State private var sizeLimitMB = 100
+    @State private var autoApprove = false
     @State private var publishing = false
     @State private var created: ShareRecord?
     @State private var createdURL: URL?
@@ -102,6 +103,15 @@ struct ShareComposerView: View {
                     }
                 }
             }
+            if isUploadLink {
+                Section {
+                    Toggle(L("Approve files automatically"), isOn: $autoApprove)
+                } footer: {
+                    if autoApprove {
+                        Text(L("Files from this link go straight into the folder without waiting for your approval. Anyone with the link and password can add files, within the limits you set."))
+                    }
+                }
+            }
             Section {
                 DatePicker(L("Expiry date"), selection: $expires, in: Date()..., displayedComponents: [.date, .hourAndMinute])
                 LabeledContent(isUploadLink ? L("File limit") : L("Download limit")) {
@@ -145,7 +155,8 @@ struct ShareComposerView: View {
             let record = try await model.createShare(object: object, path: object?.path ?? chosenDestination,
                 kind: object.map { $0.isFolder ? "folder" : "file" } ?? "upload", expires: expires,
                 maxViewers: maxUses, password: needsPassword ? password : "",
-                maxBytes: isUploadLink ? Int64(sizeLimitMB) * 1_048_576 : 0)
+                maxBytes: isUploadLink ? Int64(sizeLimitMB) * 1_048_576 : 0,
+                autoApprove: isUploadLink && autoApprove)
             guard let url = URL(string: await model.shareLink(for: record)) else {
                 throw HouseholdError(L("The link was created. Open Sharing to copy it once your node reconnects."))
             }

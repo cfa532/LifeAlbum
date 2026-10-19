@@ -3,8 +3,8 @@
 How to put a built release in front of users once the installer release described in
 [LIFEDRIVE_NPM_INSTALLER_RELEASE.md](LIFEDRIVE_NPM_INSTALLER_RELEASE.md) is verified.
 This file is the procedure. Store history is in `LEPAN_STORE_RELEASE_2026-10-01.md`
-and `LEPAN_STORE_UPLOAD_2026-10-18.md`; the latest backend/web deployment is recorded
-in `LEPAN_DEPLOYMENT_2026-10-18.md`.
+and `LEPAN_STORE_UPLOAD_2026-10-18.md`; the latest verified package/node deployment
+is recorded in [the October 19 record](LEPAN_DEPLOYMENT_2026-10-19.md).
 
 ## Rules that apply to every step
 
@@ -24,65 +24,247 @@ in `LEPAN_DEPLOYMENT_2026-10-18.md`.
 
 ## 1. Upgrading nodes
 
-Every new node must advertise the shared application after synchronization:
+There are three separate delivery steps, in this order:
+
+1. Publish the immutable npm installer and all six public GitHub assets, and
+   verify the actual npm tarball download.
+2. Publish that release's shared `lifeDrive` application from the publishing
+   node; confirm both its explicit version and `last` are active.
+3. Run the pinned installer on the requested household nodes to install scripts
+   and the matching native identity service. Verify each running service.
+
+A household installer **only syncs** the shared app, even on a node that holds a
+publishing identity. It does not publish newly installed application code.
+Browser assets may synchronize before the native identity service is updated.
+An npm success, a `mimei sync` success, or a newer local source directory does
+not establish that all three delivery steps succeeded.
+
+### 1.1 Node roles and access
+
+| Node | Role | Leither root | Loopback app port |
+|---|---|---|---|
+| minipc | Holds the retained shared-app publishing identity; run its existing publisher script | `~/tweet` | `8088` |
+| gen8 | Household node and original publication node; upgrades sync the shared app | `/mnt/2T3/demo` | `8002` |
+| AV1 | Serves the public web entry; shared app syncs automatically | Existing AV1 installation | `4801` |
+
+These roots and ports were verified on October 19, 2026; inspect the current
+installation if they change. Use configured `ssh minipc` and `ssh gen8` first.
+For gen8's public fallback, resolve `gen8.leither.uk` again and use port 220 with
+`HostKeyAlias='[gen8.leither.uk]:220'`; do not rely on an old public IP.
+
+Non-interactive SSH may omit nvm from `PATH`. Use the node's installed Node.js
+version, for example `PATH=$HOME/.nvm/versions/node/<version>/bin:$PATH`.
+Never print node configuration, device identities, publisher keys or sessions
+to discover these paths.
+
+The shared application MID is `FKI2uZtAp6ZjUeecxQ4PvBq4bvK`. `provide` advertises
+an existing copy; `publish` announces a committed application version under its
+publishing identity. gen8's original publication on October 18 was a historical
+bootstrap step, not a reason to republish new code independently on every node.
+
+### 1.2 Publish the shared application on minipc
+
+Use the **verified tagged release bundle**, not the current development checkout.
+If other work appears while CI builds, keep it out of publication. Compare the
+bundle SHA-256 to its checksum and public asset digest, inspect the complete
+allowlist, and confirm its manifest and Go version match the release. The bundle
+contains `lifeDrive/` and `identity/`; only `lifeDrive/` is application code.
+Do not publish `identity/` or copy credentials into either directory.
+
+Transfer the audited bundle to minipc and recheck its SHA-256 there. On minipc,
+using an operator-owned temporary directory and replacing the example version:
 
 ```bash
-./Leither mimei provide --mid FKI2uZtAp6ZjUeecxQ4PvBq4bvK
+umask 077
+LIFEDRIVE_VERSION="0.7.76"
+LIFEDRIVE_NODE_ROOT="$HOME/tweet"
+LIFEDRIVE_BUNDLE="/tmp/lifedrive-publish-$LIFEDRIVE_VERSION.tar.gz"
+LIFEDRIVE_PUBLISH_WORK="$(mktemp -d /tmp/lifedrive-publish.XXXXXX)"
+sha256sum "$LIFEDRIVE_BUNDLE"  # must equal the previously verified release digest
+# Continue only after the digest matches and the complete listing was audited.
+tar -xzf "$LIFEDRIVE_BUNDLE" -C "$LIFEDRIVE_PUBLISH_WORK" lifeDrive
+mkdir -p "$LIFEDRIVE_NODE_ROOT/deploy-backups"
+LIFEDRIVE_APP_BACKUP="$(mktemp -d "$LIFEDRIVE_NODE_ROOT/deploy-backups/lifedrive-publisher.XXXXXX")"
+cp -a "$LIFEDRIVE_NODE_ROOT/lifeDrive" "$LIFEDRIVE_APP_BACKUP/"
+cp -a "$LIFEDRIVE_PUBLISH_WORK/lifeDrive/." "$LIFEDRIVE_NODE_ROOT/lifeDrive/"
+LIFEDRIVE_PUBLISH_LOG="$(mktemp /tmp/lifedrive-publication.XXXXXX.log)"
+if bash "$LIFEDRIVE_NODE_ROOT/lifeDrive.sh" > "$LIFEDRIVE_PUBLISH_LOG" 2>&1; then
+  echo "Publisher command exited zero; verify activation next."
+else
+  echo "Publication failed; diagnose the private log before proceeding."
+fi
 ```
 
-The original node, gen8, must publish the shared application. This is a developer
-operation, not a task for each installation:
+Before copying, confirm the existing `lifeDrive.appid` is the shared MID. After
+extraction, confirm `lifeDrive/lifedrive-release.json` has the expected version
+and the payload excludes `lifeDrive.sh`. Keep the existing publishing script
+**beside** the app directory. It resolves the retained identity locally and
+checks the App MID before upload and again after backup. Never supply or copy a
+publisher key as part of a household upgrade.
+
+Require upload, backup and `mimei publish` to succeed. An upload to `cur` without
+a backup advancing `last` is not deployed. Read `mimei show --mid <app> --json`
+to record the actual committed version; do not hardcode a previous version.
+Check that the local and advertised network `last` agree. Then verify the new
+explicit-version manifest and health, and finally `last`, as in section 1.5.
+Allow Leither's cache to refresh without restarting its shared service.
+
+Publisher output can contain credentials. Inspect only allowlisted status lines
+or diagnose it privately without displaying credentials, then `shred -u` the raw
+log. Keep the application backup on the node for operator recovery.
+
+### 1.3 Run the pinned installer on household nodes
+
+After shared-app activation, run on each requested node from its existing
+Leither root or supply `--leither-root` explicitly:
 
 ```bash
-./Leither mimei publish --mid FKI2uZtAp6ZjUeecxQ4PvBq4bvK
+npx --yes @inoku/lepan@<version> --upgrade --leither-root <existing-root>
 ```
 
-The owner confirmed completing this publication on gen8 on October 18, 2026.
-Do not confuse `provide` on each node with publishing the application.
+Use the matching npm version. Never use `@inoku/lifedrive@latest`; that package
+stopped at 0.7.57. Do not issue replacement device identities during an ordinary
+upgrade. Existing users, device keys and data must remain intact.
 
-A node gets the application by syncing the published `lifeDrive` application, but its
-installer-side files (identity service, scripts) update only through the installer:
+The installer first replaces local application and installer-side files, then
+synchronizes and provides the shared app, verifies its active manifest, and
+restarts **only** the identity service. A failed activation can therefore leave
+new local files beside an older published app. It must exit zero and report
+`LePan <version> is active`. Confirm that
+the identity service is ready and that its running executable matches the
+release. Merely copying a new binary without restarting that identity process
+leaves old native operations running. **Never restart Leither** for this step.
+
+Keep raw upgrade output private; an identity block can contain a private key.
+For an automated Linux run, use this pattern with actual version/root values:
 
 ```bash
-npx --yes @inoku/lepan@<version> --upgrade
+umask 077
+LIFEDRIVE_UPGRADE_LOG="$(mktemp /tmp/lifedrive-upgrade.XXXXXX.log)"
+if npx --yes @inoku/lepan@<version> --upgrade --leither-root <existing-root> \
+    > "$LIFEDRIVE_UPGRADE_LOG" 2>&1; then
+  echo "Installer exited zero."
+else
+  echo "Installer failed; inspect only safe status lines or diagnose privately."
+fi
+awk '/^LePan [0-9.]+ is active[.] Existing users and device keys were preserved[.]$/ || /^Node: / {print}' "$LIFEDRIVE_UPGRADE_LOG"
+# After any private diagnosis is complete:
+shred -u "$LIFEDRIVE_UPGRADE_LOG"
 ```
 
-Run on the node, from a directory the user owns. Leither is never restarted by the installer.
-On both MiniPC and gen8, the household upgrade restarts only the identity service
-and verifies readiness. Both nodes have an active identity service as of October 18.
+If installed files are newer than the published app, stop the node-upgrade
+sequence and finish section 1.2. Then rerun the same pinned installer. Do not
+republish npm, remove application versions, change the source tag, or hand a
+household node the publishing key.
 
-- **minipc** (holds the retained application publishing key): `ssh minipc` uses
-  the configured public connection; `ksbox` was unreachable during the October 18
-  deployment. The household installer only syncs the application; running its
-  upgrade here does **not** publish a new application version. Before handing out
-  a new upgrade command, verify the immutable release archive and checksum, back
-  up `~/tweet/lifeDrive/`, and copy only that archive's `lifeDrive/` contents into
-  the existing application directory. Run the existing `bash ~/tweet/lifeDrive.sh`
-  beside it, which uses the retained publishing identity without copying or
-  exposing its key. Confirm upload, backup, and publication succeed for the
-  existing shared App MID, then check both the explicitly committed version and
-  `last` before upgrading household nodes. Check
-  `http://127.0.0.1:<ServicePort>/entry?aid=<app>&ver=last&entry=health` reports the new
-  `server_version`.
-- **gen8** (original application publication node): use the configured `ssh gen8`
-  connection when available. For its public connection, resolve a fresh address
-  first (`nslookup gen8.leither.uk`), then
-  `ssh -p 220 -o HostKeyAlias='[gen8.leither.uk]:220' pi@<ip>`. `npx` is not on a
-  non-interactive PATH there; Node is under nvm, so prefix
-  `PATH=$HOME/.nvm/versions/node/<version>/bin:$PATH`. Leither root `/mnt/2T3/demo`.
-  Loopback port 8002 served the active application during the October 18 verification;
-  older observations that loopback failed do not describe the current node.
-- **AV1** syncs by itself. Check `http://127.0.0.1:4801/mm/<aid>:last/lifedrive-release.json`.
-- **The upgrade can print a device's private key** (the identity block). Send the output
-  to a private file (`umask 077`), read it with the block filtered out
-  (`awk '/block below/{skip=1;next} /This block contains/{skip=0} !skip'`), then `shred -u`
-  it. A count of "private key" strings in the log is not a valid check.
-- Allow Leither's cache a moment after a publish before reading `ver=last`.
-- Verify `mimei isprovider --mid <app> --json` on installed nodes, the active
-  `:last/lifedrive-release.json`, and matching served web-bundle checksums. A
-  successful `mimei sync` alone does not establish that the active version changed.
-- **Do not use the old package.** `@inoku/lifedrive` is frozen at 0.7.57 and the installer has
-  no downgrade guard, so `@inoku/lifedrive@latest --upgrade` would downgrade a newer node.
+### 1.4 Verified offline installer fallback
+
+If a node's npm connection stalls but the exact tarball has already downloaded
+and passed integrity checks elsewhere:
+
+On gen8, the simpler cache-based path was also verified after 0.7.76: add the
+audited tarball to npm's cache, then run the normal package by its pinned version
+with `--offline`. It completed with exit zero and the active-version confirmation.
+After verifying the tarball's digest on the target and confirming no other
+installer is running:
+
+```bash
+npm cache add /tmp/inoku-lepan-0.7.76-verified.tgz --offline --audit=false --fund=false
+npm_config_audit=false npm_config_fund=false \
+  npx --offline --yes @inoku/lepan@0.7.76 --upgrade
+```
+
+Capture the upgrade's raw output privately as in section 1.3. This requires the
+exact package metadata and dependency tarballs to be cached too. If npm returns
+`ENOTCACHED`, do not treat that as an activation failure or change the release;
+use the fully verified package/cached-module fallback below. The unqualified
+online command may still wait on registry requests even when LePan itself is
+healthy; `--offline` avoids those requests for this already-cached version.
+
+1. Transfer that **same npm tarball**, not a branch archive or a different build.
+   Record its SHA-256 and verify it again on the target. Also verify its original
+   npm SHA-512 integrity and bundled archive checksum.
+2. Confirm the stalled process is still downloading and has not launched the
+   installer. Identify the exact process by PID and full expected invocation;
+   stop only that process. Do not run two installers concurrently or kill a
+   node/service process. If installation has started, wait for it or diagnose
+   its current phase before attempting a replacement run.
+3. Extract the audited package into a fresh private temporary directory. Use
+   the node's installed Node.js and cached dependencies matching the package's
+   `package.json`. For 0.7.76, `qrcode` was exactly `1.5.4`; an existing npx cache
+   contained it and its transitive dependencies. Validate the versions and
+   module loading; do not guess a dependency path or fetch unverified replacements.
+4. Run the package's own launcher with the same upgrade arguments. For example,
+   after setting these paths to the verified package and matching cache:
+
+   ```bash
+   NODE_PATH="$LIFEDRIVE_CACHED_MODULES" \
+     node "$LIFEDRIVE_OFFLINE_WORK/package/bin/lifedrive.js" \
+     --upgrade --leither-root <existing-root>
+   ```
+
+5. Capture/filter/shred the output as in section 1.3. Require the offline command
+   to exit zero and all checks in section 1.5 to pass. Record the failed online
+   attempt separately from the successful offline activation.
+
+This executes the identical installer payload; it does not publish npm from a
+developer machine or create a replacement release. If the exact dependencies
+are unavailable, resolve the registry connection or obtain verified dependencies
+before continuing. Do not claim success from transfer or extraction alone.
+
+### 1.5 Final activation checks
+
+Use the actual committed application version recorded during publication in
+place of `<app-version>`, and the installation's service port:
+
+```bash
+./Leither mimei show --mid FKI2uZtAp6ZjUeecxQ4PvBq4bvK --json
+./Leither mimei isprovider --mid FKI2uZtAp6ZjUeecxQ4PvBq4bvK --json
+curl -q --noproxy '*' -fsS --max-time 25 \
+  'http://127.0.0.1:<port>/mm/FKI2uZtAp6ZjUeecxQ4PvBq4bvK:<app-version>/lifedrive-release.json'
+curl -q --noproxy '*' -fsS --max-time 25 \
+  'http://127.0.0.1:<port>/entry?aid=FKI2uZtAp6ZjUeecxQ4PvBq4bvK&ver=<app-version>&entry=health'
+```
+
+Repeat the manifest/health reads with `last`. Require the expected manifest
+`version`, health `server_version`, and successful interpreter loading. Compare
+the SHA-256 of served `:last/lifedrive.js` with the audited release's web bundle
+on minipc, gen8 and the public endpoint. For the public manifest, use the direct
+application route:
+
+```text
+http://drive.lepan.org/mm/FKI2uZtAp6ZjUeecxQ4PvBq4bvK:last/lifedrive-release.json
+```
+
+The domain root can return Leither's bootstrap page; receiving HTML there is not
+a release-manifest check. AV1's shared app normally syncs automatically. Native
+identity-service upgrades on AV1, if requested, are separate from that app sync.
+
+On each upgraded Linux node:
+
+```bash
+systemctl is-active lifedrive-identity
+curl -q --noproxy '*' -fsS --max-time 10 http://127.0.0.1:4811/health
+LIFEDRIVE_IDENTITY_PID="$(systemctl show lifedrive-identity --property=MainPID --value)"
+cmp -s <existing-root>/lifedrive-identity/lifedrive-identity-linux-amd64 \
+  "/proc/$LIFEDRIVE_IDENTITY_PID/exe"
+sha256sum <existing-root>/lifedrive-identity/lifedrive-identity-linux-amd64
+```
+
+Require the installed binary hash to equal the matching binary in the audited
+release archive; select the architecture actually installed. The running-process
+comparison must also succeed. Use the configured service identity/privileges if
+`/proc` access is restricted; do not silently skip this verification.
+
+`curl -q --noproxy '*'` matters for loopback checks: gen8's personal `.curlrc`
+binds requests to a VPN interface. Bypass that setting for these checks without
+changing the user's networking configuration.
+
+Only then hand off the version, npm `latest` status, pinned upgrade command,
+public release link, nodes verified, and remaining limitations. Preserve and
+identify unrelated working-tree changes rather than cleaning them for the
+handoff. Runtime readiness and checksum checks do not mean file-copy behavior
+was exercised against real user data; do not claim that without evidence.
 
 ## 2. A web-client change without a release
 

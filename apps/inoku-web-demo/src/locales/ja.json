@@ -1489,5 +1489,14 @@
   "Copying {0}…": "{0} をコピー中…",
   "{0} of {1} items pasted.": "{1} 件中 {0} 件を貼り付けました。",
   "Paste could not be completed. Refresh the folder and try again.": "貼り付けを完了できませんでした。フォルダを更新して再試行してください。",
-  "Upgrade this node before copying files from a network drive.": "ネットワークドライブからファイルをコピーする前に、このノードをアップグレードしてください。"
+  "Upgrade this node before copying files from a network drive.": "ネットワークドライブからファイルをコピーする前に、このノードをアップグレードしてください。",
+  "Live, read-only link. Changes on the network drive appear here. The node and drive must stay online.": "ライブの読み取り専用リンクです。ネットワークドライブの変更が反映されます。ノードとドライブをオンラインに保ってください。",
+  "Live network drive": "ライブのネットワークドライブ",
+  "The network drive is unavailable. Check that the node and drive are online.": "ネットワークドライブを利用できません。ノードとドライブがオンラインか確認してください。",
+  "This folder is empty.": "このフォルダは空です。",
+  "Download {0}": "{0} をダウンロード",
+  "This is a live network link. Open it to browse or download the shared files.": "ライブのネットワークリンクです。開くと共有ファイルの閲覧やダウンロードができます。",
+  "This file is too large for this preview. Download it instead.": "このファイルはプレビューには大きすぎます。ダウンロードしてください。",
+  "Save folder": "フォルダを保存",
+  "Download ZIP": "ZIP をダウンロード"
 }

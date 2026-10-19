@@ -13,22 +13,25 @@ import (
 )
 
 // Only the private identity journal holds ownership, password digests and
-// viewer receipts. Public responses expose one isolated published snapshot.
+// viewer receipts. Public responses expose an isolated snapshot or a read-only
+// live capability; network roots and credentials never leave this journal.
 type managedShare struct {
-	Token        string          `json:"token"`
-	UserID       string          `json:"user_id"`
-	Area         string          `json:"storage_area"`
-	Path         string          `json:"path"`
-	Kind         string          `json:"kind"`
-	CreatedAt    string          `json:"created_at"`
-	ExpiresAt    string          `json:"expires_at"`
-	MaxViewers   int             `json:"max_viewers"`
-	PasswordHash string          `json:"password_hash,omitempty"`
-	Viewers      map[string]bool `json:"viewers,omitempty"`
-	MID          string          `json:"mid,omitempty"`
-	Version      string          `json:"version,omitempty"`
-	CID          string          `json:"cid,omitempty"`
-	Revoked      bool            `json:"revoked,omitempty"`
+	NetworkDrive   string          `json:"network_drive,omitempty"`
+	NetworkBinding string          `json:"network_binding,omitempty"`
+	Token          string          `json:"token"`
+	UserID         string          `json:"user_id"`
+	Area           string          `json:"storage_area"`
+	Path           string          `json:"path"`
+	Kind           string          `json:"kind"`
+	CreatedAt      string          `json:"created_at"`
+	ExpiresAt      string          `json:"expires_at"`
+	MaxViewers     int             `json:"max_viewers"`
+	PasswordHash   string          `json:"password_hash,omitempty"`
+	Viewers        map[string]bool `json:"viewers,omitempty"`
+	MID            string          `json:"mid,omitempty"`
+	Version        string          `json:"version,omitempty"`
+	CID            string          `json:"cid,omitempty"`
+	Revoked        bool            `json:"revoked,omitempty"`
 	// An upload link (Kind "upload") publishes nothing: Path is the Files folder
 	// that kept deliveries go to, MaxBytes limits each file, and Uploads counts
 	// files that landed against MaxViewers.
@@ -56,6 +59,10 @@ func (r *managedShare) expired() bool {
 	return err != nil || !time.Now().Before(expiry)
 }
 func (r *managedShare) view() map[string]any {
+	source := "files"
+	if r.NetworkDrive != "" {
+		source = "network"
+	}
 	used := len(r.Viewers)
 	if r.Kind == "upload" {
 		used = r.Uploads
@@ -63,7 +70,7 @@ func (r *managedShare) view() map[string]any {
 	return map[string]any{"token": r.Token, "path": r.Path, "kind": r.Kind,
 		"created_at": r.CreatedAt, "expires_at": r.ExpiresAt, "max_viewers": r.MaxViewers,
 		"viewers_used": used, "password_protected": r.PasswordHash != "",
-		"max_bytes": r.MaxBytes, "exhausted": used >= r.MaxViewers}
+		"source": source, "max_bytes": r.MaxBytes, "exhausted": used >= r.MaxViewers}
 }
 
 // Called with s.mu held. The drive gate protects publication against file
@@ -83,14 +90,18 @@ func (s *service) shareEntry(u *user, d *device, request request) (map[string]an
 	if request.Op == "share_list" {
 		records := []*managedShare{}
 		for _, r := range s.state.Shares {
-			if r.UserID == u.ID && !r.Revoked && !r.expired() && (r.CID != "" || r.Kind == "upload") {
+			if r.UserID == u.ID && !r.Revoked && !r.expired() && (r.CID != "" || r.Kind == "upload" || s.networkShareConnected(r)) {
 				records = append(records, r)
 			}
 		}
 		sort.Slice(records, func(i, j int) bool { return records[i].CreatedAt > records[j].CreatedAt })
 		views := []map[string]any{}
 		for _, r := range records {
-			views = append(views, r.view())
+			view := r.view()
+			if n := s.state.NetworkDrives[r.NetworkDrive]; n != nil {
+				view["network_name"] = n.Name
+			}
+			views = append(views, view)
 		}
 		return map[string]any{"shares": views}, nil
 	}
@@ -306,7 +317,10 @@ func (s *service) openManagedShare(token, viewer, password string) (map[string]a
 		return nil, errors.New("lifedrive.share.invalid_token")
 	}
 	r := s.state.Shares[token]
-	if r == nil || r.Revoked || (r.CID == "" && r.Kind != "upload") {
+	if r == nil || r.Revoked || (r.CID == "" && r.Kind != "upload" && r.NetworkDrive == "") {
+		return nil, errors.New("lifedrive.share.not_found")
+	}
+	if r.NetworkDrive != "" && !s.networkShareConnected(r) {
 		return nil, errors.New("lifedrive.share.not_found")
 	}
 	owner := s.state.Users[r.UserID]
@@ -360,7 +374,11 @@ func (s *service) openManagedShare(token, viewer, password string) (map[string]a
 	}
 	view := r.view()
 	view["path"] = "/" + baseName(r.Path)
-	return map[string]any{"share": view, "share_mid": r.MID, "name": baseName(r.Path), "content_id": r.CID}, nil
+	name := baseName(r.Path)
+	if r.NetworkDrive != "" && name == "" {
+		name = "Shared folder"
+	}
+	return map[string]any{"share": view, "share_mid": r.MID, "name": name, "content_id": r.CID}, nil
 }
 
 // s.mu and the owner's drive gate are held by the caller. Repeatable cleanup
@@ -368,7 +386,7 @@ func (s *service) openManagedShare(token, viewer, password string) (map[string]a
 func (s *service) removeShare(u *user, r *managedShare) error {
 	// An upload link published no copy. Its deliveries stay waiting for the
 	// owner, who then names the folder they go to.
-	if r.Kind != "upload" {
+	if r.Kind != "upload" && r.NetworkDrive == "" {
 		owner, err := storageUser(u, r.Area)
 		if err != nil {
 			return err
@@ -411,7 +429,7 @@ func (s *service) expireShares() {
 		s.mu.Lock()
 		tokens := []string{}
 		for token, r := range s.state.Shares {
-			if r.Revoked || r.expired() || (r.CID == "" && r.Kind != "upload") {
+			if r.Revoked || r.expired() || (r.CID == "" && r.Kind != "upload" && r.NetworkDrive == "") {
 				tokens = append(tokens, token)
 			}
 		}
@@ -426,7 +444,7 @@ func (s *service) expireShares() {
 			}
 			unlock := s.lockDrive(u.DriveMID)
 			r = s.state.Shares[token]
-			if !s.fatal && r != nil && (r.Revoked || r.expired() || (r.CID == "" && r.Kind != "upload")) {
+			if !s.fatal && r != nil && (r.Revoked || r.expired() || (r.CID == "" && r.Kind != "upload" && r.NetworkDrive == "")) {
 				r.Revoked = true
 				if s.save() == nil {
 					_ = s.removeShare(u, r)

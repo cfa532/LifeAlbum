@@ -648,3 +648,67 @@ capability before beginning a network paste; older identity services need an
 upgrade and must not silently fall back to downloading and uploading the file.
 Folder copying uses the same file-import path for each regular file while
 preserving the selected directory structure.
+
+### Live read-only network-drive links (backend and web)
+
+An authenticated owner can create a file or folder link with
+`network.share_create` (`id`, `path`, `kind`, `token`, `expires_at`,
+`max_viewers`, optional token-salted `password_hash`). The normal `share_list`
+and `share_revoke` operations include these links. `network.list` advertises
+`live_shares: true`; older services therefore keep the new web action hidden.
+
+A live link holds a private reference to the connection and selected path in
+`state.json`; it does not publish a MiMei snapshot, copy NAS data, or reveal an
+SMB host, username or credential to visitors. Connection fingerprints bind the
+link to its original connection. Removing a connection durably revokes its
+links, and adding another with the same ID cannot restore them. Renaming its
+alias does not invalidate links. Content reset revokes live links without
+trying to delete a published share container.
+
+The public MApp entry `network_share` forwards only `stat`, `browse`, or `read`
+to the loopback `HouseholdNetworkShare` RPC. Each call carries the token, stable
+viewer token and optional password digest. Expiry, owner status, password,
+viewer limit, revocation and connection binding are checked before and after
+SMB I/O. Paths are relative to the shared root; file links accept only `/`.
+Listings rebase child paths, and responses never expose the original NAS path.
+The local SMB dependency's `OpenReadNoFollow` rejects reparse points and holds
+parent directory handles while opening the leaf, instead of following redirects
+after a separate path check. Reads are version-pinned and at most 4 MiB; at most
+four public SMB operations run concurrently within the existing eight-operation
+network-drive budget. SMB credentials stay encrypted in node state.
+
+The web file/folder menu uses the existing share dialog with a live-read-only
+notice. Visitors can navigate subfolders, download individual files or recursively save folders, and
+preview images/audio and supported MP4 media. MP4 playback reuses the bounded
+range reader without a paired device session. Existing snapshot links keep
+their existing behavior. The Sharing page identifies live links and their
+connection alias; its incoming-link form opens them for browsing rather than
+trying to pin a nonexistent IPFS snapshot.
+
+File and folder ZIP downloads are normal attachment responses, not browser Blobs.
+An authorized share operation issues a path-scoped, transient download ticket
+with a two-minute start lease. Active downloads renew a 90-second idle lease;
+there is no total file-size or transfer-duration limit. Tickets carry no SMB
+credentials or share password in their URL. The existing public native HTTPS
+listener serves `/v1/network-download/<ticket>` when available; Leither's HTTP
+entry `network_share_download` bridges the same bounded pull protocol otherwise.
+The HTTP bridge requires a response writer supporting attachment headers. No
+new public listener or port is opened. Files stream in 512 KiB chunks over one
+persistent SMB session, with pipe backpressure, version checks and authorization
+checks on each chunk. Attachment, no-sniff, no-store and no-referrer headers
+protect downloads. Progress and cancellation belong to the download manager.
+
+Folder ZIPs stream from the node using ZIP64 and batched directory reads,
+without buffering full files or imposing a total archive-size limit. Directory
+metadata grows with entry count. On secure
+origins in browsers with the directory-picker API, **Save folder** recursively
+writes each file in bounded chunks, one at a time, preserving subfolders in a
+new local root without silently overwriting existing items. The current public
+HTTP page cannot use that browser API; it instead offers **Download ZIP**,
+which preserves the complete folder hierarchy. Individual files stream normally.
+Image/audio Blob previews retain a 32 MiB preview-only guard; supported MP4
+media use bounded range reads. Revocation cannot erase bytes already downloaded
+or buffered by a visitor.
+
+Deploy the identity-service binary and the MApp/web bundle together. This
+source change has not been deployed; native Share actions are not included.

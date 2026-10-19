@@ -232,7 +232,7 @@ export async function runPublic<T>(entry: string, values: Record<string, unknown
 export type ShareRecordRemote = {
   token: string; path: string; kind: string; created_at: string; expires_at: string;
   max_viewers: number; viewers_used: number; exhausted?: boolean; password_protected?: boolean;
-  max_bytes?: number;
+  max_bytes?: number; source?: "files" | "network"; network_name?: string;
 };
 
 // The MApp interpreter has no crypto/sha256, so the share password is digested
@@ -257,6 +257,7 @@ function freshToken() {
 // The viewer token identifies this browser to the share counter. It is stored
 // per origin, so the limit counts distinct browsers rather than distinct people:
 // a private window or cleared site data starts a new one.
+let volatileViewerToken = "";
 export function viewerToken() {
   const key = "lifedrive.share-viewer.v1";
   try {
@@ -266,7 +267,7 @@ export function viewerToken() {
     localStorage.setItem(key, created);
     return created;
   } catch {
-    return freshToken();
+    return volatileViewerToken ||= freshToken();
   }
 }
 

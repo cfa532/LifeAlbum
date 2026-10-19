@@ -195,7 +195,7 @@ func resetDriveContent(configPath, expectedNode, mode string, recordOnly bool) e
 		return err
 	}
 	for i, share := range plan.Shares {
-		if share.Kind != "upload" {
+		if share.Kind != "upload" && share.NetworkDrive == "" {
 			if err := rt.removeManagedShare(st.Users[share.UserID], share); err != nil {
 				return fmt.Errorf("share cleanup %d failed: %w", i+1, err)
 			}

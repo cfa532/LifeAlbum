@@ -22,9 +22,12 @@ function learn(reply: { max_read?: number }) { if (Number(reply.max_read) >= 655
 
 let importSupported=false;
 export const canImportNetworkFiles=()=>importSupported;
+let liveShares = false;
+export const canShareNetworkFiles = () => liveShares;
+
 export async function listNetworkDrives(): Promise<NetworkDrive[]> {
-  const result = await householdCall<{ drives?: NetworkDrive[]; max_read?: number; import_to_files?: boolean }>("network.list");
-  learn(result);importSupported=result.import_to_files===true;
+  const result = await householdCall<{ drives?: NetworkDrive[]; max_read?: number; live_shares?: boolean; import_to_files?: boolean }>("network.list");
+  learn(result);importSupported=result.import_to_files===true;liveShares=result.live_shares===true;
   if (!Array.isArray(result.drives)) throw new Error(t("The node refused this request."));
   return [...result.drives].sort((a, b) => (b.added_at - a.added_at) || a.name.localeCompare(b.name));
 }

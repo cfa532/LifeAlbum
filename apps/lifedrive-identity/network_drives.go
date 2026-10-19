@@ -139,7 +139,7 @@ func (s *service) networkOperation(u *user, d *device, r request) (any, error) {
 			}
 			return fmt.Sprint(rows[i]["name"]) < fmt.Sprint(rows[j]["name"])
 		})
-		return map[string]any{"drives": rows, "can_manage": mobile(d) && d.Manager, "max_read": maxNetworkRead, "import_to_files": true}, nil
+		return map[string]any{"drives": rows, "can_manage": mobile(d) && d.Manager, "max_read": maxNetworkRead, "import_to_files": true, "live_shares": true}, nil
 	}
 	if r.Op == "network.add" || r.Op == "network.remove" || r.Op == "network.rename" {
 		if !mobile(d) || !d.Manager {
@@ -168,7 +168,22 @@ func (s *service) networkOperation(u *user, d *device, r request) (any, error) {
 		if n == nil || n.UserID != u.ID {
 			return nil, errors.New("Network drive not found.")
 		}
+		// Permanently disable these links before the connection ID can be reused.
+		revoked := []*managedShare{}
+		for _, r := range s.state.Shares {
+			if r.NetworkDrive == n.ID && r.UserID == u.ID && !r.Revoked {
+				r.Revoked = true
+				revoked = append(revoked, r)
+			}
+		}
 		delete(s.state.NetworkDrives, n.ID)
+		if err := s.save(); err != nil {
+			s.state.NetworkDrives[n.ID] = n
+			for _, r := range revoked {
+				r.Revoked = false
+			}
+			return nil, err
+		}
 		s.runtime.thumbnails().forget(networkThumbnailPrefix(u.ID, n.ID))
 		return map[string]any{"removed": true}, s.save()
 	}
@@ -309,6 +324,13 @@ func networkSMB(n networkDrive, password, op, remote string, v map[string]string
 		return nil, err
 	}
 	defer file.Close()
+	if op == "network.stat" {
+		info, err := file.Stat()
+		if err != nil || (!info.Mode().IsRegular() && !info.IsDir()) {
+			return nil, errors.New("Cannot open this file or folder on the share.")
+		}
+		return map[string]any{"folder": info.IsDir(), "size": info.Size(), "version": networkVersion(info), "max_read": maxNetworkRead}, nil
+	}
 	if op == "network.preview" {
 		return networkPreview(thumbs, thumbKey, file, remote, v["version"])
 	}
@@ -394,18 +416,9 @@ func readAtParallel(file io.ReaderAt, b []byte, off int64) (int, error) {
 
 // openNetworkFile opens a path on the share without following a symlink outside the chosen subtree.
 func openNetworkFile(share *smb2.Share, remote string) (*smb2.File, error) {
-	if remote != "." {
-		parts := strings.Split(remote, "\\")
-		for i := range parts {
-			info, e := share.Lstat(strings.Join(parts[:i+1], "\\"))
-			if e != nil || info.Mode()&os.ModeSymlink != 0 {
-				return nil, errors.New("This path is unavailable or is a symbolic link.")
-			}
-		}
-	}
-	file, err := share.Open(remote)
+	file, err := share.OpenReadNoFollow(remote)
 	if err != nil {
-		return nil, errors.New("Cannot open this file or folder on the share.")
+		return nil, errors.New("This path is unavailable or is a symbolic link.")
 	}
 	return file, nil
 }

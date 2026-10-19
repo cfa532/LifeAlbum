@@ -1489,5 +1489,14 @@
   "Copying {0}…": "Copying {0}…",
   "{0} of {1} items pasted.": "{0} of {1} items pasted.",
   "Paste could not be completed. Refresh the folder and try again.": "Paste could not be completed. Refresh the folder and try again.",
-  "Upgrade this node before copying files from a network drive.": "Upgrade this node before copying files from a network drive."
+  "Upgrade this node before copying files from a network drive.": "Upgrade this node before copying files from a network drive.",
+  "Live, read-only link. Changes on the network drive appear here. The node and drive must stay online.": "Live, read-only link. Changes on the network drive appear here. The node and drive must stay online.",
+  "Live network drive": "Live network drive",
+  "The network drive is unavailable. Check that the node and drive are online.": "The network drive is unavailable. Check that the node and drive are online.",
+  "This folder is empty.": "This folder is empty.",
+  "Download {0}": "Download {0}",
+  "This is a live network link. Open it to browse or download the shared files.": "This is a live network link. Open it to browse or download the shared files.",
+  "This file is too large for this preview. Download it instead.": "This file is too large for this preview. Download it instead.",
+  "Save folder": "Save folder",
+  "Download ZIP": "Download ZIP"
 }

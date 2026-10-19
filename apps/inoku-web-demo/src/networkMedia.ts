@@ -12,7 +12,7 @@ type TrackBuffer = { track: Track; source: SourceBuffer; pending: ArrayBuffer[];
 
 // Remux MP4 samples into browser media segments. Reads still go through the signed
 // household API: no public file URL, service worker or new node endpoint is needed.
-export function streamNetworkMedia(media: HTMLMediaElement, drive: NetworkDrive, entry: NetworkEntry, failed: (message: string) => void): () => void {
+export function streamNetworkMedia(media: HTMLMediaElement, drive: NetworkDrive, entry: NetworkEntry, failed: (message: string) => void, readRange?: (entry:NetworkEntry,offset:number,count:number,signal?:AbortSignal)=>Promise<Uint8Array<ArrayBuffer>>): () => void {
   const Source = networkMediaSource();
   if (!Source) throw playbackError();
   const source = new Source(), parser = createFile();
@@ -27,7 +27,7 @@ export function streamNetworkMedia(media: HTMLMediaElement, drive: NetworkDrive,
 
   const check = () => {
     signal.throwIfAborted();
-    if (householdScope() !== scope || householdGeneration() !== generation) throw new Error(t("The drive changed. Refresh it before retrying; local files are preserved."));
+    if (!readRange && (householdScope() !== scope || householdGeneration() !== generation)) throw new Error(t("The drive changed. Refresh it before retrying; local files are preserved."));
     if (parserFailure) throw parserFailure;
   };
   function dispose() {
@@ -156,7 +156,7 @@ export function streamNetworkMedia(media: HTMLMediaElement, drive: NetworkDrive,
       if (!Number.isSafeInteger(nextOffset) || nextOffset < 0 || nextOffset >= entry.size) throw playbackError();
       read = new AbortController();
       let part: Uint8Array<ArrayBuffer>;
-      try { part = await readNetworkRange(drive, entry, nextOffset, READ_BYTES, read.signal); }
+      try { part = await (readRange ? readRange(entry,nextOffset,READ_BYTES,read.signal) : readNetworkRange(drive, entry, nextOffset, READ_BYTES, read.signal)); }
       catch (error) { if (seekTime !== undefined && !signal.aborted) continue; throw error; }
       check();
       if (seekTime !== undefined) continue;

@@ -224,6 +224,10 @@ func (s *service) photoOwner(p photoUploadPermit) (*user, *device, error) {
 }
 
 func (s *service) photoUpload(w http.ResponseWriter, r *http.Request) {
+	if strings.HasPrefix(r.URL.Path, "/v1/network-download/") {
+		s.networkDownloadHTTP(w, r)
+		return
+	}
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	if r.TLS == nil {

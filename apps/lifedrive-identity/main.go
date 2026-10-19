@@ -75,6 +75,8 @@ type service struct {
 	commitWake            chan struct{}
 	migrating             map[string]bool
 	networkBusy           int
+	networkShareBusy      int
+	networkDownloads      map[string]*networkDownload
 	networkDiscoveryBusy  bool
 	networkDiscoveryCache *networkDiscoveryResult
 }
@@ -349,6 +351,7 @@ func start(path string, issue bool, reviewName string, recoveryUser ...string) e
 	mux.HandleFunc("/v1/request", s.handle)
 	mux.HandleFunc("/v1/sealed", s.sealed)
 	mux.HandleFunc("/v1/file", s.file)
+	mux.HandleFunc("/v1/network-download/", s.networkDownloadHTTP)
 	mux.HandleFunc("/", s.web)
 	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
 		reply(w, 200, map[string]any{"service": "lifedrive-identity", "version": 1, "node_id": cfg.NodeID})
@@ -581,6 +584,8 @@ func (s *service) dispatch(key string, r request) (any, error) {
 		return nil, errors.New("backups_paused_after_reset: tap Sync now to resume")
 	}
 	switch r.Op {
+	case "network.share_create":
+		return s.createNetworkShare(u, d, r.Values)
 	case "network.import", "network.import_step":
 		return s.networkImport(u, d, r)
 	case "network.list", "network.add", "network.remove", "network.rename", "network.browse", "network.read", "network.preview", "network.previews", "network.discover", "network.shares":

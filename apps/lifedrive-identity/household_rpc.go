@@ -44,6 +44,20 @@ func (s *service) householdRPC() http.Handler {
 		data, err := json.Marshal(result)
 		return string(data), err
 	}, "HouseholdShareOpen")
+	rpc.AddFunction(func(packet string) (string, error) {
+		if len(packet) == 0 || len(packet) > 16384 {
+			return "", errors.New("invalid share request size")
+		}
+		select {
+		case slots <- struct{}{}:
+		default:
+			return "", errors.New("household service busy")
+		}
+		defer func() { <-slots }()
+		data, err := json.Marshal(s.networkShare(packet))
+		return string(data), err
+	}, "HouseholdNetworkShare")
+
 	// InitStubByUrl does not expose Client.Close. HouseholdClose releases each
 	// completed MApp call. Abandoned connections close after 90 seconds of
 	// inactivity, while active file chunks reuse the same connection.
@@ -56,6 +70,15 @@ func (s *service) householdRPC() http.Handler {
 			}
 		}
 	}
+	rpc.AddFunction(func(ctx context.Context, packet string) (string, error) {
+		touch(ctx)
+		defer touch(ctx)
+		if len(packet) == 0 || len(packet) > 1024 {
+			return "", errors.New("invalid download request")
+		}
+		data, err := json.Marshal(s.networkDownloadRPC(packet))
+		return string(data), err
+	}, "HouseholdNetworkDownload")
 	rpc.AddFunction(func(ctx context.Context, packet string) (string, error) {
 		touch(ctx)
 		defer touch(ctx)

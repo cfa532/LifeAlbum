@@ -34,6 +34,7 @@ and dated verification records. Current status and historical evidence are index
 - [LifeDrive Server Application](LIFEDRIVE_SERVER_APP.md) — Dependency-free flat Go MApp interpreted by Leither, File-type MiMei API boundary, transfer workflow, internal metadata, and server milestones.
 - [LifeDrive npm Installer Release Runbook](LIFEDRIVE_NPM_INSTALLER_RELEASE.md) — Building, publishing, verifying, and recovering the public `@inoku/lepan` installer release.
 - [After a release: nodes, direct APK and store submissions](LEPAN_AFTER_RELEASE_RUNBOOK.md) — Upgrading minipc and gen8, publishing the direct Android APK, and submitting to Google Play and the Apple App Store.
+- [LePan 0.7.76 deployment — October 19, 2026](LEPAN_DEPLOYMENT_2026-10-19.md) — Verified installer release, shared-app activation, node-service checks, and gen8 offline recovery.
 - [LifeDrive UI Specification](LIFEDRIVE_UI_SPEC.md) — Information architecture, screen behavior, native platform patterns, states, and wording.
 - [Inoku / LifeDrive Visual Design](LIFEDRIVE_VISUAL_DESIGN.md) — Brand architecture, color, typography, layout, components, status semantics, and accessibility.
 - [LifeDrive Data Model](LIFEDRIVE_DATA_MODEL.md) — Original tree model and compatibility context; see Hybrid Storage for the household catalog.

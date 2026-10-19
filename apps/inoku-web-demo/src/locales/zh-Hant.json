@@ -1489,5 +1489,14 @@
   "Copying {0}…": "正在複製 {0}…",
   "{0} of {1} items pasted.": "已貼上 {0} 項，共 {1} 項。",
   "Paste could not be completed. Refresh the folder and try again.": "無法完成貼上。請重新整理資料夾後再試。",
-  "Upgrade this node before copying files from a network drive.": "請先升級此節點，再從網路磁碟機複製檔案。"
+  "Upgrade this node before copying files from a network drive.": "請先升級此節點，再從網路磁碟機複製檔案。",
+  "Live, read-only link. Changes on the network drive appear here. The node and drive must stay online.": "即時唯讀連結。網路磁碟上的變更會在此顯示。節點與網路磁碟須保持上線。",
+  "Live network drive": "即時網路磁碟",
+  "The network drive is unavailable. Check that the node and drive are online.": "網路磁碟暫時無法使用。請確認節點與網路磁碟均已上線。",
+  "This folder is empty.": "此檔案夾是空的。",
+  "Download {0}": "下載 {0}",
+  "This is a live network link. Open it to browse or download the shared files.": "這是即時網路磁碟連結。開啟後可瀏覽或下載共用檔案。",
+  "This file is too large for this preview. Download it instead.": "此檔案過大，無法在此預覽。請下載後查看。",
+  "Save folder": "儲存檔案夾",
+  "Download ZIP": "下載 ZIP"
 }

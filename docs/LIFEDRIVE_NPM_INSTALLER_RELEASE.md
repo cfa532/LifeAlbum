@@ -138,7 +138,7 @@ Publish one cross-platform npm package with `os: ["linux", "darwin", "win32"]` a
 The archive expands to one `lifeDrive` directory containing:
 
 - The flat Go MApp source from `apps/lifedrive-server/*.go`.
-- The owner, setup, publication, and installer shell scripts from `apps/lifedrive-server/*.sh`.
+- The setup and installer shell scripts from `apps/lifedrive-server/*.sh`, excluding publisher-only `lifeDrive.sh`. The retained publisher script stays beside the application directory on the publishing node.
 - The server README.
 - The built web entry objects: `index.html`, `index.css`, and `lifedrive.js`.
 
@@ -212,18 +212,63 @@ A release operator needs Git, GitHub CLI, Node.js 18 or later, npm, `tar`, and a
 
 LifeDrive uses semantic versions such as `0.7.5` and source tags such as `lifedrive-v0.7.5`.
 
+Before choosing a version, read `serverVersion`, the official manifest at
+`apps/inoku-web-demo/public/lifedrive-release.json`, `npm view @inoku/lepan version`,
+and existing `lifedrive-v*` source tags. Continue the tag version series across
+the package rename; choose an unused patch version.
+
 Before tagging:
 
-1. Set `serverVersion` in `apps/lifedrive-server/common.go` to the release version.
-2. Confirm that version does not already exist on npm.
-3. Commit and push all intended source changes to `main`.
-4. Confirm the working tree is clean.
+1. Set `serverVersion` and the official manifest's `version` to the same value.
+2. Set `releasedAt` to the release date in Asia/Shanghai when the date changes.
+   Keep the manifest command `npx --yes @inoku/lepan@latest --upgrade`.
+3. Confirm the exact version is absent from npm and local/remote source tags.
+4. Perform the static builds below, stage only intended files, inspect the staged
+   diff, then commit and push the release to `main`.
+5. Confirm `HEAD`, `origin/main`, and remote `main` identify the release commit
+   before creating the annotated tag. Record its full SHA.
 
+Work on the current branch. Preserve unrelated changes; never reset or clean the
+checkout to make it releasable. If another chat edits the workspace after the tag
+is created, validate and deploy the immutable tag's payload, not the current
+working files or a concurrently rebuilt `dist` directory. A separate temporary
+source snapshot can be created with `git archive <tag> | tar -x -C <snapshot>`;
+build that snapshot independently when comparing generated web assets. Do not
+switch branches or move an existing release tag.
 The template `apps/lifedrive-installer-public/package.json` intentionally contains `0.0.0-development`. The release workflow writes the tag version into the public repository's `package.json`; do not permanently replace the template version for each release.
 
 npm versions are immutable. If a published package is wrong, fix the source and publish a new patch version. Do not reuse a version number or rely on replacing an existing npm tarball.
 
 ## 5. Normal Automated Release
+
+Inspect the exact release scope first:
+
+```bash
+git status --short
+git branch --show-current
+git remote -v
+git log -5 --oneline --decorate
+git diff --check
+git diff --stat
+```
+
+Do not run tests unless explicitly requested. Perform the required production
+compilation and web build; also compile the identity service when it changes:
+
+```bash
+(cd apps/lifedrive-server && GOCACHE=/private/tmp/lifedrive-release-go-cache go build ./...)
+(cd apps/lifedrive-identity && GOCACHE=/private/tmp/lifedrive-identity-build-cache go build -o /private/tmp/lifedrive-identity-release .)
+npm --prefix apps/inoku-web-demo run build:vue
+git diff --check
+```
+
+The web build must be `build:vue`, not the hosted-demo build. For changed MApp
+imports, confirm Leither's smaller interpreter import set supports them and stage
+on minipc before tagging; a normal Go compile cannot detect an unavailable
+interpreter package. Do not add `regexp` or `unicode/utf8` to the MApp.
+
+Stage explicit intended paths, verify `git diff --cached --check` and
+`git diff --cached --stat`, commit, then `git push origin main`.
 
 From the `LifeAlbum` repository, create and push an annotated tag after the release commit is on `main`:
 
@@ -235,17 +280,31 @@ git push origin lifedrive-v0.7.5
 Replace `0.7.5` with the new version. Pushing the tag starts `.github/workflows/lifedrive-release.yml`, which performs this sequence:
 
 1. Checks out the tagged private source revision.
-2. Installs the web dependencies with `npm ci`.
+2. Installs locked web dependencies with `npm ci`.
 3. Builds the Vue application with `npm run build:vue`.
-4. Copies the Go entries, shell scripts, server README, and built web objects into `release/lifeDrive`.
-5. Creates `lifedrive-bundle.tar.gz` without platform extended attributes and writes its SHA-256 file.
-6. Stages the versioned npm payload as an asset of a private draft release.
-7. Builds the Windows setup executable with Inno Setup and the macOS arm64/x64 packages with `pkgbuild`, embedding a verified Node.js runtime in each.
-8. Clones `cfa532/lifedrive-installer` using `LIFEDRIVE_RELEASE_TOKEN` and synchronizes the allowlisted npm source and distribution files.
-9. Creates the matching release in `cfa532/lifedrive-installer` and uploads the shell bootstrap, archive, checksum, Windows executable, and two macOS packages.
-10. The public repository's `publish-npm.yml` workflow publishes `@inoku/lepan` through npm trusted publishing. It exits successfully without republishing when the version already exists.
+4. Builds the five identity binaries (Linux/macOS arm64 and amd64, Windows amd64)
+   and stages only the allowlisted identity support files.
+5. Copies the Go entries, shell scripts **excluding `lifeDrive.sh`**, server README,
+   and built web objects into `release/lifeDrive`.
+6. Archives `lifeDrive/` and `identity/` without platform metadata and writes a
+   checksum whose filename is only `lifedrive-bundle.tar.gz`.
+7. Stages the versioned npm payload as an asset of a **private draft** release.
+8. Builds the Windows setup executable and both macOS packages, embedding the
+   same versioned payload and verified Node.js runtime.
+9. Synchronizes only allowlisted files to `cfa532/lifedrive-installer` using
+   `LIFEDRIVE_RELEASE_TOKEN`.
+10. Creates the matching final public release and uploads all six expected assets.
+11. The public repository's `publish-npm.yml` publishes `@inoku/lepan` using OIDC
+    trusted publishing. It skips a version that already exists; that skip does
+    not by itself prove the existing package is correct.
 
-A release is not complete merely because the source tag exists. Both repository workflows and the npm registry verification must succeed.
+The workflow does **not** publish the shared application on minipc or upgrade
+household identity processes. Complete those deployment steps after verification.
+
+A release is not complete merely because the source tag exists. Both repository
+workflows, the actual npm download verification, shared-application publication,
+and requested node activation checks must succeed. npm publication alone does
+not activate the shared application.
 
 ## 6. Release Verification
 
@@ -308,23 +367,32 @@ succeeds, and both the explicitly committed version and served
 ask household users to supply a publisher key. A successful npm release with an
 older published app is not an activated household upgrade.
 
-Finally, run the exact version on a non-production Leither node:
+Then run the exact installer on the requested existing nodes, including minipc
+and gen8 when those deployments are in scope:
 
 ```bash
-npx --yes @inoku/lepan@0.7.5
+npx --yes @inoku/lepan@<version> --upgrade
 ```
 
-For an existing key-auth installation, confirm that setup:
+Follow the [node procedure](LEPAN_AFTER_RELEASE_RUNBOOK.md#1-upgrading-nodes):
+keep raw output private, require exit zero and the active-version confirmation,
+and verify the running identity binary as well as the shared app. Household
+upgrades preserve users and device keys, restart only the identity service, and
+never restart Leither. The new browser app can arrive automatically while a
+node still runs an older identity binary; app synchronization alone does not
+install new native operations such as network-drive IPFS imports.
 
-- Detects the running Leither root.
-- Verifies and installs the packaged archive.
-- Reuses the existing application identity.
-- Advances the application's active `last` version.
-- Preserves the key-auth owner state and native device grants.
-- Treats the existing AV1 username/App MID pair idempotently.
-- Prints a working `https://<username>.lepan.org/` entrance.
+Before handoff, confirm npm `latest` and integrity, all six final public assets,
+remote source commit/tag, shared-app explicit/`last` health and manifest, matching
+web checksums, and the running identity binary on each upgraded node. Confirm
+the source tree is clean or identify unrelated concurrent changes left intact.
+Provide the pinned upgrade command, public release URL, nodes actually upgraded,
+and any remaining activation or download limitation. Never report an
+interrupted upgrade as successful.
 
-Use `--add-device LABEL` to issue a replacement or additional device identity. Keep the generated identity bundle offline; `--revoke-device UID` must not revoke the last active device.
+Fresh-node setup and additional-device enrollment are separate operations. Keep
+identity bundles private; do not issue or revoke a device merely to validate an
+existing-node upgrade.
 
 ## 7. Manual Recovery When Source Automation Cannot Synchronize
 
@@ -332,19 +400,25 @@ Prefer fixing `LIFEDRIVE_RELEASE_TOKEN` and rerunning the private workflow. Use 
 
 ### 7.1 Build the release assets
 
-Check out the intended source tag, install locked web dependencies, and build the web application:
+Export the exact tag into a temporary source snapshot without changing the
+current checkout or including uncommitted files. Run from the LifeAlbum checkout;
+replace the example version with the intended immutable release:
 
 ```bash
-git checkout lifedrive-v0.7.5
+LIFEDRIVE_VERSION="0.7.76"
+LIFEDRIVE_RELEASE_WORK="$(mktemp -d /private/tmp/lifedrive-release.XXXXXX)"
+LIFEDRIVE_SOURCE_ROOT="$LIFEDRIVE_RELEASE_WORK/source"
+mkdir -p "$LIFEDRIVE_SOURCE_ROOT"
+git archive "lifedrive-v$LIFEDRIVE_VERSION" | tar -x -C "$LIFEDRIVE_SOURCE_ROOT"
+cd "$LIFEDRIVE_SOURCE_ROOT"
 npm --prefix apps/inoku-web-demo ci
 npm --prefix apps/inoku-web-demo run build:vue
 ```
 
-From the `LifeAlbum` root, assemble the same payload as the workflow in a new temporary directory:
+From this tagged snapshot, assemble the same payload as the workflow, using the
+same `LIFEDRIVE_RELEASE_WORK` and `LIFEDRIVE_SOURCE_ROOT` values:
 
 ```bash
-LIFEDRIVE_SOURCE_ROOT="$(pwd)"
-LIFEDRIVE_RELEASE_WORK="$(mktemp -d)"
 
 mkdir -p "$LIFEDRIVE_RELEASE_WORK/release/lifeDrive"
 mkdir -p "$LIFEDRIVE_RELEASE_WORK/release/identity"
@@ -372,7 +446,7 @@ cd "$LIFEDRIVE_RELEASE_WORK"
 shasum -a 256 lifedrive-bundle.tar.gz > lifedrive-bundle.tar.gz.sha256
 ```
 
-`LIFEDRIVE_SOURCE_ROOT` records the private checkout location for the public-repository copy step below. On Linux, use `sha256sum lifedrive-bundle.tar.gz > lifedrive-bundle.tar.gz.sha256` when `shasum` is unavailable.
+`LIFEDRIVE_SOURCE_ROOT` records the immutable tagged snapshot location for the public-repository copy step below. On Linux, use `sha256sum lifedrive-bundle.tar.gz > lifedrive-bundle.tar.gz.sha256` when `shasum` is unavailable.
 
 Before distribution, verify both the checksum and archive contents:
 
@@ -472,6 +546,27 @@ If an immediate fallback is needed, verify the matching public repository tag
 and its versioned payload before providing its GitHub tag archive to `npx`.
 Keep the same version and requested installer arguments; never substitute an
 unverified branch archive. Complete npm download verification afterward.
+
+### Installer says installed files are newer than the published app
+
+The npm package is present, but the shared application has not been activated.
+Publish the verified release's `lifeDrive/` payload on minipc with the retained
+publisher script. Confirm backup advances `last`, publication succeeds, and the
+explicit and `last` manifests report the release. Then rerun the **same pinned
+version** on the affected household node. Do not create a new npm patch, change
+the source tag, restart Leither, delete app versions, or give the household node
+a publisher key just to resolve this missing step. This was the 0.7.75 failure.
+
+### A node's npm download stalls after the package was verified elsewhere
+
+Use the [verified offline fallback](LEPAN_AFTER_RELEASE_RUNBOOK.md#14-verified-offline-installer-fallback).
+Transfer the exact audited npm tarball, verify its digest again on the target,
+and use its matching cached dependencies. Stop only the identified stalled
+npm download, after confirming that it has not launched the installer. Never
+run two installers concurrently. Keep the pinned version and all intended
+installer arguments. A failed online attempt is not a completed upgrade; record
+the successful offline attempt and final runtime checks separately. This was
+the gen8 fallback for 0.7.76.
 
 ### The publish step fails with `404 Not Found - PUT /@inoku%2flepan`
 

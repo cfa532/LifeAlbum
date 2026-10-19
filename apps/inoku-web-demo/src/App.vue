@@ -26,6 +26,7 @@ import brandIcon from "./assets/ledrive-icon.png?inline";
 // busy) leaves a message and tries again the next time the view opens, instead of a blank page.
 const lazyFailed={render:()=>h("p",{class:"capacity-error",role:"alert"},t("This part of LifeDrive could not be loaded. Check your connection and try again."))};
 const lazy=(loader:()=>Promise<unknown>)=>defineAsyncComponent({loader:loader as never,errorComponent:lazyFailed,delay:0});
+const LiveNetworkShare=lazy(()=>import("./LiveNetworkShare.vue"));
 const NetworkDrives=lazy(()=>import("./NetworkDrives.vue"));
 const SearchView=lazy(()=>import("./views/SearchView.vue"));
 const TransfersView=lazy(()=>import("./views/TransfersView.vue"));
@@ -112,6 +113,7 @@ let syncedRun=0;
 // Sharing: links this user published, and a file someone else shared that can
 // be kept on this node.
 const sharedLinks=ref<ShareRecordRemote[]>([]),sharesLoading=ref(false);
+const receiveLiveUrl=ref("");
 const receivedLinkText=ref(""),receivedFile=ref<{name:string;cid:string}|null>(null),receivePassword=ref(""),receiveNeedsPassword=ref(false),receiveBusy=ref(false),receiveError=ref(""),receiveSaveName=ref(""),receivePinned=ref(false);
 // Searching inside text files, as the phone does, reading them from the drive.
 const searchContents=ref(false),contentMatches=ref<Set<string>>(new Set()),contentSearching=ref(false);
@@ -153,13 +155,13 @@ const linkUploads=ref<LinkUpload[]>([]), linkUploadBusy=ref(false);
 // A share link is a visitor surface, not a way into the drive. This flag selects
 // the share-only view, so the owner's app shell is never rendered behind it.
 const shareVisit=ref(isShareRequest());
-const sharedVisitor=ref<{name:string;kind:string;url:string;expiresAt:string;viewersUsed:number;maxViewers:number;maxBytes:number}|null>(null);
+const sharedVisitor=ref<{name:string;kind:string;url:string;expiresAt:string;viewersUsed:number;maxViewers:number;maxBytes:number;source?:string}|null>(null);
 // A shared video, picture or recording opens as the file itself, filling the
 // page. It is not a navigation to the file's URL because Chrome downloads a
 // QuickTime file it is sent to, though a media element plays it.
 const sharedDirect=computed(()=>{
   const visitor=sharedVisitor.value;
-  if(!visitor||visitor.kind!=="file")return null;
+  if(!visitor||visitor.source==="network"||visitor.kind!=="file")return null;
   const kind=fileKind(visitor.name);
   return kind==="video"||kind==="image"||kind==="audio"?kind:null;
 });
@@ -198,6 +200,7 @@ const indexedSearch=ref<{query:string;ids:Set<string>}|null>(null);
 const searchItems=computed(()=>{const q=query.value.trim().toLowerCase();return sorted(items.value.filter(i=>!i.trashedAt&&(!indexedSearch.value||indexedSearch.value.query!==q||searchContents.value||!i.remoteId||indexedSearch.value.ids.has(i.remoteId))&&(kindFilter.value==="all"||i.kind===kindFilter.value)&&(protectionFilter.value==="all"||(protectionFilter.value==="protected")===i.protected)&&(!q||i.name.toLowerCase().includes(q)||i.detail.toLowerCase().includes(q)||contentMatches.value.has(i.id))))});
 const trashItems=computed(()=>sorted(items.value.filter(i=>i.trashedAt&&!items.value.find(p=>p.id===i.parentId)?.trashedAt)));
 const thumbnailItems=computed(()=>activeView.value==="files"?pagedFolderItems.value:activeView.value==="search"?searchItems.value:[]);
+const networkShareItem=ref<{drive:NetworkDrive;entry:NetworkEntry}|null>(null);
 const modalItem=computed(()=>items.value.find(i=>i.id===modalItemId.value)??null);
 const previewItems=computed(()=>{
   const listing=activeView.value==="search"&&searchItems.value.some(item=>item.id===modalItemId.value)
@@ -1168,7 +1171,13 @@ function generateSharePassword(){
   sharePassword.value=characters.join("");
 }
 function openShare(item:Item){
+  networkShareItem.value=null;
   modalItemId.value=item.id;shareExpiresAt.value=localDateTime(Date.now()+7*24*60*60*1000);shareMaxDownloads.value=10;sharePasswordEnabled.value=false;sharePassword.value="";shareCreatedToken.value="";shareLink.value="";menuId.value=null;modal.value="share";
+}
+function openNetworkShare(drive:NetworkDrive,entry:NetworkEntry){
+  networkShareItem.value={drive:{...drive},entry:{...entry}};modalItemId.value=null;
+  shareExpiresAt.value=localDateTime(Date.now()+7*24*60*60*1000);shareMaxDownloads.value=10;
+  sharePasswordEnabled.value=false;sharePassword.value="";shareCreatedToken.value="";shareLink.value="";modal.value="share";
 }
 function toggleSharePassword(){sharePasswordEnabled.value=!sharePasswordEnabled.value;if(sharePasswordEnabled.value&&!sharePassword.value)generateSharePassword()}
 function openRequestFiles(item:Item|null){
@@ -1199,15 +1208,17 @@ async function createRequestLink(){
   finally{requestBusy.value=false}
 }
 async function createShareLink(){
-  const item=modalItem.value,expiresAt=Date.parse(shareExpiresAt.value);if(shareCreating.value||!item||!shareSettingsValid.value||!Number.isFinite(expiresAt))return;
+  const item=modalItem.value,expiresAt=Date.parse(shareExpiresAt.value);if(shareCreating.value||(!item&&!networkShareItem.value)||!shareSettingsValid.value||!Number.isFinite(expiresAt))return;
   if(!demoMode&&!shareNodeId())return notify(t("The node address is not ready. Reconnect to LifeDrive before creating or copying a share link."));
   shareCreating.value=true;
   try{
     const password=sharePasswordEnabled.value?sharePassword.value:"";
-    const created=await createShareOnLeither(itemPath(item),item.kind==="folder"?"folder":"file",new Date(expiresAt).toISOString(),shareMaxDownloads.value,password);
+    const network=networkShareItem.value;
+    const created=network?await (await import("./liveNetworkShares")).createNetworkShare(network.drive.id,network.entry.path,network.entry.folder?"folder":"file",new Date(expiresAt).toISOString(),shareMaxDownloads.value,password):await createShareOnLeither(itemPath(item!),item!.kind==="folder"?"folder":"file",new Date(expiresAt).toISOString(),shareMaxDownloads.value,password);
     const token=created.share.token;
-    const record:ShareRecord={token,itemId:item.id,createdAt:Date.now(),expiresAt,maxDownloads:shareMaxDownloads.value,downloads:0,password:password||undefined};
+    const record:ShareRecord={token,itemId:item?.id??"",createdAt:Date.now(),expiresAt,maxDownloads:shareMaxDownloads.value,downloads:0,password:password||undefined};
     shares.value.push(record);shareCreatedToken.value=token;shareLink.value=shareLinkFor(token);
+    if(activeView.value==="sharing")void loadShares();
   }catch(error){
     const code=error instanceof Error?error.message:"";
     notify(code.includes("invalid_path")?t("That item is not on your LifeDrive yet, so it cannot be shared."):
@@ -1262,8 +1273,8 @@ async function resolveShare(password:string){
   try{
     const resolved=await resolveShareToken(activeShareToken.value,password);
     sharedVisitor.value={
-      name:resolved.name,kind:resolved.share.kind,
-      url:shareContentUrl(resolved.share_mid,resolved.name),
+      name:resolved.name,kind:resolved.share.kind,source:resolved.share.source,
+      url:resolved.share.source==="network"?"":shareContentUrl(resolved.share_mid,resolved.name),
       expiresAt:resolved.share.expires_at,maxBytes:Number(resolved.share.max_bytes)||0,
       viewersUsed:resolved.share.viewers_used,maxViewers:resolved.share.max_viewers,
     };
@@ -1272,7 +1283,7 @@ async function resolveShare(password:string){
     // Any other shared file opens directly too: the browser shows or saves it
     // as it would the file itself. replace(), so Back leaves the link instead
     // of reopening it. Media stays on this page -- see sharedDirect.
-    if(resolved.share.kind==="file"&&!sharedDirect.value)location.replace(sharedVisitor.value.url);
+    if(resolved.share.source!=="network"&&resolved.share.kind==="file"&&!sharedDirect.value)location.replace(sharedVisitor.value.url);
   }catch(error){
     const code=error instanceof Error?error.message:"";
     if(code.includes("password_required")||code.includes("password_invalid")){
@@ -1629,7 +1640,7 @@ const requestLinks=computed(()=>sharedLinks.value.filter(share=>share.kind==="up
 const fileLinks=computed(()=>sharedLinks.value.filter(share=>share.kind!=="upload"));
 function shortDate(value:string|number){const time=typeof value==="number"?value:Date.parse(value);return Number.isFinite(time)?new Date(time).toLocaleDateString(language.value,{month:"short",day:"numeric"}):String(value)}
 function shareTitle(share:ShareRecordRemote){
-  const name=share.path==="/"?t("Files"):share.path.slice(share.path.lastIndexOf("/")+1);
+  const name=share.path==="/"?(share.network_name??t("Files")):share.path.slice(share.path.lastIndexOf("/")+1);
   // Listed under "Request links", so a request link only needs its folder.
   return share.kind==="upload"?t("Into {0}", name):name;
 }
@@ -1668,12 +1679,16 @@ function parseSharedLink(text:string):{token:string;node:string;cid:string;name:
 async function openReceivedLink(){
   if(receiveBusy.value)return;
   const link=parseSharedLink(receivedLinkText.value);
-  receivedFile.value=null;receivePinned.value=false;receiveError.value="";
+  receivedFile.value=null;receivePinned.value=false;receiveError.value="";receiveLiveUrl.value="";
   if(!link){receiveNeedsPassword.value=false;receiveError.value=t("Paste a LifeDrive share link, such as http://drive.lepan.org/?n=…#share=…");return}
   if(link.cid){receiveNeedsPassword.value=false;receivedFile.value={name:link.name,cid:link.cid};receiveSaveName.value=link.name;return}
   receiveBusy.value=true;
   try{
     const opened=await openShareOnNode(link.node,link.token,receivePassword.value);
+    if(opened.share.source==="network"){
+      receiveNeedsPassword.value=false;receiveLiveUrl.value=`http://drive.lepan.org/?n=${encodeURIComponent(link.node)}#share=${encodeURIComponent(link.token)}`;
+      return;
+    }
     if(!opened.content_id||!validCID(opened.content_id))throw new Error("lifedrive.share.cid_unavailable");
     receiveNeedsPassword.value=false;receivedFile.value={name:opened.name,cid:opened.content_id};receiveSaveName.value=opened.name;
   }catch(error){
@@ -1767,12 +1782,12 @@ provide("lifedrive-app", {
   inviteDevice, itemLocation, items, keydown, kindFilter, language, loadPendingDeliveries, loadShares, loadSynced,
   localDateTime, manageDevice, mediaUnavailable, members, menuId, modal, modalItem, move, moveFolders, moveSelected,
   nav, navigatePreview, nodeId, nodeUrl, notify, copyEntries, onDrop, onFileInput, onProfileAvatar, openBackupObject, openFolder,
-  openMove, openPreview, openReceivedLink, openRename, openRequestFiles, openShare, openSynced, openSyncedArchive,
+  networkShareItem, openMove, openPreview, openReceivedLink, openRename, openRequestFiles, openShare, openSynced, openSyncedArchive,
   ownerMid, ownerSession, pairedBinding, pendingBusy, pendingDeliveries, pendingDevices, pendingFiles,
   previewDetails, previewError, previewItems, previewLoading, previewMediaLoaded, previewPoster, previewRun,
   previewText, previewUrl, profile, profileAvatarDataUrl, profileAvatarError, profileBio, profileDisplayName,
   profileDraftInitials, profileFileInput, profileSaveError, profileSavePending, profileSaving, protectionFilter,
-  purgeBackup, query, receiveBusy, receiveError, receiveNeedsPassword, receivePassword, receivePinned,
+  purgeBackup, query, receiveLiveUrl, receiveBusy, receiveError, receiveNeedsPassword, receivePassword, receivePinned,
   receiveSaveName, receivedFile, receivedLinkText, ref, rejectDelivery, remoteKind, removeDevice, removeTransfer,
   rename, renameDevice, requestBusy, requestLinks, requestMaxMb, requestMaxUploads, requestPassword,
   requestSettingsValid, resetFilters, restore, restoreBackup, retry, revokeShare, saveProfile, saveReceivedFile,
@@ -1799,7 +1814,7 @@ provide("lifedrive-app", {
   </div>
   <div v-else-if="shareVisit" class="owner-auth-shell">
     <div class="modal-backdrop">
-      <section class="modal-card small-modal">
+      <section class="modal-card small-modal" :class="{'live-share-card':sharedVisitor?.source==='network'}">
         <div class="modal-header"><div><p class="eyebrow">{{ t("SHARED ITEM") }}</p><h2>{{shareAccessBlocked?shareAccessError:(sharedVisitor?sharedVisitor.name:t("Opening shared item"))}}</h2></div></div>
         <template v-if="shareAccessBlocked">
           <p class="share-intro">{{shareAccessError}}</p>
@@ -1834,6 +1849,9 @@ provide("lifedrive-app", {
             <button :class="linkUploadPending?'secondary-button':'primary-button'" :disabled="linkUploadBusy" @click="linkUploadInput?.click()">{{linkUploads.length?t("Add files"):t("Choose files")}}</button>
             <button v-if="linkUploadPending" class="primary-button" :disabled="linkUploadBusy" @click="sendLinkUploads"><Upload :size="17"/>{{linkUploadBusy?t("Sending…"):linkUploadRetry?t("Try again ({0})", linkUploadPending):t("Upload {0} file{1}", linkUploadPending, linkUploadPending===1?'':'s')}}</button>
           </div>
+        </template>
+        <template v-else-if="sharedVisitor&&sharedVisitor.source==='network'">
+          <LiveNetworkShare :key="activeShareToken" :token="activeShareToken" :password="linkUploadPassword" :name="sharedVisitor.name" :folder="sharedVisitor.kind==='folder'"/>
         </template>
         <template v-else-if="sharedVisitor">
           <p class="share-intro">{{ t("Shared from LifeDrive. This link works in any browser and does not require an account.") }}</p>
@@ -1914,7 +1932,7 @@ provide("lifedrive-app", {
         </section>
         <SearchView v-else-if="activeView==='search'"/>
         <TransfersView v-else-if="activeView==='transfers'"/>
-        <NetworkDrives v-else-if="activeView==='network'" @notify="notify" @copy="copyNetworkItems"/>
+        <NetworkDrives v-else-if="activeView==='network'" @notify="notify" @copy="copyNetworkItems" @share="openNetworkShare"/>
         <SyncedView v-else-if="activeView==='synced'"/>
         <SharingView v-else-if="activeView==='sharing'"/>
         <TrashView v-else-if="activeView==='trash'"/>

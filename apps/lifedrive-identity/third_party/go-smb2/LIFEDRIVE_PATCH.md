@@ -14,3 +14,8 @@ registered users remain unchanged. This fixes intermittent Samba read failures
 reported as "invalid response error: signing required" while disk I/O is pending.
 
 Remove the local replacement when adopting an upstream release with this fix.
+
+`read_no_follow.go` adds read-only opens that refuse SMB reparse redirects and
+hold parent handles without FILE_SHARE_DELETE until the leaf is open. Live
+network shares use this to prevent symlink/junction traversal and parent rename
+races from escaping the selected folder. Registered-user signing remains required.

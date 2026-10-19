@@ -11,13 +11,15 @@ import (
 // The endpoint is fixed to this node. The helper supplies Leither's Hprose
 // transport without importing network packages into the interpreter.
 type householdStub struct {
-	HouseholdShareOpen  func(string, string, string) (string, error) `timeout:"60000"`
-	HouseholdInfo       func() (string, error)                       `timeout:"5000"`
-	HouseholdClose      func() error                                 `timeout:"1000"`
-	HouseholdRequest    func(string) (string, error)                 `timeout:"60000"`
-	HouseholdChunk      func(string, []byte) (string, error)         `timeout:"60000"`
-	HouseholdFile       func(string, int64) (string, error)          `timeout:"60000"`
-	HouseholdLinkUpload func(string) (string, error)                 `timeout:"60000"`
+	HouseholdNetworkDownload func(string) (string, error)                 `timeout:"120000"`
+	HouseholdNetworkShare    func(string) (string, error)                 `timeout:"60000"`
+	HouseholdShareOpen       func(string, string, string) (string, error) `timeout:"60000"`
+	HouseholdInfo            func() (string, error)                       `timeout:"5000"`
+	HouseholdClose           func() error                                 `timeout:"1000"`
+	HouseholdRequest         func(string) (string, error)                 `timeout:"60000"`
+	HouseholdChunk           func(string, []byte) (string, error)         `timeout:"60000"`
+	HouseholdFile            func(string, int64) (string, error)          `timeout:"60000"`
+	HouseholdLinkUpload      func(string) (string, error)                 `timeout:"60000"`
 }
 
 func entryHouseholdInfo(c *ctx) (any, error) {
@@ -222,6 +224,38 @@ func entryHouseholdLinkUpload(c *ctx, op string) (any, error) {
 			return failDetails(c, code, key, retryable, details), nil
 		}
 		return fail(c, code, key, retryable), nil
+	}
+	return ok(c, value), nil
+}
+
+// The service owns the selected root and checks this capability on every read.
+func entryNetworkShare(c *ctx) (any, error) {
+	if failure := versionFailure(c); failure != nil {
+		return failure, nil
+	}
+	if !householdActive() {
+		return fail(c, "lifedrive.share.not_found", "error.share.not_found", false), nil
+	}
+	values := map[string]string{}
+	for _, key := range []string{"op", "token", "viewer", "password_hash", "path", "version", "offset", "count"} {
+		values[key] = c.str(key)
+	}
+	if !validToken(values["token"]) || !validToken(values["viewer"]) || len(values["path"]) > 4096 || len(values["version"]) > 100 {
+		return fail(c, "lifedrive.share.invalid_token", "error.share.invalid_token", false), nil
+	}
+	packet, err := json.Marshal(values)
+	if err != nil {
+		return nil, err
+	}
+	rpc := householdClient()
+	defer rpc.HouseholdClose()
+	raw, err := rpc.HouseholdNetworkShare(string(packet))
+	value, err := householdResponse(raw, err)
+	if err != nil {
+		return fail(c, "lifedrive.share.unavailable", "error.share.open_failed", true), nil
+	}
+	if code, _ := value["share_error"].(string); code != "" {
+		return fail(c, code, "error.share.open_failed", false), nil
 	}
 	return ok(c, value), nil
 }

@@ -3,15 +3,15 @@
 // this works from any network the browser can reach the node from. Linking, renaming and removing
 // a drive is done in a native app; the node refuses a browser those requests.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { ArrowDownWideNarrow, ArrowUpNarrowWide, ChevronRight, Download, Grid2X2, HardDrive, LayoutList, Play, RefreshCw, SlidersHorizontal, X, Check, Ellipsis, ArrowLeft, ArrowRight, Copy } from "lucide-vue-next";
+import { ArrowDownWideNarrow, ArrowUpNarrowWide, ChevronRight, Download, Grid2X2, HardDrive, LayoutList, Play, RefreshCw, SlidersHorizontal, X, Check, Ellipsis, ArrowLeft, ArrowRight, Copy, Link2 } from "lucide-vue-next";
 import { t, language } from "./i18n";
 import { fileBadge, fileIcon, fileKind, fileVisualClass, formatSize, type Kind } from "./fileVisuals";
-import { canStreamNetworkMedia, browseNetwork, listNetworkDrives, modifiedAt, networkThumbnail, networkFileMime, readNetworkFile, type NetworkDrive, type NetworkEntry } from "./networkDrives";
+import { canShareNetworkFiles, canStreamNetworkMedia, browseNetwork, listNetworkDrives, modifiedAt, networkThumbnail, networkFileMime, readNetworkFile, type NetworkDrive, type NetworkEntry } from "./networkDrives";
 import { ZipBuilder, ZipTooLarge } from "./zipArchive";
 import FilePagination from "./FilePagination.vue";
 import NetworkMediaPlayer from "./NetworkMediaPlayer.vue";
 
-const emit = defineEmits<{ notify: [message: string]; copy: [drive: NetworkDrive, entries: NetworkEntry[]] }>();
+const emit = defineEmits<{ notify: [message: string]; copy: [drive: NetworkDrive, entries: NetworkEntry[]]; share: [drive:NetworkDrive, entry:NetworkEntry] }>();
 const drives = ref<NetworkDrive[]>([]);
 const drivesLoading = ref(true), drivesError = ref("");
 const drive = ref<NetworkDrive | null>(null);
@@ -30,6 +30,16 @@ const pageSelected=computed(()=>paged.value.length>0&&paged.value.every(entry=>s
 function clearSelection(){selecting.value=false;selectedPaths.value=new Set();menuPath.value=null}
 function toggleSelection(entry:NetworkEntry){if(batchBusy.value)return;const next=new Set(selectedPaths.value);next.has(entry.path)?next.delete(entry.path):next.add(entry.path);selectedPaths.value=next}
 function selectPage(){const next=new Set(selectedPaths.value);for(const entry of paged.value)pageSelected.value?next.delete(entry.path):next.add(entry.path);selectedPaths.value=next}
+let entryClickTimer:number|undefined;
+function clickEntry(entry:NetworkEntry){
+  if(selecting.value){toggleSelection(entry);return}
+  if(entryClickTimer)clearTimeout(entryClickTimer);
+  entryClickTimer=window.setTimeout(()=>{entryClickTimer=undefined;activate(entry)},220);
+}
+function doubleClickEntry(entry:NetworkEntry){
+  if(entryClickTimer){clearTimeout(entryClickTimer);entryClickTimer=undefined}
+  if(!selecting.value)activate(entry);
+}
 function activate(entry:NetworkEntry){if(batchBusy.value)return;if(selecting.value)toggleSelection(entry);else void open(entry)}
 function copyNetworkSelection(chosen:NetworkEntry[]=selectedEntries.value){
   if(!drive.value||!chosen.length)return;
@@ -200,8 +210,11 @@ async function download(entry: NetworkEntry) {
   catch (failure) { emit("notify",failure instanceof ZipTooLarge?t("This folder is too large for one ZIP file. Download its subfolders separately."):t((failure as Error).message)); }
   finally { busy.value = ""; }
 }
-onMounted(()=>{void loadDrives();window.addEventListener("keydown",previewKeydown)});
-onBeforeUnmount(() => { window.removeEventListener("keydown",previewKeydown);run++; closePreview(); forgetKept(); });
+function dismissOutsideMenu(event: Event) {
+  if (!(event.target instanceof Element) || !event.target.closest(".item-action-menu,.card-menu,.row-more")) menuPath.value=null;
+}
+onMounted(()=>{void loadDrives();window.addEventListener("keydown",previewKeydown);document.addEventListener("click",dismissOutsideMenu,true)});
+onBeforeUnmount(() => { if(entryClickTimer)clearTimeout(entryClickTimer);document.removeEventListener("click",dismissOutsideMenu,true);window.removeEventListener("keydown",previewKeydown);run++; closePreview(); forgetKept(); });
 </script>
 
 <template>
@@ -260,22 +273,22 @@ onBeforeUnmount(() => { window.removeEventListener("keydown",previewKeydown);run
       <div v-if="loading && !entries.length" class="empty-state roomy-empty" role="status"><RefreshCw :size="25" class="preview-spinner" /><p>{{ t("Loading this folder…") }}</p></div>
       <div v-else-if="!entries.length && !error" class="empty-state"><h3>{{ t("This folder is empty") }}</h3></div>
       <div v-else-if="viewMode === 'grid'" class="file-grid">
-        <article v-for="entry in paged" :key="entry.path" class="file-card" :class="{selected:selectedPaths.has(entry.path),selecting}" tabindex="0" :aria-selected="selecting?selectedPaths.has(entry.path):undefined" @click="activate(entry)" @keydown.enter="activate(entry)" @contextmenu.prevent.stop="!selecting&&!batchBusy&&(menuPath=entry.path)">
+        <article v-for="entry in paged" :key="entry.path" class="file-card" :class="{selected:selectedPaths.has(entry.path),selecting}" tabindex="0" :aria-selected="selecting?selectedPaths.has(entry.path):undefined" @click="clickEntry(entry)" @dblclick.stop="doubleClickEntry(entry)" @keydown.enter="activate(entry)" @contextmenu.prevent.stop="!selecting&&!batchBusy&&(menuPath=entry.path)">
           <div class="thumbnail" :class="fileVisualClass(entry.name, kindOf(entry))" :data-file-badge="fileBadge(entry.name, kindOf(entry))">
             <button v-if="selecting" class="selection-check" :class="{checked:selectedPaths.has(entry.path)}" :disabled="batchBusy" :aria-label="t(selectedPaths.has(entry.path)?'Deselect':'Select')+' '+entry.name" @click.stop="toggleSelection(entry)"><Check v-if="selectedPaths.has(entry.path)" :size="15"/></button>
-            <button v-else class="card-menu visible" :aria-label="t('More actions for {0}',entry.name)" @click.stop="menuPath=menuPath===entry.path?null:entry.path"><Ellipsis :size="18"/></button>
+            <button v-else class="card-menu visible" @dblclick.stop :aria-label="t('More actions for {0}',entry.name)" @click.stop="menuPath=menuPath===entry.path?null:entry.path"><Ellipsis :size="18"/></button>
             <img v-if="thumbs[entry.path]" class="content-thumbnail" :src="thumbs[entry.path]" :alt="entry.name" />
             <component :is="fileIcon(entry.name, kindOf(entry))" v-else :size="48" />
             <span v-if="kindOf(entry) === 'video' || kindOf(entry) === 'audio'" class="media-cover-play"><Play :size="21" fill="currentColor" /></span>
           </div>
-          <div v-if="!selecting&&menuPath===entry.path" class="item-action-menu card-action-menu" role="menu" @click.stop="menuPath=null"><button :disabled="batchBusy||!!busy" @click="download(entry)"><Download :size="16"/>{{t("Download")}}</button><button @click="copyNetworkSelection([entry])"><Copy :size="16"/>{{t("Copy")}}</button></div>
+          <div v-if="!selecting&&menuPath===entry.path" class="item-action-menu card-action-menu" role="menu" @dblclick.stop @click.stop="menuPath=null"><button :disabled="batchBusy||!!busy" @click="download(entry)"><Download :size="16"/>{{t("Download")}}</button><button @click="copyNetworkSelection([entry])"><Copy :size="16"/>{{t("Copy")}}</button><button v-if="canShareNetworkFiles()" @click="drive&&emit('share',drive,entry)"><Link2 :size="16"/>{{t("Share")}}</button></div>
           <div class="file-card-copy"><strong>{{ entry.name }}</strong><span>{{ entry.folder ? t("Folder") : formatSize(entry.size) }}</span></div>
         </article>
       </div>
       <div v-else class="file-list">
         <div class="file-list-head"><span>{{ t("Name") }}</span><span>{{ t("Modified") }}</span><span>{{ t("Size") }}</span><span></span></div>
         <div v-for="entry in paged" :key="entry.path" class="file-row file-row-functional" :class="{selected:selectedPaths.has(entry.path)}" @contextmenu.prevent.stop="!selecting&&!batchBusy&&(menuPath=entry.path)">
-          <button class="row-main-button" :aria-pressed="selecting?selectedPaths.has(entry.path):undefined" @click="activate(entry)">
+          <button class="row-main-button" :aria-pressed="selecting?selectedPaths.has(entry.path):undefined" @click="clickEntry(entry)" @dblclick.stop="doubleClickEntry(entry)">
             <span class="row-name"><span v-if="selecting" class="selection-check inline" :class="{checked:selectedPaths.has(entry.path)}"><Check v-if="selectedPaths.has(entry.path)" :size="13"/></span>
               <span class="row-icon" :class="fileVisualClass(entry.name, kindOf(entry))" :data-file-badge="fileBadge(entry.name, kindOf(entry))">
                 <img v-if="thumbs[entry.path]" class="row-thumbnail" :src="thumbs[entry.path]" :alt="entry.name" />
@@ -286,7 +299,7 @@ onBeforeUnmount(() => { window.removeEventListener("keydown",previewKeydown);run
             <span>{{ dateOf(entry) }}</span><span>{{ entry.folder ? t("Folder") : formatSize(entry.size) }}</span><span class="row-status"></span>
           </button>
           <button v-if="!selecting" class="icon-button row-more" :aria-label="t('More actions for {0}',entry.name)" @click.stop="menuPath=menuPath===entry.path?null:entry.path"><Ellipsis :size="18"/></button>
-          <div v-if="!selecting&&menuPath===entry.path" class="item-action-menu" role="menu" @click.stop="menuPath=null"><button :disabled="batchBusy||!!busy" @click="download(entry)"><Download :size="16"/>{{t("Download")}}</button><button @click="copyNetworkSelection([entry])"><Copy :size="16"/>{{t("Copy")}}</button></div>
+          <div v-if="!selecting&&menuPath===entry.path" class="item-action-menu" role="menu" @dblclick.stop @click.stop="menuPath=null"><button :disabled="batchBusy||!!busy" @click="download(entry)"><Download :size="16"/>{{t("Download")}}</button><button @click="copyNetworkSelection([entry])"><Copy :size="16"/>{{t("Copy")}}</button><button v-if="canShareNetworkFiles()" @click="drive&&emit('share',drive,entry)"><Link2 :size="16"/>{{t("Share")}}</button></div>
         </div>
       </div>
       <FilePagination v-if="entries.length > 25" :page="page" :page-size="pageSize" :total="entries.length" @page="page = $event" @page-size="pageSize = $event; page = 1" />

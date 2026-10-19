@@ -89,7 +89,7 @@ type DeviceRow={id:string;label:string;platform:string;state:string;last_seen?:n
 type PendingDevice={request_id:string;label:string;verification_code:string};
 type MemberRow={user_id:string;display_name:string;state:string;administrator?:boolean};
 const devices=ref<DeviceRow[]>([]),pendingDevices=ref<PendingDevice[]>([]),members=ref<MemberRow[]>([]),devicesLoading=ref(false),deviceBusy=ref(false),devicesError=ref("");
-let devicesRun=0,invitePollTimer:number|undefined;
+let devicesRun=0;
 // Synced: the backups this user's devices wrote, grouped by app as the phone
 // groups them, and their own trash.
 type SyncedArchive={path:string;deviceRoot:string;legacy:boolean;size:number;modifiedAt:string};
@@ -213,7 +213,6 @@ const storageUsagePercent=computed(()=>storageSettings.value?.storage_max_bytes?
 // The sidebar bar is this drive's files against the node's storage limit. It used to divide by a
 // fixed 10 MB per percent, so it read full at 1 GB whatever the limit was. Without a known limit
 // (not an administrator, or not loaded yet) there is nothing to measure against, so it stays empty.
-const driveUsagePercent=computed(()=>storageSettings.value?.storage_max_bytes?Math.min(100,usedBytes.value/storageSettings.value.storage_max_bytes*100):0);
 const activeTransfers=computed(()=>transfers.value.filter(t=>t.status==="active"||t.status==="paused"||t.status==="cancelling")), failedTransfers=computed(()=>transfers.value.filter(t=>t.status==="failed")), completeTransfers=computed(()=>transfers.value.filter(t=>t.status==="complete"));
 // The node this browser is bound to. Not LEITHER_NODE_URL: that is the origin
 // the page was served from, which for the shared client is the machine hosting
@@ -841,7 +840,7 @@ async function saveProfile(){
   }catch{profile.value=previousProfile;profileSaveError.value=t("Your profile could not be saved on the LifeDrive node.");if(modal.value===null)modal.value="profile";notify(t("Your profile could not be saved. Open your profile and try again."),6500)}
   finally{profileSaving.value=false;profileSavePending.value=false}
 }
-async function signOutOwner(){fileClipboard.value=null;filesContextMenu.value=null;stopPairing();stopInvitePoll();if(!demoMode)await forgetHouseholdDevice();forgetHousehold();pairLabel.value=defaultBrowserName();pairedBinding.value=null;devices.value=[];pendingDevices.value=[];members.value=[];sharedLinks.value=[];pendingDeliveries.value=[];ownerMid.value="";ownerSession.value=null;profile.value=null;storageSettings.value=null;storageLimitGb.value="";storageRestartRequired.value=false;authState.value="required";modal.value=null;selected.value=null;clearSelection();authError.value=""}
+async function signOutOwner(){fileClipboard.value=null;filesContextMenu.value=null;stopPairing();if(!demoMode)await forgetHouseholdDevice();forgetHousehold();pairLabel.value=defaultBrowserName();pairedBinding.value=null;devices.value=[];pendingDevices.value=[];members.value=[];sharedLinks.value=[];pendingDeliveries.value=[];ownerMid.value="";ownerSession.value=null;profile.value=null;storageSettings.value=null;storageLimitGb.value="";storageRestartRequired.value=false;authState.value="required";modal.value=null;selected.value=null;clearSelection();authError.value=""}
 const uploadControllers=shallowReactive(new Map<string,AbortController>());
 const checkingCancellations=new Set<string>();
 const pendingLinkCancellations=computed(()=>transfers.value.filter(transfer=>transfer.status==="cancelling"&&transfer.cancellation?.kind==="link"&&transfer.cancellation.token===activeShareToken.value&&!uploadControllers.has(transfer.id)));
@@ -1445,33 +1444,6 @@ function removeDevice(row:DeviceRow){if(confirm(t("Remove access for {0}? Copies
 // record otherwise, and it is the history, not the active devices, that fills
 // the node's 256-device limit.
 function forgetDevice(row:DeviceRow){if(confirm(t("Forget {0}? It already has no access; this only removes it from the list.", row.label)))void manageDevice("devices.forget",{device_id:row.id})}
-function stopInvitePoll(){window.clearTimeout(invitePollTimer);invitePollTimer=undefined}
-// After a device invitation, watch for its approval request, which otherwise
-// appears only after a refresh nobody knows to do. Bounded by the node's
-// ten-minute invitation window, and stopped once a request shows.
-function pollForPendingDevice(until:number){
-  stopInvitePoll();
-  invitePollTimer=window.setTimeout(async()=>{
-    if(pendingDevices.value.length||Date.now()>until||activeView.value!=="settings")return;
-    if(nodeConnection.value!=="offline"&&document.visibilityState==="visible")await loadDevices();pollForPendingDevice(until);
-  },4000);
-}
-// The invitation is the same file the phone shares: open it on the new device
-// (or send it to the person invited) within ten minutes.
-async function inviteDevice(op:"devices.invite"|"household.invite"){
-  if(deviceBusy.value)return;
-  deviceBusy.value=true;devicesError.value="";
-  try{
-    const result=await householdCall<Record<string,unknown>>(op);
-    const source=(result.file&&typeof result.file==="object"?result.file:result) as Record<string,unknown>;
-    const invitation=Object.fromEntries(Object.entries(source).filter(([,value])=>typeof value==="string"||typeof value==="number").sort(([a],[b])=>a.localeCompare(b)));
-    const url=URL.createObjectURL(new Blob([JSON.stringify(invitation,null,2)],{type:"application/json"}));
-    const link=document.createElement("a");link.href=url;link.download="lifedrive-user.identity.json";link.style.display="none";document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
-    notify(op==="devices.invite"?t("Invitation saved. Open it on the new device within ten minutes, then approve it here."):t("Invitation saved. Send it to the person you are inviting; it works for ten minutes."),6500);
-    if(op==="devices.invite")pollForPendingDevice(Date.now()+10*60*1000);
-  }catch(error){devicesError.value=error instanceof Error?error.message:t("The invitation could not be created.")}
-  finally{deviceBusy.value=false}
-}
 // ---- Synced -----------------------------------------------------------------
 // Grouped the way the phone groups them (SyncArchives.swift): every top-level
 // folder is a device's backup root, and each folder below one is an app's
@@ -1765,7 +1737,7 @@ onMounted(()=>{
   addEventListener("keydown",keydown);addEventListener("hashchange",openSharedItem);addEventListener("beforeunload",warnBeforeUnload);document.addEventListener("visibilitychange",retryPendingCancellations);retryPendingCancellations();
   void openSharedItem();
   if(!shareVisit.value){void loadInstalledVersion();void loadOfficialVersion();void bootstrapOwner()}
-});onBeforeUnmount(()=>{stopPreviewWork();previewCache.clear();releaseBackupPreviewUrl();stopNodeConnection();removeEventListener("lifedrive-node-recovered",nodeRecovered);removeEventListener("lifedrive-content-reset",contentResetEvent);thumbnailRun++;contentSearchRun++;stopPairing();stopInvitePoll();removeEventListener("keydown",keydown);removeEventListener("hashchange",openSharedItem);removeEventListener("beforeunload",warnBeforeUnload);document.removeEventListener("visibilitychange",retryPendingCancellations);if(toastTimer)clearTimeout(toastTimer);if(itemClickTimer)clearTimeout(itemClickTimer);releasePreviewUrl();for(const url of Object.values(thumbnailUrls.value))URL.revokeObjectURL(url)});
+});onBeforeUnmount(()=>{stopPreviewWork();previewCache.clear();releaseBackupPreviewUrl();stopNodeConnection();removeEventListener("lifedrive-node-recovered",nodeRecovered);removeEventListener("lifedrive-content-reset",contentResetEvent);thumbnailRun++;contentSearchRun++;stopPairing();removeEventListener("keydown",keydown);removeEventListener("hashchange",openSharedItem);removeEventListener("beforeunload",warnBeforeUnload);document.removeEventListener("visibilitychange",retryPendingCancellations);if(toastTimer)clearTimeout(toastTimer);if(itemClickTimer)clearTimeout(itemClickTimer);releasePreviewUrl();for(const url of Object.values(thumbnailUrls.value))URL.revokeObjectURL(url)});
 
 // The lazily loaded views (src/views) draw with this app's state. Refs are unwrapped by the view's
 // setup, so a template reads and writes them as it did here; plain `let` bindings go through accessors.
@@ -1779,7 +1751,7 @@ provide("lifedrive-app", {
   deviceBusy, devices, devicesError, devicesLoading, download, downloadBackup, editName, emptyBackupTrash,
   emptyTrash, failedTransfers, fileBadge, fileIcon, fileInput, fileKind, fileLinks, fileVisualClass, filtersOpen,
   folderChoicesLoading, folderName, forgetDevice, formatSize, generateRequestPassword, generateSharePassword,
-  inviteDevice, itemLocation, items, keydown, kindFilter, language, loadPendingDeliveries, loadShares, loadSynced,
+  itemLocation, items, keydown, kindFilter, language, loadPendingDeliveries, loadShares, loadSynced,
   localDateTime, manageDevice, mediaUnavailable, members, menuId, modal, modalItem, move, moveFolders, moveSelected,
   nav, navigatePreview, nodeId, nodeUrl, notify, copyEntries, onDrop, onFileInput, onProfileAvatar, openBackupObject, openFolder,
   networkShareItem, openMove, openPreview, openReceivedLink, openRename, openRequestFiles, openShare, openSynced, openSyncedArchive,
@@ -1909,7 +1881,7 @@ provide("lifedrive-app", {
     <aside class="sidebar" :class="{'sidebar-open':mobileMenu}">
       <div class="brand-row"><button class="brand-mark" :aria-label="t(&quot;Inoku home&quot;)" @click="goHome"><img :src="brandIcon" alt="" width="34" height="34" /></button><button class="brand-name" @click="goHome">{{ t("Inoku") }}</button><button class="icon-button sidebar-close" :aria-label="t(&quot;Close menu&quot;)" @click="mobileMenu=false"><X :size="20"/></button></div>
       <nav class="primary-nav" :aria-label="t(&quot;Primary navigation&quot;)"><button v-for="n in nav" :key="n.id" class="nav-item" :class="{active:activeView===n.id}" @click="n.id==='files'?goHome():go(n.id)"><component :is="n.icon" :size="19"/><span>{{n.label}}</span><span v-if="n.badge" class="nav-badge">{{n.badge}}</span></button></nav>
-      <div class="sidebar-spacer"></div><section class="storage-card"><div class="storage-title"><span>{{ t("Local storage") }}</span><span>{{ t("{0} in this browser", formatSize(usedBytes)) }}</span></div><div class="storage-track"><span :style="{width:`${driveUsagePercent}%`}"></span></div><button @click="go('settings')">{{ t("View storage") }}<ChevronRight :size="14"/></button></section>
+      <div class="sidebar-spacer"></div><section v-if="storageSettings" class="storage-card"><div class="storage-title"><span>{{ t("Storage") }}</span><span>{{ Math.round(storageUsagePercent) }}%</span></div><div class="storage-track"><span :style="{width:`${storageUsagePercent}%`}"></span></div></section>
     </aside><div v-if="mobileMenu" class="sidebar-scrim" @click="mobileMenu=false"></div>
     <main class="main-shell">
       <header class="topbar"><button class="icon-button mobile-menu" :aria-label="t(&quot;Open menu&quot;)" @click="mobileMenu=true"><Menu :size="21"/></button><label class="global-search"><Search :size="18"/><input ref="searchInput" v-model="query" type="search" :placeholder="t(&quot;Search your drive&quot;)" :aria-label="t(&quot;Search your drive&quot;)" @focus="activeView='search'"/><kbd>⌘ K</kbd></label><div class="topbar-actions"><button v-if="updateAvailable" class="update-available-button" :aria-label="t(&quot;Update available&quot;)" @click="modal='update'"><ArrowUpFromLine :size="16"/><span>{{ t("Update available") }}</span></button><select class="topbar-language" :aria-label="t(&quot;Language&quot;)" :value="language" :disabled="transfers.some(item => item.status === 'active')" @change="setLanguage(($event.target as HTMLSelectElement).value)"><option v-for="option in languageOptions" :key="option.value" :value="option.value">{{ option.label }}</option></select><button class="avatar avatar-button" :class="{'avatar-has-image':ownerAvatarDataUrl}" :aria-label="t(&quot;Open profile&quot;)" @click="openProfile"><img v-if="ownerAvatarDataUrl" :src="ownerAvatarDataUrl" alt=""/><template v-else>{{ownerInitials}}</template></button></div></header>

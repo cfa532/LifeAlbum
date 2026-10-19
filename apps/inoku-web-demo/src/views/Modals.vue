@@ -52,8 +52,6 @@ export default {
       <section v-else-if="modal==='share'" class="modal-card share-modal" role="dialog" aria-modal="true">
         <div class="modal-header"><div><p class="eyebrow">{{ t("SECURE LINK") }}</p><h2>{{ t("Share {0}", networkShareItem?.entry.name??modalItem?.name) }}</h2></div><button class="icon-button" :aria-label="t(&quot;Close&quot;)" @click="modal=null"><X :size="19"/></button></div>
         <template v-if="!createdShare">
-          <p v-if="networkShareItem" class="notice-card">{{ t("Live, read-only link. Changes on the network drive appear here. The node and drive must stay online.") }}</p>
-          <p class="share-intro">{{ t("Choose when the link stops working and how many times the item can be downloaded.") }}</p>
           <div class="share-settings">
             <label class="field-label">{{ t("Expiry date") }}<input v-model="shareExpiresAt" type="datetime-local" :min="localDateTime(Date.now()+60000)"/></label>
             <label class="field-label">{{ t("Download limit") }}<input v-model.number="shareMaxDownloads" type="number" min="1" max="10000" inputmode="numeric"/></label>

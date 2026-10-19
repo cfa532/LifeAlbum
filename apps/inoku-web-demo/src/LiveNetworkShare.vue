@@ -114,7 +114,6 @@ onBeforeUnmount(()=>{lifetime.abort();transfer?.abort();releasePreview()});
 </script>
 <template>
  <div class="live-network-share">
-  <p class="notice-card">{{t("Live, read-only link. Changes on the network drive appear here. The node and drive must stay online.")}}</p>
   <div v-if="folder" class="live-share-toolbar"><button class="secondary-button" :disabled="currentPath==='/'||loading||!!busy" @click="browse(parent)"><ArrowLeft :size="16"/>{{t("Back")}}</button><strong>{{pieces.join(' / ')||name}}</strong><button class="icon-button" :disabled="loading||!!busy" :aria-label="t('Refresh')" @click="browse(currentPath)"><RefreshCw :size="17"/></button><button v-if="canSaveFolder" class="secondary-button" :disabled="loading||!!busy" @click="saveFolder({name:pieces.at(-1)||name,path:currentPath,folder:true,size:0,version:''})"><Folder :size="16"/>{{t("Save folder")}}</button><button v-if="!canSaveFolder" class="secondary-button" :disabled="loading||!!busy" @click="download({name:pieces.at(-1)||name,path:currentPath,folder:true,size:0,version:''})"><Download :size="16"/>{{t("Download ZIP")}}</button></div>
   <p v-if="loading" role="status">{{t("Loading…")}}</p>
   <p v-if="error" class="capacity-error" role="alert">{{error}}</p>

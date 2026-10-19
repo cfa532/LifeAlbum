@@ -1,9 +1,9 @@
 package main
 
 import (
-	"archive/zip"
 	"context"
-	"encoding/base64"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"io"
 	"mime"
@@ -18,28 +18,31 @@ import (
 	"github.com/hirochachacha/go-smb2"
 )
 
-const networkDownloadChunk = 512 * 1024
+const (
+	// A ticket is for one selected file or folder. It can be used to start for five minutes after it is
+	// issued, and afterwards for six hours after its last request, which is what lets a download that
+	// broke off continue. Every request, and every chunk, still checks the share.
+	networkDownloadStartSeconds  = 300
+	networkDownloadResumeSeconds = 6 * 3600
+	maxNetworkDownloads          = 16
+	maxNetworkDownloadStreams    = 3
+)
 
 // Tickets are transient capabilities, scoped to one selected path. Neither an
 // SMB credential nor the share's password digest is put into a download URL.
 type networkDownload struct {
-	values        map[string]string
-	name, version string
-	folder        bool
-	size          int64
-	expires       int64 // guarded by service.mu; active reads renew the idle lease
-	ctx           context.Context
-	cancel        context.CancelFunc
-	reader        *io.PipeReader
-	writer        *io.PipeWriter
-	timer         *time.Timer
-	mu            sync.Mutex // exactly one bounded chunk in flight per download
-	started       bool
-	done          bool
-	offset        int64
-	lastOffset    int64
-	last          []byte
-	lastEOF       bool
+	values   map[string]string
+	full     string // the selected path on the drive
+	name     string // the file's name, or the folder's with ".zip"
+	folder   bool
+	size     int64 // of a file
+	version  string
+	modified time.Time
+	expires  int64 // guarded by service.mu
+	streams  int   // guarded by service.mu
+
+	planMu sync.Mutex
+	plan   *zipPlan // a folder's archive layout, listed on first use
 }
 
 // s.mu is held. Metadata came from an authorized, rechecked network stat.
@@ -52,13 +55,11 @@ func (s *service) issueNetworkDownload(v map[string]string, info map[string]any)
 		s.networkDownloads = map[string]*networkDownload{}
 	}
 	for key, d := range s.networkDownloads {
-		if d.expires <= now() {
+		if d.expires <= now() && d.streams == 0 {
 			delete(s.networkDownloads, key)
-			d.cancel()
-			d.reader.CloseWithError(context.Canceled)
 		}
 	}
-	if len(s.networkDownloads) >= 16 {
+	if len(s.networkDownloads) >= maxNetworkDownloads {
 		return nil, errors.New("lifedrive.share.busy")
 	}
 	folder, _ := info["folder"].(bool)
@@ -76,20 +77,18 @@ func (s *service) issueNetworkDownload(v map[string]string, info map[string]any)
 	if folder {
 		name += ".zip"
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	reader, writer := io.Pipe()
-	d := &networkDownload{values: map[string]string{"token": v["token"], "viewer": v["viewer"], "password_hash": v["password_hash"], "path": v["path"]}, name: name, folder: folder, size: size, version: version, expires: now() + 120, ctx: ctx, cancel: cancel, reader: reader, writer: writer, lastOffset: -1}
-	d.timer = time.AfterFunc(2*time.Minute, func() { cancel(); reader.CloseWithError(context.DeadlineExceeded) })
+	d := &networkDownload{values: map[string]string{"token": v["token"], "viewer": v["viewer"], "password_hash": v["password_hash"], "path": v["path"]},
+		full: full, name: name, folder: folder, size: size, version: version, modified: time.Now(), expires: now() + networkDownloadStartSeconds}
 	ticket := randomID()
 	s.networkDownloads[digest(ticket)] = d
 	// The browser builds the address from the host it already reached this node
 	// at, plus the tus-server port that carries the stream.
-	result := map[string]any{"ticket": ticket, "name": name, "folder": folder, "size": size, "port": port}
-	return result, nil
+	return map[string]any{"ticket": ticket, "name": name, "folder": folder, "size": size, "port": port}, nil
 }
 
-func (s *service) checkNetworkDownload(d *networkDownload) error {
-	if err := d.ctx.Err(); err != nil {
+// A request is allowed while the ticket is live and the share still allows it.
+func (s *service) checkNetworkDownload(ctx context.Context, d *networkDownload) error {
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 	s.mu.Lock()
@@ -98,315 +97,327 @@ func (s *service) checkNetworkDownload(d *networkDownload) error {
 	return err
 }
 
-// One bounded chunk at a time, so backpressure never buffers the whole file. Replaying the
-// most recently delivered offset reuses its single cached chunk.
-func (s *service) networkDownloadCall(ticket, op string, offset int64) (map[string]any, error) {
-	if len(ticket) != 43 {
-		return nil, errors.New("download unavailable")
-	}
+func (s *service) renewNetworkDownload(d *networkDownload) {
 	s.mu.Lock()
-	d := s.networkDownloads[digest(ticket)]
-	if d == nil || d.expires <= now() {
-		s.mu.Unlock()
-		return nil, errors.New("download expired")
-	}
-	if op == "close" {
-		delete(s.networkDownloads, digest(ticket))
-		s.mu.Unlock()
-		d.cancel()
-		d.reader.CloseWithError(context.Canceled)
-		d.timer.Stop()
-		return map[string]any{"closed": true}, nil
-	}
-	if _, err := s.openManagedShare(d.values["token"], d.values["viewer"], d.values["password_hash"]); err != nil {
-		s.mu.Unlock()
-		d.cancel()
-		d.reader.CloseWithError(err)
-		return nil, err
-	}
-	d.expires = now() + 90
+	d.expires = now() + networkDownloadResumeSeconds
 	s.mu.Unlock()
+}
 
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	d.timer.Reset(90 * time.Second)
-	if op == "head" {
-		contentType := "application/octet-stream"
-		if d.folder {
-			contentType = "application/zip"
-		}
-		return map[string]any{"name": d.name, "folder": d.folder, "size": strconv.FormatInt(d.size, 10), "content_type": contentType, "disposition": mime.FormatMediaType("attachment", map[string]string{"filename": d.name})}, nil
-	}
-	if op != "read" || offset < 0 {
-		return nil, errors.New("invalid download request")
-	}
-	if d.lastOffset == offset {
-		return map[string]any{"bytes": base64.StdEncoding.EncodeToString(d.last), "eof": d.lastEOF}, nil
-	}
-	if d.done || offset != d.offset {
-		return nil, errors.New("invalid download offset")
-	}
-	if !d.started {
-		d.started = true
-		go func() { err := s.produceNetworkDownload(d); d.writer.CloseWithError(err) }()
-	}
-	data := make([]byte, networkDownloadChunk)
-	n, err := io.ReadFull(d.reader, data)
-	if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
-		d.cancel()
-		return nil, errors.New("network download interrupted")
-	}
-	if err := s.checkNetworkDownload(d); err != nil {
-		d.cancel()
-		d.reader.CloseWithError(err)
+// The drive's files as the ZIP planner and writer see them.
+type smbTree struct{ share *smb2.Share }
+
+func (t smbTree) Stat(directory string) (os.FileInfo, error) {
+	remote, err := networkPath(directory)
+	if err != nil {
 		return nil, err
 	}
-	eof := err == io.EOF || err == io.ErrUnexpectedEOF
-	d.lastOffset = offset
-	d.last = data[:n]
-	d.offset += int64(n)
-	d.lastEOF = eof
-	d.done = eof
-	return map[string]any{"bytes": base64.StdEncoding.EncodeToString(d.last), "eof": eof}, nil
-}
-
-// Progress is renewed on bytes consumed by the pipe reader, including small files; a large-file or many-small-file transfer may run
-// indefinitely as long as it continues to make progress.
-type networkDownloadSink struct {
-	service  *service
-	download *networkDownload
-}
-
-func (w networkDownloadSink) Write(data []byte) (int, error) {
-	if err := w.service.checkNetworkDownload(w.download); err != nil {
-		return 0, err
+	file, err := openNetworkFile(t.share, remote)
+	if err != nil {
+		return nil, err
 	}
-	n, err := w.download.writer.Write(data)
-	if n > 0 && w.download.ctx.Err() == nil {
-		w.download.timer.Reset(90 * time.Second)
-		w.service.mu.Lock()
-		w.download.expires = now() + 90
-		w.service.mu.Unlock()
-	}
-	return n, err
+	defer file.Close()
+	return file.Stat()
 }
 
-func (s *service) produceNetworkDownload(d *networkDownload) error {
+func (t smbTree) List(directory string) ([]os.FileInfo, error) {
+	remote, err := networkPath(directory)
+	if err != nil {
+		return nil, err
+	}
+	folder, err := openNetworkFile(t.share, remote)
+	if err != nil {
+		return nil, err
+	}
+	defer folder.Close()
+	var all []os.FileInfo
+	for {
+		entries, readErr := folder.Readdir(128)
+		all = append(all, entries...)
+		if readErr == io.EOF || (readErr == nil && len(entries) == 0) {
+			return all, nil
+		}
+		if readErr != nil {
+			return nil, readErr
+		}
+	}
+}
+
+func (t smbTree) Open(file string) (zipFile, error) {
+	remote, err := networkPath(file)
+	if err != nil {
+		return nil, err
+	}
+	return openNetworkFile(t.share, remote)
+}
+
+var errNetworkBusy = errors.New("network drives busy")
+
+// openDownloadShare opens one SMB session for a request. The share, the drive and its limits are read
+// under the service lock; the caller releases the session and its slot.
+func (s *service) openDownloadShare(ctx context.Context, d *networkDownload) (smbTree, func(), error) {
 	s.mu.Lock()
 	r := s.state.Shares[d.values["token"]]
 	if r == nil || !s.networkShareConnected(r) {
 		s.mu.Unlock()
-		return errors.New("share unavailable")
-	}
-	full, err := networkSharePath(r, d.values["path"])
-	if err != nil {
-		s.mu.Unlock()
-		return err
+		return smbTree{}, nil, errors.New("share unavailable")
 	}
 	n := *s.state.NetworkDrives[r.NetworkDrive]
 	password := ""
+	var err error
 	if !n.Guest {
 		password, err = s.networkPassword(&n, nil)
 	}
-	if err != nil || s.networkShareBusy >= 4 || s.networkBusy >= 8 {
+	if err != nil {
 		s.mu.Unlock()
-		return errors.New("network drives busy")
+		return smbTree{}, nil, err
+	}
+	if s.networkShareBusy >= 4 || s.networkBusy >= 8 {
+		s.mu.Unlock()
+		return smbTree{}, nil, errNetworkBusy
 	}
 	s.networkShareBusy++
 	s.networkBusy++
 	s.mu.Unlock()
-	defer func() { s.mu.Lock(); s.networkShareBusy--; s.networkBusy--; s.mu.Unlock() }()
-	if err := s.checkNetworkDownload(d); err != nil {
-		return err
-	}
-	session, closeSession, err := connectNetworkSMB(d.ctx, n, password)
+	release := func() { s.mu.Lock(); s.networkShareBusy--; s.networkBusy--; s.mu.Unlock() }
+	session, closeSession, err := connectNetworkSMB(ctx, n, password)
 	if err != nil {
-		return err
+		release()
+		return smbTree{}, nil, err
 	}
-	defer closeSession()
 	share, err := session.Mount(n.Share)
 	if err != nil {
-		return err
+		closeSession()
+		release()
+		return smbTree{}, nil, err
 	}
-	defer share.Umount()
-	share = share.WithContext(d.ctx)
-	remote, err := networkPath(full)
-	if err != nil {
-		return err
-	}
-	output := networkDownloadSink{service: s, download: d}
-	if !d.folder {
-		return s.streamNetworkFile(d, share, remote, d.version, output)
-	}
-	archive := zip.NewWriter(output)
-	if err := s.streamNetworkFolder(d, share, full, strings.TrimSuffix(d.name, ".zip"), archive); err != nil {
-		return err
-	}
-	if err := s.checkNetworkDownload(d); err != nil {
-		return err
-	}
-	return archive.Close()
+	share = share.WithContext(ctx)
+	return smbTree{share: share}, func() { _ = share.Umount(); closeSession(); release() }, nil
 }
 
-func (s *service) streamNetworkFile(d *networkDownload, share *smb2.Share, remote, version string, out io.Writer) error {
-	file, err := openNetworkFile(share, remote)
+// The archive's layout, listed from the drive the first time it is needed and kept for the ticket's life.
+func (s *service) downloadPlan(ctx context.Context, d *networkDownload, tree smbTree) (*zipPlan, error) {
+	d.planMu.Lock()
+	defer d.planMu.Unlock()
+	if d.plan != nil {
+		return d.plan, nil
+	}
+	plan, err := buildZipPlan(tree, d.full, strings.TrimSuffix(d.name, ".zip"), func() error { return s.checkNetworkDownload(ctx, d) })
 	if err != nil {
-		return err
+		return nil, err
 	}
-	defer file.Close()
-	before, err := file.Stat()
-	if err != nil || !before.Mode().IsRegular() || networkVersion(before) != version {
-		return errors.New("file changed")
-	}
-	buffer := make([]byte, networkDownloadChunk)
-	for offset := int64(0); offset < before.Size(); {
-		if err := s.checkNetworkDownload(d); err != nil {
-			return err
-		}
-		count := int64(len(buffer))
-		if before.Size()-offset < count {
-			count = before.Size() - offset
-		}
-		n, readErr := readAtParallel(file, buffer[:count], offset)
-		if readErr != nil && readErr != io.EOF {
-			return readErr
-		}
-		if int64(n) != count {
-			return io.ErrUnexpectedEOF
-		}
-		after, err := file.Stat()
-		if err != nil || networkVersion(after) != version {
-			return errors.New("file changed")
-		}
-		if err := s.checkNetworkDownload(d); err != nil {
-			return err
-		}
-		if _, err := out.Write(buffer[:n]); err != nil {
-			return err
-		}
-		offset += int64(n)
-	}
-	after, err := file.Stat()
-	if err != nil || networkVersion(after) != version {
-		return errors.New("file changed")
-	}
-	return s.checkNetworkDownload(d)
+	d.plan = plan
+	return plan, nil
 }
 
-// Generate ZIP64 incrementally. The archive's central directory is emitted
-// only when all source reads and authorization checks have succeeded.
-func (s *service) streamNetworkFolder(d *networkDownload, share *smb2.Share, full, name string, archive *zip.Writer) error {
-	if err := s.checkNetworkDownload(d); err != nil {
-		return err
+// parseDownloadRange reads one byte range from a Range header: a start, an end (exclusive), whether
+// the request asked for a part, and whether that part can be served. Anything it cannot read as a
+// single range is treated as a request for everything, which RFC 9110 permits.
+func parseDownloadRange(header string, total int64) (start, stop int64, partial, satisfiable bool) {
+	header = strings.TrimSpace(header)
+	if header == "" || !strings.HasPrefix(header, "bytes=") || strings.Contains(header, ",") {
+		return 0, total, false, true
 	}
-	remote, err := networkPath(full)
-	if err != nil {
-		return err
+	first, last, found := strings.Cut(strings.TrimPrefix(header, "bytes="), "-")
+	if !found {
+		return 0, total, false, true
 	}
-	directory, err := openNetworkFile(share, remote)
-	if err != nil {
-		return err
-	}
-	defer directory.Close()
-	info, err := directory.Stat()
-	if err != nil || !info.IsDir() {
-		return errors.New("folder unavailable")
-	}
-	header := &zip.FileHeader{Name: name + "/", Method: zip.Store, Modified: info.ModTime()}
-	header.SetMode(info.Mode())
-	if _, err := archive.CreateHeader(header); err != nil {
-		return err
-	}
-	for {
-		entries, readErr := directory.Readdir(128)
-		if readErr != nil && readErr != io.EOF {
-			return readErr
+	first, last = strings.TrimSpace(first), strings.TrimSpace(last)
+	switch {
+	case first == "":
+		length, err := strconv.ParseInt(last, 10, 64)
+		if err != nil || length < 0 {
+			return 0, total, false, true
 		}
-		for _, info := range entries {
-			if strings.HasPrefix(info.Name(), ".") || !networkComponent(info.Name()) || info.Mode()&os.ModeSymlink != 0 {
-				continue
-			}
-			child := path.Join(full, info.Name())
-			relative := name + "/" + info.Name()
-			if info.IsDir() {
-				if err := s.streamNetworkFolder(d, share, child, relative, archive); err != nil {
-					return err
-				}
-				continue
-			}
-			if !info.Mode().IsRegular() {
-				continue
-			}
-			header := &zip.FileHeader{Name: relative, Method: zip.Store, Modified: info.ModTime(), UncompressedSize64: uint64(info.Size())}
-			header.SetMode(info.Mode())
-			out, err := archive.CreateHeader(header)
-			if err != nil {
-				return err
-			}
-			remote, err := networkPath(child)
-			if err != nil {
-				return err
-			}
-			if err := s.streamNetworkFile(d, share, remote, networkVersion(info), out); err != nil {
-				return err
-			}
+		if length == 0 || total == 0 {
+			return 0, 0, true, false
 		}
-		if readErr == io.EOF || len(entries) == 0 {
-			return nil
+		return max(0, total-length), total, true, true
+	default:
+		from, err := strconv.ParseInt(first, 10, 64)
+		if err != nil || from < 0 {
+			return 0, total, false, true
 		}
+		to := total - 1
+		if last != "" {
+			parsed, err := strconv.ParseInt(last, 10, 64)
+			if err != nil || parsed < from {
+				return 0, total, false, true
+			}
+			to = min(parsed, total-1)
+		}
+		if from >= total {
+			return 0, 0, true, false
+		}
+		return from, to + 1, true, true
 	}
 }
 
-// Served on this service's loopback listener and relayed to the receiver by the
-// node's tus-server. Attachment and no-sniff headers prevent shared HTML from
-// executing as the node's web app.
+// Served on this service's loopback listener and relayed to the receiver by the node's tus-server.
+// It answers Range requests, so a download that broke off continues where it stopped: a file is read
+// from the drive at the offset asked for, and a folder's ZIP is regenerated identically (see
+// network_zip.go). Attachment and no-sniff headers prevent shared HTML from executing as the node's
+// web app.
 func (s *service) networkDownloadHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method != "GET" && r.Method != "HEAD" {
 		w.WriteHeader(405)
 		return
 	}
 	ticket := strings.TrimPrefix(r.URL.Path, "/v1/network-download/")
-	head, err := s.networkDownloadCall(ticket, "head", 0)
-	if err != nil {
+	if len(ticket) != 43 {
 		http.Error(w, "Download unavailable", 403)
 		return
 	}
-	w.Header().Set("Content-Type", head["content_type"].(string))
-	w.Header().Set("Content-Disposition", head["disposition"].(string))
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Referrer-Policy", "no-referrer")
-	if head["folder"] == false {
-		w.Header().Set("Content-Length", head["size"].(string))
-	}
-	if r.Method == "HEAD" {
+	s.mu.Lock()
+	d := s.networkDownloads[digest(ticket)]
+	if d == nil || d.expires <= now() || d.streams >= maxNetworkDownloadStreams {
+		busy := d != nil && d.expires > now()
+		s.mu.Unlock()
+		if busy {
+			w.Header().Set("Retry-After", "2")
+			http.Error(w, "Download busy", 503)
+			return
+		}
+		http.Error(w, "Download unavailable", 403)
 		return
 	}
-	defer s.networkDownloadCall(ticket, "close", 0)
-	stop := context.AfterFunc(r.Context(), func() { s.networkDownloadCall(ticket, "close", 0) })
-	defer stop()
-	// This listener's other endpoints may have a total write timeout. Streaming
-	// downloads renew an idle deadline rather than imposing a total duration cap.
-	control := http.NewResponseController(w)
-	for offset := int64(0); ; {
-		if r.Context().Err() != nil {
-			return
-		}
-		part, err := s.networkDownloadCall(ticket, "read", offset)
-		if err != nil {
-			panic(http.ErrAbortHandler)
-		}
-		data, err := base64.StdEncoding.DecodeString(part["bytes"].(string))
-		if err != nil {
-			panic(http.ErrAbortHandler)
-		}
-		_ = control.SetWriteDeadline(time.Now().Add(90 * time.Second))
-		if _, err = w.Write(data); err != nil {
-			return
-		}
-		offset += int64(len(data))
-		if part["eof"] == true {
-			return
-		}
+	d.streams++
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		d.streams--
+		d.expires = now() + networkDownloadResumeSeconds
+		s.mu.Unlock()
+	}()
+	ctx := r.Context()
+	if err := s.checkNetworkDownload(ctx, d); err != nil {
+		http.Error(w, "Download unavailable", 403)
+		return
 	}
+	s.renewNetworkDownload(d)
+
+	var (
+		tree    smbTree
+		release func()
+		plan    *zipPlan
+		total   int64
+		etag    string
+		modTime = d.modified
+		kind    = "application/octet-stream"
+	)
+	if d.folder {
+		kind = "application/zip"
+		var err error
+		if tree, release, err = s.openDownloadShare(ctx, d); err != nil {
+			if errors.Is(err, errNetworkBusy) {
+				w.Header().Set("Retry-After", "2")
+				http.Error(w, "Download busy", 503)
+				return
+			}
+			http.Error(w, "Download unavailable", 502)
+			return
+		}
+		defer release()
+		if plan, err = s.downloadPlan(ctx, d, tree); err != nil {
+			status := 502
+			if errors.Is(err, errZipTooLarge) {
+				status = 413
+			}
+			http.Error(w, "Download unavailable", status)
+			return
+		}
+		total, etag, modTime = plan.total, plan.etag, plan.modified
+	} else {
+		sum := sha256.Sum256([]byte(d.version))
+		total, etag = d.size, `"`+hex.EncodeToString(sum[:16])+`"`
+	}
+
+	start, stop, partial, satisfiable := parseDownloadRange(r.Header.Get("Range"), total)
+	// A range is honoured only for the same bytes it was asked against.
+	if ifRange := r.Header.Get("If-Range"); ifRange != "" && ifRange != etag {
+		start, stop, partial, satisfiable = 0, total, false, true
+	}
+	header := w.Header()
+	header.Set("Content-Type", kind)
+	header.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": d.name}))
+	header.Set("X-Content-Type-Options", "nosniff")
+	header.Set("Cache-Control", "no-store")
+	header.Set("Referrer-Policy", "no-referrer")
+	header.Set("Accept-Ranges", "bytes")
+	header.Set("ETag", etag)
+	header.Set("Last-Modified", modTime.UTC().Format(http.TimeFormat))
+	if !satisfiable {
+		header.Set("Content-Range", "bytes */"+strconv.FormatInt(total, 10))
+		w.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
+		return
+	}
+	header.Set("Content-Length", strconv.FormatInt(stop-start, 10))
+	if partial {
+		header.Set("Content-Range", "bytes "+strconv.FormatInt(start, 10)+"-"+strconv.FormatInt(stop-1, 10)+"/"+strconv.FormatInt(total, 10))
+		w.WriteHeader(http.StatusPartialContent)
+	} else {
+		w.WriteHeader(http.StatusOK)
+	}
+	if r.Method == "HEAD" || start == stop {
+		return
+	}
+	if release == nil {
+		var err error
+		if tree, release, err = s.openDownloadShare(ctx, d); err != nil {
+			panic(http.ErrAbortHandler)
+		}
+		defer release()
+	}
+	// This listener's other endpoints may have a total write timeout. Streaming downloads renew an
+	// idle deadline rather than imposing a total duration cap.
+	control := http.NewResponseController(w)
+	hooks := zipHooks{
+		check: func() error { return s.checkNetworkDownload(ctx, d) },
+		progress: func() {
+			_ = control.SetWriteDeadline(time.Now().Add(90 * time.Second))
+			_ = control.Flush()
+			s.renewNetworkDownload(d)
+		},
+	}
+	var err error
+	if plan != nil {
+		if start > 0 {
+			// Checks only: this runs beside the response and must not touch it.
+			go plan.warm(ctx, tree, start, zipHooks{check: hooks.check})
+		}
+		err = plan.writeRange(ctx, tree, w, start, stop, hooks)
+	} else {
+		err = streamNetworkFile(ctx, tree, d, start, stop, w, hooks)
+	}
+	// A failed or interrupted stream must not look like a finished download: the connection is cut,
+	// so the browser keeps what it has and can continue it.
+	if err != nil {
+		panic(http.ErrAbortHandler)
+	}
+}
+
+// streamNetworkFile writes [start, stop) of a single file, refusing it if it has changed since the
+// ticket was issued.
+func streamNetworkFile(ctx context.Context, tree smbTree, d *networkDownload, start, stop int64, out io.Writer, hooks zipHooks) error {
+	file, err := tree.Open(d.full)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	same := func() error {
+		info, err := file.Stat()
+		if err != nil || !info.Mode().IsRegular() || networkVersion(info) != d.version {
+			return errors.New("file changed")
+		}
+		return nil
+	}
+	if err := same(); err != nil {
+		return err
+	}
+	if err := readSpan(ctx, file, start, stop, hooks, func(chunk []byte, _ int64) error {
+		_, err := out.Write(chunk)
+		return err
+	}); err != nil {
+		return err
+	}
+	return same()
 }

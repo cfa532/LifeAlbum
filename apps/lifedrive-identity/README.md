@@ -686,9 +686,11 @@ connection alias; its incoming-link form opens them for browsing rather than
 trying to pin a nonexistent IPFS snapshot.
 
 File and folder ZIP downloads are normal attachment responses, not browser Blobs.
-An authorized share operation issues a path-scoped, transient download ticket
-with a two-minute start lease. Active downloads renew a 90-second idle lease;
-there is no total file-size or transfer-duration limit. Tickets carry no SMB
+An authorized share operation issues a path-scoped download ticket, valid for five
+minutes to start and then for six hours after its last request, so a download that
+broke off can continue; there is no total file-size or transfer-duration limit, and
+every request and chunk rechecks the share. Tickets live in memory, so restarting the
+service (a node upgrade) ends them. Tickets carry no SMB
 credentials or share password in their URL. The stream is served on this
 service's loopback listener at `/v1/network-download/<ticket>` and relayed to the
 receiver by the node's companion tus-server at `/lifedrive/download/<ticket>`
@@ -701,9 +703,22 @@ tus-server qualifies, `network.list` reports `live_shares: false` (the web clien
 disables **Share**), new network shares are refused, and download tickets are not
 issued. Downloads are plain HTTP, so the body is not encrypted in transit.
 Files stream in 512 KiB chunks over one
-persistent SMB session, with pipe backpressure, version checks and authorization
-checks on each chunk. Attachment, no-sniff, no-store and no-referrer headers
-protect downloads. Progress and cancellation belong to the download manager.
+SMB session, with version checks and authorization checks on each chunk. Attachment,
+no-sniff, no-store and no-referrer headers protect downloads. Progress and cancellation
+belong to the download manager.
+
+**Resuming.** Both the file and the folder ZIP answer `Range` requests (`206`, `416`,
+`Accept-Ranges`, `ETag`, `If-Range`) and carry an exact `Content-Length`, so a browser
+continues an interrupted download from where it stopped. A file is read from the drive at
+the offset asked for. A folder's ZIP is built to be reproducible (`network_zip.go`): the
+tree is listed once and its sizes and times fixed, files are stored rather than
+compressed, and every record has a fixed layout (ZIP64, data descriptors), so each byte
+sits at a known offset and the same archive is regenerated every time. The only value
+not known in advance is each file's CRC-32; it is kept as files are read, with
+checkpoints inside large files, so continuing late in an archive does not read the
+beginning again (after a service restart the ticket is gone and a new download starts
+over). If a file changed after the listing the stream is cut rather than served wrong. At
+most three requests per ticket run at once.
 
 Folder ZIPs stream from the node using ZIP64 and batched directory reads,
 without buffering full files or imposing a total archive-size limit. Directory

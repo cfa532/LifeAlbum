@@ -1502,7 +1502,11 @@
     "Approved {0} files.": "Approved {0} files.",
     "Files from this link go straight into the folder without waiting for your approval. Anyone with the link and password can add files, within the limits you set.": "Files from this link go straight into the folder without waiting for your approval. Anyone with the link and password can add files, within the limits you set.",
     "The link stops accepting files once this many have arrived, however many people send them. The size limit applies to each file, up to 2048 MB (2 GB).": "The link stops accepting files once this many have arrived, however many people send them. The size limit applies to each file, up to 2048 MB (2 GB).",
-    "Files wait under Needs your approval until you keep them.": "Files wait under Needs your approval until you keep them."
+    "Files wait under Needs your approval until you keep them.": "Files wait under Needs your approval until you keep them.",
+    "Choose folder": "Choose folder",
+    "That folder has no files to send.": "That folder has no files to send.",
+    "This folder has {0} files, but this link accepts only {1} more.": "This folder has {0} files, but this link accepts only {1} more.",
+    "Target folder:": "Target folder:"
   },
   "zh-Hans": {
     " Upload runs when LifeDrive opens.": "打开乐盘后开始上传。",
@@ -3007,7 +3011,11 @@
     "Approved {0} files.": "已批准 {0} 个文件。",
     "Files from this link go straight into the folder without waiting for your approval. Anyone with the link and password can add files, within the limits you set.": "通过此链接发送的文件会直接存入文件夹，无需等待你的批准。任何持有链接和密码的人都可以在你设定的限制内添加文件。",
     "The link stops accepting files once this many have arrived, however many people send them. The size limit applies to each file, up to 2048 MB (2 GB).": "收到指定数量的文件后，链接将停止接收，无论有多少人发送。大小上限适用于每个文件，最高 2048 MB（2 GB）。",
-    "Files wait under Needs your approval until you keep them.": "文件会在“等待你的批准”中保留，直到你确认接收。"
+    "Files wait under Needs your approval until you keep them.": "文件会在“等待你的批准”中保留，直到你确认接收。",
+    "Choose folder": "选择文件夹",
+    "That folder has no files to send.": "该文件夹中没有可发送的文件。",
+    "This folder has {0} files, but this link accepts only {1} more.": "此文件夹有 {0} 个文件，但此链接只能再接收 {1} 个。",
+    "Target folder:": "目标文件夹："
   },
   "zh-Hant": {
     " Upload runs when LifeDrive opens.": "開啟樂盤後開始上傳。",
@@ -4512,7 +4520,11 @@
     "Approved {0} files.": "已核准 {0} 個檔案。",
     "Files from this link go straight into the folder without waiting for your approval. Anyone with the link and password can add files, within the limits you set.": "透過此連結傳送的檔案會直接存入資料夾，無需等待你的核准。任何持有連結和密碼的人都可以在你設定的限制內新增檔案。",
     "The link stops accepting files once this many have arrived, however many people send them. The size limit applies to each file, up to 2048 MB (2 GB).": "收到指定數量的檔案後，連結將停止接收，無論有多少人傳送。大小上限適用於每個檔案，最高 2048 MB（2 GB）。",
-    "Files wait under Needs your approval until you keep them.": "檔案會在「等待你的核准」中保留，直到你確認接收。"
+    "Files wait under Needs your approval until you keep them.": "檔案會在「等待你的核准」中保留，直到你確認接收。",
+    "Choose folder": "選擇資料夾",
+    "That folder has no files to send.": "該資料夾中沒有可傳送的檔案。",
+    "This folder has {0} files, but this link accepts only {1} more.": "此資料夾有 {0} 個檔案，但此連結只能再接收 {1} 個。",
+    "Target folder:": "目標資料夾："
   },
   "ja": {
     " Upload runs when LifeDrive opens.": "LePanを開くとアップロードが始まります。",
@@ -6017,6 +6029,10 @@
     "Approved {0} files.": "{0} 件のファイルを承認しました。",
     "Files from this link go straight into the folder without waiting for your approval. Anyone with the link and password can add files, within the limits you set.": "このリンクから送られたファイルは、承認を待たずにそのままフォルダに保存されます。リンクとパスワードを知っている人は誰でも、設定した制限内でファイルを追加できます。",
     "The link stops accepting files once this many have arrived, however many people send them. The size limit applies to each file, up to 2048 MB (2 GB).": "送信者の人数に関係なく、指定したファイル数に達すると受付を停止します。サイズ上限はファイルごとで最大2048 MB（2 GB）です。",
-    "Files wait under Needs your approval until you keep them.": "保存するまで「承認待ち」に表示されます。"
+    "Files wait under Needs your approval until you keep them.": "保存するまで「承認待ち」に表示されます。",
+    "Choose folder": "フォルダを選択",
+    "That folder has no files to send.": "このフォルダには送信できるファイルがありません。",
+    "This folder has {0} files, but this link accepts only {1} more.": "このフォルダには {0} 件のファイルがありますが、このリンクはあと {1} 件しか受け付けません。",
+    "Target folder:": "保存先フォルダ："
   }
 }

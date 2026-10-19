@@ -82,7 +82,7 @@ const pairedBinding=ref<HouseholdBinding|null>(null);
 const pendingDeliveries=ref<PendingDelivery[]>([]),pendingBusy=ref("");
 // Request files: an upload link, a password-protected way for someone with no
 // LifeDrive account to send files into one folder.
-const requestMaxMb=ref(100), requestMaxUploads=ref(5), requestPassword=ref(""), requestBusy=ref(false), requestAutoApprove=ref(false);
+const requestMaxMb=ref(100), requestMaxUploads=ref(5), requestPassword=ref(""), requestBusy=ref(false), requestAutoApprove=ref(true);
 // My devices, as the phone shows it: this user's devices, requests waiting for
 // approval, and for an administrator the people on this node.
 type DeviceRow={id:string;label:string;platform:string;state:string;last_seen?:number;manage_devices?:boolean;added_at?:number;revoked_at?:number;expires_at?:number;sync_root?:string};
@@ -150,7 +150,7 @@ const linkUploadPassword=ref("");
 // slice() is called on it during chunking. Carrying it on the row removes the
 // parallel array the list used to need, so removing a row cannot desynchronise
 // rows from files.
-type LinkUpload={file:File;name:string;size:number;status:"ready"|"sending"|"failed";progress:number;detail:string;controller?:AbortController;saving?:boolean;transferId?:string};
+type LinkUpload={file:File;name:string;dir?:string;size:number;status:"ready"|"sending"|"failed";progress:number;detail:string;controller?:AbortController;saving?:boolean;transferId?:string};
 const linkUploads=ref<LinkUpload[]>([]), linkUploadBusy=ref(false);
 // A share link is a visitor surface, not a way into the drive. This flag selects
 // the share-only view, so the owner's app shell is never rendered behind it.
@@ -169,7 +169,7 @@ const installedServerVersion=ref(""), installedManifest=ref<UpdateManifest|null>
 const profileDisplayName=ref(""), profileBio=ref(""), profileAvatarDataUrl=ref(""), profileAvatarFile=ref<File|null>(null), profileAvatarError=ref(""), profileCropSource=ref("");
 const profileFileInput=ref<HTMLInputElement|null>(null);
 const driveDropActive=ref(false);let driveDragDepth=0;
-const fileInput=ref<HTMLInputElement|null>(null), linkUploadInput=ref<HTMLInputElement|null>(null), searchInput=ref<HTMLInputElement|null>(null), thumbnailUrls=ref<Record<string,string>>({}), thumbnailSources:Record<string,string>={},previewUrl=ref(""), previewText=ref<string|null>(null), previewLoading=ref(false), previewError=ref(""), videoLoading=ref(false); let toastTimer:number|undefined, itemClickTimer:number|undefined, thumbnailRun=0;
+const fileInput=ref<HTMLInputElement|null>(null), linkUploadInput=ref<HTMLInputElement|null>(null), linkFolderInput=ref<HTMLInputElement|null>(null), searchInput=ref<HTMLInputElement|null>(null), thumbnailUrls=ref<Record<string,string>>({}), thumbnailSources:Record<string,string>={},previewUrl=ref(""), previewText=ref<string|null>(null), previewLoading=ref(false), previewError=ref(""), videoLoading=ref(false); let toastTimer:number|undefined, itemClickTimer:number|undefined, thumbnailRun=0;
 const previewRun=ref(0);
 let previewPreload:AbortController|undefined,previewPreloadStarted=false;
 // Which way the viewer is paging (1 forward, -1 back), so the photos preloaded are the ones about to be shown.
@@ -1016,13 +1016,22 @@ function saveBlob(blob:Blob,name:string){
 // is never silently partial.
 const batchDownloadRunning=ref(false);
 let folderZipRunning=false;
+// A folder ZIP is built here one file at a time and can take a while, so the toast carries a Cancel
+// button while one runs. Cancelling stops reading further files and saves nothing.
+const folderTask=ref<AbortController|null>(null);
+function startFolderTask(){const controller=new AbortController();folderTask.value=controller;return controller}
+function endFolderTask(controller:AbortController){if(folderTask.value===controller)folderTask.value=null}
+function cancelFolderTask(){folderTask.value?.abort()}
 async function downloadFolder(item:Item){
   if(folderZipRunning){notify(t("A folder download is already in progress."));return false}
   folderZipRunning=true;
+  const task=startFolderTask(),signal=task.signal;
   try{
     if(!item.remoteId){
       const zip=new ZipBuilder();
+      notify(t("Preparing {0}…",item.name),60000);
       async function addLocal(entry:Item,path:string):Promise<void>{
+        signal.throwIfAborted();
         if(entry.kind==="folder"){
           zip.addDirectory(path,entry.modifiedAt);
           for(const child of items.value.filter(candidate=>candidate.parentId===entry.id&&!candidate.trashedAt))await addLocal(child,`${path}/${child.name}`);
@@ -1040,21 +1049,24 @@ async function downloadFolder(item:Item){
     const root=itemPath(item);
     notify(t("Preparing {0}…",item.name),60000);
     const below=(await listLeitherObjects(root,{recursive:true})).objects.filter(object=>object.path.startsWith(root+"/"));
+    signal.throwIfAborted();
     const files=below.filter(object=>object.kind!=="folder"),zip=new ZipBuilder();
     zip.addDirectory(item.name,Date.now());
     for(const object of below)if(object.kind==="folder")zip.addDirectory(`${item.name}/${object.path.slice(root.length+1)}`,remoteDate(object.modified_at)||Date.now());
     let done=0;
     for(const object of files){
+      signal.throwIfAborted();
       notify(t("Adding file {0} of {1}…",++done,files.length),60000);
-      await zip.addFile(`${item.name}/${object.path.slice(root.length+1)}`,await readFromLeither(object),remoteDate(object.modified_at)||Date.now());
+      await zip.addFile(`${item.name}/${object.path.slice(root.length+1)}`,await readFromLeither(object,"files",signal),remoteDate(object.modified_at)||Date.now());
     }
+    signal.throwIfAborted();
     saveBlob(zip.finish(),`${item.name}.zip`);
     notify(t("{0} downloaded as a ZIP file.",item.name));
     return true;
   }catch(error){
-    notify(error instanceof ZipTooLarge?t("This folder is too large for one ZIP file. Download its subfolders separately."):t("The folder could not be downloaded. Try again."),6500);
+    notify(signal.aborted?t("Download cancelled."):error instanceof ZipTooLarge?t("This folder is too large for one ZIP file. Download its subfolders separately."):t("The folder could not be downloaded. Try again."),6500);
     return false;
-  }finally{folderZipRunning=false}
+  }finally{folderZipRunning=false;endFolderTask(task)}
 }
 async function downloadBlob(item:Item){
   const blob=await ensureItemBlob(item);
@@ -1211,7 +1223,7 @@ function openNetworkShare(drive:NetworkDrive,entry:NetworkEntry){
 function toggleSharePassword(){sharePasswordEnabled.value=!sharePasswordEnabled.value;if(sharePasswordEnabled.value&&!sharePassword.value)generateSharePassword()}
 function openRequestFiles(item:Item|null){
   modalItemId.value=item?.id??null;shareExpiresAt.value=localDateTime(Date.now()+7*24*60*60*1000);
-  requestMaxMb.value=100;requestMaxUploads.value=5;requestAutoApprove.value=false;requestPassword.value="";generateRequestPassword();
+  requestMaxMb.value=100;requestMaxUploads.value=5;requestAutoApprove.value=true;requestPassword.value="";generateRequestPassword();
   shareCreatedToken.value="";shareLink.value="";menuId.value=null;addMenu.value=false;modal.value="requestFiles";
 }
 function generateRequestPassword(){generateSharePassword();requestPassword.value=sharePassword.value}
@@ -1337,6 +1349,22 @@ function chooseLinkUploads(event:Event){
   }
   input.value="";
 }
+// A chosen folder is sent file by file with the folder each one sat in, so the owner gets the structure
+// back. Hidden files (.DS_Store and the like) are left out. A folder that would use more of the link than
+// it has left is refused whole rather than arriving partly.
+function chooseLinkFolder(event:Event){
+  const input=event.target as HTMLInputElement;
+  if(linkUploadBusy.value)return;
+  const chosen=[...(input.files??[])].filter(file=>!file.name.startsWith("."));
+  input.value="";
+  if(!chosen.length){notify(t("That folder has no files to send."));return}
+  const visitor=sharedVisitor.value,left=visitor?visitor.maxViewers-visitor.viewersUsed-linkUploads.value.length:chosen.length;
+  if(chosen.length>left){notify(t("This folder has {0} files, but this link accepts only {1} more.",chosen.length,Math.max(0,left)),6500);return}
+  for(const file of chosen){
+    const relative=file.webkitRelativePath||file.name,dir=relative.includes("/")?relative.slice(0,relative.lastIndexOf("/")):"";
+    linkUploads.value.push({file:markRaw(file),name:relative,dir,size:file.size,status:"ready",progress:0,detail:t("Ready to send")});
+  }
+}
 function removeLinkUpload(index:number){
   const row=linkUploads.value[index];if(!row)return;
   if(row.saving)return;
@@ -1363,7 +1391,7 @@ async function sendLinkUploads(){
       const stored=await uploadOverLink(row.file,activeShareToken.value,linkUploadPassword.value,progress=>{row.progress=progress;updateTransfer(transfer.id,{progress})},controller.signal,{
         checkpoint:ticket=>updateTransfer(transfer.id,{cancellation:{...ticket}}),
         saving:()=>{controller.signal.throwIfAborted();row.saving=true;row.detail=t("Upload is complete. The server is saving the file.");updateTransfer(transfer.id,{saving:true,detail:row.detail})},
-      });
+      },row.dir);
       updateTransfer(transfer.id,{status:"complete",progress:100,saving:false,cancellation:undefined,detail:t("Sent as {0}. It is waiting for the owner to accept it.",stored.display_name)});
       sent.push(stored.display_name);
       // A delivered file leaves the list: the toast reports it, and what remains
@@ -1588,23 +1616,26 @@ async function openBackupObject(object:RemoteObject,direction=1){
 async function downloadBackup(object:RemoteObject){
   if(syncedBusy.value)return;
   syncedBusy.value=true;
+  const task=object.kind==="folder"?startFolderTask():new AbortController(),signal=task.signal;
   try{
     if(object.kind==="folder"){
       const root=object.path,zip=new ZipBuilder();
       notify(t("Preparing {0}…",object.display_name),60000);
       const listing=await listLeitherObjects(root,{recursive:true,area:"backups"});
+      signal.throwIfAborted();
       if(listing.truncated)throw new Error("Incomplete folder listing");
       zip.addDirectory(object.display_name,remoteDate(object.modified_at)||Date.now());
       for(const child of listing.objects.filter(child=>child.path.startsWith(root+"/"))){
         const name=`${object.display_name}/${child.path.slice(root.length+1)}`;
         if(child.kind==="folder")zip.addDirectory(name,remoteDate(child.modified_at)||Date.now());
-        else await zip.addFile(name,await readFromLeither(child,"backups"),remoteDate(child.modified_at)||Date.now());
+        else await zip.addFile(name,await readFromLeither(child,"backups",signal),remoteDate(child.modified_at)||Date.now());
+        signal.throwIfAborted();
       }
       saveBlob(zip.finish(),`${object.display_name}.zip`);
-    }else saveBlob(await readFromLeither(object,"backups"),object.display_name);
+    }else saveBlob(await readFromLeither(object,"backups",signal),object.display_name);
     notify(`${object.display_name} downloaded.`);return true;
-  }catch(error){notify(error instanceof ZipTooLarge?t("This folder is too large for one ZIP file. Download its subfolders separately."):t("The backup could not be read from LifeDrive."));return false}
-  finally{syncedBusy.value=false}
+  }catch(error){notify(signal.aborted?t("Download cancelled."):error instanceof ZipTooLarge?t("This folder is too large for one ZIP file. Download its subfolders separately."):t("The backup could not be read from LifeDrive."));return false}
+  finally{syncedBusy.value=false;endFolderTask(task)}
 }
 function copyBackup(object:RemoteObject){copyEntries([{source:"backups",object:{...object}}]);return true}
 async function trashBackup(object:RemoteObject,confirmed=false){
@@ -1790,7 +1821,7 @@ onMounted(()=>{
 // The lazily loaded views (src/views) draw with this app's state. Refs are unwrapped by the view's
 // setup, so a template reads and writes them as it did here; plain `let` bindings go through accessors.
 provide("lifedrive-app", {
-  Files, Folder, LIFEDRIVE_APP_ID, Move, Search, Settings, accent, acceptDelivery, approveAllDeliveries, requestAutoApprove, activeProfile, activeTransfers,
+  Files, Folder, LIFEDRIVE_APP_ID, Move, Search, Settings, accent, acceptDelivery, approveAllDeliveries, requestAutoApprove, folderTask, cancelFolderTask, activeProfile, activeTransfers,
   approveDevice, backupPoster, backupPreview, backupPreviewUrl, backupPreviewItems, navigateBackupPreview, syncedSortBy, syncedSortAscending, backupTrash, batchDestinationUnchanged,
   batchMoveFolders, cancelUpload, chooseFiles, chooseProfileAvatar, clearCompleted, completeTransfers,
   connectionState, contentSearching, copyBackup, copyItem, copyLink, copyRequestPassword, copyShareLink,
@@ -1835,7 +1866,7 @@ provide("lifedrive-app", {
   <div v-else-if="shareVisit" class="owner-auth-shell">
     <div class="modal-backdrop">
       <section class="modal-card small-modal" :class="{'live-share-card':sharedVisitor?.source==='network'}">
-        <div class="modal-header"><div><p class="eyebrow">{{ t("SHARED ITEM") }}</p><h2>{{shareAccessBlocked?shareAccessError:(sharedVisitor?sharedVisitor.name:t("Opening shared item"))}}</h2></div></div>
+        <div class="modal-header"><div><p v-if="!(sharedVisitor&&sharedVisitor.kind==='upload'&&!shareAccessBlocked)" class="eyebrow">{{ t("SHARED ITEM") }}</p><h2><template v-if="sharedVisitor&&sharedVisitor.kind==='upload'&&!shareAccessBlocked">{{ t("Target folder:") }} </template>{{shareAccessBlocked?shareAccessError:(sharedVisitor?sharedVisitor.name:t("Opening shared item"))}}</h2></div></div>
         <template v-if="shareAccessBlocked">
           <p class="share-intro">{{shareAccessError}}</p>
         </template>
@@ -1848,7 +1879,6 @@ provide("lifedrive-app", {
           </div>
         </template>
         <template v-else-if="sharedVisitor&&sharedVisitor.kind==='upload'">
-          <p class="share-intro">{{ t("Send files to this LifeDrive. You can add files here; you cannot see what the drive already holds.") }}</p>
           <p class="field-help">{{ t("Up to {0} per file · {1} of {2} files left · expires {3}", formatSize(sharedVisitor.maxBytes), sharedVisitor.maxViewers-sharedVisitor.viewersUsed, sharedVisitor.maxViewers, formatShareExpiry(sharedVisitor.expiresAt)) }}</p>
           <div v-if="linkUploads.length" class="link-upload-list" aria-live="polite">
             <div v-for="(entry,index) in linkUploads" :key="`${entry.name}-${index}`" class="link-upload-file" :class="entry.status">
@@ -1865,8 +1895,10 @@ provide("lifedrive-app", {
             <button class="text-button" @click="cancelUpload(transfer.id)">{{ t("Cancel") }}</button>
           </div>
           <input ref="linkUploadInput" class="visually-hidden" type="file" multiple @change="chooseLinkUploads"/>
+          <input ref="linkFolderInput" class="visually-hidden" type="file" webkitdirectory multiple @change="chooseLinkFolder"/>
           <div class="modal-footer">
             <button :class="linkUploadPending?'secondary-button':'primary-button'" :disabled="linkUploadBusy" @click="linkUploadInput?.click()">{{linkUploads.length?t("Add files"):t("Choose files")}}</button>
+            <button class="secondary-button" :disabled="linkUploadBusy" @click="linkFolderInput?.click()">{{ t("Choose folder") }}</button>
             <button v-if="linkUploadPending" class="primary-button" :disabled="linkUploadBusy" @click="sendLinkUploads"><Upload :size="17"/>{{linkUploadBusy?t("Sending…"):linkUploadRetry?t("Try again ({0})", linkUploadPending):t("Upload {0} file{1}", linkUploadPending, linkUploadPending===1?'':'s')}}</button>
           </div>
         </template>
@@ -1962,7 +1994,7 @@ provide("lifedrive-app", {
     <aside v-if="selected" class="details-drawer" :aria-label="t(&quot;File details&quot;)"><div class="drawer-header"><span>{{ t("Details") }}</span><button class="icon-button" :aria-label="t(&quot;Close details&quot;)" @click="selected=null"><X :size="19"/></button></div><div class="detail-preview" :class="[selected.accent,fileVisualClass(selected.name,selected.kind,selected.mimeType)]" :data-file-badge="fileBadge(selected.name,selected.kind,selected.mimeType)"><img v-if="thumbnailUrls[selected.id]" :src="thumbnailUrls[selected.id]" :alt="selected.name"/><component v-else :is="fileIcon(selected.name,selected.kind,selected.mimeType)" :size="68"/><span v-if="['video','audio'].includes(selected.kind)" class="media-cover-play large"><Play :size="25" fill="currentColor"/></span></div><div class="drawer-body"><div class="detail-title"><component :is="fileIcon(selected.name,selected.kind,selected.mimeType)" :size="22"/><h2>{{selected.name}}</h2></div><p>{{selected.detail}}</p><div class="drawer-actions"><button v-if="selected.kind==='folder'" @click="openFolder(selected)"><Folder :size="17"/>{{ t("Open") }}</button><button v-else @click="openPreview(selected)"><Play :size="17"/>{{ t("Preview") }}</button><button v-if="selected.kind!=='folder'" @click="download(selected)"><Download :size="17"/>{{ t("Download") }}</button><button @click="openShare(selected)"><Link2 :size="17"/>{{ t("Share") }}</button><button :aria-label="t(&quot;More file actions&quot;)" @click.stop="menuId=menuId===selected.id?null:selected.id"><MoreHorizontal :size="17"/></button></div><div v-if="menuId===selected.id" class="drawer-action-list" @click.stop="menuId=null"><button @click="openRename(selected)">{{ t("Rename") }}</button><button @click="openMove(selected)">{{ t("Move") }}</button><button @click="copyItem(selected)">{{ t("Copy") }}</button><button class="danger-menu-item" @click="trashItem(selected)">{{ t("Move to Trash") }}</button></div><dl><div><dt>{{ t("Kind") }}</dt><dd>{{t(selected.kind)}}</dd></div><div><dt>{{ t("Size") }}</dt><dd>{{selected.size}}</dd></div><div><dt>{{ t("Modified") }}</dt><dd>{{selected.modified}}</dd></div><div><dt>{{ t("Location") }}</dt><dd>{{itemLocation(selected)}}</dd></div></dl><button class="advanced-button" @click="modal='info'">{{ t("Advanced details") }}<ChevronDown :size="15"/></button></div></aside>
 
     <Modals v-if="modal"/>
-    <Transition name="toast"><div v-if="toast" class="toast-message"><Check :size="20"/>{{toast}}</div></Transition>
+    <Transition name="toast"><div v-if="toast||folderTask" class="toast-message"><Check :size="20"/>{{toast}}<button v-if="folderTask" class="toast-cancel" @click="cancelFolderTask">{{ t("Cancel") }}</button></div></Transition>
     <nav class="mobile-bottom-nav"><button v-for="n in nav" :key="n.id" :class="{active:activeView===n.id}" @click="n.id==='files'?goHome():go(n.id)"><component :is="n.icon" :size="19"/><span>{{n.label}}</span></button></nav>
   </div>
 </template>

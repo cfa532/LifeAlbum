@@ -1509,5 +1509,9 @@
   "Approved {0} files.": "已核准 {0} 個檔案。",
   "Files from this link go straight into the folder without waiting for your approval. Anyone with the link and password can add files, within the limits you set.": "透過此連結傳送的檔案會直接存入資料夾，無需等待你的核准。任何持有連結和密碼的人都可以在你設定的限制內新增檔案。",
   "The link stops accepting files once this many have arrived, however many people send them. The size limit applies to each file, up to 2048 MB (2 GB).": "收到指定數量的檔案後，連結將停止接收，無論有多少人傳送。大小上限適用於每個檔案，最高 2048 MB（2 GB）。",
-  "Files wait under Needs your approval until you keep them.": "檔案會在「等待你的核准」中保留，直到你確認接收。"
+  "Files wait under Needs your approval until you keep them.": "檔案會在「等待你的核准」中保留，直到你確認接收。",
+  "Choose folder": "選擇資料夾",
+  "That folder has no files to send.": "該資料夾中沒有可傳送的檔案。",
+  "This folder has {0} files, but this link accepts only {1} more.": "此資料夾有 {0} 個檔案，但此連結只能再接收 {1} 個。",
+  "Target folder:": "目標資料夾："
 }

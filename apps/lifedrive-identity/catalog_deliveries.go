@@ -56,7 +56,7 @@ func (rt *runtime) catalogHoldUpload(u *user, share managedShare, id string, upl
 	}
 	path := pendingRoot + "/" + share.Token + "/" + name
 	result, err := rt.writeCatalog(u, op, "", func(tx *catalogTx) (map[string]any, error) {
-		tx.putDelivery(catalogDelivery{Path: path, Token: share.Token, CID: cid, Name: name, Size: size, Arrived: now()})
+		tx.putDelivery(catalogDelivery{Path: path, Token: share.Token, CID: cid, Name: name, Size: size, Arrived: now(), Dir: upload.Dir, Original: upload.Name})
 		return map[string]any{"pending_path": path}, nil
 	})
 	if err != nil {
@@ -77,7 +77,15 @@ func (rt *runtime) catalogDeliveryList(u *user, destinations map[string]string) 
 		sort.Strings(paths)
 		for _, path := range paths {
 			d := ix.deliveries[path]
-			out = append(out, map[string]any{"pending_path": d.Path, "path": d.Path, "object_id": d.Path, "display_name": d.Name,
+			// Shown as the sender named it, with its folder, so the owner sees what they are about to keep.
+			shown := d.Name
+			if d.Original != "" {
+				shown = d.Original
+			}
+			if d.Dir != "" {
+				shown = d.Dir + "/" + shown
+			}
+			out = append(out, map[string]any{"pending_path": d.Path, "path": d.Path, "object_id": d.Path, "display_name": shown,
 				"kind": kindOf(d.Name, false, ""), "plaintext_size": d.Size, "token": d.Token,
 				"destination": destinations[d.Token], "discard_at": d.Arrived + deliveryRetentionSeconds})
 		}
@@ -147,6 +155,17 @@ func (rt *runtime) catalogAcceptDelivery(u *user, path, destination, name string
 		var size int64
 		if d, ok := tx.ix.deliveries[path]; ok {
 			cid, size = d.CID, d.Size
+			if d.Dir != "" {
+				// Rebuild the folder the file was sent in, under the folder the link names.
+				destination = joinPath(destination, d.Dir)
+				if parent, err = tx.ensureFolder("files", destination); err != nil {
+					return nil, errors.New("destination folder not found")
+				}
+			}
+			// Kept under the name it was sent with; only a clash in the folder numbers it.
+			if d.Original != "" {
+				name = d.Original
+			}
 			tx.deleteDelivery(d)
 		} else if legacy != nil && !directoryLink(*legacy) && validSharedCID(legacy.Hash) {
 			cid, size = legacy.Hash, int64(legacy.Size)

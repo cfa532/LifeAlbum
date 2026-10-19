@@ -66,6 +66,12 @@ type catalogReceipt struct {
 type catalogDelivery struct {
 	Path, Token, CID, Name string
 	Size, Arrived          int64
+	// The sender's own file name, and for a file that came as part of a folder the folder it sat in
+	// (relative to the link's folder). Name carries a suffix that keeps held paths unique; it is never
+	// what the owner sees or what the file is kept as. Deliveries held before these fields existed have
+	// only Name.
+	Dir      string `json:",omitempty"`
+	Original string `json:",omitempty"`
 }
 
 // The whole catalog in memory, exactly as committed in the database.

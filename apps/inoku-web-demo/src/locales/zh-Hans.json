@@ -1509,5 +1509,9 @@
   "Approved {0} files.": "已批准 {0} 个文件。",
   "Files from this link go straight into the folder without waiting for your approval. Anyone with the link and password can add files, within the limits you set.": "通过此链接发送的文件会直接存入文件夹，无需等待你的批准。任何持有链接和密码的人都可以在你设定的限制内添加文件。",
   "The link stops accepting files once this many have arrived, however many people send them. The size limit applies to each file, up to 2048 MB (2 GB).": "收到指定数量的文件后，链接将停止接收，无论有多少人发送。大小上限适用于每个文件，最高 2048 MB（2 GB）。",
-  "Files wait under Needs your approval until you keep them.": "文件会在“等待你的批准”中保留，直到你确认接收。"
+  "Files wait under Needs your approval until you keep them.": "文件会在“等待你的批准”中保留，直到你确认接收。",
+  "Choose folder": "选择文件夹",
+  "That folder has no files to send.": "该文件夹中没有可发送的文件。",
+  "This folder has {0} files, but this link accepts only {1} more.": "此文件夹有 {0} 个文件，但此链接只能再接收 {1} 个。",
+  "Target folder:": "目标文件夹："
 }

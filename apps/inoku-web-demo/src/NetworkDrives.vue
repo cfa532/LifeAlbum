@@ -24,6 +24,8 @@ const sortBy = ref("Recently modified"), ascending = ref(false);
 const page = ref(1), pageSize = ref(50);
 const preview = ref<{ entry: NetworkEntry; kind: Kind; url: string; failure: string; streaming: boolean } | null>(null);
 const busy = ref("");
+// The download in progress, so its status line can offer Cancel. A folder is zipped here a file at a time.
+const downloadTask = ref<AbortController | null>(null);
 const selecting=ref(false),selectedPaths=ref(new Set<string>()),menuPath=ref<string|null>(null),batchBusy=ref(false);
 const selectedEntries=computed(()=>sorted.value.filter(entry=>selectedPaths.value.has(entry.path)));
 const pageSelected=computed(()=>paged.value.length>0&&paged.value.every(entry=>selectedPaths.value.has(entry.path)));
@@ -50,25 +52,33 @@ function saveDownload(blob:Blob,name:string){
 }
 async function downloadEntry(current:NetworkDrive,entry:NetworkEntry){
   busy.value=t("Downloading {0} · {1}%",entry.name,0);
+  const task=new AbortController(),signal=task.signal;
+  downloadTask.value=task;
+  try{await downloadEntryTask(current,entry,signal)}finally{if(downloadTask.value===task)downloadTask.value=null}
+}
+async function downloadEntryTask(current:NetworkDrive,entry:NetworkEntry,signal:AbortSignal){
   if(entry.folder){
     const zip=new ZipBuilder(),visited=new Set<string>();
     async function add(folder:NetworkEntry,name:string):Promise<void>{
       if(visited.has(folder.path))throw new Error(t("Cannot list this folder."));
       visited.add(folder.path);zip.addDirectory(name,modifiedAt(folder)||Date.now());
       for(const child of await browseNetwork(current,folder.path,true)){
+        signal.throwIfAborted();
         if(!child.path.startsWith(folder.path.replace(/\/$/,"")+"/"))throw new Error(t("Cannot list this folder."));
         if(child.folder)await add(child,`${name}/${child.name}`);
-        else{busy.value=t("Preparing {0}…",child.name);await zip.addFile(`${name}/${child.name}`,await readNetworkFile(current,child,()=>{}),modifiedAt(child)||Date.now())}
+        else{busy.value=t("Preparing {0}…",child.name);await zip.addFile(`${name}/${child.name}`,await readNetworkFile(current,child,()=>{},signal),modifiedAt(child)||Date.now())}
       }
     }
     await add(entry,entry.name);saveDownload(zip.finish(),`${entry.name}.zip`);
-  }else saveDownload(await readNetworkFile(current,entry,(done,total)=>{busy.value=t("Downloading {0} · {1}%",entry.name,Math.round(done/Math.max(1,total)*100))}),entry.name);
+  }else saveDownload(await readNetworkFile(current,entry,(done,total)=>{busy.value=t("Downloading {0} · {1}%",entry.name,Math.round(done/Math.max(1,total)*100))},signal),entry.name);
 }
+// A cancelled download is not a failure to explain; the error names no cause worth showing.
+const wasCancelled=(failure:unknown)=>failure instanceof DOMException&&failure.name==="AbortError";
 async function downloadSelected(){
   if(batchBusy.value||busy.value||!drive.value)return;
   const chosen=[...selectedEntries.value],current=drive.value;if(!chosen.length)return;
   batchBusy.value=true;let completed=0;
-  try{for(const entry of chosen){try{await downloadEntry(current,entry);completed++}catch(failure){emit("notify",failure instanceof ZipTooLarge?t("This folder is too large for one ZIP file. Download its subfolders separately."):t((failure as Error).message))}}emit("notify",t("{0} of {1} downloads started.",completed,chosen.length))}
+  try{for(const entry of chosen){try{await downloadEntry(current,entry);completed++}catch(failure){if(wasCancelled(failure)){emit("notify",t("Download cancelled."));return}emit("notify",failure instanceof ZipTooLarge?t("This folder is too large for one ZIP file. Download its subfolders separately."):t((failure as Error).message))}}emit("notify",t("{0} of {1} downloads started.",completed,chosen.length))}
   finally{busy.value="";batchBusy.value=false}
 }
 let run = 0, previewRun = 0, previewAbort: AbortController | undefined;
@@ -207,7 +217,7 @@ async function download(entry: NetworkEntry) {
   if (busy.value||batchBusy.value||!drive.value) return;
   const current=drive.value;
   try { await downloadEntry(current,entry);emit("notify",t("Saved {0}",entry.name)); }
-  catch (failure) { emit("notify",failure instanceof ZipTooLarge?t("This folder is too large for one ZIP file. Download its subfolders separately."):t((failure as Error).message)); }
+  catch (failure) { emit("notify",wasCancelled(failure)?t("Download cancelled."):failure instanceof ZipTooLarge?t("This folder is too large for one ZIP file. Download its subfolders separately."):t((failure as Error).message)); }
   finally { busy.value = ""; }
 }
 function dismissOutsideMenu(event: Event) {
@@ -226,7 +236,7 @@ onBeforeUnmount(() => { if(entryClickTimer)clearTimeout(entryClickTimer);documen
       </div>
       <button v-if="drive" :disabled="batchBusy||!!busy" class="secondary-button" @click="leave">{{ t("Network drives") }}</button>
     </div>
-    <p v-if="busy" class="field-help" role="status">{{ busy }}</p>
+    <p v-if="busy" class="field-help" role="status">{{ busy }} <button v-if="downloadTask" class="text-button" @click="downloadTask.abort()">{{ t("Cancel") }}</button></p>
 
     <template v-if="!drive">
       <p v-if="drivesError" class="capacity-error" role="alert">{{ drivesError }}</p>

@@ -494,6 +494,8 @@ export async function uploadOverLink(
   onProgress?: (progress: number) => void,
   signal?: AbortSignal,
   lifecycle: UploadLifecycle = {},
+  // For a file chosen as part of a folder: the folder it sat in, relative to the folder the sender chose.
+  dir = "",
 ): Promise<{ display_name: string; plaintext_size: number; uploads_used: number; max_uploads: number; held_for_owner?: boolean }> {
   signal?.throwIfAborted();
   requireLeitherRuntime();
@@ -514,7 +516,7 @@ export async function uploadOverLink(
     return envelope.data;
   };
   const begun = await call<{ upload_id: string; chunk_size: number; min_chunk_size?: number; max_chunk_size?: number }>(
-    "link_upload_begin", { name: file.name, size: String(file.size) });
+    "link_upload_begin", { name: file.name, size: String(file.size), ...(dir ? { dir } : {}) });
   const uploadId = begun.upload_id;
   const ticket: UploadCancellationTicket = {kind:"link",node:nodeUrl(),...credentials,uploadID:uploadId,size:file.size,completionRequested:false};
   lifecycle.checkpoint?.(ticket);
@@ -654,8 +656,8 @@ export async function fileContentUrl(object: RemoteObject, area: StorageArea = "
   return householdFile(object.path, area);
 }
 
-export async function readFromLeither(object: RemoteObject, area: StorageArea = "files"): Promise<Blob> {
-  const response = await fetchNodeFile(await fileContentUrl(object, area));
+export async function readFromLeither(object: RemoteObject, area: StorageArea = "files", signal?: AbortSignal): Promise<Blob> {
+  const response = await fetchNodeFile(await fileContentUrl(object, area), signal);
   if (!response.ok) throw new Error(`lifedrive.file.read_failed:${response.status}`);
   const blob = await response.blob();
   if (blob.size !== object.plaintext_size) throw new Error("lifedrive.file.incomplete_read");
@@ -700,12 +702,14 @@ export async function openShareOnNode(nodeId: string, token: string, password = 
   return payload.data;
 }
 
-export async function fetchNodeFile(url: string): Promise<Response> {
+export async function fetchNodeFile(url: string, signal?: AbortSignal): Promise<Response> {
   const scope = householdScope();
   return nodeRequest(true, async () => {
     let response: Response;
-    try { response = await fetch(url, { credentials: "omit", cache: "no-store", signal: AbortSignal.timeout(45000) }); }
-    catch (error) { throw new NodeTransportError(String(error)); }
+    const deadline = AbortSignal.timeout(45000);
+    try { response = await fetch(url, { credentials: "omit", cache: "no-store", signal: signal ? AbortSignal.any([deadline, signal]) : deadline }); }
+    // A download the person cancelled is not a node fault.
+    catch (error) { if (signal?.aborted) throw error; throw new NodeTransportError(String(error)); }
     nodeResponded(scope);
     return response;
   });

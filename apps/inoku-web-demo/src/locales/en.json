@@ -1509,5 +1509,9 @@
   "Approved {0} files.": "Approved {0} files.",
   "Files from this link go straight into the folder without waiting for your approval. Anyone with the link and password can add files, within the limits you set.": "Files from this link go straight into the folder without waiting for your approval. Anyone with the link and password can add files, within the limits you set.",
   "The link stops accepting files once this many have arrived, however many people send them. The size limit applies to each file, up to 2048 MB (2 GB).": "The link stops accepting files once this many have arrived, however many people send them. The size limit applies to each file, up to 2048 MB (2 GB).",
-  "Files wait under Needs your approval until you keep them.": "Files wait under Needs your approval until you keep them."
+  "Files wait under Needs your approval until you keep them.": "Files wait under Needs your approval until you keep them.",
+  "Choose folder": "Choose folder",
+  "That folder has no files to send.": "That folder has no files to send.",
+  "This folder has {0} files, but this link accepts only {1} more.": "This folder has {0} files, but this link accepts only {1} more.",
+  "Target folder:": "Target folder:"
 }

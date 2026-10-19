@@ -39,9 +39,12 @@ const (
 // A transfer in progress over an upload link. It lives only in memory: an
 // interrupted transfer is abandoned and its staging object released.
 type linkUpload struct {
-	Token   string
-	Viewer  string
-	Name    string
+	Token  string
+	Viewer string
+	Name   string
+	// The folder, relative to the link's folder, that a file chosen as part of a folder came from.
+	// Empty for a file sent on its own.
+	Dir     string
 	Size    int64
 	Offset  int64
 	Handle  string
@@ -150,7 +153,8 @@ func (s *service) linkUploadBegin(owner *user, r *managedShare, viewer string, v
 	}
 	name := cleanName(v["name"])
 	size := parseInt64(v["size"], -1)
-	if name == "" || size < 0 {
+	dir, validDir := cleanRelativeDir(v["dir"])
+	if name == "" || size < 0 || !validDir {
 		return nil, linkFailure("lifedrive.request.invalid_upload", nil)
 	}
 	if size > r.MaxBytes {
@@ -170,7 +174,7 @@ func (s *service) linkUploadBegin(owner *user, r *managedShare, viewer string, v
 		return nil, linkFailure("lifedrive.upload.begin_failed", nil)
 	}
 	id := randomID()
-	s.state.LinkUploads[id] = linkUpload{Token: r.Token, Viewer: digest(viewer), Name: name, Size: size,
+	s.state.LinkUploads[id] = linkUpload{Token: r.Token, Viewer: digest(viewer), Name: name, Dir: dir, Size: size,
 		Handle: str(result, "upload_id"), Scratch: str(result, "scratch_mid"), Expires: now() + linkUploadIdleSeconds}
 	// Saved, so a restart can still release this transfer's staging object.
 	if err := s.save(); err != nil {
@@ -181,6 +185,33 @@ func (s *service) linkUploadBegin(owner *user, r *managedShare, viewer string, v
 		"min_chunk_size": uploadMinChunkSize, "max_chunk_size": uploadMaxChunkSize,
 		"max_bytes": r.MaxBytes, "expires_in_seconds": linkUploadIdleSeconds,
 	}, nil
+}
+
+const (
+	maxRelativeDirDepth  = 16
+	maxRelativeDirLength = 1024
+)
+
+// A sender who chooses a whole folder sends each file with the folder it sat in, relative to the folder
+// they chose, so the structure can be rebuilt when the owner keeps the files. Every part has to be an
+// ordinary name: nothing here may reach above the link's folder or name something the drive reserves.
+func cleanRelativeDir(value string) (string, bool) {
+	if value == "" {
+		return "", true
+	}
+	if len(value) > maxRelativeDirLength {
+		return "", false
+	}
+	parts := strings.Split(value, "/")
+	if len(parts) > maxRelativeDirDepth {
+		return "", false
+	}
+	for _, part := range parts {
+		if part == "" || cleanName(part) != part {
+			return "", false
+		}
+	}
+	return strings.Join(parts, "/"), true
 }
 
 // transfer finds a transfer belonging to this link and this visitor.
@@ -305,7 +336,7 @@ func (s *service) linkUploadComplete(owner *user, r *managedShare, viewer string
 	}
 	// "held", not "stored in the drive": unless approved automatically, the file waits for the owner.
 	return map[string]any{
-		"stored": true, "held_for_owner": !approved, "display_name": baseName(target),
+		"stored": true, "held_for_owner": !approved, "display_name": up.Name,
 		"plaintext_size": up.Size, "uploads_used": uploads, "max_uploads": limit,
 	}, nil
 }

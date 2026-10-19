@@ -1509,5 +1509,9 @@
   "Approved {0} files.": "{0} 件のファイルを承認しました。",
   "Files from this link go straight into the folder without waiting for your approval. Anyone with the link and password can add files, within the limits you set.": "このリンクから送られたファイルは、承認を待たずにそのままフォルダに保存されます。リンクとパスワードを知っている人は誰でも、設定した制限内でファイルを追加できます。",
   "The link stops accepting files once this many have arrived, however many people send them. The size limit applies to each file, up to 2048 MB (2 GB).": "送信者の人数に関係なく、指定したファイル数に達すると受付を停止します。サイズ上限はファイルごとで最大2048 MB（2 GB）です。",
-  "Files wait under Needs your approval until you keep them.": "保存するまで「承認待ち」に表示されます。"
+  "Files wait under Needs your approval until you keep them.": "保存するまで「承認待ち」に表示されます。",
+  "Choose folder": "フォルダを選択",
+  "That folder has no files to send.": "このフォルダには送信できるファイルがありません。",
+  "This folder has {0} files, but this link accepts only {1} more.": "このフォルダには {0} 件のファイルがありますが、このリンクはあと {1} 件しか受け付けません。",
+  "Target folder:": "保存先フォルダ："
 }

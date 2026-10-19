@@ -4796,3 +4796,15 @@ button:disabled {
 .sharing-approve-all {
   margin-left: 10px;
 }
+
+.toast-cancel {
+  margin-left: 12px;
+  padding: 2px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.5);
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}

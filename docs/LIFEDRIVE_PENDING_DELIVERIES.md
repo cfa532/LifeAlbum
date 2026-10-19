@@ -35,10 +35,14 @@ It is the same tree, committed the same way, and `reservedRootName` hides it fro
 it, and no second registry has to be kept in step: the token is in the path, so a
 delivery carries the record of the link that admitted it.
 
-Names keep the suffix `linkTargetName` gave them. That suffix exists so a public
-write path can never land on a name the owner already uses, and accepting is not
-the moment to give that protection up; the owner can rename afterwards like any
-other file.
+In the legacy holding tree, names keep the suffix `linkTargetName` gave them. That
+suffix exists so a public write path can never land on a name the owner already uses,
+and accepting is not the moment to give that protection up; the owner can rename
+afterwards like any other file. Household drives (the catalog) do not do this: the
+held path carries a suffix only to stay unique while it waits, the delivery records the
+sender's own name, and keeping it files that name, numbered `<name> (2)<ext>` only when
+the folder already has it. A delivery held before the original name was recorded has
+only its suffixed name.
 
 ## What the entries do
 
@@ -86,6 +90,19 @@ Two conveniences sit on top of the same accept step; neither changes who may wri
   and password can add files to that folder within the link's size and count limits.
   The clients say so when it is switched on. It cannot be changed after the link is
   created; make a new link instead.
+
+## A folder sent over an upload link
+
+The browser upload page can send a whole chosen folder. It sends each file on its own
+transfer, with `dir`, the folder the file sat in relative to the one the sender chose,
+on `link_upload_begin` (the MApp forwards it to the identity service). The service
+validates `dir` as at most 16 ordinary names (`cleanRelativeDir`), so nothing can reach
+above the link's folder, and records it on the held delivery with the sender's own file
+name. The owner's list shows `dir/name`. Keeping the delivery rebuilds that folder under
+the link's folder and files the original name there, numbered if it already exists, so
+structure survives and an auto-approved link produces the same tree. Only drives on the
+catalog (household nodes) keep the folder; the legacy holding tree files such a file flat.
+A folder that would use more of the link than it has left is refused whole by the page.
 
 ## Household mode
 

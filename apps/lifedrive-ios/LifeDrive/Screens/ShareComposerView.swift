@@ -13,7 +13,7 @@ struct ShareComposerView: View {
     @State private var password = ""
     @State private var chosenDestination = "/"
     @State private var sizeLimitMB = 100
-    @State private var autoApprove = false
+    @State private var autoApprove = true
     @State private var publishing = false
     @State private var created: ShareRecord?
     @State private var createdURL: URL?

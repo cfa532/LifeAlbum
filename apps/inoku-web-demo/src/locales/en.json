@@ -1483,5 +1483,11 @@
   "Enter a valid 27-character node ID.": "Enter a valid 27-character node ID.",
   "Copy the node ID from Settings on your phone.": "Copy the node ID from Settings on your phone.",
   "{0} of {1} downloads started.": "{0} of {1} downloads started.",
-  "Move selected items to Backup trash?": "Move selected items to Backup trash?"
+  "Move selected items to Backup trash?": "Move selected items to Backup trash?",
+  "Paste": "Paste",
+  "Pasting…": "Pasting…",
+  "Copying {0}…": "Copying {0}…",
+  "{0} of {1} items pasted.": "{0} of {1} items pasted.",
+  "Paste could not be completed. Refresh the folder and try again.": "Paste could not be completed. Refresh the folder and try again.",
+  "Upgrade this node before copying files from a network drive.": "Upgrade this node before copying files from a network drive."
 }

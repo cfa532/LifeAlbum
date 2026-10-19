@@ -623,3 +623,28 @@ It creates a single-use, ten-minute device invitation backed by a protected jour
 flag. Ordinary remote invitations cannot set this flag. A new phone key is enrolled
 as a device manager of the existing account; old devices and data remain intact.
 Remove access for forgotten devices from My devices after reconnecting.
+
+### Importing a network-drive file into Files
+
+`network.import` prepares a private Files ingress record for the authenticated
+user and device. It binds the network connection, source path, source version,
+destination folder ID, and content generation. `network.import_step` reads at
+most `maxNetworkRead` bytes from SMB directly into durable node ingress and
+returns progress metadata only. No file bytes pass through the browser, and the
+source share remains read-only. Each read verifies the regular file's version
+before and after reading; changed sources are not accepted.
+
+Once all bytes are durable, the existing catalog worker imports the original
+with `IpfsAdd` and records its CID in the user's private Files catalog. Clients
+report completion only after that catalog commit returns a content ID. A node
+restart retains incomplete ingress in the existing upload journal; accepted
+originals remain queued until conversion succeeds and a verified catalog backup
+allows retirement. Import steps retain upload ownership, device revocation, and
+content-reset checks. A disconnected or reconfigured network source cannot be
+substituted between steps.
+
+`network.list` advertises `import_to_files: true`. A web client must require that
+capability before beginning a network paste; older identity services need an
+upgrade and must not silently fall back to downloading and uploading the file.
+Folder copying uses the same file-import path for each regular file while
+preserving the selected directory structure.

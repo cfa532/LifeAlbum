@@ -3,15 +3,15 @@
 // this works from any network the browser can reach the node from. Linking, renaming and removing
 // a drive is done in a native app; the node refuses a browser those requests.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { ArrowDownWideNarrow, ArrowUpNarrowWide, ChevronRight, Download, Grid2X2, HardDrive, LayoutList, Play, RefreshCw, SlidersHorizontal, X, Check, Ellipsis, ArrowLeft, ArrowRight } from "lucide-vue-next";
+import { ArrowDownWideNarrow, ArrowUpNarrowWide, ChevronRight, Download, Grid2X2, HardDrive, LayoutList, Play, RefreshCw, SlidersHorizontal, X, Check, Ellipsis, ArrowLeft, ArrowRight, Copy } from "lucide-vue-next";
 import { t, language } from "./i18n";
 import { fileBadge, fileIcon, fileKind, fileVisualClass, formatSize, type Kind } from "./fileVisuals";
-import { canStreamNetworkMedia, browseNetwork, listNetworkDrives, modifiedAt, networkThumbnail, readNetworkFile, type NetworkDrive, type NetworkEntry } from "./networkDrives";
+import { canStreamNetworkMedia, browseNetwork, listNetworkDrives, modifiedAt, networkThumbnail, networkFileMime, readNetworkFile, type NetworkDrive, type NetworkEntry } from "./networkDrives";
 import { ZipBuilder, ZipTooLarge } from "./zipArchive";
 import FilePagination from "./FilePagination.vue";
 import NetworkMediaPlayer from "./NetworkMediaPlayer.vue";
 
-const emit = defineEmits<{ notify: [message: string] }>();
+const emit = defineEmits<{ notify: [message: string]; copy: [drive: NetworkDrive, entries: NetworkEntry[]] }>();
 const drives = ref<NetworkDrive[]>([]);
 const drivesLoading = ref(true), drivesError = ref("");
 const drive = ref<NetworkDrive | null>(null);
@@ -31,6 +31,10 @@ function clearSelection(){selecting.value=false;selectedPaths.value=new Set();me
 function toggleSelection(entry:NetworkEntry){if(batchBusy.value)return;const next=new Set(selectedPaths.value);next.has(entry.path)?next.delete(entry.path):next.add(entry.path);selectedPaths.value=next}
 function selectPage(){const next=new Set(selectedPaths.value);for(const entry of paged.value)pageSelected.value?next.delete(entry.path):next.add(entry.path);selectedPaths.value=next}
 function activate(entry:NetworkEntry){if(batchBusy.value)return;if(selecting.value)toggleSelection(entry);else void open(entry)}
+function copyNetworkSelection(chosen:NetworkEntry[]=selectedEntries.value){
+  if(!drive.value||!chosen.length)return;
+  emit("copy",{...drive.value},chosen.map(entry=>({...entry})));menuPath.value=null;
+}
 function saveDownload(blob:Blob,name:string){
   const url=URL.createObjectURL(blob),link=document.createElement("a");link.href=url;link.download=name;link.style.display="none";document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
 }
@@ -82,6 +86,8 @@ function navigatePreview(direction:number){
   void open(listing[(index+direction+listing.length)%listing.length]!);
 }
 function previewKeydown(event:KeyboardEvent){
+  if(!preview.value&&selectedEntries.value.length&&(event.metaKey||event.ctrlKey)&&event.key.toLowerCase()==="c"&&!(event.target as HTMLElement)?.closest?.("input,textarea,select,[contenteditable=true]")&&!window.getSelection()?.toString()){event.preventDefault();copyNetworkSelection();return}
+
   if(!preview.value)return;
   if(event.key==="Escape"){event.preventDefault();closePreview()}
   else if(event.key==="ArrowLeft"||event.key==="ArrowRight"){event.preventDefault();navigatePreview(event.key==="ArrowLeft"?-1:1)}
@@ -129,9 +135,7 @@ function leave() { clearSelection();run++; drive.value = null; entries.value = [
 watch([pageSize,sortBy,ascending],()=>{page.value=1});
 watch([page, pageSize, sortBy, ascending], () => { void loadThumbnails(run); });
 
-const MIME: Record<string, string> = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", gif: "image/gif", webp: "image/webp", bmp: "image/bmp", avif: "image/avif", svg: "image/svg+xml",
-  mp4: "video/mp4", m4v: "video/mp4", mov: "video/quicktime", webm: "video/webm", mkv: "video/x-matroska", mp3: "audio/mpeg", m4a: "audio/mp4", aac: "audio/aac", wav: "audio/wav", ogg: "audio/ogg", flac: "audio/flac", opus: "audio/ogg", pdf: "application/pdf" };
-const mimeOf = (name: string) => MIME[name.toLowerCase().split(".").pop() ?? ""] ?? "application/octet-stream";
+const mimeOf=networkFileMime;
 // Non-streamable formats still use a bounded whole-file preview. MP4 playback reads ranges.
 const previewLimit = (kind: Kind) => kind === "video" || kind === "audio" ? 512 * 1024 * 1024 : 128 * 1024 * 1024;
 
@@ -250,7 +254,7 @@ onBeforeUnmount(() => { window.removeEventListener("keydown",previewKeydown);run
           </div>
         </div>
       </div>
-      <div v-if="selecting" class="selection-toolbar"><strong>{{t("{0} selected",selectedEntries.length)}}</strong><button class="text-button" :disabled="batchBusy" @click="selectPage">{{pageSelected?t("Deselect page"):t("Select page")}}</button><span></span><button :disabled="!selectedEntries.length||batchBusy||!!busy" @click="downloadSelected"><Download :size="16"/>{{batchBusy?t("Downloading…"):t("Download")}}</button></div>
+      <div v-if="selecting" class="selection-toolbar"><strong>{{t("{0} selected",selectedEntries.length)}}</strong><button class="text-button" :disabled="batchBusy" @click="selectPage">{{pageSelected?t("Deselect page"):t("Select page")}}</button><span></span><button :disabled="!selectedEntries.length||batchBusy||!!busy" @click="downloadSelected"><Download :size="16"/>{{batchBusy?t("Downloading…"):t("Download")}}</button><button :disabled="!selectedEntries.length||batchBusy" @click="copyNetworkSelection()"><Copy :size="16"/>{{t("Copy")}}</button></div>
       <p v-if="error" class="capacity-error" role="alert">{{ error }}</p>
       <FilePagination v-if="entries.length > 25" :page="page" :page-size="pageSize" :total="entries.length" @page="page = $event" @page-size="pageSize = $event; page = 1" />
       <div v-if="loading && !entries.length" class="empty-state roomy-empty" role="status"><RefreshCw :size="25" class="preview-spinner" /><p>{{ t("Loading this folder…") }}</p></div>
@@ -264,7 +268,7 @@ onBeforeUnmount(() => { window.removeEventListener("keydown",previewKeydown);run
             <component :is="fileIcon(entry.name, kindOf(entry))" v-else :size="48" />
             <span v-if="kindOf(entry) === 'video' || kindOf(entry) === 'audio'" class="media-cover-play"><Play :size="21" fill="currentColor" /></span>
           </div>
-          <div v-if="!selecting&&menuPath===entry.path" class="item-action-menu card-action-menu" role="menu" @click.stop="menuPath=null"><button :disabled="batchBusy||!!busy" @click="open(entry)">{{entry.folder?t("Open"):t("Preview")}}</button><button :disabled="batchBusy||!!busy" @click="download(entry)"><Download :size="16"/>{{t("Download")}}</button></div>
+          <div v-if="!selecting&&menuPath===entry.path" class="item-action-menu card-action-menu" role="menu" @click.stop="menuPath=null"><button :disabled="batchBusy||!!busy" @click="download(entry)"><Download :size="16"/>{{t("Download")}}</button><button @click="copyNetworkSelection([entry])"><Copy :size="16"/>{{t("Copy")}}</button></div>
           <div class="file-card-copy"><strong>{{ entry.name }}</strong><span>{{ entry.folder ? t("Folder") : formatSize(entry.size) }}</span></div>
         </article>
       </div>
@@ -282,7 +286,7 @@ onBeforeUnmount(() => { window.removeEventListener("keydown",previewKeydown);run
             <span>{{ dateOf(entry) }}</span><span>{{ entry.folder ? t("Folder") : formatSize(entry.size) }}</span><span class="row-status"></span>
           </button>
           <button v-if="!selecting" class="icon-button row-more" :aria-label="t('More actions for {0}',entry.name)" @click.stop="menuPath=menuPath===entry.path?null:entry.path"><Ellipsis :size="18"/></button>
-          <div v-if="!selecting&&menuPath===entry.path" class="item-action-menu" role="menu" @click.stop="menuPath=null"><button :disabled="batchBusy||!!busy" @click="open(entry)">{{entry.folder?t("Open"):t("Preview")}}</button><button :disabled="batchBusy||!!busy" @click="download(entry)"><Download :size="16"/>{{t("Download")}}</button></div>
+          <div v-if="!selecting&&menuPath===entry.path" class="item-action-menu" role="menu" @click.stop="menuPath=null"><button :disabled="batchBusy||!!busy" @click="download(entry)"><Download :size="16"/>{{t("Download")}}</button><button @click="copyNetworkSelection([entry])"><Copy :size="16"/>{{t("Copy")}}</button></div>
         </div>
       </div>
       <FilePagination v-if="entries.length > 25" :page="page" :page-size="pageSize" :total="entries.length" @page="page = $event" @page-size="pageSize = $event; page = 1" />

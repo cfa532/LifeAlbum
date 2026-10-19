@@ -1483,5 +1483,11 @@
   "Enter a valid 27-character node ID.": "请输入有效的 27 位节点 ID。",
   "Copy the node ID from Settings on your phone.": "从手机的设置中复制节点 ID。",
   "{0} of {1} downloads started.": "已开始 {0} 项下载，共 {1} 项。",
-  "Move selected items to Backup trash?": "将所选项目移至备份回收站？"
+  "Move selected items to Backup trash?": "将所选项目移至备份回收站？",
+  "Paste": "粘贴",
+  "Pasting…": "正在粘贴…",
+  "Copying {0}…": "正在复制 {0}…",
+  "{0} of {1} items pasted.": "已粘贴 {0} 项，共 {1} 项。",
+  "Paste could not be completed. Refresh the folder and try again.": "无法完成粘贴。请刷新文件夹后重试。",
+  "Upgrade this node before copying files from a network drive.": "请先升级此节点，再从网络驱动器复制文件。"
 }

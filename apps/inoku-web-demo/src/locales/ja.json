@@ -1483,5 +1483,11 @@
   "Enter a valid 27-character node ID.": "有効な27文字のノード IDを入力してください。",
   "Copy the node ID from Settings on your phone.": "スマートフォンの設定からノード IDをコピーしてください。",
   "{0} of {1} downloads started.": "{1} 件中 {0} 件のダウンロードを開始しました。",
-  "Move selected items to Backup trash?": "選択した項目をバックアップのゴミ箱に移動しますか？"
+  "Move selected items to Backup trash?": "選択した項目をバックアップのゴミ箱に移動しますか？",
+  "Paste": "貼り付け",
+  "Pasting…": "貼り付け中…",
+  "Copying {0}…": "{0} をコピー中…",
+  "{0} of {1} items pasted.": "{1} 件中 {0} 件を貼り付けました。",
+  "Paste could not be completed. Refresh the folder and try again.": "貼り付けを完了できませんでした。フォルダを更新して再試行してください。",
+  "Upgrade this node before copying files from a network drive.": "ネットワークドライブからファイルをコピーする前に、このノードをアップグレードしてください。"
 }

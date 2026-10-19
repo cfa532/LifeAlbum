@@ -1483,5 +1483,11 @@
   "Enter a valid 27-character node ID.": "請輸入有效的 27 位節點 ID。",
   "Copy the node ID from Settings on your phone.": "從手機的設定中複製節點 ID。",
   "{0} of {1} downloads started.": "已開始 {0} 項下載，共 {1} 項。",
-  "Move selected items to Backup trash?": "將所選項目移至備份垃圾桶？"
+  "Move selected items to Backup trash?": "將所選項目移至備份垃圾桶？",
+  "Paste": "貼上",
+  "Pasting…": "正在貼上…",
+  "Copying {0}…": "正在複製 {0}…",
+  "{0} of {1} items pasted.": "已貼上 {0} 項，共 {1} 項。",
+  "Paste could not be completed. Refresh the folder and try again.": "無法完成貼上。請重新整理資料夾後再試。",
+  "Upgrade this node before copying files from a network drive.": "請先升級此節點，再從網路磁碟機複製檔案。"
 }

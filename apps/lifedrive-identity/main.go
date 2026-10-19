@@ -92,6 +92,10 @@ type request struct {
 	ChunkSHA256 string `json:"chunk_sha256,omitempty"`
 }
 type upload struct {
+	// Network imports use the same private ingress and IPFS/catalog commit path
+	// as uploads. These fields bind each bounded read to its original source.
+	NetworkDriveID, NetworkSourcePath, NetworkSourceVersion, NetworkConnection string
+
 	UploadToken                                     string
 	ExpectedCID                                     string
 	TargetParentID                                  string
@@ -574,6 +578,8 @@ func (s *service) dispatch(key string, r request) (any, error) {
 		return nil, errors.New("backups_paused_after_reset: tap Sync now to resume")
 	}
 	switch r.Op {
+	case "network.import", "network.import_step":
+		return s.networkImport(u, d, r)
 	case "network.list", "network.add", "network.remove", "network.rename", "network.browse", "network.read", "network.preview", "network.previews", "network.discover", "network.shares":
 		return s.networkOperation(u, d, r)
 	case "photos.configure", "photos.prepare", "photos.receipt", "photos.status":
@@ -1107,7 +1113,7 @@ func clientValues(values map[string]string) map[string]string {
 }
 
 func contentMutation(op string) bool {
-	return serialDriveOperation(op) || op == "backups.resume" || op == "backups.commit" || op == "share_create" || op == "share_revoke" || op == "pending_accept" || op == "pending_reject"
+	return op == "network.import" || op == "network.import_step" || serialDriveOperation(op) || op == "backups.resume" || op == "backups.commit" || op == "share_create" || op == "share_revoke" || op == "pending_accept" || op == "pending_reject"
 }
 
 func serialDriveOperation(op string) bool {

@@ -2,7 +2,7 @@
 // through the same signed household requests as a phone. Connections are created, renamed and
 // removed only from a native app: the node refuses that to a browser.
 import { t } from "./i18n";
-import { householdCall } from "./householdClient";
+import { householdCall, householdScope, householdGeneration } from "./householdClient";
 import { parseNodeThumbnail, requestThumbnail, type NodeThumbnail } from "./thumbnails";
 
 export type NetworkDrive = { id: string; name: string; host: string; share: string; added_at: number };
@@ -20,9 +20,11 @@ export function modifiedAt(entry: NetworkEntry): number { return Number(entry.ve
 let maxRead = 524288;
 function learn(reply: { max_read?: number }) { if (Number(reply.max_read) >= 65536) maxRead = Math.min(Number(reply.max_read), 16 * 1024 * 1024); }
 
+let importSupported=false;
+export const canImportNetworkFiles=()=>importSupported;
 export async function listNetworkDrives(): Promise<NetworkDrive[]> {
-  const result = await householdCall<{ drives?: NetworkDrive[]; max_read?: number }>("network.list");
-  learn(result);
+  const result = await householdCall<{ drives?: NetworkDrive[]; max_read?: number; import_to_files?: boolean }>("network.list");
+  learn(result);importSupported=result.import_to_files===true;
   if (!Array.isArray(result.drives)) throw new Error(t("The node refused this request."));
   return [...result.drives].sort((a, b) => (b.added_at - a.added_at) || a.name.localeCompare(b.name));
 }
@@ -77,4 +79,34 @@ export async function readNetworkFile(drive: NetworkDrive, entry: NetworkEntry, 
   progress(0, total);
   await Promise.all(Array.from({ length: Math.min(IN_FLIGHT, count) }, worker));
   return new Blob(parts as BlobPart[]);
+}
+
+const MIME: Record<string, string> = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", gif: "image/gif", webp: "image/webp", bmp: "image/bmp", avif: "image/avif", svg: "image/svg+xml",
+  mp4: "video/mp4", m4v: "video/mp4", mov: "video/quicktime", webm: "video/webm", mkv: "video/x-matroska", mp3: "audio/mpeg", m4a: "audio/mp4", aac: "audio/aac", wav: "audio/wav", ogg: "audio/ogg", flac: "audio/flac", opus: "audio/ogg", pdf: "application/pdf" };
+export const networkFileMime = (name: string) => MIME[name.toLowerCase().split(".").pop() ?? ""] ?? "application/octet-stream";
+
+// The browser orchestrates bounded requests, never carries the file bytes.
+// Completion requires the node's IPFS import and private catalog CID attachment.
+export async function importNetworkFile(drive:NetworkDrive,entry:NetworkEntry,parent:string,name:string,progress:()=>void):Promise<void>{
+  if(!canImportNetworkFiles())throw new Error(t("Upgrade this node before copying files from a network drive."));
+  const scope=householdScope(),generation=householdGeneration();
+  const current=()=>{progress();if(householdScope()!==scope||householdGeneration()!==generation)throw new Error(t("The drive changed. Refresh it before retrying; local files are preserved."))};
+  current();
+  type ImportReply={upload_id:string;next_offset?:number;storage_state?:string;object?:{content_id?:string}};
+  const begun=await householdCall<ImportReply>("network.import",{id:drive.id,path:entry.path,version:entry.version,size:String(entry.size),destination_parent:parent,name});
+  if(!begun.upload_id)throw new Error(t("The node refused this request."));
+  try{
+    while(true){
+      current();
+      const result=await householdCall<ImportReply>("network.import_step",{upload_id:begun.upload_id});
+      current();
+      if(result.storage_state==="committed"&&result.object?.content_id)return;
+      if(result.storage_state!=="receiving")await new Promise(resolve=>setTimeout(resolve,1000));
+    }
+  }catch(error){
+    // Never discard an accepted original; upload_abort retains those for the
+    // durable catalog worker. Revoke/reset also stops the next bounded read.
+    if(householdScope()===scope&&householdGeneration()===generation)await householdCall("upload_abort",{upload_id:begun.upload_id}).catch(()=>{});
+    throw error;
+  }
 }

@@ -1491,7 +1491,10 @@
     "This is a live network link. Open it to browse or download the shared files.": "This is a live network link. Open it to browse or download the shared files.",
     "This file is too large for this preview. Download it instead.": "This file is too large for this preview. Download it instead.",
     "Save folder": "Save folder",
-    "Download ZIP": "Download ZIP"
+    "Download ZIP": "Download ZIP",
+    "Adjust profile picture": "Adjust profile picture",
+    "Zoom": "Zoom",
+    "Use photo": "Use photo"
   },
   "zh-Hans": {
     " Upload runs when LifeDrive opens.": "打开乐盘后开始上传。",
@@ -2985,7 +2988,10 @@
     "This is a live network link. Open it to browse or download the shared files.": "这是实时网络盘链接。打开后可浏览或下载共享文件。",
     "This file is too large for this preview. Download it instead.": "此文件过大，无法在此预览。请下载后查看。",
     "Save folder": "保存文件夹",
-    "Download ZIP": "下载 ZIP"
+    "Download ZIP": "下载 ZIP",
+    "Adjust profile picture": "调整头像",
+    "Zoom": "缩放",
+    "Use photo": "使用照片"
   },
   "zh-Hant": {
     " Upload runs when LifeDrive opens.": "開啟樂盤後開始上傳。",
@@ -4479,7 +4485,10 @@
     "This is a live network link. Open it to browse or download the shared files.": "這是即時網路磁碟連結。開啟後可瀏覽或下載共用檔案。",
     "This file is too large for this preview. Download it instead.": "此檔案過大，無法在此預覽。請下載後查看。",
     "Save folder": "儲存檔案夾",
-    "Download ZIP": "下載 ZIP"
+    "Download ZIP": "下載 ZIP",
+    "Adjust profile picture": "調整大頭貼",
+    "Zoom": "縮放",
+    "Use photo": "使用照片"
   },
   "ja": {
     " Upload runs when LifeDrive opens.": "LePanを開くとアップロードが始まります。",
@@ -5973,6 +5982,9 @@
     "This is a live network link. Open it to browse or download the shared files.": "ライブのネットワークリンクです。開くと共有ファイルの閲覧やダウンロードができます。",
     "This file is too large for this preview. Download it instead.": "このファイルはプレビューには大きすぎます。ダウンロードしてください。",
     "Save folder": "フォルダを保存",
-    "Download ZIP": "ZIP をダウンロード"
+    "Download ZIP": "ZIP をダウンロード",
+    "Adjust profile picture": "プロフィール画像を調整",
+    "Zoom": "ズーム",
+    "Use photo": "この写真を使う"
   }
 }

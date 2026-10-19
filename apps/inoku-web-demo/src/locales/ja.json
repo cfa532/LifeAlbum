@@ -1498,5 +1498,8 @@
   "This is a live network link. Open it to browse or download the shared files.": "ライブのネットワークリンクです。開くと共有ファイルの閲覧やダウンロードができます。",
   "This file is too large for this preview. Download it instead.": "このファイルはプレビューには大きすぎます。ダウンロードしてください。",
   "Save folder": "フォルダを保存",
-  "Download ZIP": "ZIP をダウンロード"
+  "Download ZIP": "ZIP をダウンロード",
+  "Adjust profile picture": "プロフィール画像を調整",
+  "Zoom": "ズーム",
+  "Use photo": "この写真を使う"
 }

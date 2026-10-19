@@ -243,10 +243,10 @@ onBeforeUnmount(() => { if(entryClickTimer)clearTimeout(entryClickTimer);documen
     <template v-else>
       <div class="browser-heading compact-browser-heading">
         <div class="breadcrumbs">
-          <button class="network-crumb" :title="drive.name" :disabled="batchBusy||!!busy" @click="navigate('/')">{{ drive.name }}</button>
-          <template v-for="segment in segments" :key="segment.path">
-            <ChevronRight :size="14" />
-            <button class="network-crumb" :title="segment.name" :disabled="batchBusy||!!busy" @click="navigate(segment.path)">{{ segment.name }}</button>
+          <button class="network-crumb" :title="drive.name" :aria-current="segments.length?undefined:'page'" :disabled="batchBusy||!!busy" @click="navigate('/')">{{ drive.name }}</button>
+          <template v-for="(segment,index) in segments" :key="segment.path">
+            <ChevronRight :size="16" />
+            <button class="network-crumb" :title="segment.name" :aria-current="index===segments.length-1?'page':undefined" :disabled="batchBusy||!!busy" @click="navigate(segment.path)">{{ segment.name }}</button>
           </template>
         </div>
         <div class="browser-tools">

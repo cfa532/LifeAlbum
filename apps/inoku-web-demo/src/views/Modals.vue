@@ -3,9 +3,10 @@
 // App.vue provides as one object: the setup result is unwrapped like <script setup> bindings, so
 // the template reads and writes the same refs and calls the same functions as before.
 import { inject } from "vue";
+import AvatarCropper from "../AvatarCropper.vue";
 import { Info, Download, MoreHorizontal, Link2, Move, Copy, Trash2, X, RefreshCw, FileVideo, FileIcon, FileAudio, ArrowLeft, ArrowRight, Upload, Check, ShieldCheck, Camera } from "lucide-vue-next";
 export default {
-  components: { Info, Download, MoreHorizontal, Link2, Move, Copy, Trash2, X, RefreshCw, FileVideo, FileIcon, FileAudio, ArrowLeft, ArrowRight, Upload, Check, ShieldCheck, Camera },
+  components: { AvatarCropper, Info, Download, MoreHorizontal, Link2, Move, Copy, Trash2, X, RefreshCw, FileVideo, FileIcon, FileAudio, ArrowLeft, ArrowRight, Upload, Check, ShieldCheck, Camera },
   setup: () => inject<Record<string, unknown>>("lifedrive-app")!,
 };
 </script>
@@ -119,6 +120,7 @@ export default {
               <label class="field-label profile-display-name">{{ t("Display name") }}<input v-model="profileDisplayName" name="profile-display-name" autocomplete="nickname" autocapitalize="words" maxlength="80" :placeholder="t(&quot;Name shown in LifeDrive&quot;)"/></label>
             </div>
             <p v-if="profileAvatarError" class="profile-avatar-error" role="alert">{{profileAvatarError}}</p>
+            <AvatarCropper v-if="profileCropSource" :source="profileCropSource" @cancel="profileCropSource=''" @apply="applyProfileCrop"/>
             <div class="profile-fields">
               <label class="field-label">{{ t("Profile content") }}<textarea v-model="profileBio" maxlength="500" rows="4" :placeholder="t(&quot;A short introduction, family note, or anything you want to remember.&quot;)"></textarea><small>{{profileBio.length}} / 500</small></label>
             </div>

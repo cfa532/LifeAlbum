@@ -1498,5 +1498,8 @@
   "This is a live network link. Open it to browse or download the shared files.": "這是即時網路磁碟連結。開啟後可瀏覽或下載共用檔案。",
   "This file is too large for this preview. Download it instead.": "此檔案過大，無法在此預覽。請下載後查看。",
   "Save folder": "儲存檔案夾",
-  "Download ZIP": "下載 ZIP"
+  "Download ZIP": "下載 ZIP",
+  "Adjust profile picture": "調整大頭貼",
+  "Zoom": "縮放",
+  "Use photo": "使用照片"
 }

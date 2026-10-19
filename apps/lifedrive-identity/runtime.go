@@ -453,6 +453,20 @@ func (rt *runtime) identity(u *user) error {
 	if err != nil {
 		return errors.New("identity write failed")
 	}
+	// The identity owns the avatar reference. MMAddRef retains/pins the DAG
+	// internally, without the system-user-only IpfsPinAdd operation. Check cur
+	// first so unrelated identity updates do not increment its reference count.
+	if u.AvatarCID != "" {
+		refs, refErr := rt.rpc.MMGetRef(sid, u.IdentityMID, "cur")
+		if refErr != nil {
+			return errors.New("identity avatar references unavailable")
+		}
+		if refs[u.AvatarCID] == 0 {
+			if _, refErr = rt.rpc.MMAddRef(sid, u.IdentityMID, u.AvatarCID); refErr != nil {
+				return errors.New("identity avatar reference failed")
+			}
+		}
+	}
 	if _, err = rt.rpc.MMBackup(sid, u.IdentityMID, "identity revision"); err != nil {
 		return errors.New("identity commit failed")
 	}

@@ -506,6 +506,9 @@ func (s *service) handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
+		// A failed operation is otherwise invisible on the node: the client
+		// receives the code, and the web page shows only a generic message.
+		log.Printf("request op=%s failed: %v", req.Op, err)
 		respond(400, map[string]any{"success": false, "error": map[string]string{"code": err.Error()}})
 		return
 	}

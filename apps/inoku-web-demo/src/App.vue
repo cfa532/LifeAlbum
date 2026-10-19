@@ -835,7 +835,7 @@ async function saveProfile(){
         :setOwnerProfile({displayName:next.displayName,bio:next.bio,avatarAction:profileAvatarDataUrl.value?"keep":"remove"}));
       profile.value={...next,displayName:savedProfile.display_name,bio:savedProfile.bio,avatarDataUrl:avatarUrl(savedProfile.avatar_cid),updatedAt:Date.parse(savedProfile.updated_at)||Date.now()};
       profileAvatarFile.value=null;notify(t("Profile saved privately on your LifeDrive node."));
-  }catch{profile.value=previousProfile;profileSaveError.value=t("Your profile could not be saved on the LifeDrive node.");notify(t("Your profile could not be saved. Open your profile and try again."),6500)}
+  }catch{profile.value=previousProfile;profileSaveError.value=t("Your profile could not be saved on the LifeDrive node.");if(modal.value===null)modal.value="profile";notify(t("Your profile could not be saved. Open your profile and try again."),6500)}
   finally{profileSaving.value=false;profileSavePending.value=false}
 }
 async function signOutOwner(){fileClipboard.value=null;filesContextMenu.value=null;stopPairing();stopInvitePoll();if(!demoMode)await forgetHouseholdDevice();forgetHousehold();pairLabel.value=defaultBrowserName();pairedBinding.value=null;devices.value=[];pendingDevices.value=[];members.value=[];sharedLinks.value=[];pendingDeliveries.value=[];ownerMid.value="";ownerSession.value=null;profile.value=null;storageSettings.value=null;storageLimitGb.value="";storageRestartRequired.value=false;authState.value="required";modal.value=null;selected.value=null;clearSelection();authError.value=""}

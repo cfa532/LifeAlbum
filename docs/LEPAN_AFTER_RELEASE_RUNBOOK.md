@@ -157,6 +157,30 @@ sequence and finish section 1.2. Then rerun the same pinned installer. Do not
 republish npm, remove application versions, change the source tag, or hand a
 household node the publishing key.
 
+### 1.3a gen8's upgrade stalls while "Synchronizing the published LePan application"
+
+On October 19, 2026 gen8's installer sat at `MiMeiSync` for over 20 minutes (and its first
+attempt failed). Leither logged `pin add retry ... network no-data timeout` and connection
+resets to minipc: gen8 pulls the new app from minipc, and that path (China to Taiwan) ran at
+about 27 KB/s (1.6 MB in 60 s), while the same file came from AV1 (Hong Kong, 47.245.61.67:4801,
+which already held the new version) at about 8.7 MB/s. Measure before waiting:
+
+```bash
+# on gen8, with any CID of the app, for example the Android update package in lifedrive-release.json
+curl -q --noproxy '*' -s -m 20 -o /dev/null -w '%{speed_download} B/s\n' http://<peer>:<port>/ipfs/<cid>
+```
+
+If minipc is slow and AV1 serves the new version (`:last/lifedrive-release.json`), sync from
+AV1 first, then run the pinned installer, which finds the app already present:
+
+```bash
+./Leither mimei sync --mid FKI2uZtAp6ZjUeecxQ4PvBq4bvK -s 12D3KooWB67gACFHg8wZ3a71SzjNCRGdPyezJ7o31SexzZYumHdh
+```
+
+(`-s` names the data source peer; `mimei findprovs --mid <app>` lists peer IDs.) Stop only a
+stalled `Leither mimei sync` child, never the service. Pin retries do eventually finish, so a
+long wait is slow rather than wedged, but there is nothing to gain by waiting on the slow path.
+
 ### 1.4 Verified offline installer fallback
 
 If a node's npm connection stalls but the exact tarball has already downloaded

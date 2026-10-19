@@ -296,6 +296,18 @@ LePan-Setup-macos-arm64.pkg
 LePan-Setup-macos-x64.pkg
 ```
 
+The shared application must also be published before declaring the household
+upgrade ready. npm publication distributes installer files; household upgrades
+only synchronize the existing shared App MID and cannot publish its new code.
+Follow the publishing-node procedure in
+[the after-release runbook](LEPAN_AFTER_RELEASE_RUNBOOK.md#1-upgrading-nodes)
+using the verified immutable release archive, the existing publisher script and
+retained identity on minipc. Confirm the backup advances `last`, publication
+succeeds, and both the explicitly committed version and served
+`:last/lifedrive-release.json` report the new version. Do not restart Leither or
+ask household users to supply a publisher key. A successful npm release with an
+older published app is not an activated household upgrade.
+
 Finally, run the exact version on a non-production Leither node:
 
 ```bash

@@ -53,8 +53,15 @@ and verifies readiness. Both nodes have an active identity service as of October
 
 - **minipc** (holds the retained application publishing key): `ssh minipc` uses
   the configured public connection; `ksbox` was unreachable during the October 18
-  deployment. The upgrade also
-  republishes the application, which every other node then syncs. Check
+  deployment. The household installer only syncs the application; running its
+  upgrade here does **not** publish a new application version. Before handing out
+  a new upgrade command, verify the immutable release archive and checksum, back
+  up `~/tweet/lifeDrive/`, and copy only that archive's `lifeDrive/` contents into
+  the existing application directory. Run the existing `bash ~/tweet/lifeDrive.sh`
+  beside it, which uses the retained publishing identity without copying or
+  exposing its key. Confirm upload, backup, and publication succeed for the
+  existing shared App MID, then check both the explicitly committed version and
+  `last` before upgrading household nodes. Check
   `http://127.0.0.1:<ServicePort>/entry?aid=<app>&ver=last&entry=health` reports the new
   `server_version`.
 - **gen8** (original application publication node): use the configured `ssh gen8`

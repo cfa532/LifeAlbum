@@ -82,7 +82,7 @@ const pairedBinding=ref<HouseholdBinding|null>(null);
 const pendingDeliveries=ref<PendingDelivery[]>([]),pendingBusy=ref("");
 // Request files: an upload link, a password-protected way for someone with no
 // LifeDrive account to send files into one folder.
-const requestMaxMb=ref(100), requestMaxUploads=ref(5), requestPassword=ref(""), requestBusy=ref(false), requestAutoApprove=ref(true);
+const requestMaxMb=ref(100), requestMaxUploads=ref(5000), requestPassword=ref(""), requestBusy=ref(false), requestAutoApprove=ref(true);
 // My devices, as the phone shows it: this user's devices, requests waiting for
 // approval, and for an administrator the people on this node.
 type DeviceRow={id:string;label:string;platform:string;state:string;last_seen?:number;manage_devices?:boolean;added_at?:number;revoked_at?:number;expires_at?:number;sync_root?:string};
@@ -229,7 +229,7 @@ const createdShare=computed(()=>shares.value.find(share=>share.token===shareCrea
 // way to retry the file they had already picked.
 const linkUploadPending=computed(()=>linkUploads.value.filter(entry=>entry.status==="ready"||entry.status==="failed").length);
 const linkUploadRetry=computed(()=>linkUploadPending.value>0&&!linkUploads.value.some(entry=>entry.status==="ready"));
-const requestSettingsValid=computed(()=>Number.isInteger(requestMaxUploads.value)&&requestMaxUploads.value>0&&requestMaxUploads.value<=1000&&Number(requestMaxMb.value)>0&&Number(requestMaxMb.value)<=2048&&Date.parse(shareExpiresAt.value)>Date.now()&&requestPassword.value.length>=4&&requestPassword.value.length<=64);
+const requestSettingsValid=computed(()=>Number.isInteger(requestMaxUploads.value)&&requestMaxUploads.value>0&&requestMaxUploads.value<=5000&&Number(requestMaxMb.value)>0&&Number(requestMaxMb.value)<=2048&&Date.parse(shareExpiresAt.value)>Date.now()&&requestPassword.value.length>=4&&requestPassword.value.length<=64);
 const shareSettingsValid=computed(()=>Number.isInteger(shareMaxDownloads.value)&&shareMaxDownloads.value>0&&shareMaxDownloads.value<=10000&&Date.parse(shareExpiresAt.value)>Date.now()&&(!sharePasswordEnabled.value||(sharePassword.value.length>=4&&sharePassword.value.length<=64)));
 const activeProfile=computed(()=>profile.value??undefined);
 const ownerDisplayName=computed(()=>activeProfile.value?.displayName.trim()||ownerSession.value?.publicUsername||ownerSession.value?.deviceLabel||t("LifeDrive owner"));
@@ -1223,7 +1223,7 @@ function openNetworkShare(drive:NetworkDrive,entry:NetworkEntry){
 function toggleSharePassword(){sharePasswordEnabled.value=!sharePasswordEnabled.value;if(sharePasswordEnabled.value&&!sharePassword.value)generateSharePassword()}
 function openRequestFiles(item:Item|null){
   modalItemId.value=item?.id??null;shareExpiresAt.value=localDateTime(Date.now()+7*24*60*60*1000);
-  requestMaxMb.value=100;requestMaxUploads.value=5;requestAutoApprove.value=true;requestPassword.value="";generateRequestPassword();
+  requestMaxMb.value=100;requestMaxUploads.value=5000;requestAutoApprove.value=true;requestPassword.value="";generateRequestPassword();
   shareCreatedToken.value="";shareLink.value="";menuId.value=null;addMenu.value=false;modal.value="requestFiles";
 }
 function generateRequestPassword(){generateSharePassword();requestPassword.value=sharePassword.value}

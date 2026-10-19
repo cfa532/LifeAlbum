@@ -79,7 +79,7 @@ export default {
             <label class="field-label">{{ t("Expiry date") }}<input v-model="shareExpiresAt" type="datetime-local" :min="localDateTime(Date.now()+60000)"/></label>
             <label class="field-label">{{ t("Size limit per file (MB)") }}<input v-model.number="requestMaxMb" type="number" min="1" max="2048" inputmode="numeric"/></label>
           </div>
-          <label class="field-label">{{ t("File limit") }}<input v-model.number="requestMaxUploads" type="number" min="1" max="1000" inputmode="numeric"/></label>
+          <label class="field-label">{{ t("File limit") }}<input v-model.number="requestMaxUploads" type="number" min="1" max="5000" inputmode="numeric"/></label>
           <p class="field-help">{{ t("The link stops accepting files once this many have arrived, however many people send them. The size limit applies to each file, up to 2048 MB (2 GB).") }}<template v-if="!requestAutoApprove"> {{ t("Files wait under Needs your approval until you keep them.") }}</template></p>
           <label class="share-option"><input v-model="requestAutoApprove" type="checkbox"/><span>{{ t("Approve files automatically") }}</span></label>
           <p v-if="requestAutoApprove" class="field-help">{{ t("Files from this link go straight into the folder without waiting for your approval. Anyone with the link and password can add files, within the limits you set.") }}</p>

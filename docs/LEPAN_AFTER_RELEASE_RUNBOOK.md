@@ -297,11 +297,22 @@ The browser client is the published application. Its page is served by Leither:
 (`docs/LIFEDRIVE_REACHING_A_NODE.md`). There is no static copy to update.
 
 1. `npm run build:vue`.
-2. Back up and copy `dist/lifedrive-web/lifedrive.js` (and `index.html` if it changed) into
-   `~/tweet/lifeDrive/` on minipc, then `bash ~/tweet/lifeDrive.sh`.
-3. AV1 and the other nodes sync it. Compare the served file's checksum on minipc and AV1.
+2. Back up and copy `dist/lifedrive-web/*` (every file the build changed: the page's styles are in
+   `index.html`, the views are their own `.js` files) into `~/tweet/lifeDrive/` on minipc, then
+   `bash ~/tweet/lifeDrive.sh`. Commit and push the source first, or say the published app is ahead
+   of `origin/main`.
+3. **Publishing on minipc is the whole job.** minipc hosts the app, and every other provider node
+   (gen8, AV1) picks the new version up by itself, and the browsers and phones that load the app get
+   it from there. Do not run a manual `mimei sync` on the others or wait on them. A node on a slow
+   link (gen8 reaches minipc at about 27 KB/s) can take a while, which is normal; nothing needs
+   doing. Verify on minipc only (`:last/lifedrive-release.json` and the changed file's checksum).
 
-A staged bundle is ahead of `origin/main` until committed and released; say so.
+The sync-from-AV1 trick in 1.3a is for the node *installer*, which waits on the sync before it
+restarts anything; it is not part of a web-only change.
+
+No npm release, no tag and no node upgrade are needed for a web-only change, and none of them restarts
+a node, so a running upload or download is not interrupted. (A release is needed only when the identity
+service, the MApp's Go code or the installer changes; the version in the manifest stays as it is.)
 
 ## 3. The direct Android APK (in-app update)
 

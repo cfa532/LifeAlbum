@@ -179,7 +179,7 @@ private fun deliveryCaption(model: AppModel, row: JSONObject): String {
 
 @Composable fun ShareComposer(model: AppModel, item: DriveObject?, dismiss: () -> Unit) {
     var destination by remember { mutableStateOf(item?.path ?: "/") }; var password by remember { mutableStateOf(if (item == null) b64(randomBytes(3)) else "") }
-    var days by remember { mutableStateOf("7") }; var viewers by remember { mutableStateOf(if (item == null) "5" else "10") }; var maxMB by remember { mutableStateOf("100") }
+    var days by remember { mutableStateOf("7") }; var viewers by remember { mutableStateOf(if (item == null) "5000" else "10") }; var maxMB by remember { mutableStateOf("100") }
     var autoApprove by remember { mutableStateOf(true) }
     var createdURL by remember { mutableStateOf<String?>(null) }
     if (createdURL != null) {

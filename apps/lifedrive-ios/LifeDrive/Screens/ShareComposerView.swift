@@ -74,7 +74,7 @@ struct ShareComposerView: View {
         .navigationTitle(isUploadLink ? L("Request files") : L("Share"))
         .onAppear {
             if let destination { chosenDestination = destination }
-            if isUploadLink && password.isEmpty { maxUses = 5; generatePassword() }
+            if isUploadLink && password.isEmpty { maxUses = 5000; generatePassword() }
         }
         .interactiveDismissDisabled(publishing)
         .toolbar {

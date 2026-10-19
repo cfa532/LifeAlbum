@@ -85,7 +85,6 @@ func entryTable() map[string]entryFunc {
 		"share_create":             entryShareCreate,
 		"share_list":               entryShareList,
 		"share_revoke":             entryShareRevoke,
-		"network_share_download":   entryNetworkShareDownload,
 		"network_share":            entryNetworkShare,
 		"share_open":               entryShareOpen,
 		"ipfs_import":              entryIPFSImport,

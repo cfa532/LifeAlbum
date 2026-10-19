@@ -4,7 +4,6 @@ import (
 	"archive/zip"
 	"context"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"io"
 	"mime"
@@ -45,6 +44,10 @@ type networkDownload struct {
 
 // s.mu is held. Metadata came from an authorized, rechecked network stat.
 func (s *service) issueNetworkDownload(v map[string]string, info map[string]any) (map[string]any, error) {
+	port := s.tusPort.Load()
+	if port == 0 {
+		return nil, errors.New("lifedrive.share.unavailable")
+	}
 	if s.networkDownloads == nil {
 		s.networkDownloads = map[string]*networkDownload{}
 	}
@@ -79,10 +82,9 @@ func (s *service) issueNetworkDownload(v map[string]string, info map[string]any)
 	d.timer = time.AfterFunc(2*time.Minute, func() { cancel(); reader.CloseWithError(context.DeadlineExceeded) })
 	ticket := randomID()
 	s.networkDownloads[digest(ticket)] = d
-	result := map[string]any{"ticket": ticket, "name": name, "folder": folder, "size": size}
-	if s.photoReady {
-		result["url"] = strings.TrimRight(s.cfg.PhotoUploadURL, "/") + "/v1/network-download/" + ticket
-	}
+	// The browser builds the address from the host it already reached this node
+	// at, plus the tus-server port that carries the stream.
+	result := map[string]any{"ticket": ticket, "name": name, "folder": folder, "size": size, "port": port}
 	return result, nil
 }
 
@@ -96,8 +98,7 @@ func (s *service) checkNetworkDownload(d *networkDownload) error {
 	return err
 }
 
-// The same pull protocol serves native HTTP and the MApp's HTTP streaming
-// bridge. Backpressure never buffers the whole file. Replaying the
+// One bounded chunk at a time, so backpressure never buffers the whole file. Replaying the
 // most recently delivered offset reuses its single cached chunk.
 func (s *service) networkDownloadCall(ticket, op string, offset int64) (map[string]any, error) {
 	if len(ticket) != 43 {
@@ -356,8 +357,9 @@ func (s *service) streamNetworkFolder(d *networkDownload, share *smb2.Share, ful
 	}
 }
 
-// Also available through an existing public HTTPS listener. Attachment and
-// no-sniff headers prevent shared HTML from executing as the node's web app.
+// Served on this service's loopback listener and relayed to the receiver by the
+// node's tus-server. Attachment and no-sniff headers prevent shared HTML from
+// executing as the node's web app.
 func (s *service) networkDownloadHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method != "GET" && r.Method != "HEAD" {
 		w.WriteHeader(405)
@@ -407,20 +409,4 @@ func (s *service) networkDownloadHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-}
-
-func (s *service) networkDownloadRPC(packet string) map[string]any {
-	var v struct {
-		Ticket string `json:"ticket"`
-		Op     string `json:"op"`
-		Offset int64  `json:"offset"`
-	}
-	if len(packet) > 1024 || json.Unmarshal([]byte(packet), &v) != nil {
-		return map[string]any{"download_error": "invalid request"}
-	}
-	result, err := s.networkDownloadCall(v.Ticket, v.Op, v.Offset)
-	if err != nil {
-		return map[string]any{"download_error": "network download interrupted or expired"}
-	}
-	return result
 }

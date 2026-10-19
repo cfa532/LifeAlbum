@@ -689,11 +689,18 @@ File and folder ZIP downloads are normal attachment responses, not browser Blobs
 An authorized share operation issues a path-scoped, transient download ticket
 with a two-minute start lease. Active downloads renew a 90-second idle lease;
 there is no total file-size or transfer-duration limit. Tickets carry no SMB
-credentials or share password in their URL. The existing public native HTTPS
-listener serves `/v1/network-download/<ticket>` when available; Leither's HTTP
-entry `network_share_download` bridges the same bounded pull protocol otherwise.
-The HTTP bridge requires a response writer supporting attachment headers. No
-new public listener or port is opened. Files stream in 512 KiB chunks over one
+credentials or share password in their URL. The stream is served on this
+service's loopback listener at `/v1/network-download/<ticket>` and relayed to the
+receiver by the node's companion tus-server at `/lifedrive/download/<ticket>`
+(`TweetWeb/tus-server/lifedriveRoutes.js`), on the tus-server's existing public
+port: no certificate, no new public listener, and no data through Leither or
+JavaScript. The service finds that port by itself (`<Leither root>/tus-server/port`,
+then 8010, then 3000) and accepts a port only when `/lifedrive/ready` answers, so
+an older tus-server never enables sharing. It re-probes every 20 seconds; while no
+tus-server qualifies, `network.list` reports `live_shares: false` (the web client
+disables **Share**), new network shares are refused, and download tickets are not
+issued. Downloads are plain HTTP, so the body is not encrypted in transit.
+Files stream in 512 KiB chunks over one
 persistent SMB session, with pipe backpressure, version checks and authorization
 checks on each chunk. Attachment, no-sniff, no-store and no-referrer headers
 protect downloads. Progress and cancellation belong to the download manager.

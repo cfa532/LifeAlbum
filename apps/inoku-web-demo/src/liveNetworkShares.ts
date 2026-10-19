@@ -1,7 +1,7 @@
 import { householdCall } from "./householdClient";
 import { randomId, runPublic, sharePasswordDigest, viewerToken, type ShareRecordRemote } from "./leitherClient";
 import type { NetworkEntry } from "./networkDrives";
-import { nodeUrl, LIFEDRIVE_APP_ID, LIFEDRIVE_APP_VERSION } from "./leitherRuntime";
+import { nodeUrl } from "./leitherRuntime";
 import { t } from "./i18n";
 
 export async function createNetworkShare(id:string,path:string,kind:string,expiresAt:string,maxViewers:number,password:string) {
@@ -24,15 +24,12 @@ export function liveShareClient(token:string,password:string) {
  }
  return {
   async download(entry:NetworkEntry,signal?:AbortSignal){
-   const result=await call<{ticket:string;name:string;url?:string}>("download",{path:entry.path,version:entry.folder?"":entry.version},signal);
-   // Prefer the node's native attachment endpoint. Older node deployments can
-   // bridge the same bounded stream through Leither's HTTP entry, never JS.
-   const url=new URL(result.url||`${nodeUrl()}/entry`);
-   if(url.protocol!=="http:"&&url.protocol!=="https:")throw new Error("Invalid download address");
-   if(!result.url){
-    url.searchParams.set("aid",LIFEDRIVE_APP_ID);url.searchParams.set("ver",LIFEDRIVE_APP_VERSION);
-    url.searchParams.set("entry","network_share_download");url.searchParams.set("api_version","1");url.searchParams.set("ticket",result.ticket);
-   }
+   const result=await call<{ticket:string;name:string;port:number}>("download",{path:entry.path,version:entry.folder?"":entry.version},signal);
+   // The node's tus-server relays the stream on its own port, on the host this
+   // page already reached the node at. Nothing passes through JavaScript.
+   const url=new URL(nodeUrl());
+   if(url.protocol!=="http:"&&url.protocol!=="https:"||!Number.isInteger(result.port)||result.port<1||result.port>65535)throw new Error("Invalid download address");
+   url.port=String(result.port);url.pathname=`/lifedrive/download/${encodeURIComponent(result.ticket)}`;url.search="";url.hash="";
    return {url:url.href,name:result.name};
   },
   async stat(path:string,signal?:AbortSignal){return call<{folder:boolean;size:number;version:string}>("stat",{path},signal)},

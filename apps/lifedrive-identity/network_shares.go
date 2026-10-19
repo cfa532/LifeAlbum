@@ -23,6 +23,10 @@ func (s *service) networkShareConnected(r *managedShare) bool {
 // Caller holds s.mu; SMB work releases it. All authority is checked again after I/O.
 func (s *service) createNetworkShare(u *user, d *device, v map[string]string) (map[string]any, error) {
 	token := v["token"]
+	// Shared network content is downloaded through the node's tus-server.
+	if s.tusPort.Load() == 0 {
+		return nil, errors.New("lifedrive.share.unavailable")
+	}
 	if !shareToken(token) {
 		return nil, errors.New("lifedrive.share.invalid_token")
 	}

@@ -11,7 +11,6 @@ import (
 // The endpoint is fixed to this node. The helper supplies Leither's Hprose
 // transport without importing network packages into the interpreter.
 type householdStub struct {
-	HouseholdNetworkDownload func(string) (string, error)                 `timeout:"120000"`
 	HouseholdNetworkShare    func(string) (string, error)                 `timeout:"60000"`
 	HouseholdShareOpen       func(string, string, string) (string, error) `timeout:"60000"`
 	HouseholdInfo            func() (string, error)                       `timeout:"5000"`

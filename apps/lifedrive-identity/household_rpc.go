@@ -73,15 +73,6 @@ func (s *service) householdRPC() http.Handler {
 	rpc.AddFunction(func(ctx context.Context, packet string) (string, error) {
 		touch(ctx)
 		defer touch(ctx)
-		if len(packet) == 0 || len(packet) > 1024 {
-			return "", errors.New("invalid download request")
-		}
-		data, err := json.Marshal(s.networkDownloadRPC(packet))
-		return string(data), err
-	}, "HouseholdNetworkDownload")
-	rpc.AddFunction(func(ctx context.Context, packet string) (string, error) {
-		touch(ctx)
-		defer touch(ctx)
 		select {
 		case slots <- struct{}{}:
 		default:

@@ -21,6 +21,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -51,7 +52,8 @@ type config struct {
 	IsolatedUpstream bool `json:"isolated_upstream"`
 }
 type service struct {
-	photoReady  bool // guarded by mu once the listener starts
+	photoReady  bool         // guarded by mu once the listener starts
+	tusPort     atomic.Int32 // port of the companion tus-server that carries network-drive downloads; 0 when none
 	tunnelKey   *ecdh.PrivateKey
 	mu          sync.Mutex
 	cfg         config
@@ -342,6 +344,7 @@ func start(path string, issue bool, reviewName string, recoveryUser ...string) e
 		defer photoServer.Close()
 	}
 	go s.catalogWorker()
+	go s.tusWatcher()
 	go s.expireShares()
 	go s.sweepLinkUploads()
 	mux := http.NewServeMux()

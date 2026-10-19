@@ -4735,7 +4735,7 @@ button:disabled {
   max-width: 100%;
   overflow: hidden;
   border-radius: 12px;
-  background: #1c231f;
+  background: #fff;
   cursor: grab;
   touch-action: none;
   user-select: none;

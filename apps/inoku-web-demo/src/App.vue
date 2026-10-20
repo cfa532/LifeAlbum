@@ -10,6 +10,7 @@ import {
 } from "lucide-vue-next";
 import { deleteFileBlob, getFileBlob, LIFEDRIVE_APP_ID, loadDriveState, putFileBlob, saveDriveState } from "./driveStorage";
 import { forgetHousehold, isNodeId, linkedNodeId, needsPlainHTTP, nodeUrl } from "./leitherRuntime";
+import { browserImageBlob, needsImageConversion } from "./imagePreview";
 import { CancelledUpload, confirmUploadCancellation, type UploadCancellationTicket, type UploadCancellationResult, fetchNodeFile, copyBackupToFiles, copyOnLeither, createShareOnLeither, fileContentUrl, uploadOverLink, openShare as resolveShareToken, openShareOnNode, shareContentUrl, createFolderOnLeither, getLeitherHealth, getOwnerProfile, getStorageSettings, LEITHER_NODE_URL, listLeitherObjects, searchLeither, listLeitherTrash, listSharesOnLeither, moveOnLeither, pinSharedFile, purgeOnLeither, readFromLeither, restoreOnLeither, revokeShareOnLeither, setOwnerProfile, setStorageMax, trashOnLeither, videoPoster, type RemoteObject, type ShareRecordRemote, type StorageArea, type StorageSettings, uploadProfileAvatar, uploadToLeither, randomId, listPendingDeliveries, acceptPendingDelivery, rejectPendingDelivery, type PendingDelivery } from "./leitherClient";
 import { beginBrowserPairing, finishBrowserPairing, forgetHouseholdDevice, householdBinding, householdCall, loadHousehold, HouseholdSessionEnded, householdGeneration, householdScope, ContentChanged, startNodeConnection, type HouseholdBinding } from "./householdClient";
 import { finishOpenTrace, traceStep } from "./openTrace";
@@ -333,6 +334,11 @@ function activate(item:Item){item.kind==="folder"?openFolder(item):openPreview(i
 function releasePreviewUrl(){if(previewUrl.value){releaseObjectUrl(previewUrl.value);previewUrl.value=""}previewText.value=null;previewError.value=""}
 function releaseBackupPreviewUrl(){releaseObjectUrl(backupPreviewUrl.value);backupPreviewUrl.value=""}
 function stopPreviewWork(){previewRun.value++;previewPreload?.abort();previewPreload=undefined;previewPreloadStarted=false}
+// Only display URLs are converted; downloads and synced originals keep their bytes.
+async function displayContentUrl(object:RemoteObject,area:StorageArea="files",requireRanges=false){
+  if(!needsImageConversion(object.display_name,object.media_type))return fileContentUrl(object,area,requireRanges);
+  return URL.createObjectURL(await browserImageBlob(await readFromLeither(object,area),object.display_name));
+}
 function remotePreviewSource(object:RemoteObject,area:StorageArea):PreviewSource{
   return {
     key:JSON.stringify([householdScope(),householdGeneration(),area,object.path,object.content_id||object.modified_at,object.plaintext_size]),
@@ -343,7 +349,7 @@ function remotePreviewSource(object:RemoteObject,area:StorageArea):PreviewSource
       if(!response.ok)throw new Error("preview.preload_failed");
       const blob=await response.blob();
       if(blob.size!==Number(object.plaintext_size))throw new Error("preview.incomplete_read");
-      return object.media_type?blob.slice(0,blob.size,object.media_type):blob;
+      return browserImageBlob(object.media_type?blob.slice(0,blob.size,object.media_type):blob,object.display_name);
     },
   };
 }
@@ -420,7 +426,7 @@ async function refreshThumbnails(){
   // An image is its own cover, streamed from the drive, so images show first.
   for(const item of visible.filter(item=>item.kind==="image")){
     if(run!==thumbnailRun)return;
-    try{const url=await fileContentUrl(remoteObjects.value[item.remoteId!]);if(run!==thumbnailRun)return;thumbnailUrls.value[item.id]=url}catch{/* the file icon stays */}
+    try{const url=await displayContentUrl(remoteObjects.value[item.remoteId!]);if(run!==thumbnailRun){releaseObjectUrl(url);return}releaseObjectUrl(thumbnailUrls.value[item.id]??"");thumbnailUrls.value[item.id]=url}catch{/* the file icon stays */}
   }
   // A video's cover is drawn by the node, never by downloading the video here.
   // The node answers "pending" while it makes one; ask again after the delay it
@@ -474,10 +480,10 @@ async function openPreview(item:Item,direction=1){
     if(remote&&!isTextFile(item)){
       if(nodeConnection.value==="offline")void checkNode();
       try{
-        const url=await fileContentUrl(remote,"files",item.kind==="video");
-        if(!current())return;
-        if(item.kind==="image")await loadImage(url);
-        if(current()){previewUrl.value=url;if(item.kind==="image")void preloadNextMedia(run)}
+        const url=await displayContentUrl(remote,"files",item.kind==="video");
+        if(!current()){releaseObjectUrl(url);return}
+        try{if(item.kind==="image")await loadImage(url)}catch(error){releaseObjectUrl(url);throw error}
+        if(current()){previewUrl.value=url;if(item.kind==="image")void preloadNextMedia(run)}else releaseObjectUrl(url)
       }catch(error){
         if(!current())return;
         const blob=item.blobId?await getFileBlob(item.blobId):null;
@@ -721,7 +727,7 @@ function reconcileContentReset(){
   for(const item of items.value)if(item.blobId&&!known.has(item.id))recovered.value.push({...item,remoteId:undefined,parentId:null,trashedAt:null,trashPath:undefined,protected:false,detail:t("Saved in this browser before the drive changed")});
   items.value=[];shares.value=[];remoteObjects.value={};sharedLinks.value=[];pendingDeliveries.value=[];
   folderListingRun++;searchListingRun++;folderChoicesRun++;trashListingRun++;syncedRun++;contentSearchRun++;thumbnailRun++;
-  syncedFolders.value=[];backupTrash.value=[];syncedObjects.value=[];syncedPath.value="";syncedThumbs.value={};
+  syncedFolders.value=[];backupTrash.value=[];syncedObjects.value=[];syncedPath.value="";for(const url of Object.values(syncedThumbs.value))releaseObjectUrl(url);syncedThumbs.value={};
   folderId.value=null;selected.value=null;modal.value=null;modalItemId.value=null;backupPreview.value=null;clearSelection();releasePreviewUrl();
   cacheScope=scope;cacheGeneration=generation;
   saveDriveState({version:4,contentScope:scope,contentGeneration:generation,recovered:recovered.value,items:[],transfers:transfers.value,shares:[],profiles:{}});
@@ -1570,13 +1576,13 @@ async function openSynced(path:string,title=syncedTitle.value){
   }catch{if(run===syncedRun)syncedError.value=t("This backup folder could not be loaded.")}
   finally{if(run===syncedRun)syncedListing.value=false}
 }
-// The same covers as Files: an image is its own cover, and a video's is drawn by
+// The same covers as Files: HEIC photos get a browser-readable copy; video covers are drawn by
 // the node, asked again a few rounds while it answers "pending".
 async function loadSyncedThumbnails(run:number){
   const media=syncedObjects.value.filter(object=>!syncedThumbs.value[object.path]&&["image","video"].includes(remoteKind(object.kind)));
   for(const object of media.filter(object=>remoteKind(object.kind)==="image")){
     if(run!==syncedRun)return;
-    try{const url=await fileContentUrl(object,"backups");if(run!==syncedRun)return;syncedThumbs.value[object.path]=url}catch{/* the file icon stays */}
+    try{const url=await displayContentUrl(object,"backups");if(run!==syncedRun){releaseObjectUrl(url);return}syncedThumbs.value[object.path]=url}catch{/* the file icon stays */}
   }
   let waiting=media.filter(object=>remoteKind(object.kind)==="video");
   for(let round=0;round<4&&waiting.length;round++){
@@ -1607,10 +1613,10 @@ async function openBackupObject(object:RemoteObject,direction=1){
   // With a cover the preview stays open on it, and a failed load is a notice.
   try{
     if(nodeConnection.value==="offline")void checkNode();
-    const url=await fileContentUrl(object,"backups",remoteKind(object.kind)==="video");
-    if(!current())return;
-    if(remoteKind(object.kind)==="image")await loadImage(url);
-    if(current()){backupPreviewUrl.value=url;if(remoteKind(object.kind)==="image")void preloadNextMedia(run)}
+    const url=await displayContentUrl(object,"backups",remoteKind(object.kind)==="video");
+    if(!current()){releaseObjectUrl(url);return}
+    try{if(remoteKind(object.kind)==="image")await loadImage(url)}catch(error){releaseObjectUrl(url);throw error}
+    if(current()){backupPreviewUrl.value=url;if(remoteKind(object.kind)==="image")void preloadNextMedia(run)}else releaseObjectUrl(url)
   }catch{if(!current())return;videoLoading.value=false;if(!backupPoster(object))modal.value=null;notify(backupPoster(object)?t("The full picture could not be loaded from LifeDrive."):t("This backup could not be opened."))}
 }
 async function downloadBackup(object:RemoteObject){
@@ -1816,7 +1822,7 @@ onMounted(()=>{
   addEventListener("keydown",keydown);addEventListener("hashchange",openSharedItem);addEventListener("beforeunload",warnBeforeUnload);document.addEventListener("visibilitychange",retryPendingCancellations);retryPendingCancellations();
   void openSharedItem();
   if(!shareVisit.value){void loadInstalledVersion();void loadOfficialVersion();void bootstrapOwner()}
-});onBeforeUnmount(()=>{stopPreviewWork();previewCache.clear();releaseBackupPreviewUrl();stopNodeConnection();removeEventListener("lifedrive-node-recovered",nodeRecovered);removeEventListener("lifedrive-content-reset",contentResetEvent);thumbnailRun++;contentSearchRun++;stopPairing();removeEventListener("keydown",keydown);removeEventListener("hashchange",openSharedItem);removeEventListener("beforeunload",warnBeforeUnload);document.removeEventListener("visibilitychange",retryPendingCancellations);if(toastTimer)clearTimeout(toastTimer);if(itemClickTimer)clearTimeout(itemClickTimer);releasePreviewUrl();for(const url of Object.values(thumbnailUrls.value))URL.revokeObjectURL(url)});
+});onBeforeUnmount(()=>{stopPreviewWork();previewCache.clear();releaseBackupPreviewUrl();stopNodeConnection();removeEventListener("lifedrive-node-recovered",nodeRecovered);removeEventListener("lifedrive-content-reset",contentResetEvent);thumbnailRun++;contentSearchRun++;stopPairing();removeEventListener("keydown",keydown);removeEventListener("hashchange",openSharedItem);removeEventListener("beforeunload",warnBeforeUnload);document.removeEventListener("visibilitychange",retryPendingCancellations);if(toastTimer)clearTimeout(toastTimer);if(itemClickTimer)clearTimeout(itemClickTimer);releasePreviewUrl();for(const url of [...Object.values(thumbnailUrls.value),...Object.values(syncedThumbs.value)])releaseObjectUrl(url)});
 
 // The lazily loaded views (src/views) draw with this app's state. Refs are unwrapped by the view's
 // setup, so a template reads and writes them as it did here; plain `let` bindings go through accessors.
@@ -1994,7 +2000,7 @@ provide("lifedrive-app", {
     <aside v-if="selected" class="details-drawer" :aria-label="t(&quot;File details&quot;)"><div class="drawer-header"><span>{{ t("Details") }}</span><button class="icon-button" :aria-label="t(&quot;Close details&quot;)" @click="selected=null"><X :size="19"/></button></div><div class="detail-preview" :class="[selected.accent,fileVisualClass(selected.name,selected.kind,selected.mimeType)]" :data-file-badge="fileBadge(selected.name,selected.kind,selected.mimeType)"><img v-if="thumbnailUrls[selected.id]" :src="thumbnailUrls[selected.id]" :alt="selected.name"/><component v-else :is="fileIcon(selected.name,selected.kind,selected.mimeType)" :size="68"/><span v-if="['video','audio'].includes(selected.kind)" class="media-cover-play large"><Play :size="25" fill="currentColor"/></span></div><div class="drawer-body"><div class="detail-title"><component :is="fileIcon(selected.name,selected.kind,selected.mimeType)" :size="22"/><h2>{{selected.name}}</h2></div><p>{{selected.detail}}</p><div class="drawer-actions"><button v-if="selected.kind==='folder'" @click="openFolder(selected)"><Folder :size="17"/>{{ t("Open") }}</button><button v-else @click="openPreview(selected)"><Play :size="17"/>{{ t("Preview") }}</button><button v-if="selected.kind!=='folder'" @click="download(selected)"><Download :size="17"/>{{ t("Download") }}</button><button @click="openShare(selected)"><Link2 :size="17"/>{{ t("Share") }}</button><button :aria-label="t(&quot;More file actions&quot;)" @click.stop="menuId=menuId===selected.id?null:selected.id"><MoreHorizontal :size="17"/></button></div><div v-if="menuId===selected.id" class="drawer-action-list" @click.stop="menuId=null"><button @click="openRename(selected)">{{ t("Rename") }}</button><button @click="openMove(selected)">{{ t("Move") }}</button><button @click="copyItem(selected)">{{ t("Copy") }}</button><button class="danger-menu-item" @click="trashItem(selected)">{{ t("Move to Trash") }}</button></div><dl><div><dt>{{ t("Kind") }}</dt><dd>{{t(selected.kind)}}</dd></div><div><dt>{{ t("Size") }}</dt><dd>{{selected.size}}</dd></div><div><dt>{{ t("Modified") }}</dt><dd>{{selected.modified}}</dd></div><div><dt>{{ t("Location") }}</dt><dd>{{itemLocation(selected)}}</dd></div></dl><button class="advanced-button" @click="modal='info'">{{ t("Advanced details") }}<ChevronDown :size="15"/></button></div></aside>
 
     <Modals v-if="modal"/>
-    <Transition name="toast"><div v-if="toast||folderTask" class="toast-message"><Check :size="20"/>{{toast}}<button v-if="folderTask" class="toast-cancel" @click="cancelFolderTask">{{ t("Cancel") }}</button></div></Transition>
+    <Transition name="toast"><div v-if="toast||folderTask" class="toast-message"><Check :size="20"/>{{toast}}<button v-if="folderTask" class="toast-cancel" :aria-label="t('Cancel')" :title="t('Cancel')" @click="cancelFolderTask"><X :size="18" aria-hidden="true"/></button></div></Transition>
     <nav class="mobile-bottom-nav"><button v-for="n in nav" :key="n.id" :class="{active:activeView===n.id}" @click="n.id==='files'?goHome():go(n.id)"><component :is="n.icon" :size="19"/><span>{{n.label}}</span></button></nav>
   </div>
 </template>

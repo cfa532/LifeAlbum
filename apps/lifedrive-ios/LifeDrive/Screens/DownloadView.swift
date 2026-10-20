@@ -74,7 +74,10 @@ struct DownloadView: View {
                     .nodeOfflineBar()
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) {
-                            Button(failure == nil ? L("Cancel") : L("Close")) { dismiss() }
+                            Button { dismiss() } label: {
+                                Image(systemName: "xmark")
+                            }
+                                .accessibilityLabel(failure == nil ? L("Cancel") : L("Close"))
                                 .disabled(savingToPhotos)
                         }
                     }

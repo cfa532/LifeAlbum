@@ -236,7 +236,7 @@ onBeforeUnmount(() => { if(entryClickTimer)clearTimeout(entryClickTimer);documen
       </div>
       <button v-if="drive" :disabled="batchBusy||!!busy" class="secondary-button" @click="leave">{{ t("Network drives") }}</button>
     </div>
-    <p v-if="busy" class="field-help" role="status">{{ busy }} <button v-if="downloadTask" class="text-button" @click="downloadTask.abort()">{{ t("Cancel") }}</button></p>
+    <p v-if="busy" class="field-help" role="status">{{ busy }} <button v-if="downloadTask" class="icon-button" :aria-label="t('Cancel')" :title="t('Cancel')" @click="downloadTask.abort()"><X :size="18" aria-hidden="true"/></button></p>
 
     <template v-if="!drive">
       <p v-if="drivesError" class="capacity-error" role="alert">{{ drivesError }}</p>

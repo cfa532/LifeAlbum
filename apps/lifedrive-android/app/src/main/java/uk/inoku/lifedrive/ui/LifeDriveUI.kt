@@ -116,7 +116,7 @@ import java.io.File
                     if (foreground) {
                         CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                         Text(model.transfer, Modifier.weight(1f).padding(horizontal = 12.dp), style = MaterialTheme.typography.bodySmall)
-                        TextButton(onClick = model::cancel) { Text(L("Cancel")) }
+                        IconButton(onClick = model::cancel) { Icon(Icons.Outlined.Close, L("Cancel")) }
                     } else if (upload != null) {
                         Column(Modifier.weight(1f).clickable(role = Role.Button, onClickLabel = L("Upload details")) { showingUploads = true }
                             .padding(end = 12.dp)) {

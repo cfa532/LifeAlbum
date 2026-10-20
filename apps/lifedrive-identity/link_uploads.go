@@ -29,9 +29,11 @@ import (
 // the link when it lands. See docs/LIFEDRIVE_PENDING_DELIVERIES.md.
 
 const (
-	pendingRoot           = "/.lifedrive-pending"
-	maxUploadLinkBytes    = int64(2048) << 20
-	linkUploadIdleSeconds = 1800
+	pendingRoot        = "/.lifedrive-pending"
+	maxUploadLinkBytes = int64(2048) << 20
+	// How long a transfer may sit idle before its staged bytes are released, so an interrupted upload
+	// can be picked up again the next day.
+	linkUploadIdleSeconds = 24 * 60 * 60
 	maxLinkUploads        = 16
 	// A delivery nobody keeps or discards is discarded after this long.
 	deliveryRetentionSeconds = 30 * 24 * 60 * 60

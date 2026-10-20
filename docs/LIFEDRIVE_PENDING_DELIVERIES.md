@@ -134,7 +134,10 @@ in `apps/lifedrive-identity/link_uploads.go`, with the same rules:
 - A delivery left unkept for 30 days is discarded, exactly as Discard would.
   Leither's listings carry no file times, so the service records each arrival in
   its state; `pending_list` reports `discard_at` and both clients show the date.
-- A transfer idle for 30 minutes releases its staging object. Transfers in
-  progress are saved in the service state, and a restart releases them all,
-  because their write handles belonged to the previous process. The clean-up
-  runs every minute, not only when another visitor call arrives.
+- A transfer idle for 24 hours releases its staging object. Transfers in
+  progress are saved in the service state, and a restart keeps them: the write
+  handle belonged to the previous process, so the next `link_upload_begin` for the
+  same file key reopens the staged bytes and answers `next_offset`. The clean-up
+  runs every minute, not only when another visitor call arrives. At most 16
+  transfers are held at once, so a transfer that is abandoned holds a slot until
+  its 24 hours end.

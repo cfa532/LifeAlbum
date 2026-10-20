@@ -20,10 +20,10 @@ import (
 
 const (
 	// A ticket is for one selected file or folder. It can be used to start for five minutes after it is
-	// issued, and afterwards for six hours after its last request, which is what lets a download that
+	// issued, and afterwards for 24 hours after its last request, which is what lets a download that
 	// broke off continue. Every request, and every chunk, still checks the share.
 	networkDownloadStartSeconds  = 300
-	networkDownloadResumeSeconds = 6 * 3600
+	networkDownloadResumeSeconds = 24 * 3600
 	maxNetworkDownloads          = 16
 	maxNetworkDownloadStreams    = 3
 )

@@ -1,6 +1,6 @@
 {
   "product": "LifeDriveServerApp",
-  "version": "0.7.81",
+  "version": "0.7.82",
   "releasedAt": "2026-10-20",
   "command": "npx --yes @inoku/lepan@latest --upgrade",
   "androidUpdate": {

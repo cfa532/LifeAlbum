@@ -687,7 +687,7 @@ trying to pin a nonexistent IPFS snapshot.
 
 File and folder ZIP downloads are normal attachment responses, not browser Blobs.
 An authorized share operation issues a path-scoped download ticket, valid for five
-minutes to start and then for six hours after its last request, so a download that
+minutes to start and then for 24 hours after its last request, so a download that
 broke off can continue; there is no total file-size or transfer-duration limit, and
 every request and chunk rechecks the share. Tickets live in memory, so restarting the
 service (a node upgrade) ends them. Tickets carry no SMB

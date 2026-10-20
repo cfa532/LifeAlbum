@@ -1513,5 +1513,11 @@
   "Choose folder": "フォルダを選択",
   "That folder has no files to send.": "このフォルダには送信できるファイルがありません。",
   "This folder has {0} files, but this link accepts only {1} more.": "このフォルダには {0} 件のファイルがありますが、このリンクはあと {1} 件しか受け付けません。",
-  "Target folder:": "保存先フォルダ："
+  "Target folder:": "保存先フォルダ：",
+  "{0} waiting · {1} failed": "{0} 件待機中 · {1} 件失敗",
+  "Paused. Retry to continue; completed files are skipped.": "一時停止中です。再試行すると完了済みのファイルをスキップして続行します。",
+  "Pause after this file": "このファイルの完了後に一時停止",
+  "{0} files delivered. Completed files are skipped when you retry.": "{0} 件の配信を確認しました。再試行時に完了済みのファイルはスキップされます。",
+  "Sent as {0}.": "{0} として送信しました。",
+  "Showing the next {0} of {1} remaining files": "残り {1} 件のうち次の {0} 件を表示"
 }

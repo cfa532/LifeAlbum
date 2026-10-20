@@ -152,7 +152,7 @@ const linkUploadPassword=ref("");
 // parallel array the list used to need, so removing a row cannot desynchronise
 // rows from files.
 type LinkUpload={file:File;name:string;dir?:string;size:number;status:"ready"|"sending"|"failed";progress:number;detail:string;controller?:AbortController;saving?:boolean;transferId?:string};
-const linkUploads=ref<LinkUpload[]>([]), linkUploadBusy=ref(false);
+const linkUploads=ref<LinkUpload[]>([]), linkUploadBusy=ref(false), linkUploadPaused=ref(false);
 // A share link is a visitor surface, not a way into the drive. This flag selects
 // the share-only view, so the owner's app shell is never rendered behind it.
 const shareVisit=ref(isShareRequest());
@@ -228,8 +228,10 @@ const createdShare=computed(()=>shares.value.find(share=>share.token===shareCrea
 // Failed rows count as pending: otherwise a failure emptied the queue, the send
 // button disappeared, and the sender was dropped back to "Choose files" with no
 // way to retry the file they had already picked.
+const visibleLinkUploads=computed(()=>linkUploads.value.slice(0,100));
+const linkUploadWaiting=computed(()=>linkUploads.value.filter(row=>row.status==="ready").length), linkUploadFailed=computed(()=>linkUploads.value.filter(row=>row.status==="failed").length);
 const linkUploadPending=computed(()=>linkUploads.value.filter(entry=>entry.status==="ready"||entry.status==="failed").length);
-const linkUploadRetry=computed(()=>linkUploadPending.value>0&&!linkUploads.value.some(entry=>entry.status==="ready"));
+const linkUploadRetry=computed(()=>linkUploadPending.value>0&&(linkUploadPaused.value||!linkUploads.value.some(entry=>entry.status==="ready")));
 const requestSettingsValid=computed(()=>Number.isInteger(requestMaxUploads.value)&&requestMaxUploads.value>0&&requestMaxUploads.value<=5000&&Number(requestMaxMb.value)>0&&Number(requestMaxMb.value)<=2048&&Date.parse(shareExpiresAt.value)>Date.now()&&requestPassword.value.length>=4&&requestPassword.value.length<=64);
 const shareSettingsValid=computed(()=>Number.isInteger(shareMaxDownloads.value)&&shareMaxDownloads.value>0&&shareMaxDownloads.value<=10000&&Date.parse(shareExpiresAt.value)>Date.now()&&(!sharePasswordEnabled.value||(sharePassword.value.length>=4&&sharePassword.value.length<=64)));
 const activeProfile=computed(()=>profile.value??undefined);
@@ -1350,31 +1352,33 @@ async function resolveShare(password:string){
 function chooseLinkUploads(event:Event){
   const input=event.target as HTMLInputElement;
   if(linkUploadBusy.value)return;
-  for(const file of [...(input.files??[])]){
+  for(const file of [...(input.files??[])].sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}))){
+    if(linkUploads.value.some(row=>row.name===file.name&&row.size===file.size&&row.file.lastModified===file.lastModified))continue;
     linkUploads.value.push({file:markRaw(file),name:file.name,size:file.size,status:"ready",progress:0,detail:t("Ready to send")});
   }
+  linkUploads.value.sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}));
   input.value="";
 }
 // A chosen folder is sent file by file with the folder each one sat in, so the owner gets the structure
-// back. Hidden files (.DS_Store and the like) are left out. A folder that would use more of the link than
-// it has left is refused whole rather than arriving partly.
+// back. Hidden files (.DS_Store and the like) are left out. Re-selecting a folder
+// is allowed: the node recognizes completed files before spending remaining quota.
 function chooseLinkFolder(event:Event){
   const input=event.target as HTMLInputElement;
   if(linkUploadBusy.value)return;
-  const chosen=[...(input.files??[])].filter(file=>!file.name.startsWith("."));
+  const chosen=[...(input.files??[])].filter(file=>!(file.webkitRelativePath||file.name).split("/").some(part=>part.startsWith("."))).sort((a,b)=>(a.webkitRelativePath||a.name).localeCompare(b.webkitRelativePath||b.name,undefined,{numeric:true}));
   input.value="";
   if(!chosen.length){notify(t("That folder has no files to send."));return}
-  const visitor=sharedVisitor.value,left=visitor?visitor.maxViewers-visitor.viewersUsed-linkUploads.value.length:chosen.length;
-  if(chosen.length>left){notify(t("This folder has {0} files, but this link accepts only {1} more.",chosen.length,Math.max(0,left)),6500);return}
   for(const file of chosen){
     const relative=file.webkitRelativePath||file.name,dir=relative.includes("/")?relative.slice(0,relative.lastIndexOf("/")):"";
+    if(linkUploads.value.some(row=>row.name===relative&&row.size===file.size&&row.file.lastModified===file.lastModified))continue;
     linkUploads.value.push({file:markRaw(file),name:relative,dir,size:file.size,status:"ready",progress:0,detail:t("Ready to send")});
   }
+  linkUploads.value.sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}));
 }
 function removeLinkUpload(index:number){
   const row=linkUploads.value[index];if(!row)return;
   if(row.saving)return;
-  if(row.transferId&&row.controller){cancelUpload(row.transferId);return}
+  if(row.transferId){cancelUpload(row.transferId);if(row.controller)return}
   linkUploads.value.splice(index,1);
 }
 async function sendLinkUploads(){
@@ -1382,11 +1386,12 @@ async function sendLinkUploads(){
   // Pressing the button again is a retry, so failed rows become sendable first.
   for(const row of linkUploads.value)if(row.status==="failed"){row.status="ready";row.progress=0;row.detail=t("Ready to send")}
   if(!linkUploads.value.some(row=>row.status==="ready"))return;
-  linkUploadBusy.value=true;
+  linkUploadBusy.value=true;linkUploadPaused.value=false;
   const sent:string[]=[];
   // Each pass takes the next ready row. A row either leaves the list on success
   // or becomes "failed", so this always terminates.
   for(;;){
+    if(linkUploadPaused.value)break;
     const row=linkUploads.value.find(entry=>entry.status==="ready");
     if(!row)break;
     row.status="sending";row.detail=t("Sending");row.progress=0;
@@ -1394,11 +1399,11 @@ async function sendLinkUploads(){
     const transfer:Transfer={id:`t_${randomId()}`,name:row.name,kind:fileKind(row.name,row.file.type),status:"active",progress:0,detail:t("Sending")};
     row.transferId=transfer.id;transfers.value.unshift(transfer);uploadControllers.set(transfer.id,controller);
     try{
-      const stored=await uploadOverLink(row.file,activeShareToken.value,linkUploadPassword.value,progress=>{row.progress=progress;updateTransfer(transfer.id,{progress})},controller.signal,{
+      const stored=await uploadOverLink(row.file,activeShareToken.value,linkUploadPassword.value,progress=>{row.progress=progress;if(progress<100){row.saving=false;row.detail=t("Sending")}updateTransfer(transfer.id,{progress,saving:row.saving,detail:row.detail})},controller.signal,{
         checkpoint:ticket=>updateTransfer(transfer.id,{cancellation:{...ticket}}),
         saving:()=>{controller.signal.throwIfAborted();row.saving=true;row.detail=t("Upload is complete. The server is saving the file.");updateTransfer(transfer.id,{saving:true,detail:row.detail})},
       },row.dir);
-      updateTransfer(transfer.id,{status:"complete",progress:100,saving:false,cancellation:undefined,detail:t("Sent as {0}. It is waiting for the owner to accept it.",stored.display_name)});
+      updateTransfer(transfer.id,{status:"complete",progress:100,saving:false,cancellation:undefined,detail:stored.held_for_owner?t("Sent as {0}. It is waiting for the owner to accept it.",stored.display_name):t("Sent as {0}.",stored.display_name)});
       sent.push(stored.display_name);
       // A delivered file leaves the list: the toast reports it, and what remains
       // on screen is only what still needs the sender's attention.
@@ -1415,17 +1420,17 @@ async function sendLinkUploads(){
       row.detail=code.includes("already_sent")?t("You have already sent a file with this name"):
         code.includes("too_large")?t("Too large for this link (max {0})", formatSize(sharedVisitor.value?.maxBytes??0)):
         code.includes("exhausted")?t("This link has reached its file limit"):
-        code.includes("expired")?t("This link has expired"):
+        code.includes("share.expired")?t("This link has expired"):
         code.includes("password")?t("This link no longer accepts this password"):
-        t("LifeDrive could not accept this file");
+        `${t("LifeDrive could not accept this file")}${code?` (${code})`:""}`;
       updateTransfer(transfer.id,{status:"failed",saving:false,detail:row.detail});
+      // Stop on the first failure instead of flooding every remaining file.
+      linkUploadPaused.value=true;
     }finally{uploadControllers.delete(transfer.id);row.controller=undefined;row.saving=false}
   }
   linkUploadBusy.value=false;
   if(sent.length){
-    // The file is held for the owner now, not filed. Saying "sent" and nothing
-    // else would leave the sender expecting it to be there already.
-    notify(sent.length===1?t("Sent as {0}. It is waiting for the owner to accept it.", sent[0]):t("{0} files sent. They are waiting for the owner to accept them.", sent.length),6000);
+    notify(t("{0} files delivered. Completed files are skipped when you retry.",sent.length),6000);
   }
 }
 // ---- Needs your approval---------------------------------------------------------
@@ -1886,8 +1891,9 @@ provide("lifedrive-app", {
         </template>
         <template v-else-if="sharedVisitor&&sharedVisitor.kind==='upload'">
           <p class="field-help">{{ t("Up to {0} per file · {1} of {2} files left · expires {3}", formatSize(sharedVisitor.maxBytes), sharedVisitor.maxViewers-sharedVisitor.viewersUsed, sharedVisitor.maxViewers, formatShareExpiry(sharedVisitor.expiresAt)) }}</p>
+          <p v-if="linkUploads.length" class="field-help">{{t("{0} waiting · {1} failed",linkUploadWaiting,linkUploadFailed)}}<span v-if="linkUploadPaused"> · {{t("Paused. Retry to continue; completed files are skipped.")}}</span></p>
           <div v-if="linkUploads.length" class="link-upload-list" aria-live="polite">
-            <div v-for="(entry,index) in linkUploads" :key="`${entry.name}-${index}`" class="link-upload-file" :class="entry.status">
+            <div v-for="(entry,index) in visibleLinkUploads" :key="`${entry.name}-${entry.file.lastModified}-${entry.size}`" class="link-upload-file" :class="entry.status">
               <div>
                 <strong>{{entry.name}}</strong>
                 <small>{{formatSize(entry.size)}} · {{entry.status==='sending'?`${entry.detail} ${entry.progress}%`:entry.detail}}</small>
@@ -1896,6 +1902,7 @@ provide("lifedrive-app", {
               <button v-if="!entry.saving" class="text-button" :aria-label="t(&quot;Cancel {0}&quot;, entry.name)" @click="removeLinkUpload(index)">{{ t("Cancel") }}</button>
             </div>
           </div>
+          <p v-if="linkUploads.length>visibleLinkUploads.length" class="field-help">{{t("Showing the next {0} of {1} remaining files",visibleLinkUploads.length,linkUploads.length)}}</p>
           <div v-for="transfer in pendingLinkCancellations" :key="transfer.id" class="link-upload-file">
             <div><strong>{{transfer.name}}</strong><small>{{transfer.detail}}</small></div>
             <button class="text-button" @click="cancelUpload(transfer.id)">{{ t("Cancel") }}</button>
@@ -1903,6 +1910,7 @@ provide("lifedrive-app", {
           <input ref="linkUploadInput" class="visually-hidden" type="file" multiple @change="chooseLinkUploads"/>
           <input ref="linkFolderInput" class="visually-hidden" type="file" webkitdirectory multiple @change="chooseLinkFolder"/>
           <div class="modal-footer">
+            <button v-if="linkUploadBusy" class="secondary-button" :disabled="linkUploadPaused" @click="linkUploadPaused=true">{{t("Pause after this file")}}</button>
             <button :class="linkUploadPending?'secondary-button':'primary-button'" :disabled="linkUploadBusy" @click="linkUploadInput?.click()">{{linkUploads.length?t("Add files"):t("Choose files")}}</button>
             <button class="secondary-button" :disabled="linkUploadBusy" @click="linkFolderInput?.click()">{{ t("Choose folder") }}</button>
             <button v-if="linkUploadPending" class="primary-button" :disabled="linkUploadBusy" @click="sendLinkUploads"><Upload :size="17"/>{{linkUploadBusy?t("Sending…"):linkUploadRetry?t("Try again ({0})", linkUploadPending):t("Upload {0} file{1}", linkUploadPending, linkUploadPending===1?'':'s')}}</button>

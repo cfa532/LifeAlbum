@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"strings"
 	"time"
 )
@@ -36,12 +37,14 @@ const (
 	deliveryRetentionSeconds = 30 * 24 * 60 * 60
 )
 
-// A transfer in progress over an upload link. It lives only in memory: an
-// interrupted transfer is abandoned and its staging object released.
+// A transfer in progress over an upload link. Its journal and isolated scratch
+// object let an interrupted transfer reopen on the next begin.
 type linkUpload struct {
-	Token  string
-	Viewer string
-	Name   string
+	PersistedAt int64
+	FileKey     string
+	Token       string
+	Viewer      string
+	Name        string
 	// The folder, relative to the link's folder, that a file chosen as part of a folder came from.
 	// Empty for a file sent on its own.
 	Dir     string
@@ -88,6 +91,7 @@ func (s *service) linkUpload(packet string) map[string]any {
 	if err != nil {
 		var failure *linkError
 		if errors.As(err, &failure) {
+			log.Printf("LifeDrive link upload failed code=%s", failure.code)
 			answer := map[string]any{"link_error": failure.code}
 			if failure.details != nil {
 				answer["details"] = failure.details
@@ -148,8 +152,10 @@ func (s *service) linkUploadLocked(v map[string]string) (map[string]any, error) 
 }
 
 func (s *service) linkUploadBegin(owner *user, r *managedShare, viewer string, v map[string]string) (map[string]any, error) {
-	if r.Uploads >= r.MaxViewers {
-		return nil, linkFailure("lifedrive.share.exhausted", nil)
+	unlock := s.lockDrive(owner.DriveMID)
+	defer unlock()
+	if r.Revoked || r.expired() || s.state.Users[r.UserID].State != "active" {
+		return nil, linkFailure("lifedrive.share.not_found", nil)
 	}
 	name := cleanName(v["name"])
 	size := parseInt64(v["size"], -1)
@@ -159,6 +165,87 @@ func (s *service) linkUploadBegin(owner *user, r *managedShare, viewer string, v
 	}
 	if size > r.MaxBytes {
 		return nil, linkFailure("lifedrive.upload.too_large", map[string]any{"max_bytes": r.MaxBytes, "size": size})
+	}
+	key := v["file_key"]
+	if key != "" && !shareDigest(key) {
+		return nil, linkFailure("lifedrive.request.invalid_upload", nil)
+	}
+	for id, up := range s.state.LinkUploads {
+		if key == "" || up.Token != r.Token || up.Viewer != digest(viewer) || up.FileKey != key {
+			continue
+		}
+		if up.Busy {
+			return nil, linkFailure("lifedrive.upload.busy", nil)
+		}
+		if up.Name != name || up.Dir != dir || up.Size != size {
+			return nil, linkFailure("lifedrive.request.invalid_upload", nil)
+		}
+		up.Busy = true
+		s.state.LinkUploads[id] = up
+		s.mu.Unlock()
+		if owner.CatalogMID != "" {
+			held := false
+			lookupErr := s.runtime.readCatalog(owner, func(ix *catalogIndex) error {
+				receipt, err := ix.receipt("hold:"+id, "")
+				held = receipt != nil
+				return err
+			})
+			if lookupErr != nil {
+				s.mu.Lock()
+				up.Busy = false
+				s.state.LinkUploads[id] = up
+				return nil, linkFailure("lifedrive.upload.begin_failed", nil)
+			}
+			if held {
+				s.mu.Lock()
+				up.Busy = false
+				up.Offset = up.Size
+				up.Expires = now() + linkUploadIdleSeconds
+				s.state.LinkUploads[id] = up
+				return linkBeginResult(id, name, up.Size, r.MaxBytes, owner.CatalogMID != ""), nil
+			}
+		}
+		_ = s.runtime.rpc.MMClose(up.Handle)
+		sid, openErr := s.runtime.login(owner)
+		handle := ""
+		var offset int64
+		if openErr == nil {
+			handle, openErr = s.runtime.rpc.MMOpen(sid, up.Scratch, "cur")
+		}
+		if openErr == nil {
+			offset, openErr = s.runtime.rpc.MFGetSize(handle)
+		}
+		s.mu.Lock()
+		up.Busy = false
+		if openErr != nil || offset < 0 || offset > size {
+			s.state.LinkUploads[id] = up
+			if handle != "" {
+				_ = s.runtime.rpc.MMClose(handle)
+			}
+			return nil, linkFailure("lifedrive.upload.begin_failed", nil)
+		}
+		up.Handle, up.Offset, up.Expires = handle, offset, now()+linkUploadIdleSeconds
+		s.state.LinkUploads[id] = up
+		if err := s.save(); err != nil {
+			return nil, err
+		}
+		return linkBeginResult(id, name, offset, r.MaxBytes, owner.CatalogMID != ""), nil
+	}
+	// Look up completion before enforcing the remaining quota. Re-selecting a
+	// whole folder is safe even when successful files have consumed the link.
+	if key != "" && owner.CatalogMID != "" {
+		s.mu.Unlock()
+		done, lookupErr := s.runtime.completedLinkFile(owner, r, viewer, key, dir, name, size)
+		s.mu.Lock()
+		if lookupErr != nil {
+			return nil, linkFailure("lifedrive.upload.begin_failed", nil)
+		}
+		if done != nil {
+			return done, nil
+		}
+	}
+	if r.Uploads >= r.MaxViewers {
+		return nil, linkFailure("lifedrive.share.exhausted", nil)
 	}
 	if len(s.state.LinkUploads) >= maxLinkUploads {
 		return nil, linkFailure("lifedrive.upload.begin_failed", nil)
@@ -174,17 +261,23 @@ func (s *service) linkUploadBegin(owner *user, r *managedShare, viewer string, v
 		return nil, linkFailure("lifedrive.upload.begin_failed", nil)
 	}
 	id := randomID()
-	s.state.LinkUploads[id] = linkUpload{Token: r.Token, Viewer: digest(viewer), Name: name, Dir: dir, Size: size,
+	s.state.LinkUploads[id] = linkUpload{PersistedAt: now(), FileKey: key, Token: r.Token, Viewer: digest(viewer), Name: name, Dir: dir, Size: size,
 		Handle: str(result, "upload_id"), Scratch: str(result, "scratch_mid"), Expires: now() + linkUploadIdleSeconds}
 	// Saved, so a restart can still release this transfer's staging object.
 	if err := s.save(); err != nil {
 		return nil, linkFailure("lifedrive.upload.begin_failed", nil)
 	}
-	return map[string]any{
-		"upload_id": id, "name": name, "chunk_size": uploadInitialChunkSize,
-		"min_chunk_size": uploadMinChunkSize, "max_chunk_size": uploadMaxChunkSize,
-		"max_bytes": r.MaxBytes, "expires_in_seconds": linkUploadIdleSeconds,
-	}, nil
+	return linkBeginResult(id, name, 0, r.MaxBytes, owner.CatalogMID != ""), nil
+}
+
+func linkBeginResult(id, name string, offset, maxBytes int64, resumable bool) map[string]any {
+	return map[string]any{"resume_supported": resumable, "max_bytes": maxBytes, "upload_id": id, "name": name, "next_offset": offset,
+		"chunk_size": uploadInitialChunkSize, "min_chunk_size": uploadMinChunkSize,
+		"max_chunk_size": uploadMaxChunkSize, "expires_in_seconds": linkUploadIdleSeconds}
+}
+func linkStoredResult(r *managedShare, name string, size int64) map[string]any {
+	return map[string]any{"stored": true, "display_name": name, "plaintext_size": size,
+		"uploads_used": r.Uploads, "max_uploads": r.MaxViewers}
 }
 
 const (
@@ -245,7 +338,7 @@ func (s *service) linkUploadWrite(owner *user, r *managedShare, viewer string, v
 	up.Busy = true
 	s.state.LinkUploads[id] = up
 	s.mu.Unlock()
-	_, err = s.runtime.entry(owner, "upload_write", map[string]string{"upload_id": up.Handle, "offset": fmt.Sprint(offset)}, chunk)
+	written, err := s.runtime.entry(owner, "upload_write", map[string]string{"upload_id": up.Handle, "offset": fmt.Sprint(offset)}, chunk)
 	s.mu.Lock()
 	current, live := s.state.LinkUploads[id]
 	if !live {
@@ -256,10 +349,23 @@ func (s *service) linkUploadWrite(owner *user, r *managedShare, viewer string, v
 		s.state.LinkUploads[id] = current
 		return nil, linkFailure("lifedrive.upload.write_failed", nil)
 	}
-	current.Offset = offset + int64(len(chunk))
+	next := number(written["next_offset"])
+	if next <= offset || next > offset+int64(len(chunk)) {
+		s.state.LinkUploads[id] = current
+		return nil, linkFailure("lifedrive.upload.write_failed", nil)
+	}
+	current.Offset = next
+	previousExpiry := up.PersistedAt
 	current.Expires = now() + linkUploadIdleSeconds
 	s.state.LinkUploads[id] = current
-	return map[string]any{"upload_id": id, "offset": offset, "received": len(chunk), "next_offset": current.Offset}, nil
+	if now()-previousExpiry >= 60 {
+		current.PersistedAt = now()
+		s.state.LinkUploads[id] = current
+		if err := s.save(); err != nil {
+			return nil, err
+		}
+	}
+	return map[string]any{"upload_id": id, "offset": offset, "received": next - offset, "next_offset": current.Offset}, nil
 }
 
 func (s *service) linkUploadComplete(owner *user, r *managedShare, viewer string, v map[string]string) (map[string]any, error) {
@@ -357,13 +463,12 @@ func (s *service) linkUploadAbort(owner *user, r *managedShare, viewer string, v
 
 // sweepLinkUploads runs for the life of the service. Every minute it releases
 // transfers idle for linkUploadIdleSeconds and discards deliveries left unkept
-// for deliveryRetentionSeconds. A transfer saved before a restart cannot resume
-// -- its write handle belonged to the previous process -- so on startup every
-// one of them is released straight away.
+// for deliveryRetentionSeconds. A resumed transfer reopens its persisted scratch
+// object; process-local handles are never reused after a service restart.
 func (s *service) sweepLinkUploads() {
 	s.mu.Lock()
 	for id, up := range s.state.LinkUploads {
-		up.Expires, up.Busy = 0, false
+		up.Handle, up.Busy = "", false
 		s.state.LinkUploads[id] = up
 	}
 	s.mu.Unlock()

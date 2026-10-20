@@ -487,7 +487,38 @@ export async function uploadToLeither(
 // session exists, so every call re-presents the token, the password digest and
 // this browser's viewer token. The destination folder lives on the record --
 // the uploader supplies only a filename.
+class LinkUploadInterrupted extends Error { constructor(message:string,readonly resumable:boolean){super(message)} }
+type LinkUploadResult = { display_name: string; plaintext_size: number; uploads_used: number; max_uploads: number; held_for_owner?: boolean };
+
 export async function uploadOverLink(
+  file: File, token: string, password: string,
+  onProgress?: (progress: number) => void, signal?: AbortSignal,
+  lifecycle: UploadLifecycle = {}, dir = "",
+): Promise<LinkUploadResult> {
+  // Stable across a reload/reselection. Include content samples as well as
+  // metadata so replacing a file does not accidentally reuse its receipt.
+  const hash = sha256.create();
+  hash.update(new TextEncoder().encode(JSON.stringify([dir,file.name,file.size,file.lastModified])));
+  hash.update(new Uint8Array(await file.slice(0,65536).arrayBuffer()));
+  hash.update(new Uint8Array(await file.slice(Math.max(65536,file.size-65536)).arrayBuffer()));
+  const key = Array.from(hash.digest(),byte=>byte.toString(16).padStart(2,"0")).join("");
+  for(let attempt=0;;attempt++) {
+    signal?.throwIfAborted();
+    try { return await uploadOverLinkAttempt(file,token,password,onProgress,signal,lifecycle,dir,key); }
+    catch(error) {
+      const code=error instanceof Error?error.message:"";
+      if(signal?.aborted || !(error instanceof LinkUploadInterrupted) || !error.resumable || attempt>=2 || /too_large|exhausted|password|share\.expired|not_found|invalid_upload|already_sent/.test(code))throw error;
+      await new Promise<void>((resolve,reject)=>{
+        const stop=()=>{clearTimeout(timer);reject(signal?.reason)};
+        const timer=setTimeout(()=>{signal?.removeEventListener("abort",stop);resolve()},1000*(attempt+1));
+        signal?.addEventListener("abort",stop,{once:true});
+        if(signal?.aborted)stop();
+      });
+    }
+  }
+}
+
+async function uploadOverLinkAttempt(
   file: File,
   token: string,
   password: string,
@@ -496,6 +527,7 @@ export async function uploadOverLink(
   lifecycle: UploadLifecycle = {},
   // For a file chosen as part of a folder: the folder it sat in, relative to the folder the sender chose.
   dir = "",
+  fileKey = "",
 ): Promise<{ display_name: string; plaintext_size: number; uploads_used: number; max_uploads: number; held_for_owner?: boolean }> {
   signal?.throwIfAborted();
   requireLeitherRuntime();
@@ -515,18 +547,19 @@ export async function uploadOverLink(
     }
     return envelope.data;
   };
-  const begun = await call<{ upload_id: string; chunk_size: number; min_chunk_size?: number; max_chunk_size?: number }>(
-    "link_upload_begin", { name: file.name, size: String(file.size), ...(dir ? { dir } : {}) });
+  const begun = await call<LinkUploadResult & { stored?: boolean; resume_supported?: boolean; next_offset?: number; upload_id: string; chunk_size: number; min_chunk_size?: number; max_chunk_size?: number }>(
+    "link_upload_begin", { file_key: fileKey, name: file.name, size: String(file.size), ...(dir ? { dir } : {}) });
+  if(begun.stored){onProgress?.(100);return begun}
   const uploadId = begun.upload_id;
   const ticket: UploadCancellationTicket = {kind:"link",node:nodeUrl(),...credentials,uploadID:uploadId,size:file.size,completionRequested:false};
   lifecycle.checkpoint?.(ticket);
   const minChunkSize = Math.max(64 * 1024, Math.min(1024 * 1024, Math.floor(Number(begun.min_chunk_size) || 256 * 1024)));
   const maxChunkSize = Math.max(minChunkSize, Math.min(4 * 1024 * 1024, Math.floor(Number(begun.max_chunk_size) || 4 * 1024 * 1024)));
   let chunkSize = Math.max(minChunkSize, Math.min(maxChunkSize, Math.floor(Number(begun.chunk_size) || 1024 * 1024)));
-  let offset = 0;
-  onProgress?.(1);
-  // An interrupted transfer must release the node's temp file, exactly as
-  // uploadToLeither does: nothing else closes a transfer that never completes.
+  let offset = Number(begun.next_offset ?? 0);
+  if(!Number.isSafeInteger(offset)||offset<0||offset>file.size)throw new Error("lifedrive.upload.invalid_offset");
+  onProgress?.(Math.max(1,Math.min(95,Math.round(offset/Math.max(1,file.size)*95))));
+  // Failed resumable transfers keep their staged bytes for the next begin.
   try {
     signal?.throwIfAborted();
     while (offset < file.size) {
@@ -556,8 +589,10 @@ export async function uploadOverLink(
     return stored;
   } catch (error) {
     if(signal?.aborted) throw new CancelledUpload(await confirmUploadCancellation(ticket), ticket);
-    try { await call("link_upload_abort", { upload_id: uploadId }, [], null); } catch { /* best-effort cleanup */ }
-    throw error;
+    // A retry reopens the staged bytes. Only explicit cancellation discards
+    // resumable work; older nodes retain their original cleanup behavior.
+    if(!begun.resume_supported)try { await call("link_upload_abort", { upload_id: uploadId }, [], null); } catch { /* best-effort cleanup */ }
+    throw new LinkUploadInterrupted(error instanceof Error?error.message:String(error),!!begun.resume_supported);
   }
 }
 

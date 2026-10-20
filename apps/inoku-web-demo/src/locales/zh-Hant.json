@@ -1513,5 +1513,11 @@
   "Choose folder": "選擇資料夾",
   "That folder has no files to send.": "該資料夾中沒有可傳送的檔案。",
   "This folder has {0} files, but this link accepts only {1} more.": "此資料夾有 {0} 個檔案，但此連結只能再接收 {1} 個。",
-  "Target folder:": "目標資料夾："
+  "Target folder:": "目標資料夾：",
+  "{0} waiting · {1} failed": "{0} 個待上傳 · {1} 個失敗",
+  "Paused. Retry to continue; completed files are skipped.": "已暫停。重試可繼續；已完成的檔案會跳過。",
+  "Pause after this file": "完成目前檔案後暫停",
+  "{0} files delivered. Completed files are skipped when you retry.": "已確認送達 {0} 個檔案。重試時會跳過已完成的檔案。",
+  "Sent as {0}.": "已傳送為 {0}。",
+  "Showing the next {0} of {1} remaining files": "顯示剩餘 {1} 個檔案中的接下來 {0} 個"
 }

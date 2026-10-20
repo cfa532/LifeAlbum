@@ -1513,5 +1513,11 @@
   "Choose folder": "Choose folder",
   "That folder has no files to send.": "That folder has no files to send.",
   "This folder has {0} files, but this link accepts only {1} more.": "This folder has {0} files, but this link accepts only {1} more.",
-  "Target folder:": "Target folder:"
+  "Target folder:": "Target folder:",
+  "{0} waiting · {1} failed": "{0} waiting · {1} failed",
+  "Paused. Retry to continue; completed files are skipped.": "Paused. Retry to continue; completed files are skipped.",
+  "Pause after this file": "Pause after this file",
+  "{0} files delivered. Completed files are skipped when you retry.": "{0} files delivered. Completed files are skipped when you retry.",
+  "Sent as {0}.": "Sent as {0}.",
+  "Showing the next {0} of {1} remaining files": "Showing the next {0} of {1} remaining files"
 }

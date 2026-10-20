@@ -25,6 +25,9 @@ func (rt *runtime) catalogHoldUpload(u *user, share managedShare, id string, upl
 	if err != nil {
 		return "", err
 	}
+	// The writer must be closed before backup and released after every success.
+	// Closing only the verification handle leaked one writer for every file.
+	_ = rt.rpc.MMClose(upload.Handle)
 	h, err := rt.rpc.MMOpen(sid, upload.Scratch, "cur")
 	if err != nil {
 		return "", err
@@ -57,7 +60,8 @@ func (rt *runtime) catalogHoldUpload(u *user, share managedShare, id string, upl
 	path := pendingRoot + "/" + share.Token + "/" + name
 	result, err := rt.writeCatalog(u, op, "", func(tx *catalogTx) (map[string]any, error) {
 		tx.putDelivery(catalogDelivery{Path: path, Token: share.Token, CID: cid, Name: name, Size: size, Arrived: now(), Dir: upload.Dir, Original: upload.Name})
-		return map[string]any{"pending_path": path}, nil
+		return map[string]any{"pending_path": path, "file_key": upload.FileKey,
+			"viewer_hash": upload.Viewer, "original": upload.Name, "dir": upload.Dir, "size": upload.Size}, nil
 	})
 	if err != nil {
 		return "", err
@@ -204,4 +208,52 @@ func (rt *runtime) catalogAcceptDelivery(u *user, path, destination, name string
 		}
 	}
 	return str(result, "path"), nil
+}
+
+// Recover by a server-owned hold receipt, never by an unrelated same-named
+// file in the destination. Old receipts can be correlated with the atomic
+// acceptance receipt, allowing pre-resume batches to be selected again.
+func (rt *runtime) completedLinkFile(u *user, share *managedShare, viewer, key, dir, name string, size int64) (map[string]any, error) {
+	var done map[string]any
+	err := rt.readCatalog(u, func(ix *catalogIndex) error {
+		prefix := pendingRoot + "/" + share.Token + "/"
+		destination := share.Path
+		if dir != "" {
+			destination = joinPath(destination, dir)
+		}
+		expectedPath := joinPath(destination, name)
+		for id := range ix.receipts {
+			if !strings.HasPrefix(id, "hold:") {
+				continue
+			}
+			held, err := ix.receipt(id, "")
+			if err != nil || held == nil {
+				continue
+			}
+			path := str(held, "pending_path")
+			if !strings.HasPrefix(path, prefix) {
+				continue
+			}
+			matched := false
+			if previousKey := str(held, "file_key"); previousKey != "" {
+				matched = previousKey == key && str(held, "viewer_hash") == digest(viewer) &&
+					str(held, "original") == name && str(held, "dir") == dir && number(held["size"]) == size
+			} else if d, exists := ix.deliveries[path]; exists {
+				matched = d.Original == name && d.Dir == dir && d.Size == size
+			} else if accepted, _ := ix.receipt("delivery:"+digest(path), ""); accepted != nil {
+				object, _ := accepted["object"].(map[string]any)
+				// This receipt proves this link delivered the exact relative path and
+				// size, even if it was auto-accepted before resume keys existed.
+				matched = str(object, "path") == expectedPath && number(object["plaintext_size"]) == size
+			}
+			if matched {
+				done = linkStoredResult(share, name, size)
+				_, waiting := ix.deliveries[path]
+				done["held_for_owner"] = waiting
+				return nil
+			}
+		}
+		return nil
+	})
+	return done, err
 }

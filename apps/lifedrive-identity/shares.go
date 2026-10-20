@@ -342,9 +342,8 @@ func (s *service) openManagedShare(token, viewer, password string) (map[string]a
 		if r.PasswordHash == "" {
 			return nil, errors.New("lifedrive.share.not_found")
 		}
-		if r.Uploads >= r.MaxViewers {
-			return nil, errors.New("lifedrive.share.exhausted")
-		}
+		// Allow authenticated visitors to reconcile a completed batch even at
+		// its limit. The upload begin/complete paths still enforce the quota.
 	} else if !r.Viewers[receipt] && len(r.Viewers) >= r.MaxViewers {
 		return nil, errors.New("lifedrive.share.exhausted")
 	}

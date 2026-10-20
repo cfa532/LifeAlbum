@@ -11,14 +11,14 @@ import (
 // The endpoint is fixed to this node. The helper supplies Leither's Hprose
 // transport without importing network packages into the interpreter.
 type householdStub struct {
-	HouseholdNetworkShare    func(string) (string, error)                 `timeout:"60000"`
-	HouseholdShareOpen       func(string, string, string) (string, error) `timeout:"60000"`
-	HouseholdInfo            func() (string, error)                       `timeout:"5000"`
-	HouseholdClose           func() error                                 `timeout:"1000"`
-	HouseholdRequest         func(string) (string, error)                 `timeout:"60000"`
-	HouseholdChunk           func(string, []byte) (string, error)         `timeout:"60000"`
-	HouseholdFile            func(string, int64) (string, error)          `timeout:"60000"`
-	HouseholdLinkUpload      func(string) (string, error)                 `timeout:"60000"`
+	HouseholdNetworkShare func(string) (string, error)                 `timeout:"60000"`
+	HouseholdShareOpen    func(string, string, string) (string, error) `timeout:"60000"`
+	HouseholdInfo         func() (string, error)                       `timeout:"5000"`
+	HouseholdClose        func() error                                 `timeout:"1000"`
+	HouseholdRequest      func(string) (string, error)                 `timeout:"60000"`
+	HouseholdChunk        func(string, []byte) (string, error)         `timeout:"60000"`
+	HouseholdFile         func(string, int64) (string, error)          `timeout:"60000"`
+	HouseholdLinkUpload   func(string) (string, error)                 `timeout:"60000"`
 }
 
 func entryHouseholdInfo(c *ctx) (any, error) {
@@ -197,7 +197,7 @@ func entryHouseholdLinkUpload(c *ctx, op string) (any, error) {
 		return fail(c, "lifedrive.share.invalid_token", "error.share.invalid_token", false), nil
 	}
 	request := map[string]string{"op": op, "token": token, "viewer": viewer, "password_hash": password,
-		"name": c.str("name"), "dir": c.str("dir"), "size": c.str("size"), "upload_id": c.str("upload_id"), "offset": c.str("offset")}
+		"file_key": c.str("file_key"), "name": c.str("name"), "dir": c.str("dir"), "size": c.str("size"), "upload_id": c.str("upload_id"), "offset": c.str("offset")}
 	if op == "write" {
 		chunk, err := chunkArg(c.args)
 		if err != nil || len(chunk) == 0 || len(chunk) > uploadMaxChunkSize {

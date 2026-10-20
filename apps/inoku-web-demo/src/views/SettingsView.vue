@@ -42,8 +42,10 @@ export default {
             </div>
             <div class="settings-technical-link"><button class="text-button" @click="modal='info'"><Info :size="16"/>{{ t("View technical details") }}<ChevronRight :size="15"/></button></div>
           </section>
+          <section v-if="members.length" class="panel transfer-panel">
+            <div class="panel-heading"><h2>{{ t("People on this node") }}</h2></div><article v-for="member in members" :key="member.user_id" class="member-row"><div class="transfer-main"><strong>{{member.display_name||t("Member")}}</strong><span>{{t(member.state)}}{{member.administrator?t(" · administrator"):""}}</span></div></article>
+          </section>
           <section class="panel transfer-panel">
-            <template v-if="members.length"><div class="panel-heading"><h2>{{ t("People on this node") }}</h2></div><article v-for="member in members" :key="member.user_id" class="member-row"><div class="transfer-main"><strong>{{member.display_name||t("Member")}}</strong><span>{{t(member.state)}}{{member.administrator?t(" · administrator"):""}}</span></div></article></template>
             <div class="panel-heading"><h2>{{ t("My devices") }}</h2><span>{{devicesLoading?t("Loading…"):`${devices.filter(row=>row.state==='active').length} active`}}</span></div>
             <p v-if="devicesError" class="capacity-error" role="alert">{{devicesError}}</p>
             <article v-for="row in pendingDevices" :key="row.request_id" class="transfer-row compact"><span class="transfer-type"><ShieldCheck :size="22"/></span><div class="transfer-main"><strong>{{ t("{0} is waiting for approval", row.label||t("New device")) }}</strong><span>{{ t("Match code:") }}<code>{{row.verification_code}}</code></span></div><button class="text-button" :disabled="deviceBusy" @click="approveDevice(row)">{{ t("Approve this device") }}</button></article>

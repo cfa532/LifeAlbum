@@ -1622,11 +1622,6 @@ h1 {
   border-top: 1px solid var(--line);
 }
 
-/* "My devices" starts a new group, so it is set apart from the people listed above it. */
-.member-row + .panel-heading {
-  margin-top: 34px;
-}
-
 .member-row .transfer-main strong {
   white-space: normal;
   overflow-wrap: anywhere;

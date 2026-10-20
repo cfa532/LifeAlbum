@@ -1194,7 +1194,7 @@
 "This image is too large to preview." = "此图片太大，无法预览。";
 "This is not a LifeDrive share link." = "这不是乐盘分享链接。";
 "This is not a valid node or user invitation." = "这不是有效的节点或用户邀请。";
-"This limit includes LifeDrive and any other data saved on this server." = "此上限包括乐盘和此服务器上保存的其他数据。";
+"This limit includes LifeDrive and any other data saved on this server." = "此上限是 Leither 服务的存储上限，包括 Leither 运行的其他应用。";
 "This link did not return a shareable CID. Open it in your browser to download the file." = "此链接未返回可分享的 CID，请在浏览器中打开以下载文件。";
 "This link has expired" = "此链接已过期";
 "This link has expired." = "此链接已过期。";

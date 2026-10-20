@@ -65,6 +65,9 @@ class AppModel(val context: Context) {
     var profile by mutableStateOf(JSONObject()); private set
     var storage by mutableStateOf(JSONObject()); private set
     var serverVersion by mutableStateOf(""); private set
+    /** Leither's name for the node, shown in place of its ID. */
+    var nodeName by mutableStateOf(""); private set
+    val nodeLabel: String? get() = identity?.let { nodeName.ifEmpty { it.node } }
     var message by mutableStateOf<String?>(null)
     var toast by mutableStateOf<String?>(null)
     var busy by mutableStateOf(false); private set
@@ -408,7 +411,7 @@ class AppModel(val context: Context) {
         forgetNetworkDrives()
         objects = emptyList(); backups = emptyList(); trash = emptyList(); backupTrash = emptyList()
         devices = emptyList(); pendingDevices = emptyList(); members = emptyList(); shares = emptyList(); deliveries = emptyList()
-        profile = JSONObject(); storage = JSONObject(); serverVersion = ""; pendingPaths = emptySet(); busy = false
+        profile = JSONObject(); storage = JSONObject(); serverVersion = ""; nodeName = ""; pendingPaths = emptySet(); busy = false
         context.contentResolver.notifyChange(DocumentsContract.buildRootsUri("${context.packageName}.documents"), null)
         pairing = true
     }
@@ -431,7 +434,7 @@ class AppModel(val context: Context) {
             hasBackupListing = cached.optBoolean("hasBackupListing", backups.isNotEmpty())
             backupCatalogToken = cached.optString("backupCatalogToken")
             devices = cached.rows("devices"); members = cached.rows("members")
-            profile = cached.optJSONObject("profile") ?: JSONObject(); storage = cached.optJSONObject("storage") ?: JSONObject(); serverVersion = cached.optString("version")
+            profile = cached.optJSONObject("profile") ?: JSONObject(); storage = cached.optJSONObject("storage") ?: JSONObject(); serverVersion = cached.optString("version"); nodeName = cached.optString("nodeName")
         }
     }
     private fun saveCache() {
@@ -440,7 +443,7 @@ class AppModel(val context: Context) {
             "trash" to JSONArray(trash.map { it.raw }), "backupTrash" to JSONArray(backupTrash.map { it.raw }),
             "hasFilesListing" to hasFilesListing,
             "hasBackupListing" to hasBackupListing, "backupCatalogToken" to backupCatalogToken,
-            "devices" to JSONArray(devices), "members" to JSONArray(members), "profile" to profile, "storage" to storage, "version" to serverVersion).toString()).apply()
+            "devices" to JSONArray(devices), "members" to JSONArray(members), "profile" to profile, "storage" to storage, "version" to serverVersion, "nodeName" to nodeName).toString()).apply()
     }
     fun setForegroundActive(active: Boolean) {
         if (isForeground == active) return
@@ -590,6 +593,10 @@ class AppModel(val context: Context) {
                 when (op) { "profile_get" -> profile = result.optJSONObject("profile") ?: JSONObject(); "storage_get" -> storage = result; else -> serverVersion = result.optString("server_version") }; saveCache()
             }
         } }
+        work(reportFailure = !automatically) {
+            val name = withContext(Dispatchers.IO) { c.household.nodeName() }
+            if (expected == generation) { nodeName = name; saveCache() }
+        }
     }
     fun loadDevices(automatically: Boolean = false) {
         val held = identity ?: return

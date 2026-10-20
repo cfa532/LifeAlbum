@@ -138,6 +138,14 @@ actor HouseholdClient {
         }
     }
 
+    /// Only a Leither transport can be asked; a household reached directly over
+    /// HTTPS has no `GetVar`, so its node is shown by ID.
+    func nodeName() async throws -> String {
+        guard credential.transportMode == "leither" else { return "" }
+        guard let node = await resolver.current() else { throw URLError(.cannotFindHost) }
+        return try await HproseClient(endpoint: node, timeout: 8).nodeName()
+    }
+
     func call(_ op: String, _ values: [String: String] = [:], chunk: Data? = nil, binaryChunk: Bool = false) async throws -> [String: HproseValue] {
         try await NodeConnection.shared.request(node: credential.nodeID, readOnly: NodeConnection.readOnly(op)) {
             try await self.callRecoveringLogin(op, values, chunk: chunk, binaryChunk: binaryChunk)

@@ -101,6 +101,12 @@ actor DriveClient {
         } catch { await endpoint.retire(); throw error }
     }
 
+    func nodeName() async throws -> String {
+        if let household { return try await household.nodeName() }
+        guard let node = await endpoint.current() else { throw LifeDriveError.node("lifedrive.node.unresolved") }
+        return try await HproseClient(endpoint: node, timeout: 8).nodeName()
+    }
+
     /// What a failure from the node means to the app.
     ///
     /// A node that answers and a node that cannot be reached are not the same

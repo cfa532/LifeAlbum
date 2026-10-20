@@ -12,7 +12,7 @@ export default {
 
 <template>
 <section class="page inner-page settings-page">
-          <div class="page-title-row"><div><p class="eyebrow">{{ t("YOUR LIFEDRIVE") }}</p><h1>{{ t("Settings") }}</h1><p>{{ t("See how much space you are using and choose a storage limit.") }}</p></div></div>
+          <div class="page-title-row"><div><p class="eyebrow">{{ t("YOUR LIFEDRIVE") }}</p><h1>{{ t("Settings") }}</h1></div></div>
           <section class="panel storage-settings-panel">
             <div class="storage-overview">
               <div class="storage-overview-copy">

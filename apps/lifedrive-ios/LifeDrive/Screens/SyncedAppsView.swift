@@ -176,8 +176,8 @@ private struct SyncAppBackupsView: View {
             Button(L("Cancel"), role: .cancel) { enablingSource = nil }
         } message: { source in
             Text(source == .photos
-                 ? L("Allow LifeDrive to automatically copy all existing and future photos and videos that you permit, with their original metadata, to node {0} in {1}. Sync never deletes originals. You can turn this off anytime.", model.identity?.nodeID ?? "", sync.photosDestination)
-                 : L("Allow LifeDrive to automatically copy existing, new and changed files from folders you select, including subfolders, to node {0} in {1}. Sync never deletes originals. You can remove folders or turn this off anytime.", model.identity?.nodeID ?? "", sync.filesDestination))
+                 ? L("Allow LifeDrive to automatically copy all existing and future photos and videos that you permit, with their original metadata, to node {0} in {1}. Sync never deletes originals. You can turn this off anytime.", model.nodeLabel ?? "", sync.photosDestination)
+                 : L("Allow LifeDrive to automatically copy existing, new and changed files from folders you select, including subfolders, to node {0} in {1}. Sync never deletes originals. You can remove folders or turn this off anytime.", model.nodeLabel ?? "", sync.filesDestination))
         }
         .fileImporter(isPresented: $choosingFolders, allowedContentTypes: [.folder], allowsMultipleSelection: true) { result in
             guard enableScope == sync.scopeID else { return }

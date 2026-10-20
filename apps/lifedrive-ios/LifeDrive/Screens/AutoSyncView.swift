@@ -81,7 +81,7 @@ struct AutoSyncView: View {
             Section(L("Destination")) {
                 LabeledContent(L("User"), value: currentUserName)
                 LabeledContent(L("This device"), value: model.identity?.label ?? sync.deviceName)
-                LabeledContent(L("Node"), value: nodeID)
+                LabeledContent(L("Node"), value: model.nodeLabel ?? nodeID)
                     .lineLimit(1).truncationMode(.middle)
                     .copyNodeIDOnLongPress(nodeID)
                 ForEach(SyncSource.allCases) { source in
@@ -214,9 +214,9 @@ struct AutoSyncView: View {
     private func consentMessage(_ source: SyncSource) -> String {
         switch source {
         case .photos:
-            return L("Allow LifeDrive to automatically copy all existing and future photos and videos that you permit, with their original metadata, to node {0} in {1}. Sync never deletes originals. You can turn this off anytime.", nodeID, sync.photosDestination)
+            return L("Allow LifeDrive to automatically copy all existing and future photos and videos that you permit, with their original metadata, to node {0} in {1}. Sync never deletes originals. You can turn this off anytime.", model.nodeLabel ?? nodeID, sync.photosDestination)
         case .files:
-            return L("Allow LifeDrive to automatically copy existing, new and changed files from folders you select, including subfolders, to node {0} in {1}. Sync never deletes originals. You can remove folders or turn this off anytime.", nodeID, sync.filesDestination)
+            return L("Allow LifeDrive to automatically copy existing, new and changed files from folders you select, including subfolders, to node {0} in {1}. Sync never deletes originals. You can remove folders or turn this off anytime.", model.nodeLabel ?? nodeID, sync.filesDestination)
         }
     }
 }

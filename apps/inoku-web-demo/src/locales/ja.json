@@ -967,7 +967,7 @@
   "This identity is not authorized for that LifeDrive.": "このIDにはLeDriveへのアクセス権がありません。",
   "This is not a LifeDrive share link.": "LeDriveの共有リンクではありません。",
   "This is not a valid node or user invitation.": "有効なノードまたはユーザーの招待ではありません。",
-  "This limit includes LifeDrive and any other data saved on this server.": "この上限にはLeDriveと、このサーバー上のその他のデータが含まれます。",
+  "This limit includes LifeDrive and any other data saved on this server.": "この上限はLeitherサービスのストレージ上限で、Leitherで動作する他のアプリも含まれます。",
   "This link did not return a shareable CID. Open it in your browser to download the file.": "共有可能なCIDが返されませんでした。ブラウザで開いてダウンロードしてください。",
   "This link has expired": "このリンクは期限切れです",
   "This link has expired.": "このリンクは期限切れです。",

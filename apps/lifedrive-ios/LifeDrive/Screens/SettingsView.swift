@@ -85,7 +85,7 @@ struct SettingsView: View {
                 } else {
                     LabeledContent(L("Device name"), value: "—")
                 }
-                LabeledContent(L("Node"), value: model.identity?.nodeID ?? "—")
+                LabeledContent(L("Node"), value: model.nodeLabel ?? "—")
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .copyNodeIDOnLongPress(model.identity?.nodeID)

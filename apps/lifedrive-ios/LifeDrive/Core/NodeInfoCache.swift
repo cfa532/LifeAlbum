@@ -6,6 +6,7 @@ struct NodeInfoSnapshot: Codable {
     var storage: StorageSettings?
     var profile: OwnerProfile?
     var version = ""
+    var nodeName = ""
     var devices: [[String: String]] = []
     var members: [[String: String]] = []
 

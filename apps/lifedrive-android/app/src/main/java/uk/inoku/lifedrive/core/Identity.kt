@@ -91,6 +91,12 @@ class HouseholdClient(val credential: Credential, private val context: Context) 
             catch (_: HttpStatusException) { /* An HTTP refusal still proves node access. */ }
         }
     }
+    /** Only a Leither transport can be asked; a household reached directly over HTTPS has no GetVar, so its node is shown by ID. */
+    suspend fun nodeName(): String {
+        if (credential.transport !in listOf("leither", "legacy")) return ""
+        val info = Http.rpc(resolver.current(), "GetVar", listOf("", "nodeinfo"), 8000) as? JSONObject ?: error(L("Invalid node response"))
+        return info.optString("nodeName")
+    }
     suspend fun call(op: String, values: Map<String, String> = emptyMap(), chunk: ByteArray? = null, binaryChunk: Boolean = false): JSONObject {
         return NodeConnection.request(credential.scope, NodeConnection.readOnly(op)) { callOnce(op, values, chunk, binaryChunk) }
     }

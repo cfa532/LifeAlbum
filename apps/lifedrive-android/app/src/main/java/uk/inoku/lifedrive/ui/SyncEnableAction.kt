@@ -70,8 +70,8 @@ fun rememberSyncEnableAction(model: AppModel, onChanged: () -> Unit = {}): (Stri
     if (consent.isNotEmpty()) AlertDialog(onDismissRequest = { consent = "" },
         title = { Text(if (consent == "Photos") L("Enable photo sync?") else L("Enable folder sync?")) },
         text = { Text(if (consent == "Photos")
-            L("Allow LifeDrive to automatically copy all existing and future photos and videos that you permit, with their original metadata, to node {0} in {1}/Photos. Sync never deletes originals. You can turn this off anytime.", credential.node, root)
-            else L("Allow LifeDrive to automatically copy existing, new and changed files from folders you select, including subfolders, to node {0} in {1}/Files. Sync never deletes originals. You can remove folders or turn this off anytime.", credential.node, root)) },
+            L("Allow LifeDrive to automatically copy all existing and future photos and videos that you permit, with their original metadata, to node {0} in {1}/Photos. Sync never deletes originals. You can turn this off anytime.", model.nodeLabel.orEmpty(), root)
+            else L("Allow LifeDrive to automatically copy existing, new and changed files from folders you select, including subfolders, to node {0} in {1}/Files. Sync never deletes originals. You can remove folders or turn this off anytime.", model.nodeLabel.orEmpty(), root)) },
         confirmButton = { TextButton(onClick = {
             val source = consent
             consent = ""

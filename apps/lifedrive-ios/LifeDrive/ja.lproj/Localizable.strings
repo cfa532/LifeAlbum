@@ -1194,7 +1194,7 @@
 "This image is too large to preview." = "この画像は大きすぎるためプレビューできません。";
 "This is not a LifeDrive share link." = "LePanの共有リンクではありません。";
 "This is not a valid node or user invitation." = "有効なノードまたはユーザーの招待ではありません。";
-"This limit includes LifeDrive and any other data saved on this server." = "この上限にはLePanと、このサーバー上のその他のデータが含まれます。";
+"This limit includes LifeDrive and any other data saved on this server." = "この上限はLeitherサービスのストレージ上限で、Leitherで動作する他のアプリも含まれます。";
 "This link did not return a shareable CID. Open it in your browser to download the file." = "共有可能なCIDが返されませんでした。ブラウザで開いてダウンロードしてください。";
 "This link has expired" = "このリンクは期限切れです";
 "This link has expired." = "このリンクは期限切れです。";

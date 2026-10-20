@@ -71,6 +71,16 @@ struct HproseClient: Sendable {
         [.notConnectedToInternet, .dataNotAllowed, .internationalRoamingOff].contains(code)
     }
 
+    /// The name Leither gives the node it runs on. Public, like `hostid`, so no
+    /// session is opened.
+    func nodeName() async throws -> String {
+        let info = try await invoke("GetVar", [.string(""), .string("nodeinfo")])
+        guard case .map(let fields) = info, let name = fields["nodeName"]?.stringValue else {
+            throw HproseError.malformedResponse
+        }
+        return name
+    }
+
     /// Unwraps the envelope every LifeDrive entry answers with, so a caller sees
     /// either the `data` map or the node's own error code. The code is carried
     /// through unchanged because the app decides what to say about it -- an

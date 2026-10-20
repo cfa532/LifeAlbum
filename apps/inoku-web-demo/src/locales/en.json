@@ -967,7 +967,7 @@
   "This identity is not authorized for that LifeDrive.": "This identity is not authorized for that LeDrive.",
   "This is not a LifeDrive share link.": "This is not a LeDrive share link.",
   "This is not a valid node or user invitation.": "This is not a valid node or user invitation.",
-  "This limit includes LifeDrive and any other data saved on this server.": "This limit includes LeDrive and any other data saved on this server.",
+  "This limit includes LifeDrive and any other data saved on this server.": "This limit is Leither service's storage limit, including other apps run by Leither.",
   "This link did not return a shareable CID. Open it in your browser to download the file.": "This link did not return a shareable CID. Open it in your browser to download the file.",
   "This link has expired": "This link has expired",
   "This link has expired.": "This link has expired.",

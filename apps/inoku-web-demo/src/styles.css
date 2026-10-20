@@ -3846,6 +3846,13 @@ button:disabled {
   font-size: 13px;
 }
 
+.sidebar-version {
+  margin: -10px 5px 14px;
+  padding-left: 14px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
 .technical-grid strong,
 .app-id-value {
   overflow-wrap: anywhere;

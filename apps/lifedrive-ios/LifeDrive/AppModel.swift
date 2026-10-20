@@ -48,6 +48,9 @@ final class AppModel: ObservableObject {
     @Published private(set) var storage: StorageSettings?
     @Published private(set) var profile: OwnerProfile?
     @Published private(set) var serverVersion = ""
+    /// Leither's name for the node, shown in place of its ID.
+    @Published private(set) var nodeName = ""
+    var nodeLabel: String? { identity.map { nodeName.isEmpty ? $0.nodeID : nodeName } }
     @Published var busy = false
     @Published private(set) var clearingCache = false
 
@@ -454,7 +457,7 @@ final class AppModel: ObservableObject {
         }
         if let identity { NodeInfoCache.forget(identity) }
         cancelDevicesLoad()
-        devices = []; pendingDevices = []; members = []; serverVersion = ""
+        devices = []; pendingDevices = []; members = []; serverVersion = ""; nodeName = ""
         DeviceIdentityStore.forget()
         client = nil
         backupClient = nil
@@ -536,6 +539,7 @@ final class AppModel: ObservableObject {
         storage = cached.storage
         profile = cached.profile
         serverVersion = cached.version
+        nodeName = cached.nodeName
         devices = cached.devices.map { $0.mapValues(HproseValue.string) }
         members = stored.household?.administrator == true
             ? cached.members.map { $0.mapValues(HproseValue.string) } : []
@@ -589,6 +593,10 @@ final class AppModel: ObservableObject {
             // trip, which on a slow connection is what it was doing.
             if let version = try? await drive.health().version, sameDevice(as: stored) {
                 serverVersion = version
+                saveNodeInfo()
+            }
+            if let name = try? await drive.nodeName(), sameDevice(as: stored) {
+                nodeName = name
                 saveNodeInfo()
             }
         } catch {
@@ -1902,6 +1910,7 @@ final class AppModel: ObservableObject {
         snapshot.storage = storage
         snapshot.profile = profile
         snapshot.version = serverVersion
+        snapshot.nodeName = nodeName
         // A concurrent Settings refresh must not persist an unconfirmed rename.
         snapshot.devices = renamingDevices.isEmpty
             ? NodeInfoSnapshot.displayRows(devices) : NodeInfoCache.load(for: identity).devices

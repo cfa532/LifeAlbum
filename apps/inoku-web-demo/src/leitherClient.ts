@@ -202,6 +202,16 @@ export async function probeLeitherNode(nodeID: string) {
   if (await rpc.GetVar("", "hostid") !== nodeID) throw new NodeTransportError(t("Node unavailable"));
 }
 
+// The name Leither gives the node it runs on. Public, like hostid, so it needs no pairing.
+export async function getNodeName(): Promise<string> {
+  requireLeitherRuntime();
+  const rpc = hprose.Client.create(`${nodeUrl()}/webapi/`, ["GetVar"]);
+  rpc.timeout = 8000;
+  const info = await rpc.GetVar("", "nodeinfo") as { nodeName?: string } | null;
+  if (typeof info?.nodeName !== "string") throw new Error("Invalid node response");
+  return info.nodeName;
+}
+
 export async function runPublic<T>(entry: string, values: Record<string, unknown> = {}, args: unknown[] = [], signal?: AbortSignal): Promise<T> {
   if (!nodeUrl()) throw new NodeTransportError(t("Node unavailable"));
   requireLeitherRuntime();

@@ -140,9 +140,9 @@ import java.util.Date
     }, dismiss = { editor = "" })
 }
 
-/** Copy the complete ID on long press without changing its compact appearance. */
+/** Shows the node's name; a long press still copies the complete ID. */
 @Composable private fun NodeIdentityRow(model: AppModel, node: String?) {
-    SettingsListRow(L("Node"), node?.takeIf { it.isNotBlank() } ?: "—", middleEllipsis = true,
+    SettingsListRow(L("Node"), model.nodeLabel?.takeIf { it.isNotBlank() } ?: "—", middleEllipsis = true,
         onLongClick = if (!node.isNullOrBlank()) {{
             model.context.getSystemService(ClipboardManager::class.java)
                 .setPrimaryClip(ClipData.newPlainText(L("Node"), node))

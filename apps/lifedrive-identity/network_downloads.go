@@ -21,7 +21,8 @@ import (
 const (
 	// A ticket is for one selected file or folder. It can be used to start for five minutes after it is
 	// issued, and afterwards for 24 hours after its last request, which is what lets a download that
-	// broke off continue. Every request, and every chunk, still checks the share.
+	// broke off continue. Every request, and every chunk, still checks the share. Past
+	// maxNetworkDownloads tickets, issuing another evicts the idle one that was used least recently.
 	networkDownloadStartSeconds  = 300
 	networkDownloadResumeSeconds = 24 * 3600
 	maxNetworkDownloads          = 16
@@ -59,8 +60,21 @@ func (s *service) issueNetworkDownload(v map[string]string, info map[string]any)
 			delete(s.networkDownloads, key)
 		}
 	}
+	// A ticket outlives its download for the resume lease, so a full table is mostly
+	// finished or abandoned downloads. Refusing here locked every share out for up to
+	// 24 hours; give the slot to the ticket idle longest. Only a table of streaming
+	// tickets is busy.
 	if len(s.networkDownloads) >= maxNetworkDownloads {
-		return nil, errors.New("lifedrive.share.busy")
+		var idlest string
+		for key, d := range s.networkDownloads {
+			if d.streams == 0 && (idlest == "" || d.expires < s.networkDownloads[idlest].expires) {
+				idlest = key
+			}
+		}
+		if idlest == "" {
+			return nil, errors.New("lifedrive.share.busy")
+		}
+		delete(s.networkDownloads, idlest)
 	}
 	folder, _ := info["folder"].(bool)
 	size, _ := info["size"].(int64)

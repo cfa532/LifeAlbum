@@ -2,13 +2,16 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<!-- The plain single entry is deliberate: picking LifeDrive in the
-	     Open-In menu opens it directly and saves the file. An Owner-rank
-	     entry over concrete content types was tried to reach the share
-	     sheet's suggestion row and was worse both ways -- undeclared UTI
-	     identifiers made LaunchServices drop the registration entirely, and
-	     the Owner presentation added an intermediate page before LifeDrive
-	     opened. -->
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>uk.inoku.lifedrive.backup.*</string>
+		<string>uk.inoku.lifedrive.uploads.*</string>
+		<string>uk.inoku.lifedrive.backup-check</string>
+	</array>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleDisplayName</key>
+	<string>LePan</string>
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>
@@ -24,64 +27,63 @@
 			</array>
 		</dict>
 	</array>
-	<key>CFBundleURLTypes</key>
-	<array>
-		<dict>
-			<key>CFBundleURLName</key>
-			<string>uk.inoku.lifedrive.shared-file</string>
-			<key>CFBundleURLSchemes</key>
-			<array><string>lifedrive</string></array>
-		</dict>
-	</array>
-	<key>LSSupportsOpeningDocumentsInPlace</key>
-	<false/>
-	<key>CFBundleDevelopmentRegion</key>
-	<string>en</string>
-	<key>CFBundleLocalizations</key>
-	<array><string>en</string><string>zh-Hans</string><string>zh-Hant</string><string>ja</string></array>
-	<key>CFBundleDisplayName</key>
-	<string>LePan</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
 	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>en</string>
+		<string>zh-Hans</string>
+		<string>zh-Hant</string>
+		<string>ja</string>
+	</array>
 	<key>CFBundleName</key>
 	<string>$(PRODUCT_NAME)</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
 	<string>$(MARKETING_VERSION)</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>uk.inoku.lifedrive.shared-file</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>lifedrive</string>
+			</array>
+		</dict>
+	</array>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
-	<!-- The app and its extensions use encryption only through Apple's own
-	     frameworks (CryptoKit, Security, URLSession) and bundle no cryptographic
-	     library, so no export documentation applies. This answers App Store
-	     Connect's encryption question up front for every build; it must be
-	     revisited if a cryptographic library is ever added. -->
 	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<false/>
 	<key>LifeDriveFilesKeychainGroup</key>
 	<string>$(AppIdentifierPrefix)uk.inoku.lifedrive.files</string>
 	<key>LifeDrivePhotosKeychainGroup</key>
 	<string>$(AppIdentifierPrefix)uk.inoku.lifedrive.photos</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoads</key>
+		<true/>
+	</dict>
 	<key>NSCameraUsageDescription</key>
 	<string>LePan uses the camera to scan the sign-in code a browser shows, so you can open LePan there without moving your key.</string>
-	<key>NSPhotoLibraryUsageDescription</key>
-	<string>When you enable photo sync, LePan copies the photos and videos you allow to your paired node, including future items in that selection.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>LePan connects directly to your own node on your home network, so your files never travel through anyone else's server.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>LePan saves photos and videos you download from your node to your iPhone photo library.</string>
-	<key>UILaunchScreen</key>
-	<dict/>
-	<key>BGTaskSchedulerPermittedIdentifiers</key>
-	<array>
-		<string>uk.inoku.lifedrive.backup.*</string>
-		<string>uk.inoku.lifedrive.uploads.*</string>
-		<string>uk.inoku.lifedrive.backup-check</string>
-	</array>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>When you enable photo sync, LePan copies the photos and videos you allow to your paired node, including future items in that selection.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>processing</string>
 	</array>
+	<key>UILaunchScreen</key>
+	<dict/>
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>
@@ -95,26 +97,5 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
-	<key>NSAppTransportSecurity</key>
-	<dict>
-		<!-- A household node speaks plain HTTP, and there is no certificate to
-		     obtain for an address that changes: the node advertises whatever it
-		     is bound to, LAN and public alike, and reaching it directly is the
-		     whole point of a phone talking to it rather than through the
-		     gateway.
-
-		     NSAllowsLocalNetworking is deliberately absent. Its presence does
-		     not narrow this exemption -- it cancels it: iOS ignores
-		     NSAllowsArbitraryLoads entirely whenever NSAllowsLocalNetworking is
-		     also declared. With both keys set, only private-range addresses
-		     loaded, and the node's public address was refused with -1022 before
-		     a single byte left the phone -- so a phone away from home could
-		     never reach its node directly and fell to the gateway, which drops
-		     Range, so video stayed broken. -->
-		<key>NSAllowsArbitraryLoads</key>
-		<true/>
-	</dict>
-	<key>NSLocalNetworkUsageDescription</key>
-	<string>LePan connects directly to your own node on your home network, so your files never travel through anyone else's server.</string>
 </dict>
 </plist>

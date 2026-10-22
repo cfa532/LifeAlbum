@@ -6,7 +6,7 @@ import shutil
 base = Path(__file__).resolve().parent
 source = base.parents[1] / "apps/lepan-site"
 output = base / "dist/help-site"
-pages = ("support", "privacy", "delete-data")
+pages = ("index", "support", "privacy", "delete-data")
 allowed = {f"{name}.html" for name in pages} | {"help-assets/style.css", "help-assets/icon.png"}
 if output.exists():
     unexpected = {str(path.relative_to(output)) for path in output.rglob("*") if path.is_file()} - allowed
@@ -23,4 +23,4 @@ for name in pages:
     (output / f"{name}.html").write_text(html)
 shutil.copyfile(source / "style.css", output / "help-assets/style.css")
 shutil.copyfile(source / "assets/icon.png", output / "help-assets/icon.png")
-print("Prepared three public help pages, stylesheet, and app icon.")
+print("Prepared public homepage, three help pages, stylesheet, and app icon.")

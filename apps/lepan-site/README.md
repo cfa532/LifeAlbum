@@ -10,10 +10,10 @@ reviewer invitations, private source, or node configuration to this directory.
 - https://lepan.org/delete-data
 
 These pages are hosted by Cloudflare Workers Static Assets through
-`deploy/inoku-deeplink`. The asset preparation script copies only these three
+`deploy/inoku-deeplink`. The asset preparation script copies only the homepage, these three
 HTML files, `style.css`, and `assets/icon.png` into an ignored build directory.
 It rewrites navigation to the canonical URLs and places CSS and the icon under
-`/help-assets/`, preserving the domain's existing homepage and other assets.
+`/help-assets/`, serving the homepage at `/` and preserving other domain assets.
 The Worker redirects `.html` and trailing-slash aliases to the canonical URLs.
 
 From `deploy/inoku-deeplink`, using the repository's installed Wrangler:

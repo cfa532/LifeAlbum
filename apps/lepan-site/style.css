@@ -9,3 +9,71 @@
 .help-guide pre{max-width:100%;overflow-x:auto;padding:16px;border-radius:10px;background:#eef1ea;font-size:14px;line-height:1.6}
 .help-guide a:focus-visible,.help-guide summary:focus-visible{outline:3px solid #dd774a;outline-offset:4px}
 @media(max-width:650px){.help-guide .card{padding:20px}.help-guide details{padding:16px}.help-guide section{margin-top:36px}}
+
+/* Homepage: warm paper, restrained type, and a quiet illustration of a personal drive. */
+.home{background:#f8f7f2;color:#203f35;font-size:16px;line-height:1.65}
+.home header,.home main,.home footer{max-width:1160px;padding-left:48px;padding-right:48px}
+.home header{padding-top:24px;padding-bottom:24px;border-color:#e0e5dc}
+.home .brand{font-size:22px;letter-spacing:-.035em}
+.home .brand img{width:40px;height:40px;border-radius:11px}
+.home .brand small{font-size:15px;font-weight:500;letter-spacing:.06em;margin-left:3px}
+.home nav{gap:26px}
+.home nav a{text-decoration:none;color:#52665c}
+.home nav a:hover,.home .text-link:hover{color:#193c32;text-decoration:underline}
+.home main{padding-top:0}
+.home .hero{display:grid;grid-template-columns:1.05fr 1fr;align-items:center;gap:42px;padding:80px 0 76px}
+.home h1{font-size:clamp(36px,4.2vw,50px);line-height:1.12;letter-spacing:-.045em;margin:0 0 24px;font-weight:650}
+.home h1 span{color:#64836c}
+.home .lead{font-size:22px;line-height:1.45;letter-spacing:-.025em;margin:0 0 18px}
+.home .hero-description{max-width:390px;color:#627068;font-size:15px;line-height:1.8}
+.home .hero-actions{display:flex;align-items:center;flex-wrap:wrap;gap:24px;margin-top:28px}
+.home .button{display:inline-flex;align-items:center;justify-content:center;gap:22px;padding:13px 21px;background:#284f40;border-radius:9px;font-size:14px;box-shadow:0 3px 6px #203f350a;transition:background .15s,transform .15s}
+.home .button:hover{background:#193c32;transform:translateY(-2px)}
+.home .text-link{font-size:14px;font-weight:600;text-decoration:none}
+.home .text-link span{margin-left:8px}
+.home .hero-caption{font-size:12px;color:#67766c;margin-top:20px}
+.home .drive-art{position:relative;min-height:390px;isolation:isolate}
+.home .art-orbit{position:absolute;inset:15px -5px 0;border-radius:50%;background:radial-gradient(ellipse,#e3e9db 0%,#edf0e5 53%,#f8f7f2 72%);z-index:-1}
+.home .drive-window{position:absolute;top:102px;left:20px;right:0;background:#fffefa;border:1px solid #fff;border-radius:17px;box-shadow:0 24px 60px #25432d12,0 2px 8px #25432d08;transform:rotate(-3deg);padding:21px}
+.home .window-heading{display:flex;gap:10px;align-items:center;font-size:14px;border-bottom:1px solid #edf0e7;padding-bottom:17px}
+.home .drive-symbol{background:#e9eee3;border-radius:7px;padding:1px 7px;color:#56735b;font-size:20px}
+.home .window-dots{margin-left:auto;letter-spacing:2px;color:#a1aa9b}
+.home .file-row{display:flex;gap:13px;align-items:center;padding-top:18px;font-size:13px;font-weight:550}
+.home .file-row small{display:block;font-size:10px;font-weight:400;color:#798278;margin-top:2px}
+.home .file-icon{width:35px;height:38px;flex-shrink:0;border-radius:8px;display:grid;place-items:center;font-size:25px;background:#e7eddf;color:#708766}
+.home .folder-icon{position:relative;background:#eee3c7;height:26px;width:34px;border-radius:3px;margin-right:1px}
+.home .folder-icon:before{content:"";position:absolute;width:17px;height:6px;top:-4px;left:0;background:#e4d6ad;border-radius:3px 3px 0 0}
+.home .photo-icon{background:#e2eadd;color:#71856c}
+.home .document-icon{background:#e7eced;color:#748993}
+.home .row-arrow{margin-left:auto;color:#a9b1a3}
+.home .window-footer{display:flex;align-items:center;gap:7px;margin-top:23px;padding-top:14px;border-top:1px solid #edf0e7;font-size:10px;color:#74816e}
+.home .status-dot{width:6px;height:6px;background:#7d966b;border-radius:50%}
+.home .photo-tile{position:absolute;right:26px;top:0;width:166px;padding:9px 9px 12px;background:#fffdf6;border-radius:11px;box-shadow:0 10px 30px #25432d0f;transform:rotate(9deg);font-size:9px;color:#7c8272}
+.home .landscape{height:103px;position:relative;overflow:hidden;background:#dce6dd;border-radius:5px;margin-bottom:7px}
+.home .sun{position:absolute;width:24px;height:24px;top:16px;right:24px;border-radius:50%;background:#f5d899}
+.home .hill{position:absolute;width:180px;height:110px;border-radius:50%;transform:rotate(-25deg)}
+.home .hill-back{top:65px;left:25px;background:#a9b99b}
+.home .hill-front{top:65px;left:-65px;background:#778e70;transform:rotate(25deg)}
+.home .art-label{position:absolute;right:6px;bottom:-20px;padding:10px 16px;border:1px solid #e0e6d8;background:#f5f7ef;border-radius:30px;font-size:11px;color:#5c7059;box-shadow:0 5px 15px #25432d05}
+.home .art-label span{margin-right:7px}
+.home .features{border-top:1px solid #e0e5dc;padding-top:38px}
+.home .eyebrow{font-size:10px;letter-spacing:.16em;margin:0 0 10px;color:#71816c}
+.home h2{font-size:25px;font-weight:550;letter-spacing:-.035em;margin:0 0 14px}
+.home .grid{gap:18px;margin-top:26px}
+.home .grid .card{border:1px solid #e3e7dc;border-radius:13px;padding:24px;background:#fcfcf8}
+.home .feature-number{color:#738569;font-size:11px;letter-spacing:.06em}
+.home .card h3{font-size:17px;font-weight:600;letter-spacing:-.025em;margin:22px 0 9px}
+.home .card p{font-size:13px;line-height:1.8;color:#697568;margin:0}
+.home .setup-panel{display:flex;align-items:center;justify-content:space-between;gap:32px;padding:32px;margin-top:38px;background:#eaf0e3;border-radius:14px}
+.home .setup-panel p:not(.eyebrow){font-size:14px;color:#62745e;max-width:510px;margin:0}
+.home .setup-panel .button{flex-shrink:0}
+.home .requirements{padding:35px 0 0;max-width:760px}
+.home .requirements h2{font-size:17px;letter-spacing:-.015em}
+.home .requirements p{font-size:13px;color:#697568}
+.home .requirements .small{font-size:12px}
+.home footer{font-size:12px;margin-top:30px;border-color:#e0e5dc;padding-top:20px;padding-bottom:24px}
+.home footer p{margin:5px 0}
+.home a:focus-visible{outline:3px solid #bd7c4e;outline-offset:5px}
+@media(max-width:850px){.home header,.home main,.home footer{padding-left:28px;padding-right:28px}.home .hero{gap:20px;padding:60px 0}.home .drive-window{left:0;padding:16px}.home .drive-art{min-height:390px}.home .setup-panel{align-items:flex-start;flex-direction:column;gap:20px}}
+@media(max-width:650px){.home header{flex-direction:row;align-items:center;gap:15px;flex-wrap:wrap}.home nav{gap:16px;font-size:12px}.home .brand{font-size:20px}.home .brand small{font-size:13px}.home .brand img{width:34px;height:34px}.home .hero{grid-template-columns:1fr;padding:40px 0 48px;gap:30px}.home h1{font-size:38px}.home .lead{font-size:20px}.home .hero-description{max-width:450px}.home .drive-art{width:100%;max-width:400px;min-height:400px;justify-self:center}.home .drive-window{left:10px;right:10px}.home .art-label{bottom:0;right:15px}.home .grid{grid-template-columns:1fr;gap:12px}.home .grid .card{padding:22px}.home .card h3{margin-top:12px}.home .setup-panel{padding:25px}.home h2{font-size:23px}}
+@media(prefers-reduced-motion:reduce){.home .button{transition:none}.home .button:hover{transform:none}}

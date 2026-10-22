@@ -3,8 +3,10 @@ main = "worker.js"
 compatibility_date = "2026-09-01"
 workers_dev = false
 
-# Help pages, shared links, and downloads only; preserve the existing homepage.
+# Homepage, help pages, shared links, and downloads.
 routes = [
+  { pattern = "lepan.org/", zone_name = "lepan.org" },
+  { pattern = "lepan.org/index.html", zone_name = "lepan.org" },
   { pattern = "lepan.org/support*", zone_name = "lepan.org" },
   { pattern = "lepan.org/privacy*", zone_name = "lepan.org" },
   { pattern = "lepan.org/delete-data*", zone_name = "lepan.org" },

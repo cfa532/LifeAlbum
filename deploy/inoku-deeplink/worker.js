@@ -66,13 +66,19 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (!["GET", "HEAD"].includes(request.method)) return new Response("Method not allowed", { status: 405 });
+    if (url.pathname === "/index.html") {
+      url.pathname = "/";
+      return Response.redirect(url.toString(), 308);
+    }
+    const homePage = url.pathname === "/";
     const helpPage = url.pathname.match(/^\/(support|privacy|delete-data)(\.html|\/)?$/);
-    if (helpPage || url.pathname.startsWith("/help-assets/")) {
+    if (homePage || helpPage || url.pathname.startsWith("/help-assets/")) {
       if (helpPage?.[2]) {
         url.pathname = `/${helpPage[1]}`;
         return Response.redirect(url.toString(), 308);
       }
       const assetURL = new URL(url);
+      if (homePage) assetURL.pathname = "/index.html";
       if (helpPage) assetURL.pathname = `/${helpPage[1]}.html`;
       const asset = await env.ASSETS.fetch(new Request(assetURL, request));
       const response = new Response(asset.body, asset);

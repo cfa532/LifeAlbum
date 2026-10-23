@@ -63,8 +63,8 @@
 		E1000003 /* Embed Foundation Extensions */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
-			dstPath = "$(CONTENTS_FOLDER_PATH)/Extensions";
-			dstSubfolderSpec = 16;
+			dstPath = Extensions;
+			dstSubfolderSpec = 1;
 			files = (
 				E1000002 /* LifeDrivePhotos.appex in Embed Foundation Extensions */,
 			);

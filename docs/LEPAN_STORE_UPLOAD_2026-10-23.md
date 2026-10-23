@@ -145,12 +145,14 @@ existing missing-native-debug-symbols warning, with ReTrace mapping included
 and no loss of supported devices. The release targets 100% in all existing
 178 countries/regions, managed publishing off.
 
-Final submission is **not confirmed**: after repeated confirmation attempts,
-Publishing overview still showed Changes not yet submitted for review. Chrome
-was concurrently active in another tab; requested a brief owner handoff on the
-LePan Publishing overview page to finish the submission. Build 32 is saved and
-ready to submit. [Publishing overview](https://play.google.com/console/u/0/developers/5409025064841357258/app/4972427127281417133/publishing).
-Evidence: `/private/tmp/lepan-google-build32-pending-20261023.png`.
+The owner completed the final submission. Google Play Publishing overview was
+then independently verified to show **Changes in review** for Production /
+**32 (0.1.25)** / Start full rollout. Google states “Your changes are now in
+review.” Managed publishing remains off, so the approved release will publish
+automatically. Approval and public availability remain pending.
+
+[Publishing overview](https://play.google.com/console/u/0/developers/5409025064841357258/app/4972427127281417133/publishing).
+Confirmation: `/private/tmp/lepan-google-build32-in-review-20261023.png`.
 
 ### Direct APK deployed
 
@@ -180,5 +182,70 @@ Updated the source release manifest and server README with matching metadata.
 The server version remains 0.7.83; no npm release or node installer upgrade was
 needed. No Leither service restart was performed. The old public port 8080 no
 longer accepts connections; the verified minipc public app port is 8088.
-No Mate30 was connected when device availability was checked, so installation
-on that device remains outstanding.
+At the owner's subsequent request, installed the verified direct Release APK
+on Mate30 (TAS-AN00) using an in-place update on October 23 at 11:51
+Asia/Shanghai. Installation returned Success; the installed package reports
+versionName 0.1.25 and versionCode 28, with the direct-only package-install
+permission declared. Existing app data was preserved. No tests were run.
+
+## Share & receive label refresh
+
+Renamed the displayed `Sharing` label to **Share & receive**, with Simplified
+Chinese, Traditional Chinese and Japanese translations. The stable lookup key
+is unchanged; the shared catalog and corresponding web, Android and iOS
+resources carry the new wording. The destination page title uses the same key.
+
+The direct Release build passed compilation and release lint. The owner signed
+it through the existing automatic Android signing configuration. The signed
+APK contains the updated translations and matches the existing direct signing
+certificate. Installed it in place on Mate30, retaining **0.1.25 (28)** and
+existing app data. The installed APK SHA-256 matches
+`c6e951b1bd13af8256211578d2a36c91736ef65b73a89aab39b7bc27cae54685`.
+This local refresh was not republished to the direct-update package or Google
+Play. No tests were run. The full translation exporter remains blocked by
+pre-existing missing catalog keys; only the affected label was updated in its
+generated resources, preserving other translation entries.
+
+## gen8 current-app content recovery
+
+After the label-only Android refresh, Mate30 showed empty share lists and then
+an empty Files page. gen8's native identity service was healthy and its private
+journal still held both users' drive/catalog references and four unexpired share
+records. No identities, links, or user files were removed or reset.
+
+The fault was on gen8's application-content route: local and advertised `last`
+pointed to application version **382**, but its manifest and backend health
+requests timed out. Explicit version **380** served immediately. AV1 and minipc
+both served version 382 normally. Full synchronization attempts from each
+provider stalled; connecting directly to AV1 did not resolve retrieval. At the
+owner's explicit approval, `leither-demo` was restarted, but that alone did not
+restore current-app reads. The identity service was not restarted.
+
+Recovered the exact public version-382 tree from AV1's HTTP gateway into a
+separate temporary directory on gen8. All 49 ordinary files matched their
+published leaf CIDs. Leither's directory importer skipped the generated hidden
+`.manifest`; imported that file separately, then assembled it into the temporary
+Files tree with `files cp` and `files flush`. Required the resulting root CID to
+match **`QmX9tgiCkd3Grb3dHhy5zJx7tJfSBUqtHqx1EFqe5UbDJA`** exactly before
+considering recovery successful. Recursively pinned that exact root with
+`ipfs pin add -r`; the temporary Files path is
+`/lepan-app382-exact-pbos0tmy`. No source tag, published version, application MID,
+or user-data container was changed.
+
+After restoration, gen8's `last` manifest and backend health both returned
+success for server **0.7.83** in approximately 0.1 seconds; the manifest advertises
+Android **0.1.25**. The owner then confirmed **both files and share links are
+visible again on Mate30**. No Android code change or additional installation was
+needed. The morning Node.js update was not established as the cause; the
+verified failure was unavailable current-app content on gen8.
+
+### minipc follow-up verification
+
+At the owner's request, checked minipc for the same content-availability fault.
+Local and network `last` both point to application version 382. Its current
+manifest, explicit-version manifest, direct-CID manifest and backend health all
+returned success in approximately 24–30 ms. All 50 published application files,
+including `.manifest`, were readable with no failures; the slowest individual
+file read took about 30 ms. The current root is recursively pinned, and the
+native identity service is active and healthy. No minipc changes or restarts
+were needed.

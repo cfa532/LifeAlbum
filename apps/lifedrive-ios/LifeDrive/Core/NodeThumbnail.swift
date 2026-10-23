@@ -69,7 +69,7 @@ actor ThumbnailBatcher {
             open[source.group] = created
             created.task = Task { [group = source.group] in
                 try await Task.sleep(for: .milliseconds(40))
-                await self.close(group, created)
+                self.close(group, created)
                 return try await source.send(created.items)
             }
             batch = created

@@ -156,7 +156,7 @@ struct FilesView: View {
                     viewerReturnID = id
                 }
                 .task(id: contentSearchRequest) { await searchFileContents(contentSearchRequest) }
-                .onChange(of: prefetchRequest, initial: true) { _, request in
+                .onChange(of: prefetchRequest, initial: true) { [weak model] _, request in
                     previewPrefetch.update(objects: request.objects, identity: request.identity,
                                            active: request.active) { [weak model] object in
                         _ = await model?.previewThumbnail(for: object, prefetch: true)

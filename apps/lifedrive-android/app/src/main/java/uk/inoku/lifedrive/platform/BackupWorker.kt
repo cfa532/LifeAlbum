@@ -41,7 +41,8 @@ object Backups {
 
     fun appRestarted(context: Context, credential: Credential) {
         context.getSharedPreferences("sync-${credential.scope}", Context.MODE_PRIVATE)
-            .edit().remove("user-paused").remove("pause-until").commit()
+            .edit().remove("user-paused").remove("pause-until")
+            .remove("error-Photos").remove("error-Files").commit()
         WorkManager.getInstance(context).cancelUniqueWork("backup-${credential.scope}-resume")
         resume(context, credential)
     }
@@ -254,7 +255,11 @@ class BackupWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
                 // inside this budget. Stopping, pausing and identity changes cancel the worker.
                 currentCoroutineContext().ensureActive()
                 val lines = prefs.getString(receiptKey(generation, item), null)?.split('\n').orEmpty()
-                unchanged(item, original, lines)
+                // Empty MediaStore entries can be unfinished captures or test
+                // placeholders whose backing file no longer exists. Acknowledge
+                // this revision so it cannot retry forever; the index queues it
+                // again when its size or other source metadata changes.
+                (index != null && item.size == 0L) || unchanged(item, original, lines)
             }
             index?.acknowledge(completed)
             pending

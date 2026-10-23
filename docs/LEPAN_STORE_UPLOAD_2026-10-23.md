@@ -249,3 +249,35 @@ including `.manifest`, were readable with no failures; the slowest individual
 file read took about 30 ms. The current root is recursively pinned, and the
 native identity service is active and healthy. No minipc changes or restarts
 were needed.
+
+## Google Play 0.1.26 (33) submitted (2026-10-24)
+
+Build 32 (0.1.25) was confirmed Active in 178 countries before this release was
+created. `googlePlay` flavor raised to **0.1.26 (33)** (committed with the owner's
+"iOS 115" commit); the direct flavor stays 0.1.25 (28). Changes since 32: Share &
+receive tab, resumable background downloads and Copy to Files, DNG thumbnails,
+backup-recovery and empty-media retry fixes.
+
+The owner signed `/private/tmp/LePan-0.1.26-33.aab` (17,499,131 bytes, SHA-256
+`cedd7a4a45ce00d3d57d18c3841da43f56bab1ef9ea2fdd4af5313ec1b4159fb`); its
+certificate matched the Fireshare / Thomas Hugo SHA-256 `42:B9:90:AF:…:37:39`.
+The owner uploaded it, since the browser tool's 10 MB limit is below its size.
+Release notes were entered in English, Japanese and the three Chinese locales
+(5 of 5), written only from the Android commits.
+
+**Foreground service declaration.** The new manifest adds `FOREGROUND_SERVICE`,
+`FOREGROUND_SERVICE_DATA_SYNC` and WorkManager's `SystemForegroundService`
+(`dataSync`), used by `NetworkDownloadWorker` and `FileCopyWorker`. Play blocked
+saving until it was declared. The owner gave the declaration (tasks and wording
+were theirs) and supplied a demo video: a screen recording of a download, the
+foreground notification in the shade, and Share & receive progress. Personal
+notifications and live share links were blurred in a copy
+(`foreground2-redacted.mp4`) before it was shared by Drive link. The Cancel action
+is not visible in the collapsed notification.
+
+Saved with only the known missing-native-debug-symbols warning, 100% rollout,
+managed publishing off. At the owner's instruction, **Submit 1 change for review**
+was pressed. Publishing overview then read **Changes in review**: Production /
+33 (0.1.26) / Start full rollout, with 'Foreground services' declaration updated
+and quick checks still running (about 13 minutes remaining). Approval and public
+availability remain pending. No tests were run. Not committed.

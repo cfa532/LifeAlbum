@@ -63,8 +63,6 @@
 	<false/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
-	<key>UIFileSharingEnabled</key>
-	<true/>
 	<key>LifeDriveFilesKeychainGroup</key>
 	<string>$(AppIdentifierPrefix)uk.inoku.lifedrive.files</string>
 	<key>LifeDrivePhotosKeychainGroup</key>
@@ -86,6 +84,8 @@
 	<array>
 		<string>processing</string>
 	</array>
+	<key>UIFileSharingEnabled</key>
+	<true/>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UISupportedInterfaceOrientations</key>

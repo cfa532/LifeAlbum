@@ -7,7 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		B1000002 /* LifeDriveFileProvider.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = B1000001 /* LifeDriveFileProvider.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		B1000002 /* LifeDriveFileProvider.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = B1000001 /* LifeDriveFileProvider.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		B3000000 /* LifeDrive/Core/DeviceIdentity.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000 /* LifeDrive/Core/DeviceIdentity.swift */; };
 		B3000001 /* LifeDrive/Core/HouseholdIdentity.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000001 /* LifeDrive/Core/HouseholdIdentity.swift */; };
 		B3000002 /* LifeDrive/Core/DriveClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000002 /* LifeDrive/Core/DriveClient.swift */; };
@@ -18,7 +18,7 @@
 		B3000007 /* LifeDrive/Core/QRLoginEnvelope.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000007 /* LifeDrive/Core/QRLoginEnvelope.swift */; };
 		B3000008 /* LifeDrive/Models/DriveModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000008 /* LifeDrive/Models/DriveModels.swift */; };
 		B3000F01 /* LifeDrive/Core/NodeThumbnail.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000F01 /* LifeDrive/Core/NodeThumbnail.swift */; };
-		D1000002 /* LifeDriveShare.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = D1000001 /* LifeDriveShare.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		D1000002 /* LifeDriveShare.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = D1000001 /* LifeDriveShare.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		D3000000 /* Shared/SharedInbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2000000 /* Shared/SharedInbox.swift */; };
 		E1000002 /* LifeDrivePhotos.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = E1000001 /* LifeDrivePhotos.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
@@ -48,16 +48,16 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
-		B1000003 /* Embed App Extensions */ = {
+		B1000003 /* Embed Foundation Extensions */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
 			dstPath = "";
 			dstSubfolderSpec = 13;
 			files = (
-				B1000002 /* LifeDriveFileProvider.appex in Embed App Extensions */,
-				D1000002 /* LifeDriveShare.appex in Embed App Extensions */,
+				B1000002 /* LifeDriveFileProvider.appex in Embed Foundation Extensions */,
+				D1000002 /* LifeDriveShare.appex in Embed Foundation Extensions */,
 			);
-			name = "Embed App Extensions";
+			name = "Embed Foundation Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		E1000003 /* Embed Foundation Extensions */ = {
@@ -88,7 +88,7 @@
 		B2000F01 /* LifeDrive/Core/NodeThumbnail.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LifeDrive/Core/NodeThumbnail.swift; sourceTree = SOURCE_ROOT; };
 		D1000001 /* LifeDriveShare.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = LifeDriveShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		D2000000 /* Shared/SharedInbox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Shared/SharedInbox.swift; sourceTree = SOURCE_ROOT; };
-		E1000001 /* LifeDrivePhotos.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = LifeDrivePhotos.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		E1000001 /* LifeDrivePhotos.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.extensionkit-extension"; includeInIndex = 0; path = LifeDrivePhotos.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -252,7 +252,7 @@
 				A1000041 /* Sources */,
 				A1000020 /* Frameworks */,
 				A1000042 /* Resources */,
-				B1000003 /* Embed App Extensions */,
+				B1000003 /* Embed Foundation Extensions */,
 				E1000003 /* Embed Foundation Extensions */,
 			);
 			buildRules = (
@@ -342,7 +342,7 @@
 			attributes = {
 				BuildIndependentTargetsInParallel = 1;
 				LastSwiftUpdateCheck = 2660;
-				LastUpgradeCheck = 2660;
+				LastUpgradeCheck = 2710;
 				TargetAttributes = {
 					A1000040 = {
 						CreatedOnToolsVersion = 26.6;
@@ -472,8 +472,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = Signing/LifeDrive.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 113;
-				DEVELOPMENT_TEAM = 96LBXG78A7;
+				CURRENT_PROJECT_VERSION = 114;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = LifeDrive/Info.plist;
@@ -482,7 +481,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.7.27;
+				MARKETING_VERSION = 0.7.28;
 				PRODUCT_BUNDLE_IDENTIFIER = uk.inoku.lifedrive;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -496,8 +495,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = Signing/LifeDrive.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 113;
-				DEVELOPMENT_TEAM = 96LBXG78A7;
+				CURRENT_PROJECT_VERSION = 114;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = LifeDrive/Info.plist;
@@ -506,7 +504,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.7.27;
+				MARKETING_VERSION = 0.7.28;
 				PRODUCT_BUNDLE_IDENTIFIER = uk.inoku.lifedrive;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -518,18 +516,46 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_LOCALIZABILITY_NONLOCALIZED = YES;
 				CLANG_ENABLE_MODULES = YES;
 				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
 				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEVELOPMENT_TEAM = 96LBXG78A7;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GCC_NO_COMMON_BLOCKS = YES;
 				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				ONLY_ACTIVE_ARCH = YES;
 				SDKROOT = iphoneos;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 				SWIFT_VERSION = 5.0;
@@ -540,16 +566,44 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_LOCALIZABILITY_NONLOCALIZED = YES;
 				CLANG_ENABLE_MODULES = YES;
 				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = 96LBXG78A7;
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				SDKROOT = iphoneos;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_VERSION = 5.0;
 				VALIDATE_PRODUCT = YES;
@@ -562,8 +616,7 @@
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = Signing/LifeDriveFileProvider.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 113;
-				DEVELOPMENT_TEAM = 96LBXG78A7;
+				CURRENT_PROJECT_VERSION = 114;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = LifeDriveFileProvider/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -571,7 +624,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 0.7.27;
+				MARKETING_VERSION = 0.7.28;
 				PRODUCT_BUNDLE_IDENTIFIER = uk.inoku.lifedrive.files;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -585,8 +638,7 @@
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = Signing/LifeDriveFileProvider.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 113;
-				DEVELOPMENT_TEAM = 96LBXG78A7;
+				CURRENT_PROJECT_VERSION = 114;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = LifeDriveFileProvider/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -594,7 +646,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 0.7.27;
+				MARKETING_VERSION = 0.7.28;
 				PRODUCT_BUNDLE_IDENTIFIER = uk.inoku.lifedrive.files;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -608,8 +660,7 @@
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = Signing/LifeDriveShare.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 113;
-				DEVELOPMENT_TEAM = 96LBXG78A7;
+				CURRENT_PROJECT_VERSION = 114;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = LifeDriveShare/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -617,7 +668,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 0.7.27;
+				MARKETING_VERSION = 0.7.28;
 				PRODUCT_BUNDLE_IDENTIFIER = uk.inoku.lifedrive.share;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -631,8 +682,7 @@
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = Signing/LifeDriveShare.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 113;
-				DEVELOPMENT_TEAM = 96LBXG78A7;
+				CURRENT_PROJECT_VERSION = 114;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = LifeDriveShare/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -640,7 +690,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 0.7.27;
+				MARKETING_VERSION = 0.7.28;
 				PRODUCT_BUNDLE_IDENTIFIER = uk.inoku.lifedrive.share;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -654,8 +704,7 @@
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = Signing/LifeDrivePhotos.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 113;
-				DEVELOPMENT_TEAM = 96LBXG78A7;
+				CURRENT_PROJECT_VERSION = 114;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = LifeDrivePhotos/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.5;
@@ -664,7 +713,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 0.7.27;
+				MARKETING_VERSION = 0.7.28;
 				PRODUCT_BUNDLE_IDENTIFIER = uk.inoku.lifedrive.photos;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -678,8 +727,7 @@
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = Signing/LifeDrivePhotos.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 113;
-				DEVELOPMENT_TEAM = 96LBXG78A7;
+				CURRENT_PROJECT_VERSION = 114;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = LifeDrivePhotos/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.5;
@@ -688,7 +736,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 0.7.27;
+				MARKETING_VERSION = 0.7.28;
 				PRODUCT_BUNDLE_IDENTIFIER = uk.inoku.lifedrive.photos;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;

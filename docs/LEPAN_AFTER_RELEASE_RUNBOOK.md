@@ -399,9 +399,34 @@ The production track and signing identity are in the dated log.
 7. Confirm on the App Review page: the version and build, Waiting for Review, the date, and
    the submission ID. Record them in the dated log.
 
+### 5.1 The distribution certificate and the iOS filing
+
+The iOS App filing (备案) records the bundle ID and the **App Store distribution**
+certificate: its SHA-1 and public key. Never the Apple Development certificate, which only
+signs debug installs.
+
+Since 2026-10-23 the production identity is `Apple Distribution: Chao Fang
+(96LBXG78A7)`, SHA-1 `FBE859ADD859DD1819CD82C9C74E09375C908150`, valid 2026-10-22 to
+2027-10-22. The previous identity, `0DEF31C6…`, is the portal's **Distribution Managed**
+certificate: it cannot be downloaded, its private key lives in Xcode Cloud, and Apple
+rotates it automatically on 2027-03-13. A filing that names it expires without anyone
+editing the project.
+
+Renew before the printed expiry and amend the filing in the same pass. Values and a worked
+example are in `LEPAN_STORE_UPLOAD_2026-10-23.md`.
+
+**The archive is not distribution-signed, and that is expected.** Automatic signing pins
+`Signing Certificate` to Apple Development, so `xcodebuild ... archive` produces
+`get-task-allow=true` with an `iOS Team Provisioning Profile` even under
+`-allowProvisioningUpdates`. Judge the exported `.ipa` instead: `-exportArchive` (or
+Organizer → Distribute App) re-signs with the distribution identity and rebuilds the Store
+profiles. Confirm `Apple Distribution` and `get-task-allow=false` on the export, then
+upload.
+
 ## Where the facts live
 
 - Procedure: this file. History and IDs: `LEPAN_STORE_RELEASE_2026-10-01.md`.
+- Certificates, filing values and the 0.7.28 upload: `LEPAN_STORE_UPLOAD_2026-10-23.md`.
 - npm package, workflows, trusted publishing: `LIFEDRIVE_NPM_INSTALLER_RELEASE.md`.
 - How clients find a node and why `drive.lepan.org` is a Leither page:
   `LIFEDRIVE_REACHING_A_NODE.md`.

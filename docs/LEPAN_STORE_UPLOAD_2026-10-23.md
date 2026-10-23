@@ -122,3 +122,63 @@ Simplified Chinese, Traditional Chinese and Hong Kong Chinese.
 the old certificate until then. Once 0.7.28 publishes, the package users install is signed
 with `FBE859…` and matches the filing submitted the same day.
 
+
+## Android 0.1.25 preparation
+
+Built both release flavors from the current Android source and updated libraries:
+Google Play **0.1.25 (32)** and direct **0.1.25 (28)**. Both production builds
+and release lint completed successfully; no tests were run. The owner committed
+the Android build metadata as `c103b05` during preparation. No agent commit or
+push was performed.
+
+The owner signed `/private/tmp/LePan-0.1.25-32.aab`; signature verification
+passed and the upload certificate matches the existing Fireshare / Thomas Hugo
+SHA-256 `42:B9:90:AF:10:57:F6:2B:14:02:F2:14:BC:C1:F8:87:57:64:FA:AC:9C:8A:15:D2:B7:16:02:77:6B:F2:37:39`.
+Bundle size: 17,439,336 bytes; SHA-256:
+`baaa581678e0d06a6b3360cd6dbc234a2c9d4291c00eec0ba249b6280b9f1e8a`.
+
+Google Play confirmed the previous **31 (0.1.24)** release is active in all
+178 existing countries/regions. Build 32 has been uploaded to a new production
+draft, with release notes in English, Japanese and three Chinese locales.
+Google's quick checks completed successfully. Validation reports only the
+existing missing-native-debug-symbols warning, with ReTrace mapping included
+and no loss of supported devices. The release targets 100% in all existing
+178 countries/regions, managed publishing off.
+
+Final submission is **not confirmed**: after repeated confirmation attempts,
+Publishing overview still showed Changes not yet submitted for review. Chrome
+was concurrently active in another tab; requested a brief owner handoff on the
+LePan Publishing overview page to finish the submission. Build 32 is saved and
+ready to submit. [Publishing overview](https://play.google.com/console/u/0/developers/5409025064841357258/app/4972427127281417133/publishing).
+Evidence: `/private/tmp/lepan-google-build32-pending-20261023.png`.
+
+### Direct APK deployed
+
+The owner signed the optimized Release APK through Android's existing debug
+signing configuration, without entering or changing a keystore password. It is
+not debuggable. Signature verification passed with the existing certificate
+SHA-256 `94d9a7dc084458ea04e79411820ae61a80cb9143ff1c6b8f59075324c9268901`.
+
+- Signed APK: `/private/tmp/LePan-0.1.25-28.apk`
+- Version: **0.1.25 (28)**
+- Size: 27,324,340 bytes
+- SHA-256: `f392a472974c9cde4b03ce871c2e61f6c5b73f65780d8e9da086fc525dadde24`
+- CID: `QmPvEFac5zCk8EXkv2faJEc8vdGa4BXjP2eG6qmRiiC1Sy`
+- Package MiMei: `JddQDJa_hCrWIdWoO6tZ48oJ1Zd`
+- [Verified public APK](http://125.229.161.122:8088/mm/JddQDJa_hCrWIdWoO6tZ48oJ1Zd)
+
+Backed up the previous APK and manifest on minipc before replacing the fixed
+staging package and updating only `androidUpdate`. The existing publisher
+completed successfully, and the active `last` manifest advertises the new
+metadata. `android_update_publish` confirmed `published: true`. The first
+60-second request timed out during checksum work; the subsequent request with
+a longer allowance completed successfully. Both the minipc loopback download
+and a public download matched the signed APK byte for byte. Public
+`android_update_info` confirms the new version, size and SHA-256.
+
+Updated the source release manifest and server README with matching metadata.
+The server version remains 0.7.83; no npm release or node installer upgrade was
+needed. No Leither service restart was performed. The old public port 8080 no
+longer accepts connections; the verified minipc public app port is 8088.
+No Mate30 was connected when device availability was checked, so installation
+on that device remains outstanding.

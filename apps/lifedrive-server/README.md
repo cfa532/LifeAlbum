@@ -106,6 +106,13 @@ The October 6 refresh keeps Android 0.1.23 (26) but carries the later Android ch
 SHA-256 `64b3d98c6fc33b197a837558373256e46db1d50bd86c41cd888b859c6135303e`. The
 version code is unchanged, so devices already on 26 are not offered it; new installs
 and reinstalls get the refreshed package.
+The October 23 release advances the direct APK to Android **0.1.25 (28)**,
+CID `QmPvEFac5zCk8EXkv2faJEc8vdGa4BXjP2eG6qmRiiC1Sy`, size
+27,324,340 bytes, SHA-256
+`f392a472974c9cde4b03ce871c2e61f6c5b73f65780d8e9da086fc525dadde24`.
+It is an optimized, non-debuggable Release build signed with the existing direct
+certificate so older direct installations can upgrade. Google Play uses build 32.
+This APK metadata update does not replace the immutable npm installer release.
 LifeDrive 0.7.43 had published Android 0.1.17 (19) under CID
 `QmeQphu1BcPwrYfdn7Qdm7Ss8HRa75w1FVkD3VPXQFVB7J`.
 `android_update_providers` orders public IPv4 providers before LAN providers,

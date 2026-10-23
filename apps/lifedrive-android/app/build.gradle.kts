@@ -41,14 +41,14 @@ android {
     }
 }
 dependencies {
-    implementation(platform("androidx.compose:compose-bom:2026.08.00"))
+    implementation(platform("androidx.compose:compose-bom:2026.09.00"))
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended-android:1.7.8")
-    implementation("androidx.work:work-runtime-ktx:2.11.2")
-    implementation("androidx.documentfile:documentfile:1.0.0")
+    implementation("androidx.work:work-runtime-ktx:2.12.0")
+    implementation("androidx.documentfile:documentfile:1.1.0")
     implementation("androidx.camera:camera-camera2:1.6.2")
     implementation("androidx.camera:camera-lifecycle:1.6.2")
     implementation("androidx.camera:camera-view:1.6.2")
@@ -61,9 +61,9 @@ dependencies {
     // Bundle the QR model so scanning works immediately, including on non-Play devices.
     implementation("com.google.mlkit:barcode-scanning:17.3.0")
     // Draws the invitation QR code shown when pairing another device (ML Kit above only reads codes).
-    implementation("com.google.zxing:core:3.5.3")
+    implementation("com.google.zxing:core:3.5.4")
     // Pinch, pan, double-tap and fling for the full-screen photo viewer.
-    implementation("me.saket.telephoto:zoomable:0.16.0")
-    implementation("org.bouncycastle:bcprov-jdk18on:1.80.2")
+    implementation("me.saket.telephoto:zoomable:0.19.0")
+    implementation("org.bouncycastle:bcprov-jdk18on:1.86")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
 }

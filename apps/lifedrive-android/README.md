@@ -543,3 +543,40 @@ percentage and transferred bytes, with Pause, Resume and Cancel controls.
 Incoming approvals, request links and shared links remain on the same page.
 The progress banner on other tabs opens Share & receive; download errors still
 require acknowledgement wherever the user is in the app.
+
+## iOS parity: background copies and quiet progress (2026-10-23)
+
+Copy and Copy to Files run in a serialized WorkManager queue after the picker
+closes, without the app-wide busy state. Network bytes stay on the node. Ongoing
+copies and downloads appear on Share & receive, with no floating progress banner.
+Completion produces a filename/destination notice in the app and an Android
+notification. Copy and download errors remain until explicitly acknowledged.
+Completed activity is hidden from that page. Android's required background-service
+notification remains separate from the in-app UI.
+
+Background copy and download error alerts require an explicit OK tap. Back and
+outside taps do not dismiss these transfer alerts. General app and viewer error
+alerts keep their existing dismissal behavior; completion notices disappear
+automatically.
+
+DNG is recognized independently of a generic node MIME type. Image thumbnails
+reuse complete local originals, embedded RAW previews and the image decoded by
+the full-screen viewer, including after an earlier node-thumbnail failure.
+
+## Download saves to the device (2026-10-23)
+
+Files, Synced and network-drive file menus, including full-screen viewers, offer
+one Download action. It saves every file type to the device's Downloads/LifeDrive
+folder, including images and videos. The destination is persisted with the background
+job and preserved across pause/resume and process restarts. Progress remains on
+Share & receive, with a completion notice and errors that require OK. Android
+publishes the destination only after all bytes are durable and handles name
+collisions without replacing existing files. Existing queued jobs keep their
+original destination. New downloads always use Downloads/LifeDrive.
+
+After a copy or download is accepted by the background queue, a short message
+says it is running in the background and points to Share & receive for progress.
+Resuming a download shows the same message. It appears above full-screen media
+viewers as an Android toast and on other pages as the existing snackbar, with no
+spinner or blocking dialog. Enqueue failures do not show a start notice;
+completion notices and manually acknowledged transfer errors remain unchanged.

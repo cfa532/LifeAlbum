@@ -1069,3 +1069,38 @@ type, including DNG. The full-screen viewer can use ImageIO when UIImage cannot
 decode a RAW original; its rendered image is retained as a small cached cover,
 with a raster fallback when thumbnail preparation is unavailable. Returning to
 the file grid reuses that cover and any already cached original.
+
+## Download saves to the device (2026-10-23)
+
+Files, Synced and network-drive file menus, including full-screen viewers, offer
+one Download action that saves to the phone. It uses the background queue,
+pause/resume controls, completion notices and manually acknowledged errors.
+Photos and videos are imported into iPhone Photos using their original file
+resources and filenames. All other types, including audio, are saved in the
+LePan Downloads folder in Apple's Files app. Photos add-only permission is
+requested from the Download/Resume action before importing media. A denied
+permission or unsupported Photos format reports a persistent download error;
+saved bytes remain available for retry. Completion notices explicitly say
+"Saved [filename] to Photos on this iPhone" or "Saved [filename] to Files on this
+iPhone", including when delivered as an iOS notification.
+Partial files and queue metadata stay private. Existing filenames are preserved
+with a numbered suffix on collision; completed device copies survive queue cleanup.
+The app exposes its Documents directory for local access in Files, separately from
+the node-backed Files provider. Unfinished downloads from earlier builds use the
+same type-based destination when completed. There is no separate private-storage
+download action. The short, system-owned Photos import retains its source until
+PhotoKit confirms the save, then records completion before removing staging data.
+
+## Continued background downloads (2026-10-23)
+
+Starting or explicitly resuming a download requests the same iOS 26 continued
+processing session used for copies. The system's Downloads progress notice uses
+the queue's durably saved bytes and the active filename. Download uses this
+session, with the existing background URLSession
+transport retained underneath. Finishing, pausing or cancelling the last runnable
+job ends the session. If iOS expires it or the user stops it from the system UI,
+the worker and submitted reads stop, saved offsets remain, and unfinished jobs
+wait for an explicit Resume in Share & receive. The interrupted job reports an
+error until acknowledged. Routine app lifecycle events do not request a new
+system progress session or restart jobs paused this way. Background execution
+remains subject to the iOS grant, as it is for copies.

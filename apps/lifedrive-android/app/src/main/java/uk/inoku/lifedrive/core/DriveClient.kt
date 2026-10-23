@@ -17,7 +17,12 @@ data class DriveObject(val raw: JSONObject, val area: String = "files") {
     val name get() = raw.optString("display_name", path.substringAfterLast('/'))
     val parent get() = raw.optString("parent_path", "root").let { if (it == "root") "/" else it }
     val folder get() = raw.optString("kind") == "folder"
-    val mime get() = raw.optString("media_type", mime(name))
+    val mime get(): String {
+        val declared = raw.optString("media_type")
+        val inferred = mime(name)
+        // A generic or mislabeled node MIME type must not hide recognized media.
+        return if (inferred.startsWith("image/") || inferred.startsWith("video/") || declared.isBlank() || declared == "application/octet-stream") inferred else declared
+    }
     val size get() = raw.optLong("plaintext_size")
     val cid get() = raw.optString("content_id")
     /** When the node last committed this object, in milliseconds. Nodes that keep no times, and objects staged but not yet committed, report none. */
@@ -36,7 +41,11 @@ fun validName(name: String): String {
     check(name.isNotBlank() && name !in listOf(".", "..") && name.toByteArray().size <= 255 && name.none { it == '/' || it == '\\' || it.code < 32 }) { L("Enter a valid filename without slashes.") }
     return name
 }
-fun mime(name: String) = MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase()) ?: "application/octet-stream"
+fun mime(name: String): String {
+    val extension = name.substringAfterLast('.', "").lowercase()
+    if (extension == "dng") return "image/x-adobe-dng"
+    return MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension) ?: "application/octet-stream"
+}
 fun kind(name: String) = when { mime(name).startsWith("image/") -> "image"; mime(name).startsWith("video/") -> "video"; mime(name).startsWith("audio/") -> "audio"; mime(name).startsWith("text/") -> "text"; else -> "file" }
 
 fun validContentID(cid: String): Boolean {

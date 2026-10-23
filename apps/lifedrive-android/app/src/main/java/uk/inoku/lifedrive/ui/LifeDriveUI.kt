@@ -63,22 +63,29 @@ import java.io.File
     key(model.identity?.scope, model.contentGeneration) { LifeDriveContent(model) }
 }
 
-@Composable private fun NetworkDownloadStatus(model: AppModel, showBanner: Boolean, openDownloads: () -> Unit) {
+@Composable private fun NetworkDownloadStatus(model: AppModel) {
     val scope = model.identity?.scope ?: return
     val revision by NetworkDownloads.changes.collectAsState()
     val errors = remember(scope, revision) { NetworkDownloads.failures(model.context, scope).all.toSortedMap() }
-    val downloads = remember(scope, revision) { NetworkDownloads.jobs(model.context, scope) }
+    val copyRevision by FileCopies.changes.collectAsState()
+    val copyErrors = remember(scope, copyRevision) { FileCopies.failures(model.context, scope).all.toSortedMap() }
+    val noticeRevision by TransferNotices.changes.collectAsState()
+    val notice = remember(scope, noticeRevision) { TransferNotices.pending(model.context, scope).entries.firstOrNull() }
     LaunchedEffect(scope) { NetworkDownloads.recover(model.context, scope) }
-    val visible = downloads.firstOrNull { it.optString("state") in listOf("queued", "running") }
-        ?: downloads.firstOrNull { it.optString("state") in listOf("paused", "failed") }
-    if (showBanner && visible != null && !model.busy && model.uploadItems.isEmpty()) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-        Surface(Modifier.padding(horizontal = 12.dp, vertical = 90.dp).fillMaxWidth().clickable(onClick = openDownloads),
-            shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 6.dp) {
-            val item = visible.getJSONObject("item")
-            val percent = if (item.optLong("plaintext_size") <= 0) 0 else (visible.optLong("offset").toDouble() / item.optLong("plaintext_size") * 100).toInt().coerceIn(0, 100)
-            Text(if (visible.optString("state") in listOf("queued", "running")) L("Downloading {0} · {1}%", item.optString("display_name"), percent)
-                else L(if (visible.optString("state") == "paused") "Paused" else "Stopped") + " · " + item.optString("display_name"), Modifier.padding(14.dp))
+    LaunchedEffect(scope, notice?.key, model.isForeground) {
+        if (!model.isForeground) return@LaunchedEffect
+        notice?.let {
+            if (model.mediaPreview != null) android.widget.Toast.makeText(model.context, it.value.toString(), android.widget.Toast.LENGTH_LONG).show()
+            else model.toast = it.value.toString()
+            model.refresh()
+            delay(3500)
+            TransferNotices.dismiss(model.context, scope, it.key)
         }
+    }
+    if (errors.isEmpty()) copyErrors.entries.firstOrNull()?.let { failure ->
+        AlertDialog(onDismissRequest = {}, title = { Text(L("Copy to Files")) }, text = { Text(failure.value.toString()) },
+            confirmButton = { TextButton(onClick = { FileCopies.dismiss(model.context, scope, failure.key) }) { Text(L("OK")) } },
+            properties = androidx.compose.ui.window.DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false))
     }
     errors.entries.firstOrNull()?.let { failure ->
         AlertDialog(onDismissRequest = {}, title = { Text(L("Download")) },
@@ -171,7 +178,7 @@ import java.io.File
             pendingApproval?.let { request -> ApprovalButton(request, Modifier.align(Alignment.BottomCenter)) { approving = request } }
         }
     }
-    NetworkDownloadStatus(model, showBanner = tab != 2 || route.isNotEmpty(), openDownloads = { selectTab(2) })
+    NetworkDownloadStatus(model)
     if (showingUploads) AlertDialog(onDismissRequest = { showingUploads = false },
         title = { Text(L("Uploads")) },
         text = {
@@ -198,7 +205,9 @@ import java.io.File
             dismissButton = { TextButton(onClick = { approving = null }) { Text(L("Not now")) } })
     }
     if (model.pairing) ModalBottomSheet(onDismissRequest = { if (!model.busy) model.pairing = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) { PairingScreen(model) }
-    if (model.message != null && model.mediaPreview == null) AlertDialog(onDismissRequest = { model.message = null }, title = { Text(L("LifeDrive")) }, text = { Text(model.message!!) }, confirmButton = { TextButton(onClick = { model.message = null }) { Text(L("OK")) } })
+    if (model.message != null && model.mediaPreview == null) AlertDialog(onDismissRequest = { model.message = null },
+        title = { Text(L("LifeDrive")) }, text = { Text(model.message!!) },
+        confirmButton = { TextButton(onClick = { model.message = null }) { Text(L("OK")) } })
     model.incomingLink?.let { SharedLinkScreen(model, it) { model.incomingLink = null } }
     model.appUpdater.available?.takeIf { !model.appUpdater.downloading }?.let { update ->
         val context = androidx.compose.ui.platform.LocalContext.current
@@ -834,12 +843,16 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
         val choices = if (item.network) buildList {
             add("Share" to Icons.Outlined.Link)
             add("Copy to Files" to Icons.Outlined.ContentCopy)
-            if (!item.folder) add("Download" to Icons.Outlined.FileDownload)
+            if (!item.folder) {
+                add("Download" to Icons.Outlined.FileDownload)
+            }
         }
         else if (deleted) listOf("Restore" to Icons.Outlined.Restore, "Delete permanently" to Icons.Outlined.DeleteForever) else buildList {
             add("Share" to Icons.Outlined.Link)
             if (item.folder && item.area == "files") add("Request files" to Icons.Outlined.FileUpload)
-            if (!item.folder) add("Download" to Icons.Outlined.FileDownload)
+            if (!item.folder) {
+                add("Download" to Icons.Outlined.FileDownload)
+            }
             add("Rename" to Icons.Outlined.Edit)
             add("Move" to Icons.Outlined.Folder)
             add("Copy" to Icons.Outlined.ContentCopy)
@@ -871,7 +884,9 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
             val held = model.identity
             if (held == null) model.message = L("Connect to your node first.")
             else model.work {
-                if (NetworkDownloads.enqueue(model.context, held, item)) model.toast = L("Downloading…")
+                if (NetworkDownloads.enqueue(model.context, held, item) && model.identity?.scope == held.scope) {
+                    model.showTransferStarted(L("Downloading in the background. View progress in Share & receive."))
+                }
             }
         }
         "Share" -> LaunchedEffect(item.id) {
@@ -905,7 +920,7 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
         LazyColumn(Modifier.heightIn(max = 300.dp)) { items(folders) { folder -> Row(Modifier.fillMaxWidth().clickable { destination = folder }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) { RadioButton(destination == folder, { destination = folder }); Text(folder) } } }
     } }, confirmButton = { TextButton(onClick = {
         val op = when (action) { "Move" -> "object_move"; "Restore" -> "trash_restore"; "Copy to Files" -> "backup_copy_to_files"; else -> "object_copy" }
-        if (item.network && action == "Copy to Files") model.copyNetworkToFiles(item, destination, name)
+        if (action == "Copy" || action == "Copy to Files") model.copyToFiles(item, destination, name)
         else model.mutate(op, item.area, mapOf((if (action == "Restore") "trash_path" else "source_path") to item.readPath, "destination_parent" to destination, "name" to name), item)
         dismiss()
     }, enabled = name.isNotBlank()) { Text(L(action)) } }, dismissButton = { TextButton(onClick = dismiss) { Text(L("Cancel")) } })

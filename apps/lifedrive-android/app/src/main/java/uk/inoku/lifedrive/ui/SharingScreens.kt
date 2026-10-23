@@ -52,6 +52,7 @@ import java.time.Instant
     val shared = model.shares.filter { it.optString("kind") != "upload" }
     Column { PageBar(L("Sharing"))
         PullToRefreshBox(isRefreshing = false, onRefresh = model::loadSharing, modifier = Modifier.fillMaxSize()) { Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 12.dp, bottom = 24.dp)) {
+            CopySection(model)
             DownloadSection(model)
             val waiting = model.deliveries
             // Only shown while something waits, as on iOS.
@@ -352,13 +353,37 @@ private fun shareFailureText(error: Exception): String? {
             val progress = if (size == 0L) 0f else offset.toFloat() / size
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(item.optString("display_name"), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+                if (job.optBoolean("toDevice")) Text("Downloads/LifeDrive", style = MaterialTheme.typography.bodySmall)
                 Text(L(when (state) { "paused" -> "Paused"; "failed" -> "Stopped"; else -> "Downloading…" }) + " · " +
                     "${(progress * 100).toInt()}% · ${sizeLabel(offset)} / ${sizeLabel(size)}", style = MaterialTheme.typography.bodySmall)
                 LinearProgressIndicator(progress = { progress.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
                 Row {
-                    if (state in listOf("paused", "failed")) TextButton(onClick = { if (scope != null) model.work { NetworkDownloads.resume(model.context, scope, id) } }) { Text(L("Resume")) }
+                    if (state in listOf("paused", "failed")) TextButton(onClick = { if (scope != null) model.work {
+                        NetworkDownloads.resume(model.context, scope, id)
+                        if (model.identity?.scope == scope) model.showTransferStarted(L("Downloading in the background. View progress in Share & receive."))
+                    } }) { Text(L("Resume")) }
                     if (state in listOf("queued", "running")) TextButton(onClick = { if (scope != null) model.work { NetworkDownloads.control(model.context, scope, id, cancel = false) } }) { Text(L("Pause")) }
                     TextButton(onClick = { if (scope != null) model.work { NetworkDownloads.control(model.context, scope, id, cancel = true) } }) { Text(L("Cancel")) }
+                }
+            }
+        } }
+    }
+}
+
+@Composable private fun CopySection(model: AppModel) {
+    val scope = model.identity?.scope ?: return
+    val revision by FileCopies.changes.collectAsState()
+    val copies = remember(scope, revision) { FileCopies.jobs(model.context, scope).filter { it.optString("state") in listOf("queued", "running") } }
+    if (copies.isEmpty()) return
+    InsetSection(L("Copy to Files")) {
+        copies.forEach { copy -> key(copy.getString("id")) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(copy.getString("name"), maxLines = 2, style = MaterialTheme.typography.titleSmall)
+                Text(L("Copying {0} to {1}…", copy.optString("current_name"), copy.getString("destination").let { if (it == "/") L("Files") else it }), style = MaterialTheme.typography.bodySmall)
+                val total = copy.optLong("total"); val offset = copy.optLong("offset")
+                if (total > 0) {
+                    LinearProgressIndicator(progress = { (offset.toDouble() / total).toFloat().coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+                    Text("${sizeLabel(offset)} / ${sizeLabel(total)}", style = MaterialTheme.typography.bodySmall)
                 }
             }
         } }

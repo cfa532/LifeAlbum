@@ -1516,3 +1516,13 @@
 "Copying {0}…" = "{0} をコピー中…";
 "Copying was interrupted. Try Copy to Files again." = "コピーが中断されました。「ファイルにコピー」をもう一度お試しください。";
 "Copying {0} to {1}…" = "{0} を {1} にコピー中…";
+"On My iPhone" = "このiPhone内";
+"Saved {0} to {1}" = "{0} を {1} に保存しました";
+"Keep LifeDrive open. Background downloading is unavailable right now." = "LePanを開いたままにしてください。現在、バックグラウンドでダウンロードできません。";
+"Waiting for iOS to allow background downloads." = "iOSがバックグラウンドダウンロードを許可するのを待っています。";
+"Background downloads need iOS 26 or later. Keep LifeDrive open on this iPhone." = "バックグラウンドダウンロードにはiOS 26以降が必要です。このiPhoneでLePanを開いたままにしてください。";
+"Downloading was interrupted. Resume it from Share & receive." = "ダウンロードが中断されました。「共有と受信」から再開してください。";
+"Saved {0} to Photos on this iPhone." = "{0} をこのiPhoneの「写真」に保存しました。";
+"Saved {0} to Files on this iPhone." = "{0} をこのiPhoneの「ファイル」に保存しました。";
+"Copying in the background. View progress in Share & receive." = "バックグラウンドでコピーしています。「共有と受信」で進捗を確認できます。";
+"Downloading in the background. View progress in Share & receive." = "バックグラウンドでダウンロードしています。「共有と受信」で進捗を確認できます。";

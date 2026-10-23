@@ -1516,3 +1516,13 @@
 "Copying {0}…" = "Copying {0}…";
 "Copying was interrupted. Try Copy to Files again." = "Copying was interrupted. Try Copy to Files again.";
 "Copying {0} to {1}…" = "Copying {0} to {1}…";
+"On My iPhone" = "On My iPhone";
+"Saved {0} to {1}" = "Saved {0} to {1}";
+"Keep LifeDrive open. Background downloading is unavailable right now." = "Keep LePan open. Background downloading is unavailable right now.";
+"Waiting for iOS to allow background downloads." = "Waiting for iOS to allow background downloads.";
+"Background downloads need iOS 26 or later. Keep LifeDrive open on this iPhone." = "Background downloads need iOS 26 or later. Keep LePan open on this iPhone.";
+"Downloading was interrupted. Resume it from Share & receive." = "Downloading was interrupted. Resume it from Share & receive.";
+"Saved {0} to Photos on this iPhone." = "Saved {0} to Photos on this iPhone.";
+"Saved {0} to Files on this iPhone." = "Saved {0} to Files on this iPhone.";
+"Copying in the background. View progress in Share & receive." = "Copying in the background. View progress in Share & receive.";
+"Downloading in the background. View progress in Share & receive." = "Downloading in the background. View progress in Share & receive.";

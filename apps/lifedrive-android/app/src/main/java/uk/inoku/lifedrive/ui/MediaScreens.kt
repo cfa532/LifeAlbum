@@ -141,6 +141,16 @@ object Covers {
         if (!kind(item)) return null
         val held = model.identity ?: return null
         withContext(Dispatchers.IO) { CoverCache.load(model.context, held.scope, item) }?.let { return it }
+        // Reuse a complete original even when an earlier node request is in retry backoff.
+        if (item.mime.startsWith("image/")) {
+            val local = withContext(Dispatchers.IO) {
+                model.localCopyFile(held, item).takeIf { it.isFile && it.length() == item.size }?.let(::decodedCover)
+            }
+            if (local != null && model.identity?.scope == held.scope) {
+                withContext(Dispatchers.IO) { CoverCache.save(model.context, held.scope, item, local, expectedGeneration = cacheGeneration) }
+                return local
+            }
+        }
         val key = "${held.scope}:${item.area}:${item.readPath}:${item.cid}"
         val video = item.mime.startsWith("video/")
         // A shared-drive cover the node cannot make is not asked for again this session.
@@ -310,12 +320,18 @@ private suspend fun wholeCover(model: AppModel, held: Credential, item: DriveObj
     }
 }
 
+private fun embeddedFileImage(file: File): Bitmap? = runCatching {
+    val exif = android.media.ExifInterface(file.path)
+    exif.thumbnailBitmap?.let { oriented(it, exif.getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1)) }
+}.getOrNull()
+
 internal fun decodedCover(file: File): Bitmap? {
+    if (file.extension.equals("dng", ignoreCase = true)) embeddedFileImage(file)?.let { return it }
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(file.path, bounds)
     val image = BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply {
         inSampleSize = maxOf(1, maxOf(bounds.outWidth, bounds.outHeight) / 240)
-    }) ?: return null
+    }) ?: return embeddedFileImage(file)
     val orientation = runCatching { android.media.ExifInterface(file.path)
         .getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1) }.getOrDefault(1)
     return oriented(image, orientation)
@@ -817,12 +833,12 @@ private class GalleryPreloader(private val model: AppModel, private val scope: C
 private fun decodeGalleryImage(file: File): Bitmap? {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(file.path, bounds)
-    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return embeddedFileImage(file)
     val pixelBudget = minOf(4L * 1024 * 1024, Runtime.getRuntime().maxMemory() / 96)
     var sample = 1
     while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 4096 ||
         (bounds.outWidth.toLong() / sample) * (bounds.outHeight.toLong() / sample) > pixelBudget) sample *= 2
-    val image = BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
+    val image = BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return embeddedFileImage(file)
     val orientation = runCatching { android.media.ExifInterface(file.path)
         .getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1) }.getOrDefault(1)
     return oriented(image, orientation).also { rotated ->

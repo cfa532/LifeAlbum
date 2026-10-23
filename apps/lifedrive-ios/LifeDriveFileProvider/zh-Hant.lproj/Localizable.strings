@@ -1490,3 +1490,13 @@
 "Copying {0}…" = "正在複製 {0}…";
 "Copying was interrupted. Try Copy to Files again." = "複製已中斷，請重試「複製到檔案」。";
 "Copying {0} to {1}…" = "正在將 {0} 複製到 {1}…";
+"On My iPhone" = "我的 iPhone";
+"Saved {0} to {1}" = "已將 {0} 儲存到 {1}";
+"Keep LifeDrive open. Background downloading is unavailable right now." = "請保持樂盤開啟。目前無法在背景下載。";
+"Waiting for iOS to allow background downloads." = "正在等待 iOS 允許背景下載。";
+"Background downloads need iOS 26 or later. Keep LifeDrive open on this iPhone." = "背景下載需要 iOS 26 或更新版本。請在此 iPhone 上保持樂盤開啟。";
+"Downloading was interrupted. Resume it from Share & receive." = "下載已中斷。請前往「分享與接收」繼續下載。";
+"Saved {0} to Photos on this iPhone." = "已將 {0} 儲存到此 iPhone 的「照片」。";
+"Saved {0} to Files on this iPhone." = "已將 {0} 儲存到此 iPhone 的「檔案」。";
+"Copying in the background. View progress in Share & receive." = "正在背景複製。可在「分享與接收」中查看進度。";
+"Downloading in the background. View progress in Share & receive." = "正在背景下載。可在「分享與接收」中查看進度。";

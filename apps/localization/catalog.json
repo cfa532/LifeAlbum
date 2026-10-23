@@ -1514,7 +1514,17 @@
     "No downloads yet": "No downloads yet",
     "Copying {0}…": "Copying {0}…",
     "Copying was interrupted. Try Copy to Files again.": "Copying was interrupted. Try Copy to Files again.",
-    "Copying {0} to {1}…": "Copying {0} to {1}…"
+    "Copying {0} to {1}…": "Copying {0} to {1}…",
+    "On My iPhone": "On My iPhone",
+    "Saved {0} to {1}": "Saved {0} to {1}",
+    "Keep LifeDrive open. Background downloading is unavailable right now.": "Keep LePan open. Background downloading is unavailable right now.",
+    "Waiting for iOS to allow background downloads.": "Waiting for iOS to allow background downloads.",
+    "Background downloads need iOS 26 or later. Keep LifeDrive open on this iPhone.": "Background downloads need iOS 26 or later. Keep LePan open on this iPhone.",
+    "Downloading was interrupted. Resume it from Share & receive.": "Downloading was interrupted. Resume it from Share & receive.",
+    "Saved {0} to Photos on this iPhone.": "Saved {0} to Photos on this iPhone.",
+    "Saved {0} to Files on this iPhone.": "Saved {0} to Files on this iPhone.",
+    "Copying in the background. View progress in Share & receive.": "Copying in the background. View progress in Share & receive.",
+    "Downloading in the background. View progress in Share & receive.": "Downloading in the background. View progress in Share & receive."
   },
   "zh-Hans": {
     " Upload runs when LifeDrive opens.": "打开乐盘后开始上传。",
@@ -3031,7 +3041,17 @@
     "No downloads yet": "暂无下载",
     "Copying {0}…": "正在复制 {0}…",
     "Copying was interrupted. Try Copy to Files again.": "复制已中断，请重试“复制到文件”。",
-    "Copying {0} to {1}…": "正在将 {0} 复制到 {1}…"
+    "Copying {0} to {1}…": "正在将 {0} 复制到 {1}…",
+    "On My iPhone": "我的 iPhone",
+    "Saved {0} to {1}": "已将 {0} 保存到 {1}",
+    "Keep LifeDrive open. Background downloading is unavailable right now.": "请保持乐盘打开。目前无法在后台下载。",
+    "Waiting for iOS to allow background downloads.": "正在等待 iOS 允许后台下载。",
+    "Background downloads need iOS 26 or later. Keep LifeDrive open on this iPhone.": "后台下载需要 iOS 26 或更新版本。请在此 iPhone 上保持乐盘打开。",
+    "Downloading was interrupted. Resume it from Share & receive.": "下载已中断。请前往“分享与接收”继续下载。",
+    "Saved {0} to Photos on this iPhone.": "已将 {0} 保存到此 iPhone 的“照片”。",
+    "Saved {0} to Files on this iPhone.": "已将 {0} 保存到此 iPhone 的“文件”。",
+    "Copying in the background. View progress in Share & receive.": "正在后台复制。可在“分享与接收”中查看进度。",
+    "Downloading in the background. View progress in Share & receive.": "正在后台下载。可在“分享与接收”中查看进度。"
   },
   "zh-Hant": {
     " Upload runs when LifeDrive opens.": "開啟樂盤後開始上傳。",
@@ -4548,7 +4568,17 @@
     "No downloads yet": "尚無下載",
     "Copying {0}…": "正在複製 {0}…",
     "Copying was interrupted. Try Copy to Files again.": "複製已中斷，請重試「複製到檔案」。",
-    "Copying {0} to {1}…": "正在將 {0} 複製到 {1}…"
+    "Copying {0} to {1}…": "正在將 {0} 複製到 {1}…",
+    "On My iPhone": "我的 iPhone",
+    "Saved {0} to {1}": "已將 {0} 儲存到 {1}",
+    "Keep LifeDrive open. Background downloading is unavailable right now.": "請保持樂盤開啟。目前無法在背景下載。",
+    "Waiting for iOS to allow background downloads.": "正在等待 iOS 允許背景下載。",
+    "Background downloads need iOS 26 or later. Keep LifeDrive open on this iPhone.": "背景下載需要 iOS 26 或更新版本。請在此 iPhone 上保持樂盤開啟。",
+    "Downloading was interrupted. Resume it from Share & receive.": "下載已中斷。請前往「分享與接收」繼續下載。",
+    "Saved {0} to Photos on this iPhone.": "已將 {0} 儲存到此 iPhone 的「照片」。",
+    "Saved {0} to Files on this iPhone.": "已將 {0} 儲存到此 iPhone 的「檔案」。",
+    "Copying in the background. View progress in Share & receive.": "正在背景複製。可在「分享與接收」中查看進度。",
+    "Downloading in the background. View progress in Share & receive.": "正在背景下載。可在「分享與接收」中查看進度。"
   },
   "ja": {
     " Upload runs when LifeDrive opens.": "LePanを開くとアップロードが始まります。",
@@ -6065,6 +6095,16 @@
     "No downloads yet": "ダウンロードはまだありません",
     "Copying {0}…": "{0} をコピー中…",
     "Copying was interrupted. Try Copy to Files again.": "コピーが中断されました。「ファイルにコピー」をもう一度お試しください。",
-    "Copying {0} to {1}…": "{0} を {1} にコピー中…"
+    "Copying {0} to {1}…": "{0} を {1} にコピー中…",
+    "On My iPhone": "このiPhone内",
+    "Saved {0} to {1}": "{0} を {1} に保存しました",
+    "Keep LifeDrive open. Background downloading is unavailable right now.": "LePanを開いたままにしてください。現在、バックグラウンドでダウンロードできません。",
+    "Waiting for iOS to allow background downloads.": "iOSがバックグラウンドダウンロードを許可するのを待っています。",
+    "Background downloads need iOS 26 or later. Keep LifeDrive open on this iPhone.": "バックグラウンドダウンロードにはiOS 26以降が必要です。このiPhoneでLePanを開いたままにしてください。",
+    "Downloading was interrupted. Resume it from Share & receive.": "ダウンロードが中断されました。「共有と受信」から再開してください。",
+    "Saved {0} to Photos on this iPhone.": "{0} をこのiPhoneの「写真」に保存しました。",
+    "Saved {0} to Files on this iPhone.": "{0} をこのiPhoneの「ファイル」に保存しました。",
+    "Copying in the background. View progress in Share & receive.": "バックグラウンドでコピーしています。「共有と受信」で進捗を確認できます。",
+    "Downloading in the background. View progress in Share & receive.": "バックグラウンドでダウンロードしています。「共有と受信」で進捗を確認できます。"
   }
 }

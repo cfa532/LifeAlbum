@@ -10,6 +10,7 @@ import androidx.work.WorkInfo
 import uk.inoku.lifedrive.platform.Uploads
 import uk.inoku.lifedrive.platform.Backups
 import uk.inoku.lifedrive.platform.AppUpdater
+import uk.inoku.lifedrive.platform.FileCopies
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.sync.Mutex
@@ -693,64 +694,19 @@ class AppModel(val context: Context) {
         if (area == "backups") { if (deleted) backupTrash = values else backups = values } else { if (deleted) trash = values else objects = values }
     }
     private fun objectExpectation(item: DriveObject?): Map<String,String> = if (item?.raw?.has("revision") == true) mapOf("logical_id" to item.raw.getString("logical_id"), "expected_revision" to item.raw.getString("revision")) else emptyMap()
-    /** Import on the node: network bytes never pass through this phone. */
-    fun copyNetworkToFiles(item: DriveObject, destination: String, name: String) = exclusive {
+    /** A short notice stays visible above a full-screen viewer without blocking it. */
+    fun showTransferStarted(text: String) {
+        if (!isForeground) return
+        if (mediaPreview != null) android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_LONG).show()
+        else toast = text
+    }
+    /** WorkManager owns copies after the picker closes, without the global busy state. */
+    fun copyToFiles(item: DriveObject, destination: String, name: String) = work {
         val held = identity ?: error(L("Connect to your node first."))
-        val expected = contentGeneration
-        val c = client()
-        fun current() {
-            check(identity == held && contentGeneration == expected) { L("The drive changed. Refresh it before retrying; local files are preserved.") }
-        }
-        suspend fun call(op: String, values: Map<String, String> = emptyMap()): JSONObject {
-            current()
-            val result = withContext(Dispatchers.IO) { c.call(op, values) }
-            current()
-            return result
-        }
-        check(call("network.list").optBoolean("import_to_files")) { L("Upgrade this node before copying files from a network drive.") }
-        val occupied = withContext(Dispatchers.IO) { c.list() }.map { it.path }.toMutableSet()
-        current()
-        val visited = mutableSetOf<String>()
-        suspend fun copy(source: DriveObject, parent: String, targetName: String, depth: Int) {
-            current(); validName(targetName)
-            check(depth <= 128) { "Network folder nesting is too deep" }
-            transfer = L("Copying {0}…", source.name)
-            val target = childOf(parent, targetName)
-            check(occupied.add(target)) { L("An item with that name already exists in the destination folder.") }
-            if (source.folder) {
-                check(visited.add(source.path)) { "Repeated network folder" }
-                val children = call("network.browse", mapOf("id" to source.driveID, "path" to source.path)).rows("entries")
-                    .map { networkEntry(source.driveID, it) }
-                val made = call("folder_create", mapOf("parent_path" to parent, "name" to targetName))
-                check(made.has("object") && made.optBoolean("changed", true)) { L("An item with that name already exists in the destination folder.") }
-                for (child in children) {
-                    check(child.parent == source.path) { "Invalid network path" }
-                    copy(child, target, child.name, depth + 1)
-                }
-            } else {
-                val begun = call("network.import", mapOf("id" to source.driveID, "path" to source.path,
-                    "version" to source.cid, "size" to source.size.toString(), "destination_parent" to parent, "name" to targetName))
-                val uploadID = begun.optString("upload_id")
-                check(uploadID.isNotEmpty()) { L("The node refused this request.") }
-                try {
-                    while (true) {
-                        val result = call("network.import_step", mapOf("upload_id" to uploadID))
-                        if (result.optString("storage_state") == "committed" && result.optJSONObject("object")?.optString("content_id").orEmpty().isNotEmpty()) break
-                        if (result.optString("storage_state") != "receiving") delay(1000)
-                    }
-                } catch (e: Exception) {
-                    if (identity == held && contentGeneration == expected) withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
-                        runCatching { c.household.call("upload_abort", mapOf("upload_id" to uploadID)) }
-                    }
-                    throw e
-                }
-            }
-        }
-        try {
-            copy(item, destination, name, 0)
-            toast = L("Copied to {0}", destination)
-        } finally {
-            if (identity == held && contentGeneration == expected) refresh()
+        val expected = generation
+        FileCopies.enqueue(context, held, item, destination, name)
+        if (generation == expected && identity?.scope == held.scope) {
+            showTransferStarted(L("Copying in the background. View progress in Share & receive."))
         }
     }
 
@@ -805,7 +761,13 @@ class AppModel(val context: Context) {
             }
         }
     }
-    fun mutateMany(action: String, items: List<DriveObject>, destination: String) = exclusive {
+    fun mutateMany(action: String, items: List<DriveObject>, destination: String) {
+        if (action == "Copy" || action == "Copy to Files") {
+            items.filter { item -> items.none { it.folder && it.id != item.id && item.path.startsWith(it.path + "/") } }
+                .forEach { copyToFiles(it, destination, it.name) }
+        } else mutateManyForeground(action, items, destination)
+    }
+    private fun mutateManyForeground(action: String, items: List<DriveObject>, destination: String) = exclusive {
         // A selected folder already includes its selected descendants.
         val selected = items.filter { item -> items.none { it.folder && it.id != item.id && item.path.startsWith(it.path + "/") } }
         var completed = 0

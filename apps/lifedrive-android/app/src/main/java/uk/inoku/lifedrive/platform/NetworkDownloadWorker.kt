@@ -75,7 +75,7 @@ object NetworkDownloads {
             val existing = jobs(context, credential.scope).firstOrNull { row ->
                 val source = row.getJSONObject("item")
                 row.optString("area") == item.area && source.optString("path") == item.path &&
-                    source.optString("content_id") == item.cid && row.optString("state") != "complete"
+                    source.optString("content_id") == item.cid && row.optBoolean("toDevice") && row.optString("state") != "complete"
             }
             if (existing != null) {
                 if (existing.optString("state") in listOf("paused", "failed")) resume(context, credential.scope, existing.getString("id"))
@@ -83,7 +83,7 @@ object NetworkDownloads {
             }
             val raw = JSONObject(item.raw.toString())
             val job = obj("id" to id, "created" to System.currentTimeMillis(), "item" to raw, "area" to item.area,
-                "generation" to ContentReset.generation(context, credential), "offset" to 0L, "state" to "queued")
+                "generation" to ContentReset.generation(context, credential), "offset" to 0L, "state" to "queued", "toDevice" to true)
             check(store(context, credential.scope).edit().putString(id, job.toString()).commit()) { L("The request could not be completed.") }
             changes.update { it + 1 }
             schedule(context, credential.scope, job)
@@ -208,7 +208,8 @@ class NetworkDownloadWorker(context: Context, parameters: WorkerParameters) : Co
             }
             if (destination == null) {
                 check(offset == 0L) { L("Could not keep the downloaded file") }
-                val video = item.mime.startsWith("video/"); val image = item.mime.startsWith("image/")
+                val video = !record.optBoolean("toDevice") && item.mime.startsWith("video/")
+                val image = !record.optBoolean("toDevice") && item.mime.startsWith("image/")
                 val collection = if (video) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else if (image) MediaStore.Images.Media.EXTERNAL_CONTENT_URI else MediaStore.Downloads.EXTERNAL_CONTENT_URI
                 val directory = if (video) Environment.DIRECTORY_MOVIES else if (image) Environment.DIRECTORY_PICTURES else Environment.DIRECTORY_DOWNLOADS
                 destination = context.contentResolver.insert(collection, ContentValues().apply {
@@ -245,8 +246,10 @@ class NetworkDownloadWorker(context: Context, parameters: WorkerParameters) : Co
                 }
                 NetworkDownloads.update(context, account, job) { it.put("state", "complete") }
             }
+            val saved = if (record.optBoolean("toDevice")) L("Saved {0} to {1}", item.name, "Downloads/LifeDrive") else L("Saved {0}", item.name)
+            TransferNotices.add(context, account, job, saved)
             runCatching { notifications.notify(notificationID xor 0x40000000,
-                NetworkDownloads.notification(context, account, job, item.name, L("Saved {0}", item.name))) }
+                NetworkDownloads.notification(context, account, job, item.name, saved)) }
             Result.success()
         } catch (e: CancellationException) {
             if (NetworkDownloads.job(context, account, job)?.optString("state") == "cancelled") NetworkDownloads.discardPending(context, job)

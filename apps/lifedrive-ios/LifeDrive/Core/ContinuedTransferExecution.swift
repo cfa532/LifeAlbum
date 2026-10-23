@@ -6,13 +6,45 @@ import Foundation
 /// session is separate from whether every source item has been backed up.
 @MainActor
 final class ContinuedTransferExecution {
-    enum Purpose { case backup, files, copies }
+    enum Purpose { case backup, files, copies, downloads }
     private let purpose: Purpose
-    private var title: String { purpose == .copies ? L("Copy to Files") : purpose == .backup ? L("LifeDrive backup") : L("LifeDrive uploads") }
-    private var preparing: String { purpose == .copies ? L("Copy to Files") : purpose == .backup ? L("Preparing your backup…") : L("Preparing uploads…") }
+    private var title: String {
+        switch purpose {
+        case .backup: L("LifeDrive backup")
+        case .files: L("LifeDrive uploads")
+        case .copies: L("Copy to Files")
+        case .downloads: L("Downloads")
+        }
+    }
+    private var preparing: String {
+        switch purpose {
+        case .backup: L("Preparing your backup…")
+        case .files: L("Preparing uploads…")
+        case .copies: L("Copy to Files")
+        case .downloads: L("Preparing download…")
+        }
+    }
     private var foregroundOnly: String {
-        purpose == .backup ? L("Backup will continue while LifeDrive is open.")
-            : L("Keep LifeDrive open. Background uploading is unavailable right now.")
+        switch purpose {
+        case .backup: L("Backup will continue while LifeDrive is open.")
+        case .downloads: L("Keep LifeDrive open. Background downloading is unavailable right now.")
+        case .files, .copies: L("Keep LifeDrive open. Background uploading is unavailable right now.")
+        }
+    }
+    private var waiting: String {
+        switch purpose {
+        case .backup: L("Waiting for iOS to allow background backup.")
+        case .downloads: L("Waiting for iOS to allow background downloads.")
+        case .files, .copies: L("Waiting for iOS to allow background uploads.")
+        }
+    }
+    private var identifierPrefix: String {
+        switch purpose {
+        case .backup: "backup."
+        case .files: "uploads."
+        case .copies: "copies."
+        case .downloads: "downloads."
+        }
     }
     /// Retained by a request's handler if delivery races queued cancellation.
     private final class Completion {
@@ -35,14 +67,16 @@ final class ContinuedTransferExecution {
     /// Routine foreground polling must not submit user-visible system jobs.
     func request() -> String {
         guard #available(iOS 26.0, *) else {
-            return purpose == .backup
-                ? L("Background backup needs iOS 26 or later. Keep LifeDrive open on this iPhone.")
-                : L("Background uploads need iOS 26 or later. Keep LifeDrive open on this iPhone.")
+            switch purpose {
+            case .backup: return L("Background backup needs iOS 26 or later. Keep LifeDrive open on this iPhone.")
+            case .downloads: return L("Background downloads need iOS 26 or later. Keep LifeDrive open on this iPhone.")
+            case .files, .copies: return L("Background uploads need iOS 26 or later. Keep LifeDrive open on this iPhone.")
+            }
         }
         if isRequested {
-            return purpose == .backup ? L("Background backup is requested.") : L("Waiting for iOS to allow background uploads.")
+            return purpose == .backup ? L("Background backup is requested.") : waiting
         }
-        let id = "uk.inoku.lifedrive." + (purpose == .copies ? "copies." : purpose == .backup ? "backup." : "uploads.") + UUID().uuidString
+        let id = "uk.inoku.lifedrive." + identifierPrefix + UUID().uuidString
         let completion = Completion()
         identifier = id
         self.completion = completion
@@ -83,7 +117,7 @@ final class ContinuedTransferExecution {
         request.strategy = .queue
         do {
             try BGTaskScheduler.shared.submit(request)
-            return purpose == .backup ? L("Waiting for iOS to allow background backup.") : L("Waiting for iOS to allow background uploads.")
+            return waiting
         } catch {
             identifier = nil
             self.completion = nil

@@ -6,8 +6,8 @@ import UniformTypeIdentifiers
 
 extension NetworkEntry {
     var contentType: UTType { UTType(filenameExtension: (name as NSString).pathExtension) ?? .data }
-    var isImage: Bool { contentType.conforms(to: .image) }
-    var isVideo: Bool { contentType.conforms(to: .movie) || ["mkv", "webm", "avi"].contains((name as NSString).pathExtension.lowercased()) }
+    var isImage: Bool { contentType.conforms(to: .image) || driveKind(for: name) == "image" }
+    var isVideo: Bool { contentType.conforms(to: .movie) || driveKind(for: name) == "video" }
     var isAudio: Bool { contentType.conforms(to: .audio) }
     var symbol: String { folder ? "folder.fill" : isImage ? "photo" : isVideo ? "play.rectangle" : isAudio ? "waveform" : contentType.conforms(to: .pdf) ? "doc.richtext" : "doc" }
 }

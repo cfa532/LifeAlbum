@@ -95,6 +95,16 @@ function copyLifeDriveReleaseManifest() {
     apply: "build" as const,
     async closeBundle() {
       await copyFile(releaseManifest, resolve(outputDirectory, "lifedrive-release.json"));
+      // Ship the decoder's redistribution notices beside its generated assets.
+      const notices = await Promise.all([
+        "@colorhythm/libraw-wasm/LICENSE",
+        "@colorhythm/libraw-wasm/LibRaw/COPYRIGHT",
+        "@colorhythm/libraw-wasm/LibRaw/LICENSE.CDDL",
+        "typed-cstruct/LICENSE",
+      ].map(async path => `${path}\n\n${await readFile(fileURLToPath(new URL(`./node_modules/${path}`, import.meta.url)), "utf8")}`));
+      await writeFile(resolve(outputDirectory, "rawDecoderNotices.txt"),
+        "RAW decoder: @colorhythm/libraw-wasm 1.1.0; LibRaw distributed under CDDL 1.0.\n" +
+        "Corresponding source: https://github.com/colorhythm/libraw-wasm/tree/89397f29c2fc598c370d70879201f905ef74402a\n\n" + notices.join("\n\n"), "utf8");
     },
   };
 }
@@ -107,6 +117,10 @@ const developmentNode = process.env.LIFEDRIVE_DEV_NODE || "http://127.0.0.1:4800
 
 export default defineConfig({
   plugins: [vue(), leitherEntryBootstrap(), inlineLifeDriveStyle(), copyLifeDriveReleaseManifest()],
+  worker: {
+    format: "es",
+    rollupOptions: { output: { entryFileNames: "rawImageWorker.js", assetFileNames: "rawDecoderBinary.[ext]" } },
+  },
   base: "./",
   server: {
     proxy: {
@@ -134,7 +148,7 @@ export default defineConfig({
         // files with one stem collide (index.html and index.css did). A chunk keeps the name
         // of its source, minus characters the node's short names may not take.
         chunkFileNames: (chunk) => `${chunk.name.replace(/[^A-Za-z0-9]/g, "")}.js`,
-        assetFileNames: "[name].[ext]",
+        assetFileNames: asset => asset.names.some(name => name.endsWith(".wasm")) ? "rawDecoderBinary.[ext]" : "[name].[ext]",
       },
     },
   },

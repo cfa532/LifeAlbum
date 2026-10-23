@@ -103,7 +103,7 @@ const syncedThumbs=ref<Record<string,string>>({});
 const backupPreview=ref<RemoteObject|null>(null),backupPreviewUrl=ref("");
 const syncedSortBy=ref("Recently modified"),syncedSortAscending=ref(false);
 const backupPreviewItems=computed(()=>[...syncedObjects.value].filter(object=>object.kind!=="folder").sort((a,b)=>{
-  const value=syncedSortBy.value==="Name"?a.display_name.localeCompare(b.display_name):syncedSortBy.value==="Size"?Number(a.plaintext_size||0)-Number(b.plaintext_size||0):syncedSortBy.value==="Type"?remoteKind(a.kind).localeCompare(remoteKind(b.kind)):remoteDate(a.modified_at)-remoteDate(b.modified_at);
+  const value=syncedSortBy.value==="Name"?a.display_name.localeCompare(b.display_name):syncedSortBy.value==="Size"?Number(a.plaintext_size||0)-Number(b.plaintext_size||0):syncedSortBy.value==="Type"?remoteMediaKind(a).localeCompare(remoteMediaKind(b)):remoteDate(a.modified_at)-remoteDate(b.modified_at);
   return (value||a.display_name.localeCompare(b.display_name))*(syncedSortAscending.value?1:-1);
 }));
 function navigateBackupPreview(direction:number){
@@ -361,7 +361,7 @@ function remotePreviewSource(object:RemoteObject,area:StorageArea):PreviewSource
 function itemPreviewSource(item:Item):PreviewSource{
   const remote=item.remoteId?remoteObjects.value[item.remoteId]:undefined;
   if(remote)return remotePreviewSource(remote,"files");
-  return {key:JSON.stringify([householdScope(),householdGeneration(),"local",item.id,item.blobId]),load:async()=>item.blobId?getFileBlob(item.blobId):null};
+  return {key:JSON.stringify([householdScope(),householdGeneration(),"local",item.id,item.blobId]),load:async()=>{const blob=item.blobId?await getFileBlob(item.blobId):null;return blob?browserImageBlob(blob,item.name):null}};
 }
 // The next two photos or videos the viewer will reach in the direction they are paging. Paging wraps
 // from the last item to the first, so the window does too.
@@ -381,7 +381,7 @@ function previewWindow():PreviewSource[]{
   }
   if(modal.value==="backupPreview"&&backupPreview.value){
     const current=backupPreview.value,index=backupPreviewItems.value.findIndex(item=>item.path===current.path);
-    const next=index<0?[]:mediaAhead(backupPreviewItems.value,index,item=>["image","video"].includes(remoteKind(item.kind)));
+    const next=index<0?[]:mediaAhead(backupPreviewItems.value,index,item=>["image","video"].includes(remoteMediaKind(item)));
     return [current,...next].map(item=>remotePreviewSource(item,"backups"));
   }
   return [];
@@ -494,14 +494,14 @@ async function openPreview(item:Item,direction=1){
         const blob=item.blobId?await getFileBlob(item.blobId):null;
         if(!current())return;
         if(!blob)throw error;
-        previewUrl.value=URL.createObjectURL(blob);
+        const display=await browserImageBlob(blob,item.name);if(current())previewUrl.value=URL.createObjectURL(display);
       }
     }else{
       const blob=await ensureItemBlob(item);
       if(!current())return;
       if(blob){
         if(isTextFile(item)){const text=await blob.text();if(current())previewText.value=text}
-        else previewUrl.value=URL.createObjectURL(blob);
+        else {const display=await browserImageBlob(blob,item.name);if(current())previewUrl.value=URL.createObjectURL(display);}
       }else if(!item.demo)throw new Error("preview.file_unavailable");
     }
   }catch{
@@ -546,6 +546,11 @@ function joinRemotePath(parent:string,relative:string){const clean=relative.spli
 function relativeParent(path:string){const index=path.lastIndexOf("/");return index<0?"":path.slice(0,index)}
 function updateTransfer(id:string,changes:Partial<Transfer>){const transfer=transfers.value.find(item=>item.id===id);if(transfer)Object.assign(transfer,changes)}
 function remoteKind(value:string):Kind{return ["folder","image","audio","video","pdf","file"].includes(value)?value as Kind:"file"}
+function remoteMediaKind(object:RemoteObject):Kind{
+  if(object.kind==="folder")return"folder";
+  const inferred=fileKind(object.display_name,object.media_type);
+  return inferred!=="file"?inferred:remoteKind(object.kind);
+}
 // Leither's file listing carries no times, so the node sends modified_at null.
 // Unknown stays 0: stamping "now" gave every file a new time on every listing,
 // which reshuffled "Recently modified" and restarted every cover.
@@ -562,7 +567,7 @@ function replaceRemotePrefix(sourcePath:string,destinationPath:string){
   const next:Record<string,RemoteObject>={};for(const [path,object] of Object.entries(remoteObjects.value)){const updated=path===sourcePath||path.startsWith(sourcePath+"/")?destinationPath+path.slice(sourcePath.length):path;next[updated]={...object,object_id:updated,path:updated}}remoteObjects.value=next;
 }
 function remoteItem(remote:RemoteObject,trashed=false,known?:Map<string,Item>):Item{
-  const kind=remoteKind(remote.kind),parent=remote.parent_id==="root"?null:known?known.get(remote.parent_id):items.value.find(item=>item.id===remote.parent_id||item.remoteId===remote.parent_id);
+  const kind=remoteMediaKind(remote),parent=remote.parent_id==="root"?null:known?known.get(remote.parent_id):items.value.find(item=>item.id===remote.parent_id||item.remoteId===remote.parent_id);
   const modifiedAt=remoteDate(remote.modified_at);
   return {id:remote.object_id,name:remote.display_name,kind,parentId:parent?.id??(remote.parent_id==="root"||remote.parent_id==="/"?null:remote.parent_id),sizeBytes:Number(remote.plaintext_size)||0,size:kind==="folder"?t("Folder"):formatSize(Number(remote.plaintext_size)||0),modified:trashed?t("Deleted from LifeDrive"):modifiedAt?new Date(modifiedAt).toLocaleDateString(language.value,{month:"short",day:"numeric"}):"—",modifiedAt,detail:t("Stored on LifeDrive · Direct Leither File path"),accent:accent(kind),protected:true,mimeType:remote.media_type,remoteId:remote.original_path||remote.object_id,trashPath:remote.trash_path,trashedAt:trashed?modifiedAt:null};
 }
@@ -1594,12 +1599,12 @@ async function openSynced(path:string,title=syncedTitle.value){
 // The same covers as Files: HEIC photos get a browser-readable copy; video covers are drawn by
 // the node, asked again a few rounds while it answers "pending".
 async function loadSyncedThumbnails(run:number){
-  const media=syncedObjects.value.filter(object=>!syncedThumbs.value[object.path]&&["image","video"].includes(remoteKind(object.kind)));
-  for(const object of media.filter(object=>remoteKind(object.kind)==="image")){
+  const media=syncedObjects.value.filter(object=>!syncedThumbs.value[object.path]&&["image","video"].includes(remoteMediaKind(object)));
+  for(const object of media.filter(object=>remoteMediaKind(object)==="image")){
     if(run!==syncedRun)return;
     try{const url=await displayContentUrl(object,"backups");if(run!==syncedRun){releaseObjectUrl(url);return}syncedThumbs.value[object.path]=url}catch{/* the file icon stays */}
   }
-  let waiting=media.filter(object=>remoteKind(object.kind)==="video");
+  let waiting=media.filter(object=>remoteMediaKind(object)==="video");
   for(let round=0;round<4&&waiting.length;round++){
     const still:RemoteObject[]=[];let delay=3;
     for(const object of waiting){
@@ -1616,11 +1621,11 @@ async function loadSyncedThumbnails(run:number){
   }
 }
 // A backup's cover, to show the moment its preview opens.
-function backupPoster(object:RemoteObject|null){return object&&["image","video"].includes(remoteKind(object.kind))?syncedThumbs.value[object.path]??"":""}
+function backupPoster(object:RemoteObject|null){return object&&["image","video"].includes(remoteMediaKind(object))?syncedThumbs.value[object.path]??"":""}
 async function openBackupObject(object:RemoteObject,direction=1){
   if(object.kind==="folder")return openSynced(object.path);
   previewDirection=direction;
-  backupPreview.value=object;releaseBackupPreviewUrl();videoLoading.value=remoteKind(object.kind)==="video";modal.value="backupPreview";
+  backupPreview.value=object;releaseBackupPreviewUrl();previewError.value="";videoLoading.value=remoteMediaKind(object)==="video";modal.value="backupPreview";
   stopPreviewWork();trimPreviewCache();
   const run=previewRun.value,current=()=>run===previewRun.value&&modal.value==="backupPreview"&&backupPreview.value?.path===object.path;
   const cached=previewCache.get(remotePreviewSource(object,"backups").key);
@@ -1628,11 +1633,11 @@ async function openBackupObject(object:RemoteObject,direction=1){
   // With a cover the preview stays open on it, and a failed load is a notice.
   try{
     if(nodeConnection.value==="offline")void checkNode();
-    const url=await displayContentUrl(object,"backups",remoteKind(object.kind)==="video");
+    const url=await displayContentUrl(object,"backups",remoteMediaKind(object)==="video");
     if(!current()){releaseObjectUrl(url);return}
-    try{if(remoteKind(object.kind)==="image")await loadImage(url)}catch(error){releaseObjectUrl(url);throw error}
-    if(current()){backupPreviewUrl.value=url;if(remoteKind(object.kind)==="image")void preloadNextMedia(run)}else releaseObjectUrl(url)
-  }catch{if(!current())return;videoLoading.value=false;if(!backupPoster(object))modal.value=null;notify(backupPoster(object)?t("The full picture could not be loaded from LifeDrive."):t("This backup could not be opened."))}
+    try{if(remoteMediaKind(object)==="image")await loadImage(url)}catch(error){releaseObjectUrl(url);throw error}
+    if(current()){backupPreviewUrl.value=url;if(remoteMediaKind(object)==="image")void preloadNextMedia(run)}else releaseObjectUrl(url)
+  }catch{if(!current())return;videoLoading.value=false;previewError.value=backupPoster(object)?t("The full picture could not be loaded from LifeDrive."):t("This backup could not be opened.")}
 }
 async function downloadBackup(object:RemoteObject){
   if(syncedBusy.value)return;
@@ -1860,7 +1865,7 @@ provide("lifedrive-app", {
   previewText, previewUrl, profile, profileAvatarDataUrl, profileAvatarError, profileBio, profileDisplayName,
   applyProfileCrop, profileCropSource, profileDraftInitials, profileFileInput, profileSaveError, profileSavePending, profileSaving, protectionFilter,
   purgeBackup, query, receiveLiveUrl, receiveBusy, receiveError, receiveNeedsPassword, receivePassword, receivePinned,
-  receiveSaveName, receivedFile, receivedLinkText, ref, rejectDelivery, remoteKind, removeDevice, removeTransfer,
+  receiveSaveName, receivedFile, receivedLinkText, ref, rejectDelivery, remoteKind, remoteMediaKind, removeDevice, removeTransfer,
   rename, renameDevice, requestBusy, requestLinks, requestMaxMb, requestMaxUploads, requestPassword,
   requestSettingsValid, resetFilters, restore, restoreBackup, retry, revokeShare, saveProfile, saveReceivedFile,
   saveStorageLimit, saved, searchContents, searchItems, searchLoading, selected, selectedItems, serverUsedBytes,

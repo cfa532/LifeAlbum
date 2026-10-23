@@ -9,6 +9,7 @@ function extensionOf(name:string){const dot=name.lastIndexOf(".");return dot>=0?
 export function fileVisual(name:string,kind:Kind,mimeType=""):FileVisual{
   const extension=extensionOf(name),mime=mimeType.toLowerCase();
   if(kind==="folder")return"folder";if(kind==="image")return"image";if(kind==="audio")return"audio";if(kind==="video")return"video";
+  if(fileKind(name,mimeType)==="image")return"image";
   if(kind==="pdf"||extension==="pdf"||mime==="application/pdf")return"pdf";
   if(["doc","docx","docm","dot","dotx","odt","rtf"].includes(extension)||mime.includes("wordprocessingml")||mime.includes("msword"))return"word";
   if(["xls","xlsx","xlsm","ods","csv"].includes(extension)||mime.includes("spreadsheetml")||mime.includes("ms-excel"))return"sheet";
@@ -29,9 +30,9 @@ export function formatSize(n:number){if(!n)return"0 B";const u=["B",t("KB"),t("M
 // as a name only, is classified the same way as an upload.
 export function fileKind(name:string,type=""):Kind{
   const extension=name.toLowerCase().split(".").pop()??"";
-  if(type.startsWith("image/")||["jpg","jpeg","png","gif","webp","svg","bmp","avif","heic","heif"].includes(extension))return"image";
+  if(type.startsWith("image/")||["jpg","jpeg","png","gif","webp","svg","bmp","avif","heic","heif","tif","tiff","arw","sr2","srf","dng","cr2","cr3","crw","nef","nrw","raf","orf","rw2","pef","srw","raw","rwl","3fr","fff","iiq","x3f","mos","kdc","dcr"].includes(extension))return"image";
   if(type.startsWith("audio/")||["mp3","m4a","aac","wav","ogg","flac","opus"].includes(extension))return"audio";
-  if(type.startsWith("video/")||["mp4","mov","m4v","webm","avi","mkv"].includes(extension))return"video";
+  if(type.startsWith("video/")||["mp4","mov","m4v","webm","avi","mkv","flv"].includes(extension))return"video";
   if(type==="application/pdf"||extension==="pdf")return"pdf";
   return"file";
 }

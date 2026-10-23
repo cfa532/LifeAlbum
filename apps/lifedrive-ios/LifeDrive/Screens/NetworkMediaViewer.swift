@@ -108,7 +108,7 @@ private struct NetworkStreamingVideo: View {
             guard active else { return }
             playing = false; loading = true; error = ""
             let ext = (source.entry.name as NSString).pathExtension.lowercased()
-            guard !["mkv", "webm", "avi"].contains(ext) else {
+            guard !["mkv", "webm", "avi", "flv"].contains(ext) else {
                 loading = false; error = L("This video format cannot stream on this iPhone yet. MP4 and MOV videos can stream without a full download.")
                 return
             }

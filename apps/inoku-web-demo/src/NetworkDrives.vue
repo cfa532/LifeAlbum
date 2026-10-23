@@ -5,6 +5,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { ArrowDownWideNarrow, ArrowUpNarrowWide, ChevronRight, Download, Grid2X2, HardDrive, LayoutList, Play, RefreshCw, SlidersHorizontal, X, Check, Ellipsis, ArrowLeft, ArrowRight, Copy, Link2 } from "lucide-vue-next";
 import { t, language } from "./i18n";
+import { browserImageBlob } from "./imagePreview";
 import { fileBadge, fileIcon, fileKind, fileVisualClass, formatSize, type Kind } from "./fileVisuals";
 import { canShareNetworkFiles, canStreamNetworkMedia, browseNetwork, listNetworkDrives, modifiedAt, networkThumbnail, networkFileMime, readNetworkFile, type NetworkDrive, type NetworkEntry } from "./networkDrives";
 import { ZipBuilder, ZipTooLarge } from "./zipArchive";
@@ -197,9 +198,11 @@ async function open(entry: NetworkEntry, wholeFile = false) {
   // The photo loads behind its cover with no spinner or progress; only a failure is shown.
   if (streaming || held || preview.value.failure || !["image","video","audio","pdf"].includes(kind)) return;
   try {
-    const blob = await readNetworkFile(drive.value!, entry, () => {}, abort.signal);
+    const original = await readNetworkFile(drive.value!, entry, () => {}, abort.signal);
+    if(!current())return;
+    const blob = kind === "image" ? await browserImageBlob(original,entry.name) : original;
     const shown = current();
-    const url = URL.createObjectURL(blob.slice(0, blob.size, mimeOf(entry.name)));
+    const url = URL.createObjectURL(blob.slice(0, blob.size, kind === "image" ? blob.type : mimeOf(entry.name)));
     if (!shown) { URL.revokeObjectURL(url); return; }
     keep(key, blob, url);
     shown.url = url;

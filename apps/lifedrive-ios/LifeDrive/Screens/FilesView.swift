@@ -791,10 +791,10 @@ struct FilesView: View {
 
     private func open(_ object: DriveObject) {
         Task {
-            if object.kind == "video" || object.kind == "image" {
+            if object.previewKind == "video" || object.previewKind == "image" {
                 // Snapshot the current folder/search order so refreshes cannot move the viewer.
                 viewerSelectionID = object.id
-                viewing = MediaGallerySession(initial: object, items: items.filter { !$0.isFolder && ($0.kind == "image" || $0.kind == "video") })
+                viewing = MediaGallerySession(initial: object, items: items.filter { !$0.isFolder && ($0.previewKind == "image" || $0.previewKind == "video") })
                 return
             }
             openingFile = object.path
@@ -1156,7 +1156,7 @@ enum MediaGalleryItem {
     }
     var kind: String {
         switch self {
-        case .file(let object): object.kind
+        case .file(let object): object.previewKind
         case .network(let source, _): source.entry.isImage ? "image" : source.entry.isAudio ? "audio" : "video"
         }
     }
@@ -1676,7 +1676,7 @@ private struct MediaGalleryPage: View {
                     if case .file(let next) = item { return next }
                     return nil
                 }
-                if file.kind == "video" {
+                if file.previewKind == "video" {
                     VideoPlayerScreen(shown: ShownMedia(object: file, cover: cover), active: state.active, upcoming: upcomingFiles, cacheReady: cacheReady)
                 } else {
                     ImageScreen(object: file, active: state.active, upcoming: upcomingFiles, cacheRevision: state.cacheRevision, cacheReady: cacheReady)
@@ -1687,7 +1687,7 @@ private struct MediaGalleryPage: View {
         }
         .environmentObject(model)
         .task {
-            guard case .file(let file) = object, file.kind == "video" else { return }
+            guard case .file(let file) = object, file.previewKind == "video" else { return }
             let ready = await ThumbnailStore.shared.readyCover(for: file)
             guard !Task.isCancelled else { return }
             cover = ready

@@ -11,7 +11,7 @@ import (
 
 const (
 	apiVersion    = "v1"
-	serverVersion = "0.7.84"
+	serverVersion = "0.7.85"
 	driveID       = "lifeDrive"
 	driveExt      = "lifedrive.app-drive/v1"
 	driveWorkRoot = "/appDrive"
@@ -251,10 +251,10 @@ func kindOf(name string, directory bool, requested string) string {
 		return requested
 	}
 	ext := extension(name)
-	if contains([]string{"jpg", "jpeg", "png", "gif", "webp", "heic", "heif", "avif", "bmp", "tif", "tiff"}, ext) {
+	if contains([]string{"jpg", "jpeg", "png", "gif", "webp", "heic", "heif", "avif", "bmp", "tif", "tiff", "arw", "sr2", "srf", "dng", "cr2", "cr3", "crw", "nef", "nrw", "raf", "orf", "rw2", "pef", "srw", "raw", "rwl", "3fr", "fff", "iiq", "x3f", "mos", "kdc", "dcr"}, ext) {
 		return "image"
 	}
-	if contains([]string{"mp4", "mov", "m4v", "webm", "mkv", "avi"}, ext) {
+	if contains([]string{"mp4", "mov", "m4v", "webm", "mkv", "avi", "flv"}, ext) {
 		return "video"
 	}
 	if contains([]string{"mp3", "m4a", "aac", "wav", "flac", "ogg", "opus"}, ext) {
@@ -273,9 +273,32 @@ func mediaTypeOf(name, kind string) string {
 	known := map[string]string{
 		"jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png", "gif": "image/gif", "webp": "image/webp",
 		"heic": "image/heic", "heif": "image/heif", "avif": "image/avif", "mp4": "video/mp4", "mov": "video/quicktime",
-		"m4v": "video/x-m4v", "webm": "video/webm", "mp3": "audio/mpeg", "m4a": "audio/mp4", "aac": "audio/aac",
+		"flv": "video/x-flv", "m4v": "video/x-m4v", "webm": "video/webm", "mp3": "audio/mpeg", "m4a": "audio/mp4", "aac": "audio/aac",
 		"wav": "audio/wav", "flac": "audio/flac", "ogg": "audio/ogg", "opus": "audio/opus", "pdf": "application/pdf",
 		"txt": "text/plain", "json": "application/json",
+		"arw": "image/x-sony-arw",
+		"sr2": "image/x-sony-sr2",
+		"srf": "image/x-sony-srf",
+		"dng": "image/x-adobe-dng",
+		"cr2": "image/x-canon-cr2",
+		"cr3": "image/x-canon-cr3",
+		"crw": "image/x-canon-crw",
+		"nef": "image/x-nikon-nef",
+		"nrw": "image/x-nikon-nrw",
+		"raf": "image/x-fuji-raf",
+		"orf": "image/x-olympus-orf",
+		"rw2": "image/x-panasonic-rw2",
+		"pef": "image/x-pentax-pef",
+		"srw": "image/x-samsung-srw",
+		"raw": "image/x-panasonic-raw",
+		"rwl": "image/x-leica-rwl",
+		"3fr": "image/x-hasselblad-3fr",
+		"fff": "image/x-hasselblad-fff",
+		"iiq": "image/x-phaseone-iiq",
+		"x3f": "image/x-sigma-x3f",
+		"mos": "image/x-leaf-mos",
+		"kdc": "image/x-kodak-kdc",
+		"dcr": "image/x-kodak-dcr",
 	}
 	if value := known[extension(name)]; value != "" {
 		return value

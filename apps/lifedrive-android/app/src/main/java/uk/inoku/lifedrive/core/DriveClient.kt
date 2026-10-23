@@ -43,7 +43,37 @@ fun validName(name: String): String {
 }
 fun mime(name: String): String {
     val extension = name.substringAfterLast('.', "").lowercase()
-    if (extension == "dng") return "image/x-adobe-dng"
+    when (extension) {
+        "flv" -> return "video/x-flv"
+        "m4v" -> return "video/x-m4v"
+    }
+    val rawMime = when (extension) {
+        "arw" -> "image/x-sony-arw"
+        "sr2" -> "image/x-sony-sr2"
+        "srf" -> "image/x-sony-srf"
+        "dng" -> "image/x-adobe-dng"
+        "cr2" -> "image/x-canon-cr2"
+        "cr3" -> "image/x-canon-cr3"
+        "crw" -> "image/x-canon-crw"
+        "nef" -> "image/x-nikon-nef"
+        "nrw" -> "image/x-nikon-nrw"
+        "raf" -> "image/x-fuji-raf"
+        "orf" -> "image/x-olympus-orf"
+        "rw2" -> "image/x-panasonic-rw2"
+        "pef" -> "image/x-pentax-pef"
+        "srw" -> "image/x-samsung-srw"
+        "raw" -> "image/x-panasonic-raw"
+        "rwl" -> "image/x-leica-rwl"
+        "3fr" -> "image/x-hasselblad-3fr"
+        "fff" -> "image/x-hasselblad-fff"
+        "iiq" -> "image/x-phaseone-iiq"
+        "x3f" -> "image/x-sigma-x3f"
+        "mos" -> "image/x-leaf-mos"
+        "kdc" -> "image/x-kodak-kdc"
+        "dcr" -> "image/x-kodak-dcr"
+        else -> null
+    }
+    if (rawMime != null) return rawMime
     return MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension) ?: "application/octet-stream"
 }
 fun kind(name: String) = when { mime(name).startsWith("image/") -> "image"; mime(name).startsWith("video/") -> "video"; mime(name).startsWith("audio/") -> "audio"; mime(name).startsWith("text/") -> "text"; else -> "file" }

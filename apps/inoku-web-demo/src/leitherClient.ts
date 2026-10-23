@@ -281,10 +281,10 @@ export function viewerToken() {
   }
 }
 
-export async function createShareOnLeither(path: string, kind: string, expiresAt: string, maxViewers: number, password = "", maxBytes = 0, autoApprove = false) {
+export async function createShareOnLeither(path: string, kind: string, expiresAt: string, maxViewers: number, password = "", maxBytes = 0, autoApprove = false, paths?: string[]) {
   const token = freshToken();
   return run<{ share: ShareRecordRemote }>("share_create", {
-    token, path, kind, expires_at: expiresAt, max_viewers: String(maxViewers),
+    token, path, kind: paths?.length ? "folder" : kind, ...(paths?.length ? { paths: JSON.stringify(paths) } : {}), expires_at: expiresAt, max_viewers: String(maxViewers),
     password_hash: password ? await sharePasswordDigest(token, password) : "",
     max_bytes: String(maxBytes),
     ...(autoApprove ? { auto_approve: "1" } : {}),

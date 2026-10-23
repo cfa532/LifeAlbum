@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/subtle"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -151,6 +152,26 @@ func (s *service) shareEntry(u *user, d *device, request request) (map[string]an
 	if err != nil || kind == "upload" && area != "files" {
 		return nil, errors.New("lifedrive.share.invalid_path")
 	}
+	// A selection becomes an isolated folder snapshot, never the parent folder.
+	var paths []string
+	if raw := values["paths"]; raw != "" {
+		if kind != "folder" || json.Unmarshal([]byte(raw), &paths) != nil || len(paths) < 2 || len(paths) > 10000 {
+			return nil, errors.New("lifedrive.share.invalid_path")
+		}
+		names := map[string]bool{}
+		for i, selected := range paths {
+			clean, cleanErr := normalizeObjectPath(selected)
+			if cleanErr != nil || names[baseName(clean)] {
+				return nil, errors.New("lifedrive.share.invalid_path")
+			}
+			names[baseName(clean)] = true
+			paths[i] = clean
+			if s.stagedMutationPending(u.ID, area, requestWithSharePath(request, clean)) {
+				return nil, errors.New("This file is still being prepared on your node. Try sharing it shortly.")
+			}
+		}
+		path = "/Shared files"
+	}
 	if s.stagedMutationPending(u.ID, area, request) {
 		return nil, errors.New("This backup is still being prepared on your node. Try sharing it shortly.")
 	}
@@ -213,7 +234,15 @@ func (s *service) shareEntry(u *user, d *device, request request) (map[string]an
 	snapshot := *record
 	s.mu.Unlock()
 	var mid, version, cid string
-	source, folder, cleanup, err := s.runtime.catalogSnapshot(owner, path)
+	var source string
+	var folder bool
+	var cleanup func()
+	if len(paths) > 0 {
+		source, cleanup, err = s.runtime.selectionSnapshot(owner, paths)
+		folder = true
+	} else {
+		source, folder, cleanup, err = s.runtime.catalogSnapshot(owner, path)
+	}
 	if err == nil && folder != (kind == "folder") {
 		err = errors.New("lifedrive.share.invalid_kind")
 	}
@@ -458,4 +487,35 @@ func (s *service) expireShares() {
 		s.mu.Unlock()
 		time.Sleep(time.Minute)
 	}
+}
+
+// Copy the request values so each selected path gets the existing upload guard.
+func requestWithSharePath(original request, path string) request {
+	original.Values = map[string]string{"path": path}
+	return original
+}
+
+func (rt *runtime) selectionSnapshot(u *user, paths []string) (string, func(), error) {
+	cleanup := func() {}
+	sid, err := rt.login(u)
+	if err != nil {
+		return "", cleanup, err
+	}
+	stage := "/lifedrive-unions/" + u.ID + "/" + randomID()
+	cleanup = func() { _ = rt.removeContentTree(sid, stage) }
+	if err = rt.ensureShareDirectory(sid, stage); err != nil {
+		return "", cleanup, err
+	}
+	for _, path := range paths {
+		cid, _, release, snapshotErr := rt.catalogSnapshot(u, path)
+		if snapshotErr == nil {
+			snapshotErr = rt.copyShareContent(cid, stage+"/"+baseName(path))
+		}
+		release()
+		if snapshotErr != nil {
+			return "", cleanup, snapshotErr
+		}
+	}
+	cid, err := rt.flushShareDirectory(sid, stage)
+	return cid, cleanup, err
 }

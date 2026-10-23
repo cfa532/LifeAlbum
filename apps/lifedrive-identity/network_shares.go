@@ -138,13 +138,16 @@ func (s *service) networkShare(packet string) map[string]any {
 	return result
 }
 func (s *service) networkShareLocked(v map[string]string) (map[string]any, error) {
-	if !oneOf(v["op"], "stat", "browse", "read", "download") {
+	if !oneOf(v["op"], "stat", "browse", "read", "download", "snapshot_browse") {
 		return nil, errors.New("lifedrive.share.invalid_path")
 	}
 	if _, err := s.openManagedShare(v["token"], v["viewer"], v["password_hash"]); err != nil {
 		return nil, err
 	}
 	r := s.state.Shares[v["token"]]
+	if v["op"] == "snapshot_browse" {
+		return s.browseSnapshotShare(v, r)
+	}
 	if r.NetworkDrive == "" {
 		return nil, errors.New("lifedrive.share.not_found")
 	}
@@ -209,4 +212,34 @@ func (s *service) networkShareLocked(v map[string]string) (map[string]any, error
 		}
 	}
 	return answer, nil
+}
+
+// Public listings are rooted in the isolated published snapshot, never the drive.
+// Called with s.mu held and revalidated after node I/O.
+func (s *service) browseSnapshotShare(v map[string]string, r *managedShare) (map[string]any, error) {
+	if r.NetworkDrive != "" || r.Kind != "folder" || r.MID == "" {
+		return nil, errors.New("lifedrive.share.invalid_path")
+	}
+	relative, err := normalizeDirectory(v["path"])
+	if err != nil {
+		return nil, errors.New("lifedrive.share.invalid_path")
+	}
+	locator := mimeiURL(r.MID, "last", path.Join("/"+baseName(r.Path), relative))
+	s.mu.Unlock()
+	links, listErr := s.runtime.rpc.FilesLs("", locator)
+	s.mu.Lock()
+	if _, err = s.openManagedShare(v["token"], v["viewer"], v["password_hash"]); err != nil {
+		return nil, err
+	}
+	if listErr != nil {
+		return nil, errors.New("lifedrive.share.unavailable")
+	}
+	entries := []map[string]any{}
+	for _, link := range links {
+		if link.Name == "" || link.Name == "." || link.Name == ".." || strings.ContainsAny(link.Name, "/\\") {
+			continue
+		}
+		entries = append(entries, map[string]any{"name": link.Name, "path": path.Join(relative, link.Name), "folder": link.Type == 1 || link.Type == 5, "size": link.Size})
+	}
+	return map[string]any{"entries": entries}, nil
 }

@@ -1519,5 +1519,7 @@
   "Pause after this file": "完成当前文件后暂停",
   "{0} files delivered. Completed files are skipped when you retry.": "已确认送达 {0} 个文件。重试时会跳过已完成的文件。",
   "Sent as {0}.": "已发送为 {0}。",
-  "Showing the next {0} of {1} remaining files": "显示剩余 {1} 个文件中的接下来 {0} 个"
+  "Showing the next {0} of {1} remaining files": "显示剩余 {1} 个文件中的接下来 {0} 个",
+  "Share {0} items": "分享 {0} 个项目",
+  "All selected items will be shared together in one link.": "所有选中的项目将通过同一个链接一起分享。"
 }

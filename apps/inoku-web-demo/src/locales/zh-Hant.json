@@ -1519,5 +1519,7 @@
   "Pause after this file": "完成目前檔案後暫停",
   "{0} files delivered. Completed files are skipped when you retry.": "已確認送達 {0} 個檔案。重試時會跳過已完成的檔案。",
   "Sent as {0}.": "已傳送為 {0}。",
-  "Showing the next {0} of {1} remaining files": "顯示剩餘 {1} 個檔案中的接下來 {0} 個"
+  "Showing the next {0} of {1} remaining files": "顯示剩餘 {1} 個檔案中的接下來 {0} 個",
+  "Share {0} items": "分享 {0} 個項目",
+  "All selected items will be shared together in one link.": "所有選取的項目將透過同一個連結一起分享。"
 }

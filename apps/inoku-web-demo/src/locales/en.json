@@ -1519,5 +1519,7 @@
   "Pause after this file": "Pause after this file",
   "{0} files delivered. Completed files are skipped when you retry.": "{0} files delivered. Completed files are skipped when you retry.",
   "Sent as {0}.": "Sent as {0}.",
-  "Showing the next {0} of {1} remaining files": "Showing the next {0} of {1} remaining files"
+  "Showing the next {0} of {1} remaining files": "Showing the next {0} of {1} remaining files",
+  "Share {0} items": "Share {0} items",
+  "All selected items will be shared together in one link.": "All selected items will be shared together in one link."
 }

@@ -1519,5 +1519,7 @@
   "Pause after this file": "このファイルの完了後に一時停止",
   "{0} files delivered. Completed files are skipped when you retry.": "{0} 件の配信を確認しました。再試行時に完了済みのファイルはスキップされます。",
   "Sent as {0}.": "{0} として送信しました。",
-  "Showing the next {0} of {1} remaining files": "残り {1} 件のうち次の {0} 件を表示"
+  "Showing the next {0} of {1} remaining files": "残り {1} 件のうち次の {0} 件を表示",
+  "Share {0} items": "{0} 件の項目を共有",
+  "All selected items will be shared together in one link.": "選択したすべての項目を1つのリンクでまとめて共有します。"
 }

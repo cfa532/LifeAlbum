@@ -1479,3 +1479,14 @@
 "“{0}” is asking to use your drive. Approve only if it shows the match code {1}." = "“{0}” is asking to use your drive. Approve only if it shows the match code {1}.";
 "“{0}” wants to join. Confirm it with match code {1}." = "“{0}” wants to join. Confirm it with match code {1}.";
 "← → to browse · Esc to close" = "← → to browse · Esc to close";
+
+"Resume" = "Resume";
+
+"Stopped" = "Stopped";
+
+"Save to Files" = "Save to Files";
+"Downloads" = "Downloads";
+"No downloads yet" = "No downloads yet";
+"Copying {0}…" = "Copying {0}…";
+"Copying was interrupted. Try Copy to Files again." = "Copying was interrupted. Try Copy to Files again.";
+"Copying {0} to {1}…" = "Copying {0} to {1}…";

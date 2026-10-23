@@ -43,7 +43,13 @@ struct HproseClient: Sendable {
         let data: Data
         do {
             if let backupTransfer {
-                data = try await BackupUploadTransport.shared.upload(request, policy: backupTransfer)
+                let transport: BackupUploadTransport
+                if backupTransfer.source == "network-download" {
+                    transport = await BackupUploadTransport.networkDownloads
+                } else {
+                    transport = await BackupUploadTransport.shared
+                }
+                data = try await transport.upload(request, policy: backupTransfer)
             } else {
                 (data, _) = try await URLSession.shared.data(for: request)
             }

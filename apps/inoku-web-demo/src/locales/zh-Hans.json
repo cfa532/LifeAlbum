@@ -1521,5 +1521,12 @@
   "Sent as {0}.": "已发送为 {0}。",
   "Showing the next {0} of {1} remaining files": "显示剩余 {1} 个文件中的接下来 {0} 个",
   "Share {0} items": "分享 {0} 个项目",
-  "All selected items will be shared together in one link.": "所有选中的项目将通过同一个链接一起分享。"
+  "All selected items will be shared together in one link.": "所有选中的项目将通过同一个链接一起分享。",
+  "Resume": "继续",
+  "Stopped": "已停止",
+  "Save to Files": "存储到文件",
+  "Downloads": "下载",
+  "No downloads yet": "暂无下载",
+  "Copying was interrupted. Try Copy to Files again.": "复制已中断，请重试“复制到文件”。",
+  "Copying {0} to {1}…": "正在将 {0} 复制到 {1}…"
 }

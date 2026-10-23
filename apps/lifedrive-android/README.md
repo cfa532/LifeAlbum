@@ -110,7 +110,7 @@ no tests or live pairing checks were run.
 | Search popup | Keywords, persistent content-search checkbox, Cancel/Search; recursive filename search; supported document text search |
 | Preview | Zoomable image, PDF pages, bounded text preview; seekable video/audio using authenticated ranges; external application fallback |
 | Network drives | Read-only SMB shares read by the node: **New connection**, discovery, share chooser, connection alias, browse, previews, streaming, Download (see [Network drives](#network-drives)) |
-| Download | Images/videos save to MediaStore; other files use Android's document-save picker; separate export copies |
+| Download | Files, synced files and network drives share a durable queue with Pause, Resume and Cancel; images/videos save to MediaStore and other files to Downloads |
 | Upload | Persistent WorkManager jobs, nonblocking picker handoff, progress notifications, automatic retries, server-confirmed offsets, final-save polling and original filenames |
 | Synced | Discover source folders across devices, including the existing `iOS/Photos` and `iOS/Files` archive layout; separate Backup Trash |
 | Auto sync | Consent per source, Android photo permissions, persistent selected-folder grants, unmetered-network policy, Sync now, cancellation, saved-copy receipts and dates |
@@ -213,9 +213,18 @@ A read carries as much as the node announces (`max_read`, 4 MiB by default; 512 
 every request passes through the node's interpreter one at a time and the number of requests is the cost.
 Photos, PDFs and text open from a downloaded copy; video and audio stream through
 `MediaDataSource` ranges, seeking included, and each range is kept on disk so replaying
-fetches only what was not seen. Long-press offers Download only: images and videos save
-to MediaStore, other files use the document-save picker. Rename, move, copy, share and
-delete are never offered on a share.
+fetches only what was not seen. Long-press offers Share and Copy to Files for
+network files and folders, plus Download for files. Network sources remain read-only.
+Download uses a notification-backed WorkManager job, leaving browsing and other app
+actions available and continuing when the app goes into the background. Images and
+videos save to Pictures/LifeDrive and Movies/LifeDrive; other files save to
+Download/LifeDrive. Incomplete MediaStore entries remain hidden. Verified byte offsets are saved after
+each durable chunk. Interruptions, Pause and failures retain the prefix for Resume;
+Cancel removes it. Resumed reads keep their original content ID or network version,
+so changed sources cannot be mixed with the retained bytes. Download errors are retained across app restarts and require
+an explicit OK in the app; tapping outside or pressing Back does not dismiss them.
+The notification provides progress and Cancel. No automated tests or live download
+exercises were run for this change.
 
 **Cache.** Ranges, covers, downloaded copies and listings are scoped to the account,
 connection, path, version and size, and a changed file reads as a refresh error rather
@@ -514,3 +523,23 @@ app/src/main/java/uk/inoku/lifedrive/
 
 All changes are confined to this Android project. The iOS application, LifeDrive
 server version, installer release metadata and hosted demo are not modified.
+
+## Resumable downloads from all locations (2026-10-23)
+
+Download actions in Files, Synced and network-drive browsers/viewers use the same
+background queue. The download banner opens per-file progress and Pause, Resume
+and Cancel. Starting the same unfinished download again resumes that job. Ordinary
+files use version-bound ranges; network files keep their listed SMB version.
+MediaStore files are published only after all bytes are durable. Failure messages
+stay until acknowledged, while the unfinished job remains available for Resume or
+Cancel. No automated tests or live interruption/cancellation exercises were run.
+
+## Share & receive tab and download activity (2026-10-23)
+
+Share & receive is a main bottom-navigation tab between Synced and Settings.
+Settings no longer links to it. Its Downloads section is hidden when no unfinished
+downloads remain; completed downloads are not listed. It shows each unfinished file's state,
+percentage and transferred bytes, with Pause, Resume and Cancel controls.
+Incoming approvals, request links and shared links remain on the same page.
+The progress banner on other tabs opens Share & receive; download errors still
+require acknowledgement wherever the user is in the app.

@@ -67,8 +67,6 @@ import java.util.Date
                             InsetDivider()
                             SettingsListRow(L("Auto sync"), navigation = true, action = { navigate("sync") })
                         }
-                        InsetDivider()
-                        SettingsListRow(L("Sharing"), navigation = true, action = { navigate("sharing") })
                     }
                 }
                 if (identity != null) {
@@ -343,6 +341,9 @@ import java.util.Date
     LaunchedEffect(model.identity?.scope) { model.refreshBackups(automatically = true) }
     var source by rememberSaveable { mutableStateOf("") }; var archive by rememberSaveable { mutableStateOf("") }; var trash by rememberSaveable { mutableStateOf(false) }
     var discard by remember { mutableStateOf<DriveObject?>(null) }
+    var contextItem by remember { mutableStateOf<DriveObject?>(null) }
+    var actionItem by remember { mutableStateOf<DriveObject?>(null) }
+    var itemAction by remember { mutableStateOf("") }
     if (trash) { FilesScreen(model, area = "backups", initialTrash = true, back = { trash = false }); return }
     if (archive.isNotEmpty()) { FilesScreen(model, initialPath = archive, area = "backups", back = { archive = "" }); return }
     BackHandler(source.isNotEmpty()) { source = "" }
@@ -387,12 +388,19 @@ import java.util.Date
                     // the phone that sent them -- so this is where they go, on
                     // the same trash-then-purge terms as any other delete.
                     SwipeToReveal(L("Delete"), { discard = folder }, enabled = !model.busy) {
-                        SyncedNavigationRow(deviceName, icon = Icons.Outlined.Folder, detail = detail, action = { archive = folder.path })
+                        Box {
+                            SyncedNavigationRow(deviceName, icon = Icons.Outlined.Folder, detail = detail,
+                                longPress = { contextItem = folder }, action = { archive = folder.path })
+                            FileItemContextMenu(model, folder, contextItem?.id == folder.id, { contextItem = null }) { choice ->
+                                actionItem = folder; itemAction = choice
+                            }
+                        }
                     }
                 } }
             }
         } }
     }
+    actionItem?.let { folder -> key(folder.id) { FileActionDialogs(model, folder, itemAction) { itemAction = "" } } }
     discard?.let { folder ->
         val root = if (folder.parent.endsWith("/iOS")) parentOf(folder.parent) else folder.parent
         SyncedFolderDelete(model, folder, root == model.settings().getString("root", "")) { discard = null }
@@ -517,8 +525,8 @@ private fun syncedSourceName(source: String): String = when (source) {
     HorizontalDivider(Modifier.padding(start = start.dp, end = 16.dp), thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
 }
 
-@Composable private fun SyncedNavigationRow(title: String, icon: ImageVector, detail: String, action: () -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).clickable(onClick = action).padding(horizontal = 16.dp, vertical = 10.dp),
+@Composable private fun SyncedNavigationRow(title: String, icon: ImageVector, detail: String, longPress: (() -> Unit)? = null, action: () -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).combinedClickable(onClick = action, onLongClick = longPress).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         Icon(icon, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {

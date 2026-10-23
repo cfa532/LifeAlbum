@@ -29,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.*
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -62,6 +63,31 @@ import java.io.File
     key(model.identity?.scope, model.contentGeneration) { LifeDriveContent(model) }
 }
 
+@Composable private fun NetworkDownloadStatus(model: AppModel, showBanner: Boolean, openDownloads: () -> Unit) {
+    val scope = model.identity?.scope ?: return
+    val revision by NetworkDownloads.changes.collectAsState()
+    val errors = remember(scope, revision) { NetworkDownloads.failures(model.context, scope).all.toSortedMap() }
+    val downloads = remember(scope, revision) { NetworkDownloads.jobs(model.context, scope) }
+    LaunchedEffect(scope) { NetworkDownloads.recover(model.context, scope) }
+    val visible = downloads.firstOrNull { it.optString("state") in listOf("queued", "running") }
+        ?: downloads.firstOrNull { it.optString("state") in listOf("paused", "failed") }
+    if (showBanner && visible != null && !model.busy && model.uploadItems.isEmpty()) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+        Surface(Modifier.padding(horizontal = 12.dp, vertical = 90.dp).fillMaxWidth().clickable(onClick = openDownloads),
+            shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 6.dp) {
+            val item = visible.getJSONObject("item")
+            val percent = if (item.optLong("plaintext_size") <= 0) 0 else (visible.optLong("offset").toDouble() / item.optLong("plaintext_size") * 100).toInt().coerceIn(0, 100)
+            Text(if (visible.optString("state") in listOf("queued", "running")) L("Downloading {0} · {1}%", item.optString("display_name"), percent)
+                else L(if (visible.optString("state") == "paused") "Paused" else "Stopped") + " · " + item.optString("display_name"), Modifier.padding(14.dp))
+        }
+    }
+    errors.entries.firstOrNull()?.let { failure ->
+        AlertDialog(onDismissRequest = {}, title = { Text(L("Download")) },
+            text = { Text(failure.value.toString()) },
+            confirmButton = { TextButton(onClick = { NetworkDownloads.dismiss(model.context, scope, failure.key) }) { Text(L("OK")) } },
+            properties = androidx.compose.ui.window.DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false))
+    }
+}
+
 @Composable private fun LifeDriveContent(model: AppModel) {
     val colors = MaterialTheme.colorScheme
     var tab by rememberSaveable { mutableIntStateOf(0) }
@@ -77,20 +103,24 @@ import java.io.File
     // The first device waiting for approval, when this device may approve it.
     val pendingApproval = model.pendingDevices.firstOrNull()?.takeIf { model.identity?.manager == true && !model.pairing }
     LaunchedEffect(model.toast) { model.toast?.let { snackbar.showSnackbar(it); model.toast = null } }
+    fun selectTab(index: Int) {
+        if (tab == 1) syncedRoute = route
+        if (index == 1 && tab == 1) {
+            syncedState.removeState(syncedNavigationID)
+            syncedNavigationID++
+            syncedRoute = ""
+        }
+        route = if (index == 1) syncedRoute else ""
+        tab = index
+    }
     BackHandler(route.isNotEmpty()) { route = "" }
     Scaffold(containerColor = colors.background, snackbarHost = { SnackbarHost(snackbar) }, bottomBar = {
         NavigationBar(containerColor = colors.surfaceContainer) {
             listOf(Triple(L("Files"), Icons.Filled.Folder, Icons.Outlined.Folder), Triple(L("Synced"), Icons.Filled.Layers, Icons.Outlined.Layers),
+                Triple(L("Sharing"), Icons.Filled.SwapHoriz, Icons.Outlined.SwapHoriz),
                 Triple(L("Settings"), Icons.Filled.Settings, Icons.Outlined.Settings)).forEachIndexed { index, (name, selectedIcon, icon) ->
                 NavigationBarItem(selected = tab == index, onClick = {
-                    if (tab == 1) syncedRoute = route
-                    if (index == 1 && tab == 1) {
-                        syncedState.removeState(syncedNavigationID)
-                        syncedNavigationID++
-                        syncedRoute = ""
-                    }
-                    route = if (index == 1) syncedRoute else ""
-                    tab = index
+                    selectTab(index)
                 }, icon = { Icon(if (tab == index) selectedIcon else icon, name) }, label = { Text(name) })
             }
         }
@@ -101,11 +131,11 @@ import java.io.File
                 "devices" -> DevicesScreen(model, { route = "" }, { route = "browser" })
                 "browser" -> BrowserScreen(model) { route = "devices" }
                 "sync" -> AutoSyncScreen(model) { route = "" }
-                "sharing" -> SharingScreen(model) { route = "" }
                 else -> when (tab) {
                     0 -> FilesScreen(model)
                     1 -> syncedState.SaveableStateProvider(syncedNavigationID) { SyncedScreen(model) { route = "sync" } }
-                    2 -> SettingsScreen(model) { route = it }
+                    2 -> SharingScreen(model)
+                    3 -> SettingsScreen(model) { route = it }
                 }
             }
             if ((model.busy && model.transfer.isNotEmpty()) || model.uploadItems.isNotEmpty()) Surface(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(12.dp),
@@ -141,6 +171,7 @@ import java.io.File
             pendingApproval?.let { request -> ApprovalButton(request, Modifier.align(Alignment.BottomCenter)) { approving = request } }
         }
     }
+    NetworkDownloadStatus(model, showBanner = tab != 2 || route.isNotEmpty(), openDownloads = { selectTab(2) })
     if (showingUploads) AlertDialog(onDismissRequest = { showingUploads = false },
         title = { Text(L("Uploads")) },
         text = {
@@ -774,8 +805,8 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
     Box {
         // Opening cached folders and previews does not mutate the drive. Keep
         // browsing available while another item is being saved or deleted.
-        // A network drive is read-only: a file offers Download, and a folder has no actions.
-        val actionable = !(item.network && item.folder)
+        // Network entries can be shared without changing the read-only source.
+        val actionable = true
         val modifier = Modifier.fillMaxWidth().combinedClickable(onClick = open, onLongClickLabel = L("Actions for {0}", item.name), onLongClick = { if (!model.busy && actionable) menu = true })
         val secondary = MaterialTheme.colorScheme.onSurfaceVariant
         if (grid) Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -791,7 +822,6 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
                 if (deleted) Text(item.raw.optString("original_path", item.path), maxLines = 1, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.labelMedium, color = secondary)
             }
-            if (actionable) IconButton(onClick = { menu = true }, enabled = !model.busy) { Icon(Icons.Outlined.MoreVert, L("Actions for {0}", item.name), tint = secondary) }
         }
         FileItemContextMenu(model, item, menu, { menu = false }, action)
     }
@@ -801,19 +831,24 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
 @Composable fun FileItemContextMenu(model: AppModel, item: DriveObject, expanded: Boolean, dismiss: () -> Unit, action: (String) -> Unit) {
     val deleted = item.trash != null
     DropdownMenu(expanded, dismiss) {
-        val choices = if (item.network) listOf("Download" to Icons.Outlined.FileDownload)
+        val choices = if (item.network) buildList {
+            add("Share" to Icons.Outlined.Link)
+            add("Copy to Files" to Icons.Outlined.ContentCopy)
+            if (!item.folder) add("Download" to Icons.Outlined.FileDownload)
+        }
         else if (deleted) listOf("Restore" to Icons.Outlined.Restore, "Delete permanently" to Icons.Outlined.DeleteForever) else buildList {
+            add("Share" to Icons.Outlined.Link)
+            if (item.folder && item.area == "files") add("Request files" to Icons.Outlined.FileUpload)
             if (!item.folder) add("Download" to Icons.Outlined.FileDownload)
             add("Rename" to Icons.Outlined.Edit)
             add("Move" to Icons.Outlined.Folder)
             add("Copy" to Icons.Outlined.ContentCopy)
             if (item.area == "backups") add("Copy to Files" to Icons.Outlined.ContentCopy)
-            add("Share" to Icons.Outlined.Link)
             add("Delete" to Icons.Outlined.DeleteOutline)
         }
         choices.forEach { (choice, icon) ->
             val destructive = choice.startsWith("Delete")
-            DropdownMenuItem(text = { Text(L(choice)) }, leadingIcon = { Icon(icon, null) },
+            DropdownMenuItem(text = { Text(L(if (choice == "Delete") "Move to Trash" else choice)) }, leadingIcon = { Icon(icon, null) },
                 colors = if (destructive) MenuDefaults.itemColors(textColor = MaterialTheme.colorScheme.error, leadingIconColor = MaterialTheme.colorScheme.error) else MenuDefaults.itemColors(),
                 enabled = !model.busy, onClick = { dismiss(); action(choice) })
         }
@@ -825,14 +860,6 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
                                           onDeleteStarted: () -> Unit = {}, onDeleteFailed: () -> Unit = {}, dismiss: () -> Unit) {
     val deleted = item.trash != null
     var sharing by remember { mutableStateOf<DriveObject?>(null) }
-    var export by remember { mutableStateOf<File?>(null) }
-    val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
-        val file = export
-        if (uri != null && file != null) model.exclusive {
-            withContext(Dispatchers.IO) { model.context.contentResolver.openOutputStream(uri)?.use { out -> file.inputStream().use { it.copyTo(out) } } ?: error(L("Could not open the destination")) }
-            model.toast = L("Saved {0}", file.name); file.parentFile?.deleteRecursively(); export = null
-        }
-    }
     when (action) {
         "Rename" -> EditDialog(L("Rename"), item.name, save = { model.mutate("object_move", item.area, mapOf("source_path" to item.path, "destination_parent" to item.parent, "name" to it), item) }, dismiss = { dismiss() })
         "Move", "Copy", "Copy to Files", "Restore" -> DestinationDialog(model, item, action, { dismiss() })
@@ -841,14 +868,18 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
         }, { dismiss() })
         "Download" -> LaunchedEffect(item.id) {
             dismiss()
-            model.exclusive {
-                if (item.mime.startsWith("image/") || item.mime.startsWith("video/")) model.downloadMedia(item)
-                else { export = exportCopy(model.context, model.localCopy(item)); saver.launch(item.name) }
+            val held = model.identity
+            if (held == null) model.message = L("Connect to your node first.")
+            else model.work {
+                if (NetworkDownloads.enqueue(model.context, held, item)) model.toast = L("Downloading…")
             }
         }
         "Share" -> LaunchedEffect(item.id) {
             dismiss(); sharing = item
         }
+    }
+    if (action == "Request files" && item.folder && item.area == "files") {
+        ShareComposer(model, null, initialDestination = item.path, dismiss = dismiss)
     }
     sharing?.let { ShareComposer(model, it) { sharing = null } }
 }
@@ -874,7 +905,9 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
         LazyColumn(Modifier.heightIn(max = 300.dp)) { items(folders) { folder -> Row(Modifier.fillMaxWidth().clickable { destination = folder }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) { RadioButton(destination == folder, { destination = folder }); Text(folder) } } }
     } }, confirmButton = { TextButton(onClick = {
         val op = when (action) { "Move" -> "object_move"; "Restore" -> "trash_restore"; "Copy to Files" -> "backup_copy_to_files"; else -> "object_copy" }
-        model.mutate(op, item.area, mapOf((if (action == "Restore") "trash_path" else "source_path") to item.readPath, "destination_parent" to destination, "name" to name), item); dismiss()
+        if (item.network && action == "Copy to Files") model.copyNetworkToFiles(item, destination, name)
+        else model.mutate(op, item.area, mapOf((if (action == "Restore") "trash_path" else "source_path") to item.readPath, "destination_parent" to destination, "name" to name), item)
+        dismiss()
     }, enabled = name.isNotBlank()) { Text(L(action)) } }, dismissButton = { TextButton(onClick = dismiss) { Text(L("Cancel")) } })
 }
 

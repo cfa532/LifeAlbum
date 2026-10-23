@@ -134,10 +134,18 @@ actor ThumbnailStore {
         let expectedGeneration = generation
         let expectedScope = HouseholdStore.cacheKey("media")
         let size = CGSize(width: Self.pixelSize, height: Self.pixelSize)
-        guard let thumbnail = await image.byPreparingThumbnail(ofSize: size),
-              expectedGeneration == generation,
+        let prepared = await image.byPreparingThumbnail(ofSize: size)
+        let thumbnail = prepared ?? Self.rasterThumbnail(image, size: size)
+        guard expectedGeneration == generation,
               expectedScope == HouseholdStore.cacheKey("media") else { return }
         save(thumbnail, key: key)
+    }
+
+    private nonisolated static func rasterThumbnail(_ image: UIImage, size: CGSize) -> UIImage {
+        let scale = min(size.width / max(1, image.size.width), size.height / max(1, image.size.height))
+        let target = CGSize(width: max(1, image.size.width * scale), height: max(1, image.size.height * scale))
+        let format = UIGraphicsImageRendererFormat(); format.scale = 1
+        return UIGraphicsImageRenderer(size: target, format: format).image { _ in image.draw(in: CGRect(origin: .zero, size: target)) }
     }
 
     func photoLibraryThumbnail(for object: DriveObject, assetID: String) async -> UIImage? {

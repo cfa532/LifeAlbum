@@ -1,6 +1,16 @@
 import Foundation
 import SwiftUI
 
+struct FileCopyActivity: Identifiable {
+    let id: UUID
+    let name: String
+    let destination: String
+    var destinationLabel: String { destination == "/" ? L("Files") : destination }
+    var fileName: String
+    var bytes: Int64 = 0
+    var total: Int64 = 0
+}
+
 /// The app's one piece of shared state.
 ///
 /// Every drive call goes through `DriveClient`, which is an actor, so this class
@@ -106,6 +116,66 @@ final class AppModel: ObservableObject {
         }
         return background
     }()
+    @Published private(set) var fileCopies: [FileCopyActivity] = []
+    private var copyTasks: [UUID: Task<Void, Never>] = [:]
+    private var lastCopyTask: Task<Void, Never>?
+    private lazy var copyBackground: ContinuedTransferExecution = {
+        let background = ContinuedTransferExecution(.copies)
+        background.didExpire = { [weak self] in
+            self?.cancelFileCopies()
+            self?.message = L("Copying was interrupted. Try Copy to Files again.")
+        }
+        return background
+    }()
+
+    private func cancelFileCopies() {
+        copyTasks.values.forEach { $0.cancel() }
+        copyTasks.removeAll(); lastCopyTask = nil; fileCopies = []
+        copyBackground.finish(success: false)
+    }
+
+    private func enqueueFileCopy(name: String, destination: String, operation: @escaping @MainActor (UUID) async throws -> Void) {
+        guard let expected = identity else { message = L("Connect to your node first."); return }
+        let generation = contentGeneration
+        let id = UUID(), previous = lastCopyTask
+        fileCopies.append(FileCopyActivity(id: id, name: name, destination: destination, fileName: name))
+        _ = copyBackground.request()
+        let task = Task { [weak self] in
+            await previous?.value
+            guard let self else { return }
+            defer {
+                self.copyTasks[id] = nil
+                self.fileCopies.removeAll { $0.id == id }
+                if self.fileCopies.isEmpty { self.copyBackground.finish(success: true); self.lastCopyTask = nil }
+            }
+            guard !Task.isCancelled, self.identity == expected, self.contentGeneration == generation else { return }
+            do { try await operation(id) }
+            catch {
+                if !Task.isCancelled, self.identity == expected, self.contentGeneration == generation { self.report(error) }
+            }
+        }
+        copyTasks[id] = task; lastCopyTask = task
+    }
+
+    func startFileCopy(_ objects: [DriveObject], to destination: String) {
+        guard !objects.isEmpty else { return }
+        enqueueFileCopy(name: objects.count == 1 ? objects[0].displayName : L("{0} items", objects.count), destination: destination) { [weak self] _ in
+            await self?.copy(objects, to: destination)
+        }
+    }
+
+    func startNetworkCopy(_ target: NetworkShareTarget, to destination: String, named name: String) {
+        enqueueFileCopy(name: name, destination: destination) { [weak self] id in
+            guard let self else { return }
+            try await self.copyNetworkToFiles(target, to: destination, named: name) { file, bytes, total in
+                guard let index = self.fileCopies.firstIndex(where: { $0.id == id }) else { return }
+                self.fileCopies[index].fileName = file
+                self.fileCopies[index].bytes = bytes; self.fileCopies[index].total = total
+                if total > 0 { self.copyBackground.update(fraction: Double(bytes) / Double(total), message: file) }
+            }
+        }
+    }
+
     private var hasStarted = false
     @Published var sharedFileLink: SharedFileLink?
     /// Whether the setup sheet is showing, as Android's `pairing`. It opens by
@@ -136,7 +206,7 @@ final class AppModel: ObservableObject {
 
     private(set) var client: DriveClient?
     private var backupClient: DriveClient?
-    private func client(for object: DriveObject) -> DriveClient? { object.isBackup ? backupClient : client }
+    func client(for object: DriveObject) -> DriveClient? { object.isBackup ? backupClient : client }
     private func listing(in area: DriveArea) -> [DriveObject] { area.isFiles ? objects : backupObjects }
     let autoSync = AutoSync()
 
@@ -433,6 +503,7 @@ final class AppModel: ObservableObject {
 
     /// `removeAccessFirst` is false when the node was just asked to remove this phone.
     func forgetIdentity(removeAccessFirst: Bool = true) async {
+        cancelFileCopies()
         cancelSettingsLoad()
         if let credential = identity?.household {
             do { try await FilesIntegration.shared.setEnabled(false, credential: credential) }
@@ -485,6 +556,7 @@ final class AppModel: ObservableObject {
     private func reconcileReset(_ credential: HouseholdCredential, mode: String) {
         guard let stored = identity, stored.household?.userID == credential.userID,
               stored.nodeID == credential.nodeID else { return }
+        cancelFileCopies()
         contentGeneration = ContentReset.generation(credential)
         listingRevision += 1; refreshSequence += 1
         foregroundRefresh?.cancel(); uploadWorker?.cancel()
@@ -508,6 +580,7 @@ final class AppModel: ObservableObject {
     }
 
     private func adopt(_ stored: DeviceIdentity) async {
+        cancelFileCopies()
         uploadWorker?.cancel()
         uploadBackground.finish(success: false)
         uploadBackgroundRequested = false
@@ -1312,7 +1385,7 @@ final class AppModel: ObservableObject {
                 sourceChanges[item.object.path] = beginFileChange(FileChange(backups: sourceBackups, lockedRoots: [item.object.path]))
             }
         }
-        await batch(planned.map(\.object), done: copying ? (sourceBackups ? L("copied to Files") : L("copied")) : L("moved"), notifySuccess: notifySuccess,
+        await batch(planned.map(\.object), done: copying ? (sourceBackups ? L("copied to Files") : L("copied")) : L("moved"), notifySuccess: notifySuccess, blocksInterface: !copying,
                     settled: { object, succeeded in
             if let change = changes[object.path] { self.finishFileChange(change, succeeded: succeeded) }
             if let change = sourceChanges[object.path] { self.finishFileChange(change, succeeded: succeeded) }
@@ -1364,19 +1437,20 @@ final class AppModel: ObservableObject {
     /// half a selection succeeding is the case worth reporting, and a silent
     /// partial failure would leave someone believing the rest went too.
     private func batch(_ objects: [DriveObject], done verb: String,
-                       notifySuccess: Bool = true,
+                       notifySuccess: Bool = true, blocksInterface: Bool = true,
                        settled: ((DriveObject, Bool) -> Void)? = nil,
                        _ body: @Sendable (DriveClient, DriveObject) async throws -> Void) async {
         guard client != nil, !objects.isEmpty, let expected = identity else { return }
         await autoSync.beginUserWrite()
         defer { autoSync.endUserWrite() }
         guard sameDevice(as: expected) else { return }
-        busy = true
-        defer { busy = false }
+        if blocksInterface { busy = true }
+        defer { if blocksInterface { busy = false } }
         listingRevision += 1
         var completed = 0
         var refusal: Error?
         for object in objects {
+            if Task.isCancelled { settled?(object, false); continue }
             guard sameDevice(as: expected) else { return }
             do {
                 guard let scopedClient = self.client(for: object) else { throw CancellationError() }
@@ -1800,8 +1874,90 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// The node imports directly from SMB into the private Files catalog.
+    func copyNetworkToFiles(_ target: NetworkShareTarget, to parent: String, named name: String,
+                            progress: (String, Int64, Int64) -> Void) async throws {
+        guard let client else { throw HouseholdError(L("Connect to your node first.")) }
+        let expected = identity
+        let generation = contentGeneration
+        func current() throws {
+            try Task.checkCancellation()
+            guard identity == expected, contentGeneration == generation else {
+                throw HouseholdError(L("The drive changed. Refresh it before retrying; local files are preserved."))
+            }
+        }
+        func call(_ op: String, _ values: [String: String] = [:]) async throws -> [String: HproseValue] {
+            try current()
+            var values = values
+            values["operation_id"] = UUID().uuidString
+            let result = try await client.householdCall(op, values)
+            try current()
+            return result
+        }
+        await autoSync.beginUserWrite()
+        defer { autoSync.endUserWrite() }
+        let capabilities = try await call("network.list")
+        guard capabilities["import_to_files"]?.boolValue == true else {
+            throw HouseholdError(L("Upgrade this node before copying files from a network drive."))
+        }
+        var occupied = Set(try await client.list(requireComplete: true).map(\.path))
+        try current()
+        var visited = Set<String>()
+        func copy(_ entry: NetworkEntry, into parent: String, name: String, depth: Int) async throws {
+            try current()
+            guard depth <= 128, !name.isEmpty, name != ".", name != "..", !name.contains("/"), !name.contains("\\") else {
+                throw HouseholdError(L("Invalid file name"))
+            }
+            let destination = (parent == "/" ? "" : parent) + "/" + name
+            guard occupied.insert(destination).inserted else {
+                throw HouseholdError(L("An item with that name already exists in the destination folder."))
+            }
+            if entry.folder {
+                guard visited.insert(entry.path).inserted else { throw HouseholdError("Repeated network folder") }
+                let listing = try await call("network.browse", ["id": target.drive.id, "path": entry.path])
+                guard let rows = listing["entries"]?.listValue else { throw HouseholdError(L("The node refused this request.")) }
+                try await client.createNetworkCopyFolder(named: name, in: parent)
+                try current()
+                for row in rows {
+                    let child = NetworkEntry(row)
+                    guard (child.path as NSString).deletingLastPathComponent == entry.path else { throw HouseholdError("Invalid network path") }
+                    try await copy(child, into: destination, name: child.name, depth: depth + 1)
+                }
+            } else {
+                progress(entry.name, 0, entry.size)
+                let begun = try await call("network.import", ["id": target.drive.id, "path": entry.path, "version": entry.version,
+                    "size": String(entry.size), "destination_parent": parent, "name": name])
+                guard let uploadID = begun["upload_id"]?.stringValue, !uploadID.isEmpty else {
+                    throw HouseholdError(L("The node refused this request."))
+                }
+                do {
+                    while true {
+                        let result = try await call("network.import_step", ["upload_id": uploadID])
+                        progress(entry.name, min(entry.size, max(0, result["next_offset"]?.intValue ?? 0)), entry.size)
+                        if result["storage_state"]?.stringValue == "committed",
+                           let cid = result["object"]?.mapValue?["content_id"]?.stringValue, !cid.isEmpty { break }
+                        if result["storage_state"]?.stringValue != "receiving" { try await Task.sleep(for: .seconds(1)) }
+                    }
+                } catch {
+                    if identity == expected, contentGeneration == generation {
+                        _ = try? await client.householdCall("upload_abort", ["upload_id": uploadID])
+                    }
+                    throw error
+                }
+            }
+        }
+        do {
+            try await copy(target.entry, into: parent, name: name, depth: 0)
+            await refresh()
+            showToast(L("Copied to {0}", parent))
+        } catch {
+            if identity == expected, contentGeneration == generation { await refresh() }
+            throw error
+        }
+    }
+
     func createShare(object: DriveObject?, path: String, kind: String, expires: Date,
-                     maxViewers: Int, password: String, maxBytes: Int64, autoApprove: Bool = false) async throws -> ShareRecord {
+                     maxViewers: Int, password: String, maxBytes: Int64, autoApprove: Bool = false, network: NetworkShareTarget? = nil) async throws -> ShareRecord {
         let shareClient: DriveClient?
         if let object { shareClient = client(for: object) }
         else { shareClient = client }
@@ -1809,8 +1965,8 @@ final class AppModel: ObservableObject {
             throw HouseholdError(L("Connect to your node before creating a share link."))
         }
         let expected = identity
-        guard let created = try await scopedClient.createShare(path: path, kind: kind, expires: expires,
-            maxViewers: maxViewers, password: password, maxBytes: maxBytes, autoApprove: autoApprove) else {
+        guard let created = try await scopedClient.createShare(path: network?.entry.path ?? path, kind: network.map { $0.entry.folder ? "folder" : "file" } ?? kind, expires: expires,
+            maxViewers: maxViewers, password: password, maxBytes: maxBytes, autoApprove: autoApprove, networkDriveID: network?.drive.id) else {
             throw HouseholdError(L("The node did not confirm that the share link was created."))
         }
         guard expected == identity else { throw CancellationError() }

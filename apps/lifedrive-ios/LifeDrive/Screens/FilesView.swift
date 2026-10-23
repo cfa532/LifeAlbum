@@ -1,4 +1,5 @@
 import AVKit
+import ImageIO
 import PhotosUI
 import QuickLook
 import SwiftUI
@@ -51,7 +52,6 @@ struct FilesView: View {
     @State private var renaming: DriveObject?
     @State private var newName = ""
     @State private var sharing: DriveObject?
-    @State private var downloading: DriveObject?
     @State private var requestingInto: String?
     @State private var relocating: (objects: [DriveObject], copy: Bool)?
     /// Selection starts from the toolbar; holding an item opens its menu.
@@ -311,9 +311,6 @@ struct FilesView: View {
             .onChange(of: picking) { _, chosen in uploadPicked(chosen) }
             .sheet(item: $sharing) { object in
                 NavigationStack { ShareComposerView(object: object, destination: nil) }
-            }
-            .sheet(item: $downloading) { object in
-                DownloadView(object: object)
             }
             .sheet(item: requestDestination) { destination in
                 NavigationStack { ShareComposerView(object: nil, destination: destination.path) }
@@ -685,18 +682,18 @@ struct FilesView: View {
     /// Both layouts use this one action list, including the managed Share flow.
     private func itemActions(for object: DriveObject) -> [FileItemMenuAction] {
         var actions: [FileItemMenuAction] = []
-        if !object.isFolder {
-            actions.append(FileItemMenuAction(id: "download", title: L("Download"), icon: "arrow.down.to.line") {
-                downloading = object
-            })
-        }
         // A link to this file or folder, through the share composer.
         actions.append(FileItemMenuAction(id: "share", title: L("Share"), icon: "link") {
             sharing = object
         })
         if area.isFiles && object.isFolder {
-            actions.append(FileItemMenuAction(id: "request", title: L("Request files here"), icon: "tray.and.arrow.down") {
+            actions.append(FileItemMenuAction(id: "request", title: L("Request files"), icon: "tray.and.arrow.down") {
                 requestingInto = object.path
+            })
+        }
+        if !object.isFolder {
+            actions.append(FileItemMenuAction(id: "download", title: L("Download"), icon: "arrow.down.to.line") {
+                NetworkDownloadManager.shared.add(object, model: model)
             })
         }
         actions.append(FileItemMenuAction(id: "rename", title: L("Rename"), icon: "pencil") {
@@ -826,7 +823,7 @@ struct FileItemMenuAction {
 
 }
 
-private struct FileItemPressSurface: UIViewRepresentable {
+struct FileItemPressSurface: UIViewRepresentable {
     let itemID: String
     let name: String
     let isFolder: Bool
@@ -906,7 +903,7 @@ private struct FileItemPressSurface: UIViewRepresentable {
     }
 }
 
-private final class FileItemPressButton: UIButton {
+final class FileItemPressButton: UIButton {
     var didHold = false
     weak var actionList: FileItemActionList?
 
@@ -924,7 +921,7 @@ private final class FileItemPressButton: UIButton {
 /// An action list added directly to the window rather than a context-menu
 /// interaction: it is drawn, placed and dismissed here, so a SwiftUI refresh
 /// underneath cannot take it away. It is dressed like a system menu.
-private final class FileItemActionList: UIControl {
+final class FileItemActionList: UIControl {
     private weak var source: UIView?
     private let sourceRect: CGRect?
     private let shadow = UIView()
@@ -1783,9 +1780,17 @@ private struct ImageScreen: View {
             }
             // Off the main actor: decoding a twelve-megapixel photograph there
             // is a visible stall on the very frame this screen appears.
-            let decoded = await Task.detached(priority: .userInitiated) {
-                guard let data = try? Data(contentsOf: file) else { return nil as UIImage? }
-                return UIImage(data: data)?.preparingForDisplay()
+            let decoded = await Task.detached(priority: .userInitiated) { () -> UIImage? in
+                if let data = try? Data(contentsOf: file), let image = UIImage(data: data)?.preparingForDisplay() { return image }
+                // RAW images can be recognized by ImageIO even when UIImage has no decoder.
+                guard let source = CGImageSourceCreateWithURL(file as CFURL, nil),
+                      let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                        kCGImageSourceCreateThumbnailFromImageAlways: true,
+                        kCGImageSourceCreateThumbnailWithTransform: true,
+                        kCGImageSourceThumbnailMaxPixelSize: 4096,
+                        kCGImageSourceShouldCacheImmediately: true,
+                      ] as CFDictionary) else { return nil as UIImage? }
+                return UIImage(cgImage: image)
             }.value
             guard !Task.isCancelled, model.identity?.cacheIdentity == identity else { return }
             if let decoded {
@@ -2125,7 +2130,7 @@ struct FolderPickerView: View {
                     let objects = move.objects
                     let copying = move.copy
                     Task {
-                        if copying { await model.copy(objects, to: target) }
+                        if copying { model.startFileCopy(objects, to: target) }
                         else { await model.move(objects, to: target) }
                     }
                     dismiss()

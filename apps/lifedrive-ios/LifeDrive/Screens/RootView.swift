@@ -8,7 +8,7 @@ struct RootView: View {
     @State private var syncedNavigationID = UUID()
 
     private enum MainTab: Hashable {
-        case files, synced, settings
+        case files, synced, sharing, settings
     }
 
     private var tabSelection: Binding<MainTab> {
@@ -54,6 +54,10 @@ struct RootView: View {
                         .id(syncedNavigationID)
                         .tabItem { Label(L("Synced"), systemImage: "square.stack.3d.up") }
                         .tag(MainTab.synced)
+                    NavigationStack { SharingView() }
+                        .tabItem { Label(L("Sharing"), systemImage: "arrow.left.arrow.right") }
+                        .tag(MainTab.sharing)
+                        .badge(model.pending.count)
                     NavigationStack { SettingsView() }
                         .tabItem { Label(L("Settings"), systemImage: "gearshape") }
                         .tag(MainTab.settings)
@@ -107,6 +111,7 @@ struct RootView: View {
                 if let request = pendingApproval {
                     ApprovalButton(request: request) { approving = request }
                 }
+                NetworkDownloadStatusView()
                 if let toast = model.toast { ToastLabel(text: toast) }
             }
         }

@@ -71,6 +71,8 @@ private struct SyncAppBackupsView: View {
     @ObservedObject var sync: AutoSync
     @EnvironmentObject private var model: AppModel
     @State private var deleting: SyncAppArchive?
+    @State private var sharing: DriveObject?
+    @State private var openingArchive: SyncAppArchive?
     @State private var enablingSource: SyncSource?
     @State private var enableScope: UUID?
     @State private var choosingFolders = false
@@ -140,6 +142,11 @@ private struct SyncAppBackupsView: View {
                                 Image(systemName: "folder")
                             }
                         }
+                        .allowsHitTesting(false)
+                        .overlay {
+                            FileItemPressSurface(itemID: archive.id, name: deviceName(archive.deviceRoot), isFolder: true,
+                                actions: archiveActions(archive)) { openingArchive = archive }
+                        }
                         // A phone that is gone should be able to take its
                         // backups with it. Revoking its access deliberately
                         // does not, because the copies belong to the person
@@ -154,6 +161,14 @@ private struct SyncAppBackupsView: View {
                     }
                 }
             }
+        }
+        .navigationDestination(isPresented: Binding(get: { openingArchive != nil }, set: { if !$0 { openingArchive = nil } })) {
+            if let archive = openingArchive {
+                FilesView(parentPath: archive.path, title: app.name, area: .backup(archive.path))
+            }
+        }
+        .sheet(item: $sharing) { object in
+            NavigationStack { ShareComposerView(object: object) }
         }
         .confirmationDialog(enablingSource == .photos ? L("Enable photo sync?") : L("Enable folder sync?"),
                             isPresented: Binding(get: { enablingSource != nil }, set: { if !$0 { enablingSource = nil } }),
@@ -246,6 +261,15 @@ private struct SyncAppBackupsView: View {
 
     private var needsFilesFolder: Bool {
         app.source == .files && sync.folders.isEmpty
+    }
+
+    private func archiveActions(_ archive: SyncAppArchive) -> [FileItemMenuAction] {
+        var actions: [FileItemMenuAction] = []
+        if let object = model.backupObjects.first(where: { $0.path == archive.path }) {
+            actions.append(FileItemMenuAction(id: "share", title: L("Share"), icon: "link") { sharing = object })
+        }
+        actions.append(FileItemMenuAction(id: "trash", title: L("Move to Trash"), icon: "trash", destructive: true) { deleting = archive })
+        return actions
     }
 
     private func chooseFilesFolder() {

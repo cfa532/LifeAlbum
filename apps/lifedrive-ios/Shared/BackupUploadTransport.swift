@@ -1,7 +1,7 @@
 import Foundation
 
-/// Only the main app's automatic backup worker supplies this policy. Manual
-/// requests and File Provider retain their existing transport and cancellation.
+/// Main-app background requests use this policy. Backup writes and network
+/// downloads have separate sessions; File Provider keeps its existing transport.
 struct BackupTransferPolicy: Sendable {
     let scope: String
     let source: String
@@ -12,7 +12,7 @@ enum BackupTransferContext {
     @TaskLocal static var policy: BackupTransferPolicy?
 }
 
-/// Sends already-encrypted Leither upload requests from durable files. The
+/// Sends already-encrypted Leither requests from durable files. The
 /// system owns a submitted transfer even after our worker or process stops.
 /// Replies lost with the process are recovered through upload_status and the
 /// existing node receipts, never by blindly replaying a signed request.
@@ -20,6 +20,15 @@ enum BackupTransferContext {
 final class BackupUploadTransport: NSObject, URLSessionDataDelegate {
     static let shared = BackupUploadTransport()
     static let identifier = "uk.inoku.lifedrive.backup-transfers"
+    static let networkIdentifier = "uk.inoku.lifedrive.network-downloads"
+    static let networkDownloads = BackupUploadTransport(identifier: networkIdentifier)
+    private let sessionIdentifier: String
+
+    override convenience init() { self.init(identifier: Self.identifier) }
+    private init(identifier: String) {
+        sessionIdentifier = identifier
+        super.init()
+    }
     private struct Submission: Codable {
         let id: UUID
         let scope: String
@@ -29,7 +38,7 @@ final class BackupUploadTransport: NSObject, URLSessionDataDelegate {
     private var responses: [UUID: Data] = [:]
     private var eventCompletion: (() -> Void)?
     private lazy var session: URLSession = {
-        let configuration = URLSessionConfiguration.background(withIdentifier: Self.identifier)
+        let configuration = URLSessionConfiguration.background(withIdentifier: sessionIdentifier)
         configuration.sessionSendsLaunchEvents = true
         configuration.isDiscretionary = false
         configuration.httpCookieStorage = nil
@@ -40,7 +49,7 @@ final class BackupUploadTransport: NSObject, URLSessionDataDelegate {
     }()
     private var directory: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("BackupRequests", isDirectory: true)
+            .appendingPathComponent(sessionIdentifier == Self.identifier ? "BackupRequests" : "NetworkDownloadRequests", isDirectory: true)
     }
 
     func reconnect(completion: (() -> Void)? = nil) {
@@ -129,7 +138,8 @@ final class BackupUploadTransport: NSObject, URLSessionDataDelegate {
     nonisolated func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
         MainActor.assumeIsolated {
             guard let submission = Self.submission(dataTask), waiters[submission.id] != nil else { return }
-            // Upload replies contain metadata, never another original file.
+            // Bound reply buffering: upload metadata or a network-read chunk.
+            // Network downloads request at most 1 MiB of original bytes.
             guard (responses[submission.id]?.count ?? 0) + data.count <= 8 * 1024 * 1024 else {
                 dataTask.cancel(); return
             }

@@ -1521,5 +1521,12 @@
   "Sent as {0}.": "Sent as {0}.",
   "Showing the next {0} of {1} remaining files": "Showing the next {0} of {1} remaining files",
   "Share {0} items": "Share {0} items",
-  "All selected items will be shared together in one link.": "All selected items will be shared together in one link."
+  "All selected items will be shared together in one link.": "All selected items will be shared together in one link.",
+  "Resume": "Resume",
+  "Stopped": "Stopped",
+  "Save to Files": "Save to Files",
+  "Downloads": "Downloads",
+  "No downloads yet": "No downloads yet",
+  "Copying was interrupted. Try Copy to Files again.": "Copying was interrupted. Try Copy to Files again.",
+  "Copying {0} to {1}…": "Copying {0} to {1}…"
 }

@@ -36,15 +36,23 @@ import java.time.Instant
  * the button that makes them, then the links you shared. Each link list shows two
  * links and scrolls the rest in its own container.
  */
-@Composable fun SharingScreen(model: AppModel, back: () -> Unit) {
+@Composable fun SharingScreen(model: AppModel) {
+    if (model.identity == null) {
+        Column {
+            PageBar(L("Sharing"))
+            Box(Modifier.weight(1f)) { EmptyState(L("Not connected"), L("Connect to your node first."), Icons.Outlined.CloudOff, onClick = { model.pairing = true }) }
+        }
+        return
+    }
     var revoke by remember { mutableStateOf<JSONObject?>(null) }; var discard by remember { mutableStateOf<JSONObject?>(null) }
     var keep by remember { mutableStateOf<JSONObject?>(null) }; var compose by remember { mutableStateOf(false) }
     LaunchedEffect(model.identity?.scope) { model.loadSharing(automatically = true) }
     fun operate(op: String, values: Map<String, String>) = model.exclusive { withContext(Dispatchers.IO) { model.client().call(op, values) }; model.loadSharing(); model.refresh() }
     val requests = model.shares.filter { it.optString("kind") == "upload" }
     val shared = model.shares.filter { it.optString("kind") != "upload" }
-    Column { PageBar(L("Sharing"), back)
+    Column { PageBar(L("Sharing"))
         PullToRefreshBox(isRefreshing = false, onRefresh = model::loadSharing, modifier = Modifier.fillMaxSize()) { Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 12.dp, bottom = 24.dp)) {
+            DownloadSection(model)
             val waiting = model.deliveries
             // Only shown while something waits, as on iOS.
             if (waiting.isNotEmpty()) InsetSection(L("Needs your approval ({0})", waiting.size), L("Anyone with an upload link can send a file. Nothing reaches your drive until you keep it."), separated = true) {
@@ -177,8 +185,8 @@ private fun deliveryCaption(model: AppModel, row: JSONObject): String {
     return L("{0} · discarded {1} unless kept", origin, java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(discardAt * 1000)))
 }
 
-@Composable fun ShareComposer(model: AppModel, item: DriveObject?, dismiss: () -> Unit) {
-    var destination by remember { mutableStateOf(item?.path ?: "/") }; var password by remember { mutableStateOf(if (item == null) b64(randomBytes(3)) else "") }
+@Composable fun ShareComposer(model: AppModel, item: DriveObject?, initialDestination: String = "/", dismiss: () -> Unit) {
+    var destination by remember { mutableStateOf(item?.path ?: initialDestination) }; var password by remember { mutableStateOf(if (item == null) b64(randomBytes(3)) else "") }
     var days by remember { mutableStateOf("7") }; var viewers by remember { mutableStateOf(if (item == null) "5000" else "10") }; var maxMB by remember { mutableStateOf("100") }
     var autoApprove by remember { mutableStateOf(true) }
     var createdURL by remember { mutableStateOf<String?>(null) }
@@ -217,10 +225,15 @@ private fun deliveryCaption(model: AppModel, row: JSONObject): String {
             val mb = maxMB.toLongOrNull() ?: error(L("Enter a size limit")); check(mb in 1..2048) { L("Choose a size limit from 1 to 2048 MB.") }; val bytes = mb * 1024 * 1024
             if (item == null || password.isNotEmpty()) check(password.length in 4..64) { L("Use a password from 4 to 64 characters.") }
             val token = b64(randomBytes(24))
-            withContext(Dispatchers.IO) { model.client(item?.area ?: "files").call("share_create", mapOf("token" to token, "path" to destination, "kind" to if (item == null) "upload" else if (item.folder) "folder" else "file",
-                "expires_at" to Instant.now().plusSeconds(duration * 86400).toString(), "max_viewers" to limit.toString(), "password_hash" to if (password.isEmpty()) "" else hex(sha("$token:$password".toByteArray())), "max_bytes" to bytes.toString()) +
-                if (item == null && autoApprove) mapOf("auto_approve" to "1") else emptyMap()) }
-            createdURL = if (item == null) "http://drive.lepan.org/?n=${model.identity?.node}#share=$token" else "https://lepan.org/share/$token?n=${model.identity?.node}"
+            val values = mapOf("token" to token, "path" to destination, "kind" to if (item == null) "upload" else if (item.folder) "folder" else "file",
+                "expires_at" to Instant.now().plusSeconds(duration * 86400).toString(), "max_viewers" to limit.toString(),
+                "password_hash" to if (password.isEmpty()) "" else hex(sha("$token:$password".toByteArray())), "max_bytes" to bytes.toString()) +
+                if (item == null && autoApprove) mapOf("auto_approve" to "1") else emptyMap()
+            withContext(Dispatchers.IO) {
+                if (item?.network == true) model.client().household.call("network.share_create", values + mapOf("id" to item.driveID))
+                else model.client(item?.area ?: "files").call("share_create", values)
+            }
+            createdURL = "https://lepan.org/share/$token?n=${model.identity?.node}"
             model.loadSharing()
         }
     }, enabled = !model.busy) { Text(L("Create link")) } }, dismissButton = { TextButton(onClick = dismiss) { Text(L("Cancel")) } })
@@ -318,6 +331,35 @@ private fun shareFailureText(error: Exception): String? {
                     TextButton(onClick = { model.context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("http://drive.lepan.org/?n=$node#share=$token")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }) { Text(L("Open in browser")) }
                 }
                 if (busy || model.busy) CircularProgressIndicator()
+            }
+        } }
+    }
+}
+
+@Composable private fun DownloadSection(model: AppModel) {
+    val scope = model.identity?.scope
+    val revision by NetworkDownloads.changes.collectAsState()
+    val downloads = remember(scope, revision) {
+        scope?.let { NetworkDownloads.jobs(model.context, it) }.orEmpty()
+            .filter { it.optString("state") in listOf("queued", "running", "paused", "failed") }
+    }
+    if (downloads.isEmpty()) return
+    InsetSection(L("Downloads")) {
+        downloads.forEach { job -> key(job.getString("id")) {
+            val id = job.getString("id"); val item = job.getJSONObject("item"); val state = job.optString("state")
+            val size = item.optLong("plaintext_size").coerceAtLeast(0)
+            val offset = job.optLong("offset").coerceIn(0, size)
+            val progress = if (size == 0L) 0f else offset.toFloat() / size
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(item.optString("display_name"), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+                Text(L(when (state) { "paused" -> "Paused"; "failed" -> "Stopped"; else -> "Downloading…" }) + " · " +
+                    "${(progress * 100).toInt()}% · ${sizeLabel(offset)} / ${sizeLabel(size)}", style = MaterialTheme.typography.bodySmall)
+                LinearProgressIndicator(progress = { progress.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+                Row {
+                    if (state in listOf("paused", "failed")) TextButton(onClick = { if (scope != null) model.work { NetworkDownloads.resume(model.context, scope, id) } }) { Text(L("Resume")) }
+                    if (state in listOf("queued", "running")) TextButton(onClick = { if (scope != null) model.work { NetworkDownloads.control(model.context, scope, id, cancel = false) } }) { Text(L("Pause")) }
+                    TextButton(onClick = { if (scope != null) model.work { NetworkDownloads.control(model.context, scope, id, cancel = true) } }) { Text(L("Cancel")) }
+                }
             }
         } }
     }

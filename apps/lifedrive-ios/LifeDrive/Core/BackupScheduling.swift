@@ -42,11 +42,20 @@ final class BackupAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificati
         BackgroundBackupScheduler.shared.register()
         UNUserNotificationCenter.current().delegate = self
         BackupUploadTransport.shared.reconnect()
+        BackupUploadTransport.networkDownloads.reconnect()
         return true
     }
 
     func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String,
                      completionHandler: @escaping () -> Void) {
+        if identifier == BackupUploadTransport.networkIdentifier {
+            BackupUploadTransport.networkDownloads.reconnect(completion: completionHandler)
+            Task {
+                await AppModel.shared.start()
+                NetworkDownloadManager.shared.resume(model: .shared)
+            }
+            return
+        }
         guard identifier == BackupUploadTransport.identifier else { completionHandler(); return }
         BackupUploadTransport.shared.reconnect(completion: completionHandler)
         // Ask for another processing opportunity; transfer delivery itself does

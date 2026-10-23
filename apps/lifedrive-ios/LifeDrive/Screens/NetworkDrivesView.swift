@@ -54,7 +54,11 @@ struct NetworkDrivesView: View {
     @State private var viewerSelectionID: String?
     @State private var viewerReturnID: String?
     @State private var viewerDownload: NetworkMediaSource?
+    @State private var viewerShare: NetworkShareTarget?
+    @State private var viewerCopy: NetworkShareTarget?
     @StateObject private var previews = NetworkPreviewStore()
+    @State private var sharing: NetworkShareTarget?
+    @State private var copying: NetworkShareTarget?
     @State private var preview: URL?
     @State private var temporary: URL?
     @State private var operation: Task<Void, Never>?
@@ -188,24 +192,44 @@ struct NetworkDrivesView: View {
         }
         .onChange(of: model.identity?.cacheIdentity) { _, _ in
             refreshTask?.cancel(); refreshID = UUID(); refreshing = false; hasListing = false
-            operation?.cancel(); drives = []; entries = []; selected = nil; canManage = false; preview = nil; media = nil; viewerDownload = nil; viewerSelectionID = nil; viewerReturnID = nil; previews.clear(); cleanTemporary()
+            operation?.cancel(); drives = []; entries = []; selected = nil; canManage = false; preview = nil; media = nil; viewerDownload = nil; viewerShare = nil; viewerCopy = nil; sharing = nil; copying = nil; viewerSelectionID = nil; viewerReturnID = nil; previews.clear(); cleanTemporary()
         }
         .fullScreenCover(item: $media, onDismiss: {
             viewerReturnID = viewerSelectionID
             viewerSelectionID = nil
+            if let target = viewerCopy {
+                viewerCopy = nil
+                copying = target
+            }
+            if let target = viewerShare {
+                viewerShare = nil
+                sharing = target
+            }
             if let source = viewerDownload {
                 viewerDownload = nil
-                perform { await download(source.entry, from: source.drive) }
+                NetworkDownloadManager.shared.add(source.entry, drive: source.drive, model: model)
             }
         }) { session in
             MediaGalleryScreen(session: session, selectionID: $viewerSelectionID) { item in
                 guard case .network(let source, _) = item else { return [] }
-                return [FileItemMenuAction(id: "download", title: L("Download"), icon: "arrow.down.to.line") {
+                return [FileItemMenuAction(id: "share", title: L("Share"), icon: "link") {
+                    viewerShare = NetworkShareTarget(drive: source.drive, entry: source.entry)
+                    media = nil
+                }, FileItemMenuAction(id: "copy-to-files", title: L("Copy to Files"), icon: "doc.on.doc") {
+                    viewerCopy = NetworkShareTarget(drive: source.drive, entry: source.entry)
+                    media = nil
+                }, FileItemMenuAction(id: "download", title: L("Download"), icon: "arrow.down.to.line") {
                     viewerDownload = source
                     media = nil
                 }]
             }
             .presentationBackground(.clear)
+        }
+        .sheet(item: $copying) { target in
+            NavigationStack { NetworkCopyPickerView(target: target) }
+        }
+        .sheet(item: $sharing) { target in
+            NavigationStack { ShareComposerView(object: nil, network: target) }
         }
         .quickLookPreview($preview)
         .onChange(of: preview) { _, value in if value == nil { cleanTemporary() } }
@@ -289,11 +313,31 @@ struct NetworkDrivesView: View {
             }
         }
         .buttonStyle(.plain)
-        .contextMenu {
-            if !entry.folder {
-                Button(L("Download"), systemImage: "arrow.down.doc") { perform { await download(entry, from: drive) } }
+        .allowsHitTesting(false)
+        .overlay {
+            FileItemPressSurface(itemID: drive.id + ":" + entry.id, name: entry.name,
+                                 isFolder: entry.folder, actions: entryActions(entry, drive: drive)) {
+                if entry.folder { navigate(to: entry.path) }
+                else if let initial = mediaSource(entry, drive: drive) {
+                    let sources = sortedEntries.compactMap { mediaSource($0, drive: drive) }
+                    media = MediaGallerySession(initial: initial, items: sources, previews: previews)
+                } else { perform { await download(entry, from: drive) } }
             }
         }
+    }
+
+    private func entryActions(_ entry: NetworkEntry, drive: NetworkDrive) -> [FileItemMenuAction] {
+        var actions = [FileItemMenuAction(id: "share", title: L("Share"), icon: "link") {
+            sharing = NetworkShareTarget(drive: drive, entry: entry)
+        }, FileItemMenuAction(id: "copy-to-files", title: L("Copy to Files"), icon: "doc.on.doc") {
+            copying = NetworkShareTarget(drive: drive, entry: entry)
+        }]
+        if !entry.folder {
+            actions.append(FileItemMenuAction(id: "download", title: L("Download"), icon: "arrow.down.to.line") {
+                NetworkDownloadManager.shared.add(entry, drive: drive, model: model)
+            })
+        }
+        return actions
     }
 
     @ViewBuilder
@@ -502,6 +546,41 @@ struct NetworkDriveItemLabel: View {
                 }
                 Spacer()
             }.contentShape(Rectangle())
+        }
+    }
+}
+
+/// Choose a private Files destination without modifying the network source.
+private struct NetworkCopyPickerView: View {
+    let target: NetworkShareTarget
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var destination = "/"
+    @State private var name = ""
+
+    var body: some View {
+        Form {
+            TextField(L("Name"), text: $name)
+            Picker(L("Folder"), selection: $destination) {
+                ForEach(model.folderPaths, id: \.self) { path in
+                    Text(path == "/" ? L("Drive root") : path).tag(path)
+                }
+            }
+        }
+        .navigationTitle(L("Copy to Files"))
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear { name = target.entry.name }
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button(L("Cancel")) { dismiss() }
+            }
+            ToolbarItem(placement: .confirmationAction) {
+                Button(L("Copy")) {
+                    model.startNetworkCopy(target, to: destination, named: name)
+                    dismiss()
+                }
+                .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
         }
     }
 }

@@ -38,9 +38,10 @@ struct DriveObject: Identifiable, Hashable, Sendable, Codable {
     var isFolder: Bool { kind == "folder" }
     var previewKind: String {
         if isFolder { return "folder" }
-        let type = UTType(mimeType: mediaType) ?? UTType(filenameExtension: (displayName as NSString).pathExtension)
-        if mediaType.hasPrefix("image/") || type?.conforms(to: .image) == true { return "image" }
-        if mediaType.hasPrefix("video/") || type?.conforms(to: .movie) == true { return "video" }
+        // A generic node MIME type must not hide a recognized filename, such as DNG.
+        let types = [UTType(mimeType: mediaType), UTType(filenameExtension: (displayName as NSString).pathExtension)].compactMap { $0 }
+        if mediaType.hasPrefix("image/") || types.contains(where: { $0.conforms(to: .image) }) { return "image" }
+        if mediaType.hasPrefix("video/") || types.contains(where: { $0.conforms(to: .movie) }) { return "video" }
         let inferred = driveKind(for: displayName)
         return ["image", "video"].contains(inferred) ? inferred : kind
     }

@@ -19,6 +19,12 @@ Managed file or folder share:
 https://lepan.org/share/<token>?n=<sender-node-id>
 ```
 
+Web, iOS and Android generate this same public URL for managed shares and
+request links. `http://drive.lepan.org/?n=<sender-node-id>#share=<token>` is the
+direct browser destination used by the landing page and native browser actions;
+it resolves the same share, but is not the URL to generate when sharing or copying.
+Existing links in either format continue to work.
+
 The sender node ID is required to resolve a token. The app resolves the public
 share with no recipient credentials, checks the sender's password/expiry gate,
 and uses its content CID. Older nodes can supply the CID through `FilesStat`

@@ -1506,7 +1506,15 @@
     "Choose folder": "Choose folder",
     "That folder has no files to send.": "That folder has no files to send.",
     "This folder has {0} files, but this link accepts only {1} more.": "This folder has {0} files, but this link accepts only {1} more.",
-    "Target folder:": "Target folder:"
+    "Target folder:": "Target folder:",
+    "Resume": "Resume",
+    "Stopped": "Stopped",
+    "Save to Files": "Save to Files",
+    "Downloads": "Downloads",
+    "No downloads yet": "No downloads yet",
+    "Copying {0}…": "Copying {0}…",
+    "Copying was interrupted. Try Copy to Files again.": "Copying was interrupted. Try Copy to Files again.",
+    "Copying {0} to {1}…": "Copying {0} to {1}…"
   },
   "zh-Hans": {
     " Upload runs when LifeDrive opens.": "打开乐盘后开始上传。",
@@ -3015,7 +3023,15 @@
     "Choose folder": "选择文件夹",
     "That folder has no files to send.": "该文件夹中没有可发送的文件。",
     "This folder has {0} files, but this link accepts only {1} more.": "此文件夹有 {0} 个文件，但此链接只能再接收 {1} 个。",
-    "Target folder:": "目标文件夹："
+    "Target folder:": "目标文件夹：",
+    "Resume": "继续",
+    "Stopped": "已停止",
+    "Save to Files": "存储到文件",
+    "Downloads": "下载",
+    "No downloads yet": "暂无下载",
+    "Copying {0}…": "正在复制 {0}…",
+    "Copying was interrupted. Try Copy to Files again.": "复制已中断，请重试“复制到文件”。",
+    "Copying {0} to {1}…": "正在将 {0} 复制到 {1}…"
   },
   "zh-Hant": {
     " Upload runs when LifeDrive opens.": "開啟樂盤後開始上傳。",
@@ -4524,7 +4540,15 @@
     "Choose folder": "選擇資料夾",
     "That folder has no files to send.": "該資料夾中沒有可傳送的檔案。",
     "This folder has {0} files, but this link accepts only {1} more.": "此資料夾有 {0} 個檔案，但此連結只能再接收 {1} 個。",
-    "Target folder:": "目標資料夾："
+    "Target folder:": "目標資料夾：",
+    "Resume": "繼續",
+    "Stopped": "已停止",
+    "Save to Files": "儲存到檔案",
+    "Downloads": "下載",
+    "No downloads yet": "尚無下載",
+    "Copying {0}…": "正在複製 {0}…",
+    "Copying was interrupted. Try Copy to Files again.": "複製已中斷，請重試「複製到檔案」。",
+    "Copying {0} to {1}…": "正在將 {0} 複製到 {1}…"
   },
   "ja": {
     " Upload runs when LifeDrive opens.": "LePanを開くとアップロードが始まります。",
@@ -6033,6 +6057,14 @@
     "Choose folder": "フォルダを選択",
     "That folder has no files to send.": "このフォルダには送信できるファイルがありません。",
     "This folder has {0} files, but this link accepts only {1} more.": "このフォルダには {0} 件のファイルがありますが、このリンクはあと {1} 件しか受け付けません。",
-    "Target folder:": "保存先フォルダ："
+    "Target folder:": "保存先フォルダ：",
+    "Resume": "再開",
+    "Stopped": "停止中",
+    "Save to Files": "ファイルに保存",
+    "Downloads": "ダウンロード",
+    "No downloads yet": "ダウンロードはまだありません",
+    "Copying {0}…": "{0} をコピー中…",
+    "Copying was interrupted. Try Copy to Files again.": "コピーが中断されました。「ファイルにコピー」をもう一度お試しください。",
+    "Copying {0} to {1}…": "{0} を {1} にコピー中…"
   }
 }

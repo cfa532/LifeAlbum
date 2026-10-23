@@ -7,15 +7,7 @@ private struct RowHeightKey: PreferenceKey {
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }
 
-/// Everything that connects this drive to someone outside the household, in one
-/// place: what they have sent in, and the links that let them.
-///
-/// The two halves used to be separate screens, and neither earns a destination
-/// of its own -- an upload link is published rarely and a delivery arrives
-/// rarely. They belong together because they are two ends of the same thing:
-/// the link is what lets a file arrive, and the arrival is what the link was
-/// for. What is waiting sits on top, because it is the half that needs a
-/// decision.
+/// Links, incoming files and download activity share one main navigation tab.
 struct SharingView: View {
     @EnvironmentObject private var model: AppModel
 
@@ -29,8 +21,28 @@ struct SharingView: View {
 
     var body: some View {
         List {
-            waiting
-            links
+            if model.identity == nil {
+                Button(L("Connect to your node first.")) { model.pairing = true }
+            } else {
+                if !model.fileCopies.isEmpty {
+                    Section(L("Copy to Files")) {
+                        ForEach(model.fileCopies) { copy in
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text(copy.name).lineLimit(2)
+                                Text(L("Copying {0} to {1}…", copy.fileName, copy.destinationLabel)).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                                if copy.total > 0 {
+                                    ProgressView(value: Double(copy.bytes), total: Double(copy.total))
+                                    Text(ByteCountFormatter.string(fromByteCount: copy.bytes, countStyle: .file) + " / " + ByteCountFormatter.string(fromByteCount: copy.total, countStyle: .file))
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                    }
+                }
+                NetworkDownloadsSection()
+                waiting
+                links
+            }
         }
         .navigationTitle(L("Sharing"))
         .navigationBarTitleDisplayMode(.inline)

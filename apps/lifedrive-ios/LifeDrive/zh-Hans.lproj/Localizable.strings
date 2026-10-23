@@ -1505,3 +1505,14 @@
 "Files from this link go straight into the folder without waiting for your approval. Anyone with the link and password can add files, within the limits you set." = "通过此链接发送的文件会直接存入文件夹，无需等待你的批准。任何持有链接和密码的人都可以在你设定的限制内添加文件。";
 
 "· approves automatically" = "· 自动批准";
+
+"Resume" = "继续";
+
+"Stopped" = "已停止";
+
+"Save to Files" = "存储到文件";
+"Downloads" = "下载";
+"No downloads yet" = "暂无下载";
+"Copying {0}…" = "正在复制 {0}…";
+"Copying was interrupted. Try Copy to Files again." = "复制已中断，请重试“复制到文件”。";
+"Copying {0} to {1}…" = "正在将 {0} 复制到 {1}…";

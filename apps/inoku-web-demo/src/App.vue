@@ -844,9 +844,9 @@ function shareNodeId(){return [nodeId.value,linkedNodeId()].find(isNodeId)??""}
 function shareLinkFor(token:string){
   if(!demoMode){
     const node=shareNodeId();
-    // The public client resolves the sender's node; never give a recipient
-    // the owner's LAN address or node-hosted application path.
-    return node?`http://drive.lepan.org/?n=${encodeURIComponent(node)}#share=${encodeURIComponent(token)}`:"";
+    // Use the same public link as the native apps. Its landing page opens
+    // the app or forwards browser visitors to the node's web client.
+    return node?`https://lepan.org/share/${encodeURIComponent(token)}?n=${encodeURIComponent(node)}`:"";
   }
   // Rewrite ver to "last": the owner's current browsing version must not be
   // pinned into a link someone else opens later. It is rewritten rather than

@@ -1505,3 +1505,14 @@
 "Files from this link go straight into the folder without waiting for your approval. Anyone with the link and password can add files, within the limits you set." = "このリンクから送られたファイルは、承認を待たずにそのままフォルダに保存されます。リンクとパスワードを知っている人は誰でも、設定した制限内でファイルを追加できます。";
 
 "· approves automatically" = "· 自動承認";
+
+"Resume" = "再開";
+
+"Stopped" = "停止中";
+
+"Save to Files" = "ファイルに保存";
+"Downloads" = "ダウンロード";
+"No downloads yet" = "ダウンロードはまだありません";
+"Copying {0}…" = "{0} をコピー中…";
+"Copying was interrupted. Try Copy to Files again." = "コピーが中断されました。「ファイルにコピー」をもう一度お試しください。";
+"Copying {0} to {1}…" = "{0} を {1} にコピー中…";

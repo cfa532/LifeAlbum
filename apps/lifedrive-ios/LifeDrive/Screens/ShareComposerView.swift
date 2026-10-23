@@ -1,9 +1,16 @@
 import SwiftUI
 
+struct NetworkShareTarget: Identifiable, Sendable {
+    let drive: NetworkDrive
+    let entry: NetworkEntry
+    var id: String { drive.id + ":" + entry.path }
+}
+
 /// The same managed-link settings and confirmation as the web client.
 struct ShareComposerView: View {
     let object: DriveObject?
     var destination: String?
+    var network: NetworkShareTarget? = nil
 
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
@@ -21,7 +28,7 @@ struct ShareComposerView: View {
     @State private var copiedLink = false
     @State private var copiedPassword = false
 
-    private var isUploadLink: Bool { object == nil }
+    private var isUploadLink: Bool { object == nil && network == nil }
     private var needsPassword: Bool { isUploadLink || passwordEnabled }
     private var settingsValid: Bool {
         expires > Date() && (1...10000).contains(maxUses) &&
@@ -34,7 +41,7 @@ struct ShareComposerView: View {
             if let created, let createdURL {
                 Section {
                     Label(L("Share link created"), systemImage: "checkmark.circle.fill")
-                    Text(object?.displayName ?? chosenDestination)
+                    Text(object?.displayName ?? network?.entry.name ?? chosenDestination)
                     Text(L("Expires {0} · {1} {2}", expires.formatted(), created.maxViewers, isUploadLink ? L("files") : L("downloads")))
                         .font(.footnote).foregroundStyle(.secondary)
                 }
@@ -89,6 +96,10 @@ struct ShareComposerView: View {
             if let object {
                 Section(L("Sharing")) {
                     Label(object.displayName, systemImage: object.isFolder ? "folder" : "doc")
+                }
+            } else if let network {
+                Section(L("Sharing")) {
+                    Label(network.entry.name, systemImage: network.entry.folder ? "folder" : "doc")
                 }
             } else {
                 Section(L("Files land in")) {
@@ -156,7 +167,7 @@ struct ShareComposerView: View {
                 kind: object.map { $0.isFolder ? "folder" : "file" } ?? "upload", expires: expires,
                 maxViewers: maxUses, password: needsPassword ? password : "",
                 maxBytes: isUploadLink ? Int64(sizeLimitMB) * 1_048_576 : 0,
-                autoApprove: isUploadLink && autoApprove)
+                autoApprove: isUploadLink && autoApprove, network: network)
             guard let url = URL(string: await model.shareLink(for: record)) else {
                 throw HouseholdError(L("The link was created. Open Sharing to copy it once your node reconnects."))
             }

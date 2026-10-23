@@ -6,10 +6,10 @@ import Foundation
 /// session is separate from whether every source item has been backed up.
 @MainActor
 final class ContinuedTransferExecution {
-    enum Purpose { case backup, files }
+    enum Purpose { case backup, files, copies }
     private let purpose: Purpose
-    private var title: String { purpose == .backup ? L("LifeDrive backup") : L("LifeDrive uploads") }
-    private var preparing: String { purpose == .backup ? L("Preparing your backup…") : L("Preparing uploads…") }
+    private var title: String { purpose == .copies ? L("Copy to Files") : purpose == .backup ? L("LifeDrive backup") : L("LifeDrive uploads") }
+    private var preparing: String { purpose == .copies ? L("Copy to Files") : purpose == .backup ? L("Preparing your backup…") : L("Preparing uploads…") }
     private var foregroundOnly: String {
         purpose == .backup ? L("Backup will continue while LifeDrive is open.")
             : L("Keep LifeDrive open. Background uploading is unavailable right now.")
@@ -42,7 +42,7 @@ final class ContinuedTransferExecution {
         if isRequested {
             return purpose == .backup ? L("Background backup is requested.") : L("Waiting for iOS to allow background uploads.")
         }
-        let id = "uk.inoku.lifedrive." + (purpose == .backup ? "backup." : "uploads.") + UUID().uuidString
+        let id = "uk.inoku.lifedrive." + (purpose == .copies ? "copies." : purpose == .backup ? "backup." : "uploads.") + UUID().uuidString
         let completion = Completion()
         identifier = id
         self.completion = completion

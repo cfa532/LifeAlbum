@@ -93,10 +93,6 @@ struct SettingsView: View {
                     NavigationLink(L("Auto sync")) {
                         AutoSyncView(sync: model.autoSync, nodeID: identity.nodeID)
                     }
-                    // Where links are managed and files sent over them approved.
-                    NavigationLink { SharingView() } label: {
-                        LabeledContent(L("Sharing"), value: model.pending.isEmpty ? "" : L("{0} to approve", model.pending.count))
-                    }
                 }
             }
 

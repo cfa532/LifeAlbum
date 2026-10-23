@@ -1505,3 +1505,14 @@
 "Files from this link go straight into the folder without waiting for your approval. Anyone with the link and password can add files, within the limits you set." = "Files from this link go straight into the folder without waiting for your approval. Anyone with the link and password can add files, within the limits you set.";
 
 "· approves automatically" = "· approves automatically";
+
+"Resume" = "Resume";
+
+"Stopped" = "Stopped";
+
+"Save to Files" = "Save to Files";
+"Downloads" = "Downloads";
+"No downloads yet" = "No downloads yet";
+"Copying {0}…" = "Copying {0}…";
+"Copying was interrupted. Try Copy to Files again." = "Copying was interrupted. Try Copy to Files again.";
+"Copying {0} to {1}…" = "Copying {0} to {1}…";

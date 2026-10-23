@@ -1014,3 +1014,58 @@ expire; exceeding the size budget evicts the least recently accessed entries
 first. Maintenance runs on foreground entry, each minute while active, and during
 cache writes. Active transfers and players hold leases so cleanup cannot remove
 their files; protected content can temporarily exceed the budget until released.
+
+## Background network downloads (2026-10-23)
+
+The network file and media-viewer Download action queues a screen-independent
+job. It does not hold the network browser busy or cancel when leaving the page.
+Encrypted bounded reads use a separate background URLSession, isolated from
+photo and folder backups. Each durable local chunk has a saved checkpoint;
+relaunching reattaches to outstanding transfers before continuing from that offset.
+The node still verifies the source version and access on each read.
+
+Ongoing downloads appear on Share & receive and can be paused, resumed or
+cancelled. No floating download spinner covers other pages. Errors are
+retained locally across relaunches and require an explicit OK. Local completion
+and failure notifications are posted when notification permission is already granted.
+iOS controls background execution and may defer work; a user force-quit requires
+reopening the app to resume. No automated tests or live background-download
+exercises were run for this change.
+
+## Resumable downloads from all locations (2026-10-23)
+
+Files, synced files and network-drive Download actions share the durable download
+manager and its status panel. Pause retains the synchronized local prefix; Resume
+continues from the saved offset. Failed reads retain that prefix too. Acknowledging
+an error hides its alert without discarding the resumable job; Cancel discards the
+partial file. Repeating Download for the same unfinished source resumes its job.
+Personal and synced reads check the original content ID; network reads check the
+listed source version. Every chunk is durable before its saved offset advances.
+Completed originals remain stored locally; completion notices include the filename.
+No automated tests or live interruption/cancellation exercises were run.
+
+## Share & receive tab and download activity (2026-10-23)
+
+Share & receive is a main bottom-navigation tab between Synced and Settings.
+Settings no longer links to it. Its Downloads section is hidden when no unfinished
+downloads remain; completed downloads are not listed. It shows each unfinished file's state,
+percentage and transferred bytes, with Pause, Resume and Cancel controls.
+Incoming approvals, request links and shared links remain on the same page.
+Download progress stays on Share & receive, without a floating spinner; errors still
+require acknowledgement wherever the user is in the app.
+
+## Copy to Files and DNG covers (2026-10-23)
+
+Network and backup copies are owned by the app rather than the destination
+picker. Confirming Copy closes the picker immediately, keeps browsing usable,
+and shows only ongoing copy activity in Share & receive. No floating copy
+spinner or banner covers other pages. Network-copy progress comes from the node's confirmed byte offset.
+iOS continued processing is requested for the copy queue; system expiration
+cancels the active import and reports an interruption. No Leither restart or
+publisher operation is involved.
+
+Image recognition checks filename type independently of a generic node MIME
+type, including DNG. The full-screen viewer can use ImageIO when UIImage cannot
+decode a RAW original; its rendered image is retained as a small cached cover,
+with a raster fallback when thumbnail preparation is unavailable. Returning to
+the file grid reuses that cover and any already cached original.

@@ -1479,3 +1479,14 @@
 "“{0}” is asking to use your drive. Approve only if it shows the match code {1}." = "「{0}」請求使用你的雲端硬碟。僅在它顯示核對碼 {1} 時核准。";
 "“{0}” wants to join. Confirm it with match code {1}." = "「{0}」請求加入。請用核對碼 {1} 確認。";
 "← → to browse · Esc to close" = "← → 瀏覽 · Esc 關閉";
+
+"Resume" = "繼續";
+
+"Stopped" = "已停止";
+
+"Save to Files" = "儲存到檔案";
+"Downloads" = "下載";
+"No downloads yet" = "尚無下載";
+"Copying {0}…" = "正在複製 {0}…";
+"Copying was interrupted. Try Copy to Files again." = "複製已中斷，請重試「複製到檔案」。";
+"Copying {0} to {1}…" = "正在將 {0} 複製到 {1}…";

@@ -177,9 +177,11 @@ actor HouseholdClient {
         var body: [String: Any] = ["op": op, "node_id": credential.nodeID,
                                   "time": issuedAt, "nonce": UUID().uuidString,
                                   "values": values]
-        let transfer = credential.transportMode == "leither" && op == "upload_write" && values["storage_area"] == "backups"
+        let backgroundBackup = op == "upload_write" && values["storage_area"] == "backups"
+        let backgroundDownload = ["network.read", "file_read"].contains(op) && BackupTransferContext.policy?.source == "network-download"
+        let transfer = credential.transportMode == "leither" && (backgroundBackup || backgroundDownload)
             ? BackupTransferContext.policy : nil
-        if transfer != nil { body["expires_at"] = issuedAt + 15 * 60 }
+        if transfer != nil && backgroundBackup { body["expires_at"] = issuedAt + 15 * 60 }
         // A binary chunk leaves the signed body and travels as a binary argument beside the packet;
         // the body names its SHA-256 so the device signature still covers it.
         let sendsBinary = chunk != nil && binaryChunk && credential.transportMode == "leither"

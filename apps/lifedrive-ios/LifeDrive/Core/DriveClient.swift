@@ -308,6 +308,21 @@ actor DriveClient {
 
     // MARK: - Writing
 
+    /// Download chunks use the signed transport so the system can own each
+    /// request and the expected content ID is checked on every resumed read.
+    func downloadRange(_ object: DriveObject, offset: Int64, count: Int64) async throws -> Data {
+        let reply = try await run("file_read", ["path": object.readPath, "start": String(offset),
+            "count": String(count), "content_id": object.contentID])
+        if let received = reply["content_id"]?.stringValue, !object.contentID.isEmpty, received != object.contentID {
+            throw HouseholdError(L("The file changed. Refresh the folder and download again."))
+        }
+        if case .bytes(let data) = reply["bytes"] { return data }
+        guard let encoded = reply["bytes"]?.stringValue, let data = Data(base64Encoded: encoded) else {
+            throw HouseholdError(L("The node could not read this file range."))
+        }
+        return data
+    }
+
     /// Bounded reads for the Files extension, tied to this client's credential.
     func readRange(_ path: String, offset: Int64, count: Int64, contentID: String = "") async throws -> Data {
         guard offset >= 0, count > 0, count <= 1 << 20 else {
@@ -338,6 +353,13 @@ actor DriveClient {
     func createFolder(named name: String, in parentPath: String) async throws -> DriveObject? {
         let record = try await run("folder_create", ["name": name, "parent_path": parentPath])
         return (record["object"].flatMap { tagged($0) })
+    }
+
+    func createNetworkCopyFolder(named name: String, in parent: String) async throws {
+        let result = try await run("folder_create", ["name": name, "parent_path": parent])
+        guard result["object"] != nil, result["changed"]?.boolValue != false else {
+            throw HouseholdError(L("An item with that name already exists in the destination folder."))
+        }
     }
 
     func move(_ path: String, to parent: String, named name: String) async throws {
@@ -554,7 +576,7 @@ actor DriveClient {
     /// published without a password, because it is a write path open to anyone
     /// holding it.
     func createShare(path: String, kind: String, expires: Date, maxViewers: Int,
-                     password: String, maxBytes: Int64, autoApprove: Bool = false) async throws -> ShareRecord? {
+                     password: String, maxBytes: Int64, autoApprove: Bool = false, networkDriveID: String? = nil) async throws -> ShareRecord? {
         let token = freshToken()
         var values = [
             "token": token, "path": path, "kind": kind,
@@ -564,7 +586,13 @@ actor DriveClient {
             "max_bytes": String(maxBytes),
         ]
         if autoApprove { values["auto_approve"] = "1" }
-        let record = try await run("share_create", values)
+        let record: [String: HproseValue]
+        if let networkDriveID {
+            values["id"] = networkDriveID
+            record = try await householdCall("network.share_create", values)
+        } else {
+            record = try await run("share_create", values)
+        }
         return record["share"].flatMap(ShareRecord.init)
     }
 
@@ -717,7 +745,7 @@ func mediaType(for name: String) -> String {
 
 func driveKind(for name: String) -> String {
     let ext = (name as NSString).pathExtension.lowercased()
-    if ["jpg", "jpeg", "png", "gif", "webp", "heic", "heif", "avif", "bmp", "tif", "tiff"].contains(ext) { return "image" }
+    if ["jpg", "jpeg", "png", "gif", "webp", "heic", "heif", "avif", "bmp", "tif", "tiff", "dng"].contains(ext) { return "image" }
     if ["mp4", "mov", "m4v", "webm", "mkv", "avi"].contains(ext) { return "video" }
     if ["mp3", "m4a", "aac", "wav", "flac", "ogg", "opus"].contains(ext) { return "audio" }
     if ext == "pdf" { return "pdf" }

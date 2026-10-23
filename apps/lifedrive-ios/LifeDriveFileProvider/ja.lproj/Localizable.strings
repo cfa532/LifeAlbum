@@ -1479,3 +1479,14 @@
 "“{0}” is asking to use your drive. Approve only if it shows the match code {1}." = "「{0}」がドライブへのアクセスを要求しています。確認コード {1} が表示されている場合のみ承認してください。";
 "“{0}” wants to join. Confirm it with match code {1}." = "「{0}」が参加を求めています。確認コード {1} で確認してください。";
 "← → to browse · Esc to close" = "← → で移動 · Escで閉じる";
+
+"Resume" = "再開";
+
+"Stopped" = "停止中";
+
+"Save to Files" = "ファイルに保存";
+"Downloads" = "ダウンロード";
+"No downloads yet" = "ダウンロードはまだありません";
+"Copying {0}…" = "{0} をコピー中…";
+"Copying was interrupted. Try Copy to Files again." = "コピーが中断されました。「ファイルにコピー」をもう一度お試しください。";
+"Copying {0} to {1}…" = "{0} を {1} にコピー中…";

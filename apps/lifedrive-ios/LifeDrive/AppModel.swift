@@ -371,6 +371,24 @@ final class AppModel: ObservableObject {
 
     func videoPoster(for object: DriveObject) async -> UIImage? { await previewThumbnail(for: object) }
 
+    /// Carry a visible thumbnail into fullscreen without an asynchronous cache lookup.
+    private let previewHandoffs: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.countLimit = 96
+        cache.totalCostLimit = 24 * 1024 * 1024
+        return cache
+    }()
+    private func previewHandoffKey(_ object: DriveObject) -> NSString {
+        "\(identity?.cacheIdentity ?? "unpaired"):\(mediaGeneration):\(object.storageKey)" as NSString
+    }
+    func previewHandoff(for object: DriveObject) -> UIImage? {
+        previewHandoffs.object(forKey: previewHandoffKey(object))
+    }
+    func rememberPreview(_ image: UIImage, for object: DriveObject) {
+        let cost = image.cgImage.map { $0.bytesPerRow * $0.height } ?? 0
+        previewHandoffs.setObject(image, forKey: previewHandoffKey(object), cost: cost)
+    }
+
     func previewThumbnail(for object: DriveObject, prefetch: Bool = false) async -> UIImage? {
         if let cached = await ThumbnailStore.shared.readyCover(for: object) { return cached }
         if let assetID = autoSync.localPhotoIdentifier(for: object),

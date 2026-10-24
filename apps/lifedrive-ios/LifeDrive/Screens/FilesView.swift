@@ -616,18 +616,14 @@ struct FilesView: View {
         }
     }
 
-    @ViewBuilder
     private func cardControl(for object: DriveObject) -> some View {
-        if model.isChangingFile(object.path, area: area) || openingFile == object.path {
-            cardLabel(for: object).overlay(alignment: .bottomTrailing) { ProgressView().controlSize(.small) }
-        } else if selecting {
-            // Not a button at all, rather than a disabled one: a disabled
-            // control greys its own label, and the point is to leave the item
-            // looking exactly as it does, only unresponsive.
-            cardLabel(for: object)
-        } else {
-            itemControl(for: object, grid: true)
-        }
+        let busy = model.isChangingFile(object.path, area: area) || openingFile == object.path
+        // Keep the label's identity, including its loaded thumbnail, while opening.
+        return itemControl(for: object, grid: true)
+            .allowsHitTesting(!selecting && !busy)
+            .overlay(alignment: .bottomTrailing) {
+                if busy { ProgressView().controlSize(.small) }
+            }
     }
 
     private func cardLabel(for object: DriveObject) -> some View {
@@ -642,16 +638,16 @@ struct FilesView: View {
         }
     }
 
-    @ViewBuilder
     private func rowControl(for object: DriveObject) -> some View {
-        if model.isChangingFile(object.path, area: area) || openingFile == object.path {
-            rowLabel(for: object).overlay(alignment: .trailing) { ProgressView().controlSize(.small) }
-        } else if selecting {
-            rowLabel(for: object)
-        } else {
-            itemControl(for: object, grid: false)
-                .swipeActions(edge: .trailing) { rowSwipeActions(for: object) }
-        }
+        let busy = model.isChangingFile(object.path, area: area) || openingFile == object.path
+        return itemControl(for: object, grid: false)
+            .allowsHitTesting(!selecting && !busy)
+            .swipeActions(edge: .trailing) {
+                if !selecting && !busy { rowSwipeActions(for: object) }
+            }
+            .overlay(alignment: .trailing) {
+                if busy { ProgressView().controlSize(.small) }
+            }
     }
 
     /// The label can refresh its thumbnail without replacing the native
@@ -800,13 +796,13 @@ struct FilesView: View {
     }
 
     private func open(_ object: DriveObject) {
+        if object.previewKind == "video" || object.previewKind == "image" {
+            // Snapshot the current folder/search order so refreshes cannot move the viewer.
+            viewerSelectionID = object.id
+            viewing = MediaGallerySession(initial: object, items: items.filter { !$0.isFolder && ($0.previewKind == "image" || $0.previewKind == "video") })
+            return
+        }
         Task {
-            if object.previewKind == "video" || object.previewKind == "image" {
-                // Snapshot the current folder/search order so refreshes cannot move the viewer.
-                viewerSelectionID = object.id
-                viewing = MediaGallerySession(initial: object, items: items.filter { !$0.isFolder && ($0.previewKind == "image" || $0.previewKind == "video") })
-                return
-            }
             openingFile = object.path
             defer { if openingFile == object.path { openingFile = nil } }
             let local = await model.localCopy(of: object)
@@ -1687,7 +1683,7 @@ private struct MediaGalleryPage: View {
                     return nil
                 }
                 if file.previewKind == "video" {
-                    VideoPlayerScreen(shown: ShownMedia(object: file, cover: cover), active: state.active, upcoming: upcomingFiles, cacheReady: cacheReady)
+                    VideoPlayerScreen(shown: ShownMedia(object: file, cover: cover ?? model.previewHandoff(for: file)), active: state.active, upcoming: upcomingFiles, cacheReady: cacheReady)
                 } else {
                     ImageScreen(object: file, active: state.active, upcoming: upcomingFiles, cacheRevision: state.cacheRevision, cacheReady: cacheReady)
                 }
@@ -1748,12 +1744,10 @@ private struct ImageScreen: View {
     @State private var full: UIImage?
     @State private var loading = true
     @State private var cover: UIImage?
-    @State private var coverRequest: ImageLoadRequest?
 
     private var loadRequest: ImageLoadRequest { ImageLoadRequest(active: active, cacheRevision: cacheRevision) }
-    // A preload completion or selection invalidates the old fallback before
-    // the next task runs, so it cannot flash over an original now in cache.
-    private var fallbackCover: UIImage? { coverRequest == loadRequest ? cover : nil }
+    // Keep the displayed derivative until the full image can replace it.
+    private var fallbackCover: UIImage? { cover ?? model.previewHandoff(for: object) }
 
     var body: some View {
         ZStack {
@@ -1765,7 +1759,6 @@ private struct ImageScreen: View {
         }
         .task(id: loadRequest) {
             guard full == nil, let identity = model.identity?.cacheIdentity else { return }
-            let request = loadRequest
             loading = true
             defer { loading = false }
             let file: URL
@@ -1776,7 +1769,6 @@ private struct ImageScreen: View {
                     let fallback = await ThumbnailStore.shared.readyCover(for: object)
                     try Task.checkCancellation()
                     cover = fallback
-                    coverRequest = request
                     guard active else { return }
                     file = try await model.cachedCopy(of: object)
                 }
@@ -2337,7 +2329,10 @@ struct FileCover: View {
     }
 
     var body: some View {
-        FileCoverArtwork(cover: cover, peek: peek, kind: object.previewKind, size: size)
+        FileCoverArtwork(cover: cover ?? model.previewHandoff(for: object), peek: peek, kind: object.previewKind, size: size)
+        .onChange(of: cover) { _, image in
+            if let image { model.rememberPreview(image, for: object) }
+        }
         // Keyed on the cache generation as well as the object, so a video whose
         // bytes have just arrived is asked for its cover again instead of
         // keeping the film icon until the app is next launched.

@@ -1,3 +1,5 @@
+import rawWorkerUrl from "./rawImage.worker.ts?worker&url";
+
 // Decode serially so folder covers and fullscreen preloads do not allocate
 // multiple RAW/HEIF decoder heaps at once.
 let decoding: Promise<unknown> = Promise.resolve();
@@ -23,9 +25,22 @@ async function rawImageBlob(blob: Blob): Promise<Blob> {
   if (blob.size > 128 * 1024 * 1024) throw new Error("This image is too large to preview.");
   const buffer = await blob.arrayBuffer();
   return new Promise((resolve, reject) => {
-    const worker = new Worker(new URL("./rawImage.worker.ts", import.meta.url), { type: "module" });
+    // Leither may serve the module from a node IP while the page uses its bound
+    // domain. Worker entry URLs must have the page's origin even when module
+    // imports have CORS permission. A local entry imports the real module by its
+    // absolute URL, preserving import.meta.url for its WASM and chunk paths.
+    const moduleUrl = new URL(rawWorkerUrl, import.meta.url).href;
+    const entryUrl = URL.createObjectURL(new Blob([`import ${JSON.stringify(moduleUrl)};`], { type: "text/javascript" }));
+    let worker: Worker;
+    try {
+      worker = new Worker(entryUrl, { type: "module" });
+    } catch (error) {
+      URL.revokeObjectURL(entryUrl);
+      reject(error);
+      return;
+    }
     const finish = (error?: Error, result?: Blob) => {
-      clearTimeout(timeout); worker.terminate();
+      clearTimeout(timeout); worker.terminate(); URL.revokeObjectURL(entryUrl);
       if (error) reject(error); else resolve(result!);
     };
     const timeout = setTimeout(() => finish(new Error("RAW preview timed out.")), 90000);

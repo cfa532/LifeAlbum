@@ -15,6 +15,20 @@ struct SharedFileView: View {
 
     var body: some View {
         NavigationStack {
+            if let media = file?.media {
+                SharedMediaBrowser(share: media)
+                    .navigationTitle(file?.name ?? L("Shared file"))
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) { Button(L("Close")) { dismiss() } }
+                        if let cid = file?.cid {
+                            ToolbarItem(placement: .primaryAction) {
+                                Button(L(pinned ? "Saved to Files" : "Save to my drive")) { Task { await pin(cid) } }
+                                    .disabled(busy || pinned || model.client == nil)
+                            }
+                        }
+                    }
+            } else {
             Form {
                 if let file {
                     // A link opened in the app has one job: keep the file. Saving
@@ -72,8 +86,18 @@ struct SharedFileView: View {
             .navigationTitle(L("Shared file"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button(L("Close")) { dismiss() } } }
+            }
         }
         .task(id: attempt) { await resolve() }
+        .task(id: file?.cid) {
+            // Direct CID links can be saved immediately; provider discovery for
+            // their optional preview must not delay the existing save action.
+            guard let cid = link.cid, file?.media == nil, !link.nodeID.isEmpty,
+                  let node = await NodeEndpoint(nodeID: link.nodeID).current() else { return }
+            guard !Task.isCancelled else { return }
+            file?.media = SharedMediaClient(endpoint: node, token: "", password: "", name: file?.name ?? link.name,
+                folder: false, network: false, root: node.appendingPathComponent("ipfs").appendingPathComponent(cid))
+        }
         .onChange(of: model.identity) { _, _ in pinned = false }
     }
 

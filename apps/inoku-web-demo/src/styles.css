@@ -840,6 +840,12 @@ h1 {
   flex-wrap: wrap;
 }
 
+.synced-heading .view-toggle button.active {
+  background: var(--moss);
+  color: white;
+  font-weight: 600;
+}
+
 .view-toggle-text {
   display: flex;
   flex: 0 0 auto;

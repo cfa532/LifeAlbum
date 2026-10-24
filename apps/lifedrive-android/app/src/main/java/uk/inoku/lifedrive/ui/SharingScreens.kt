@@ -262,9 +262,10 @@ private fun shareFailureText(error: Exception): String? {
 @Composable fun SharedLinkScreen(model: AppModel, input: Uri, dismiss: () -> Unit) {
     var name by remember(input) { mutableStateOf("") }; var cid by remember(input) { mutableStateOf("") }
     var token by remember(input) { mutableStateOf("") }; var node by remember(input) { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }; var failure by remember { mutableStateOf<String?>(null) }
-    var resolved by remember { mutableStateOf(false) }; var busy by remember { mutableStateOf(false) }
+    var password by remember(input) { mutableStateOf("") }; var failure by remember { mutableStateOf<String?>(null) }
+    var resolved by remember(input) { mutableStateOf(false) }; var busy by remember(input) { mutableStateOf(false) }
     var uploadURL by remember { mutableStateOf<String?>(null) }
+    var publicShare by remember(input) { mutableStateOf<SharedMedia?>(null) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(input) {
         try {
@@ -288,7 +289,8 @@ private fun shareFailureText(error: Exception): String? {
                     val origin = NodeResolver(model.context, node).current()
                     val reply = Http.run(origin, "share_open", mapOf("token" to token, "viewer" to (model.preferences.getString("viewer", null) ?: b64(randomBytes(24)).also { model.preferences.edit().putString("viewer", it).apply() }),
                         "password_hash" to if (password.isEmpty()) "" else hex(sha("$token:$password".toByteArray()))))
-                    if (!validCID(reply.optString("content_id")) && reply.optJSONObject("share")?.optString("kind") != "upload") {
+                    reply.put("_share_origin", origin)
+                    if (!validCID(reply.optString("content_id")) && reply.optJSONObject("share")?.optString("kind") != "upload" && reply.optJSONObject("share")?.optString("source") != "network") {
                         val mid = reply.optString("share_mid"); val filename = reply.optString("name")
                         check(mid.matches(Regex("[A-Za-z0-9_-]{27}"))) { L("This share no longer contains an available file.") }; validName(filename)
                         val stat = Http.rpc(origin, "FilesStat", listOf("", "mm://$mid:last/$filename")) as? JSONObject
@@ -299,13 +301,35 @@ private fun shareFailureText(error: Exception): String? {
                 }
                 name = result.optString("name", L("Shared file")); cid = result.optString("content_id").takeIf(::validCID).orEmpty()
                 if (result.optJSONObject("share")?.optString("kind") == "upload") uploadURL = "http://drive.lepan.org/?n=$node#share=$token"
+                if (result.optJSONObject("share")?.optString("kind") != "upload") {
+                    publicShare = SharedMedia(model.context, result.getString("_share_origin"), token, password,
+                        model.preferences.getString("viewer", "").orEmpty(), result)
+                }
                 resolved = true
             } catch (e: CancellationException) { throw e } catch (e: Exception) { failure = shareFailureText(e) }
             finally { busy = false }
         }
     }
+    LaunchedEffect(token) { if (token.isNotEmpty()) resolve() }
+    LaunchedEffect(resolved, cid, node) {
+        if (resolved && token.isEmpty() && cid.isNotEmpty() && node.isNotEmpty() && publicShare == null) {
+            try {
+                val origin = withContext(Dispatchers.IO) { NodeResolver(model.context, node).current() }
+                publicShare = SharedMedia(model.context, origin, "", "", model.preferences.getString("viewer", "").orEmpty(),
+                    obj("name" to name, "_direct_cid" to cid, "share" to obj("kind" to "file")))
+            } catch (e: CancellationException) { throw e } catch (_: Exception) { /* Saving the known CID remains available. */ }
+        }
+    }
     Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxSize()) { Column {
+        Surface(Modifier.fillMaxSize()) {
+            if (publicShare != null) SharedMediaBrowser(publicShare!!, dismiss, save = if (cid.isNotEmpty() && model.identity != null) ({
+                model.exclusive {
+                    validName(name)
+                    val response = withContext(Dispatchers.IO) { model.client().household.call("ipfs_pin", mapOf("cid" to cid, "name" to name)) }
+                    check(response.optBoolean("pinned")); model.toast = L("Saved to your node"); model.refresh()
+                }
+            }) else null)
+            else Column {
             PageBar(L("Shared file"), dismiss)
             Column(Modifier.padding(24.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Text(name.ifEmpty { L("A file shared with you") }, style = MaterialTheme.typography.headlineSmall)

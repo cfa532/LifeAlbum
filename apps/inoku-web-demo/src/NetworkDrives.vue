@@ -233,9 +233,9 @@ onBeforeUnmount(() => { if(entryClickTimer)clearTimeout(entryClickTimer);documen
 <template>
   <section class="page inner-page" @click="menuPath=null" @keydown.esc="menuPath=null">
     <div class="page-title-row">
-      <div>
+      <div class="network-page-heading">
         <h1>{{ drive ? drive.name : t("Network drives") }}</h1>
-        <p>{{ t("Read-only shared folders on your node’s network. Add, rename or remove connections in the mobile app.") }}</p>
+        <span class="network-read-only">{{ t("Read only") }}</span>
       </div>
       <button v-if="drive" :disabled="batchBusy||!!busy" class="secondary-button" @click="leave">{{ t("Network drives") }}</button>
     </div>
@@ -345,3 +345,8 @@ onBeforeUnmount(() => { if(entryClickTimer)clearTimeout(entryClickTimer);documen
     </div>
   </section>
 </template>
+
+<style scoped>
+.network-page-heading { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; }
+.network-read-only { font-size: 12px; font-weight: 400; color: var(--muted); white-space: nowrap; }
+</style>

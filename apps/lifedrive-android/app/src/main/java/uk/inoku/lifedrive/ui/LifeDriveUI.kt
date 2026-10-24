@@ -663,7 +663,8 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
         modifier = Modifier.fillMaxSize().background(page)) {
     Column(Modifier.fillMaxSize()) {
         PageBar(if (deleted) { if (area == "backups") L("Backup Trash") else L("Trash") } else if (path == "/") L("Files") else path.substringAfterLast('/'),
-            if (back != null || path != initialPath || deleted || query.isNotEmpty()) ::goBack else null, page) {
+            if (back != null || path != initialPath || deleted || query.isNotEmpty()) ::goBack else null, page,
+            leading = if (area == "files" && path == "/" && !deleted && query.isEmpty() && back == null) ({ ProfileAvatar(model) }) else null) {
             // Only content search shows a spinner here. The quiet revalidation
             // refresh that runs when the app comes forward works silently;
             // pull-to-refresh already has its own indicator.

@@ -1,0 +1,68 @@
+import Foundation
+
+/// A visitor reads with the sender's share token, never the recipient's device identity.
+struct SharedMediaClient: Sendable {
+    let endpoint: URL
+    let token: String
+    let password: String
+    let name: String
+    let folder: Bool
+    let network: Bool
+    let root: URL?
+    let scope = "share-" + UUID().uuidString
+
+    func call(_ op: String, _ extra: [String: String] = [:]) async throws -> [String: HproseValue] {
+        var values = extra
+        values["op"] = op; values["token"] = token; values["viewer"] = viewerToken()
+        values["password_hash"] = password.isEmpty ? "" : DriveClient.passwordDigest(token: token, password: password)
+        return try await HproseClient(endpoint: endpoint).runMApp("network_share", request: values)
+    }
+    func browse(_ path: String) async throws -> [NetworkEntry] {
+        let result = try await call(network ? "browse" : "snapshot_browse", ["path": path])
+        let entries = (result["entries"]?.listValue ?? []).map(NetworkEntry.init)
+        guard entries.allSatisfy({ validLeaf($0.name) && $0.size >= 0 && $0.path.hasPrefix("/") }),
+              Set(entries.map(\.path)).count == entries.count else { throw HproseError.malformedResponse }
+        return entries
+    }
+    func single() async throws -> NetworkEntry {
+        guard validLeaf(name) else { throw HproseError.malformedResponse }
+        if network {
+            let result = try await call("stat", ["path": "/"])
+            return NetworkEntry(.map(["name": .string(name), "path": .string("/"), "size": result["size"] ?? .int(0),
+                "version": result["version"] ?? .string(""), "folder": .bool(false)]))
+        }
+        guard let root else { throw HproseError.malformedResponse }
+        var request = URLRequest(url: root); request.httpMethod = "HEAD"
+        let (_, response) = try await URLSession.shared.data(for: request)
+        guard let response = response as? HTTPURLResponse, response.statusCode == 200,
+              let length = response.value(forHTTPHeaderField: "Content-Length"), let size = Int64(length), size >= 0 else { throw HproseError.malformedResponse }
+        return NetworkEntry(.map(["name": .string(name), "path": .string("/"), "size": .int(size), "folder": .bool(false)]))
+    }
+    private func validLeaf(_ name: String) -> Bool {
+        !name.isEmpty && name != "." && name != ".." && name.utf8.count <= 255 &&
+        !name.contains("/") && !name.contains("\\") && !name.unicodeScalars.contains(where: { $0.value < 32 })
+    }
+    func read(_ entry: NetworkEntry, offset: Int64, count: Int) async throws -> Data {
+        try Task.checkCancellation()
+        guard offset >= 0, offset < entry.size, count > 0 else { throw HproseError.malformedResponse }
+        let length = min(count, 4 * 1024 * 1024, Int(entry.size - offset))
+        if network {
+            let result = try await call("read", ["path": entry.path, "version": entry.version, "offset": String(offset), "count": String(length)])
+            guard result["size"]?.intValue == entry.size, let encoded = result["data"]?.stringValue,
+                  let bytes = Data(base64Encoded: encoded), bytes.count == length else { throw HouseholdError(L("The file changed. Refresh the folder and download again.")) }
+            return bytes
+        }
+        // Recheck access before each range, including after expiry or revocation.
+        if !token.isEmpty { _ = try await HproseClient(endpoint: endpoint).runMApp("share_open", request: ["token": token, "viewer": viewerToken(),
+            "password_hash": password.isEmpty ? "" : DriveClient.passwordDigest(token: token, password: password)]) }
+        guard var url = root else { throw HproseError.malformedResponse }
+        if folder { for part in entry.path.split(separator: "/") { url.appendPathComponent(String(part)) } }
+        var request = URLRequest(url: url)
+        request.setValue("bytes=\(offset)-\(offset + Int64(length) - 1)", forHTTPHeaderField: "Range")
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let response = response as? HTTPURLResponse,
+              (response.statusCode == 206 || (response.statusCode == 200 && offset == 0 && entry.size == Int64(length))),
+              data.count == length else { throw HproseError.malformedResponse }
+        return data
+    }
+}

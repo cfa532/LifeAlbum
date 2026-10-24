@@ -12,7 +12,7 @@ export default {
 
 <template>
 <section class="page inner-page sharing-page">
-          <div class="page-title-row"><div><p class="eyebrow">{{ t("OUTSIDE YOUR DRIVE") }}</p><h1>{{ t("Sharing") }}</h1><p>{{ t("Files people send you, and the links you give out.") }}</p></div><div class="sharing-actions"><button class="icon-button" :disabled="sharesLoading" :aria-label="t(&quot;Refresh&quot;)" :title="t(&quot;Refresh&quot;)" @click="loadShares();loadPendingDeliveries()"><RefreshCw :size="17" :class="{'preview-spinner':sharesLoading}"/></button><button class="primary-button" @click="openRequestFiles(null)"><Upload :size="16"/>{{ t("Request files") }}</button></div></div>
+          <div class="page-title-row"><div><p class="eyebrow">{{ t("OUTSIDE YOUR DRIVE") }}</p><h1>{{ t("Sharing") }}</h1></div><div class="sharing-actions"><button class="icon-button" :disabled="sharesLoading" :aria-label="t(&quot;Refresh&quot;)" :title="t(&quot;Refresh&quot;)" @click="loadShares();loadPendingDeliveries()"><RefreshCw :size="17" :class="{'preview-spinner':sharesLoading}"/></button><button class="primary-button" @click="openRequestFiles(null)"><Upload :size="16"/>{{ t("Request files") }}</button></div></div>
           <div class="sharing-layout">
             <div class="sharing-main">
               <!-- What other people sent over your request links, before it reaches your drive. -->

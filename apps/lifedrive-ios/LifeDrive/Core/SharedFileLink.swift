@@ -92,6 +92,12 @@ struct SharedFileLink: Identifiable, Equatable, Sendable {
             return ReceivedSharedFile(name: record["name"]?.stringValue ?? L("Upload link"),
                 url: Self.browserURL(token: token, nodeID: nodeID), cid: nil, isFolder: false, isUploadLink: true)
         }
+        let sharedName = record["name"]?.stringValue ?? name
+        let folder = record["share"]?.mapValue?["kind"]?.stringValue == "folder"
+        if record["share"]?.mapValue?["source"]?.stringValue == "network" {
+            return ReceivedSharedFile(name: sharedName, url: nil, cid: nil, isFolder: folder, isUploadLink: false,
+                media: SharedMediaClient(endpoint: node, token: token, password: password, name: sharedName, folder: folder, network: true, root: nil))
+        }
         guard let mid = record["share_mid"]?.stringValue, mid.count == 27, Self.urlToken(mid),
               let name = record["name"]?.stringValue, !name.isEmpty,
               name != ".", name != "..", !name.contains("/"), !name.contains("\\") else {
@@ -109,7 +115,9 @@ struct SharedFileLink: Identifiable, Equatable, Sendable {
         }
         return ReceivedSharedFile(name: name,
             url: node.appendingPathComponent("mm").appendingPathComponent(mid + ":last").appendingPathComponent(name),
-            cid: cid, isFolder: record["share"]?.mapValue?["kind"]?.stringValue == "folder", isUploadLink: false)
+            cid: cid, isFolder: folder, isUploadLink: false,
+            media: SharedMediaClient(endpoint: node, token: token, password: password, name: name, folder: folder, network: false,
+                root: node.appendingPathComponent("mm").appendingPathComponent(mid + ":last").appendingPathComponent(name)))
     }
 }
 
@@ -119,4 +127,5 @@ struct ReceivedSharedFile: Sendable {
     let cid: String?
     let isFolder: Bool
     let isUploadLink: Bool
+    var media: SharedMediaClient? = nil
 }

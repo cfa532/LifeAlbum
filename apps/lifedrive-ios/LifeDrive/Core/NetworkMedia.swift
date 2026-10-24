@@ -33,7 +33,8 @@ final class NetworkMediaSource: Identifiable {
     let entry: NetworkEntry
     let drive: NetworkDrive
     let scope: String
-    let client: DriveClient
+    let client: DriveClient?
+    private let publicRead: ((Int64, Int) async throws -> Data)?
     private weak var model: AppModel?
     private var cacheLease: MediaCacheLease?
     var contentKey: DownloadedContentCache.Key {
@@ -43,14 +44,23 @@ final class NetworkMediaSource: Identifiable {
     init(entry: NetworkEntry, drive: NetworkDrive, model: AppModel, client: DriveClient) {
         self.entry = entry; self.drive = drive; self.model = model; self.client = client
         scope = model.identity?.cacheIdentity ?? ""
+        publicRead = nil
+    }
+    init(entry: NetworkEntry, share: SharedMediaClient) {
+        self.entry = entry; client = nil; model = nil
+        drive = NetworkDrive(.map(["id": .string(share.scope), "name": .string(share.name)]))
+        scope = share.scope
+        publicRead = { offset, count in try await share.read(entry, offset: offset, count: count) }
     }
     var cacheKey: String { [scope, drive.id, entry.path, entry.version].joined(separator: "\u{0}") }
     func discardBufferedReads() { cacheLease = nil }
     /// The node's thumbnail for this file: the same batched request a personal file uses.
     func nodeThumbnail() async throws -> NodeThumbnail {
         try Task.checkCancellation()
+        if publicRead != nil { return .unavailable }
         guard !scope.isEmpty, model?.identity?.cacheIdentity == scope else { throw CancellationError() }
-        let (client, drive, entry) = (self.client, self.drive, self.entry)
+        guard let client else { return .unavailable }
+        let (drive, entry) = (self.drive, self.entry)
         let source = ThumbnailSource(group: "network|\(scope)|\(drive.id)", checksContentID: false,
             send: { items in
                 try await client.householdCall("network.previews", ["id": drive.id, "items": ThumbnailBatcher.json(items)])["thumbnails"]?.listValue ?? []
@@ -68,6 +78,7 @@ final class NetworkMediaSource: Identifiable {
         guard !scope.isEmpty, model?.identity?.cacheIdentity == scope else { throw CancellationError() }
         var values = extra
         values["id"] = drive.id; values["path"] = entry.path; values["version"] = entry.version
+        guard let client else { throw CancellationError() }
         let reply = try await client.householdCall(op, values)
         try Task.checkCancellation()
         guard model?.identity?.cacheIdentity == scope else { throw CancellationError() }
@@ -75,6 +86,17 @@ final class NetworkMediaSource: Identifiable {
     }
     func read(offset: Int64, count: Int) async throws -> Data {
         try Task.checkCancellation()
+        if let publicRead {
+            guard offset >= 0, offset < entry.size, count > 0 else { throw HproseError.malformedResponse }
+            let length = min(count, NetworkReadLimit.value, Int(entry.size - offset))
+            let cache = DownloadedContentCache.shared
+            if cacheLease == nil { cacheLease = await cache.lease(contentKey) }
+            if let bytes = await cache.read(contentKey, offset: offset, count: length) { return bytes }
+            let generation = await cache.generation
+            let bytes = try await publicRead(offset, length)
+            await cache.write(bytes, key: contentKey, offset: offset, generation: generation)
+            return bytes
+        }
         guard model?.identity?.cacheIdentity == scope else { throw CancellationError() }
         guard offset >= 0, offset <= entry.size, count > 0 else { throw HproseError.malformedResponse }
         let cache = DownloadedContentCache.shared

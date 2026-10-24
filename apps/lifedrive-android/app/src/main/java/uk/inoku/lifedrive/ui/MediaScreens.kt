@@ -830,7 +830,7 @@ private class GalleryPreloader(private val model: AppModel, private val scope: C
 }
 
 /** Bound decoded memory for current, two previous and two upcoming photos. */
-private fun decodeGalleryImage(file: File): Bitmap? {
+internal fun decodeGalleryImage(file: File): Bitmap? {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(file.path, bounds)
     if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return embeddedFileImage(file)
@@ -856,7 +856,7 @@ private fun decodeGalleryImage(file: File): Bitmap? {
  * so the cover and the full photo occupy the same bounds and the zoom carries
  * over when one replaces the other.
  */
-@Composable private fun ZoomableImage(item: DriveObject, image: Bitmap, zoom: me.saket.telephoto.zoomable.ZoomableState,
+@Composable internal fun ZoomableImage(item: DriveObject, image: Bitmap, zoom: me.saket.telephoto.zoomable.ZoomableState,
                                      onLongClick: (Offset) -> Unit) {
     LaunchedEffect(image.width * 10_000L / maxOf(1, image.height)) {
         zoom.setContentLocation(me.saket.telephoto.zoomable.ZoomableContentLocation.scaledToFitAndCenterAligned(
@@ -866,7 +866,7 @@ private fun decodeGalleryImage(file: File): Bitmap? {
         alignment = Alignment.Center, contentScale = ContentScale.Fit)
 }
 
-@Composable private fun PDFPreview(file: File) {
+@Composable internal fun PDFPreview(file: File) {
     var failure by remember(file) { mutableStateOf<String?>(null) }
     val pages by produceState(0, file) {
         try { value = withContext(Dispatchers.IO) { PdfRenderer(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)).use { it.pageCount } } }

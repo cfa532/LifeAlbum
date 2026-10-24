@@ -384,6 +384,9 @@ struct FilesView: View {
 
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
+        if isRoot && area.isFiles {
+            ToolbarItem(placement: .topBarLeading) { ProfileAvatarView() }
+        }
         ToolbarItemGroup(placement: .primaryAction) {
             // Two separate buttons rather than one Add menu. Photos and files
             // come from different pickers on a phone, and putting a picture on

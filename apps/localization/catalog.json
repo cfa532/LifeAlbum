@@ -1524,7 +1524,9 @@
     "Saved {0} to Photos on this iPhone.": "Saved {0} to Photos on this iPhone.",
     "Saved {0} to Files on this iPhone.": "Saved {0} to Files on this iPhone.",
     "Copying in the background. View progress in Share & receive.": "Copying in the background. View progress in Share & receive.",
-    "Downloading in the background. View progress in Share & receive.": "Downloading in the background. View progress in Share & receive."
+    "Downloading in the background. View progress in Share & receive.": "Downloading in the background. View progress in Share & receive.",
+    "Synced devices": "Synced devices",
+    "Edit": "Edit"
   },
   "zh-Hans": {
     " Upload runs when LifeDrive opens.": "打开乐盘后开始上传。",
@@ -3051,7 +3053,9 @@
     "Saved {0} to Photos on this iPhone.": "已将 {0} 保存到此 iPhone 的“照片”。",
     "Saved {0} to Files on this iPhone.": "已将 {0} 保存到此 iPhone 的“文件”。",
     "Copying in the background. View progress in Share & receive.": "正在后台复制。可在“分享与接收”中查看进度。",
-    "Downloading in the background. View progress in Share & receive.": "正在后台下载。可在“分享与接收”中查看进度。"
+    "Downloading in the background. View progress in Share & receive.": "正在后台下载。可在“分享与接收”中查看进度。",
+    "Synced devices": "已同步设备",
+    "Edit": "编辑"
   },
   "zh-Hant": {
     " Upload runs when LifeDrive opens.": "開啟樂盤後開始上傳。",
@@ -4546,7 +4550,7 @@
     "This file is too large for this preview. Download it instead.": "此檔案過大，無法在此預覽。請下載後查看。",
     "Save folder": "儲存檔案夾",
     "Download ZIP": "下載 ZIP",
-    "Adjust profile picture": "調整大頭貼",
+    "Adjust profile picture": "調整頭像",
     "Zoom": "縮放",
     "Use photo": "使用照片",
     "Approve all": "全部核准",
@@ -4578,7 +4582,9 @@
     "Saved {0} to Photos on this iPhone.": "已將 {0} 儲存到此 iPhone 的「照片」。",
     "Saved {0} to Files on this iPhone.": "已將 {0} 儲存到此 iPhone 的「檔案」。",
     "Copying in the background. View progress in Share & receive.": "正在背景複製。可在「分享與接收」中查看進度。",
-    "Downloading in the background. View progress in Share & receive.": "正在背景下載。可在「分享與接收」中查看進度。"
+    "Downloading in the background. View progress in Share & receive.": "正在背景下載。可在「分享與接收」中查看進度。",
+    "Synced devices": "已同步裝置",
+    "Edit": "編輯"
   },
   "ja": {
     " Upload runs when LifeDrive opens.": "LePanを開くとアップロードが始まります。",
@@ -6073,7 +6079,7 @@
     "This file is too large for this preview. Download it instead.": "このファイルはプレビューには大きすぎます。ダウンロードしてください。",
     "Save folder": "フォルダを保存",
     "Download ZIP": "ZIP をダウンロード",
-    "Adjust profile picture": "プロフィール画像を調整",
+    "Adjust profile picture": "プロフィール写真を調整",
     "Zoom": "ズーム",
     "Use photo": "この写真を使う",
     "Approve all": "すべて承認",
@@ -6105,6 +6111,8 @@
     "Saved {0} to Photos on this iPhone.": "{0} をこのiPhoneの「写真」に保存しました。",
     "Saved {0} to Files on this iPhone.": "{0} をこのiPhoneの「ファイル」に保存しました。",
     "Copying in the background. View progress in Share & receive.": "バックグラウンドでコピーしています。「共有と受信」で進捗を確認できます。",
-    "Downloading in the background. View progress in Share & receive.": "バックグラウンドでダウンロードしています。「共有と受信」で進捗を確認できます。"
+    "Downloading in the background. View progress in Share & receive.": "バックグラウンドでダウンロードしています。「共有と受信」で進捗を確認できます。",
+    "Synced devices": "同期済みデバイス",
+    "Edit": "編集"
   }
 }

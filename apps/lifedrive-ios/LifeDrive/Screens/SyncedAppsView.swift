@@ -39,7 +39,7 @@ struct SyncedAppsView: View {
                     appList
                 }
             }
-            .navigationTitle(L("Synced"))
+            .navigationTitle(L("Synced devices"))
             .navigationBarTitleDisplayMode(.inline)
             .nodeOfflineBar()
             .refreshable { await model.refreshBackups() }

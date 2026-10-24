@@ -183,7 +183,7 @@ const previewCache=new Map<string,Blob>();
 type PreviewSource={key:string;load:(signal:AbortSignal)=>Promise<Blob|null>};
 
 const nav=computed(()=>[
-  {id:"files" as View,label:t("Files"),icon:Files},{id:"synced" as View,label:t("Synced"),icon:Layers},{id:"network" as View,label:t("Network drives"),icon:HardDrive},
+  {id:"files" as View,label:t("Files"),icon:Files},{id:"synced" as View,label:t("Synced devices"),icon:Layers},{id:"network" as View,label:t("Network drives"),icon:HardDrive},
   {id:"transfers" as View,label:t("Transfers"),icon:ArrowUpFromLine,badge:transfers.value.filter(t=>t.status==="active").length||undefined},
   // Files sent over request links wait on the Sharing page.
   {id:"sharing" as View,label:t("Sharing"),icon:Share2,badge:pendingDeliveries.value.length||undefined},

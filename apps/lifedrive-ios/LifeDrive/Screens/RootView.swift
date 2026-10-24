@@ -52,7 +52,7 @@ struct RootView: View {
                         .tag(MainTab.files)
                     SyncedAppsView(sync: model.autoSync)
                         .id(syncedNavigationID)
-                        .tabItem { Label(L("Synced"), systemImage: "square.stack.3d.up") }
+                        .tabItem { Label(L("Synced devices"), systemImage: "square.stack.3d.up") }
                         .tag(MainTab.synced)
                     NavigationStack { SharingView() }
                         .tabItem { Label(L("Sharing"), systemImage: "arrow.left.arrow.right") }

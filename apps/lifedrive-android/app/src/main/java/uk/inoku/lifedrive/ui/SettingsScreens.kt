@@ -351,7 +351,7 @@ import java.util.Date
     val roots = folders.filter { it.parent == "/" }.map { it.path }.toSet()
     val archives = folders.filter { it.parent in roots && it.name != "iOS" || (it.parent.endsWith("/iOS") && parentOf(it.parent) in roots && it.name in listOf("Photos", "Files")) }
     val sources = (listOf("Photos", "Files") + archives.map { it.name }.filter { it !in listOf("Photos", "Files") }.sorted()).distinct()
-    Column { PageBar(if (source.isEmpty()) L("Synced") else syncedSourceName(source), if (source.isNotEmpty()) {{ source = "" }} else null,
+    Column { PageBar(if (source.isEmpty()) L("Synced devices") else syncedSourceName(source), if (source.isNotEmpty()) {{ source = "" }} else null,
         leading = if (source.isEmpty()) {{ IconButton(onClick = { trash = true }) { Icon(Icons.Outlined.DeleteOutline, L("Backup Trash")) } }} else null) {
         if (source.isEmpty()) { IconButton(onClick = settings) { Icon(Icons.Outlined.Settings, L("Auto sync settings")) } }
         else if (source in listOf("Photos", "Files")) SyncedSourceControl(model, source)

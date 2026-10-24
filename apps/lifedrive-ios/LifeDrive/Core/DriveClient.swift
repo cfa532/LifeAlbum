@@ -707,6 +707,35 @@ actor DriveClient {
         return OwnerProfile(record["profile"]?.mapValue ?? [:])
     }
 
+    func setAvatar(_ data: Data, displayName: String, bio: String) async throws -> OwnerProfile {
+        guard !data.isEmpty, data.count <= 1_500_000 else { throw HouseholdError(L("That image could not be opened.")) }
+        if household != nil {
+            let reply = try await run("profile_avatar_set", ["display_name": displayName, "bio": bio,
+                "mime_type": "image/jpeg"], arguments: [.bytes(data)])
+            return OwnerProfile(reply["profile"]?.mapValue ?? [:])
+        }
+        var handle = ""
+        let token = freshToken()
+        do {
+            var offset = 0
+            while offset < data.count {
+                let end = min(offset + 128 * 1024, data.count)
+                let reply = try await run("profile_avatar_upload", ["upload_id": handle, "upload_token": token,
+                    "offset": String(offset)], arguments: [.bytes(data.subdata(in: offset..<end))])
+                guard let received = reply["upload_id"]?.stringValue, !received.isEmpty,
+                      reply["next_offset"]?.intValue == Int64(end) else { throw HouseholdError(L("The node returned invalid upload progress.")) }
+                handle = received
+                offset = end
+            }
+            let reply = try await run("profile_avatar_upload", ["upload_id": handle, "finished": "true",
+                "size": String(data.count), "mime_type": "image/jpeg", "display_name": displayName, "bio": bio])
+            return OwnerProfile(reply["profile"]?.mapValue ?? [:])
+        } catch {
+            if !handle.isEmpty { _ = try? await run("profile_avatar_abort", ["upload_id": handle]) }
+            throw error
+        }
+    }
+
     func setProfile(displayName: String, bio: String) async throws -> OwnerProfile {
         let record = try await run("profile_set", [
             "display_name": displayName, "bio": bio, "avatar_action": "keep",

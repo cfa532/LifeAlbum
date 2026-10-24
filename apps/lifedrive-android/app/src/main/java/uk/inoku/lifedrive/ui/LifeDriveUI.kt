@@ -123,7 +123,7 @@ import java.io.File
     BackHandler(route.isNotEmpty()) { route = "" }
     Scaffold(containerColor = colors.background, snackbarHost = { SnackbarHost(snackbar) }, bottomBar = {
         NavigationBar(containerColor = colors.surfaceContainer) {
-            listOf(Triple(L("Files"), Icons.Filled.Folder, Icons.Outlined.Folder), Triple(L("Synced"), Icons.Filled.Layers, Icons.Outlined.Layers),
+            listOf(Triple(L("Files"), Icons.Filled.Folder, Icons.Outlined.Folder), Triple(L("Synced devices"), Icons.Filled.Layers, Icons.Outlined.Layers),
                 Triple(L("Sharing"), Icons.Filled.SwapHoriz, Icons.Outlined.SwapHoriz),
                 Triple(L("Settings"), Icons.Filled.Settings, Icons.Outlined.Settings)).forEachIndexed { index, (name, selectedIcon, icon) ->
                 NavigationBarItem(selected = tab == index, onClick = {

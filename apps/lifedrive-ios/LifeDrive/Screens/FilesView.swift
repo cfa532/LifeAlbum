@@ -40,6 +40,7 @@ struct FilesView: View {
         let active: Bool
     }
 
+    @State private var showingAvatar = false
     @State private var creatingFolder = false
     @State private var connectingNetworkDrive = false
     @State private var networkDrives: [NetworkDrive] = []
@@ -262,6 +263,7 @@ struct FilesView: View {
     /// all of them.
     private func presenting<Base: View>(_ base: Base) -> some View {
         base
+            .fullScreenCover(isPresented: $showingAvatar) { AvatarViewer() }
             .modifier(NetworkConnectionDialogs(actions: networkActions, changed: networkConnectionChanged))
             .navigationDestination(item: $openingNetworkDrive) { drive in
                 NetworkDrivesView(initialDrive: drive, onConnectionsChanged: networkConnectionChanged)
@@ -385,7 +387,12 @@ struct FilesView: View {
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
         if isRoot && area.isFiles {
-            ToolbarItem(placement: .topBarLeading) { ProfileAvatarView() }
+            if #available(iOS 26.0, *) {
+                ToolbarItem(placement: .topBarLeading) { ProfileAvatarView { showingAvatar = true } }
+                    .sharedBackgroundVisibility(.hidden)
+            } else {
+                ToolbarItem(placement: .topBarLeading) { ProfileAvatarView { showingAvatar = true } }
+            }
         }
         ToolbarItemGroup(placement: .primaryAction) {
             // Two separate buttons rather than one Add menu. Photos and files

@@ -56,6 +56,7 @@ final class AppModel: ObservableObject {
     private var settingsRequestID: UUID?
     @Published private(set) var settingsLoading = false
     @Published private(set) var storage: StorageSettings?
+    private var profileRevision = 0
     @Published private(set) var profile: OwnerProfile?
     @Published private(set) var serverVersion = ""
     /// Leither's name for the node, shown in place of its ID.
@@ -683,6 +684,7 @@ final class AppModel: ObservableObject {
         // The launch-time scenePhase event fires before the identity has
         // loaded, so files the share extension left while the app was closed
         // start here rather than waiting for the next foreground transition.
+        await refreshProfile()
         importSharedInbox()
     }
 
@@ -839,6 +841,7 @@ final class AppModel: ObservableObject {
             }
             do { try await Task.sleep(for: .seconds(1)) } catch { return }
             guard !Task.isCancelled, self.isForeground else { return }
+            await self.refreshProfile()
             await self.refresh(automatically: true)
             // A request made with an invitation from another device shows up
             // when this device manager comes back to the app.
@@ -2131,9 +2134,7 @@ final class AppModel: ObservableObject {
                 guard stillCurrent() else { return }
                 storage = value
             case .profile:
-                let value = try await client.profile()
-                guard stillCurrent() else { return }
-                profile = value
+                await refreshProfile()
             case .deviceName:
                 guard let credential = expected.household else { return }
                 let binding = try await client.householdCall("identity.get")
@@ -2167,12 +2168,45 @@ final class AppModel: ObservableObject {
         }
     }
 
+    func refreshProfile(force: Bool = false) async {
+        guard let client, let expected = identity else { return }
+        let key = "lifedrive.profile.last-check." + expected.cacheIdentity
+        let now = Date().timeIntervalSince1970
+        let last = UserDefaults.standard.double(forKey: key)
+        guard force || now < last || now - last >= 300 else { return }
+        let revision = profileRevision
+        do {
+            let latest = try await client.profile()
+            guard !Task.isCancelled, sameDevice(as: expected), revision == profileRevision else { return }
+            profile = latest
+            UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: key)
+            saveNodeInfo()
+        } catch { /* Keep the saved profile when the node is unavailable. */ }
+    }
+
+    func setAvatar(_ data: Data) async -> String? {
+        guard let client, let expected = identity else { return L("Connect to a node before changing your username.") }
+        profileRevision += 1
+        do {
+            // Read the latest text fields so replacing the picture preserves the profile.
+            let current = try await client.profile()
+            guard sameDevice(as: expected) else { return L("Cancelled") }
+            let saved = try await client.setAvatar(data, displayName: current.displayName, bio: current.bio)
+            guard sameDevice(as: expected) else { return L("Cancelled") }
+            profileRevision += 1
+            profile = saved
+            saveNodeInfo()
+            return nil
+        } catch { return phrase(error) }
+    }
+
     /// Returns an error for the editor to show without dismissing the draft.
     func setProfile(displayName: String, bio: String) async -> String? {
         guard let client, let expected = identity else { return L("Connect to a node before changing your username.") }
         do {
             let saved = try await client.setProfile(displayName: displayName, bio: bio)
             guard sameDevice(as: expected) else { return nil }
+            profileRevision += 1
             profile = saved
             saveNodeInfo()
             showToast(L("Username saved."))

@@ -461,10 +461,16 @@ class AppModel(val context: Context) {
             // A request made with an invitation from another device shows up
             // when this device manager comes back to the app.
             if (isForeground && !NodeConnection.offline && identity?.manager == true && identity?.transport != "legacy") loadDevices(automatically = true)
-            if (isForeground && !NodeConnection.offline) appUpdater.check()
+            if (isForeground && !NodeConnection.offline) {
+                work(reportFailure = false) { refreshProfile() }
+                appUpdater.check()
+            }
         }
     }
-    fun refresh() { foregroundRefresh?.cancel(); refreshListings(visible = true) }
+    fun refresh() {
+        foregroundRefresh?.cancel()
+        refreshListings(visible = true)
+    }
     private fun refreshListings(visible: Boolean, forceBackups: Boolean = false) {
         if (identity == null) return
         refreshBackups(automatically = !visible, force = forceBackups)
@@ -583,15 +589,75 @@ class AppModel(val context: Context) {
     fun syncNow() { identity?.let { Backups.schedule(context, it, true) } }
     fun stopSync() { identity?.let { Backups.pause(context, it) } }
 
+    private val profileRefreshLock = Mutex()
+    private var profileRevision = 0L
+
+    suspend fun refreshProfile(force: Boolean = false) {
+        val held = identity ?: return
+        if (!profileRefreshLock.tryLock()) return
+        try {
+            val key = "profile.last-check." + held.scope
+            val now = System.currentTimeMillis()
+            val last = preferences.getLong(key, 0L)
+            if (!force && now >= last && now - last < 300_000L) return
+            val expected = generation
+            val revision = profileRevision
+            val c = client()
+            val latest = withContext(Dispatchers.IO) { c.call("profile_get").getJSONObject("profile") }
+            if (expected == generation && revision == profileRevision) {
+                preferences.edit().putLong(key, System.currentTimeMillis()).apply()
+                if (latest.toString() != profile.toString()) {
+                    profile = latest
+                    saveCache()
+                }
+            }
+        } finally { profileRefreshLock.unlock() }
+    }
+
+    suspend fun saveAvatar(bytes: ByteArray) {
+        require(bytes.isNotEmpty() && bytes.size <= 1_500_000)
+        val expected = generation
+        profileRevision++
+        val c = client()
+        val result = withContext(Dispatchers.IO) {
+            val current = c.call("profile_get").getJSONObject("profile")
+            val fields = mapOf("display_name" to current.optString("display_name"), "bio" to current.optString("bio"), "mime_type" to "image/jpeg")
+            if (c.identity.transport != "legacy") c.call("profile_avatar_set", fields, bytes)
+            else {
+                var handle = ""
+                try {
+                    val token = b64(randomBytes(24))
+                    var offset = 0
+                    while (offset < bytes.size) {
+                        val end = minOf(bytes.size, offset + 128 * 1024)
+                        val reply = c.call("profile_avatar_upload", mapOf("upload_id" to handle, "upload_token" to token, "offset" to offset.toString()), bytes.copyOfRange(offset, end))
+                        handle = reply.getString("upload_id")
+                        check(reply.getInt("next_offset") == end)
+                        offset = end
+                    }
+                    c.call("profile_avatar_upload", fields + mapOf("upload_id" to handle, "finished" to "true", "size" to bytes.size.toString()))
+                } catch (error: Exception) {
+                    if (handle.isNotEmpty()) withContext(NonCancellable) { runCatching { c.call("profile_avatar_abort", mapOf("upload_id" to handle)) } }
+                    throw error
+                }
+            }
+        }
+        check(expected == generation) { L("This request belongs to another identity.") }
+        profileRevision++
+        profile = result.getJSONObject("profile")
+        saveCache()
+    }
+
     fun loadSettings(automatically: Boolean = false) {
         if (identity == null) return
         appUpdater.check()
         if (identity?.transport != "legacy") loadDevices(automatically)
         val expected = generation; val c = client()
-        listOf("profile_get", "storage_get", "health").forEach { op -> work(reportFailure = !automatically) {
+        work(reportFailure = !automatically) { refreshProfile() }
+        listOf("storage_get", "health").forEach { op -> work(reportFailure = !automatically) {
             val result = withContext(Dispatchers.IO) { c.call(op) }
             if (expected == generation) {
-                when (op) { "profile_get" -> profile = result.optJSONObject("profile") ?: JSONObject(); "storage_get" -> storage = result; else -> serverVersion = result.optString("server_version") }; saveCache()
+                when (op) { "storage_get" -> storage = result; else -> serverVersion = result.optString("server_version") }; saveCache()
             }
         } }
         work(reportFailure = !automatically) {

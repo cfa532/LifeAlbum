@@ -91,10 +91,11 @@ const segments = computed(() => {
 });
 // Folders first, then the chosen key in the chosen direction, with the name breaking ties.
 const sorted = computed(() => {
+  const key = sortBy.value;
   const direction = ascending.value ? 1 : -1;
-  const compare = (a: NetworkEntry, b: NetworkEntry) => sortBy.value === "Size" ? a.size - b.size
-    : sortBy.value === "Type" ? kindOf(a).localeCompare(kindOf(b))
-    : sortBy.value === "Name" ? 0 : sortBy.value === "Original date" ? originalDate(a) - originalDate(b) : modifiedAt(a) - modifiedAt(b);
+  const compare = (a: NetworkEntry, b: NetworkEntry) => key === "Size" ? a.size - b.size
+    : key === "Type" ? kindOf(a).localeCompare(kindOf(b))
+    : key === "Name" ? 0 : key === "Original date" ? originalDate(a) - originalDate(b) : modifiedAt(a) - modifiedAt(b);
   return [...entries.value].sort((a, b) => {
     if (a.folder !== b.folder) return a.folder ? -1 : 1;
     return (compare(a, b) || a.name.localeCompare(b.name, language.value, { numeric: true })) * direction;

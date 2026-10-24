@@ -103,10 +103,12 @@ const syncedRoot=ref(""),syncedPath=ref(""),syncedTitle=ref(""),syncedObjects=re
 const syncedThumbs=ref<Record<string,string>>({});
 const backupPreview=ref<RemoteObject|null>(null),backupPreviewUrl=ref("");
 const syncedSortBy=ref("Recently modified"),syncedSortAscending=ref(false);
-const backupPreviewItems=computed(()=>[...syncedObjects.value].filter(object=>object.kind!=="folder").sort((a,b)=>{
-  const value=syncedSortBy.value==="Name"?a.display_name.localeCompare(b.display_name):syncedSortBy.value==="Size"?Number(a.plaintext_size||0)-Number(b.plaintext_size||0):syncedSortBy.value==="Type"?remoteMediaKind(a).localeCompare(remoteMediaKind(b)):(syncedSortBy.value==="Original date"?originalDate(a)-originalDate(b):modifiedDate(a)-modifiedDate(b));
-  return (value||a.display_name.localeCompare(b.display_name))*(syncedSortAscending.value?1:-1);
-}));
+const backupPreviewItems=computed(()=>{
+  const key=syncedSortBy.value,direction=syncedSortAscending.value?1:-1;
+  return [...syncedObjects.value].filter(object=>object.kind!=="folder").sort((a,b)=>{
+  const value=key==="Name"?a.display_name.localeCompare(b.display_name):key==="Size"?Number(a.plaintext_size||0)-Number(b.plaintext_size||0):key==="Type"?remoteMediaKind(a).localeCompare(remoteMediaKind(b)):(key==="Original date"?originalDate(a)-originalDate(b):modifiedDate(a)-modifiedDate(b));
+  return (value||a.display_name.localeCompare(b.display_name))*direction;
+});});
 function navigateBackupPreview(direction:number){
   const listing=backupPreviewItems.value,index=listing.findIndex(object=>object.path===backupPreview.value?.path);
   if(index<0||listing.length<2)return;
@@ -194,7 +196,12 @@ const currentFolder=computed(()=>folderId.value?items.value.find(i=>i.id===folde
 const crumbs=computed(()=>{const out:Item[]=[];let cur=currentFolder.value;while(cur){out.unshift(cur);cur=cur.parentId?items.value.find(i=>i.id===cur?.parentId)??null:null}return out});
 // One direction for every key, as the phone apps sort: ascending comparison
 // per key with a name tiebreak, flipped whole by the toolbar's arrow toggle.
-function sorted(values:Item[]){const ascending=(a:Item,b:Item)=>sortBy.value==="Name"?a.name.localeCompare(b.name):sortBy.value==="Size"?(a.sizeBytes-b.sizeBytes||a.name.localeCompare(b.name)):sortBy.value==="Type"?(a.kind.localeCompare(b.kind)||a.name.localeCompare(b.name)):((sortBy.value==="Original date"?(a.originalAt??a.modifiedAt)-(b.originalAt??b.modifiedAt):a.modifiedAt-b.modifiedAt)||a.name.localeCompare(b.name));return [...values].sort((a,b)=>sortAscending.value?ascending(a,b):-ascending(a,b))}
+function sorted(values:Item[]){
+  // Track the selected key and direction even if sorting does not call the comparator.
+  const key=sortBy.value,direction=sortAscending.value?1:-1;
+  const compare=(a:Item,b:Item)=>key==="Name"?a.name.localeCompare(b.name):key==="Size"?(a.sizeBytes-b.sizeBytes||a.name.localeCompare(b.name)):key==="Type"?(a.kind.localeCompare(b.kind)||a.name.localeCompare(b.name)):((key==="Original date"?(a.originalAt??a.modifiedAt)-(b.originalAt??b.modifiedAt):a.modifiedAt-b.modifiedAt)||a.name.localeCompare(b.name));
+  return [...values].sort((a,b)=>compare(a,b)*direction);
+}
 const folderItems=computed(()=>sorted(items.value.filter(i=>!i.trashedAt&&i.parentId===folderId.value)));
 // Keep the full folder for counts and batch actions; only render the current page.
 const filePageCount=computed(()=>Math.max(1,Math.ceil(folderItems.value.length/filePageSize.value)));

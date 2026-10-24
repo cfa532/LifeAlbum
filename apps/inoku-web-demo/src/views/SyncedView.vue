@@ -14,17 +14,23 @@ export default {
     const selecting=ref(false),selectedPaths=ref(new Set<string>()),batchBusy=ref(false);
     const order=bindings.syncedSortBy,ascending=bindings.syncedSortAscending;
     const page=ref(1),pageSize=ref(50);
-    function compare(a:RemoteObject,b:RemoteObject){
-      const value=order.value==="Name"?a.display_name.localeCompare(b.display_name):order.value==="Size"?Number(a.plaintext_size||0)-Number(b.plaintext_size||0):order.value==="Type"?app.remoteMediaKind(a).localeCompare(app.remoteMediaKind(b)):order.value==="Original date"?originalDate(a)-originalDate(b):modifiedDate(a)-modifiedDate(b);
-      return (value||a.display_name.localeCompare(b.display_name))*(ascending.value?1:-1);
+    function compare(a:RemoteObject,b:RemoteObject,key:string,direction:number){
+      const value=key==="Name"?a.display_name.localeCompare(b.display_name):key==="Size"?Number(a.plaintext_size||0)-Number(b.plaintext_size||0):key==="Type"?app.remoteMediaKind(a).localeCompare(app.remoteMediaKind(b)):key==="Original date"?originalDate(a)-originalDate(b):modifiedDate(a)-modifiedDate(b);
+      return (value||a.display_name.localeCompare(b.display_name))*direction;
     }
     // Use the listed backup object for operations, retaining its real path and name.
     function archiveObject(archive:{path:string}):RemoteObject{return app.syncedFolders.find((object:RemoteObject)=>object.path===archive.path)}
-    const archiveApps=computed(()=>app.syncedApps.map((group:any)=>({...group,archives:[...group.archives].sort((a:any,b:any)=>{
-      const value=order.value==="Size"?a.size-b.size:order.value==="Recently modified"?new Date(a.modifiedAt||0).getTime()-new Date(b.modifiedAt||0).getTime():order.value==="Original date"?originalDate(archiveObject(a)||{})-originalDate(archiveObject(b)||{}):0;
-      return (value||app.syncedDeviceName(a.deviceRoot).localeCompare(app.syncedDeviceName(b.deviceRoot)))*(ascending.value?1:-1);
-    })})));
-    const objects=computed<RemoteObject[]>(()=>app.syncedPath?[...app.syncedObjects].sort(compare):archiveApps.value.flatMap((group:any)=>group.archives.map(archiveObject)).filter(Boolean));
+    const archiveApps=computed(()=>{
+      const key=order.value,direction=ascending.value?1:-1;
+      return app.syncedApps.map((group:any)=>({...group,archives:[...group.archives].sort((a:any,b:any)=>{
+        const value=key==="Size"?a.size-b.size:key==="Recently modified"?new Date(a.modifiedAt||0).getTime()-new Date(b.modifiedAt||0).getTime():key==="Original date"?originalDate(archiveObject(a)||{})-originalDate(archiveObject(b)||{}):0;
+        return (value||app.syncedDeviceName(a.deviceRoot).localeCompare(app.syncedDeviceName(b.deviceRoot)))*direction;
+      })}));
+    });
+    const objects=computed<RemoteObject[]>(()=>{
+      const key=order.value,direction=ascending.value?1:-1;
+      return app.syncedPath?[...app.syncedObjects].sort((a,b)=>compare(a,b,key,direction)):archiveApps.value.flatMap((group:any)=>group.archives.map(archiveObject)).filter(Boolean);
+    });
     const pagedObjects=computed(()=>objects.value.slice((page.value-1)*pageSize.value,page.value*pageSize.value));
     const visibleObjects=computed(()=>app.syncedPath?pagedObjects.value:objects.value);
     const chosen=computed(()=>objects.value.filter(object=>selectedPaths.value.has(object.path)));

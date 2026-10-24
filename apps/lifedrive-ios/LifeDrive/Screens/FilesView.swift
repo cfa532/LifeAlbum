@@ -419,7 +419,7 @@ struct FilesView: View {
                         model.chooseSort(order, for: parentPath, area: area)
                     } label: {
                         HStack {
-                            Text(L(order.rawValue))
+                            Text(L(order.title))
                             Spacer()
                             if sortPreference.order == order {
                                 Image(systemName: sortPreference.ascending ? "arrow.up" : "arrow.down")
@@ -2211,7 +2211,7 @@ struct TrashView: View {
                             model.chooseSort(order, for: "/", area: area, deleted: true)
                         } label: {
                             HStack {
-                                Text(L(order.rawValue))
+                                Text(L(order.title))
                                 Spacer()
                                 if sortPreference.order == order {
                                     Image(systemName: sortPreference.ascending ? "arrow.up" : "arrow.down")

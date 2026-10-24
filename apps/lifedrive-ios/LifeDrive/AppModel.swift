@@ -986,10 +986,12 @@ final class AppModel: ObservableObject {
     /// date order it also opens on.
     enum SortOrder: String, CaseIterable, Identifiable, Codable {
         case date = "Date"
+        case originalDate = "Original date"
         case name = "Name"
         case size = "Size"
         case kind = "Type"
         var id: String { rawValue }
+        var title: String { self == .date ? "Modified date" : self == .originalDate ? "Date" : rawValue }
     }
 
     struct SortPreference: Codable, Equatable {
@@ -1139,8 +1141,9 @@ final class AppModel: ObservableObject {
     private func ascendingOrder(_ left: DriveObject, _ right: DriveObject,
                                 order: SortOrder) -> ComparisonResult {
         switch order {
-        case .date:
-            let leftTime = observedTime(left), rightTime = observedTime(right)
+        case .date, .originalDate:
+            let leftTime = order == .originalDate ? (left.originalDate ?? observedTime(left)) : (left.modifiedAt ?? left.createdAt ?? observedTime(left))
+            let rightTime = order == .originalDate ? (right.originalDate ?? observedTime(right)) : (right.modifiedAt ?? right.createdAt ?? observedTime(right))
             if leftTime != rightTime {
                 return leftTime < rightTime ? .orderedAscending : .orderedDescending
             }

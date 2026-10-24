@@ -20,6 +20,9 @@ struct DriveObject: Identifiable, Hashable, Sendable, Codable {
     /// When the node last committed this object. Nodes that keep no times, and
     /// objects staged but not yet committed, report none.
     let modifiedAt: Date?
+    let createdAt: Date?
+    let capturedAt: Date?
+    var originalDate: Date? { capturedAt ?? createdAt ?? modifiedAt }
     /// Set only for objects listed from the trash.
     let originalPath: String?
     let trashPath: String?
@@ -73,6 +76,8 @@ struct DriveObject: Identifiable, Hashable, Sendable, Codable {
         size = object.size
         contentID = object.contentID
         modifiedAt = object.modifiedAt
+        createdAt = object.createdAt
+        capturedAt = object.capturedAt
         originalPath = clearTrash ? nil : object.originalPath
         trashPath = clearTrash ? nil : object.trashPath
     }
@@ -88,6 +93,8 @@ struct DriveObject: Identifiable, Hashable, Sendable, Codable {
         size = object.size
         contentID = object.contentID
         modifiedAt = object.modifiedAt
+        createdAt = object.createdAt
+        capturedAt = object.capturedAt
         originalPath = object.path
         let safe = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.!~*'()")
         trashPath = "/.lifedrive-trash/" + (object.path.addingPercentEncoding(withAllowedCharacters: safe) ?? "")
@@ -109,6 +116,10 @@ struct DriveObject: Identifiable, Hashable, Sendable, Codable {
         size = record["plaintext_size"]?.intValue ?? 0
         contentID = record["content_id"]?.stringValue ?? ""
         modifiedAt = record["modified_at"]?.stringValue.flatMap { try? Date.ISO8601FormatStyle().parse($0) }
+        createdAt = record["created_at"]?.stringValue.flatMap { try? Date.ISO8601FormatStyle().parse($0) }
+        capturedAt = ["taken_at", "captured_at", "original_date"].compactMap { key in
+            record[key]?.stringValue.flatMap { try? Date.ISO8601FormatStyle().parse($0) }
+        }.first
         originalPath = record["original_path"]?.stringValue
         trashPath = record["trash_path"]?.stringValue
     }

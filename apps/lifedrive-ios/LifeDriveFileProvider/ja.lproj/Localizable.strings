@@ -1501,3 +1501,5 @@
 "Copying in the background. View progress in Share & receive." = "バックグラウンドでコピーしています。「共有と受信」で進捗を確認できます。";
 "Downloading in the background. View progress in Share & receive." = "バックグラウンドでダウンロードしています。「共有と受信」で進捗を確認できます。";
 "Synced devices" = "同期済みデバイス";
+"Original date" = "元の日付";
+"Modified date" = "更新日";

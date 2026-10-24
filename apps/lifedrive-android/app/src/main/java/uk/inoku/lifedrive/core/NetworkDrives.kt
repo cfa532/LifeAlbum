@@ -40,6 +40,7 @@ fun networkEntry(drive: String, row: JSONObject): DriveObject {
         .put("kind", if (row.optBoolean("folder")) "folder" else "file").put("plaintext_size", row.optLong("size")).put("content_id", version)
     // The node's version is size:modification-time-in-nanoseconds.
     version.substringAfter(':', "").toLongOrNull()?.takeIf { it > 0 }?.let { raw.put("modified_at", java.time.Instant.ofEpochSecond(0, it).toString()) }
+    listOf("taken_at", "captured_at", "original_date", "created_at").forEach { key -> if (!row.isNull(key)) raw.put(key, row.get(key)) }
     return DriveObject(raw, NETWORK_AREA + drive)
 }
 

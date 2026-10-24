@@ -249,7 +249,7 @@ class AppModel(val context: Context) {
         folderSorts[fileSortKey(path, area, deleted)] ?: FileSort("Date", false)
 
     fun chooseFileSort(path: String, area: String, deleted: Boolean, field: String) {
-        if (field !in setOf("Date", "Name", "Size", "Type")) return
+        if (field !in setOf("Date", "Original date", "Name", "Size", "Type")) return
         val key = fileSortKey(path, area, deleted)
         val current = folderSorts[key] ?: FileSort("Date", false)
         folderSorts[key] = if (current.field == field) current.copy(ascending = !current.ascending)
@@ -262,7 +262,7 @@ class AppModel(val context: Context) {
         for (key in stored.keys()) {
             val value = stored.optJSONObject(key) ?: continue
             val field = value.optString("field")
-            if (field in setOf("Date", "Name", "Size", "Type")) {
+            if (field in setOf("Date", "Original date", "Name", "Size", "Type")) {
                 folderSorts[key] = FileSort(field, value.optBoolean("ascending", false))
             }
         }
@@ -316,7 +316,7 @@ class AppModel(val context: Context) {
         val ascending = when (sort.field) {
             "Size" -> if (left.size != right.size) left.size.compareTo(right.size) else left.name.compareTo(right.name, true)
             "Type" -> { val leftKind = kind(left.name); val rightKind = kind(right.name); if (leftKind != rightKind) leftKind.compareTo(rightKind) else left.name.compareTo(right.name, true) }
-            "Date" -> { val leftTime = if (left.network) left.modified ?: Long.MIN_VALUE else observedTime(left); val rightTime = if (right.network) right.modified ?: Long.MIN_VALUE else observedTime(right); if (leftTime != rightTime) leftTime.compareTo(rightTime) else left.name.compareTo(right.name, true) }
+            "Date", "Original date" -> { val leftTime = (if (sort.field == "Original date") left.originalDate else left.modified ?: left.created) ?: if (left.network) Long.MIN_VALUE else observedTime(left); val rightTime = (if (sort.field == "Original date") right.originalDate else right.modified ?: right.created) ?: if (right.network) Long.MIN_VALUE else observedTime(right); if (leftTime != rightTime) leftTime.compareTo(rightTime) else left.name.compareTo(right.name, true) }
             else -> left.name.compareTo(right.name, true)
         }
         return if (sort.ascending) ascending else -ascending

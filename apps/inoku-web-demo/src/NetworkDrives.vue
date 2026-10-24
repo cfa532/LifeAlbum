@@ -7,7 +7,7 @@ import { ArrowDownWideNarrow, ArrowUpNarrowWide, ChevronRight, Download, Grid2X2
 import { t, language } from "./i18n";
 import { browserImageBlob } from "./imagePreview";
 import { fileBadge, fileIcon, fileKind, fileVisualClass, formatSize, type Kind } from "./fileVisuals";
-import { canShareNetworkFiles, canStreamNetworkMedia, browseNetwork, listNetworkDrives, modifiedAt, networkThumbnail, networkFileMime, readNetworkFile, type NetworkDrive, type NetworkEntry } from "./networkDrives";
+import { canShareNetworkFiles, canStreamNetworkMedia, browseNetwork, listNetworkDrives, modifiedAt, originalDate, networkThumbnail, networkFileMime, readNetworkFile, type NetworkDrive, type NetworkEntry } from "./networkDrives";
 import { ZipBuilder, ZipTooLarge } from "./zipArchive";
 import FilePagination from "./FilePagination.vue";
 import NetworkMediaPlayer from "./NetworkMediaPlayer.vue";
@@ -94,7 +94,7 @@ const sorted = computed(() => {
   const direction = ascending.value ? 1 : -1;
   const compare = (a: NetworkEntry, b: NetworkEntry) => sortBy.value === "Size" ? a.size - b.size
     : sortBy.value === "Type" ? kindOf(a).localeCompare(kindOf(b))
-    : sortBy.value === "Name" ? 0 : modifiedAt(a) - modifiedAt(b);
+    : sortBy.value === "Name" ? 0 : sortBy.value === "Original date" ? originalDate(a) - originalDate(b) : modifiedAt(a) - modifiedAt(b);
   return [...entries.value].sort((a, b) => {
     if (a.folder !== b.folder) return a.folder ? -1 : 1;
     return (compare(a, b) || a.name.localeCompare(b.name, language.value, { numeric: true })) * direction;
@@ -267,7 +267,7 @@ onBeforeUnmount(() => { if(entryClickTimer)clearTimeout(entryClickTimer);documen
           <button class="select-mode-button" :disabled="loading||batchBusy||!!busy" :class="{active:selecting}" @click="selecting?clearSelection():selecting=true">{{selecting?t("Cancel"):t("Select")}}</button>
           <label class="sort-control"><SlidersHorizontal :size="16" />
             <select v-model="sortBy" :aria-label="t('Sort files')">
-              <option value="Recently modified">{{ t("Recently modified") }}</option><option value="Name">{{ t("Name") }}</option>
+              <option value="Recently modified">{{ t("Modified date") }}</option><option value="Original date">{{ t("Date") }}</option><option value="Name">{{ t("Name") }}</option>
               <option value="Size">{{ t("Size") }}</option><option value="Type">{{ t("Type") }}</option>
             </select>
           </label>

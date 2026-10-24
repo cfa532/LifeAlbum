@@ -19,6 +19,7 @@ struct NetworkEntry: Identifiable, Sendable, Codable, Equatable {
     let folder: Bool
     let size: Int64
     let version: String
+    let originalDate: Date?
     var id: String { path }
     // The node's version is size:modification-time-in-nanoseconds.
     var modifiedAt: Int64 { Int64(version.split(separator: ":").last.map(String.init) ?? "") ?? 0 }
@@ -28,6 +29,9 @@ struct NetworkEntry: Identifiable, Sendable, Codable, Equatable {
         folder = row["folder"]?.boolValue ?? false
         size = Int64(row["size"]?.intValue ?? 0)
         version = row["version"]?.stringValue ?? ""
+        originalDate = ["taken_at", "captured_at", "original_date", "created_at"].compactMap { key in
+            row[key]?.stringValue.flatMap { try? Date.ISO8601FormatStyle().parse($0) }
+        }.first
     }
 }
 
@@ -94,6 +98,8 @@ struct NetworkDrivesView: View {
             if left.folder != right.folder { return left.folder }
             let comparison: ComparisonResult
             switch preference.order {
+            case .originalDate where (left.originalDate?.timeIntervalSince1970 ?? Double(left.modifiedAt) / 1e9) != (right.originalDate?.timeIntervalSince1970 ?? Double(right.modifiedAt) / 1e9):
+                comparison = (left.originalDate?.timeIntervalSince1970 ?? Double(left.modifiedAt) / 1e9) < (right.originalDate?.timeIntervalSince1970 ?? Double(right.modifiedAt) / 1e9) ? .orderedAscending : .orderedDescending
             case .date where left.modifiedAt != right.modifiedAt:
                 comparison = left.modifiedAt < right.modifiedAt ? .orderedAscending : .orderedDescending
             case .size where left.size != right.size:
@@ -155,7 +161,7 @@ struct NetworkDrivesView: View {
                         ForEach(AppModel.SortOrder.allCases) { order in
                             Button { model.chooseSort(order, for: sortKey) } label: {
                                 HStack {
-                                    Text(L(order.rawValue))
+                                    Text(L(order.title))
                                     Spacer()
                                     if sortPreference.order == order {
                                         Image(systemName: sortPreference.ascending ? "arrow.up" : "arrow.down")

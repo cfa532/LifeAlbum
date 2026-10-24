@@ -1526,7 +1526,9 @@
     "Copying in the background. View progress in Share & receive.": "Copying in the background. View progress in Share & receive.",
     "Downloading in the background. View progress in Share & receive.": "Downloading in the background. View progress in Share & receive.",
     "Synced devices": "Synced devices",
-    "Edit": "Edit"
+    "Edit": "Edit",
+    "Original date": "Original date",
+    "Modified date": "Modified date"
   },
   "zh-Hans": {
     " Upload runs when LifeDrive opens.": "打开乐盘后开始上传。",
@@ -3055,7 +3057,9 @@
     "Copying in the background. View progress in Share & receive.": "正在后台复制。可在“分享与接收”中查看进度。",
     "Downloading in the background. View progress in Share & receive.": "正在后台下载。可在“分享与接收”中查看进度。",
     "Synced devices": "已同步设备",
-    "Edit": "编辑"
+    "Edit": "编辑",
+    "Original date": "原始日期",
+    "Modified date": "修改日期"
   },
   "zh-Hant": {
     " Upload runs when LifeDrive opens.": "開啟樂盤後開始上傳。",
@@ -4584,7 +4588,9 @@
     "Copying in the background. View progress in Share & receive.": "正在背景複製。可在「分享與接收」中查看進度。",
     "Downloading in the background. View progress in Share & receive.": "正在背景下載。可在「分享與接收」中查看進度。",
     "Synced devices": "已同步裝置",
-    "Edit": "編輯"
+    "Edit": "編輯",
+    "Original date": "原始日期",
+    "Modified date": "修改日期"
   },
   "ja": {
     " Upload runs when LifeDrive opens.": "LePanを開くとアップロードが始まります。",
@@ -6113,6 +6119,8 @@
     "Copying in the background. View progress in Share & receive.": "バックグラウンドでコピーしています。「共有と受信」で進捗を確認できます。",
     "Downloading in the background. View progress in Share & receive.": "バックグラウンドでダウンロードしています。「共有と受信」で進捗を確認できます。",
     "Synced devices": "同期済みデバイス",
-    "Edit": "編集"
+    "Edit": "編集",
+    "Original date": "元の日付",
+    "Modified date": "更新日"
   }
 }

@@ -28,6 +28,9 @@ data class DriveObject(val raw: JSONObject, val area: String = "files") {
     /** When the node last committed this object, in milliseconds. Nodes that keep no times, and objects staged but not yet committed, report none. */
     val modified: Long? get() = raw.takeUnless { it.isNull("modified_at") }
         ?.let { runCatching { java.time.Instant.parse(it.getString("modified_at")).toEpochMilli() }.getOrNull() }
+    val created: Long? get() = dateField("created_at")
+    val originalDate: Long? get() = sequenceOf("taken_at", "captured_at", "original_date", "created_at", "modified_at").mapNotNull { dateField(it) }.firstOrNull()
+    private fun dateField(key: String): Long? = runCatching { java.time.Instant.parse(raw.getString(key)).toEpochMilli() }.getOrNull()
     val trash get() = raw.optString("trash_path").takeIf { it.isNotEmpty() }
     val readPath get() = trash ?: path
     val id get() = "$area:$readPath"

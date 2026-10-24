@@ -8,6 +8,9 @@ import { sha256 } from "@noble/hashes/sha2.js";
 const API_VERSION = "v1";
 
 export type RemoteObject = {
+  taken_at?: string | null;
+  captured_at?: string | null;
+  original_date?: string | null;
   object_id: string;
   path: string;
   kind: string;

@@ -124,8 +124,8 @@ import uk.inoku.lifedrive.core.*
                 IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, L("File options")) }
                 DropdownMenu(menu, { menu = false }) {
                     // Choosing the active sort again reverses its direction. Ordering is saved per account, connection and folder.
-                    listOf("Date" to Icons.Outlined.Schedule, "Name" to Icons.Outlined.SortByAlpha, "Size" to Icons.Outlined.Straighten, "Type" to Icons.Outlined.Category).forEach { (sort, icon) ->
-                        DropdownMenuItem(text = { Text(L(sort)) }, leadingIcon = { Icon(icon, null) },
+                    listOf("Date" to Icons.Outlined.Schedule, "Original date" to Icons.Outlined.Event, "Name" to Icons.Outlined.SortByAlpha, "Size" to Icons.Outlined.Straighten, "Type" to Icons.Outlined.Category).forEach { (sort, icon) ->
+                        DropdownMenuItem(text = { Text(L(if (sort == "Date") "Modified date" else if (sort == "Original date") "Date" else sort)) }, leadingIcon = { Icon(icon, null) },
                             trailingIcon = { if (fileSort.field == sort) Icon(if (fileSort.ascending) Icons.Outlined.ArrowUpward else Icons.Outlined.ArrowDownward, if (fileSort.ascending) L("Ascending") else L("Descending")) },
                             onClick = {
                                 if (model.grid) gridState.requestScrollToItem(gridState.firstVisibleItemIndex, gridState.firstVisibleItemScrollOffset)

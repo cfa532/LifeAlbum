@@ -1,6 +1,7 @@
 // Shared (SMB) drives are read by the node, so a browser browses, previews and downloads them
 // through the same signed household requests as a phone. Connections are created, renamed and
 // removed only from a native app: the node refuses that to a browser.
+import { originalDate as listedOriginalDate, type FileDates } from "./fileDates";
 import { t } from "./i18n";
 import { householdCall, householdScope, householdGeneration } from "./householdClient";
 import { parseNodeThumbnail, requestThumbnail, type NodeThumbnail } from "./thumbnails";
@@ -9,10 +10,11 @@ export type NetworkDrive = { id: string; name: string; host: string; share: stri
 export const networkMediaSource = () => window.MediaSource ?? (window as Window & { ManagedMediaSource?: typeof MediaSource }).ManagedMediaSource;
 export const canStreamNetworkMedia = (name: string) => /\.(mp4|m4v|mov|m4a)$/i.test(name) && !!networkMediaSource();
 
-export type NetworkEntry = { name: string; path: string; folder: boolean; size: number; version: string };
+export type NetworkEntry = FileDates & { name: string; path: string; folder: boolean; size: number; version: string };
 
 // The node's version is size:modification-time-in-nanoseconds.
 export function modifiedAt(entry: NetworkEntry): number { return Number(entry.version.split(":")[1] ?? 0) / 1e6; }
+export function originalDate(entry: NetworkEntry): number { return listedOriginalDate(entry) || modifiedAt(entry); }
 
 // How much one read may carry, as the node announces it (max_read in its list and browse replies).
 // Every request passes through the node's interpreter one at a time, so fewer, larger reads are what

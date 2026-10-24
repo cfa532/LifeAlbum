@@ -680,8 +680,8 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
                     // The same sectioning as iOS: bare sort rows, then view and
                     // selection together, then the folder actions. Tapping the
                     // row that already orders the list flips its direction.
-                    listOf("Date" to Icons.Outlined.Schedule, "Name" to Icons.Outlined.SortByAlpha, "Size" to Icons.Outlined.Straighten, "Type" to Icons.Outlined.Category).forEach { (sort, icon) ->
-                        DropdownMenuItem(text = { Text(L(sort)) }, leadingIcon = { Icon(icon, null) },
+                    listOf("Date" to Icons.Outlined.Schedule, "Original date" to Icons.Outlined.Event, "Name" to Icons.Outlined.SortByAlpha, "Size" to Icons.Outlined.Straighten, "Type" to Icons.Outlined.Category).forEach { (sort, icon) ->
+                        DropdownMenuItem(text = { Text(L(if (sort == "Date") "Modified date" else if (sort == "Original date") "Date" else sort)) }, leadingIcon = { Icon(icon, null) },
                             trailingIcon = { if (fileSort.field == sort) Icon(if (fileSort.ascending) Icons.Outlined.ArrowUpward else Icons.Outlined.ArrowDownward, if (fileSort.ascending) L("Ascending") else L("Descending")) },
                             onClick = {
                                 // A deliberate reorder keeps the viewport's index and offset,

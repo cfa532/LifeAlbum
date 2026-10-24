@@ -18,8 +18,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.*
 import uk.inoku.lifedrive.core.*
@@ -67,7 +65,7 @@ import java.io.File
         }
     }
     selected?.let { initial ->
-        Dialog(onDismissRequest = { selected = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        FullscreenMediaDialog(dismiss = { selected = null }) { close, transitioning ->
             val pager = rememberPagerState(initialPage = media.indexOfFirst { it.id == initial.id }.coerceAtLeast(0), pageCount = { media.size })
             val scope = rememberCoroutineScope()
             val current = media.getOrNull(pager.settledPage)
@@ -75,9 +73,9 @@ import java.io.File
             Column(Modifier.fillMaxSize().background(Color.Black)) {
                 Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(current?.name.orEmpty(), Modifier.weight(1f), color = Color.White, maxLines = 1)
-                    IconButton(onClick = { selected = null }) { Icon(Icons.Outlined.Close, L("Close preview"), tint = Color.White) }
+                    IconButton(onClick = close) { Icon(Icons.Outlined.Close, L("Close preview"), tint = Color.White) }
                 }
-                HorizontalPager(state = pager, modifier = Modifier.weight(1f), key = { media[it].id }) { page ->
+                HorizontalPager(state = pager, modifier = Modifier.weight(1f), key = { media[it].id }, userScrollEnabled = !transitioning) { page ->
                     SharedMediaPage(share, media[page], page == pager.settledPage)
                 }
                 Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {

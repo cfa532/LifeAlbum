@@ -50,9 +50,12 @@ private struct NetworkProgressivePhoto: View {
             ZoomableImage(image: image ?? cover)
                 .ignoresSafeArea()
                 .accessibilityLabel(source.entry.name)
+            if active && loading && image == nil && cover == nil {
+                ProgressView().controlSize(.large).tint(.white).allowsHitTesting(false)
+            }
             VStack {
                 Spacer()
-                if active && loading { ProgressView(value: progress).tint(.white).padding().background(.black.opacity(0.6)) }
+                if active && loading && (image != nil || cover != nil) { ProgressView(value: progress).tint(.white).padding().background(.black.opacity(0.6)) }
                 if !error.isEmpty { Text(error).foregroundStyle(.white).padding().background(.black.opacity(0.7)) }
             }
         }.clipped()

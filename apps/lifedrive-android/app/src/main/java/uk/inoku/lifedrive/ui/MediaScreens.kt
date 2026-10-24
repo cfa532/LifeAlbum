@@ -57,7 +57,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntOffset
@@ -65,12 +64,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.DialogWindowProvider
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.sync.withLock
@@ -436,31 +429,14 @@ private fun oriented(image: Bitmap, orientation: Int): Bitmap {
             } finally { settling = false }
         }
     }
-    Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        val view = LocalView.current
-        DisposableEffect(view) {
-            // Own only the dialog window; dismissing restores the activity's normal bars.
-            val window = (view.parent as DialogWindowProvider).window
-            // Reveal the live activity under the dialog, without a dim scrim or
-            // a second window animation after the media has moved offscreen.
-            window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
-            window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-            window.setDimAmount(0f)
-            window.setWindowAnimations(0)
-            val controller = WindowCompat.getInsetsController(window, view)
-            controller.isAppearanceLightStatusBars = false
-            controller.isAppearanceLightNavigationBars = false
-            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            controller.hide(WindowInsetsCompat.Type.systemBars())
-            onDispose { }
-        }
+    FullscreenMediaDialog(dismiss = dismiss) { close, transitioning ->
         uk.inoku.lifedrive.ui.theme.LifeDriveTheme(dark = true) {
             Surface(Modifier.fillMaxSize(), color = Color.Transparent, contentColor = Color.White) {
                 // Observe touches in fixed screen coordinates while the media layer moves.
                 Box(Modifier.fillMaxSize().clipToBounds().onSizeChanged { viewerHeight = it.height.toFloat() }
                     .observeViewerTap { controlsInteraction++ }
                     .swipeDownToDismiss(
-                        enabled = { !settling && deletingItem == null && menuItem == null && !pager.isScrollInProgress && (zoomStates[index]?.zoomFraction ?: 0f) <= 0.001f },
+                        enabled = { !transitioning && !settling && deletingItem == null && menuItem == null && !pager.isScrollInProgress && (zoomStates[index]?.zoomFraction ?: 0f) <= 0.001f },
                         onDrag = {
                             draggingToDismiss = true
                             controlsVisible = false
@@ -489,7 +465,7 @@ private fun oriented(image: Bitmap, orientation: Int): Bitmap {
                             beyondViewportPageCount = 1,
                             key = { items[it].id },
                             flingBehavior = PagerDefaults.flingBehavior(pager, pagerSnapDistance = PagerSnapDistance.atMost(1)),
-                            userScrollEnabled = !settling && dragOffset == Offset.Zero && deletingItem == null && menuItem == null && items.size > 1 && (zoomStates[index]?.zoomFraction ?: 0f) <= 0.001f,
+                            userScrollEnabled = !transitioning && !settling && dragOffset == Offset.Zero && deletingItem == null && menuItem == null && items.size > 1 && (zoomStates[index]?.zoomFraction ?: 0f) <= 0.001f,
                         ) { page ->
                             val zoom = me.saket.telephoto.zoomable.rememberZoomableState(me.saket.telephoto.zoomable.ZoomSpec(maxZoomFactor = 6f))
                             DisposableEffect(items, page, zoom) {
@@ -532,7 +508,7 @@ private fun oriented(image: Bitmap, orientation: Int): Bitmap {
                         confirmButton = { TextButton(onClick = { session.message = null }) { Text(L("OK")) } })
                     if (!draggingToDismiss && controlsVisible) Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().displayCutoutPadding().padding(5.dp),
                         verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = dismiss, modifier = Modifier.size(60.dp)) {
+                        IconButton(onClick = close, modifier = Modifier.size(60.dp)) {
                             Icon(Icons.Filled.Cancel, L("Close viewer"), Modifier.size(30.dp)
                                 .background(Color.Black.copy(alpha = 0.35f), CircleShape), tint = Color.White.copy(alpha = 0.9f))
                         }

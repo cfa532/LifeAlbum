@@ -9,6 +9,7 @@ import {
   HardDrive, Layers, Menu, MoreHorizontal, Move, Pause, Play, Plus, RefreshCw, Search, Settings, Share2,
   Presentation, ShieldCheck, SlidersHorizontal, Trash2, Upload, Wifi, X,
 } from "lucide-vue-next";
+import { savedThumbnail, keepThumbnail } from "./thumbnailStorage";
 import { deleteFileBlob, getFileBlob, LIFEDRIVE_APP_ID, loadDriveState, putFileBlob, saveDriveState } from "./driveStorage";
 import { forgetHousehold, isNodeId, linkedNodeId, needsPlainHTTP, nodeUrl } from "./leitherRuntime";
 import { browserImageBlob, needsImageConversion } from "./imagePreview";
@@ -440,15 +441,22 @@ async function refreshThumbnails(){
   const visible=thumbnailItems.value.filter(item=>["image","video"].includes(item.kind)&&!item.trashedAt&&item.remoteId&&remoteObjects.value[item.remoteId]&&
     !(thumbnailUrls.value[item.id]&&thumbnailSources[item.id]===thumbnailSource(item)));
   for(const item of visible)thumbnailSources[item.id]=thumbnailSource(item);
-  // An image is its own cover, streamed from the drive, so images show first.
-  for(const item of visible.filter(item=>item.kind==="image")){
+  const keys=new Map(visible.map(item=>[item.id,remotePreviewSource(remoteObjects.value[item.remoteId!],"files").key]));
+  const restored=new Set<string>();
+  for(const item of visible){
+    const blob=await savedThumbnail(keys.get(item.id)!);
     if(run!==thumbnailRun)return;
-    try{const url=await displayContentUrl(remoteObjects.value[item.remoteId!]);if(run!==thumbnailRun){releaseObjectUrl(url);return}releaseObjectUrl(thumbnailUrls.value[item.id]??"");thumbnailUrls.value[item.id]=url}catch{/* the file icon stays */}
+    if(blob){releaseObjectUrl(thumbnailUrls.value[item.id]??"");thumbnailUrls.value[item.id]=URL.createObjectURL(blob);restored.add(item.id)}
+  }
+  // Restore saved covers before asking the node for missing ones.
+  for(const item of visible.filter(item=>item.kind==="image"&&!restored.has(item.id))){
+    if(run!==thumbnailRun)return;
+    try{const url=await displayContentUrl(remoteObjects.value[item.remoteId!]);if(run!==thumbnailRun){releaseObjectUrl(url);return}releaseObjectUrl(thumbnailUrls.value[item.id]??"");thumbnailUrls.value[item.id]=url;void keepThumbnail(keys.get(item.id)!,url)}catch{/* the file icon stays */}
   }
   // A video's cover is drawn by the node, never by downloading the video here.
   // The node answers "pending" while it makes one; ask again after the delay it
   // names, a few rounds, while this page of covers is still the one shown.
-  let waiting=visible.filter(item=>item.kind==="video");
+  let waiting=visible.filter(item=>item.kind==="video"&&!restored.has(item.id));
   for(let round=0;round<4&&waiting.length;round++){
     const still:Item[]=[];let delay=3;
     for(const item of waiting){
@@ -456,7 +464,7 @@ async function refreshThumbnails(){
       try{
         const poster=await videoPoster(remoteObjects.value[item.remoteId!]);
         if(run!==thumbnailRun)return;
-        if(poster.status==="ready"&&poster.bytes)thumbnailUrls.value[item.id]=`data:${poster.media_type||"image/jpeg"};base64,${poster.bytes}`;
+        if(poster.status==="ready"&&poster.bytes){thumbnailUrls.value[item.id]=`data:${poster.media_type||"image/jpeg"};base64,${poster.bytes}`;void keepThumbnail(keys.get(item.id)!,thumbnailUrls.value[item.id]!)}
         else if(poster.status==="pending"){still.push(item);delay=Math.max(delay,Number(poster.retry_after)||3)}
       }catch{/* the video icon stays */}
     }

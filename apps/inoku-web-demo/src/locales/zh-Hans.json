@@ -1541,5 +1541,6 @@
   "Downloading in the background. View progress in Share & receive.": "正在后台下载。可在“分享与接收”中查看进度。",
   "Synced devices": "已同步设备",
   "Original date": "原始日期",
-  "Modified date": "修改日期"
+  "Modified date": "修改日期",
+  "{0} files delivered · {1} failed. You can retry the failed files.": "已发送 {0} 个文件 · {1} 个失败。你可以重试失败的文件。"
 }

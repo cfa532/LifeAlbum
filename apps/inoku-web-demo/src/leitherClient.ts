@@ -377,7 +377,7 @@ export type UploadCancellationTicket = {
   uploadID: string; size: number; completionRequested: boolean;
 } & ({ kind: "owner"; scope: string; generation: string; scratchMID: string } |
      { kind: "link"; node: string; token: string; viewer: string; password_hash: string });
-type UploadLifecycle = { checkpoint?: (ticket: UploadCancellationTicket) => void; saving?: () => void };
+type UploadLifecycle = { checkpoint?: (ticket: UploadCancellationTicket) => void; saving?: () => void; retrying?: (retry: number, maxRetries: number) => void };
 export class CancelledUpload extends Error {
   constructor(public result: UploadCancellationResult, public ticket: UploadCancellationTicket) { super("Upload cancellation"); }
 }
@@ -515,19 +515,39 @@ export async function uploadOverLink(
   hash.update(new Uint8Array(await file.slice(0,65536).arrayBuffer()));
   hash.update(new Uint8Array(await file.slice(Math.max(65536,file.size-65536)).arrayBuffer()));
   const key = Array.from(hash.digest(),byte=>byte.toString(16).padStart(2,"0")).join("");
-  for(let attempt=0;;attempt++) {
-    signal?.throwIfAborted();
-    try { return await uploadOverLinkAttempt(file,token,password,onProgress,signal,lifecycle,dir,key); }
-    catch(error) {
-      const code=error instanceof Error?error.message:"";
-      if(signal?.aborted || !(error instanceof LinkUploadInterrupted) || !error.resumable || attempt>=2 || /too_large|exhausted|password|share\.expired|not_found|invalid_upload|already_sent/.test(code))throw error;
-      await new Promise<void>((resolve,reject)=>{
-        const stop=()=>{clearTimeout(timer);reject(signal?.reason)};
-        const timer=setTimeout(()=>{signal?.removeEventListener("abort",stop);resolve()},1000*(attempt+1));
-        signal?.addEventListener("abort",stop,{once:true});
-        if(signal?.aborted)stop();
-      });
+  const maxRetries = 4;
+  let ticket: UploadCancellationTicket | undefined;
+  const trackedLifecycle: UploadLifecycle = {...lifecycle, checkpoint: value => {
+    ticket = value;
+    lifecycle.checkpoint?.(value);
+  }};
+  try {
+    for(let attempt=0;;attempt++) {
+      signal?.throwIfAborted();
+      try { return await uploadOverLinkAttempt(file,token,password,onProgress,signal,trackedLifecycle,dir,key); }
+      catch(error) {
+        const code=error instanceof Error?error.message:"";
+        // Retry temporary failures, including begin failures before a handle is
+        // returned. The stable file key recovers staged bytes or a saved receipt.
+        if(signal?.aborted || !(error instanceof LinkUploadInterrupted) || !error.resumable || attempt>=maxRetries ||
+          /too_large|exhausted|password|share\.expired|not_found|invalid_upload|invalid_chunk|invalid_completion|invalid_offset|invalid_token|already_sent/.test(code) ||
+          /^(?!408:|429:)4\d\d:/.test(code))throw error;
+        lifecycle.retrying?.(attempt+1,maxRetries);
+        await new Promise<void>((resolve,reject)=>{
+          const stop=()=>{clearTimeout(timer);reject(signal?.reason)};
+          const timer=setTimeout(()=>{signal?.removeEventListener("abort",stop);resolve()},1000*2**attempt);
+          signal?.addEventListener("abort",stop,{once:true});
+          if(signal?.aborted)stop();
+        });
+      }
     }
+  } catch(error) {
+    // Cancellation during backoff must release the last known staged upload,
+    // just as cancellation during a write does.
+    if(signal?.aborted && ticket && !(error instanceof CancelledUpload)) {
+      throw new CancelledUpload(await confirmUploadCancellation(ticket),ticket);
+    }
+    throw error;
   }
 }
 
@@ -560,8 +580,13 @@ async function uploadOverLinkAttempt(
     }
     return envelope.data;
   };
-  const begun = await call<LinkUploadResult & { stored?: boolean; resume_supported?: boolean; next_offset?: number; upload_id: string; chunk_size: number; min_chunk_size?: number; max_chunk_size?: number }>(
-    "link_upload_begin", { file_key: fileKey, name: file.name, size: String(file.size), ...(dir ? { dir } : {}) });
+  type LinkUploadBegin = LinkUploadResult & { stored?: boolean; resume_supported?: boolean; next_offset?: number; upload_id: string; chunk_size: number; min_chunk_size?: number; max_chunk_size?: number };
+  let begun: LinkUploadBegin;
+  try {
+    begun = await call<LinkUploadBegin>("link_upload_begin", { file_key: fileKey, name: file.name, size: String(file.size), ...(dir ? { dir } : {}) });
+  } catch(error) {
+    throw new LinkUploadInterrupted(error instanceof Error?error.message:String(error),true);
+  }
   if(begun.stored){onProgress?.(100);return begun}
   const uploadId = begun.upload_id;
   const ticket: UploadCancellationTicket = {kind:"link",node:nodeUrl(),...credentials,uploadID:uploadId,size:file.size,completionRequested:false};

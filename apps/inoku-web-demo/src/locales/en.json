@@ -1541,5 +1541,6 @@
   "Downloading in the background. View progress in Share & receive.": "Downloading in the background. View progress in Share & receive.",
   "Synced devices": "Synced devices",
   "Original date": "Original date",
-  "Modified date": "Modified date"
+  "Modified date": "Modified date",
+  "{0} files delivered · {1} failed. You can retry the failed files.": "{0} files delivered · {1} failed. You can retry the failed files."
 }

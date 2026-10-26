@@ -250,7 +250,10 @@ is in the order asked, and one file that fails never fails the rest; a node with
 operations is asked one file at a time with `video_poster` and `network.preview`.
 A camera JPEG's own embedded preview is used when it is small enough, so only the first 64 KiB
 of the original is read; other photos are decoded whole, by FFmpeg or, if it is missing or
-fails, by the built-in decoder. Each thumbnail logs `source`, `ready`, bytes read and `ms`.
+fails, by the built-in decoder. A RAW photo (DNG, ARW, NEF, CR2, CR3, RAF, RW2, PEF and the other
+TIFF-based formats) never goes to FFmpeg: the built-in decoder scales the camera's embedded JPEG
+preview, reading the container's first 1 MiB and that preview only. CRW and X3F, and a RAW file
+without a usable preview, answer `unavailable`. Each thumbnail logs `source`, `ready`, bytes read and `ms`.
 The rest of this section describes the video case, which is queued the same way for
 photos of personal files.
 

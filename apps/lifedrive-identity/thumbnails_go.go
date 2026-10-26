@@ -1,8 +1,8 @@
 package main
 
 // FFmpeg is not an installed requirement of the node, so photos have a built-in
-// decoder: JPEG, PNG and GIF through the standard library. It is used when FFmpeg
-// is absent or fails on a photo. Videos, WebP and TIFF still need FFmpeg; without
+// decoder: JPEG, PNG and GIF through the standard library, and RAW through its
+// embedded JPEG preview. It is used when FFmpeg is absent or fails on a photo. Videos, WebP and TIFF still need FFmpeg; without
 // it the node answers "unavailable" and the phone decodes them itself.
 
 import (
@@ -23,7 +23,7 @@ const (
 
 // goDecodable names the photo formats this service can decode without FFmpeg.
 func goDecodable(format string) bool {
-	return format == "jpeg_pipe" || format == "png_pipe" || format == "gif"
+	return format == "jpeg_pipe" || format == "png_pipe" || format == "gif" || format == "raw"
 }
 
 // canMake reports whether this node can make a thumbnail for a format at all.

@@ -38,7 +38,8 @@ const (
 
 // thumbnailFormat names the FFmpeg demuxer for a file, chosen from its
 // extension rather than accepting playlists or arbitrary input protocols
-// disguised as media. Empty means no thumbnail can be made here: the client
+// disguised as media. "raw" is never given to FFmpeg: its embedded preview is used
+// (thumbnails_raw.go). Empty means no thumbnail can be made here: the client
 // falls back to its own decoder, which is the only path for formats such as HEIC.
 func thumbnailFormat(path string) (format string, image bool) {
 	switch strings.ToLower(filepath.Ext(path)) {
@@ -58,6 +59,9 @@ func thumbnailFormat(path string) (format string, image bool) {
 		return "gif", true
 	case ".tif", ".tiff":
 		return "tiff_pipe", true
+	case ".dng", ".arw", ".sr2", ".srf", ".cr2", ".cr3", ".nef", ".nrw", ".raf", ".orf", ".rw2", ".pef",
+		".srw", ".raw", ".rwl", ".3fr", ".fff", ".iiq", ".mos", ".kdc", ".dcr":
+		return "raw", true
 	}
 	return "", false
 }
@@ -241,6 +245,9 @@ func (p *posterCache) work() {
 func (p *posterCache) generate(job posterJob) ([]byte, int64, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
+	if job.format == "raw" {
+		return p.rawThumbnail(job)
+	}
 	orientation := 1
 	if job.image && job.format == "jpeg_pipe" {
 		// A camera JPEG usually carries its own small preview in the first 64 KiB. Use it,

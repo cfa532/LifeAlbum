@@ -30,6 +30,7 @@ import androidx.compose.material.icons.automirrored.outlined.*
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -594,7 +595,7 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
     val gridState = rememberLazyGridState()
     val listState = rememberLazyListState()
     var deleted by rememberSaveable(initialTrash) { mutableStateOf(initialTrash) }
-    var menu by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }; var sortMenu by remember { mutableStateOf(false) }
     var searchDialog by remember { mutableStateOf(false) }; var query by rememberSaveable { mutableStateOf("") }
     var contentMatches by remember { mutableStateOf<Set<String>>(emptySet()) }; var searching by remember { mutableStateOf(false) }; var skipped by remember { mutableIntStateOf(0) }
     var snapshotContents by remember { mutableStateOf(false) }
@@ -687,14 +688,8 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
             }
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, L("File options")) }
-                DropdownMenu(menu, { menu = false }) {
-                    if (!deleted) {
-                        DropdownMenuItem(text = { Text(L("Search")) }, onClick = { menu = false; searchDialog = true }, leadingIcon = { Icon(Icons.Outlined.Search, null) })
-                        HorizontalDivider()
-                    }
-                    // The same sectioning as iOS: bare sort rows, then view and
-                    // selection together, then the folder actions. Tapping the
-                    // row that already orders the list flips its direction.
+                // Tapping the row that already orders the list flips its direction.
+                DropdownMenu(sortMenu, { sortMenu = false }) {
                     listOf("Date" to Icons.Outlined.Schedule, "Original date" to Icons.Outlined.Event, "Name" to Icons.Outlined.SortByAlpha, "Size" to Icons.Outlined.Straighten, "Type" to Icons.Outlined.Category).forEach { (sort, icon) ->
                         DropdownMenuItem(text = { Text(L(if (sort == "Date") "Modified date" else if (sort == "Original date") "Date" else sort)) }, leadingIcon = { Icon(icon, null) },
                             trailingIcon = { if (fileSort.field == sort) Icon(if (fileSort.ascending) Icons.Outlined.ArrowUpward else Icons.Outlined.ArrowDownward, if (fileSort.ascending) L("Ascending") else L("Descending")) },
@@ -705,9 +700,20 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
                                 if (model.grid) gridState.requestScrollToItem(gridState.firstVisibleItemIndex, gridState.firstVisibleItemScrollOffset)
                                 else listState.requestScrollToItem(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
                                 model.chooseFileSort(path, area, deleted, sort)
-                                menu = false
+                                sortMenu = false
                             })
                     }
+                }
+                DropdownMenu(menu, { menu = false }) {
+                    if (!deleted) {
+                        DropdownMenuItem(text = { Text(L("Search")) }, onClick = { menu = false; searchDialog = true }, leadingIcon = { Icon(Icons.Outlined.Search, null) })
+                        HorizontalDivider()
+                    }
+                    // The same sectioning as iOS: Sort opens its own menu (iOS caps a menu's
+                    // height, so the five rows inline pushed the folder actions out of view
+                    // there), then view and selection together, then the folder actions.
+                    DropdownMenuItem(text = { Text(L("Sort")) }, leadingIcon = { Icon(Icons.AutoMirrored.Outlined.Sort, null) },
+                        trailingIcon = { Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null) }, onClick = { menu = false; sortMenu = true })
                     HorizontalDivider()
                     DropdownMenuItem(text = { Text(if (model.grid) L("List view") else L("Grid view")) },
                         leadingIcon = { Icon(if (model.grid) Icons.AutoMirrored.Outlined.List else Icons.Outlined.GridView, null) },
@@ -777,7 +783,11 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
         if (selecting) Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(if (chosen.isEmpty()) L("Select items") else L("{0} selected", chosen.size), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                IconButton(onClick = { chosen = if (visible.all { it.id in chosen }) emptySet() else visible.map { it.id }.toSet() }) { Icon(Icons.Outlined.SelectAll, L("Select all")) }
+                // An outline, filled and tinted only while everything is selected (tapping it then deselects), as on iOS.
+                val all = visible.isNotEmpty() && visible.all { it.id in chosen }
+                IconButton(onClick = { chosen = if (all) emptySet() else visible.map { it.id }.toSet() }) {
+                    if (all) Icon(Icons.Filled.SelectAll, L("Deselect all"), tint = MaterialTheme.colorScheme.primary) else Icon(Icons.Outlined.SelectAll, L("Select all"))
+                }
                 val ready = chosen.isNotEmpty() && !model.busy
                 val danger = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.error)
                 if (deleted) {

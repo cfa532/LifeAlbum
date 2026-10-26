@@ -414,19 +414,25 @@ struct FilesView: View {
                     Label(L("Search"), systemImage: "magnifyingglass")
                 }
                 Divider()
-                ForEach(AppModel.SortOrder.allCases) { order in
-                    Button {
-                        model.chooseSort(order, for: parentPath, area: area)
-                    } label: {
-                        HStack {
-                            Text(L(order.title))
-                            Spacer()
-                            if sortPreference.order == order {
-                                Image(systemName: sortPreference.ascending ? "arrow.up" : "arrow.down")
-                                    .accessibilityLabel(sortPreference.ascending ? L("Ascending") : L("Descending"))
+                // A submenu: iOS caps a menu's height, and five sort rows inline pushed the
+                // folder actions out of view. Android's menu opens the same submenu.
+                Menu {
+                    ForEach(AppModel.SortOrder.allCases) { order in
+                        Button {
+                            model.chooseSort(order, for: parentPath, area: area)
+                        } label: {
+                            HStack {
+                                Text(L(order.title))
+                                Spacer()
+                                if sortPreference.order == order {
+                                    Image(systemName: sortPreference.ascending ? "arrow.up" : "arrow.down")
+                                        .accessibilityLabel(sortPreference.ascending ? L("Ascending") : L("Descending"))
+                                }
                             }
                         }
                     }
+                } label: {
+                    Label(L("Sort"), systemImage: "arrow.up.arrow.down")
                 }
                 Divider()
                 Button {
@@ -743,14 +749,11 @@ struct FilesView: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                 Spacer()
-                // Where Android has it, with the same select-all glyph. It ticks every
-                // item that shows a tick box; one still being moved or uploaded
-                // cannot be ticked by hand either.
-                Button {
-                    let selectable = items.filter { !model.isChangingFile($0.path, area: area) }.map(\.id)
-                    chosen = chosen.isSuperset(of: selectable) ? [] : Set(selectable)
-                } label: { Image(systemName: "square.dashed.inset.filled") }
-                    .accessibilityLabel(L("Select all"))
+                // Where Android has it. It ticks every item that shows a tick box; one
+                // still being moved or uploaded cannot be ticked by hand either.
+                let selectable = items.filter { !model.isChangingFile($0.path, area: area) }.map(\.id)
+                let all = !selectable.isEmpty && chosen.isSuperset(of: selectable)
+                SelectAllButton(all: all) { chosen = all ? [] : Set(selectable) }
                 Group {
                     // A link covers one file or folder, so Share needs exactly one.
                     Button {
@@ -805,6 +808,22 @@ struct FilesView: View {
                 previewing = local
             }
         }
+    }
+}
+
+/// Select all in a selection bar, as Android draws it: an outline that the bar's other
+/// actions' tint does not reach, filled and tinted only while everything is selected,
+/// when tapping it deselects.
+private struct SelectAllButton: View {
+    let all: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: all ? "square.dashed.inset.filled" : "square.dashed")
+                .foregroundStyle(all ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+        }
+        .accessibilityLabel(all ? L("Deselect all") : L("Select all"))
     }
 }
 
@@ -2265,18 +2284,23 @@ struct TrashView: View {
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
-                    ForEach(AppModel.SortOrder.allCases) { order in
-                        Button {
-                            model.chooseSort(order, for: "/", area: area, deleted: true)
-                        } label: {
-                            HStack {
-                                Text(L(order.title))
-                                Spacer()
-                                if sortPreference.order == order {
-                                    Image(systemName: sortPreference.ascending ? "arrow.up" : "arrow.down")
+                    // A submenu, as in the Files menu.
+                    Menu {
+                        ForEach(AppModel.SortOrder.allCases) { order in
+                            Button {
+                                model.chooseSort(order, for: "/", area: area, deleted: true)
+                            } label: {
+                                HStack {
+                                    Text(L(order.title))
+                                    Spacer()
+                                    if sortPreference.order == order {
+                                        Image(systemName: sortPreference.ascending ? "arrow.up" : "arrow.down")
+                                    }
                                 }
                             }
                         }
+                    } label: {
+                        Label(L("Sort"), systemImage: "arrow.up.arrow.down")
                     }
                     Divider()
                     Button { gridView.toggle() } label: {
@@ -2340,11 +2364,8 @@ struct TrashView: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                 Spacer()
-                // The same select-all glyph as Android's selection bar.
-                Button {
-                    chosen = selected.count == items.count ? [] : Set(items.map(\.id))
-                } label: { Image(systemName: "square.dashed.inset.filled") }
-                    .accessibilityLabel(L("Select all"))
+                let all = !items.isEmpty && selected.count == items.count
+                SelectAllButton(all: all) { chosen = all ? [] : Set(items.map(\.id)) }
                 Group {
                     Button {
                         let snapshot = selected

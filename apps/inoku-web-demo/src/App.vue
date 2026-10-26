@@ -13,7 +13,7 @@ import { savedThumbnail, keepThumbnail } from "./thumbnailStorage";
 import { deleteFileBlob, getFileBlob, LIFEDRIVE_APP_ID, loadDriveState, putFileBlob, saveDriveState } from "./driveStorage";
 import { forgetHousehold, isNodeId, linkedNodeId, needsPlainHTTP, nodeUrl } from "./leitherRuntime";
 import { browserImageBlob, needsImageConversion } from "./imagePreview";
-import { CancelledUpload, confirmUploadCancellation, type UploadCancellationTicket, type UploadCancellationResult, fetchNodeFile, copyBackupToFiles, copyOnLeither, createShareOnLeither, fileContentUrl, uploadOverLink, openShare as resolveShareToken, openShareOnNode, shareContentUrl, createFolderOnLeither, getLeitherHealth, getNodeName, getOwnerProfile, getStorageSettings, LEITHER_NODE_URL, listLeitherObjects, searchLeither, listLeitherTrash, listSharesOnLeither, moveOnLeither, pinSharedFile, purgeOnLeither, readFromLeither, restoreOnLeither, revokeShareOnLeither, setOwnerProfile, setStorageMax, trashOnLeither, videoPoster, type RemoteObject, type ShareRecordRemote, type StorageArea, type StorageSettings, uploadProfileAvatar, uploadToLeither, randomId, listPendingDeliveries, acceptPendingDelivery, rejectPendingDelivery, type PendingDelivery } from "./leitherClient";
+import { CancelledUpload, confirmUploadCancellation, type UploadCancellationTicket, type UploadCancellationResult, fetchNodeFile, copyBackupToFiles, copyOnLeither, createShareOnLeither, fileContentUrl, uploadOverLink, openShare as resolveShareToken, openShareOnNode, shareContentUrl, createFolderOnLeither, getLeitherHealth, getNodeName, getOwnerProfile, getStorageSettings, LEITHER_NODE_URL, listLeitherObjects, searchLeither, listLeitherTrash, listSharesOnLeither, moveOnLeither, pinSharedFile, purgeOnLeither, readFromLeither, restoreOnLeither, revokeShareOnLeither, setOwnerProfile, setStorageMax, trashOnLeither, videoPoster, fileThumbnail, type RemoteObject, type ShareRecordRemote, type StorageArea, type StorageSettings, uploadProfileAvatar, uploadToLeither, randomId, listPendingDeliveries, acceptPendingDelivery, rejectPendingDelivery, type PendingDelivery } from "./leitherClient";
 import { beginBrowserPairing, finishBrowserPairing, forgetHouseholdDevice, householdBinding, householdCall, loadHousehold, HouseholdSessionEnded, householdGeneration, householdScope, ContentChanged, startNodeConnection, type HouseholdBinding } from "./householdClient";
 import { finishOpenTrace, traceStep } from "./openTrace";
 import { defaultBrowserName } from "./browserName";
@@ -449,28 +449,33 @@ async function refreshThumbnails(){
     if(run!==thumbnailRun)return;
     if(blob){releaseObjectUrl(thumbnailUrls.value[item.id]??"");thumbnailUrls.value[item.id]=URL.createObjectURL(blob);restored.add(item.id)}
   }
-  // Restore saved covers before asking the node for missing ones.
-  for(const item of visible.filter(item=>item.kind==="image"&&!restored.has(item.id))){
-    if(run!==thumbnailRun)return;
-    try{const url=await displayContentUrl(remoteObjects.value[item.remoteId!]);if(run!==thumbnailRun){releaseObjectUrl(url);return}releaseObjectUrl(thumbnailUrls.value[item.id]??"");thumbnailUrls.value[item.id]=url;void keepThumbnail(keys.get(item.id)!,url)}catch{/* the file icon stays */}
-  }
-  // A video's cover is drawn by the node, never by downloading the video here.
-  // The node answers "pending" while it makes one; ask again after the delay it
-  // names, a few rounds, while this page of covers is still the one shown.
-  let waiting=visible.filter(item=>item.kind==="video"&&!restored.has(item.id));
+  // Restore saved covers before asking the node for missing ones. Photos and videos ask the
+  // node first, together, as the phones do: one small reply per cover, made from the photo's
+  // embedded preview where it has one (a RAW's too). The node answers "pending" while it
+  // makes one; ask again after the delay it names, a few rounds, while this page of covers
+  // is still the one shown.
+  const decodeHere:Item[]=[];
+  let waiting=visible.filter(item=>!restored.has(item.id));
   for(let round=0;round<4&&waiting.length;round++){
     const still:Item[]=[];let delay=3;
-    for(const item of waiting){
-      if(run!==thumbnailRun)return;
+    await Promise.all(waiting.map(async item=>{
       try{
-        const poster=await videoPoster(remoteObjects.value[item.remoteId!]);
+        const cover=await fileThumbnail(remoteObjects.value[item.remoteId!]);
         if(run!==thumbnailRun)return;
-        if(poster.status==="ready"&&poster.bytes){thumbnailUrls.value[item.id]=`data:${poster.media_type||"image/jpeg"};base64,${poster.bytes}`;void keepThumbnail(keys.get(item.id)!,thumbnailUrls.value[item.id]!)}
-        else if(poster.status==="pending"){still.push(item);delay=Math.max(delay,Number(poster.retry_after)||3)}
-      }catch{/* the video icon stays */}
-    }
+        if(cover.status==="ready"){releaseObjectUrl(thumbnailUrls.value[item.id]??"");thumbnailUrls.value[item.id]=cover.url;void keepThumbnail(keys.get(item.id)!,cover.url)}
+        else if(cover.status==="pending"){still.push(item);delay=Math.max(delay,cover.retryAfter)}
+        else if(item.kind==="image")decodeHere.push(item);
+      }catch{if(item.kind==="image")decodeHere.push(item)}
+    }));
+    if(run!==thumbnailRun)return;
     waiting=still;
-    if(waiting.length)await new Promise(resolve=>window.setTimeout(resolve,Math.min(30,delay)*1000));
+    if(waiting.length&&round<3)await new Promise(resolve=>window.setTimeout(resolve,Math.min(30,delay)*1000));
+  }
+  // Only a photo the node could not draw is read whole and decoded in the browser. A video's
+  // cover is never made by downloading the video here.
+  for(const item of [...decodeHere,...waiting.filter(item=>item.kind==="image")]){
+    if(run!==thumbnailRun)return;
+    try{const url=await displayContentUrl(remoteObjects.value[item.remoteId!]);if(run!==thumbnailRun){releaseObjectUrl(url);return}releaseObjectUrl(thumbnailUrls.value[item.id]??"");thumbnailUrls.value[item.id]=url;void keepThumbnail(keys.get(item.id)!,url)}catch{/* the file icon stays */}
   }
 }
 function releaseObjectUrl(url:string){if(url.startsWith("blob:"))URL.revokeObjectURL(url)}

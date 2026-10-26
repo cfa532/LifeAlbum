@@ -4,6 +4,7 @@ import hprose from "hprose-html5";
 import { LIFEDRIVE_APP_ID, LIFEDRIVE_APP_VERSION, LEITHER_NODE_URL, locateNode, nodeUrl, useNode, requireLeitherRuntime } from "./leitherRuntime";
 import { householdCall, householdFile, householdGeneration, householdScope, ContentChanged } from "./householdClient";
 import { sha256 } from "@noble/hashes/sha2.js";
+import { parseNodeThumbnail, requestThumbnail, type NodeThumbnail } from "./thumbnails";
 
 const API_VERSION = "v1";
 
@@ -754,6 +755,15 @@ export type VideoPoster = { status: string; bytes?: string; media_type?: string;
 
 export async function videoPoster(object: RemoteObject, area: StorageArea = "files") {
   return run<VideoPoster>("video_poster", { path: object.path, content_id: object.content_id ?? "", storage_area: area });
+}
+
+// The node's cover for a photo or video, asked together with the other covers on screen
+// (the phones' "thumbnails" request); a node without it is asked one file at a time.
+export function fileThumbnail(object: RemoteObject, area: StorageArea = "files"): Promise<NodeThumbnail> {
+  const items = (list: { path: string; contentID: string }[]) => JSON.stringify(list.map(item => ({ path: item.path, content_id: item.contentID })));
+  return requestThumbnail(`files:${householdScope()}:${householdGeneration()}:${area}`, { path: object.path, contentID: object.content_id ?? "" },
+    async list => (await run<{ thumbnails?: never[] }>("thumbnails", { items: items(list), storage_area: area })).thumbnails ?? [],
+    async item => parseNodeThumbnail(await run<VideoPoster>("video_poster", { path: item.path, content_id: item.contentID, storage_area: area })));
 }
 
 export async function copyBackupToFiles(sourcePath: string, destinationParent: string, name: string) {

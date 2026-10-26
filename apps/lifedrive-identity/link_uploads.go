@@ -35,6 +35,9 @@ const (
 	// can be picked up again the next day.
 	linkUploadIdleSeconds = 24 * 60 * 60
 	maxLinkUploads        = 16
+	// When every slot is taken, a transfer idle this long gives its slot to a new file. Longer than the
+	// browser's whole retry backoff, so a transfer that is still being sent is never the one released.
+	linkUploadEvictIdleSeconds = 60
 	// A delivery nobody keeps or discards is discarded after this long.
 	deliveryRetentionSeconds = 30 * 24 * 60 * 60
 )
@@ -249,7 +252,7 @@ func (s *service) linkUploadBegin(owner *user, r *managedShare, viewer string, v
 	if r.Uploads >= r.MaxViewers {
 		return nil, linkFailure("lifedrive.share.exhausted", nil)
 	}
-	if len(s.state.LinkUploads) >= maxLinkUploads {
+	if len(s.state.LinkUploads) >= maxLinkUploads && !s.evictIdleLinkUpload() {
 		return nil, linkFailure("lifedrive.upload.begin_failed", nil)
 	}
 	// The staging object is the same one a device upload uses. Its target is
@@ -315,8 +318,10 @@ func (s *service) transfer(r *managedShare, viewer, id string) (linkUpload, erro
 	if !ok || up.Token != r.Token || up.Viewer != digest(viewer) {
 		return linkUpload{}, linkFailure("lifedrive.upload.expired", nil)
 	}
+	// A call still running for this transfer is temporary, not a bad chunk: the
+	// browser waits it out instead of failing the file.
 	if up.Busy {
-		return linkUpload{}, linkFailure("lifedrive.request.invalid_chunk", nil)
+		return linkUpload{}, linkFailure("lifedrive.upload.busy", nil)
 	}
 	return up, nil
 }
@@ -494,25 +499,54 @@ func (s *service) expireLinkUploads() {
 		}
 		delete(s.state.LinkUploads, id)
 		removed = true
-		record := s.state.Shares[up.Token]
-		if record == nil {
-			continue
-		}
-		account := s.state.Users[record.UserID]
-		if account == nil {
-			continue
-		}
-		owner, err := storageUser(account, "files")
-		if err != nil {
-			continue
-		}
-		go func(owner *user, up linkUpload) {
-			_, _ = s.runtime.entry(owner, "upload_abort", map[string]string{"upload_id": up.Handle, "scratch_mid": up.Scratch}, nil)
-		}(owner, up)
+		s.releaseLinkUpload(up)
 	}
 	if removed {
 		_ = s.save()
 	}
+}
+
+// Caller holds s.mu, with every slot taken. A transfer whose sender stopped keeps its slot for
+// linkUploadIdleSeconds so it can resume, but that must not refuse new files on every link for a
+// day: the least recently written idle transfer gives up its slot. Its sender, if they come back,
+// is told the transfer expired and the browser starts that file again.
+func (s *service) evictIdleLinkUpload() bool {
+	victim, oldest := "", int64(0)
+	for id, up := range s.state.LinkUploads {
+		lastWrite := up.Expires - linkUploadIdleSeconds
+		if up.Busy || now()-lastWrite < linkUploadEvictIdleSeconds {
+			continue
+		}
+		if victim == "" || up.Expires < oldest {
+			victim, oldest = id, up.Expires
+		}
+	}
+	if victim == "" {
+		return false
+	}
+	up := s.state.LinkUploads[victim]
+	delete(s.state.LinkUploads, victim)
+	s.releaseLinkUpload(up)
+	return s.save() == nil
+}
+
+// Caller holds s.mu. Aborts a removed transfer's staging object in the background.
+func (s *service) releaseLinkUpload(up linkUpload) {
+	record := s.state.Shares[up.Token]
+	if record == nil {
+		return
+	}
+	account := s.state.Users[record.UserID]
+	if account == nil {
+		return
+	}
+	owner, err := storageUser(account, "files")
+	if err != nil {
+		return
+	}
+	go func(owner *user, up linkUpload) {
+		_, _ = s.runtime.entry(owner, "upload_abort", map[string]string{"upload_id": up.Handle, "scratch_mid": up.Scratch}, nil)
+	}(owner, up)
 }
 
 // Caller holds s.mu. A delivery is discarded exactly as the owner's Discard does,

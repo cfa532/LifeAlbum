@@ -516,29 +516,40 @@ export async function uploadOverLink(
   hash.update(new Uint8Array(await file.slice(Math.max(65536,file.size-65536)).arrayBuffer()));
   const key = Array.from(hash.digest(),byte=>byte.toString(16).padStart(2,"0")).join("");
   const maxRetries = 4;
+  // "Busy" means the node is still running an earlier call for this file, typically a save that
+  // outlasted this browser's wait. That call finishes, so it is waited out for as long as one call
+  // may take (the 600 s RPC timeout) instead of spending the few retries on it.
+  const busyPollMs = 5000, busyLimitMs = 600000;
+  let busySince = 0;
   let ticket: UploadCancellationTicket | undefined;
   const trackedLifecycle: UploadLifecycle = {...lifecycle, checkpoint: value => {
     ticket = value;
     lifecycle.checkpoint?.(value);
   }};
+  const pause = (ms:number) => new Promise<void>((resolve,reject)=>{
+    const stop=()=>{clearTimeout(timer);reject(signal?.reason)};
+    const timer=setTimeout(()=>{signal?.removeEventListener("abort",stop);resolve()},ms);
+    signal?.addEventListener("abort",stop,{once:true});
+    if(signal?.aborted)stop();
+  });
   try {
-    for(let attempt=0;;attempt++) {
+    for(let attempt=0;;) {
       signal?.throwIfAborted();
       try { return await uploadOverLinkAttempt(file,token,password,onProgress,signal,trackedLifecycle,dir,key); }
       catch(error) {
         const code=error instanceof Error?error.message:"";
+        if(!signal?.aborted && error instanceof LinkUploadInterrupted && code==="lifedrive.upload.busy") {
+          busySince ||= Date.now();
+          if(Date.now()-busySince<busyLimitMs){await pause(busyPollMs);continue}
+        } else busySince=0;
         // Retry temporary failures, including begin failures before a handle is
         // returned. The stable file key recovers staged bytes or a saved receipt.
         if(signal?.aborted || !(error instanceof LinkUploadInterrupted) || !error.resumable || attempt>=maxRetries ||
           /too_large|exhausted|password|share\.expired|not_found|invalid_upload|invalid_chunk|invalid_completion|invalid_offset|invalid_token|already_sent/.test(code) ||
           /^(?!408:|429:)4\d\d:/.test(code))throw error;
         lifecycle.retrying?.(attempt+1,maxRetries);
-        await new Promise<void>((resolve,reject)=>{
-          const stop=()=>{clearTimeout(timer);reject(signal?.reason)};
-          const timer=setTimeout(()=>{signal?.removeEventListener("abort",stop);resolve()},1000*2**attempt);
-          signal?.addEventListener("abort",stop,{once:true});
-          if(signal?.aborted)stop();
-        });
+        await pause(1000*2**attempt);
+        attempt++;
       }
     }
   } catch(error) {

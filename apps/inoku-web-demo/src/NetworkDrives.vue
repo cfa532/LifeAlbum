@@ -153,7 +153,6 @@ async function loadThumbnails(mine: number) {
 }
 function openDrive(next: NetworkDrive) { drive.value = next; path.value = "/"; thumbs.value = {}; void loadFolder(); }
 function navigate(next: string) { path.value = next; void loadFolder(); }
-function leave() { clearSelection();run++; drive.value = null; entries.value = []; thumbs.value = {}; closePreview(); forgetKept(); void loadDrives(); }
 watch([pageSize,sortBy,ascending],()=>{page.value=1});
 watch([page, pageSize, sortBy, ascending], () => { void loadThumbnails(run); });
 
@@ -238,7 +237,6 @@ onBeforeUnmount(() => { if(entryClickTimer)clearTimeout(entryClickTimer);documen
         <h1>{{ drive ? drive.name : t("Network drives") }}</h1>
         <span class="network-read-only">{{ t("Read only") }}</span>
       </div>
-      <button v-if="drive" :disabled="batchBusy||!!busy" class="secondary-button" @click="leave">{{ t("Network drives") }}</button>
     </div>
     <p v-if="busy" class="field-help" role="status">{{ busy }} <button v-if="downloadTask" class="icon-button" :aria-label="t('Cancel')" :title="t('Cancel')" @click="downloadTask.abort()"><X :size="18" aria-hidden="true"/></button></p>
 

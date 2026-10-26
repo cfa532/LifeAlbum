@@ -134,7 +134,7 @@ const ownerMid=ref("");
 const storageSettings=ref<StorageSettings|null>(null),storageLimitGb=ref(""),storageBusy=ref(false),storageSaving=ref(false),storageError=ref(""),storageRestartRequired=ref(false);
 const profile=ref<UserProfile|null>(demoMode&&ownerSession.value?profiles.value[ownerSession.value.uid]??null:null),profileSaving=ref(false),profileSavePending=ref(false),profileSaveError=ref("");
 
-const activeView=ref<View>("files"), folderId=ref<string|null>(null), viewMode=ref<"grid"|"list">("grid"), sortBy=ref("Recently modified"), sortAscending=ref(false);
+const activeView=ref<View>("files"), networkVisit=ref(0), folderId=ref<string|null>(null), viewMode=ref<"grid"|"list">("grid"), sortBy=ref("Recently modified"), sortAscending=ref(false);
 const requestedFilePage=ref(1), filePageSize=ref(50), filesHeading=ref<HTMLElement|null>(null);
 const folderLoading=ref(false), folderLoadError=ref(""), searchLoading=ref(false), folderChoicesLoading=ref(false);
 let folderListingRun=0, searchListingRun=0, folderChoicesRun=0, trashListingRun=0;
@@ -293,7 +293,8 @@ watch([activeView,folderId],([view],[previousView])=>{
 watch(modal,value=>{if(value==="move"||value==="batchMove")void loadFolderChoices()});
 function closeFloatingMenus(){filesContextMenu.value=null;menuId.value=null;transferMenuId.value=null;addMenu.value=false}
 function clearSelection(){selectionMode.value=false;selectedIds.value=new Set()}
-function go(view:View){activeView.value=view;selected.value=null;if(view!=="files")clearSelection();closeFloatingMenus();mobileMenu.value=false;if(view==="settings"){void loadStorageSettings();void loadDevices()}if(view==="synced")showSyncedApps();if(view==="sharing"){void loadShares();void loadPendingDeliveries()}}
+// The sidebar is the way back from an open network drive: each visit starts at the drive list.
+function go(view:View){activeView.value=view;if(view==="network")networkVisit.value++;selected.value=null;if(view!=="files")clearSelection();closeFloatingMenus();mobileMenu.value=false;if(view==="settings"){void loadStorageSettings();void loadDevices()}if(view==="synced")showSyncedApps();if(view==="sharing"){void loadShares();void loadPendingDeliveries()}}
 function goHome(){clearSelection();requestedFilePage.value=1;folderId.value=null;go("files")}
 function accent(kind:Kind){return kind==="folder"?"folder-new":kind==="image"?"memory-garden":kind==="audio"?"memory-audio":"memory-document"}
 function notify(message:string,duration=3400){toast.value=message;if(toastTimer)clearTimeout(toastTimer);toastTimer=window.setTimeout(()=>toast.value="",duration)}
@@ -2043,7 +2044,7 @@ provide("lifedrive-app", {
         </section>
         <SearchView v-else-if="activeView==='search'"/>
         <TransfersView v-else-if="activeView==='transfers'"/>
-        <NetworkDrives v-else-if="activeView==='network'" @notify="notify" @copy="copyNetworkItems" @share="openNetworkShare"/>
+        <NetworkDrives v-else-if="activeView==='network'" :key="networkVisit" @notify="notify" @copy="copyNetworkItems" @share="openNetworkShare"/>
         <SyncedView v-else-if="activeView==='synced'"/>
         <SharingView v-else-if="activeView==='sharing'"/>
         <TrashView v-else-if="activeView==='trash'"/>

@@ -144,7 +144,6 @@ import java.util.Date
         onLongClick = if (!node.isNullOrBlank()) {{
             model.context.getSystemService(ClipboardManager::class.java)
                 .setPrimaryClip(ClipData.newPlainText(L("Node"), node))
-            model.toast = L("Copied")
         }} else null)
 }
 

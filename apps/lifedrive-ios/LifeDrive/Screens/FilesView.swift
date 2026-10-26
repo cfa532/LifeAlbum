@@ -727,26 +727,7 @@ struct FilesView: View {
     /// sits on the cover itself. A stroked shape over a filled one keeps the
     /// edge under the tick as well, where the symbol pair had none.
     private func box(for object: DriveObject) -> some View {
-        let ticked = chosen.contains(object.id)
-        return Button {
-            if ticked { chosen.remove(object.id) } else { chosen.insert(object.id) }
-        } label: {
-            RoundedRectangle(cornerRadius: 5)
-                .fill(ticked ? Color.accentColor : Color(.systemBackground).opacity(0.9))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 5)
-                        .strokeBorder(ticked ? Color.accentColor : Color.secondary, lineWidth: 1.5)
-                }
-                .overlay {
-                    if ticked {
-                        Image(systemName: "checkmark")
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundStyle(.white)
-                    }
-                }
-                .frame(width: 22, height: 22)
-        }
-        .buttonStyle(.plain)
+        SelectionBox(chosen: $chosen, id: object.id)
     }
 
     /// What the bar acts on, in the order the folder shows them rather than the
@@ -815,6 +796,35 @@ struct FilesView: View {
                 previewing = local
             }
         }
+    }
+}
+
+/// The tick box a folder and both trash areas show beside an item while selecting.
+private struct SelectionBox: View {
+    @Binding var chosen: Set<String>
+    let id: String
+
+    var body: some View {
+        let ticked = chosen.contains(id)
+        Button {
+            if ticked { chosen.remove(id) } else { chosen.insert(id) }
+        } label: {
+            RoundedRectangle(cornerRadius: 5)
+                .fill(ticked ? Color.accentColor : Color(.systemBackground).opacity(0.9))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 5)
+                        .strokeBorder(ticked ? Color.accentColor : Color.secondary, lineWidth: 1.5)
+                }
+                .overlay {
+                    if ticked {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(.white)
+                    }
+                }
+                .frame(width: 22, height: 22)
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -2139,7 +2149,18 @@ struct TrashView: View {
     @EnvironmentObject private var model: AppModel
     @State private var confirmingEmpty = false
     @State private var confirmedItems: [DriveObject] = []
+    /// The confirmation covers a selection rather than the whole trash.
+    @State private var deletingSelection = false
     @State private var emptying = false
+    @State private var selecting = false
+    @State private var chosen: Set<String> = []
+    /// One item awaiting permanent deletion, confirmed as on Android.
+    @State private var purging: DriveObject?
+    @State private var previewing: URL?
+    @State private var viewing: MediaGallerySession?
+    @State private var viewerSelectionID: String?
+    /// A viewer action that runs once the full-screen cover has closed.
+    @State private var viewerAction: (() -> Void)?
     @AppStorage("lifedrive.files.grid") private var gridView = true
 
     private var title: String { backups ? L("Backup Trash") : L("Files Trash") }
@@ -2156,17 +2177,22 @@ struct TrashView: View {
     var body: some View {
         Group {
             if items.isEmpty {
-                ContentUnavailableView(L("Trash is empty"), systemImage: "trash")
+                ContentUnavailableView(L("Trash is empty"), systemImage: "trash",
+                                       description: Text(L("Deleted items will appear here.")))
             } else if gridView {
                 ScrollView {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 14, alignment: .top)], spacing: 16) {
                         ForEach(items) { object in
-                            FileItemLabel(object: object, grid: true, location: object.originalPath)
-                                .contextMenu { actions(for: object) }
-                                .accessibilityElement(children: .combine)
-                                .accessibilityAction(named: L("Restore")) { Task { await model.restore(object) } }
-                                .accessibilityAction(named: L("Delete for good")) { Task { await model.purge(object) } }
-                                .disabled(model.isChangingFile(object.path, area: backups ? .backup("/") : .files))
+                            ZStack(alignment: .topTrailing) {
+                                FileItemLabel(object: object, grid: true, location: object.originalPath)
+                                    .onTapGesture { if selecting { toggle(object) } else { open(object) } }
+                                    .contextMenu { if !selecting { actions(for: object) } }
+                                    .accessibilityElement(children: .combine)
+                                    .accessibilityAction(named: L("Restore")) { Task { await model.restore(object) } }
+                                    .accessibilityAction(named: L("Delete permanently")) { purging = object }
+                                if selecting { SelectionBox(chosen: $chosen, id: object.id).padding(6) }
+                            }
+                            .disabled(model.isChangingFile(object.path, area: backups ? .backup("/") : .files))
                         }
                     }
                     .padding(.horizontal, 16)
@@ -2175,18 +2201,59 @@ struct TrashView: View {
             } else {
                 List {
                     ForEach(items) { object in
-                        FileItemLabel(object: object, grid: false, location: object.originalPath)
-                            .contextMenu { actions(for: object) }
-                            .swipeActions(edge: .trailing) { actions(for: object) }
-                            .disabled(model.isChangingFile(object.path, area: backups ? .backup("/") : .files))
+                        HStack(spacing: 12) {
+                            FileItemLabel(object: object, grid: false, location: object.originalPath)
+                                .onTapGesture { if selecting { toggle(object) } else { open(object) } }
+                            if selecting { SelectionBox(chosen: $chosen, id: object.id) }
+                        }
+                        .contextMenu { if !selecting { actions(for: object) } }
+                        .swipeActions(edge: .trailing) { if !selecting { actions(for: object) } }
+                        .disabled(model.isChangingFile(object.path, area: backups ? .backup("/") : .files))
                     }
                 }
                 .listStyle(.plain)
             }
         }
         .disabled(model.busy)
+        // As in a folder: its own bar above the floating tabs, not a bottomBar toolbar.
+        .safeAreaInset(edge: .bottom) { selectionBar }
+        .onChange(of: items.map(\.id)) { _, ids in chosen.formIntersection(ids) }
+        .quickLookPreview($previewing)
+        .fullScreenCover(item: $viewing, onDismiss: {
+            let action = viewerAction
+            viewerAction = nil
+            action?()
+        }) { session in
+            MediaGalleryScreen(session: session, selectionID: $viewerSelectionID) { item in
+                guard case .file(let object) = item, !model.isChangingFile(object.path, area: area) else { return [] }
+                // The trash's own actions, run after the cover closes as in a folder.
+                return [
+                    FileItemMenuAction(id: "restore", title: L("Restore"), icon: "arrow.uturn.backward") {
+                        viewerAction = { Task { await model.restore(object) } }
+                        viewing = nil
+                    },
+                    FileItemMenuAction(id: "purge", title: L("Delete permanently"), icon: "trash.slash", destructive: true) {
+                        viewerAction = { purging = object }
+                        viewing = nil
+                    }
+                ]
+            }
+            .presentationBackground(.clear)
+        }
         .navigationTitle(title)
         .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                if emptying {
+                    ProgressView().accessibilityLabel(L("Emptying {0}", title))
+                } else {
+                    Button(L("Empty Trash"), role: .destructive) {
+                        confirmedItems = items
+                        deletingSelection = false
+                        confirmingEmpty = true
+                    }
+                    .disabled(items.isEmpty || model.busy || selecting)
+                }
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     ForEach(AppModel.SortOrder.allCases) { order in
@@ -2207,26 +2274,26 @@ struct TrashView: View {
                         Label(gridView ? L("List view") : L("Grid view"),
                               systemImage: gridView ? "list.bullet" : "square.grid.2x2")
                     }
+                    Button { selecting = true } label: { Label(L("Select"), systemImage: "checkmark.square") }
+                        .disabled(items.isEmpty)
                 } label: {
                     Image(systemName: "ellipsis.circle")
                         .accessibilityLabel(L("File options"))
                 }
             }
-            ToolbarItem(placement: .topBarTrailing) {
-                if emptying {
-                    ProgressView().accessibilityLabel(L("Emptying {0}", title))
-                } else {
-                    Button(L("Empty Trash"), role: .destructive) {
-                        confirmedItems = items
-                        confirmingEmpty = true
-                    }
-                    .disabled(items.isEmpty || model.busy)
-                }
-            }
         }
-        .confirmationDialog(L("Empty {0}?", title), isPresented: $confirmingEmpty, titleVisibility: .visible) {
+        .confirmationDialog(L("Delete permanently"), isPresented: Binding(get: { purging != nil }, set: { if !$0 { purging = nil } }),
+                            titleVisibility: .visible, presenting: purging) { object in
+            Button(L("Delete permanently"), role: .destructive) { Task { await model.purge(object) } }
+            Button(L("Cancel"), role: .cancel) {}
+        } message: { object in
+            Text(L("Permanently delete {0}? This cannot be undone.", object.displayName))
+        }
+        .confirmationDialog(deletingSelection ? L("Delete permanently") : L("Empty {0}?", title),
+                            isPresented: $confirmingEmpty, titleVisibility: .visible) {
             Button(L("Delete {0} item{1}", confirmedItems.count, confirmedItems.count == 1 ? "" : "s"), role: .destructive) {
                 let snapshot = confirmedItems
+                if deletingSelection { endSelection() }
                 emptying = true
                 Task {
                     await model.emptyTrash(snapshot, backups: backups)
@@ -2244,14 +2311,78 @@ struct TrashView: View {
         }
     }
 
+    /// What the bar acts on, in the order the trash shows them.
+    private var selected: [DriveObject] { items.filter { chosen.contains($0.id) } }
+
+    private func toggle(_ object: DriveObject) {
+        if chosen.contains(object.id) { chosen.remove(object.id) } else { chosen.insert(object.id) }
+    }
+
+    private func endSelection() {
+        selecting = false
+        chosen = []
+    }
+
+    @ViewBuilder
+    private var selectionBar: some View {
+        if selecting {
+            HStack(spacing: 22) {
+                Text(selected.isEmpty ? L("Select items") : L("{0} selected", selected.count))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button {
+                    chosen = selected.count == items.count ? [] : Set(items.map(\.id))
+                } label: { Image(systemName: "checklist") }
+                    .accessibilityLabel(L("Select all"))
+                Group {
+                    Button {
+                        let snapshot = selected
+                        endSelection()
+                        Task { await model.restore(snapshot) }
+                    } label: { Image(systemName: "arrow.uturn.backward") }
+                        .accessibilityLabel(L("Restore"))
+                    // Emptying the trash and deleting a selection share the
+                    // confirmation and the delete-exactly-these snapshot.
+                    Button(role: .destructive) {
+                        confirmedItems = selected
+                        deletingSelection = true
+                        confirmingEmpty = true
+                    } label: { Image(systemName: "trash.slash") }
+                        .accessibilityLabel(L("Delete permanently"))
+                }
+                .disabled(selected.isEmpty || model.busy)
+                Button(L("Done")) { endSelection() }
+                    .font(.body.weight(.medium))
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
+            .background(.bar)
+        }
+    }
+
+    /// Photos and videos open in the shared viewer; other files in Quick Look.
+    /// Both read the trashed copy itself (DriveObject.readPath).
+    private func open(_ object: DriveObject) {
+        guard !object.isFolder else { return }
+        if object.previewKind == "image" || object.previewKind == "video" {
+            viewerSelectionID = object.id
+            viewing = MediaGallerySession(initial: object, items: items.filter { !$0.isFolder && ($0.previewKind == "image" || $0.previewKind == "video") })
+        } else {
+            Task { previewing = await model.localCopy(of: object) }
+        }
+    }
+
+    /// Restore first, as on Android; it is also the full-swipe action, so a
+    /// long swipe can no longer delete permanently without a confirmation.
     @ViewBuilder
     private func actions(for object: DriveObject) -> some View {
-        Button(role: .destructive) { Task { await model.purge(object) } } label: {
-            Label(L("Delete for good"), systemImage: "trash.slash")
-        }
         Button { Task { await model.restore(object) } } label: {
             Label(L("Restore"), systemImage: "arrow.uturn.backward")
         }.tint(.green)
+        Button(role: .destructive) { purging = object } label: {
+            Label(L("Delete permanently"), systemImage: "trash.slash")
+        }
     }
 }
 

@@ -247,9 +247,8 @@ class NetworkDownloadWorker(context: Context, parameters: WorkerParameters) : Co
                 NetworkDownloads.update(context, account, job) { it.put("state", "complete") }
             }
             val saved = if (record.optBoolean("toDevice")) L("Saved {0} to {1}", item.name, "Downloads/LifeDrive") else L("Saved {0}", item.name)
+            // One notice per finished download: the in-app one. Failures below also go to the tray.
             TransferNotices.add(context, account, job, saved)
-            runCatching { notifications.notify(notificationID xor 0x40000000,
-                NetworkDownloads.notification(context, account, job, item.name, saved)) }
             Result.success()
         } catch (e: CancellationException) {
             if (NetworkDownloads.job(context, account, job)?.optString("state") == "cancelled") NetworkDownloads.discardPending(context, job)

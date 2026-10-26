@@ -1542,5 +1542,17 @@
   "Synced devices": "已同步裝置",
   "Original date": "原始日期",
   "Modified date": "修改日期",
-  "{0} files delivered · {1} failed. You can retry the failed files.": "已傳送 {0} 個檔案 · {1} 個失敗。你可以重試失敗的檔案。"
+  "{0} files delivered · {1} failed. You can retry the failed files.": "已傳送 {0} 個檔案 · {1} 個失敗。你可以重試失敗的檔案。",
+  "Deselect all": "取消全選",
+  "{0} of {1} items restored.": "已復原 {0} / {1} 個項目。",
+  "Deleting items from Trash…": "正在從垃圾桶刪除項目…",
+  "Keep LifeDrive open. Background deleting is unavailable right now.": "請保持樂盤開啟。目前無法在背景刪除。",
+  "Waiting for iOS to allow background deleting.": "正在等待 iOS 允許背景刪除。",
+  "Deleting in the background needs iOS 26 or later. Keep LifeDrive open on this iPhone.": "背景刪除需要 iOS 26 或更新版本。請在此 iPhone 上保持樂盤開啟。",
+  "Emptying Trash stopped": "已停止清空垃圾桶",
+  "The remaining items are still in Trash.": "其餘項目仍在垃圾桶中。",
+  "Keep LifeDrive open. Background changes are unavailable right now.": "請保持樂盤開啟。目前無法在背景進行變更。",
+  "Waiting for iOS to allow background changes.": "正在等待 iOS 允許背景變更。",
+  "Background changes need iOS 26 or later. Keep LifeDrive open on this iPhone.": "背景變更需要 iOS 26 或更新版本。請在此 iPhone 上保持樂盤開啟。",
+  "Stopped. The remaining items were not changed.": "已停止。其餘項目未變更。"
 }

@@ -11,6 +11,7 @@ import uk.inoku.lifedrive.platform.Uploads
 import uk.inoku.lifedrive.platform.Backups
 import uk.inoku.lifedrive.platform.AppUpdater
 import uk.inoku.lifedrive.platform.FileCopies
+import uk.inoku.lifedrive.platform.DriveChanges
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.sync.Mutex
@@ -760,7 +761,8 @@ class AppModel(val context: Context) {
         if (area == "backups") { if (deleted) backupTrash = values else backups = values } else { if (deleted) trash = values else objects = values }
     }
     private fun objectExpectation(item: DriveObject?): Map<String,String> = if (item?.raw?.has("revision") == true) mapOf("logical_id" to item.raw.getString("logical_id"), "expected_revision" to item.raw.getString("revision")) else emptyMap()
-    /** A short notice stays visible above a full-screen viewer without blocking it. */
+    /** A short notice stays visible above a full-screen viewer without blocking it.
+     *  Android shows nothing of its own when a background copy or download starts. */
     fun showTransferStarted(text: String) {
         if (!isForeground) return
         if (mediaPreview != null) android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_LONG).show()
@@ -831,28 +833,40 @@ class AppModel(val context: Context) {
         if (action == "Copy" || action == "Copy to Files") {
             items.filter { item -> items.none { it.folder && it.id != item.id && item.path.startsWith(it.path + "/") } }
                 .forEach { copyToFiles(it, destination, it.name) }
-        } else mutateManyForeground(action, items, destination)
+        } else changeInBackground(action, items, destination)
     }
-    private fun mutateManyForeground(action: String, items: List<DriveObject>, destination: String) = exclusive {
-        // A selected folder already includes its selected descendants.
-        val selected = items.filter { item -> items.none { it.folder && it.id != item.id && item.path.startsWith(it.path + "/") } }
-        var completed = 0
-        try {
-            for (item in selected) {
-                currentCoroutineContext().ensureActive()
-                val op = when (action) { "Move" -> "object_move"; "Copy" -> "object_copy"; "Copy to Files" -> "backup_copy_to_files"; "Restore" -> "trash_restore"; "Delete permanently" -> "object_purge"; else -> "object_trash" }
-                val key = when (op) { "object_trash" -> "path"; "object_purge", "trash_restore" -> "trash_path"; else -> "source_path" }
-                if (action == "Move") check(destination != item.path && !destination.startsWith(item.path + "/")) { L("A folder cannot be moved into itself.") }
-                pendingPaths = setOf(item.id); revision++
-                val c = client(if (action == "Copy to Files") "files" else item.area)
-                withContext(Dispatchers.IO) { c.call(op, mapOf(key to item.readPath, "destination_parent" to destination, "name" to item.name) + objectExpectation(item)) }
-                if (op == "trash_restore") noteChanged(listOf(item))
-                completed++
-            }
-            if (action.startsWith("Copy")) toast = L("Copied {0} items", completed)
-        } catch (e: CancellationException) { throw e }
-        catch (e: Exception) { throw IllegalStateException(L("{0} of {1} items completed. {2}", completed, selected.size, e.message), e) }
-        finally { pendingPaths = emptySet(); revision++; refresh() }
+    /** A selection's change runs in WorkManager (DriveChangeWorker), so it keeps going in the
+     *  background. Its rows change here at once; the job's completion notice refreshes. */
+    private fun changeInBackground(action: String, items: List<DriveObject>, destination: String) = work {
+        val held = identity ?: error(L("Connect to your node first."))
+        val area = items.firstOrNull()?.area ?: return@work
+        // A selected folder already includes its selected descendants. Trashed items
+        // are separate entries even when one came from inside another, so each counts.
+        val selected = items.filter { item -> item.trash != null || items.none { it.folder && it.id != item.id && item.path.startsWith(it.path + "/") } }
+        if (action == "Move") selected.forEach { item -> check(destination != item.path && !destination.startsWith(item.path + "/")) { L("A folder cannot be moved into itself.") } }
+        val op = when (action) { "Move" -> "object_move"; "Restore" -> "trash_restore"; "Delete permanently" -> "object_purge"; else -> "object_trash" }
+        val key = when (op) { "object_trash" -> "path"; "trash_restore", "object_purge" -> "trash_path"; else -> "source_path" }
+        DriveChanges.enqueue(context, held, action, area, selected.map { item ->
+            // Restore returns each item to where it was, as iOS and the web client do.
+            val parent = if (op == "trash_restore") parentOf(item.originalPath) else destination
+            op to mapOf(key to item.readPath, "destination_parent" to parent, "name" to item.name) + objectExpectation(item)
+        })
+        if (op == "trash_restore") noteChanged(selected)
+        if (op == "trash_restore" || op == "object_purge") {
+            val ids = selected.map { it.id }.toSet()
+            setListing(area, listing(area, true).filterNot { it.id in ids }, true)
+        } else setListing(area, listing(area).filterNot { row -> selected.any { row.path == it.path || row.path.startsWith(it.path + "/") } })
+    }
+    /** Keeps every delivery whose link still names a folder, in the background like a selection change.
+     *  One the node refuses, and one whose link is gone, stays waiting for the owner to decide. */
+    fun approveAll(waiting: List<JSONObject>) = work {
+        val held = identity ?: error(L("Connect to your node first."))
+        val approvable = waiting.filter { it.optString("destination").isNotEmpty() }
+        if (approvable.isEmpty()) return@work
+        DriveChanges.enqueue(context, held, "Approve all", "files",
+            approvable.map { "pending_accept" to mapOf("pending_path" to it.getString("pending_path"), "destination_parent" to "") })
+        val paths = approvable.map { it.getString("pending_path") }.toSet()
+        deliveries = deliveries.filterNot { it.optString("pending_path") in paths }
     }
     suspend fun downloadMedia(item: DriveObject) {
         val held = identity ?: error(L("Connect to your node first"))

@@ -485,7 +485,6 @@ private struct NodeIDCopyModifier: ViewModifier {
     private func copy() {
         guard let nodeID, !nodeID.isEmpty else { return }
         UIPasteboard.general.string = nodeID
-        model.showToast(L("Copied"))
     }
 
     func body(content: Content) -> some View {

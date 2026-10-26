@@ -965,7 +965,11 @@ Backup-folder rename, move, Copy to Files and deletion update immediately, with
 per-item rollback on refusal and pending changes preserved over refreshes.
 Restore and permanent deletion also update immediately in either Trash area.
 Files Trash and Backup Trash share the regular Files grid/list layout, covers,
-names and size labels, with original paths and Restore/Delete actions. Trash
+names and size labels, with original paths and Restore/Delete actions. Both
+Trash areas match Android's: tapping a file opens it, Restore returns items to
+their original folder at once, Select restores or deletes several, and every
+permanent deletion (one item, a selection or Empty Trash) is confirmed and
+covers exactly the confirmed snapshot. Trash
 previews require the matching native service: they read the actual trashed
 object and use its content ID, including if its old filename has been reused.
 

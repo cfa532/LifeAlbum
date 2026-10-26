@@ -1967,6 +1967,19 @@ h1 {
   .trash-panel .trash-actions { grid-column:1; grid-row:auto; justify-content:flex-start; margin-top:8px; }
 }
 
+/* Backup trash: the original location sits under the name, as in the phone apps, so it
+   stays visible at every width. Both end in an ellipsis; the full text is the tooltip. */
+@media (min-width: 1181px) {
+  .backup-trash-panel .file-list-head,
+  .backup-trash-panel .trash-row { grid-template-columns:minmax(0, 1fr) 80px auto; }
+}
+/* Its actions are the third cell, which narrow screens hide in other trash rows. */
+.backup-trash-panel .trash-row > .trash-actions { display:flex; }
+.backup-trash-panel .row-name strong,
+.backup-trash-panel .row-name small { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.backup-trash-panel .trash-row.selecting { cursor:pointer; user-select:none; }
+.backup-trash-panel .trash-row.selected { background:var(--moss-soft); }
+
 .trash-row {
   min-height: 72px;
   padding: 16px 20px;

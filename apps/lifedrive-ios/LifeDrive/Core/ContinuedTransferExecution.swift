@@ -6,7 +6,9 @@ import Foundation
 /// session is separate from whether every source item has been backed up.
 @MainActor
 final class ContinuedTransferExecution {
-    enum Purpose { case backup, files, copies, downloads }
+    /// `trash` is emptying a trash (or deleting a selection from it) for good;
+    /// `changes` is any other change to many items, titled by what it does.
+    enum Purpose: Equatable { case backup, files, copies, downloads, trash, changes(String) }
     private let purpose: Purpose
     private var title: String {
         switch purpose {
@@ -14,6 +16,8 @@ final class ContinuedTransferExecution {
         case .files: L("LifeDrive uploads")
         case .copies: L("Copy to Files")
         case .downloads: L("Downloads")
+        case .trash: L("Empty Trash")
+        case .changes(let title): title
         }
     }
     private var preparing: String {
@@ -22,6 +26,8 @@ final class ContinuedTransferExecution {
         case .files: L("Preparing uploads…")
         case .copies: L("Copy to Files")
         case .downloads: L("Preparing download…")
+        case .trash: L("Deleting items from Trash…")
+        case .changes(let title): title
         }
     }
     private var foregroundOnly: String {
@@ -29,6 +35,8 @@ final class ContinuedTransferExecution {
         case .backup: L("Backup will continue while LifeDrive is open.")
         case .downloads: L("Keep LifeDrive open. Background downloading is unavailable right now.")
         case .files, .copies: L("Keep LifeDrive open. Background uploading is unavailable right now.")
+        case .trash: L("Keep LifeDrive open. Background deleting is unavailable right now.")
+        case .changes: L("Keep LifeDrive open. Background changes are unavailable right now.")
         }
     }
     private var waiting: String {
@@ -36,6 +44,8 @@ final class ContinuedTransferExecution {
         case .backup: L("Waiting for iOS to allow background backup.")
         case .downloads: L("Waiting for iOS to allow background downloads.")
         case .files, .copies: L("Waiting for iOS to allow background uploads.")
+        case .trash: L("Waiting for iOS to allow background deleting.")
+        case .changes: L("Waiting for iOS to allow background changes.")
         }
     }
     private var identifierPrefix: String {
@@ -44,6 +54,8 @@ final class ContinuedTransferExecution {
         case .files: "uploads."
         case .copies: "copies."
         case .downloads: "downloads."
+        case .trash: "trash."
+        case .changes: "changes."
         }
     }
     /// Retained by a request's handler if delivery races queued cancellation.
@@ -71,6 +83,8 @@ final class ContinuedTransferExecution {
             case .backup: return L("Background backup needs iOS 26 or later. Keep LifeDrive open on this iPhone.")
             case .downloads: return L("Background downloads need iOS 26 or later. Keep LifeDrive open on this iPhone.")
             case .files, .copies: return L("Background uploads need iOS 26 or later. Keep LifeDrive open on this iPhone.")
+            case .trash: return L("Deleting in the background needs iOS 26 or later. Keep LifeDrive open on this iPhone.")
+            case .changes: return L("Background changes need iOS 26 or later. Keep LifeDrive open on this iPhone.")
             }
         }
         if isRequested {
@@ -82,14 +96,15 @@ final class ContinuedTransferExecution {
         self.completion = completion
         latestFraction = 0
         latestMessage = preparing
+        let purpose = purpose
         let registered = BGTaskScheduler.shared.register(forTaskWithIdentifier: id, using: .main) { [weak self] task in
             Task { @MainActor in
                 guard let self, self.identifier == id else {
-                    Self.completeSession(task, uploadedAll: completion.success == true)
+                    Self.completeSession(task, uploadedAll: completion.success == true, purpose: purpose)
                     return
                 }
                 guard let continued = task as? BGContinuedProcessingTask else {
-                    Self.completeSession(task, uploadedAll: false)
+                    Self.completeSession(task, uploadedAll: false, purpose: purpose)
                     return
                 }
                 self.task = continued
@@ -150,13 +165,19 @@ final class ContinuedTransferExecution {
         if finished == nil, let requestedIdentifier {
             BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: requestedIdentifier)
         }
-        if let finished { Self.completeSession(finished, uploadedAll: success) }
+        if let finished { Self.completeSession(finished, uploadedAll: success, purpose: purpose) }
     }
 
-    private static func completeSession(_ task: BGTask, uploadedAll: Bool) {
+    private static func completeSession(_ task: BGTask, uploadedAll: Bool, purpose: Purpose) {
         if #available(iOS 26.0, *), let continued = task as? BGContinuedProcessingTask {
             if uploadedAll {
                 continued.progress.completedUnitCount = continued.progress.totalUnitCount
+            } else if purpose == .trash {
+                // Nothing resumes a stopped deletion; what is left stays in Trash.
+                continued.updateTitle(L("Emptying Trash stopped"), subtitle: L("The remaining items are still in Trash."))
+            } else if case .changes(let title) = purpose {
+                // Nor a stopped change: the items not reached are as they were.
+                continued.updateTitle(title, subtitle: L("Stopped. The remaining items were not changed."))
             } else {
                 continued.updateTitle(L("LifeDrive progress saved"), subtitle: L("Remaining files will resume later."))
             }

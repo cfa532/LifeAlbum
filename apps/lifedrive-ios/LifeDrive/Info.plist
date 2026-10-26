@@ -8,6 +8,8 @@
 		<string>uk.inoku.lifedrive.uploads.*</string>
 		<string>uk.inoku.lifedrive.copies.*</string>
 		<string>uk.inoku.lifedrive.downloads.*</string>
+		<string>uk.inoku.lifedrive.trash.*</string>
+		<string>uk.inoku.lifedrive.changes.*</string>
 		<string>uk.inoku.lifedrive.backup-check</string>
 	</array>
 	<key>CFBundleDevelopmentRegion</key>

@@ -134,8 +134,8 @@ class FileCopyWorker(context: Context, parameters: WorkerParameters) : Coroutine
             }
             row.put("state", "complete"); FileCopies.save(c, account, row)
             val message = L("Copied to {0}", destination)
+            // One notice per finished copy: the in-app one. Failures below also go to the tray.
             TransferNotices.add(c, account, id, message)
-            runCatching { notifications.notify(notificationID xor 0x40000000, notice(message, false)) }
             Result.success()
         } catch (e: Exception) {
             uploadID?.let { upload -> withContext(NonCancellable) {

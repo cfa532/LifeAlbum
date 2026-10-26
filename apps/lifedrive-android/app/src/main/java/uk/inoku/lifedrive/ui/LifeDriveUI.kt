@@ -50,9 +50,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.Dp
 import kotlinx.coroutines.*
 import uk.inoku.lifedrive.core.*
@@ -77,7 +79,8 @@ import java.io.File
         notice?.let {
             if (model.mediaPreview != null) android.widget.Toast.makeText(model.context, it.value.toString(), android.widget.Toast.LENGTH_LONG).show()
             else model.toast = it.value.toString()
-            model.refresh()
+            // A finished background job changed files or, for Approve all, incoming files.
+            model.refresh(); model.loadSharing()
             delay(3500)
             TransferNotices.dismiss(model.context, scope, it.key)
         }
@@ -126,9 +129,14 @@ import java.io.File
             listOf(Triple(L("Files"), Icons.Filled.Folder, Icons.Outlined.Folder), Triple(L("Synced devices"), Icons.Filled.Layers, Icons.Outlined.Layers),
                 Triple(L("Sharing"), Icons.Filled.SwapHoriz, Icons.Outlined.SwapHoriz),
                 Triple(L("Settings"), Icons.Filled.Settings, Icons.Outlined.Settings)).forEachIndexed { index, (name, selectedIcon, icon) ->
+                // One line, as the iOS tab bar: a wrapped label made its item taller,
+                // and the bar centres each item, so the icons stopped lining up.
                 NavigationBarItem(selected = tab == index, onClick = {
                     selectTab(index)
-                }, icon = { Icon(if (tab == index) selectedIcon else icon, name) }, label = { Text(name) })
+                }, icon = { Icon(if (tab == index) selectedIcon else icon, name) }, label = {
+                    Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = MaterialTheme.typography.labelMedium.fontSize))
+                })
             }
         }
     }) { insets ->
@@ -594,6 +602,8 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
     var sharing by remember { mutableStateOf<DriveObject?>(null) }
     var selecting by remember { mutableStateOf(false) }; var chosen by remember { mutableStateOf<Set<String>>(emptySet()) }
     var batchAction by remember { mutableStateOf("") }
+    // Items awaiting permanent deletion, and whether that is the whole trash (Empty Trash).
+    var purging by remember { mutableStateOf<Pair<List<DriveObject>, Boolean>?>(null) }
     var legacyScan by remember { mutableStateOf(false) }
     var legacyCode by remember { mutableStateOf<String?>(null) }
     var action by remember { mutableStateOf("") }; var selected by remember { mutableStateOf<DriveObject?>(null) }
@@ -662,21 +672,26 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
         onRefresh = { if (area == "backups") model.refreshBackups() else { model.refresh(); model.loadNetworkDrives() } },
         modifier = Modifier.fillMaxSize().background(page)) {
     Column(Modifier.fillMaxSize()) {
-        PageBar(if (deleted) { if (area == "backups") L("Backup Trash") else L("Trash") } else if (path == "/") L("Files") else path.substringAfterLast('/'),
+        PageBar(if (deleted) { if (area == "backups") L("Backup Trash") else L("Files Trash") } else if (path == "/") L("Files") else path.substringAfterLast('/'),
             if (back != null || path != initialPath || deleted || query.isNotEmpty()) ::goBack else null, page,
             leading = if (area == "files" && path == "/" && !deleted && query.isEmpty() && back == null) ({ ProfileAvatar(model) }) else null) {
             // Only content search shows a spinner here. The quiet revalidation
             // refresh that runs when the app comes forward works silently;
             // pull-to-refresh already has its own indicator.
             if (searching) CircularProgressIndicator(Modifier.padding(12.dp).size(20.dp), strokeWidth = 2.dp)
+            // As on iOS, the trash's own action sits in the bar beside its menu.
+            if (deleted) TextButton(onClick = { purging = visible to true }, enabled = visible.isNotEmpty() && !model.busy && !selecting,
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text(L("Empty Trash")) }
             if (!deleted && area == "files") {
                 IconButton(onClick = { uploader.launch(arrayOf("*/*")) }, enabled = model.identity != null && !model.busy) { Icon(Icons.Outlined.Add, L("Add files")) }
             }
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, L("File options")) }
                 DropdownMenu(menu, { menu = false }) {
-                    DropdownMenuItem(text = { Text(L("Search")) }, onClick = { menu = false; searchDialog = true }, leadingIcon = { Icon(Icons.Outlined.Search, null) })
-                    HorizontalDivider()
+                    if (!deleted) {
+                        DropdownMenuItem(text = { Text(L("Search")) }, onClick = { menu = false; searchDialog = true }, leadingIcon = { Icon(Icons.Outlined.Search, null) })
+                        HorizontalDivider()
+                    }
                     // The same sectioning as iOS: bare sort rows, then view and
                     // selection together, then the folder actions. Tapping the
                     // row that already orders the list flips its direction.
@@ -762,12 +777,12 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
         if (selecting) Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(if (chosen.isEmpty()) L("Select items") else L("{0} selected", chosen.size), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                IconButton(onClick = { chosen = visible.map { it.id }.toSet() }) { Icon(Icons.Outlined.SelectAll, L("Select all")) }
+                IconButton(onClick = { chosen = if (visible.all { it.id in chosen }) emptySet() else visible.map { it.id }.toSet() }) { Icon(Icons.Outlined.SelectAll, L("Select all")) }
                 val ready = chosen.isNotEmpty() && !model.busy
                 val danger = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.error)
                 if (deleted) {
-                    IconButton(onClick = { batchAction = "Restore" }, enabled = ready) { Icon(Icons.Outlined.Restore, L("Restore")) }
-                    IconButton(onClick = { batchAction = "Delete permanently" }, enabled = ready, colors = danger) { Icon(Icons.Outlined.DeleteForever, L("Delete permanently")) }
+                    IconButton(onClick = { model.mutateMany("Restore", visible.filter { it.id in chosen }, ""); chosen = emptySet(); selecting = false }, enabled = ready) { Icon(Icons.Outlined.Restore, L("Restore")) }
+                    IconButton(onClick = { purging = visible.filter { it.id in chosen } to false }, enabled = ready, colors = danger) { Icon(Icons.Outlined.DeleteForever, L("Delete permanently")) }
                 } else {
                     // A link covers one file or folder, so Share needs exactly one.
                     IconButton(onClick = { sharing = visible.firstOrNull { it.id in chosen }; selecting = false; chosen = emptySet() }, enabled = chosen.size == 1 && !model.busy) { Icon(Icons.Outlined.Link, L("Share")) }
@@ -797,6 +812,14 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
     sharing?.let { ShareComposer(model, it) { sharing = null } }
     NetworkConnectionDialogs(connectionActions)
     model.networkConnector?.let { NetworkConnectionSheet(model, it) }
+    // Emptying the trash and deleting a selection share one confirmation, worded as on iOS.
+    purging?.let { (items, everything) ->
+        val trashName = if (area == "backups") L("Backup Trash") else L("Files Trash")
+        Confirm(if (everything) L("Empty {0}?", trashName) else L("Delete permanently"),
+            L("These items and everything inside their folders will be deleted from {0}. You cannot restore them from Trash afterwards.", trashName),
+            L("Delete {0} item{1}", items.size, if (items.size == 1) "" else "s"),
+            { model.mutateMany("Delete permanently", items, ""); chosen = emptySet(); selecting = false }, { purging = null })
+    }
     if (batchAction.isNotEmpty()) BatchDialog(model, all.filter { it.id in chosen }, batchAction) { batchAction = ""; chosen = emptySet(); selecting = false }
     if (legacyScan) androidx.compose.ui.window.Dialog(onDismissRequest = { legacyScan = false }, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize()) { Column { PageBar(L("Sign a browser in"), { legacyScan = false }); Scanner { legacyCode = it; legacyScan = false } } }
@@ -822,14 +845,14 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
         if (grid) Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             FileCover(model, item, icon, Modifier.fillMaxWidth().aspectRatio(1f).clip(MaterialTheme.shapes.medium), textPreview = true)
             Text(item.name, Modifier.fillMaxWidth(), minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelMedium)
-            if (deleted) Text(item.raw.optString("original_path", item.path), Modifier.fillMaxWidth(), minLines = 2, maxLines = 2,
+            if (deleted) Text(item.originalPath, Modifier.fillMaxWidth(), minLines = 2, maxLines = 2,
                 overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall, color = secondary)
         } else Row(modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             FileCover(model, item, icon, Modifier.size(38.dp).clip(MaterialTheme.shapes.extraSmall))
             Column(Modifier.weight(1f).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
                 if (!item.folder) Text(sizeLabel(item.size), maxLines = 1, style = MaterialTheme.typography.labelMedium, color = secondary)
-                if (deleted) Text(item.raw.optString("original_path", item.path), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                if (deleted) Text(item.originalPath, maxLines = 1, overflow = TextOverflow.MiddleEllipsis,
                     style = MaterialTheme.typography.labelMedium, color = secondary)
             }
         }
@@ -876,7 +899,11 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
     var sharing by remember { mutableStateOf<DriveObject?>(null) }
     when (action) {
         "Rename" -> EditDialog(L("Rename"), item.name, save = { model.mutate("object_move", item.area, mapOf("source_path" to item.path, "destination_parent" to item.parent, "name" to it), item) }, dismiss = { dismiss() })
-        "Move", "Copy", "Copy to Files", "Restore" -> DestinationDialog(model, item, action, { dismiss() })
+        "Move", "Copy", "Copy to Files" -> DestinationDialog(model, item, action, { dismiss() })
+        "Restore" -> LaunchedEffect(item.id) {
+            dismiss()
+            model.mutate("trash_restore", item.area, mapOf("trash_path" to item.readPath, "destination_parent" to parentOf(item.originalPath), "name" to item.name), item)
+        }
         "Delete", "Delete permanently" -> Confirm(action, if (deleted) L("Permanently delete {0}? This cannot be undone.", item.name) else L("Move {0} to Trash?", item.name), action, {
             model.mutate(if (deleted) "object_purge" else "object_trash", item.area, mapOf((if (deleted) "trash_path" else "path") to item.readPath), item, onOptimistic = onDeleteStarted, onRollback = onDeleteFailed)
         }, { dismiss() })
@@ -906,7 +933,7 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
     val deleting = action.startsWith("Delete")
     val folders = listOf("/") + model.listing(area).filter { it.folder && (action != "Move" || items.none { selected -> it.path == selected.path || it.path.startsWith(selected.path + "/") }) }.map { it.path }.sorted()
     AlertDialog(onDismissRequest = dismiss, title = { Text(L("{0} {1} items?", L(action), items.size)) }, text = {
-        if (deleting) Text(if (action == "Delete permanently") L("These items will be permanently deleted. This cannot be undone.") else L("These items will move to Trash."))
+        if (deleting) Text(L("These items will move to Trash."))
         else LazyColumn(Modifier.heightIn(max = 320.dp)) { items(folders) { path -> Row(Modifier.fillMaxWidth().clickable { destination = path }, verticalAlignment = Alignment.CenterVertically) { RadioButton(destination == path, { destination = path }); Text(path) } } }
     }, confirmButton = { TextButton(onClick = { model.mutateMany(action, items, destination); dismiss() }) { Text(L(action)) } }, dismissButton = { TextButton(onClick = dismiss) { Text(L("Cancel")) } })
 }
@@ -920,9 +947,8 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
         OutlinedTextField(name, { name = it }, label = { Text(L("Name")) }, singleLine = true)
         LazyColumn(Modifier.heightIn(max = 300.dp)) { items(folders) { folder -> Row(Modifier.fillMaxWidth().clickable { destination = folder }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) { RadioButton(destination == folder, { destination = folder }); Text(folder) } } }
     } }, confirmButton = { TextButton(onClick = {
-        val op = when (action) { "Move" -> "object_move"; "Restore" -> "trash_restore"; "Copy to Files" -> "backup_copy_to_files"; else -> "object_copy" }
         if (action == "Copy" || action == "Copy to Files") model.copyToFiles(item, destination, name)
-        else model.mutate(op, item.area, mapOf((if (action == "Restore") "trash_path" else "source_path") to item.readPath, "destination_parent" to destination, "name" to name), item)
+        else model.mutate("object_move", item.area, mapOf("source_path" to item.readPath, "destination_parent" to destination, "name" to name), item)
         dismiss()
     }, enabled = name.isNotBlank()) { Text(L(action)) } }, dismissButton = { TextButton(onClick = dismiss) { Text(L("Cancel")) } })
 }

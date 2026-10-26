@@ -88,7 +88,7 @@ final class AppModel: ObservableObject {
     @Published var message: String?
     private var foregroundRefresh: Task<Void, Never>?
     private var foregroundRefreshID: UUID?
-    private var isForeground = false
+    private(set) var isForeground = false
     /// Files picked for upload and not yet confirmed, for this identity. See
     /// PendingUploads.swift.
     @Published private(set) var uploadQueue: [PendingUpload] = []
@@ -126,6 +126,16 @@ final class AppModel: ObservableObject {
             self?.cancelFileCopies()
             self?.message = L("Copying was interrupted. Try Copy to Files again.")
         }
+        return background
+    }()
+
+    /// Keeps emptying a trash after the app leaves the screen (iOS 26). The
+    /// system Stop button or expiry ends it between items; what was deleted
+    /// stays deleted and emptyTrash reports the count.
+    private var trashBackgroundStopped = false
+    private lazy var trashBackground: ContinuedTransferExecution = {
+        let background = ContinuedTransferExecution(.trash)
+        background.didExpire = { [weak self] in self?.trashBackgroundStopped = true }
         return background
     }()
 
@@ -879,19 +889,15 @@ final class AppModel: ObservableObject {
         }
         // Connectivity retries are handled by the shared request policy.
         guard isCurrent() else { return }
+        Task { await refreshTrash(client, backups: false, automatically: automatically, expected: expected) }
         do {
-            async let listing = client.list()
-            async let deleted = client.listTrash()
-            let listed = try await listing
+            let listed = try await client.list()
             // A read started before a write must not bring deleted rows back.
             guard isCurrent() else { return }
             noteSeen(listed)
             objects = applyingFileChanges(to: listed)
             if let nodeID = identity?.cacheIdentity { DriveListingCache.save(listed, nodeID: nodeID) }
             if let credential = identity?.household { await FilesIntegration.shared.signalChanges(for: credential) }
-            let listedTrash = try? await deleted
-            guard isCurrent() else { return }
-            if let listedTrash { trashed = applyingTrashChanges(to: listedTrash, backups: false) }
             // The Files listing that already started may finish in background;
             // separate automatic backup/delivery reads wait for foreground.
             guard !automatically || isForeground else { return }
@@ -940,8 +946,8 @@ final class AppModel: ObservableObject {
             !Task.isCancelled && backupListingRequestID == requestID &&
                 revision == listingRevision && backupRevision == backupContentRevision && sameDevice(as: expected)
         }
+        Task { await refreshTrash(backupClient, backups: true, automatically: automatically, expected: expected) }
         do {
-            async let deleted = backupClient.listTrash()
             let listed = try await backupClient.list(requireComplete: true)
             guard isCurrent() else { return }
             noteSeen(listed)
@@ -952,11 +958,29 @@ final class AppModel: ObservableObject {
             // while listing must remain visible to the next comparison.
             listedPhotoBackup = lastSavedPhotoBackup
             saveBackupListing()
-            let listedTrash = try await deleted
-            guard isCurrent() else { return }
-            backupTrash = applyingTrashChanges(to: listedTrash, backups: true)
         } catch {
             guard isCurrent(), !Self.wasCancelled(error) else { return }
+            reportRefresh(error, automatically: automatically)
+        }
+    }
+
+    /// A trash is its own listing. It used to be applied only after the folder
+    /// listing beside it finished -- for backups a complete listing of every
+    /// photo, discarded whenever a receipt arrived mid-read -- so Trash stayed
+    /// blank until some later refresh got through. It now shows as soon as
+    /// the node answers, unless a write has happened since it was asked for.
+    private func refreshTrash(_ client: DriveClient, backups: Bool, automatically: Bool, expected: DeviceIdentity?) async {
+        let revision = listingRevision
+        func isCurrent() -> Bool { !Task.isCancelled && revision == listingRevision && sameDevice(as: expected) }
+        do {
+            let listed = try await client.listTrash()
+            guard isCurrent() else { return }
+            if backups { backupTrash = applyingTrashChanges(to: listed, backups: true) }
+            else { trashed = applyingTrashChanges(to: listed, backups: false) }
+        } catch {
+            // As before: a Files trash failure stays quiet behind the Files
+            // listing's own report; a backup trash failure is reported.
+            guard backups, isCurrent() else { return }
             reportRefresh(error, automatically: automatically)
         }
     }
@@ -1409,7 +1433,9 @@ final class AppModel: ObservableObject {
                 sourceChanges[item.object.path] = beginFileChange(FileChange(backups: sourceBackups, lockedRoots: [item.object.path]))
             }
         }
+        // A copy already runs inside Copy to Files' own background session.
         await batch(planned.map(\.object), done: copying ? (sourceBackups ? L("copied to Files") : L("copied")) : L("moved"), notifySuccess: notifySuccess, blocksInterface: !copying,
+                    background: copying ? nil : L("Move items"), reportedBy: copying ? copyBackground : nil,
                     settled: { object, succeeded in
             if let change = changes[object.path] { self.finishFileChange(change, succeeded: succeeded) }
             if let change = sourceChanges[object.path] { self.finishFileChange(change, succeeded: succeeded) }
@@ -1447,7 +1473,7 @@ final class AppModel: ObservableObject {
             changes[object.path] = beginTrash(object)
             optimistic?(object)
         }
-        await batch(roots, done: L("moved to Trash"), notifySuccess: false, settled: { object, succeeded in
+        await batch(roots, done: L("moved to Trash"), notifySuccess: false, background: L("Move to Trash"), settled: { object, succeeded in
             if let change = changes[object.path] { self.finishFileChange(change, succeeded: succeeded) }
             settled?(object, succeeded)
         }) { try await $0.trash($1.path) }
@@ -1460,8 +1486,18 @@ final class AppModel: ObservableObject {
     /// A batch also needs a count --
     /// half a selection succeeding is the case worth reporting, and a silent
     /// partial failure would leave someone believing the rest went too.
+    ///
+    /// With a `background` title, a change to more than one item holds an iOS 26
+    /// continued-processing session, so it keeps going after the app leaves the
+    /// screen. The system Stop button or expiry ends it between items; those not
+    /// reached settle as refused and the count below reports them.
+    ///
+    /// When iOS shows its own progress item for the work (this session, or a
+    /// caller's in `reportedBy`), that item reports the result: the app adds
+    /// a notice only for a failure.
     private func batch(_ objects: [DriveObject], done verb: String,
-                       notifySuccess: Bool = true, blocksInterface: Bool = true,
+                       notifySuccess: Bool = true, blocksInterface: Bool = true, background: String? = nil,
+                       reportedBy: ContinuedTransferExecution? = nil,
                        settled: ((DriveObject, Bool) -> Void)? = nil,
                        _ body: @Sendable (DriveClient, DriveObject) async throws -> Void) async {
         guard client != nil, !objects.isEmpty, let expected = identity else { return }
@@ -1473,8 +1509,13 @@ final class AppModel: ObservableObject {
         listingRevision += 1
         var completed = 0
         var refusal: Error?
+        let session = objects.count > 1 ? background.map { ContinuedTransferExecution(.changes($0)) } : nil
+        var stopped = false
+        session?.didExpire = { stopped = true }
+        _ = session?.request()
+        defer { session?.finish(success: completed == objects.count) }
         for object in objects {
-            if Task.isCancelled { settled?(object, false); continue }
+            if Task.isCancelled || stopped { settled?(object, false); continue }
             guard sameDevice(as: expected) else { return }
             do {
                 guard let scopedClient = self.client(for: object) else { throw CancellationError() }
@@ -1482,17 +1523,21 @@ final class AppModel: ObservableObject {
                 guard sameDevice(as: expected) else { return }
                 completed += 1
                 settled?(object, true)
+                if let background { session?.update(fraction: Double(completed) / Double(objects.count), message: background) }
             } catch {
                 guard sameDevice(as: expected) else { return }
                 settled?(object, false)
                 refusal = error
             }
         }
+        // The changes are made; the refresh below needs no background session.
+        let reportedBySystem = session?.isGranted == true || reportedBy?.isGranted == true
+        session?.finish(success: completed == objects.count)
         listingRevision += 1
         await refresh()
         guard sameDevice(as: expected) else { return }
         if completed == objects.count {
-            if notifySuccess { showToast("\(completed) item\(completed == 1 ? "" : "s") \(verb).") }
+            if notifySuccess && !reportedBySystem { showToast("\(completed) item\(completed == 1 ? "" : "s") \(verb).") }
         } else if completed == 0, let refusal {
             report(refusal)
         } else {
@@ -1516,19 +1561,34 @@ final class AppModel: ObservableObject {
     }
 
     func restore(_ object: DriveObject) async {
-        guard let trashPath = object.trashPath else { return }
-        let original = object.originalPath ?? object.path
-        let parent = (original as NSString).deletingLastPathComponent
-        let area: DriveArea = object.isBackup ? .backup("/") : .files
-        guard !isChangingFile(original, area: area), !listing(in: area).contains(where: { $0.path == original }) else {
-            message = L("An item already exists or is changing at the original location.")
-            return
+        await restore([object])
+    }
+
+    /// Each item goes back to its original location with its own rollback, as
+    /// a selection is trashed. One whose location is taken or still changing
+    /// stays in the trash; the rest of the selection is still restored.
+    func restore(_ objects: [DriveObject]) async {
+        var blocked = false
+        var restorable: [DriveObject] = []
+        var changes: [String: UUID] = [:]
+        for object in objects where object.trashPath != nil {
+            let original = object.originalPath ?? object.path
+            let area: DriveArea = object.isBackup ? .backup("/") : .files
+            guard !isChangingFile(original, area: area), !listing(in: area).contains(where: { $0.path == original }) else {
+                blocked = true
+                continue
+            }
+            let restored = DriveObject(relocating: object, to: original, clearTrash: true)
+            changes[object.id] = beginFileChange(FileChange(backups: object.isBackup, added: [restored], trashRemoved: [object]))
+            restorable.append(object)
         }
-        let restored = DriveObject(relocating: object, to: original, clearTrash: true)
-        let change = beginFileChange(FileChange(backups: object.isBackup, added: [restored], trashRemoved: [object]))
-        await batch([object], done: "restored", settled: { _, succeeded in
-            self.finishFileChange(change, succeeded: succeeded)
-        }) { client, _ in try await client.restore(trashPath, to: parent.isEmpty ? "/" : parent, named: object.displayName) }
+        if blocked { message = L("An item already exists or is changing at the original location.") }
+        await batch(restorable, done: "restored", background: L("Restore"), settled: { object, succeeded in
+            if let change = changes[object.id] { self.finishFileChange(change, succeeded: succeeded) }
+        }) { client, object in
+            let parent = ((object.originalPath ?? object.path) as NSString).deletingLastPathComponent
+            try await client.restore(object.trashPath!, to: parent.isEmpty ? "/" : parent, named: object.displayName)
+        }
     }
 
     /// Emptying one thing out of the trash, on the same terms as trashing it.
@@ -1554,11 +1614,16 @@ final class AppModel: ObservableObject {
         listingRevision += 1
         var completed = 0
         var failure: Error?
+        trashBackgroundStopped = false
+        _ = trashBackground.request()
+        defer { trashBackground.finish(success: completed == confirmed.count) }
         for object in confirmed {
-            guard sameDevice(as: expected), !Task.isCancelled else { break }
+            guard sameDevice(as: expected), !Task.isCancelled, !trashBackgroundStopped else { break }
             do {
                 try await scopedClient.purge(object.trashPath!)
                 completed += 1
+                trashBackground.update(fraction: Double(completed) / Double(confirmed.count),
+                                       message: L("Deleting items from Trash…"))
                 guard sameDevice(as: expected) else { return }
                 listingRevision += 1
                 if backups { backupTrash.removeAll { $0.id == object.id } }
@@ -1568,12 +1633,15 @@ final class AppModel: ObservableObject {
                 if Self.wasCancelled(error) { break }
             }
         }
+        // The deletions are done; the refresh below needs no background session.
+        let reportedBySystem = trashBackground.isGranted
+        trashBackground.finish(success: completed == confirmed.count)
         guard sameDevice(as: expected) else { return }
         listingRevision += 1
         await refresh()
         guard sameDevice(as: expected) else { return }
         if completed == confirmed.count {
-            showToast(L("Deleted {0} item{1} from {2}.", completed, completed == 1 ? "" : "s", backups ? L("Backup Trash") : L("Files Trash")))
+            if !reportedBySystem { showToast(L("Deleted {0} item{1} from {2}.", completed, completed == 1 ? "" : "s", backups ? L("Backup Trash") : L("Files Trash"))) }
         } else {
             message = L("Deleted {0} of {1} items. The remaining items were not confirmed deleted.", completed, confirmed.count)
                 + (failure.map { " " + phrase($0) } ?? "")
@@ -1973,7 +2041,7 @@ final class AppModel: ObservableObject {
         do {
             try await copy(target.entry, into: parent, name: name, depth: 0)
             await refresh()
-            showToast(L("Copied to {0}", parent))
+            if !copyBackground.isGranted { showToast(L("Copied to {0}", parent)) }
         } catch {
             if identity == expected, contentGeneration == generation { await refresh() }
             throw error
@@ -2039,11 +2107,30 @@ final class AppModel: ObservableObject {
 
     /// Keeps every delivery whose link still names a folder, one after another. One the node
     /// refuses, and one whose link is gone, stays waiting for the owner to decide.
+    /// Each approval has the node save a file, so many can take a while: like a
+    /// selection change, they hold a background session (iOS 26) and stop
+    /// between files if iOS or the user ends it.
     func acceptAllDeliveries() async {
         let waiting = pending.filter { !$0.destination.isEmpty }
-        await mutate { client in
-            for delivery in waiting { _ = try? await client.acceptDelivery(delivery.pendingPath) }
+        guard let client, !waiting.isEmpty else { return }
+        await autoSync.beginUserWrite()
+        defer { autoSync.endUserWrite() }
+        busy = true
+        defer { busy = false }
+        let session = waiting.count > 1 ? ContinuedTransferExecution(.changes(L("Approve all"))) : nil
+        var stopped = false
+        session?.didExpire = { stopped = true }
+        _ = session?.request()
+        listingRevision += 1
+        var handled = 0
+        for delivery in waiting where !stopped && !Task.isCancelled {
+            _ = try? await client.acceptDelivery(delivery.pendingPath)
+            handled += 1
+            session?.update(fraction: Double(handled) / Double(waiting.count), message: L("Approve all"))
         }
+        session?.finish(success: handled == waiting.count)
+        listingRevision += 1
+        await refresh()
     }
 
     /// Rejecting deletes rather than trashing: the trash is for things the owner

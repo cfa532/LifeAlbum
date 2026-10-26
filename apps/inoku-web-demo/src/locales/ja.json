@@ -1542,5 +1542,17 @@
   "Synced devices": "同期済みデバイス",
   "Original date": "元の日付",
   "Modified date": "更新日",
-  "{0} files delivered · {1} failed. You can retry the failed files.": "{0} 個のファイルを送信しました · {1} 個失敗しました。失敗したファイルは再試行できます。"
+  "{0} files delivered · {1} failed. You can retry the failed files.": "{0} 個のファイルを送信しました · {1} 個失敗しました。失敗したファイルは再試行できます。",
+  "Deselect all": "すべて選択解除",
+  "{0} of {1} items restored.": "{1}件中{0}件を復元しました。",
+  "Deleting items from Trash…": "ゴミ箱から項目を削除しています…",
+  "Keep LifeDrive open. Background deleting is unavailable right now.": "LeDriveを開いたままにしてください。現在、バックグラウンドで削除できません。",
+  "Waiting for iOS to allow background deleting.": "iOSがバックグラウンドでの削除を許可するのを待っています。",
+  "Deleting in the background needs iOS 26 or later. Keep LifeDrive open on this iPhone.": "バックグラウンドでの削除にはiOS 26以降が必要です。このiPhoneではLeDriveを開いたままにしてください。",
+  "Emptying Trash stopped": "ゴミ箱を空にする処理を停止しました",
+  "The remaining items are still in Trash.": "残りの項目はゴミ箱に残っています。",
+  "Keep LifeDrive open. Background changes are unavailable right now.": "LeDriveを開いたままにしてください。現在、バックグラウンドで変更できません。",
+  "Waiting for iOS to allow background changes.": "iOSがバックグラウンドでの変更を許可するのを待っています。",
+  "Background changes need iOS 26 or later. Keep LifeDrive open on this iPhone.": "バックグラウンドでの変更にはiOS 26以降が必要です。このiPhoneではLeDriveを開いたままにしてください。",
+  "Stopped. The remaining items were not changed.": "停止しました。残りの項目は変更されていません。"
 }

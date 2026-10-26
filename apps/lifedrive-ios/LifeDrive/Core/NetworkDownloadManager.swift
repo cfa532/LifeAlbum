@@ -336,8 +336,7 @@ final class NetworkDownloadManager: ObservableObject {
                 try current()
                 if job.photosSaved == true {
                     try update(job.id) { $0.state = "complete" }
-                    model.showToast(completionText(job))
-                    await notify(job, text: completionText(job))
+                    await finished(job, model: model)
                     guard !Task.isCancelled, scope == account else { return }
                     activeID = nil
                     continue
@@ -354,8 +353,7 @@ final class NetworkDownloadManager: ObservableObject {
                    let size = try? saved.resourceValues(forKeys: [.fileSizeKey]).fileSize,
                    Int64(size) == job.entry.size {
                     try update(job.id) { $0.state = "complete" }
-                    model.showToast(completionText(job))
-                    await notify(job, text: completionText(job))
+                    await finished(job, model: model)
                     guard !Task.isCancelled, scope == account else { return }
                     activeID = nil
                     continue
@@ -415,8 +413,7 @@ final class NetworkDownloadManager: ObservableObject {
                     try update(job.id) { $0.state = "complete" }
                 }
                 if scope == account {
-                    model.showToast(completionText(job))
-                    await notify(job, text: completionText(job))
+                    await finished(job, model: model)
                 }
             } catch is CancellationError { return }
             catch {
@@ -430,6 +427,16 @@ final class NetworkDownloadManager: ObservableObject {
             activeID = nil
         }
     }
+    /// One notice per finished download. While iOS shows the downloads'
+    /// progress item, that item reports it; otherwise the app does while on
+    /// screen, and a notification does when it is not. A failure always
+    /// gets a notification.
+    private func finished(_ job: NetworkDownloadJob, model: AppModel) async {
+        if background.isGranted { return }
+        if model.isForeground { model.showToast(completionText(job)) }
+        else { await notify(job, text: completionText(job)) }
+    }
+
     private func notify(_ job: NetworkDownloadJob, text: String) async {
         let center = UNUserNotificationCenter.current()
         let status = await center.notificationSettings().authorizationStatus

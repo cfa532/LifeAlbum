@@ -1603,6 +1603,8 @@ async function loadSynced(){
     const [listing,trash]=await Promise.all([listLeitherObjects("/",{recursive:true,foldersOnly:true,area:"backups",folderTotals:true}),listLeitherTrash("backups")]);
     if(run!==syncedRun)return;
     syncedFolders.value=listing.objects;backupTrash.value=trash;
+    // A trashed item is read at its trash path, never whatever now holds its old name.
+    void loadSyncedThumbnails(run,trash.map(object=>({...object,path:object.trash_path??object.path})));
     if(listing.truncated)notify(t("Some backup folders could not be listed."),6500);
   }catch{if(run===syncedRun)syncedError.value=t("Your backups could not be loaded from LifeDrive.")}
   finally{if(run===syncedRun)syncedLoading.value=false}
@@ -1622,8 +1624,8 @@ async function openSynced(path:string,title=syncedTitle.value){
 }
 // The same covers as Files: HEIC photos get a browser-readable copy; video covers are drawn by
 // the node, asked again a few rounds while it answers "pending".
-async function loadSyncedThumbnails(run:number){
-  const media=syncedObjects.value.filter(object=>!syncedThumbs.value[object.path]&&["image","video"].includes(remoteMediaKind(object)));
+async function loadSyncedThumbnails(run:number,objects=syncedObjects.value){
+  const media=objects.filter(object=>!syncedThumbs.value[object.path]&&["image","video"].includes(remoteMediaKind(object)));
   for(const object of media.filter(object=>remoteMediaKind(object)==="image")){
     if(run!==syncedRun)return;
     try{const url=await displayContentUrl(object,"backups");if(run!==syncedRun){releaseObjectUrl(url);return}syncedThumbs.value[object.path]=url}catch{/* the file icon stays */}
@@ -1706,17 +1708,17 @@ function deleteBackupFolder(archive:{path:string}){
   void trashBackup(folder);
 }
 async function restoreBackup(object:RemoteObject){
-  if(syncedBusy.value)return;
+  if(syncedBusy.value)return false;
   syncedBusy.value=true;
-  try{const original=object.original_path||object.path;await restoreOnLeither(object.trash_path??"",remoteParentPath(original),object.display_name,"backups");backupTrash.value=backupTrash.value.filter(candidate=>candidate!==object);notify(`${object.display_name} restored.`)}
-  catch{notify(t("The backup could not be restored."))}
+  try{const original=object.original_path||object.path;await restoreOnLeither(object.trash_path??"",remoteParentPath(original),object.display_name,"backups");backupTrash.value=backupTrash.value.filter(candidate=>candidate!==object);notify(`${object.display_name} restored.`);return true}
+  catch{notify(t("The backup could not be restored."));return false}
   finally{syncedBusy.value=false}
 }
-async function purgeBackup(object:RemoteObject){
-  if(syncedBusy.value||!confirm(t("Permanently delete {0}? This cannot be undone.", object.display_name)))return;
+async function purgeBackup(object:RemoteObject,confirmed=false){
+  if(syncedBusy.value||(!confirmed&&!confirm(t("Permanently delete {0}? This cannot be undone.", object.display_name))))return false;
   syncedBusy.value=true;
-  try{await purgeOnLeither(object.trash_path??"","backups");backupTrash.value=backupTrash.value.filter(candidate=>candidate!==object);notify(t("{0} permanently deleted.", object.display_name))}
-  catch{notify(t("Permanent deletion failed; the item remains in Backup trash."))}
+  try{await purgeOnLeither(object.trash_path??"","backups");backupTrash.value=backupTrash.value.filter(candidate=>candidate!==object);notify(t("{0} permanently deleted.", object.display_name));return true}
+  catch{notify(t("Permanent deletion failed; the item remains in Backup trash."));return false}
   finally{syncedBusy.value=false}
 }
 async function emptyBackupTrash(){

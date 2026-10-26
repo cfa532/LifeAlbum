@@ -33,6 +33,8 @@ data class DriveObject(val raw: JSONObject, val area: String = "files") {
     private fun dateField(key: String): Long? = runCatching { java.time.Instant.parse(raw.getString(key)).toEpochMilli() }.getOrNull()
     val trash get() = raw.optString("trash_path").takeIf { it.isNotEmpty() }
     val readPath get() = trash ?: path
+    /** Where a trashed item came from, which is where Restore puts it back. */
+    val originalPath get() = raw.optString("original_path").ifEmpty { path }
     val id get() = "$area:$readPath"
     fun moved(destination: String): DriveObject = DriveObject(JSONObject(raw.toString()).apply {
         put("path", destination); put("display_name", destination.substringAfterLast('/')); put("parent_path", parentOf(destination))

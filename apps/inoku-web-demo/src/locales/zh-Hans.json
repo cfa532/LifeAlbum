@@ -1542,5 +1542,17 @@
   "Synced devices": "已同步设备",
   "Original date": "原始日期",
   "Modified date": "修改日期",
-  "{0} files delivered · {1} failed. You can retry the failed files.": "已发送 {0} 个文件 · {1} 个失败。你可以重试失败的文件。"
+  "{0} files delivered · {1} failed. You can retry the failed files.": "已发送 {0} 个文件 · {1} 个失败。你可以重试失败的文件。",
+  "Deselect all": "取消全选",
+  "{0} of {1} items restored.": "已恢复 {0} / {1} 个项目。",
+  "Deleting items from Trash…": "正在从回收站删除项目…",
+  "Keep LifeDrive open. Background deleting is unavailable right now.": "请保持乐盘打开。目前无法在后台删除。",
+  "Waiting for iOS to allow background deleting.": "正在等待 iOS 允许后台删除。",
+  "Deleting in the background needs iOS 26 or later. Keep LifeDrive open on this iPhone.": "后台删除需要 iOS 26 或更新版本。请在此 iPhone 上保持乐盘打开。",
+  "Emptying Trash stopped": "已停止清空回收站",
+  "The remaining items are still in Trash.": "其余项目仍在回收站中。",
+  "Keep LifeDrive open. Background changes are unavailable right now.": "请保持乐盘打开。目前无法在后台进行更改。",
+  "Waiting for iOS to allow background changes.": "正在等待 iOS 允许后台更改。",
+  "Background changes need iOS 26 or later. Keep LifeDrive open on this iPhone.": "后台更改需要 iOS 26 或更新版本。请在此 iPhone 上保持乐盘打开。",
+  "Stopped. The remaining items were not changed.": "已停止。其余项目未更改。"
 }

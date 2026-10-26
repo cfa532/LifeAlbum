@@ -59,16 +59,7 @@ import java.time.Instant
             if (waiting.isNotEmpty()) InsetSection(L("Needs your approval ({0})", waiting.size), L("Anyone with an upload link can send a file. Nothing reaches your drive until you keep it."), separated = true) {
                 // Keeps every delivery whose link still names a folder; one the node refuses, and one whose link is gone,
                 // stays waiting for the owner to decide.
-                if (waiting.size > 1) SettingsListRow(L("Approve all"), accent = true, action = {
-                    model.exclusive {
-                        withContext(Dispatchers.IO) {
-                            waiting.filter { it.optString("destination").isNotEmpty() }.forEach { row ->
-                                runCatching { model.client().call("pending_accept", mapOf("pending_path" to row.getString("pending_path"), "destination_parent" to "")) }
-                            }
-                        }
-                        model.loadSharing(); model.refresh()
-                    }
-                })
+                if (waiting.size > 1) SettingsListRow(L("Approve all"), accent = true, action = { model.approveAll(waiting) })
                 waiting.forEach { row -> Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(row.optString("display_name"), maxLines = 2, style = MaterialTheme.typography.titleSmall)
                     Text(deliveryCaption(model, row), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -196,10 +187,10 @@ private fun deliveryCaption(model: AppModel, row: JSONObject): String {
             Text(item?.name ?: destination)
             Text(L("Expires in {0} days · {1} {2}", days, viewers, if (item == null) L("files") else L("downloads")))
             Text(createdURL!!, style = MaterialTheme.typography.bodySmall)
-            TextButton(onClick = { model.context.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText(L("LifeDrive link"), createdURL)); model.toast = L("Copied") }) { Text(L("Copy link")) }
+            TextButton(onClick = { model.context.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText(L("LifeDrive link"), createdURL)) }) { Text(L("Copy link")) }
             if (password.isNotEmpty()) {
                 Text(L("Password: {0}", password))
-                TextButton(onClick = { model.context.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText(L("LifeDrive password"), password)); model.toast = L("Copied") }) { Text(L("Copy password")) }
+                TextButton(onClick = { model.context.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText(L("LifeDrive password"), password)) }) { Text(L("Copy password")) }
             }
             SettingsHelp(L("Share link"), L("Anyone with the link{0} can open it until its expiry or opening limit. Copies already saved cannot be recalled.", if (password.isNotEmpty()) L(" and password") else ""))
         } }, confirmButton = { TextButton(onClick = { shareText(model.context, createdURL!!) }) { Text(L("Share link")) } }, dismissButton = { TextButton(onClick = dismiss) { Text(L("Done")) } })

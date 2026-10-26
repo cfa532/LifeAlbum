@@ -144,7 +144,7 @@ checks passed; no automated tests were run. Uninterrupted Wi-Fi/mobile handoff
 during an active transfer and throughput remain unverified. See the
 [remote shared-drive design and verification](../../docs/LIFEDRIVE_REACHING_A_NODE.md#remote-shared-drives-through-the-node-ios-2026-10-06).
 
-In Files, the corner menu has **New Shared Drive** immediately below **New folder**.
+In Files, the corner menu has **Add Shared Drive** immediately below **New folder**.
 It opens a sheet that automatically searches the node's LAN for reachable SMB
 servers. A server shortcut fills the address and immediately finds shares using
 the current sign-in option when credentials are ready. A single share is selected

@@ -716,7 +716,7 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
                     if (!deleted && area == "files") {
                         HorizontalDivider()
                         DropdownMenuItem(text = { Text(L("New folder")) }, leadingIcon = { Icon(Icons.Outlined.CreateNewFolder, null) }, enabled = model.identity != null && !model.busy, onClick = { menu = false; folderDialog = true })
-                        if (household && back == null) DropdownMenuItem(text = { Text(L("New Shared Drive")) }, leadingIcon = { Icon(Icons.Outlined.AddLink, null) },
+                        if (household && back == null) DropdownMenuItem(text = { Text(L("Add Shared Drive")) }, leadingIcon = { Icon(Icons.Outlined.AddLink, null) },
                             enabled = model.identity?.manager == true && !model.busy, onClick = { menu = false; model.openNetworkConnector() })
                         DropdownMenuItem(text = { Text(L("Trash")) }, leadingIcon = { Icon(Icons.Outlined.DeleteOutline, null) }, onClick = { menu = false; deleted = true; query = "" })
                         if (model.identity?.transport == "legacy") DropdownMenuItem(text = { Text(L("Sign a browser in")) }, leadingIcon = { Icon(Icons.Outlined.QrCodeScanner, null) }, onClick = { menu = false; legacyScan = true })

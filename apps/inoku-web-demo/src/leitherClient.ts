@@ -1,7 +1,7 @@
 import { t } from "./i18n";
 import { NodeTransportError, nodeResponded, nodeRequest } from "./nodeConnection";
 import hprose from "hprose-html5";
-import { LIFEDRIVE_APP_ID, LIFEDRIVE_APP_VERSION, LEITHER_NODE_URL, locateNode, nodeUrl, useNode, requireLeitherRuntime } from "./leitherRuntime";
+import { LIFEDRIVE_APP_ID, LIFEDRIVE_APP_VERSION, LEITHER_NODE_URL, locateNode, nodeDownloadUrl, nodeUrl, useNode, requireLeitherRuntime } from "./leitherRuntime";
 import { householdCall, householdFile, householdGeneration, householdScope, ContentChanged } from "./householdClient";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { parseNodeThumbnail, requestThumbnail, type NodeThumbnail } from "./thumbnails";
@@ -318,7 +318,14 @@ export function shareContentUrl(shareMid: string, name: string) {
 }
 
 export async function getLeitherHealth() {
-  return run<{ service: string; status: string; storage_authority: string; server_version?: string; node_id?: string }>("health");
+  return run<{ service: string; status: string; storage_authority: string; server_version?: string; node_id?: string; drive_downloads?: number }>("health");
+}
+
+// A folder, or items chosen in one folder, as one ZIP the node streams (drive_downloads.go in the
+// household service). Only a node whose health reports drive_downloads offers it.
+export async function driveDownloadUrl(paths: string[], area: StorageArea = "files") {
+  const result = await run<{ ticket: string; name: string; port: number }>("drive_download", { paths: JSON.stringify(paths), storage_area: area });
+  return { url: nodeDownloadUrl(result.ticket, result.port), name: result.name };
 }
 
 export async function getStorageSettings() {

@@ -1464,7 +1464,7 @@
   "Paused": "Paused",
   "Cancel uploads": "Cancel uploads",
   "Files already being saved on the node cannot be cancelled.": "Files already being saved on the node cannot be cancelled.",
-  "New Shared Drive": "New Shared Drive",
+  "Add Shared Drive": "Add Shared Drive",
   "File": "File",
   "Enter your name before pairing.": "Enter your name before pairing.",
   "The connection failed. Check the server and sign-in details, then try again.": "The connection failed. Check the server and sign-in details, then try again.",
@@ -1554,5 +1554,6 @@
   "Keep LifeDrive open. Background changes are unavailable right now.": "Keep LeDrive open. Background changes are unavailable right now.",
   "Waiting for iOS to allow background changes.": "Waiting for iOS to allow background changes.",
   "Background changes need iOS 26 or later. Keep LifeDrive open on this iPhone.": "Background changes need iOS 26 or later. Keep LeDrive open on this iPhone.",
-  "Stopped. The remaining items were not changed.": "Stopped. The remaining items were not changed."
+  "Stopped. The remaining items were not changed.": "Stopped. The remaining items were not changed.",
+  "{0} is downloading. Your browser shows its progress.": "{0} is downloading. Your browser shows its progress."
 }

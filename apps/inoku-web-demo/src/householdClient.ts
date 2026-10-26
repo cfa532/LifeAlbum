@@ -175,7 +175,7 @@ export function startNodeConnection() {
 function readOnlyNodeOperation(op: string) {
   return ["identity.get", "content.state", "drive_list", "trash_list", "drive_search", "health", "profile_get",
     "storage_get", "devices.list", "household.members", "share_list", "pending_list", "file_read", "file.ticket", "access_check", "upload_status",
-    "network.list", "network.browse", "network.read", "network.preview", "network.previews", "thumbnails"].includes(op);
+    "network.list", "network.browse", "network.read", "network.preview", "network.previews", "thumbnails", "drive_download"].includes(op);
 }
 // `binaryChunk` sends the chunk as a binary argument beside the packet instead
 // of base64 inside it, which made a 4 MiB chunk a 7.5 MB request. The signed

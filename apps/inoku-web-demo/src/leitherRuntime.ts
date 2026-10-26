@@ -361,6 +361,20 @@ export function nodeUrl(): string {
   return resolvedNodeUrl;
 }
 
+// A download the node's tus-server relays on its own port, on the host this page already reached the
+// node at: a network-drive share's file or folder, or a Files ZIP. The browser saves it as it
+// arrives; nothing passes through JavaScript.
+export function nodeDownloadUrl(ticket: string, port: number): string {
+  const url = new URL(nodeUrl());
+  if (url.protocol !== "http:" && url.protocol !== "https:" || !Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Invalid download address");
+  url.port = String(port); url.pathname = `/lifedrive/download/${encodeURIComponent(ticket)}`; url.search = ""; url.hash = "";
+  return url.href;
+}
+export function startNodeDownload(url: string, name: string) {
+  const link = document.createElement("a"); link.href = url; link.download = name; link.referrerPolicy = "no-referrer";
+  document.body.append(link); link.click(); link.remove();
+}
+
 // Where another node is, without making it this browser's node. A link someone
 // shared resolves on the sender's node while this page keeps talking to its own.
 export function locateNode(nodeId: string): Promise<string> {

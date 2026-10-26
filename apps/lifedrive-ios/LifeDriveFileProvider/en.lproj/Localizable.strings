@@ -610,7 +610,7 @@
 "Network discovery is unavailable. You can still enter a server manually." = "Network discovery is unavailable. You can still enter a server manually.";
 "Network drive connection" = "Network drive connection";
 "Network drives" = "Network drives";
-"New Shared Drive" = "New Shared Drive";
+"Add Shared Drive" = "Add Shared Drive";
 "New connection" = "New connection";
 "New device" = "New device";
 "New folder" = "New folder";
@@ -1421,6 +1421,7 @@
 "{0} in LifeDrive files · {1} item{2}" = "{0} in LePan files · {1} item{2}";
 "{0} in files" = "{0} in files";
 "{0} in this browser" = "{0} in this browser";
+"{0} is downloading. Your browser shows its progress." = "{0} is downloading. Your browser shows its progress.";
 "{0} is waiting for approval" = "{0} is waiting for approval";
 "{0} items" = "{0} items";
 "{0} item{1}" = "{0} item{1}";

@@ -610,7 +610,7 @@
 "Network discovery is unavailable. You can still enter a server manually." = "ネットワーク検索を利用できません。サーバーを手動で入力できます。";
 "Network drive connection" = "ネットワークドライブへの接続";
 "Network drives" = "ネットワークドライブ";
-"New Shared Drive" = "新しい共有ドライブ";
+"Add Shared Drive" = "共有ドライブを追加";
 "New connection" = "新規接続";
 "New device" = "新しいデバイス";
 "New folder" = "新規フォルダ";
@@ -1421,6 +1421,7 @@
 "{0} in LifeDrive files · {1} item{2}" = "LePanのファイル内 {0} · {1}件";
 "{0} in files" = "ファイル内 {0}";
 "{0} in this browser" = "このブラウザ内 {0}";
+"{0} is downloading. Your browser shows its progress." = "{0} をダウンロードしています。進行状況はブラウザに表示されます。";
 "{0} is waiting for approval" = "{0} は承認待ちです";
 "{0} items" = "{0}件";
 "{0} item{1}" = "{0}件";

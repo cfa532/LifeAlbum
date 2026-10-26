@@ -1464,7 +1464,7 @@
   "Paused": "一時停止中",
   "Cancel uploads": "アップロードをキャンセル",
   "Files already being saved on the node cannot be cancelled.": "ノードで保存が始まったファイルはキャンセルできません。",
-  "New Shared Drive": "新しい共有ドライブ",
+  "Add Shared Drive": "共有ドライブを追加",
   "File": "ファイル",
   "Enter your name before pairing.": "ペアリングする前に名前を入力してください。",
   "The connection failed. Check the server and sign-in details, then try again.": "接続に失敗しました。サーバーとサインイン情報を確認して、もう一度お試しください。",
@@ -1554,5 +1554,6 @@
   "Keep LifeDrive open. Background changes are unavailable right now.": "LeDriveを開いたままにしてください。現在、バックグラウンドで変更できません。",
   "Waiting for iOS to allow background changes.": "iOSがバックグラウンドでの変更を許可するのを待っています。",
   "Background changes need iOS 26 or later. Keep LifeDrive open on this iPhone.": "バックグラウンドでの変更にはiOS 26以降が必要です。このiPhoneではLeDriveを開いたままにしてください。",
-  "Stopped. The remaining items were not changed.": "停止しました。残りの項目は変更されていません。"
+  "Stopped. The remaining items were not changed.": "停止しました。残りの項目は変更されていません。",
+  "{0} is downloading. Your browser shows its progress.": "{0} をダウンロードしています。進行状況はブラウザに表示されます。"
 }

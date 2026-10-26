@@ -267,10 +267,8 @@ func parseDownloadRange(header string, total int64) (start, stop int64, partial,
 }
 
 // Served on this service's loopback listener and relayed to the receiver by the node's tus-server.
-// It answers Range requests, so a download that broke off continues where it stopped: a file is read
-// from the drive at the offset asked for, and a folder's ZIP is regenerated identically (see
-// network_zip.go). Attachment and no-sniff headers prevent shared HTML from executing as the node's
-// web app.
+// A file is read from the drive at the offset asked for, and a folder's ZIP is regenerated
+// identically (see network_zip.go); serveDownload writes the response.
 func (s *service) networkDownloadHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method != "GET" && r.Method != "HEAD" {
 		w.WriteHeader(405)
@@ -282,6 +280,12 @@ func (s *service) networkDownloadHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.mu.Lock()
+	// Files and Backups downloads share this route, so the tus-server's relay carries them too.
+	if x := s.driveDownloads[digest(ticket)]; x != nil {
+		s.mu.Unlock()
+		s.driveDownloadHTTP(w, r, x)
+		return
+	}
 	d := s.networkDownloads[digest(ticket)]
 	if d == nil || d.expires <= now() || d.streams >= maxNetworkDownloadStreams {
 		busy := d != nil && d.expires > now()
@@ -345,28 +349,63 @@ func (s *service) networkDownloadHTTP(w http.ResponseWriter, r *http.Request) {
 		total, etag = d.size, `"`+hex.EncodeToString(sum[:16])+`"`
 	}
 
-	start, stop, partial, satisfiable := parseDownloadRange(r.Header.Get("Range"), total)
+	serveDownload(w, r, downloadBody{name: d.name, kind: kind, total: total, etag: etag, modified: modTime,
+		write: func(start, stop int64, hooks zipHooks) error {
+			if release == nil {
+				var err error
+				if tree, release, err = s.openDownloadShare(ctx, d); err != nil {
+					return err
+				}
+				defer release()
+			}
+			if plan != nil {
+				if start > 0 {
+					// Checks only: this runs beside the response and must not touch it.
+					go plan.warm(ctx, tree, start, zipHooks{check: hooks.check})
+				}
+				return plan.writeRange(ctx, tree, w, start, stop, hooks)
+			}
+			return streamNetworkFile(ctx, tree, d, start, stop, w, hooks)
+		}}, zipHooks{check: func() error { return s.checkNetworkDownload(ctx, d) }, progress: func() { s.renewNetworkDownload(d) }})
+}
+
+// What one download response carries: its name, type, size and identity, and how to write a span of
+// it once the headers are out.
+type downloadBody struct {
+	name, kind string
+	total      int64
+	etag       string
+	modified   time.Time
+	write      func(start, stop int64, hooks zipHooks) error
+}
+
+// serveDownload answers a download with its headers and the range asked for. It answers Range
+// requests, so a download that broke off continues where it stopped. Attachment and no-sniff headers
+// prevent shared HTML from executing as the node's web app. It is shared by network-drive shares and
+// by Files and Backups downloads (drive_downloads.go), which differ only in what they stream.
+func serveDownload(w http.ResponseWriter, r *http.Request, body downloadBody, hooks zipHooks) {
+	start, stop, partial, satisfiable := parseDownloadRange(r.Header.Get("Range"), body.total)
 	// A range is honoured only for the same bytes it was asked against.
-	if ifRange := r.Header.Get("If-Range"); ifRange != "" && ifRange != etag {
-		start, stop, partial, satisfiable = 0, total, false, true
+	if ifRange := r.Header.Get("If-Range"); ifRange != "" && ifRange != body.etag {
+		start, stop, partial, satisfiable = 0, body.total, false, true
 	}
 	header := w.Header()
-	header.Set("Content-Type", kind)
-	header.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": d.name}))
+	header.Set("Content-Type", body.kind)
+	header.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": body.name}))
 	header.Set("X-Content-Type-Options", "nosniff")
 	header.Set("Cache-Control", "no-store")
 	header.Set("Referrer-Policy", "no-referrer")
 	header.Set("Accept-Ranges", "bytes")
-	header.Set("ETag", etag)
-	header.Set("Last-Modified", modTime.UTC().Format(http.TimeFormat))
+	header.Set("ETag", body.etag)
+	header.Set("Last-Modified", body.modified.UTC().Format(http.TimeFormat))
 	if !satisfiable {
-		header.Set("Content-Range", "bytes */"+strconv.FormatInt(total, 10))
+		header.Set("Content-Range", "bytes */"+strconv.FormatInt(body.total, 10))
 		w.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
 		return
 	}
 	header.Set("Content-Length", strconv.FormatInt(stop-start, 10))
 	if partial {
-		header.Set("Content-Range", "bytes "+strconv.FormatInt(start, 10)+"-"+strconv.FormatInt(stop-1, 10)+"/"+strconv.FormatInt(total, 10))
+		header.Set("Content-Range", "bytes "+strconv.FormatInt(start, 10)+"-"+strconv.FormatInt(stop-1, 10)+"/"+strconv.FormatInt(body.total, 10))
 		w.WriteHeader(http.StatusPartialContent)
 	} else {
 		w.WriteHeader(http.StatusOK)
@@ -374,37 +413,20 @@ func (s *service) networkDownloadHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method == "HEAD" || start == stop {
 		return
 	}
-	if release == nil {
-		var err error
-		if tree, release, err = s.openDownloadShare(ctx, d); err != nil {
-			panic(http.ErrAbortHandler)
-		}
-		defer release()
-	}
 	// This listener's other endpoints may have a total write timeout. Streaming downloads renew an
 	// idle deadline rather than imposing a total duration cap.
 	control := http.NewResponseController(w)
-	hooks := zipHooks{
-		check: func() error { return s.checkNetworkDownload(ctx, d) },
-		progress: func() {
-			_ = control.SetWriteDeadline(time.Now().Add(90 * time.Second))
-			_ = control.Flush()
-			s.renewNetworkDownload(d)
-		},
-	}
-	var err error
-	if plan != nil {
-		if start > 0 {
-			// Checks only: this runs beside the response and must not touch it.
-			go plan.warm(ctx, tree, start, zipHooks{check: hooks.check})
+	renew := hooks.progress
+	hooks.progress = func() {
+		_ = control.SetWriteDeadline(time.Now().Add(90 * time.Second))
+		_ = control.Flush()
+		if renew != nil {
+			renew()
 		}
-		err = plan.writeRange(ctx, tree, w, start, stop, hooks)
-	} else {
-		err = streamNetworkFile(ctx, tree, d, start, stop, w, hooks)
 	}
 	// A failed or interrupted stream must not look like a finished download: the connection is cut,
 	// so the browser keeps what it has and can continue it.
-	if err != nil {
+	if err := body.write(start, stop, hooks); err != nil {
 		panic(http.ErrAbortHandler)
 	}
 }

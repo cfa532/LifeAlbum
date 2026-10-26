@@ -610,7 +610,7 @@
 "Network discovery is unavailable. You can still enter a server manually." = "网络发现暂不可用。您仍可手动输入服务器。";
 "Network drive connection" = "网络驱动器连接";
 "Network drives" = "网络驱动器";
-"New Shared Drive" = "新建共享盘";
+"Add Shared Drive" = "添加共享盘";
 "New connection" = "新建连接";
 "New device" = "新设备";
 "New folder" = "新建文件夹";
@@ -1421,6 +1421,7 @@
 "{0} in LifeDrive files · {1} item{2}" = "乐盘文件中共 {0} · {1} 个项目";
 "{0} in files" = "文件中共 {0}";
 "{0} in this browser" = "此浏览器中共 {0}";
+"{0} is downloading. Your browser shows its progress." = "正在下载 {0}。下载进度显示在浏览器中。";
 "{0} is waiting for approval" = "{0} 正在等待批准";
 "{0} items" = "{0} 个项目";
 "{0} item{1}" = "{0} 个项目";

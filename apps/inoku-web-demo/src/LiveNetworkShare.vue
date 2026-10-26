@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
 import { ArrowLeft, ArrowRight, Download, Folder, RefreshCw, X } from "lucide-vue-next";
 import { liveShareClient, liveShareError } from "./liveNetworkShares";
+import { startNodeDownload } from "./leitherRuntime";
 import { t } from "./i18n";
 import SharedFileListing from "./SharedFileListing.vue";
 import { useSharedImages } from "./sharedImageCache";
@@ -78,8 +79,7 @@ async function download(entry:NetworkEntry){
  try{
   const download=await client.download(entry,controller.signal);
   controller.signal.throwIfAborted();
-  const link=document.createElement("a");link.href=download.url;link.download=download.name;link.referrerPolicy="no-referrer";
-  document.body.append(link);link.click();link.remove();
+  startNodeDownload(download.url,download.name);
  }catch(e){if(!controller.signal.aborted)error.value=liveShareError(e)}
  finally{transfer=undefined;busy.value=""}
 }

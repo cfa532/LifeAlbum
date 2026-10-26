@@ -1464,7 +1464,7 @@
   "Paused": "已暂停",
   "Cancel uploads": "取消上传",
   "Files already being saved on the node cannot be cancelled.": "已在节点上开始保存的文件无法取消。",
-  "New Shared Drive": "新建共享盘",
+  "Add Shared Drive": "添加共享盘",
   "File": "文件",
   "Enter your name before pairing.": "请先输入你的名字，再配对。",
   "The connection failed. Check the server and sign-in details, then try again.": "连接失败。请检查服务器和登录信息，然后重试。",
@@ -1554,5 +1554,6 @@
   "Keep LifeDrive open. Background changes are unavailable right now.": "请保持乐盘打开。目前无法在后台进行更改。",
   "Waiting for iOS to allow background changes.": "正在等待 iOS 允许后台更改。",
   "Background changes need iOS 26 or later. Keep LifeDrive open on this iPhone.": "后台更改需要 iOS 26 或更新版本。请在此 iPhone 上保持乐盘打开。",
-  "Stopped. The remaining items were not changed.": "已停止。其余项目未更改。"
+  "Stopped. The remaining items were not changed.": "已停止。其余项目未更改。",
+  "{0} is downloading. Your browser shows its progress.": "正在下载 {0}。下载进度显示在浏览器中。"
 }

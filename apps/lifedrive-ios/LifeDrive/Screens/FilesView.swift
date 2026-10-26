@@ -442,7 +442,7 @@ struct FilesView: View {
                     Button { creatingFolder = true } label: { Label(L("New folder"), systemImage: "folder.badge.plus") }
                     if model.identity?.household != nil {
                         Button { connectingNetworkDrive = true } label: {
-                            Label(L("New Shared Drive"), systemImage: "externaldrive.badge.plus")
+                            Label(L("Add Shared Drive"), systemImage: "externaldrive.badge.plus")
                         }
                         .disabled(model.identity?.household?.manager != true)
                     }
@@ -737,11 +737,20 @@ struct FilesView: View {
     @ViewBuilder
     private var selectionBar: some View {
         if selecting {
-            HStack(spacing: 22) {
+            // Tighter than the trash bar: six controls must still fit a 375-point phone.
+            HStack(spacing: 16) {
                 Text(chosen.isEmpty ? L("Select items") : L("{0} selected", chosen.count))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                 Spacer()
+                // Where Android has it, with the same select-all glyph. It ticks every
+                // item that shows a tick box; one still being moved or uploaded
+                // cannot be ticked by hand either.
+                Button {
+                    let selectable = items.filter { !model.isChangingFile($0.path, area: area) }.map(\.id)
+                    chosen = chosen.isSuperset(of: selectable) ? [] : Set(selectable)
+                } label: { Image(systemName: "square.dashed.inset.filled") }
+                    .accessibilityLabel(L("Select all"))
                 Group {
                     // A link covers one file or folder, so Share needs exactly one.
                     Button {
@@ -2331,9 +2340,10 @@ struct TrashView: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                 Spacer()
+                // The same select-all glyph as Android's selection bar.
                 Button {
                     chosen = selected.count == items.count ? [] : Set(items.map(\.id))
-                } label: { Image(systemName: "checklist") }
+                } label: { Image(systemName: "square.dashed.inset.filled") }
                     .accessibilityLabel(L("Select all"))
                 Group {
                     Button {

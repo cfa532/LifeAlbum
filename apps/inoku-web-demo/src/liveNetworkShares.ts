@@ -1,7 +1,7 @@
 import { householdCall } from "./householdClient";
 import { randomId, runPublic, sharePasswordDigest, viewerToken, type ShareRecordRemote } from "./leitherClient";
 import type { NetworkEntry } from "./networkDrives";
-import { nodeUrl } from "./leitherRuntime";
+import { nodeDownloadUrl } from "./leitherRuntime";
 import { t } from "./i18n";
 
 export async function createNetworkShare(id:string,path:string,kind:string,expiresAt:string,maxViewers:number,password:string) {
@@ -25,12 +25,7 @@ export function liveShareClient(token:string,password:string) {
  return {
   async download(entry:NetworkEntry,signal?:AbortSignal){
    const result=await call<{ticket:string;name:string;port:number}>("download",{path:entry.path,version:entry.folder?"":entry.version},signal);
-   // The node's tus-server relays the stream on its own port, on the host this
-   // page already reached the node at. Nothing passes through JavaScript.
-   const url=new URL(nodeUrl());
-   if(url.protocol!=="http:"&&url.protocol!=="https:"||!Number.isInteger(result.port)||result.port<1||result.port>65535)throw new Error("Invalid download address");
-   url.port=String(result.port);url.pathname=`/lifedrive/download/${encodeURIComponent(result.ticket)}`;url.search="";url.hash="";
-   return {url:url.href,name:result.name};
+   return {url:nodeDownloadUrl(result.ticket,result.port),name:result.name};
   },
   async stat(path:string,signal?:AbortSignal){return call<{folder:boolean;size:number;version:string}>("stat",{path},signal)},
   async browse(path:string,signal?:AbortSignal){return (await call<{entries:NetworkEntry[]}>("browse",{path},signal)).entries},

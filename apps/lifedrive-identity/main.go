@@ -79,6 +79,7 @@ type service struct {
 	networkBusy           int
 	networkShareBusy      int
 	networkDownloads      map[string]*networkDownload
+	driveDownloads        map[string]*driveDownload // Files and Backups ZIPs; see drive_downloads.go
 	networkDiscoveryBusy  bool
 	networkDiscoveryCache *networkDiscoveryResult
 }
@@ -1155,6 +1156,10 @@ func (s *service) entry(u *user, d *device, r request) (any, error) {
 		s.mu.Lock()
 		if result != nil {
 			result["storage_area"] = area
+			// Folder and selection ZIPs leave through the tus-server's relay (drive_downloads.go).
+			if r.Op == "health" && s.tusPort.Load() != 0 {
+				result["drive_downloads"] = 1
+			}
 		}
 		return result, err
 	}
@@ -1174,6 +1179,8 @@ func (s *service) entry(u *user, d *device, r request) (any, error) {
 		return result, err
 	case strings.HasPrefix(r.Op, "upload_"):
 		return s.stagedUpload(u, d, area, r)
+	case r.Op == "drive_download":
+		return s.issueDriveDownload(u, d, area, r.Values)
 	case !catalogOperation(r.Op):
 		return nil, fmt.Errorf("operation %s is not available in household mode", r.Op)
 	}

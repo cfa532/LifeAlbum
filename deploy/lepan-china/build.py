@@ -60,7 +60,7 @@ translations = {
 'Back up your phone.':'备份你的手机。','Automatically back up photos, videos, files and chat files from your phone, and keep the originals on the device.':'自动备份手机里的照片、视频、文件和聊天文件，同时保留手机上的原始文件。',
 'All drives, one app, anywhere.':'多个网盘，一个应用，随处访问。','Bring your network drives into LePan alongside your node, and open your files from home, the office or on the go.':'把你的网盘和节点一起整合进乐盘，在家、在公司或在路上都能打开你的文件。',
 
-'Good to know':'使用前，了解这些','Your files stay on your own computer, not on some cloud.':'文件保存在你自己的电脑上，而不是某个云端。','Storage space is whatever the computer’s disk holds.':'存储空间取决于电脑的硬盘容量。','Keep the computer on and online.':'电脑需要保持开机和联网。','To use LePan away from home, open the Leither port (4800 by default) to the internet. Otherwise it works only on your home network.':'要在外面使用乐盘，需要把 Leither 端口（默认 4800）开放到互联网，否则只能在家里的局域网中使用。',
+'Good to know':'使用前，了解这些','Your files stay on your own computer, not on someone else’s cloud.':'文件保存在你自己的电脑上，而不是别人的云端。','Storage space is whatever the computer’s disk holds.':'存储空间取决于电脑的硬盘容量。','Keep the computer on and online.':'电脑需要保持开机和联网。','To use LePan away from home, open the Leither port (4800 by default) to the internet. Otherwise it works only on your home network.':'要在外面使用乐盘，需要把 Leither 端口（默认 4800）开放到互联网，否则只能在家里的局域网中使用。',
 'Support':'使用帮助','Privacy':'隐私政策','Delete data':'删除数据','Main':'主导航',
 'LePan by Tomás Hongo':'乐盘 · Tomás Hongo',
 'Files are stored on your own node, built on Leither. No hosted storage account is included.':'文件存储在你自己的节点上，基于 Leither 构建，不包含托管云存储账号。',

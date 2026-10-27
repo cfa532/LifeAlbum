@@ -577,6 +577,12 @@ private fun syncedSourceName(source: String): String = when (source) {
     var tick by remember { mutableIntStateOf(0) }
     LaunchedEffect(source) { while (true) { delay(1000); tick++ } }
     val prefs = remember(tick, credential.scope) { model.settings() }
+    var errorsReady by remember(credential.scope, source) { mutableStateOf(false) }
+    LaunchedEffect(credential.scope, source) {
+        // Dismiss the previous error on entry, as on the Synced source page.
+        prefs.edit().remove("error-$source").apply()
+        errorsReady = true
+    }
     AutoSyncValueRow(L("Status"), backupStatus(prefs, source), running = enabled && model.backupsRunning)
     val latest = prefs.getLong("latest-$source", 0)
     AutoSyncValueRow(if (source == "Photos") L("Latest photo backed up") else L("Latest file backed up"),
@@ -585,7 +591,7 @@ private fun syncedSourceName(source: String): String = when (source) {
     AutoSyncValueRow(L("Saved"), prefs.all.keys.count { it.startsWith(receiptPrefix) }.toString())
     val completed = prefs.getLong("completed-$source", 0)
     if (completed != 0L) AutoSyncValueRow(L("Last completed"), android.text.format.DateUtils.getRelativeTimeSpanString(completed, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS).toString())
-    prefs.getString("error-$source", null)?.let { Note(it, error = true) }
+    if (errorsReady) prefs.getString("error-$source", null)?.let { Note(it, error = true) }
 }
 
 /** Each source's switch, access and status, followed by network conditions and destinations. */

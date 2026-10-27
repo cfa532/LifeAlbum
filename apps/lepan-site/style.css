@@ -46,6 +46,8 @@
 .home .requirements h2{font-size:17px;letter-spacing:-.015em}
 .home .requirements p{font-size:13px;color:#697568}
 .home .requirements .small{font-size:12px}
+.home .requirements ul{margin:0;padding-left:18px;font-size:14px;color:#56665d}
+.home .requirements li{margin:6px 0}
 .home footer{font-size:12px;margin-top:30px;border-color:#e0e5dc;padding-top:20px;padding-bottom:24px}
 .home footer p{margin:5px 0}
 .home a:focus-visible{outline:3px solid #bd7c4e;outline-offset:5px}

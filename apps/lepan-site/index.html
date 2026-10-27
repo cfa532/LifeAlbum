@@ -7,6 +7,7 @@
   <title>Turn your computer into a private NAS · LePan</title>
   <link rel="icon" href="assets/icon.png">
   <link rel="stylesheet" href="style.css">
+  <script src="site.js" defer></script>
 </head>
 <body class="home">
 <header>
@@ -77,19 +78,5 @@
   <section class="requirements"><h2>Good to know</h2><p>Your files stay on your own computer (or another compatible Leither node), not on someone else’s servers. Storage space is whatever your node’s disk holds, and the node needs to be on and online for you to reach it remotely. You choose what to upload and when automatic backup runs.</p></section>
 </main>
 <footer><p>LePan by Tomás Hongo · <a href="mailto:cfa532@yahoo.com">cfa532@yahoo.com</a></p><p>Files are stored on your own node, built on Leither. No hosted storage account is included.</p></footer>
-<script>
-(()=>{const t=document.querySelector('.app-tour');if(!t)return;const s=[...t.querySelectorAll('.tour-slide')],d=[...t.querySelectorAll('.tour-dots button')];let i=0,timer;
-const go=n=>{i=(n+s.length)%s.length;s.forEach((e,k)=>e.hidden=k!==i);d.forEach((e,k)=>k===i?e.setAttribute('aria-current','true'):e.removeAttribute('aria-current'))};
-const play=()=>{clearInterval(timer);if(!matchMedia('(prefers-reduced-motion: reduce)').matches)timer=setInterval(()=>go(i+1),5000)};
-t.querySelector('.tour-prev').onclick=()=>{go(i-1);play()};t.querySelector('.tour-next').onclick=()=>{go(i+1);play()};d.forEach((b,k)=>b.onclick=()=>{go(k);play()});
-t.addEventListener('mouseenter',()=>clearInterval(timer));t.addEventListener('mouseleave',play);t.addEventListener('focusin',()=>clearInterval(timer));
-let x0=null;t.addEventListener('pointerdown',e=>x0=e.clientX);t.addEventListener('pointerup',e=>{if(x0!==null&&Math.abs(e.clientX-x0)>40){go(i+(e.clientX<x0?1:-1));play()}x0=null});play()})();
-</script>
-<script>
-(()=>{const g=document.querySelector('.features .grid'),pv=document.querySelector('.scroll-prev'),nx=document.querySelector('.scroll-next');if(!g)return;
-const up=()=>{pv.hidden=g.scrollLeft<4;nx.hidden=g.scrollLeft+g.clientWidth>=g.scrollWidth-4};
-const step=d=>{const c=g.querySelector('.card');g.scrollBy({left:d*(c.offsetWidth+parseFloat(getComputedStyle(g).columnGap||0)),behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'})};
-pv.onclick=()=>step(-1);nx.onclick=()=>step(1);g.addEventListener('scroll',up,{passive:true});addEventListener('resize',up);up()})();
-</script>
 </body>
 </html>

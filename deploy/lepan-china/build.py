@@ -12,6 +12,7 @@ shutil.copyfile(source / 'assets/icon.png', out / 'assets/icon.png')
 shutil.copytree(source / 'assets/screens', out / 'assets/screens', dirs_exist_ok=True)
 css = (source / 'style.css').read_text() + '\n.language-switch{white-space:nowrap}html[lang="zh-CN"] .home h1{letter-spacing:-.02em}html[lang="zh-CN"] body{font-family:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif}\n'
 (out / 'style.css').write_text(css)
+shutil.copyfile(source / 'site.js', out / 'site.js')
 pages = ('index', 'support', 'privacy', 'delete-data')
 
 def prepare(html, page, english=False):
@@ -21,7 +22,7 @@ def prepare(html, page, english=False):
     html = html.replace('href="./"', f'href="{prefix}"')
     for name in pages:
         html = html.replace(f'href="{name}.html"', f'href="{prefix}{name if name != "index" else ""}"')
-    html = html.replace('href="style.css"', 'href="/style.css"').replace('href="assets/icon.png"', 'href="/assets/icon.png"').replace('src="assets/icon.png"', 'src="/assets/icon.png"').replace('src="assets/screens/', 'src="/assets/screens/')
+    html = html.replace('href="style.css"', 'href="/style.css"').replace('src="site.js"', 'src="/site.js"').replace('href="assets/icon.png"', 'href="/assets/icon.png"').replace('src="assets/icon.png"', 'src="/assets/icon.png"').replace('src="assets/screens/', 'src="/assets/screens/')
     alternate = ('/' if english else '/en/') + (page if page != 'index' else '')
     label = '简体中文' if english else 'English'
     html = html.replace('</nav>', f'<a class="language-switch" href="{alternate}" lang="{"zh-CN" if english else "en"}" hreflang="{"zh-CN" if english else "en"}">{label}</a></nav>', 1)

@@ -613,7 +613,7 @@ private fun syncedSourceName(source: String): String = when (source) {
         } catch (e: Exception) { model.message = e.message }
     } }
     val root = prefs.getString("root", "/Phone sync ${credential.scope.take(16)}").orEmpty()
-    Column { PageBar(L("Auto sync"), back) { SyncControl(model, enabled = photos || files) }
+    Column { PageBar(L("Auto sync"), back)
         Column(Modifier.verticalScroll(rememberScrollState()).padding(top = 12.dp, bottom = 24.dp)) {
             InsetSection(L("Photos"), L("Copies existing and future allowed photos and videos, with their originals. Original media may include location metadata."), separated = true, emphasizedHeader = true) {
                 ToggleRow(L("Sync photos and videos"), photos) { if (it) enableSync("Photos") else { photos = false; prefs.edit().putBoolean("Photos", false).putBackupStatus("Photos", "Sync is off.").remove("error-Photos").commit(); Backups.schedule(model.context, credential) } }

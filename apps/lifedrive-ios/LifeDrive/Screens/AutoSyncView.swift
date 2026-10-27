@@ -93,15 +93,6 @@ struct AutoSyncView: View {
         .navigationTitle(L("Auto sync"))
         .navigationBarTitleDisplayMode(.inline)
         .nodeOfflineBar()
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button(sync.isRunning ? L("Stop sync") : L("Sync now")) {
-                    if sync.isRunning { sync.stopSync() }
-                    else { sync.syncNow() }
-                }
-                .disabled(!sync.isRunning && !sync.photosEnabled && !sync.filesEnabled)
-            }
-        }
         .confirmationDialog(consentTitleText,
                             isPresented: Binding(get: { consent != nil }, set: { if !$0 { consent = nil } }),
                             titleVisibility: .visible, presenting: consent) { source in

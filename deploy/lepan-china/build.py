@@ -16,7 +16,8 @@ pages = ('index', 'support', 'privacy', 'delete-data')
 
 def prepare(html, page, english=False):
     prefix = '/en/' if english else '/'
-    html = html.replace('https://lepan.org/download/', '/en/download/' if english else '/download/')
+    # Only the chooser is mirrored in Shanghai; deeper files such as the APK stay on lepan.org.
+    html = html.replace('href="https://lepan.org/download/"', 'href="/en/download/"' if english else 'href="/download/"')
     html = html.replace('href="./"', f'href="{prefix}"')
     for name in pages:
         html = html.replace(f'href="{name}.html"', f'href="{prefix}{name if name != "index" else ""}"')

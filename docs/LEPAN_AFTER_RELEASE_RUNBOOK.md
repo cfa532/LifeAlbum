@@ -335,6 +335,23 @@ flavor has no updater. Clients only offer a greater `versionCode`.
 6. Put the same size, SHA-256 and CID in `apps/inoku-web-demo/public/lifedrive-release.json`
    and the server README, or the next installer release republishes the old APK.
 
+7. Publish the same signed APK for website downloads. `lepan.org/download/LePan.apk` (and
+   `/download/android`) streams it through Cloudflare from the fixed-tag GitHub release
+   `lepan-android` in `cfa532/lifedrive-installer`, asset name `LePan-android.apk`:
+
+   ```bash
+   cp <signed.apk> LePan-android.apk
+   # First time only; never mark this release latest, or installer downloads and the
+   # Shanghai mirror would resolve to it:
+   gh release create lepan-android LePan-android.apk --repo cfa532/lifedrive-installer \
+     --title "LePan for Android (direct)" --notes "Direct-flavor APK served at lepan.org/download/LePan.apk" --latest=false
+   # Every later update:
+   gh release upload lepan-android LePan-android.apk --clobber --repo cfa532/lifedrive-installer
+   ```
+
+   Cloudflare caches the file for five minutes. Check `curl -sI https://lepan.org/download/LePan.apk`
+   for `application/vnd.android.package-archive` and the new size.
+
 ## 4. Google Play
 
 The production track and signing identity are in the dated log.

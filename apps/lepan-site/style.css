@@ -137,6 +137,8 @@
 .guide .store-links{display:flex;flex-wrap:wrap;gap:10px;margin:12px 0 14px}
 .guide .store-links .button{font-size:14px;padding:10px 18px;border-radius:9px;background:#284f40}
 .guide .store-links .button:hover{background:#193c32}
+.guide .store-links .button-quiet{background:#fffefa;color:#284f40;border:1px solid #cfdacb}
+.guide .store-links .button-quiet:hover{background:#eaf0e3}
 .guide pre{margin:0;padding:12px 14px;border-radius:9px;background:#eef1ea;font-size:13.5px;overflow-x:auto}
 .guide code{font-size:.92em}
 .guide details{max-width:700px;margin:8px 0;padding:0 18px;background:#fffefa;border:1px solid #e3e7dc;border-radius:11px}

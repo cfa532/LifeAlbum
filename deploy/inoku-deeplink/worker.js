@@ -19,21 +19,31 @@ const installerAliases = new Map([
   ["/download/windows", "/download/LePan-Setup-windows-x64.exe"],
   ["/download/macos-arm64", "/download/LePan-Setup-macos-arm64.pkg"],
   ["/download/macos-x64", "/download/LePan-Setup-macos-x64.pkg"],
+  ["/download/android", "/download/LePan.apk"],
 ]);
 const installerOrigin = "https://github.com/cfa532/lifedrive-installer/releases/latest/download";
+// The direct-flavor Android APK lives in its own fixed-tag release, which is never marked
+// latest, so installer releases and the Shanghai mirror's "latest" lookup are unaffected.
+const androidPackage = {
+  path: "/download/LePan.apk",
+  origin: "https://github.com/cfa532/lifedrive-installer/releases/download/lepan-android",
+  file: "LePan-android.apk",
+  saveAs: "LePan.apk",
+  type: "application/vnd.android.package-archive",
+};
 
 const escapeHTML = value => value.replace(/[&<>"']/g, c => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
 })[c]);
 
-const downloadInstaller = async (request, filename) => {
+const downloadInstaller = async (request, filename, { origin = installerOrigin, saveAs = filename, type } = {}) => {
   const headers = new Headers();
   for (const name of ["Range", "If-Modified-Since", "If-None-Match"]) {
     const value = request.headers.get(name);
     if (value) headers.set(name, value);
   }
   headers.set("User-Agent", "LePan installer download");
-  const upstream = await fetch(new Request(`${installerOrigin}/${filename}`, {
+  const upstream = await fetch(new Request(`${origin}/${filename}`, {
     method: request.method,
     headers,
     redirect: "follow",
@@ -45,7 +55,7 @@ const downloadInstaller = async (request, filename) => {
   });
   if (!upstream.ok && upstream.status !== 304) {
     await upstream.body?.cancel();
-    return new Response("The latest LePan installer is temporarily unavailable.", {
+    return new Response("This LePan download is temporarily unavailable.", {
       status: 502,
       headers: { "Cache-Control": "no-store" },
     });
@@ -53,7 +63,8 @@ const downloadInstaller = async (request, filename) => {
   const responseHeaders = new Headers(upstream.headers);
   responseHeaders.delete("Set-Cookie");
   responseHeaders.set("Cache-Control", "public, max-age=300, s-maxage=300");
-  responseHeaders.set("Content-Disposition", `attachment; filename="${filename}"`);
+  if (type) responseHeaders.set("Content-Type", type);
+  responseHeaders.set("Content-Disposition", `attachment; filename="${saveAs}"`);
   responseHeaders.set("X-Content-Type-Options", "nosniff");
   return new Response(request.method === "HEAD" ? null : upstream.body, {
     status: upstream.status,
@@ -133,6 +144,7 @@ export default {
     }
     const installer = installerFiles.get(url.pathname);
     if (installer) return downloadInstaller(request, installer);
+    if (url.pathname === androidPackage.path) return downloadInstaller(request, androidPackage.file, androidPackage);
     if (["/.well-known/apple-app-site-association", "/apple-app-site-association"].includes(url.pathname)) {
       return new Response(request.method === "HEAD" ? null : JSON.stringify(association), {
         headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=3600" },

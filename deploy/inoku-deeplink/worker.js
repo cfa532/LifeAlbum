@@ -81,16 +81,16 @@ export default {
       url.pathname = "/";
       return Response.redirect(url.toString(), 308);
     }
-    const homePage = url.pathname === "/";
-    const helpPage = url.pathname.match(/^\/(support|privacy|delete-data)(\.html|\/)?$/);
-    if (homePage || helpPage || url.pathname.startsWith("/help-assets/")) {
-      if (helpPage?.[2]) {
-        url.pathname = `/${helpPage[1]}`;
+    // English at /, /support, ...; translations at /zh-hans/, /zh-hant/support, /ja/privacy, ...
+    const sitePage = url.pathname.match(/^(?:\/(zh-hans|zh-hant|ja))?(?:\/(support|privacy|delete-data)?)?(\.html|\/)?$/);
+    const pagePath = sitePage && (sitePage[1] ? `/${sitePage[1]}/` : "/") + (sitePage[2] || "");
+    if (sitePage || url.pathname.startsWith("/help-assets/")) {
+      if (sitePage && url.pathname !== pagePath) {
+        url.pathname = pagePath;
         return Response.redirect(url.toString(), 308);
       }
       const assetURL = new URL(url);
-      if (homePage) assetURL.pathname = "/index.html";
-      if (helpPage) assetURL.pathname = `/${helpPage[1]}.html`;
+      if (sitePage) assetURL.pathname = `${sitePage[1] ? `/${sitePage[1]}` : ""}/${sitePage[2] || "index"}.html`;
       const asset = await env.ASSETS.fetch(new Request(assetURL, request));
       const response = new Response(asset.body, asset);
       response.headers.set("X-Content-Type-Options", "nosniff");
@@ -99,7 +99,7 @@ export default {
       return response;
     }
     // These prefixes are reserved by the public help routes, never share links.
-    if (/^\/(support|privacy|delete-data)/.test(url.pathname)) {
+    if (/^\/(support|privacy|delete-data)/.test(url.pathname) || /^\/(zh-hans|zh-hant|ja)\//.test(url.pathname)) {
       return new Response("Page not found", { status: 404 });
     }
     const alias = installerAliases.get(url.pathname);

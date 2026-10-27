@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="LePanのデータを削除：バックアップの停止、ノード上のファイルの削除、デバイスの削除、ローカルコピーの消去、その他の記録の削除依頼。">
+  <title>データの削除 · LePan</title>
+  <link rel="icon" href="assets/icon.png">
+  <link rel="stylesheet" href="style.css">
+  <script src="site.js" defer></script>
+</head>
+<body class="guide-page">
+<header>
+  <a class="brand" href="./"><img src="assets/icon.png" alt="">LePan <small>乐盘</small></a>
+  <nav aria-label="メイン"><a href="support.html">サポート</a><a href="privacy.html">プライバシー</a><a href="delete-data.html" aria-current="page">データの削除</a></nav>
+</header>
+<main class="help-guide guide">
+  <p class="eyebrow">プライバシーの管理</p>
+  <h1>データを削除する。</h1>
+  <p class="lead">ノード上のファイル、デバイス上のコピー、私たちのサポート記録は、それぞれ別に削除します。削除したいものを選んでください。</p>
+
+  <div class="parts">
+    <section class="part" aria-labelledby="node-title">
+      <p class="part-label">ノード上</p>
+      <h2 id="node-title">あなたのファイル</h2>
+      <ol class="steps">
+        <li><a href="#backups"><strong>バックアップを止める</strong>：削除したファイルが再びアップロードされないように。</a></li>
+        <li><a href="#files"><strong>ファイルを削除</strong>：ゴミ箱に移してから、ゴミ箱を空にします。</a></li>
+      </ol>
+    </section>
+    <section class="part" aria-labelledby="devices-title">
+      <p class="part-label">そのほか</p>
+      <h2 id="devices-title">デバイスと記録</h2>
+      <ol class="steps" start="3">
+        <li><a href="#devices"><strong>デバイスを削除</strong>して、ドライブにアクセスできないようにします。</a></li>
+        <li><a href="#local">スマートフォンやパソコンに残った<strong>コピーを消去</strong>します。</a></li>
+        <li><a href="#requests">そのほかの記録の<strong>削除を依頼</strong>します。</a></li>
+      </ol>
+    </section>
+  </div>
+  <p class="key-fact">LePanをアンインストールしても、ノード上のファイルやIDは削除されません。アクセスできるうちに、先にファイルを削除してください。</p>
+
+  <section class="stage">
+    <p class="part-label">ノード上</p>
+
+    <section class="step" id="backups">
+      <h2><span class="step-no">1</span>自動バックアップを止める</h2>
+      <ol>
+        <li>削除したい内容をバックアップしている各スマートフォンで、<strong>設定 → 自動同期</strong>を開きます。</li>
+        <li><strong>写真と動画を同期</strong>をオフにし、バックアップが不要になったフォルダを解除します。</li>
+      </ol>
+      <p>すでにノードにあるコピーは、次のステップで削除するまで残ります。</p>
+    </section>
+
+    <section class="step" id="files">
+      <h2><span class="step-no">2</span>ノード上のファイルを削除する</h2>
+      <ol>
+        <li><strong>ファイル</strong>または<strong>同期済み</strong>で削除したいものを選び、ゴミ箱に移します。</li>
+        <li><strong>ファイル → ⋯ → ゴミ箱</strong>を開き、項目を確認してから完全に削除します。</li>
+      </ol>
+      <p>完全に削除した項目は元に戻せません。間違えて移した場合は、先にゴミ箱から復元してください。</p>
+      <details>
+        <summary>ノードから削除しても消えないもの</summary>
+        <p>スマートフォンの元のファイルや、ほかの人がすでにダウンロードしたコピーは残ります。追加のコピー、スナップショット、保存ルールはノードの運用者が管理しているので、さらに削除が必要な場合は運用者に依頼してください。LePanは独立した受信者が持つコピーを消去できません。</p>
+      </details>
+    </section>
+  </section>
+
+  <section class="stage">
+    <p class="part-label">そのほか</p>
+
+    <section class="step" id="devices">
+      <h2><span class="step-no">3</span>デバイスを削除する</h2>
+      <ol>
+        <li>削除するスマートフォンで、ドライブへのアクセスが必要な削除作業を先に済ませます。</li>
+        <li><strong>設定 → このデバイスの登録を解除</strong>を開き、確認します。</li>
+      </ol>
+      <p>スマートフォンに保存されたIDとLePanのローカルデータが削除され、バックアップも止まります。ノード上のファイルとユーザーIDは残ります。</p>
+      <details>
+        <summary>手元にないスマートフォンやブラウザを削除する</summary>
+        <p>デバイスを管理できるデバイスで<strong>設定 → マイデバイス</strong>を開き、対象のデバイスを選んでアクセスを解除します。そのデバイスはドライブにアクセスできなくなりますが、すでにダウンロードしたファイルは消去されません。締め出しを防ぐため、先に代わりのスマートフォンのペアリングを求められる場合があります。</p>
+      </details>
+    </section>
+
+    <section class="step" id="local">
+      <h2><span class="step-no">4</span>デバイス上のコピーを消去する</h2>
+      <p>まずデバイスの登録を解除してから、LePanをアンインストールします。ほかのアプリに保存・書き出したファイルは、別に削除してください。</p>
+      <details>
+        <summary>iPhoneとiPad</summary>
+        <p>iOSは再インストール後もキーチェーンに認証情報を残すことがあるため、アプリを削除する前に<strong>このデバイスの登録を解除</strong>してください。アプリを削除すると、その非公開データも削除されます。写真、ファイル、ほかのアプリに書き出したコピーは、「最近削除した項目」も含めてそれぞれのアプリで削除してください。</p>
+      </details>
+      <details>
+        <summary>Android</summary>
+        <p><strong>このデバイスの登録を解除</strong>してから、LePanをアンインストールするか、Androidのアプリ設定でストレージを消去します。ダウンロード、画像、動画、ほかのアプリに書き出したファイルは別に削除し、ゴミ箱があれば空にしてください。</p>
+      </details>
+      <details>
+        <summary>パソコンとブラウザ</summary>
+        <p>ダウンロードしたファイルは、パソコンのファイル管理アプリで削除します。ブラウザのサイトデータを消去しても、ノード上のファイルや「ダウンロード」フォルダは削除されません。ブラウザのアクセスは、別のデバイスの<strong>マイデバイス</strong>から解除してください。</p>
+      </details>
+    </section>
+
+    <section class="step" id="requests">
+      <h2><span class="step-no">5</span>そのほかの記録の削除を依頼する</h2>
+      <div class="options">
+        <div class="option">
+          <h3>ノード上のアカウント</h3>
+          <p>ユーザーID、関連する記録、自分で削除できないコピーを削除するには、ノードの管理者に連絡し、対象のユーザーとデータを伝えてください。開発者が他人の運用するノードにアクセスしたり消去したりすることはできません。</p>
+        </div>
+        <div class="option">
+          <h3>サポートへのメール</h3>
+          <p>LePanサポートに送ったメールを削除するには、対象のメッセージと使用したメールアドレスを記載してご連絡ください。</p>
+          <a class="button" href="mailto:cfa532@yahoo.com?subject=LePan%20data%20deletion%20request">メールで削除を依頼</a>
+        </div>
+      </div>
+      <p class="small">依頼内容の確認をお願いする場合があります。パスワード、秘密鍵、IDファイル、招待、個人の書類は絶対に送らないでください。</p>
+      <details>
+        <summary>残る可能性のあるもの</summary>
+        <p>サポート記録は、依頼を確認したうえで削除します。ただし、法的またはセキュリティ上の理由で保持が必要なものを除きます。ノードの保存期間はその運用者が決めます。ほかのアプリへの書き出し、受信者によるダウンロード、ほかのノード上のコピーは、それぞれ別に対応が必要です。</p>
+      </details>
+    </section>
+  </section>
+
+  <p class="see-also"><a href="privacy.html">プライバシーポリシー</a>と<a href="support.html">サポートガイド</a>もご覧ください。</p>
+</main>
+<footer><p>LePan · Tomás Hongo · <a href="mailto:cfa532@yahoo.com">cfa532@yahoo.com</a></p><p>ストレージはあなた自身の互換Leitherノード上にあります。ホスト型ストレージのアカウントは含まれません。</p></footer>
+</body>
+</html>

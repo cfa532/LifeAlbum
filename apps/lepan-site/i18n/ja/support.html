@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="LePanは2ステップでセットアップ：パソコンとスマートフォンにインストールし、ペアリングして自動同期をオンにします。">
+  <title>サポート · LePan</title>
+  <link rel="icon" href="assets/icon.png">
+  <link rel="stylesheet" href="style.css">
+  <script src="site.js" defer></script>
+</head>
+<body class="guide-page">
+<header>
+  <a class="brand" href="./"><img src="assets/icon.png" alt="">LePan <small>乐盘</small></a>
+  <nav aria-label="メイン"><a href="support.html" aria-current="page">サポート</a><a href="privacy.html">プライバシー</a><a href="delete-data.html">データの削除</a></nav>
+</header>
+<main class="help-guide guide">
+  <p class="eyebrow">はじめに</p>
+  <h1>LePanのセットアップは2ステップ。</h1>
+  <p class="lead">まずパソコンとスマートフォンにLePanをインストール。次にペアリングして、バックアップをオンにします。</p>
+
+  <div class="parts">
+    <section class="part" aria-labelledby="part1-title">
+      <p class="part-label">ステップ 1</p>
+      <h2 id="part1-title">インストール</h2>
+      <ol class="steps">
+        <li><a href="#computer"><strong>パソコンに</strong>LePanサーバーをインストール。ファイルはこのパソコンに保存されます。</a></li>
+        <li><a href="#phone-app"><strong>スマートフォンに</strong>LePanアプリをインストール。</a></li>
+      </ol>
+    </section>
+    <section class="part" aria-labelledby="part2-title">
+      <p class="part-label">ステップ 2</p>
+      <h2 id="part2-title">接続</h2>
+      <ol class="steps" start="3">
+        <li><a href="#pair">パソコンのQRコードをスキャンして、スマートフォンを<strong>ペアリング</strong>。</a></li>
+        <li><a href="#autosync"><strong>自動同期をオン</strong>にして、写真とフォルダをバックアップ。</a></li>
+      </ol>
+    </section>
+  </div>
+
+  <section class="stage" id="part1">
+    <p class="part-label">ステップ 1 · インストール</p>
+
+    <section class="step" id="computer">
+      <h2><span class="step-no">1</span>パソコンにサーバーをインストール</h2>
+      <p>電源を入れたままにできるパソコンを選びます。おすすめはLinuxですが、MacやWindowsでも使えます。</p>
+      <div class="options">
+        <div class="option">
+          <h3>Linux <span class="tag">おすすめ</span></h3>
+          <p>Node.js 18以降をインストールして、次を実行します：</p>
+          <pre><code>npx --yes @inoku/lepan@latest</code></pre>
+        </div>
+        <div class="option">
+          <h3>Mac または Windows</h3>
+          <p>パソコンに合ったインストーラをダウンロードして開きます。</p>
+          <a class="button" href="https://lepan.org/download/">インストーラをダウンロード <span aria-hidden="true">↓</span></a>
+        </div>
+      </div>
+      <p>セットアップでLePanが使えるディスク容量を指定すると、QRコードが表示されます。ステップ2で使うので、画面に表示したままにしてください。</p>
+      <details>
+        <summary>インストーラが行うこと</summary>
+        <p>パソコンにあるLeitherノードを使うか、なければダウンロードし、パソコンの起動時に開始するよう設定します。容量の上限は上限値であり、あらかじめ確保されるわけではありません。MacとWindowsのインストーラにはNode.jsが含まれています。</p>
+      </details>
+      <details>
+        <summary>MacやWindowsでコマンドラインを使う</summary>
+        <p>Node.js 18以降をインストールすれば、同じ <code>npx</code> コマンドをMacのターミナル、またはWindowsの管理者用ターミナルで実行できます。</p>
+      </details>
+    </section>
+
+    <section class="step" id="phone-app">
+      <h2><span class="step-no">2</span>スマートフォンにアプリをインストール</h2>
+      <p>iPhone・iPad版とAndroid版の<strong>LePan</strong>を入手できます。</p>
+      <p class="store-links"><a class="button" href="https://apps.apple.com/app/lepan/id6814447480">App Store <span aria-hidden="true">↗</span></a><a class="button" href="https://play.google.com/store/apps/details?id=uk.inoku.lifedrive">Google Play <span aria-hidden="true">↗</span></a><a class="button button-quiet" href="https://lepan.org/download/LePan.apk">Android APK <span aria-hidden="true">↓</span></a></p>
+      <p class="small">Google Playが使えない場合は、APKをダウンロードし、ブラウザからのインストールを許可してください。写真、カメラ、ローカルネットワークへのアクセスは、機能で必要になったときにだけ求められます。</p>
+    </section>
+  </section>
+
+  <section class="stage" id="part2">
+    <p class="part-label">ステップ 2 · 接続</p>
+
+    <section class="step" id="pair">
+      <h2><span class="step-no">3</span>スマートフォンをペアリング</h2>
+      <ol>
+        <li>LePanを開くと、接続画面が表示されます。</li>
+        <li>あなたの名前とスマートフォンの名前を確認します。</li>
+        <li><strong>QRコードをスキャン</strong>をタップし、パソコンのQRコードにかざします。</li>
+      </ol>
+      <p>ドライブが開きます。最初にペアリングしたスマートフォンが管理者になります。</p>
+      <details>
+        <summary>QRコードが消えた、またはウインドウに収まらない</summary>
+        <p>セットアップはQRコードを画像としてパソコンにも保存します。その画像を開いてください。ターミナルやSSHでは、ウインドウを広げてから、セットアップが表示する <code>--show-qr</code> コマンドを実行します。</p>
+      </details>
+      <details>
+        <summary>招待の有効期限が切れた</summary>
+        <p>セットアップの招待の有効期間は10分です。新しい招待を作るには、パソコンで次を実行します：</p>
+        <pre><code>npx --yes @inoku/lepan@latest --household</code></pre>
+      </details>
+      <details>
+        <summary>QRコードをスキャンできない</summary>
+        <p>代わりに<strong>招待を貼り付け</strong>または<strong>IDファイルを選択</strong>をタップします。招待はドライブへのアクセスを与えるため、安全な方法でスマートフォンに移してください。</p>
+      </details>
+    </section>
+
+    <section class="step" id="autosync">
+      <h2><span class="step-no">4</span>自動同期をオンにする</h2>
+      <ol>
+        <li><strong>設定 → 自動同期</strong>を開きます。</li>
+        <li><strong>写真と動画を同期</strong>をオンにします。バックアップするフォルダも選べます。</li>
+        <li>最初のバックアップが終わるまで、LePanを開いたままにしてください。</li>
+      </ol>
+      <p>バックアップは<strong>同期済み</strong>に表示されます。スマートフォンの元のファイルはそのまま残ります。</p>
+      <details>
+        <summary>バックグラウンドでバックアップが止まる</summary>
+        <p>アプリがバックグラウンドで動ける時間は、iOSやAndroidが決めます。LePanを開くと再開します。<strong>同期済み</strong>でバックアップを開き、<strong>今すぐ同期</strong>をタップすることもできます。</p>
+      </details>
+      <details>
+        <summary>一部の写真やフォルダがバックアップされない</summary>
+        <p>スマートフォンの設定でLePanの写真へのアクセスを確認し、自動同期でフォルダが選択されたままか、パソコンに空き容量があるかを確認してください。</p>
+      </details>
+      <details>
+        <summary>バックアップを止める</summary>
+        <p>自動同期のスイッチをオフにします。すでにパソコンにあるコピーは残ります。</p>
+      </details>
+    </section>
+  </section>
+
+  <section class="stage" id="more">
+    <p class="part-label">セットアップが終わったら</p>
+    <h2 class="topics-title">必要なときに詳しく</h2>
+    <div class="topics">
+      <details class="topic" id="files">
+        <summary><strong>ファイルを使う</strong><span>アップロード、整理、ネットワークドライブ</span></summary>
+        <p><strong>ファイル</strong>でドライブを見られます。上部のボタンで写真やファイルをアップロードし、<strong>⋯</strong> メニューで新しいフォルダやゴミ箱を開きます。項目を選択すると、移動、名前の変更、ダウンロードができます。</p>
+        <p>管理者は <strong>⋯ → 共有ドライブを追加</strong> から、NASの共有フォルダなどのネットワークドライブを追加できます。フォルダと並んで表示されます。</p>
+        <p>iPhoneでは<strong>設定 → AppleのファイルにLePanを表示</strong>をオンにすると、ほかのアプリからドライブを開けます。</p>
+      </details>
+      <details class="topic" id="devices">
+        <summary><strong>デバイスや家族を追加</strong><span>別のスマートフォン、ブラウザ、家族</span></summary>
+        <p><strong>設定 → マイデバイス</strong>を開きます：</p>
+        <ul>
+          <li><strong>別のデバイスを追加</strong>：自分のスマートフォンやタブレットを追加します。両方の画面の確認コードが同じときだけ承認してください。</li>
+          <li><strong>ブラウザをペアリング</strong>：表示されたアドレスをパソコンで開き、そこに出るQRコードをスキャンします。</li>
+          <li><strong>別のユーザーを招待</strong>：相手専用のプライベートドライブをあなたのパソコン上に作ります。</li>
+        </ul>
+      </details>
+      <details class="topic" id="share">
+        <summary><strong>共有と受け取り</strong><span>リンクで送る、アップロードで受け取る</span></summary>
+        <p>ファイルやフォルダで<strong>共有</strong>を選ぶとリンクが作られます。<strong>共有と受け取り</strong>タブにリンクが一覧表示され、いつでも取り消せます。</p>
+        <p>ファイルを集めたいときは、同じタブで受取リンクを作ります。リンクを開いた人は、あなたが選んだフォルダにアップロードできます。</p>
+      </details>
+      <details class="topic" id="away">
+        <summary><strong>外出先で使う</strong><span>どこからでもパソコンにアクセス</span></summary>
+        <p>同じWi-Fiでは、デバイスは直接つながります。外出先から使うには、ルーターでLeitherのポート（初期値4800）を転送し、パソコンのファイアウォールで許可してください。</p>
+      </details>
+      <details class="topic" id="help">
+        <summary><strong>トラブルシューティング</strong><span>接続できない、スマートフォンの紛失、アップデート</span></summary>
+        <h3>接続できない</h3>
+        <p>パソコンの電源が入っていて、ネットにつながり、スリープしていないか確認します。まず同じWi-Fiで試し、スマートフォンでLePanにローカルネットワークへのアクセスを許可してください。</p>
+        <h3>スマートフォンの紛失・買い替え</h3>
+        <p>ペアリング済みの別のデバイスで<strong>設定 → マイデバイス</strong>を開き、新しいスマートフォンをペアリングしてから、なくしたものを削除します。ペアリング済みのデバイスを2台用意しておけば、締め出されることはありません。</p>
+        <h3>LePanをアップデート</h3>
+        <p>アプリはストアからアップデートします。サーバーをアップデートするには、次を実行します：</p>
+        <pre><code>npx --yes @inoku/lepan@latest --upgrade</code></pre>
+        <p>ファイル、ユーザー、デバイスはそのまま残ります。</p>
+      </details>
+      <details class="topic" id="privacy">
+        <summary><strong>プライバシーとデータの削除</strong><span>LePanが保存するものと、その削除方法</span></summary>
+        <p><a href="privacy.html">プライバシーポリシー</a>をお読みいただくか、<a href="delete-data.html">データの削除</a>をご覧ください。</p>
+      </details>
+    </div>
+  </section>
+</main>
+<footer><p>LePan · Tomás Hongo · <a href="mailto:cfa532@yahoo.com">cfa532@yahoo.com</a></p><p>ストレージはあなた自身の互換Leitherノード上にあります。ホスト型ストレージのアカウントは含まれません。</p></footer>
+</body>
+</html>

@@ -50,6 +50,13 @@
     update();
   }
 
+  // Language menu: close it when clicking elsewhere or pressing Escape.
+  const menus = [...document.querySelectorAll(".lang-menu")];
+  document.addEventListener("click", e => menus.forEach(m => { if (m.open && !m.contains(e.target)) m.open = false; }));
+  document.addEventListener("keydown", e => {
+    if (e.key === "Escape") menus.forEach(m => { if (m.open) { m.open = false; m.querySelector("summary").focus(); } });
+  });
+
   // Guides: a link to a folded topic (#help, #devices…) opens it.
   const openTarget = () => {
     const id = decodeURIComponent(location.hash.slice(1));

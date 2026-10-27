@@ -3,6 +3,16 @@
 Public support, privacy, and data-deletion source pages. Do not add credentials,
 reviewer invitations, private source, or node configuration to this directory.
 
+## Languages
+
+English pages live in this directory. Translations live in `i18n/<lang>/` with the
+same file names and markup: `zh-hans` (Simplified Chinese), `zh-hant` (Traditional
+Chinese, Taiwan usage) and `ja` (Japanese). lepan.org serves them at `/zh-hans/`,
+`/zh-hant/support`, `/ja/privacy` and so on, and the asset build adds a language menu
+and hreflang links to every page. The Shanghai mirror uses `i18n/zh-hans/` as its
+Chinese pages. When English text changes, update every language. Use the app's own
+labels from `apps/lifedrive-ios/LifeDrive/<lang>.lproj/Localizable.strings`.
+
 ## Primary URLs
 
 - https://lepan.org/support

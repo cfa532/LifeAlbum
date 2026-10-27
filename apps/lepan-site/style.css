@@ -175,3 +175,22 @@
 .guide .see-also{margin-top:48px;font-size:14px;color:#63786c}
 @media(max-width:900px){.guide .glance{grid-template-columns:1fr 1fr}}
 @media(max-width:560px){.guide .glance{grid-template-columns:1fr}}
+/* Language menu (lepan.org) and CJK typography. */
+nav{align-items:center}
+.lang-menu{position:relative}
+.lang-menu summary{display:flex;align-items:center;gap:6px;padding:5px 11px;border:1px solid #d5ded4;border-radius:20px;list-style:none;cursor:pointer;font-size:13px;color:#52665c;white-space:nowrap}
+.lang-menu summary::-webkit-details-marker{display:none}
+.lang-menu summary:hover,.lang-menu[open] summary{background:#eaf0e3;color:#193c32}
+.lang-menu svg{width:15px;height:15px;flex-shrink:0}
+.lang-menu ul{position:absolute;right:0;top:calc(100% + 8px);z-index:20;min-width:150px;margin:0;padding:6px;list-style:none;background:#fffefa;border:1px solid #e0e5dc;border-radius:12px;box-shadow:0 12px 30px #203f351f}
+.lang-menu li{margin:0}
+.lang-menu ul a{display:block;padding:8px 12px;border-radius:8px;color:#203f35;text-decoration:none;font-size:14px}
+.lang-menu ul a:hover{background:#eaf0e3;text-decoration:none}
+.lang-menu ul a[aria-current]{font-weight:650;background:#eaf0e3}
+.lang-menu summary:focus-visible,.lang-menu ul a:focus-visible{outline:3px solid #bd7c4e;outline-offset:2px}
+html:lang(zh) body{font-family:system-ui,-apple-system,"PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif}
+html:lang(zh-Hant) body{font-family:system-ui,-apple-system,"PingFang TC","Microsoft JhengHei","Noto Sans TC",sans-serif}
+html:lang(ja) body{font-family:system-ui,-apple-system,"Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic UI",Meiryo,"Noto Sans JP",sans-serif}
+html:lang(zh) h1,html:lang(ja) h1{letter-spacing:-.02em}
+html:lang(ja) h1,html:lang(ja) h2{word-break:auto-phrase}
+@media(max-width:650px){html:lang(ja) .home h1{font-size:32px}}

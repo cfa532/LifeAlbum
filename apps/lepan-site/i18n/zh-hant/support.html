@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="兩步完成樂盤設定：在電腦和手機上安裝樂盤，再配對手機並開啟自動同步。">
+  <title>使用說明 · 樂盤</title>
+  <link rel="icon" href="assets/icon.png">
+  <link rel="stylesheet" href="style.css">
+  <script src="site.js" defer></script>
+</head>
+<body class="guide-page">
+<header>
+  <a class="brand" href="./"><img src="assets/icon.png" alt="">LePan <small>樂盤</small></a>
+  <nav aria-label="主選單"><a href="support.html" aria-current="page">使用說明</a><a href="privacy.html">隱私權政策</a><a href="delete-data.html">刪除資料</a></nav>
+</header>
+<main class="help-guide guide">
+  <p class="eyebrow">開始使用</p>
+  <h1>兩步完成樂盤設定。</h1>
+  <p class="lead">先在電腦和手機上安裝樂盤，再把手機配對到電腦，並開啟自動同步。</p>
+
+  <div class="parts">
+    <section class="part" aria-labelledby="part1-title">
+      <p class="part-label">第一步</p>
+      <h2 id="part1-title">安裝</h2>
+      <ol class="steps">
+        <li><a href="#computer"><strong>在電腦上</strong>安裝樂盤伺服器端。檔案就儲存在這台電腦上。</a></li>
+        <li><a href="#phone-app"><strong>在手機上</strong>安裝樂盤 App。</a></li>
+      </ol>
+    </section>
+    <section class="part" aria-labelledby="part2-title">
+      <p class="part-label">第二步</p>
+      <h2 id="part2-title">連線</h2>
+      <ol class="steps" start="3">
+        <li><a href="#pair"><strong>配對：</strong>用手機掃描電腦上顯示的 QR Code。</a></li>
+        <li><a href="#autosync"><strong>開啟自動同步，</strong>備份照片和資料夾。</a></li>
+      </ol>
+    </section>
+  </div>
+
+  <section class="stage" id="part1">
+    <p class="part-label">第一步 · 安裝</p>
+
+    <section class="step" id="computer">
+      <h2><span class="step-no">1</span>在電腦上安裝伺服器端</h2>
+      <p>選一台可以一直開機的電腦。推薦使用 Linux，Mac 和 Windows 也可以。</p>
+      <div class="options">
+        <div class="option">
+          <h3>Linux <span class="tag">推薦</span></h3>
+          <p>安裝 Node.js 18 或更新版本，然後執行：</p>
+          <pre><code>npx --yes @inoku/lepan@latest</code></pre>
+        </div>
+        <div class="option">
+          <h3>Mac 或 Windows</h3>
+          <p>下載適合你電腦的安裝檔，開啟即可。</p>
+          <a class="button" href="https://lepan.org/download/">下載安裝檔 <span aria-hidden="true">↓</span></a>
+        </div>
+      </div>
+      <p>安裝時會詢問樂盤可以使用多少硬碟空間，完成後顯示一個 QR Code。請讓它留在螢幕上，第二步要用。</p>
+      <details>
+        <summary>安裝程式做了什麼</summary>
+        <p>它會使用電腦上已有的 Leither 節點，或自動下載一個，並設定為開機自動啟動。空間上限只是限額，不會提前佔用。Mac 和 Windows 安裝檔已自帶 Node.js。</p>
+      </details>
+      <details>
+        <summary>在 Mac 或 Windows 上使用命令列</summary>
+        <p>安裝 Node.js 18 或更新版本後，同樣的 <code>npx</code> 命令也可以在 Mac 的終端機或 Windows 的管理員終端機中執行。</p>
+      </details>
+    </section>
+
+    <section class="step" id="phone-app">
+      <h2><span class="step-no">2</span>在手機上安裝 App</h2>
+      <p>下載<strong>樂盤（LePan）</strong>：iPhone 和 iPad 版，或 Android 版。</p>
+      <p class="store-links"><a class="button" href="https://apps.apple.com/app/lepan/id6814447480">App Store <span aria-hidden="true">↗</span></a><a class="button" href="https://play.google.com/store/apps/details?id=uk.inoku.lifedrive">Google Play <span aria-hidden="true">↗</span></a><a class="button button-quiet" href="https://lepan.org/download/LePan.apk">Android 安裝檔 <span aria-hidden="true">↓</span></a></p>
+      <p class="small">無法使用 Google Play？直接下載 APK 安裝檔，並允許瀏覽器安裝 App。App 只會在用到相關功能時，才請求照片、相機和區域網路權限。</p>
+    </section>
+  </section>
+
+  <section class="stage" id="part2">
+    <p class="part-label">第二步 · 連線</p>
+
+    <section class="step" id="pair">
+      <h2><span class="step-no">3</span>配對手機</h2>
+      <ol>
+        <li>開啟樂盤，出現「連線到樂盤」頁面。</li>
+        <li>確認你的名字和這部手機的名稱。</li>
+        <li>點一下<strong>掃描 QR Code</strong>，對準電腦上的 QR Code。</li>
+      </ol>
+      <p>網盤隨即開啟。第一部配對的手機會成為管理員。</p>
+      <details>
+        <summary>QR Code 不見了，或視窗顯示不全</summary>
+        <p>安裝程式還會把 QR Code 儲存成圖片，開啟那張圖片即可。在終端機或 SSH 中，請先把視窗拉寬，再執行安裝程式提示的 <code>--show-qr</code> 命令。</p>
+      </details>
+      <details>
+        <summary>邀請過期了</summary>
+        <p>設定邀請十分鐘內有效。在電腦上執行以下命令取得新邀請：</p>
+        <pre><code>npx --yes @inoku/lepan@latest --household</code></pre>
+      </details>
+      <details>
+        <summary>無法掃描</summary>
+        <p>改用<strong>貼上邀請</strong>或<strong>選擇身分檔案</strong>。請用私密方式把邀請傳到手機：拿到邀請就能存取網盤。</p>
+      </details>
+    </section>
+
+    <section class="step" id="autosync">
+      <h2><span class="step-no">4</span>開啟自動同步</h2>
+      <ol>
+        <li>開啟<strong>設定 → 自動同步</strong>。</li>
+        <li>開啟<strong>同步照片和影片</strong>。也可以選擇要備份的資料夾。</li>
+        <li>首次備份時，請保持樂盤處於開啟狀態。</li>
+      </ol>
+      <p>備份內容顯示在<strong>已同步</strong>中，手機上的原件不受影響。</p>
+      <details>
+        <summary>背景備份暫停了</summary>
+        <p>App 能否在背景執行由 iOS 和 Android 決定。開啟樂盤即可繼續，或在<strong>已同步</strong>中開啟某個備份，點一下<strong>立即同步</strong>。</p>
+      </details>
+      <details>
+        <summary>部分照片或資料夾沒有備份</summary>
+        <p>在手機設定中檢查樂盤的照片權限，確認資料夾仍在自動同步中選取，並確認電腦還有剩餘空間。</p>
+      </details>
+      <details>
+        <summary>停止備份</summary>
+        <p>關閉自動同步中的開關即可。已經儲存到電腦上的副本會保留。</p>
+      </details>
+    </section>
+  </section>
+
+  <section class="stage" id="more">
+    <p class="part-label">設定完成後</p>
+    <h2 class="topics-title">需要時再深入瞭解</h2>
+    <div class="topics">
+      <details class="topic" id="files">
+        <summary><strong>使用檔案</strong><span>上傳、整理、網盤</span></summary>
+        <p>在<strong>檔案</strong>中瀏覽網盤。用頂部按鈕上傳照片或檔案，<strong>⋯</strong> 選單裡有新增資料夾和垃圾桶。選取項目即可移動、重新命名或下載。</p>
+        <p>管理員可以在 <strong>⋯ → 新增共用磁碟</strong>中加入網盤（例如 NAS 共用資料夾），它會顯示在你的資料夾旁邊。</p>
+        <p>在 iPhone 上，開啟<strong>設定 → 在 Apple「檔案」中顯示樂盤</strong>，就能從其他 App 存取網盤。</p>
+      </details>
+      <details class="topic" id="devices">
+        <summary><strong>新增裝置和家人</strong><span>另一部手機、瀏覽器、家人</span></summary>
+        <p>開啟<strong>設定 → 我的裝置</strong>：</p>
+        <ul>
+          <li><strong>配對其他裝置</strong>：新增你自己的手機或平板。只有兩邊螢幕上的配對碼一致時才核准。</li>
+          <li><strong>配對瀏覽器</strong>：在電腦上開啟給出的網址，再掃描頁面上的 QR Code。</li>
+          <li><strong>邀請其他使用者</strong>：讓對方在你的電腦上擁有自己的私人網盤。</li>
+        </ul>
+      </details>
+      <details class="topic" id="share">
+        <summary><strong>分享與接收</strong><span>發出連結，收取檔案</span></summary>
+        <p>在檔案或資料夾上選擇<strong>分享</strong>即可產生連結。<strong>分享與接收</strong>標籤頁列出你的連結，隨時可以撤銷。</p>
+        <p>要收集檔案，在同一頁面建立收件連結。開啟連結的人可以把檔案上傳到你指定的資料夾。</p>
+      </details>
+      <details class="topic" id="away">
+        <summary><strong>在外面使用</strong><span>隨時隨地存取你的電腦</span></summary>
+        <p>在同一個 Wi-Fi 下，裝置會直接連線。在外面使用時，需要在路由器上轉發 Leither 連接埠（預設 4800），並在電腦防火牆中放行。</p>
+      </details>
+      <details class="topic" id="help">
+        <summary><strong>常見問題</strong><span>連不上、手機遺失、更新</span></summary>
+        <h3>連不上</h3>
+        <p>檢查電腦是否開機、連網且沒有休眠。先在同一個 Wi-Fi 下嘗試，並在手機上允許樂盤存取區域網路。</p>
+        <h3>手機遺失或更換</h3>
+        <p>在另一台已配對的裝置上開啟<strong>設定 → 我的裝置</strong>，先配對新手機，再移除遺失的手機。保留第二台已配對裝置，就不會被鎖在外面。</p>
+        <h3>更新樂盤</h3>
+        <p>App 在 App 商店中更新。更新伺服器端請執行：</p>
+        <pre><code>npx --yes @inoku/lepan@latest --upgrade</code></pre>
+        <p>檔案、使用者和裝置都會保留。</p>
+      </details>
+      <details class="topic" id="privacy">
+        <summary><strong>隱私與刪除資料</strong><span>樂盤儲存什麼，如何刪除</span></summary>
+        <p>請閱讀<a href="privacy.html">隱私權政策</a>，或檢視<a href="delete-data.html">刪除資料</a>。</p>
+      </details>
+    </div>
+  </section>
+</main>
+<footer><p>樂盤 · Tomás Hongo · <a href="mailto:cfa532@yahoo.com">cfa532@yahoo.com</a></p><p>檔案儲存在你選擇的相容 Leither 節點上，不包含託管雲端儲存帳號。</p></footer>
+</body>
+</html>

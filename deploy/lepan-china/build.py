@@ -71,14 +71,6 @@ for en, cn in translations.items():
 header = '''<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{title} · 乐盘</title><link rel="icon" href="assets/icon.png"><link rel="stylesheet" href="style.css"></head><body><header><a class="brand" href="./"><img src="assets/icon.png" alt="">LePan <small>乐盘</small></a><nav aria-label="主导航"><a href="support.html">使用帮助</a><a href="privacy.html">隐私政策</a><a href="delete-data.html">删除数据</a></nav></header><main class="help-guide"><h1>{title}</h1>'''
 footer = '''</main><footer><p>乐盘 · Tomás Hongo · <a href="mailto:cfa532@yahoo.com">cfa532@yahoo.com</a></p><p>文件保存在你选择的兼容 Leither 节点上，不包含托管云存储账号。</p></footer></body></html>'''
 contents = {
-'support': ('使用帮助', '''
-<p class="lead">安装你的私人网盘，连接设备，整理文件与备份。</p><p>乐盘连接到你或你信任的管理员运营的 Leither 节点。存储电脑需要保持开机和联网。</p>
-<h2>1. 安装与设置</h2><p>在存储电脑上打开<a href="https://lepan.org/download/">下载页面</a>，选择 Windows x64、Apple 芯片 Mac 或 Intel Mac 安装包。Windows 中打开安装程序并确认管理员提示；macOS 中打开安装包，运行“LePan Setup”，按终端提示完成安装。安装包自带 Node.js。</p><p>Linux 或命令行用户需要 Node.js 18 或更新版本，然后以运行 Leither 的普通用户执行：</p><pre><code>npx --yes @inoku/lepan@latest</code></pre><p>按提示设置存储空间。若尚未启用手机设置，执行：</p><pre><code>npx --yes @inoku/lepan@latest --upgrade --household</code></pre><p>从节点管理员或适合你设备的发布渠道获取手机应用。邀请文件本身不会安装应用。</p>
-<h2>2. 连接手机</h2><p>通过私密方式将完整设置邀请传到手机。首次设置邀请十分钟后过期。打开乐盘设置页面，或进入“设置 → 设置用户”，填写姓名和设备名称，再粘贴节点身份或选择身份文件。首位用户成为节点管理员。</p><p>加入现有节点时，导入管理员的邀请。新用户拥有独立网盘；已有用户的新设备需要现有设备批准。按需允许本地网络、照片、文件夹和相机访问。</p>
-<h2>3. 连接其他设备与浏览器</h2><p>在有设备管理权限的手机上进入“设置 → 我的设备 → 配对其他设备”。私密传送邀请，新设备导入后，对比匹配码并在现有设备上批准。</p><p>连接浏览器：在手机中选择“我的设备 → 配对浏览器”，在与节点同一局域网的电脑上打开提供的网址，再用手机扫描二维码并批准。</p><p>管理员可通过“邀请其他用户”为他人创建独立网盘。请在“我的设备”中定期检查或移除访问权限。</p>
-<h2>4. 整理、下载与分享</h2><p>在“文件”中上传、浏览、新建文件夹，使用项目菜单重命名、移动、复制或下载。“已同步”中按来源设备显示照片与文件夹备份。“文件回收站”和“备份回收站”分别管理已删除项目，可恢复或永久删除。</p><p>分享文件或文件夹前，请检查链接的密码、有效期和访问限制。分享链接不会让接收者访问网盘的其他内容。iOS 可在设置中启用“文件集成”，通过 Apple“文件”应用访问网盘，这与自动备份相互独立。</p>
-<h2>5. 照片和文件夹备份</h2><p>进入“设置 → 自动同步”，选择照片、视频或文件夹备份，授予需要的权限，检查网络选项并选择“立即同步”。首次大量传输时请保持应用打开，并在“已同步”中确认完成。</p><p>自动同步不会删除手机原件，只包含已授权的照片和所选文件夹。后台执行取决于系统调度、电量、网络和节点状态。暂停时可重新打开应用或选择“立即同步”。“停止同步”仅停止当前任务；关闭相应开关才能禁用后续备份。已保存的副本会保留。</p>
-<h2>6. 常见问题</h2><p>节点无法连接时，检查电脑是否开机、Leither 是否运行、网络与本地网络权限是否正常，先尝试同一局域网。外网访问还取决于节点网络配置。</p><p>邀请过期时请管理员重新生成。如果首次认领已开始后断网，请保留手机上的应用并重新导入原邀请，以保留待完成的设备密钥。</p><p>备份缺失时检查照片权限、文件夹授权、自动同步来源和节点空间。手机丢失时，用剩余管理设备配对新手机，再移除丢失设备权限。移除权限不会远程擦除已下载副本；所有设备丢失时请联系节点管理员，没有普通密码重置流程。</p><h2>更新</h2><p>手机应用通过原发布渠道更新。节点管理员在存储电脑上执行：</p><pre><code>npx --yes @inoku/lepan@latest --upgrade</code></pre><p>升级保留用户、设备密钥、文件和备份，不会重启 Leither。升级后重新加载浏览器客户端。参阅<a href="privacy.html">隐私政策</a>和<a href="delete-data.html">删除数据</a>。</p>'''),
 'delete-data': ('删除你的数据', '''
 <p class="lead">分别管理网盘文件、设备副本和客服记录。</p><p>卸载乐盘不会删除节点文件或用户身份。需要删除文件时，请在仍有访问权限时操作，先保存你想保留的副本。</p>
 <h2>1. 停止自动备份</h2><p>在每台备份设备的“设置 → 自动同步”中关闭照片、视频和相关文件夹备份，移除不再需要的同步来源。任务进行中可选择“停止同步”。停止备份不会删除已有副本；先禁用来源可避免删除后再次上传。</p>
@@ -98,6 +90,8 @@ contents = {
 <h2>儿童</h2><p>乐盘是面向自行管理存储或获准使用节点的成年人的通用存储工具，不以儿童为目标用户。</p><h2>政策变更</h2><p>更新会在本页公布，并注明新的生效日期。如有疑问，请联系上述邮箱。</p>''')}
 for page, (title, content) in contents.items():
     (out / f'{page}.html').write_text(prepare(header.format(title=title) + content + footer, page))
+# The support guide has its own layered structure, kept as a full Chinese page beside this script.
+(out / 'support.html').write_text(prepare((Path(__file__).resolve().parent / 'support.zh.html').read_text(), 'support'))
 
 # Static, same-origin download chooser; files are independently mirrored and verified.
 for english in (False, True):

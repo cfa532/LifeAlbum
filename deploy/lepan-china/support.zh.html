@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="两部分完成乐盘设置：在电脑和手机上安装乐盘，再配对手机并开启自动同步。">
+  <title>使用帮助 · 乐盘</title>
+  <link rel="icon" href="assets/icon.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="guide-page">
+<header>
+  <a class="brand" href="./"><img src="assets/icon.png" alt="">LePan <small>乐盘</small></a>
+  <nav aria-label="主导航"><a href="support.html" aria-current="page">使用帮助</a><a href="privacy.html">隐私政策</a><a href="delete-data.html">删除数据</a></nav>
+</header>
+<main class="help-guide guide">
+  <p class="eyebrow">开始使用</p>
+  <h1>两部分，完成乐盘设置。</h1>
+  <p class="lead">先在电脑和手机上安装乐盘，再把手机配对到电脑，并开启自动同步。</p>
+
+  <div class="parts">
+    <section class="part" aria-labelledby="part1-title">
+      <p class="part-label">第一部分</p>
+      <h2 id="part1-title">安装</h2>
+      <ol class="steps">
+        <li><strong>在电脑上</strong>安装乐盘服务端。文件就保存在这台电脑上。<a href="#computer">怎么做</a></li>
+        <li><strong>在手机上</strong>安装乐盘应用。<a href="#phone-app">怎么做</a></li>
+      </ol>
+    </section>
+    <section class="part" aria-labelledby="part2-title">
+      <p class="part-label">第二部分</p>
+      <h2 id="part2-title">连接</h2>
+      <ol class="steps" start="3">
+        <li><strong>配对：</strong>用手机扫描电脑上显示的二维码。<a href="#pair">怎么做</a></li>
+        <li><strong>开启自动同步，</strong>备份照片和文件夹。<a href="#autosync">怎么做</a></li>
+      </ol>
+    </section>
+  </div>
+  <p class="note">要加入别人的乐盘？无需安装电脑端。安装应用后，用对方发来的邀请配对即可。</p>
+
+  <section class="stage" id="part1">
+    <p class="part-label">第一部分 · 安装</p>
+
+    <section class="step" id="computer">
+      <h2><span class="step-no">1</span>在电脑上安装服务端</h2>
+      <p>选一台可以一直开机的电脑。推荐使用 Linux，Mac 和 Windows 也可以。</p>
+      <div class="options">
+        <div class="option">
+          <h3>Linux <span class="tag">推荐</span></h3>
+          <p>安装 Node.js 18 或更新版本，然后运行：</p>
+          <pre><code>npx --yes @inoku/lepan@latest</code></pre>
+        </div>
+        <div class="option">
+          <h3>Mac 或 Windows</h3>
+          <p>下载适合你电脑的安装包，打开即可。</p>
+          <a class="button" href="https://lepan.org/download/">下载安装包 <span aria-hidden="true">↓</span></a>
+        </div>
+      </div>
+      <p>安装时会询问乐盘可以使用多少硬盘空间，完成后显示一个二维码。请让它留在屏幕上，第二部分要用。</p>
+      <details>
+        <summary>安装程序做了什么</summary>
+        <p>它会使用电脑上已有的 Leither 节点，或自动下载一个，并设置为开机自动启动。空间上限只是限额，不会提前占用。Mac 和 Windows 安装包已自带 Node.js。</p>
+      </details>
+      <details>
+        <summary>在 Mac 或 Windows 上使用命令行</summary>
+        <p>安装 Node.js 18 或更新版本后，同样的 <code>npx</code> 命令也可以在 Mac 的终端或 Windows 的管理员终端中运行。</p>
+      </details>
+    </section>
+
+    <section class="step" id="phone-app">
+      <h2><span class="step-no">2</span>在手机上安装应用</h2>
+      <p>iPhone 或 iPad 请在 App Store 搜索<strong>乐盘（LePan）</strong>；Android 请在 Google Play 下载。</p>
+      <p class="small">应用只会在用到相关功能时，才请求照片、相机和本地网络权限。</p>
+    </section>
+  </section>
+
+  <section class="stage" id="part2">
+    <p class="part-label">第二部分 · 连接</p>
+
+    <section class="step" id="pair">
+      <h2><span class="step-no">3</span>配对手机</h2>
+      <ol>
+        <li>打开乐盘，出现“连接到乐盘”页面。</li>
+        <li>确认你的名字和这部手机的名称。</li>
+        <li>点按<strong>扫描二维码</strong>，对准电脑上的二维码。</li>
+      </ol>
+      <p>网盘随即打开。第一部配对的手机会成为管理员。</p>
+      <details>
+        <summary>二维码不见了，或窗口显示不全</summary>
+        <p>安装程序还会把二维码保存成图片，打开那张图片即可。在终端或 SSH 中，请先把窗口拉宽，再运行安装程序提示的 <code>--show-qr</code> 命令。</p>
+      </details>
+      <details>
+        <summary>邀请过期了</summary>
+        <p>设置邀请十分钟内有效。在电脑上运行以下命令获取新邀请：</p>
+        <pre><code>npx --yes @inoku/lepan@latest --household</code></pre>
+      </details>
+      <details>
+        <summary>无法扫码</summary>
+        <p>改用<strong>粘贴邀请</strong>或<strong>选择身份文件</strong>。请用私密方式把邀请传到手机：拿到邀请就能访问网盘。</p>
+      </details>
+    </section>
+
+    <section class="step" id="autosync">
+      <h2><span class="step-no">4</span>开启自动同步</h2>
+      <ol>
+        <li>打开<strong>设置 → 自动同步</strong>。</li>
+        <li>打开<strong>同步照片和视频</strong>。也可以选择要备份的文件夹。</li>
+        <li>首次备份时，请保持乐盘处于打开状态。</li>
+      </ol>
+      <p>备份内容显示在<strong>已同步</strong>中，手机上的原件不受影响。</p>
+      <details>
+        <summary>后台备份暂停了</summary>
+        <p>应用能否在后台运行由 iOS 和 Android 决定。打开乐盘即可继续，或在<strong>已同步</strong>中打开某个备份，点按<strong>立即同步</strong>。</p>
+      </details>
+      <details>
+        <summary>部分照片或文件夹没有备份</summary>
+        <p>在手机设置中检查乐盘的照片权限，确认文件夹仍在自动同步中选中，并确认电脑还有剩余空间。</p>
+      </details>
+      <details>
+        <summary>停止备份</summary>
+        <p>关闭自动同步中的开关即可。已经保存到电脑上的副本会保留。</p>
+      </details>
+    </section>
+  </section>
+
+  <section class="stage" id="more">
+    <p class="part-label">设置完成后</p>
+    <h2 class="topics-title">需要时再深入了解</h2>
+    <div class="topics">
+      <details class="topic" id="files">
+        <summary><strong>使用文件</strong><span>上传、整理、网盘</span></summary>
+        <p>在<strong>文件</strong>中浏览网盘。用顶部按钮上传照片或文件，<strong>⋯</strong> 菜单里有新建文件夹和回收站。选中项目即可移动、重命名或下载。</p>
+        <p>管理员可以在 <strong>⋯ → 添加共享盘</strong>中加入网盘（例如 NAS 共享），它会显示在你的文件夹旁边。</p>
+        <p>在 iPhone 上，打开<strong>设置 → 在 Apple“文件”中显示乐盘</strong>，就能从其他应用访问网盘。</p>
+      </details>
+      <details class="topic" id="devices">
+        <summary><strong>添加设备和家人</strong><span>另一部手机、浏览器、家人</span></summary>
+        <p>打开<strong>设置 → 我的设备</strong>：</p>
+        <ul>
+          <li><strong>配对其他设备</strong>：添加你自己的手机或平板。只有两边屏幕上的匹配码一致时才批准。</li>
+          <li><strong>配对浏览器</strong>：在电脑上打开给出的网址，再扫描页面上的二维码。</li>
+          <li><strong>邀请其他用户</strong>：让对方在你的电脑上拥有自己的私人网盘。</li>
+        </ul>
+      </details>
+      <details class="topic" id="share">
+        <summary><strong>分享与接收</strong><span>发出链接，收取文件</span></summary>
+        <p>在文件或文件夹上选择<strong>分享</strong>即可生成链接。<strong>分享与接收</strong>标签页列出你的链接，随时可以撤销。</p>
+        <p>要收集文件，在同一页面创建收件链接。打开链接的人可以把文件上传到你指定的文件夹。</p>
+      </details>
+      <details class="topic" id="away">
+        <summary><strong>在外面使用</strong><span>随时随地访问你的电脑</span></summary>
+        <p>在同一个 Wi-Fi 下，设备会直接连接。在外面使用时，需要在路由器上转发 Leither 端口（默认 4800），并在电脑防火墙中放行。</p>
+      </details>
+      <details class="topic" id="help">
+        <summary><strong>常见问题</strong><span>连不上、手机丢失、更新</span></summary>
+        <h3>连不上</h3>
+        <p>检查电脑是否开机、联网且没有休眠。先在同一个 Wi-Fi 下尝试，并在手机上允许乐盘访问本地网络。</p>
+        <h3>手机丢失或更换</h3>
+        <p>在另一台已配对的设备上打开<strong>设置 → 我的设备</strong>，先配对新手机，再移除丢失的手机。保留第二台已配对设备，就不会被锁在外面。</p>
+        <h3>更新乐盘</h3>
+        <p>应用在应用商店中更新。更新服务端请运行：</p>
+        <pre><code>npx --yes @inoku/lepan@latest --upgrade</code></pre>
+        <p>文件、用户和设备都会保留。</p>
+      </details>
+      <details class="topic" id="privacy">
+        <summary><strong>隐私与删除数据</strong><span>乐盘保存什么，如何删除</span></summary>
+        <p>请阅读<a href="privacy.html">隐私政策</a>，或查看<a href="delete-data.html">删除数据</a>。</p>
+      </details>
+    </div>
+  </section>
+</main>
+<footer><p>乐盘 · Tomás Hongo · <a href="mailto:cfa532@yahoo.com">cfa532@yahoo.com</a></p><p>文件保存在你选择的兼容 Leither 节点上，不包含托管云存储账号。</p></footer>
+<script>
+(()=>{const open=()=>{const t=location.hash&&document.querySelector(location.hash);if(t&&t.tagName==='DETAILS')t.open=true};addEventListener('hashchange',open);open()})();
+</script>
+</body>
+</html>

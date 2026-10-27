@@ -159,3 +159,17 @@
 .guide a:focus-visible,.guide summary:focus-visible{outline:3px solid #bd7c4e;outline-offset:4px}
 @media(max-width:760px){.guide .parts,.guide .options,.guide .topics{grid-template-columns:1fr}}
 @media(max-width:650px){.guide-page header,.guide-page main,.guide-page footer{padding-left:22px;padding-right:22px}.guide-page header{flex-direction:row;flex-wrap:wrap;gap:12px}.guide-page nav{gap:16px;font-size:12px}.guide{padding-top:24px}.guide .lead{font-size:18px}.guide .part{padding:20px}.guide .stage{margin-top:40px}}
+/* Privacy and deletion pages: key points first, full text underneath. */
+.guide .glance{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+.guide .glance-item{margin:0;padding:20px;border:1px solid #e3e7dc;border-radius:14px;background:#fffefa}
+.guide .glance-item:first-child{background:#eaf0e3;border-color:#dbe5d3}
+.guide .glance-item h2{margin:0 0 8px;font-size:16px;line-height:1.35;letter-spacing:-.015em}
+.guide .glance-item p{margin:0;font-size:14px;line-height:1.6;color:#4c5f55}
+.guide .glance-item a{font-weight:600;white-space:nowrap}
+.guide .policy h2{margin:34px 0 8px;font-size:20px;letter-spacing:-.02em;scroll-margin-top:20px}
+.guide .policy ul{max-width:700px;padding-left:20px}.guide .policy li{margin:8px 0}
+.guide .policy p,.guide .policy li{color:#3f5449}
+.guide .key-fact{max-width:none;margin:18px 0 0;padding:14px 18px;border-radius:12px;background:#f1ece0;font-size:15px;font-weight:550;color:#5a4a33}
+.guide .see-also{margin-top:48px;font-size:14px;color:#63786c}
+@media(max-width:900px){.guide .glance{grid-template-columns:1fr 1fr}}
+@media(max-width:560px){.guide .glance{grid-template-columns:1fr}}

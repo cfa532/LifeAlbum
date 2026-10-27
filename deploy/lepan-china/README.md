@@ -9,7 +9,7 @@
 
 `python3 deploy/lepan-china/build.py` produces the ignored `dist/` directory.
 Only the ten public HTML pages, CSS, and application icon belong in the
-published payload. Chinese help and policy pages are maintained in the builder;
+published payload. Chinese help, privacy and data-deletion pages are full source pages beside the builder (`support.zh.html`, `privacy.zh.html`, `delete-data.zh.html`);
 English pages come from `apps/lepan-site`. Chinese and English download choosers live at `/download/` and `/en/download/`.
 Their download links serve files directly from Shanghai, without a GitHub redirect.
 

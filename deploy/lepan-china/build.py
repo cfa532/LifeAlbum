@@ -71,28 +71,9 @@ for en, cn in translations.items():
 
 header = '''<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{title} · 乐盘</title><link rel="icon" href="assets/icon.png"><link rel="stylesheet" href="style.css"></head><body><header><a class="brand" href="./"><img src="assets/icon.png" alt="">LePan <small>乐盘</small></a><nav aria-label="主导航"><a href="support.html">使用帮助</a><a href="privacy.html">隐私政策</a><a href="delete-data.html">删除数据</a></nav></header><main class="help-guide"><h1>{title}</h1>'''
 footer = '''</main><footer><p>乐盘 · Tomás Hongo · <a href="mailto:cfa532@yahoo.com">cfa532@yahoo.com</a></p><p>文件保存在你选择的兼容 Leither 节点上，不包含托管云存储账号。</p></footer></body></html>'''
-contents = {
-'delete-data': ('删除你的数据', '''
-<p class="lead">分别管理网盘文件、设备副本和客服记录。</p><p>卸载乐盘不会删除节点文件或用户身份。需要删除文件时，请在仍有访问权限时操作，先保存你想保留的副本。</p>
-<h2>1. 停止自动备份</h2><p>在每台备份设备的“设置 → 自动同步”中关闭照片、视频和相关文件夹备份，移除不再需要的同步来源。任务进行中可选择“停止同步”。停止备份不会删除已有副本；先禁用来源可避免删除后再次上传。</p>
-<h2>2. 删除节点文件与备份</h2><p>在“文件”或“已同步”中选择项目移入回收站，再进入对应的“文件回收站”或“备份回收站”，检查后永久删除。误删时可先恢复；只有确认删除全部内容时才清空回收站。</p><p class="note">永久删除后无法通过回收站恢复。删除节点副本不会删除手机原件或他人已下载的副本。</p><p>额外副本、快照与保留规则由节点运营者控制，请联系管理员处理。乐盘无法擦除独立接收者持有的副本。</p>
-<h2>3. 移除设备访问</h2><p>完成需要网盘权限的操作后，在“设置 → 忘记此设备”中确认，移除本机保存的身份及关联本地数据，并停止备份。此操作不删除节点上的用户身份与文件；再次使用需要重新配对。</p><p>在具有设备管理权限的设备上，进入“设置 → 我的设备”，选中其他设备并移除访问。此操作阻止后续访问，不会远程删除其已下载的文件。为避免失去访问权，乐盘可能要求先配对替代手机和管理设备。对已撤销设备执行“忘记”只移除列表记录。</p>
-<h2>4. 清除设备上的其他副本</h2><p><strong>iPhone 与 iPad：</strong>先“忘记此设备”再卸载，因为 iOS 钥匙串凭据可能在重装后保留。卸载删除应用私有容器数据；导出到照片、“文件”或其他应用的内容，以及“最近删除”内容，需另行删除。</p><p><strong>Android：</strong>先“忘记此设备”，再卸载或通过系统设置清除应用存储。下载、图片、视频和其他应用中的导出文件及回收站需单独处理。</p><p><strong>电脑与浏览器：</strong>用文件管理器删除下载文件。清除浏览器网站数据不会删除节点文件和下载文件夹内容。通过授权设备的“我的设备 → 移除访问”撤销浏览器权限。</p>
-<h2>5. 请求删除其他记录</h2><p>删除节点用户身份、关联记录或无法自行删除的副本，请联系节点管理员并说明用户与数据范围。开发者无法代你管理独立运营的节点。</p><p>删除开发者持有的客服邮件记录，请联系 <a href="mailto:cfa532@yahoo.com?subject=LePan%20data%20deletion%20request">cfa532@yahoo.com</a>，说明相关邮件和联系时使用的邮箱。我们可能要求核实请求；请勿发送密码、私钥、身份文件、邀请或个人证件。</p><p>核实后可删除客服记录，但法律或安全义务要求保留的除外。节点保留规则由运营者决定；其他应用、接收者和独立节点中的副本需分别处理。</p><p>另见<a href="privacy.html">隐私政策</a>及<a href="support.html">使用帮助</a>。</p>'''),
-'privacy': ('隐私政策', '''
-<p class="eyebrow">适用于上海镜像站及乐盘应用 · 2026 年 10 月 23 日</p><p class="lead">乐盘是私人文件管理与备份应用。</p><p>本政策涵盖 iOS、Android 应用（标识 <code>uk.inoku.lifedrive</code>）及此帮助网站。早期版本可能显示 LeDrive。隐私问题请联系 <a href="mailto:cfa532@yahoo.com?subject=LePan%20privacy">cfa532@yahoo.com</a>。</p>
-<h2>存储与运营者</h2><p>乐盘连接到你选择的兼容 Leither 节点，可由你或邀请你的管理员运营。运营者控制存储文件、访问权限、保留期限及向其他节点复制的行为。开发者不会自动获得独立节点上的文件，也无法代你管理或删除这些节点。</p>
-<h2>应用处理的信息</h2><ul><li>你打开、上传、分享或选择备份的文件、照片、视频、音频和文档，以及文件名、路径、大小、日期、内容标识和嵌入元数据。</li><li>照片原始元数据可能包含拍摄地点。在受支持的 Android 版本中，应用会请求媒体位置访问以保留这些元数据，不跟踪设备实时位置。</li><li>节点与用户标识、加密公钥、设备标识、设备名、权限及你提供的个人资料，用于身份验证、配对和文件访问。</li><li>本地凭据、设置、预览、缓存列表、备份回执、传输进度及用于断点续传的临时副本。</li><li>查找或连接节点时，节点与发现服务可能看到 IP 地址及所请求的节点标识。</li></ul>
-<h2>用途与选择</h2><p>这些信息用于文件管理、预览、可选备份、配对、身份验证、主动分享和传输恢复。手机应用不包含广告或第三方分析 SDK，不出售用户数据，也不用于定向广告。</p><p>照片与视频权限用于选择、上传或备份媒体；自动备份需主动开启，可能在后台运行。文件夹权限通过系统选择器授予，不允许读取其他应用私有存储。媒体位置权限在授权时用于保留照片原始位置信息。</p><p>iOS 可选“文件集成”将所选网盘显示在 Apple“文件”应用中。相机用于扫描配对和登录二维码，不为分析录制影像。通知及后台任务提示用于显示传输状态。网络权限连接节点，iOS 本地网络权限访问附近节点。</p><p>你可在系统设置更改权限，关闭自动同步、移除文件夹、停止同步或忘记设备。</p>
-<h2>传输与分享</h2><p>文件和相关元数据发送到你选择的节点。公共节点发现服务（包括通过 lepan.org 访问的服务）接收网络请求及查找节点地址所需的节点标识。创建分享链接或导出文件会向所选接收者或应用提供内容。节点复制及接收者制作的副本由手机应用之外的主体控制。</p>
-<h2>安全</h2><p>身份凭据使用 iOS 钥匙串或受 Android Keystore 保护的加密保存。受支持的家庭用户请求采用认证加密或固定 HTTPS 连接。部分发现、旧版和直接文件访问路径使用 HTTP，因此乐盘不承诺所有流量或存储文件均为端到端加密。安全性还取决于节点和网络配置。请保护邀请文件、私钥和分享链接。</p>
-<h2>保留与删除</h2><p>本地缓存、传输状态和设置在运行需要时保留。“忘记此设备”移除保存的身份、停止任务并清除关联缓存和传输状态。卸载清除应用私有容器数据，不删除导出文件或节点副本。iOS 钥匙串凭据可能在重装后保留，请先忘记设备。Android 也可通过系统设置清除应用存储。</p><p>节点文件按节点控制和保留规则删除，回收站项目可能需要永久删除。独立接收者下载或复制的副本可能保留。详见<a href="delete-data.html">删除数据</a>；独立节点的请求也需联系运营者。</p>
-<h2>客服与网站</h2><p>你发邮件时，我们收到邮箱及邮件内容，用于回应和解决问题，并在客服、安全或法律需要期间保留。你可请求删除客服邮件。本静态网站没有广告、分析脚本或联系表单数据库。</p><p>lepan.org.cn 镜像由阿里云上海服务器托管；lepan.org 由 Cloudflare 托管；GitHub Pages 为旧应用链接提供版本。服务提供商可能处理技术请求数据。请参阅<a href="https://www.aliyun.com/">阿里云网站</a>所公布的隐私政策、<a href="https://www.cloudflare.com/privacypolicy/">Cloudflare 隐私政策</a>与<a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub 隐私声明</a>。邮件由相关邮件服务商处理。</p>
-<h2>儿童</h2><p>乐盘是面向自行管理存储或获准使用节点的成年人的通用存储工具，不以儿童为目标用户。</p><h2>政策变更</h2><p>更新会在本页公布，并注明新的生效日期。如有疑问，请联系上述邮箱。</p>''')}
-for page, (title, content) in contents.items():
-    (out / f'{page}.html').write_text(prepare(header.format(title=title) + content + footer, page))
-# The support guide has its own layered structure, kept as a full Chinese page beside this script.
-(out / 'support.html').write_text(prepare((Path(__file__).resolve().parent / 'support.zh.html').read_text(), 'support'))
+# The Chinese help, privacy and deletion pages are full pages kept beside this script.
+for page in ('support', 'privacy', 'delete-data'):
+    (out / f'{page}.html').write_text(prepare((Path(__file__).resolve().parent / f'{page}.zh.html').read_text(), page))
 
 # Static, same-origin download chooser; files are independently mirrored and verified.
 for english in (False, True):

@@ -134,6 +134,9 @@
 .guide .option h3{margin:0 0 6px;font-size:17px}.guide .option p{margin:0 0 12px;font-size:15px}
 .guide .tag{margin-left:6px;padding:2px 8px;border-radius:20px;background:#e3eddc;color:#3f6b4d;font-size:11px;font-weight:600;vertical-align:2px}
 .guide .option .button{font-size:14px;padding:10px 16px;border-radius:9px;background:#284f40}
+.guide .store-links{display:flex;flex-wrap:wrap;gap:10px;margin:12px 0 14px}
+.guide .store-links .button{font-size:14px;padding:10px 18px;border-radius:9px;background:#284f40}
+.guide .store-links .button:hover{background:#193c32}
 .guide pre{margin:0;padding:12px 14px;border-radius:9px;background:#eef1ea;font-size:13.5px;overflow-x:auto}
 .guide code{font-size:.92em}
 .guide details{max-width:700px;margin:8px 0;padding:0 18px;background:#fffefa;border:1px solid #e3e7dc;border-radius:11px}

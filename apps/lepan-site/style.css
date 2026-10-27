@@ -9,7 +9,6 @@
 .help-guide pre{max-width:100%;overflow-x:auto;padding:16px;border-radius:10px;background:#eef1ea;font-size:14px;line-height:1.6}
 .help-guide a:focus-visible,.help-guide summary:focus-visible{outline:3px solid #dd774a;outline-offset:4px}
 @media(max-width:650px){.help-guide .card{padding:20px}.help-guide details{padding:16px}.help-guide section{margin-top:36px}}
-
 /* Homepage: warm paper, restrained type, and a quiet illustration of a personal drive. */
 .home{background:#f8f7f2;color:#203f35;font-size:16px;line-height:1.65}
 .home header,.home main,.home footer{max-width:1160px;padding-left:48px;padding-right:48px}
@@ -21,7 +20,7 @@
 .home nav a{text-decoration:none;color:#52665c}
 .home nav a:hover,.home .text-link:hover{color:#193c32;text-decoration:underline}
 .home main{padding-top:0}
-.home .hero{display:grid;grid-template-columns:1.05fr 1fr;align-items:center;gap:42px;padding:80px 0 76px}
+.home .hero{display:grid;grid-template-columns:1.05fr 1fr;align-items:center;gap:42px;padding:36px 0 64px}
 .home h1{font-size:clamp(36px,4.2vw,50px);line-height:1.12;letter-spacing:-.045em;margin:0 0 24px;font-weight:650}
 .home h1 span{color:#64836c}
 .home .lead{font-size:22px;line-height:1.45;letter-spacing:-.025em;margin:0 0 18px}
@@ -32,30 +31,6 @@
 .home .text-link{font-size:14px;font-weight:600;text-decoration:none}
 .home .text-link span{margin-left:8px}
 .home .hero-caption{font-size:12px;color:#67766c;margin-top:20px}
-.home .drive-art{position:relative;min-height:390px;isolation:isolate}
-.home .art-orbit{position:absolute;inset:15px -5px 0;border-radius:50%;background:radial-gradient(ellipse,#e3e9db 0%,#edf0e5 53%,#f8f7f2 72%);z-index:-1}
-.home .drive-window{position:absolute;top:102px;left:20px;right:0;background:#fffefa;border:1px solid #fff;border-radius:17px;box-shadow:0 24px 60px #25432d12,0 2px 8px #25432d08;transform:rotate(-3deg);padding:21px}
-.home .window-heading{display:flex;gap:10px;align-items:center;font-size:14px;border-bottom:1px solid #edf0e7;padding-bottom:17px}
-.home .drive-symbol{background:#e9eee3;border-radius:7px;padding:1px 7px;color:#56735b;font-size:20px}
-.home .window-dots{margin-left:auto;letter-spacing:2px;color:#a1aa9b}
-.home .file-row{display:flex;gap:13px;align-items:center;padding-top:18px;font-size:13px;font-weight:550}
-.home .file-row small{display:block;font-size:10px;font-weight:400;color:#798278;margin-top:2px}
-.home .file-icon{width:35px;height:38px;flex-shrink:0;border-radius:8px;display:grid;place-items:center;font-size:25px;background:#e7eddf;color:#708766}
-.home .folder-icon{position:relative;background:#eee3c7;height:26px;width:34px;border-radius:3px;margin-right:1px}
-.home .folder-icon:before{content:"";position:absolute;width:17px;height:6px;top:-4px;left:0;background:#e4d6ad;border-radius:3px 3px 0 0}
-.home .photo-icon{background:#e2eadd;color:#71856c}
-.home .document-icon{background:#e7eced;color:#748993}
-.home .row-arrow{margin-left:auto;color:#a9b1a3}
-.home .window-footer{display:flex;align-items:center;gap:7px;margin-top:23px;padding-top:14px;border-top:1px solid #edf0e7;font-size:10px;color:#74816e}
-.home .status-dot{width:6px;height:6px;background:#7d966b;border-radius:50%}
-.home .photo-tile{position:absolute;right:26px;top:0;width:166px;padding:9px 9px 12px;background:#fffdf6;border-radius:11px;box-shadow:0 10px 30px #25432d0f;transform:rotate(9deg);font-size:9px;color:#7c8272}
-.home .landscape{height:103px;position:relative;overflow:hidden;background:#dce6dd;border-radius:5px;margin-bottom:7px}
-.home .sun{position:absolute;width:24px;height:24px;top:16px;right:24px;border-radius:50%;background:#f5d899}
-.home .hill{position:absolute;width:180px;height:110px;border-radius:50%;transform:rotate(-25deg)}
-.home .hill-back{top:65px;left:25px;background:#a9b99b}
-.home .hill-front{top:65px;left:-65px;background:#778e70;transform:rotate(25deg)}
-.home .art-label{position:absolute;right:6px;bottom:-20px;padding:10px 16px;border:1px solid #e0e6d8;background:#f5f7ef;border-radius:30px;font-size:11px;color:#5c7059;box-shadow:0 5px 15px #25432d05}
-.home .art-label span{margin-right:7px}
 .home .features{border-top:1px solid #e0e5dc;padding-top:38px}
 .home .eyebrow{font-size:10px;letter-spacing:.16em;margin:0 0 10px;color:#71816c}
 .home h2{font-size:25px;font-weight:550;letter-spacing:-.035em;margin:0 0 14px}
@@ -74,6 +49,45 @@
 .home footer{font-size:12px;margin-top:30px;border-color:#e0e5dc;padding-top:20px;padding-bottom:24px}
 .home footer p{margin:5px 0}
 .home a:focus-visible{outline:3px solid #bd7c4e;outline-offset:5px}
-@media(max-width:850px){.home header,.home main,.home footer{padding-left:28px;padding-right:28px}.home .hero{gap:20px;padding:60px 0}.home .drive-window{left:0;padding:16px}.home .drive-art{min-height:390px}.home .setup-panel{align-items:flex-start;flex-direction:column;gap:20px}}
-@media(max-width:650px){.home header{flex-direction:row;align-items:center;gap:15px;flex-wrap:wrap}.home nav{gap:16px;font-size:12px}.home .brand{font-size:20px}.home .brand small{font-size:13px}.home .brand img{width:34px;height:34px}.home .hero{grid-template-columns:1fr;padding:40px 0 48px;gap:30px}.home h1{font-size:38px}.home .lead{font-size:20px}.home .hero-description{max-width:450px}.home .drive-art{width:100%;max-width:400px;min-height:400px;justify-self:center}.home .drive-window{left:10px;right:10px}.home .art-label{bottom:0;right:15px}.home .grid{grid-template-columns:1fr;gap:12px}.home .grid .card{padding:22px}.home .card h3{margin-top:12px}.home .setup-panel{padding:25px}.home h2{font-size:23px}}
+@media(max-width:850px){.home header,.home main,.home footer{padding-left:28px;padding-right:28px}.home .hero{gap:20px;padding:32px 0 52px}.home .setup-panel{align-items:flex-start;flex-direction:column;gap:20px}}
+@media(max-width:650px){.home header{flex-direction:row;align-items:center;gap:15px;flex-wrap:wrap}.home nav{gap:16px;font-size:12px}.home .brand{font-size:20px}.home .brand small{font-size:13px}.home .brand img{width:34px;height:34px}.home .hero{grid-template-columns:1fr;padding:24px 0 44px;gap:24px}.home h1{font-size:38px}.home .lead{font-size:20px}.home .hero-description{max-width:450px}.home .grid{grid-template-columns:1fr;gap:12px}.home .grid .card{padding:22px}.home .card h3{margin-top:12px}.home .setup-panel{padding:25px}.home h2{font-size:23px}}
 @media(prefers-reduced-motion:reduce){.home .button{transition:none}.home .button:hover{transform:none}}
+/* Homepage: four feature cards. */
+
+/* Homepage: app tour carousel with mock screens. */
+.home .app-tour{position:relative;padding:28px 0 0;background:radial-gradient(ellipse at 38% 45%,#e3e9db 0%,#edf0e5 45%,transparent 70%)}
+.home .tour-slide{margin:0;display:grid;grid-template-columns:236px 1fr;gap:30px;align-items:center;animation:tour-in .35s ease}
+.home .tour-slide[hidden]{display:none}
+@keyframes tour-in{from{opacity:0;transform:translateX(12px)}to{opacity:1;transform:none}}
+.home .phone{width:236px;padding:8px;border-radius:36px;background:#203f35;box-shadow:0 24px 60px #25432d22,0 2px 8px #25432d14}
+.home .phone img{display:block;width:100%;height:auto;border-radius:29px;background:#f2f2f7}
+.home .tour-slide figcaption{display:flex;flex-direction:column;gap:8px;max-width:260px}
+.home .tour-step{font-size:11px;letter-spacing:.06em;color:#738569}
+.home .tour-slide figcaption strong{font-size:22px;letter-spacing:-.03em;font-weight:600}
+.home .tour-text{font-size:14px;line-height:1.7;color:#627068}
+.home .tour-controls{display:flex;align-items:center;gap:14px;margin:20px 0 0 266px}
+.home .tour-controls>button{width:34px;height:34px;border-radius:50%;border:1px solid #d5ded4;background:#fffefa;color:#284f40;font-size:15px;cursor:pointer}
+.home .tour-controls>button:hover{background:#eaf0e3}
+.home .tour-dots{display:flex;gap:7px}
+.home .tour-dots button{width:8px;height:8px;padding:0;border:0;border-radius:4px;background:#cdd6cb;cursor:pointer;transition:width .2s,background .2s}
+.home .tour-dots button[aria-current]{width:22px;background:#284f40}
+.home .app-tour button:focus-visible{outline:3px solid #bd7c4e;outline-offset:3px}
+@media(max-width:850px){.home .tour-slide{grid-template-columns:1fr;justify-items:center;text-align:center;gap:18px}.home .tour-slide figcaption{align-items:center}.home .tour-controls{margin:18px 0 0;justify-content:center}}
+@media(prefers-reduced-motion:reduce){.home .tour-slide{animation:none}}
+.home .hero-actions .text-link{display:flex;align-items:center;justify-content:space-between;width:100%;max-width:420px;padding:8px 22px;border-radius:12px;background:#e6eedf;font-size:17px;color:#23523f;transition:background .15s}
+.home .hero-actions .text-link:hover{background:#dbe7d2;text-decoration:none}
+.home .hero-actions .text-link span{transition:transform .15s}.home .hero-actions .text-link:hover span{transform:translateX(3px)}
+@media(prefers-reduced-motion:reduce){.home .hero-actions .text-link span{transition:none}}
+/* Homepage: feature row as a still, scrollable strip with side arrows when it overflows. */
+.home .feature-scroller{position:relative;margin-top:26px}
+.home .features .grid{display:grid;grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:calc((100% - 54px)/4);gap:18px;margin-top:0;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;padding:2px 0 4px}
+.home .features .grid::-webkit-scrollbar{display:none}
+.home .features .grid .card{scroll-snap-align:start}
+.home .features .grid:focus-visible{outline:3px solid #bd7c4e;outline-offset:4px}
+.home .scroll-arrow{position:absolute;top:50%;z-index:1;width:40px;height:40px;margin-top:-20px;border:1px solid #d5ded4;border-radius:50%;background:#fffefa;color:#284f40;font-size:16px;box-shadow:0 6px 16px #203f351f;cursor:pointer}
+.home .scroll-arrow:hover{background:#eaf0e3}
+.home .scroll-arrow[hidden]{display:none}
+.home .scroll-prev{left:-20px}.home .scroll-next{right:-20px}
+.home .scroll-arrow:focus-visible{outline:3px solid #bd7c4e;outline-offset:3px}
+@media(max-width:850px){.home .features .grid{grid-auto-columns:calc((100% - 18px)/2)}}
+@media(max-width:650px){.home .features .grid{grid-template-columns:none;grid-auto-columns:82%;gap:12px}.home .scroll-prev{left:-14px}.home .scroll-next{right:-14px}}

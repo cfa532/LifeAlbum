@@ -7,12 +7,13 @@ base = Path(__file__).resolve().parent
 source = base.parents[1] / "apps/lepan-site"
 output = base / "dist/help-site"
 pages = ("index", "support", "privacy", "delete-data")
-allowed = {f"{name}.html" for name in pages} | {"help-assets/style.css", "help-assets/icon.png"}
+screens = sorted(path.name for path in (source / "assets/screens").glob("*.jpg"))
+allowed = {f"{name}.html" for name in pages} | {"help-assets/style.css", "help-assets/icon.png"} | {f"help-assets/screens/{name}" for name in screens}
 if output.exists():
     unexpected = {str(path.relative_to(output)) for path in output.rglob("*") if path.is_file()} - allowed
     if unexpected:
         raise SystemExit(f"Unexpected files in public output; refusing to publish: {sorted(unexpected)}")
-(output / "help-assets").mkdir(parents=True, exist_ok=True)
+(output / "help-assets/screens").mkdir(parents=True, exist_ok=True)
 for name in pages:
     html = (source / f"{name}.html").read_text()
     for target in pages:
@@ -20,7 +21,10 @@ for name in pages:
     html = html.replace('href="style.css"', 'href="/help-assets/style.css"')
     html = html.replace('href="assets/icon.png"', 'href="/help-assets/icon.png"')
     html = html.replace('src="assets/icon.png"', 'src="/help-assets/icon.png"')
+    html = html.replace('src="assets/screens/', 'src="/help-assets/screens/')
     (output / f"{name}.html").write_text(html)
 shutil.copyfile(source / "style.css", output / "help-assets/style.css")
 shutil.copyfile(source / "assets/icon.png", output / "help-assets/icon.png")
-print("Prepared public homepage, three help pages, stylesheet, and app icon.")
+for name in screens:
+    shutil.copyfile(source / "assets/screens" / name, output / "help-assets/screens" / name)
+print(f"Prepared public homepage, three help pages, stylesheet, app icon, and {len(screens)} app screenshots.")

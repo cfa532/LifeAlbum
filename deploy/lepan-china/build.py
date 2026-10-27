@@ -9,6 +9,7 @@ out = root / 'deploy/lepan-china/dist'
 (out / 'en').mkdir(parents=True, exist_ok=True)
 (out / 'assets').mkdir(exist_ok=True)
 shutil.copyfile(source / 'assets/icon.png', out / 'assets/icon.png')
+shutil.copytree(source / 'assets/screens', out / 'assets/screens', dirs_exist_ok=True)
 css = (source / 'style.css').read_text() + '\n.language-switch{white-space:nowrap}html[lang="zh-CN"] .home h1{letter-spacing:-.02em}html[lang="zh-CN"] body{font-family:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif}\n'
 (out / 'style.css').write_text(css)
 pages = ('index', 'support', 'privacy', 'delete-data')
@@ -19,7 +20,7 @@ def prepare(html, page, english=False):
     html = html.replace('href="./"', f'href="{prefix}"')
     for name in pages:
         html = html.replace(f'href="{name}.html"', f'href="{prefix}{name if name != "index" else ""}"')
-    html = html.replace('href="style.css"', 'href="/style.css"').replace('href="assets/icon.png"', 'href="/assets/icon.png"').replace('src="assets/icon.png"', 'src="/assets/icon.png"')
+    html = html.replace('href="style.css"', 'href="/style.css"').replace('href="assets/icon.png"', 'href="/assets/icon.png"').replace('src="assets/icon.png"', 'src="/assets/icon.png"').replace('src="assets/screens/', 'src="/assets/screens/')
     alternate = ('/' if english else '/en/') + (page if page != 'index' else '')
     label = '简体中文' if english else 'English'
     html = html.replace('</nav>', f'<a class="language-switch" href="{alternate}" lang="{"zh-CN" if english else "en"}" hreflang="{"zh-CN" if english else "en"}">{label}</a></nav>', 1)
@@ -33,24 +34,34 @@ for page in pages:
     (out / 'en' / f'{page}.html').write_text(prepare(english, page, True))
 
 translations = {
-'Your files. Your storage. · LePan':'你的文件，你的存储。· 乐盘',
-'LePan: files and photo backups on your own storage. Official support, privacy and data-deletion information.':'乐盘：将文件和照片备份保存在自己的存储设备上。提供官方帮助、隐私政策和数据删除说明。',
-'Your files.':'你的文件。','Your storage.':'你的存储。',
-'A little more space.<br>A lot more yours.':'给生活多一点空间，<br>给自己多一份掌控。',
-'Keep your files and photo backups together on your own compatible Leither node. Connected across your devices, with you in control.':'将文件和照片备份保存在自己的兼容 Leither 节点上。连接不同设备，轻松整理，由你掌控。',
-'Download LePan':'下载乐盘','Get started':'开始使用','Free to use. No ads or in-app purchases.':'免费使用，无广告，无应用内购买。',
-'Illustration of photos, documents, and folders together on your own drive':'照片、文档和文件夹保存在自己网盘中的示意图',
-'A moment worth keeping.':'留住值得珍藏的瞬间。','Your space':'你的空间','Everyday files':'日常文件','A place for everything':'每份文件，各得其所','Photo memories':'照片回忆','Keep the originals close':'珍藏每一份原片','Saved copies':'备份文件','From your connected devices':'来自已连接的设备','On your own storage':'保存在自己的设备上','Your devices. Together.':'不同设备，随心连接。',
-'Room for everyday life':'为日常，留一处空间','Everything in its own place.':'让每一份珍藏，都有归处。',
-'Files, neatly together.':'文件，井井有条。','Browse, search and organize. Upload something new or download what you need.':'浏览、搜索、整理文件。上传新的内容，下载需要的资料。',
-'Memories, kept close.':'回忆，好好珍藏。','Back up selected photos, videos and folders. Keep the originals on your phone.':'备份你选择的照片、视频和文件夹，同时保留手机上的原始文件。',
-'Your devices, connected.':'设备，轻松相连。','Pair with an invitation from your node and access your saved files across devices.':'通过节点邀请配对，在不同设备上访问你保存的文件。',
-'Make yourself at home':'从自己的电脑开始','Your computer. Your own drive.':'你的电脑，就是你的网盘。','Start with a Windows or macOS computer to store your files, then connect your devices.':'使用 Windows 或 macOS 电脑存储文件，再连接你的手机和其他设备。','Choose your installer':'选择安装包',
-'A few things to know':'使用前，了解这些','You’ll need a compatible Leither node and an invitation or supported identity. Storage capacity and availability depend on your node. You choose what to upload and when to enable automatic backup.':'你需要一个兼容的 Leither 节点，以及邀请或受支持的身份。存储容量和可用性取决于你的节点。上传哪些内容、何时启用自动备份，都由你决定。',
-'The Android app is being prepared for release. A public store download is not yet available.':'Android 应用正在准备发布，暂未提供公开的应用商店下载。',
+'Turn your computer into a private NAS · LePan':'把电脑变成私人 NAS · 乐盘',
+'LePan turns your computer into a private, lightweight NAS. Save files from all your devices, back up your phone’s photos, files and chats, bring your network drives into one app, and reach it all from anywhere.':'乐盘把你的电脑变成一台私人轻量 NAS：保存所有设备上的文件，备份手机里的照片、文件和聊天记录，把各个网盘整合进一个应用，随时随地访问。',
+'Turn your computer<br><span>into a private NAS.</span>':'把你的电脑，<br><span>变成私人 NAS。</span>',
+'Every file, from every device,<br>in one place you own.':'所有设备的文件，<br>都存进你自己的空间。',
+'LePan turns a personal computer into a lightweight personal storage node, a convenient NAS. Save files to it from all your devices, back up photos, files and chats from your phones, bring your other network drives into the same app — and reach everything from anywhere.':'乐盘把一台个人电脑变成轻量的个人存储节点，一台方便好用的 NAS。所有设备上的文件都能存进去，手机里的照片、文件和聊天记录可以备份，其他网盘也能整合进同一个应用——在哪里都能访问。',
+'Get started':'开始使用','Free to use. No ads or in-app purchases.':'免费使用，无广告，无应用内购买。',
+# App tour carousel (real screenshots). Titles carry markup context so short words only match there.
+'A tour of the LePan app':'乐盘应用导览','Previous screen':'上一屏','Next screen':'下一屏',
+'Show screen 1"':'显示第 1 屏"','Show screen 2"':'显示第 2 屏"','Show screen 3"':'显示第 3 屏"','Show screen 4"':'显示第 4 屏"','Show screen 5"':'显示第 5 屏"','Show screen 6"':'显示第 6 屏"','Show screen 7"':'显示第 7 屏"','Show screen 8"':'显示第 8 屏"','of 8"':'/ 8"',
+'All your files in one place — folders, photos, videos and documents, with network drives like your NAS shares right alongside.':'文件夹、照片、视频和文档集中在一处，NAS 共享等网盘也一并显示。','<strong>Files</strong>':'<strong>文件</strong>','alt="LePan Files screen"':'alt="乐盘文件界面"',
+'Every backup, grouped by type: photos and files from each of your phones, kept on your own computer.':'所有备份按类型归类：每部手机的照片和文件，都保存在你自己的电脑上。','<strong>Synced devices</strong>':'<strong>已同步设备</strong>','alt="LePan Synced devices screen"':'alt="乐盘已同步设备界面"',
+'Each phone gets its own backup folder. Auto sync keeps it up to date, or tap Sync now.':'每部手机都有独立的备份文件夹。开启自动同步即可保持最新，也可以点按立即同步。','<strong>Photo backup</strong>':'<strong>照片备份</strong>','alt="LePan Photo backup screen"':'alt="乐盘照片备份界面"',
+'Send a link to any file or folder, see how often it was opened and revoke it anytime — or ask others to send files to you.':'为文件或文件夹创建分享链接，查看打开次数，随时撤销；也可以请别人把文件发给你。','<strong>Share &amp; receive</strong>':'<strong>分享与接收</strong>','alt="LePan Share &amp; receive screen"':'alt="乐盘分享与接收界面"',
+'Manage your devices, see which node you are on, and show LePan inside the Apple Files app.':'管理你的设备，查看所连接的节点，还可以在 Apple“文件”中显示乐盘。','<strong>Settings</strong>':'<strong>设置</strong>','alt="LePan Settings screen"':'alt="乐盘设置界面"',
+'Back up photos and videos automatically, plus any iPhone folders you choose, like Downloads.':'自动备份照片和视频，以及你选择的 iPhone 文件夹，例如 Downloads。','<strong>Auto sync</strong>':'<strong>自动同步</strong>','alt="LePan Auto sync screen"':'alt="乐盘自动同步界面"',
+'Pair a phone in seconds: scan the QR code from your computer, choose an identity file, or paste an invitation.':'几秒完成配对：扫描电脑上显示的二维码、选择身份文件，或粘贴邀请。','<strong>Connect a phone</strong>':'<strong>连接手机</strong>','alt="LePan Connect a phone screen"':'alt="乐盘连接手机界面"',
+'Install LePan on a computer, connect your phone, then add more devices and people.':'在电脑上安装乐盘，连接手机，再添加更多设备和家人。','<strong>Three steps to start</strong>':'<strong>三步上手</strong>','alt="LePan Three steps to start screen"':'alt="乐盘三步上手界面"',
+'Share &amp; receive.':'分享与接收。','Share files with a link, or let others upload files to a folder you choose on your node.':'用链接分享文件，也能让别人把文件上传到你节点上指定的文件夹。','Previous features':'上一项','More features':'更多功能','aria-label="What LePan does"':'aria-label="乐盘能做什么"',
+'What LePan does':'乐盘能做什么','Your own private cloud, without the monthly bill.':'属于你自己的私有云，不用按月付费。',
+'A private NAS on your computer.':'电脑变身私人 NAS。','Install LePan on a Windows or macOS computer and its disk becomes your own storage node — no extra hardware, no cloud subscription.':'在 Windows 或 macOS 电脑上安装乐盘，它的硬盘就成了你自己的存储节点——无需额外硬件，无需订阅云服务。',
+'Save from every device.':'保存每台设备的文件。','Upload any file from your phones, tablets and computers to the node, then browse, search and organize it all in one place.':'把手机、平板和电脑上的任何文件上传到节点，在同一个地方浏览、搜索和整理。',
+'Back up your phone.':'备份你的手机。','Automatically back up photos, videos, files and chat files from your phone, and keep the originals on the device.':'自动备份手机里的照片、视频、文件和聊天文件，同时保留手机上的原始文件。',
+'All drives, one app, anywhere.':'多个网盘，一个应用，随处访问。','Bring your network drives into LePan alongside your node, and open your files from home, the office or on the go.':'把你的网盘和节点一起整合进乐盘，在家、在公司或在路上都能打开你的文件。',
+
+'Good to know':'使用前，了解这些','Your files stay on your own computer (or another compatible Leither node), not on someone else’s servers. Storage space is whatever your node’s disk holds, and the node needs to be on and online for you to reach it remotely. You choose what to upload and when automatic backup runs.':'你的文件保存在自己的电脑（或其他兼容的 Leither 节点）上，而不是别人的服务器里。存储空间取决于节点的硬盘容量；远程访问时，节点需要保持开机联网。上传哪些内容、何时自动备份，都由你决定。',
 'Support':'使用帮助','Privacy':'隐私政策','Delete data':'删除数据','Main':'主导航',
-'LePan by Chao Fang':'乐盘 · Chao Fang',
-'Storage on your own compatible Leither node. No hosted storage account is included.':'文件存储在你自己的兼容 Leither 节点上，不包含托管云存储账号。'
+'LePan by Tomás Hongo':'乐盘 · Tomás Hongo',
+'Files are stored on your own node, built on Leither. No hosted storage account is included.':'文件存储在你自己的节点上，基于 Leither 构建，不包含托管云存储账号。',
 }
 zh = (source / 'index.html').read_text().replace('lang="en"','lang="zh-CN"')
 for en, cn in translations.items():
@@ -58,7 +69,7 @@ for en, cn in translations.items():
 (out / 'index.html').write_text(prepare(zh, 'index'))
 
 header = '''<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{title} · 乐盘</title><link rel="icon" href="assets/icon.png"><link rel="stylesheet" href="style.css"></head><body><header><a class="brand" href="./"><img src="assets/icon.png" alt="">LePan <small>乐盘</small></a><nav aria-label="主导航"><a href="support.html">使用帮助</a><a href="privacy.html">隐私政策</a><a href="delete-data.html">删除数据</a></nav></header><main class="help-guide"><h1>{title}</h1>'''
-footer = '''</main><footer><p>乐盘 · Chao Fang · <a href="mailto:cfa532@yahoo.com">cfa532@yahoo.com</a></p><p>文件保存在你选择的兼容 Leither 节点上，不包含托管云存储账号。</p></footer></body></html>'''
+footer = '''</main><footer><p>乐盘 · Tomás Hongo · <a href="mailto:cfa532@yahoo.com">cfa532@yahoo.com</a></p><p>文件保存在你选择的兼容 Leither 节点上，不包含托管云存储账号。</p></footer></body></html>'''
 contents = {
 'support': ('使用帮助', '''
 <p class="lead">安装你的私人网盘，连接设备，整理文件与备份。</p><p>乐盘连接到你或你信任的管理员运营的 Leither 节点。存储电脑需要保持开机和联网。</p>
@@ -99,7 +110,7 @@ for english in (False, True):
     content = f'<p class="lead">{intro}</p>{cards}<p>{note}</p><p><a href="/download/SHA256SUMS">SHA-256</a> · <a href="/download/release.json">{"Release information" if english else "镜像版本信息"}</a></p>'
     html = prepare(header.format(title=title) + content + footer, 'download', english)
     if english:
-        html = html.replace('lang="zh-CN"', 'lang="en"', 1).replace('主导航','Main').replace('使用帮助','Support').replace('隐私政策','Privacy').replace('删除数据','Delete data').replace('乐盘 · Chao Fang','LePan by Chao Fang').replace('文件保存在你选择的兼容 Leither 节点上，不包含托管云存储账号。','Storage on your own compatible Leither node. No hosted storage account is included.')
+        html = html.replace('lang="zh-CN"', 'lang="en"', 1).replace('主导航','Main').replace('使用帮助','Support').replace('隐私政策','Privacy').replace('删除数据','Delete data').replace('乐盘 · Tomás Hongo','LePan by Tomás Hongo').replace('文件保存在你选择的兼容 Leither 节点上，不包含托管云存储账号。','Storage on your own compatible Leither node. No hosted storage account is included.')
     folder = out / ('en/download' if english else 'download')
     folder.mkdir(parents=True, exist_ok=True)
     (folder / 'index.html').write_text(html)

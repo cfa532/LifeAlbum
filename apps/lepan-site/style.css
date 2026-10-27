@@ -110,11 +110,16 @@
 .guide .part-label{margin:0 0 4px;font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:#738569}
 .guide .part h2{margin:0 0 14px;font-size:26px;letter-spacing:-.03em}
 .guide .steps{list-style:none;counter-reset:step;margin:0;padding:0}
-.guide .steps li{counter-increment:step;position:relative;padding-left:42px;margin:0 0 14px;line-height:1.55}
+.guide .steps li{counter-increment:step;margin:0 0 4px;line-height:1.55}
 .guide .steps li:last-child{margin-bottom:0}
-.guide .steps li:before{content:counter(step);position:absolute;left:0;top:-1px;width:28px;height:28px;border-radius:50%;background:#284f40;color:#fff;font-size:14px;font-weight:650;display:grid;place-items:center}
-.guide .steps a{font-weight:600;white-space:nowrap;text-decoration:none}.guide .steps a:after{content:" ↓"}
-.guide .steps a:hover{text-decoration:underline}
+.guide .steps a{position:relative;display:block;margin:0 -14px;padding:10px 44px 10px 56px;border-radius:12px;color:inherit;text-decoration:none;transition:background .15s,box-shadow .15s}
+.guide .steps a:before{content:counter(step);position:absolute;left:14px;top:9px;width:28px;height:28px;border-radius:50%;background:#284f40;color:#fff;font-size:14px;font-weight:650;display:grid;place-items:center}
+.guide .steps a:after{content:"→";position:absolute;right:16px;top:50%;color:#284f40;font-weight:600;opacity:0;transform:translate(-6px,-50%);transition:opacity .15s,transform .15s}
+.guide .steps a:hover,.guide .steps a:focus-visible{background:#fffefa;box-shadow:0 4px 14px #203f3514}
+.guide .part:last-child .steps a:hover,.guide .part:last-child .steps a:focus-visible{background:#eef3e8}
+.guide .steps a:hover:after,.guide .steps a:focus-visible:after{opacity:1;transform:translate(0,-50%)}
+@media(hover:none){.guide .steps a:after{opacity:.55;transform:translate(0,-50%)}}
+@media(prefers-reduced-motion:reduce){.guide .steps a,.guide .steps a:after{transition:none}}
 .guide .note{margin:18px 0 0;max-width:none;font-size:14px;border-left-color:#bd7c4e;background:#f1ece0;border-radius:0 10px 10px 0}
 .guide .stage{margin-top:56px;padding-top:30px;border-top:1px solid #e0e5dc}
 .guide .stage>.part-label{margin-bottom:6px}

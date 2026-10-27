@@ -91,4 +91,8 @@ for english in (False, True):
     folder.mkdir(parents=True, exist_ok=True)
     (folder / 'index.html').write_text(html)
 
+# Web servers read these as another user: never ship owner-only files, whatever the umask was.
+out.chmod(0o755)
+for path in out.rglob('*'):
+    path.chmod(0o755 if path.is_dir() else 0o644)
 print('Built Chinese and English pages, including local download choosers, CSS, and icon.')

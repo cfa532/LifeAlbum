@@ -110,7 +110,6 @@
 .guide .part-label{margin:0 0 4px;font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:#738569}
 .guide .part h2{margin:0 0 14px;font-size:26px;letter-spacing:-.03em}
 .guide .steps{list-style:none;counter-reset:step;margin:0;padding:0}
-.guide .steps[start="3"]{counter-reset:step 2}
 .guide .steps li{counter-increment:step;position:relative;padding-left:42px;margin:0 0 14px;line-height:1.55}
 .guide .steps li:last-child{margin-bottom:0}
 .guide .steps li:before{content:counter(step);position:absolute;left:0;top:-1px;width:28px;height:28px;border-radius:50%;background:#284f40;color:#fff;font-size:14px;font-weight:650;display:grid;place-items:center}

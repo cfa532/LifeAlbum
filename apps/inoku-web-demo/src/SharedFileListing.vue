@@ -18,7 +18,7 @@ watch([()=>props.entries,sort,ascending,pageSize],()=>{page.value=1},{flush:'syn
 watch(sorted,entries=>emit('order',entries),{immediate:true});
 </script>
 <template>
- <div class="shared-listing-controls"><span>{{t('{0} items',entries.length)}}</span><select v-model="sort" :aria-label="t('Sort files')"><option value="Name">{{t('Name')}}</option><option value="Size">{{t('Size')}}</option><option value="Type">{{t('Type')}}</option></select><button class="icon-button" :aria-label="ascending?t('Sort descending'):t('Sort ascending')" @click="ascending=!ascending"><ArrowDownWideNarrow v-if="ascending" :size="18"/><ArrowUpNarrowWide v-else :size="18"/></button><button class="icon-button" :aria-label="t('Grid view')" :aria-pressed="view==='grid'" @click="view='grid'"><Grid2X2 :size="18"/></button><button class="icon-button" :aria-label="t('List view')" :aria-pressed="view==='list'" @click="view='list'"><LayoutList :size="18"/></button></div>
+ <div class="shared-listing-controls"><span>{{t('{0} items',entries.length)}}</span><label class="shared-sort-control"><span>{{t('Sorted by')}}</span><select v-model="sort" :aria-label="t('Sort files')"><option value="Name">{{t('Name')}}</option><option value="Size">{{t('Size')}}</option><option value="Type">{{t('Type')}}</option></select></label><button class="icon-button" :aria-label="ascending?t('Sort descending'):t('Sort ascending')" @click="ascending=!ascending"><ArrowDownWideNarrow v-if="ascending" :size="18"/><ArrowUpNarrowWide v-else :size="18"/></button><button class="icon-button" :aria-label="t('Grid view')" :aria-pressed="view==='grid'" @click="view='grid'"><Grid2X2 :size="18"/></button><button class="icon-button" :aria-label="t('List view')" :aria-pressed="view==='list'" @click="view='list'"><LayoutList :size="18"/></button></div>
  <div :class="view==='grid'?'file-grid shared-file-grid':'file-list'">
   <article v-for="entry in visible" :key="entry.path" :class="view==='grid'?'file-card shared-file-card':'file-row'">
    <button :class="view==='grid'?'shared-network-open':'row-main-button'" :disabled="disabled" @click="emit('open',entry)">
@@ -32,6 +32,8 @@ watch(sorted,entries=>emit('order',entries),{immediate:true});
 <style scoped>
 .shared-listing-controls {display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-top:16px;}
 .shared-listing-controls>span {margin-right:auto;color:var(--muted);}
+.shared-sort-control {display:flex;align-items:center;gap:8px;color:var(--muted);}
+.shared-listing-controls .icon-button[aria-pressed="true"] {background:transparent;color:var(--ink);box-shadow:inset 0 0 0 1px var(--moss);}
 .shared-listing-controls select {background:var(--surface);border:1px solid var(--line);border-radius:8px;color:var(--ink);padding:8px;}
 .file-row {display:flex;align-items:center;}.row-main-button {flex:1;display:flex;gap:14px;align-items:center;text-align:left;min-width:0;}.row-icon {flex:none;position:relative;width:44px;height:44px;overflow:hidden;border-radius:8px;}
 .file-card-copy {display:flex;flex-direction:column;min-width:0;}.file-card-copy strong {overflow:hidden;text-overflow:ellipsis;}

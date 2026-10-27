@@ -1541,7 +1541,8 @@
     "Waiting for iOS to allow background changes.": "Waiting for iOS to allow background changes.",
     "Background changes need iOS 26 or later. Keep LifeDrive open on this iPhone.": "Background changes need iOS 26 or later. Keep LePan open on this iPhone.",
     "Stopped. The remaining items were not changed.": "Stopped. The remaining items were not changed.",
-    "{0} is downloading. Your browser shows its progress.": "{0} is downloading. Your browser shows its progress."
+    "{0} is downloading. Your browser shows its progress.": "{0} is downloading. Your browser shows its progress.",
+    "Sorted by": "Sorted by"
   },
   "zh-Hans": {
     " Upload runs when LifeDrive opens.": "打开乐盘后开始上传。",
@@ -3085,7 +3086,8 @@
     "Waiting for iOS to allow background changes.": "正在等待 iOS 允许后台更改。",
     "Background changes need iOS 26 or later. Keep LifeDrive open on this iPhone.": "后台更改需要 iOS 26 或更新版本。请在此 iPhone 上保持乐盘打开。",
     "Stopped. The remaining items were not changed.": "已停止。其余项目未更改。",
-    "{0} is downloading. Your browser shows its progress.": "正在下载 {0}。下载进度显示在浏览器中。"
+    "{0} is downloading. Your browser shows its progress.": "正在下载 {0}。下载进度显示在浏览器中。",
+    "Sorted by": "排序方式"
   },
   "zh-Hant": {
     " Upload runs when LifeDrive opens.": "開啟樂盤後開始上傳。",
@@ -4629,7 +4631,8 @@
     "Waiting for iOS to allow background changes.": "正在等待 iOS 允許背景變更。",
     "Background changes need iOS 26 or later. Keep LifeDrive open on this iPhone.": "背景變更需要 iOS 26 或更新版本。請在此 iPhone 上保持樂盤開啟。",
     "Stopped. The remaining items were not changed.": "已停止。其餘項目未變更。",
-    "{0} is downloading. Your browser shows its progress.": "正在下載 {0}。下載進度會顯示在瀏覽器中。"
+    "{0} is downloading. Your browser shows its progress.": "正在下載 {0}。下載進度會顯示在瀏覽器中。",
+    "Sorted by": "排序方式"
   },
   "ja": {
     " Upload runs when LifeDrive opens.": "LePanを開くとアップロードが始まります。",
@@ -6173,6 +6176,7 @@
     "Waiting for iOS to allow background changes.": "iOSがバックグラウンドでの変更を許可するのを待っています。",
     "Background changes need iOS 26 or later. Keep LifeDrive open on this iPhone.": "バックグラウンドでの変更にはiOS 26以降が必要です。このiPhoneではLePanを開いたままにしてください。",
     "Stopped. The remaining items were not changed.": "停止しました。残りの項目は変更されていません。",
-    "{0} is downloading. Your browser shows its progress.": "{0} をダウンロードしています。進行状況はブラウザに表示されます。"
+    "{0} is downloading. Your browser shows its progress.": "{0} をダウンロードしています。進行状況はブラウザに表示されます。",
+    "Sorted by": "並べ替え"
   }
 }

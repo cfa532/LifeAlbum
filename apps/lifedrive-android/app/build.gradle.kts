@@ -10,15 +10,22 @@ android {
         applicationId = "uk.inoku.lifedrive"
         minSdk = 29
         targetSdk = 36
-        versionCode = 29
-        versionName = "0.1.27"
+        versionCode = 30
+        versionName = "0.1.28"
     }
     productFlavors {
         create("googlePlay") {
             dimension = "distribution"
             // Store releases advance independently of the direct package.
-            versionCode = 35
-            versionName = "0.1.27"
+            versionCode = 36
+            versionName = "0.1.28"
+        }
+        create("china") {
+            dimension = "distribution"
+            // Xiaomi, Tencent and Huawei stores update through the store; this
+            // flavor carries no self-updater, like the Google Play build.
+            versionCode = 37
+            versionName = "0.1.28"
         }
         create("direct") {
             dimension = "distribution"

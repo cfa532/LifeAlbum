@@ -443,6 +443,8 @@ upload.
 ## Where the facts live
 
 - Procedure: this file. History and IDs: `LEPAN_STORE_RELEASE_2026-10-01.md`.
+- China mainland Android stores (Xiaomi, Tencent, Huawei) and the App 备案:
+  `LEPAN_CHINA_STORE_SUBMISSION.md`.
 - Certificates, filing values and the 0.7.28 upload: `LEPAN_STORE_UPLOAD_2026-10-23.md`.
 - npm package, workflows, trusted publishing: `LIFEDRIVE_NPM_INSTALLER_RELEASE.md`.
 - How clients find a node and why `drive.lepan.org` is a Leither page:

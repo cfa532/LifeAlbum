@@ -2,10 +2,52 @@
 
 - Chinese default: https://lepan.org.cn/
 - English fallback and language switch: https://lepan.org.cn/en/
+- Mainland web client (HTTP only): http://drive.lepan.org.cn/ — proxied to this server's Leither.
 - Host: `a1-shanghai`, Aliyun Shanghai, `47.103.106.167`.
 - Access: use the existing `al-sh.pem` SSH identity in the sibling
   `china-amnezia` project, as documented by that project's infrastructure record.
   Never copy the key into this directory or the public website.
+
+## Leither node (2026-10-30)
+
+`a1-shanghai` now runs the published LePan application as a provider node, the
+mainland counterpart of gen8's role:
+
+- Node root: `/home/admin/.local/share/leither` (service account `admin`,
+  installed through `apps/lifedrive-server/lifedrive-install.sh`).
+- Service: `lifedrive-leither.service` (systemd, enabled, `Leither run`,
+  Leither V0.24.71, port **4803**, storage quota 10 GB). The port was moved
+  from the installer default 4800 to 4803 because that is the port opened on
+  the Aliyun security group; the pre-change file is kept as
+  `SystemVars.json.port4800.bak`. Future installer runs read the port from
+  `SystemVars.json`.
+- Node id `J5_32SvkCibwv4q7mdQJPs8DOaJ`; application
+  `FKI2uZtAp6ZjUeecxQ4PvBq4bvK` synced and provided (`mimei sync` + `provide`),
+  serving manifest 0.7.85.
+- `temp.html` and `service/{dns,mimei}.lua` plus `service/RequestService/` were
+  copied from gen8 (`/mnt/2T3/demo`; checksums match minipc). Without
+  `temp.html` a bound domain root answers `no template`; Leither must be
+  restarted once after the file appears. Install-log note: the private
+  installation log is `/home/admin/.lepan-install-private.log` (admin-only).
+- Domain bound on the node: `mimei setdomain --mid FKI2… drive.lepan.org.cn`.
+  `/etc/hosts` on the server carries a `127.0.0.1 drive.lepan.org.cn` bootstrap
+  entry used for the bind verification; the public DNS record was still pending.
+- nginx: `sites-available/lepan-drive` proxies `drive.lepan.org.cn` (HTTP only,
+  Host passed through, WebSocket upgrade headers) to `127.0.0.1:4803`, and
+  rejects TLS on that name so browsers stay on the plain-HTTP origin the client
+  requires (same design as AV1's `drive.lepan.org`).
+- Host firewall: TCP 4803 accepted and persisted (`netfilter-persistent`);
+  the temporary 4800 rule was removed. Externally verified:
+  `http://47.103.106.167:4803/getvar?name=ver` answers through the Aliyun
+  security group.
+- Installer fix pending release: the generated systemd unit quoted
+  `WorkingDirectory=`, which systemd 255 rejects as a non-absolute path; the
+  source now emits it unquoted and rejects whitespace in service paths.
+
+Pending external steps: a public DNS `A` record `drive.lepan.org.cn ->
+47.103.106.167` (hichina/Aliyun DNS). The Aliyun security group already allows
+inbound TCP 4803. Until the DNS record exists, the bound domain only answers
+through the local hosts entry and nginx.
 
 `python3 deploy/lepan-china/build.py` produces the ignored `dist/` directory.
 Only the ten public HTML pages, CSS, and application icon belong in the

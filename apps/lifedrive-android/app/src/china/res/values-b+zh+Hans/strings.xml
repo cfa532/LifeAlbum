@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- China-store flavor override: the listing and App filing use "LePan乐盘"
+     because a different developer already occupies the bare name 乐盘 on
+     Xiaomi, Tencent and Huawei stores. Not managed by apps/localization. -->
+<resources>
+    <string name="app_name">LePan乐盘</string>
+</resources>

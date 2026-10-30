@@ -1,6 +1,8 @@
 # LePan China Android store submission
 
-Status: preparation. Nothing has been submitted to Xiaomi, Tencent or Huawei yet.
+Status: App 备案 for LePan乐盘 (Android, `uk.inoku.lifedrive`, release-key
+fingerprints) was submitted through Aliyun on 2026-10-30 and is awaiting
+review. Nothing has been submitted to Xiaomi, Tencent or Huawei yet.
 This is the procedure and checklist; record actual submission IDs at the bottom
 when they exist. Store submissions are public actions: submit only when the user
 asks, and show new release notes first.
@@ -51,6 +53,7 @@ fingerprint. The key was created on 2026-10-30 (CN=tomas hongo, OU=LeDrive,
 O=Leither, L=Chicago, ST=Illinois, C=US, RSA 4096, valid to 2056-10-22):
 
 ```text
+MD5:    985bd5ef148312b41535c3fbe5e77f44
 SHA1:   DA:FC:50:18:B6:5D:BF:EC:90:31:E5:42:CA:63:D7:D0:A7:9E:1E:CF
 SHA256: 46:0C:8D:3D:E4:41:42:42:ED:A8:0A:AE:2E:1D:B6:62:53:E2:C9:3B:CF:72:6A:A4:FD:F3:73:2D:30:2D:58:44
 ```
@@ -74,12 +77,23 @@ In the Aliyun ICP console, under the existing 主体 (京ICP备2026073601), add 
 
 | Field | Value |
 |---|---|
-| App name | 乐盘 (must match the store listing name) |
+| App name | LePan乐盘 (must match the store listing name) |
 | Platform | Android |
 | Package name | `uk.inoku.lifedrive` |
 | Certificate fingerprint | MD5 / SHA-256 of the **release** key from step 1 |
 | Category | 工具 |
 | Service description | 个人文件同步备份工具，文件存储在用户自有设备/节点，不含平台托管存储 |
+
+Name availability, checked 2026-10-30: the bare name 乐盘 is already taken on
+Tencent (com.yunqihui.lepan by 宁波富立科技, active) and Xiaomi (same app,
+listing present), and that app's own filing is 浙ICP备2023005921号-2A; its
+pinyin identity is also "lepan", so a bare "LePan" name would collide in
+searches. The exact combined name **LePan乐盘** has no conflicting listing on
+any of the three stores, and the `china` flavor overrides the Simplified
+Chinese launcher label to match it
+(`app/src/china/res/values-b+zh+Hans/strings.xml`). If a store rejects it as
+confusing despite the exact-name match, fall back to a descriptive name such
+as 乐盘私有云 and update the filing accordingly.
 
 Wait for the filing number before store submission; every mainland store asks
 for it in the listing form. An iOS entry can be added to the same filing later
@@ -89,10 +103,19 @@ with just the bundle ID `uk.inoku.lifedrive`.
 
 Register a developer account at each console — 小米开放平台, 腾讯开放平台
 (应用宝), 华为开发者联盟 — under the same individual identity as the ICP filing.
-Individual accounts can publish tool apps; some stores ask for 软件著作权 or a
-copyright undertaking letter (版权承诺函) when 软著 is absent. Decide whether to
-file 软著 or use the 承诺函 per store. Store sign-ins are the user's; agents
-never receive store credentials or one-time codes.
+
+| Store | Entry | Personal account |
+|---|---|---|
+| 腾讯应用宝 | https://open.android.myapp.com | free, most lenient; start here |
+| 华为 | https://developer.huawei.com (AGC included) | free; some advanced services are enterprise-only, none needed here |
+| 小米 | https://dev.mi.com | free, but Xiaomi tightened individual-developer listings (late-2024 reports); if individual submission is refused, publish on Tencent and Huawei first and revisit Xiaomi (individual-business or company account) later |
+
+Prepare: the same identity document used for the ICP filing, phone number,
+face verification, and one consistent developer display name across all three
+stores. Some stores ask for 软件著作权 or a copyright undertaking letter
+(版权承诺函) when 软著 is absent. Decide whether to file 软著 or use the
+承诺函 per store. Store sign-ins are the user's; agents never receive store
+credentials or one-time codes. Record the developer IDs below when approved.
 
 ### 4. Build and sign
 
@@ -112,19 +135,61 @@ the user's terminal; the agent never handles the passphrase.
 
 ### 5. Listing material
 
-Reuse the Google Play assets where possible: icon, screenshots, and the Chinese
-descriptions. Store form values:
+Drafted 2026-10-30, shared by all three stores (each console's field limits
+differ slightly; trim per store as needed). The name is **LePan乐盘**
+everywhere, matching the filing and the launcher label.
 
-- Name: 乐盘; category: 工具 / 文件管理
+Form values:
+
+- Name: LePan乐盘; category: 工具 / 文件管理
+- One-line summary: 文件保存在自己设备上的私人云盘
+- Keywords: 私人云盘,文件管理,照片备份,文件同步,文件分享,NAS
 - Privacy policy: `https://lepan.org.cn/privacy` (ICP-filed domain, fast in
   mainland; the store forms expect a reachable Chinese page)
 - Support: `https://lepan.org.cn/support`
 - 备案号: from step 2
-- Contact mailbox: the project's public support mailbox
+- Contact mailbox: `cfa532@yahoo.com`
+- Website: `https://lepan.org.cn/`
 
-Review notes: the app has no account system of its own; a drive lives on the
-user's own node and devices. Mention that permission prompts (photos, camera
-for QR pairing, notifications) appear only in context after consent.
+Description (详细描述):
+
+> LePan乐盘把你自己家里的电脑变成私人存储——文件保存在你自己的设备上，不依赖任何网盘服务商，没有会员和容量订阅。
+>
+> 【核心功能】
+> · 文件随身携带：手机、电脑、浏览器随时访问家里电脑上的文件
+> · 照片自动备份：手机拍摄的照片自动同步保存
+> · 多设备同步：已同步的文件夹在设备间保持一致
+> · 分享链接：把文件或文件夹分享给任何人，可设置密码，接收方无需安装应用
+> · 扫码配对：手机扫一下，浏览器立即接入你的文件盘
+> · 网络硬盘访问：支持连接 NAS 等 SMB 共享，在手机上浏览、播放
+>
+> 【为什么选择乐盘】
+> · 文件始终保存在你自己的设备上，不经第三方托管
+> · 容量取决于你的硬盘，没有订阅费用
+> · 支持局域网直连，在家访问更快
+>
+> 【使用说明】
+> 需要一台保持开机联网的电脑运行节点软件（官网免费下载），首次使用在手机上完成配对即可。详见官网帮助中心。
+
+Release notes for 0.1.28 (confirm against the actual changes before
+submitting):
+
+> 新增首次启动隐私政策同意流程；性能与稳定性优化。
+
+Review notes (审核备注):
+
+> 本应用没有注册账号体系。首次启动会展示隐私政策同意页。完整功能需要用户自己的电脑节点；无节点时可以浏览配对引导界面。帮助文档：https://lepan.org.cn/support
+
+Assets:
+
+- Icon: `apps/lepan-site/assets/icon.png` (1024×1024; export 512×512 with
+  `sips -z 512 512` where a store asks for exactly 512).
+- Screenshots: the eight Chinese-UI phone screenshots in
+  `apps/lepan-site/assets/screens/` (540×1104/1082, no status bar). They meet
+  应用宝's 480px minimum; 小米/华为 prefer 1080-wide, so re-capture at higher
+  resolution when convenient. They show the developer's own file names.
+- The Google Play feature graphic is English-only and not needed by these
+  stores.
 
 ### 6. Per-release routine
 

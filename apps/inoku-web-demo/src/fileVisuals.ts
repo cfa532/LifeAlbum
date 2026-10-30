@@ -25,7 +25,8 @@ export function fileIcon(name:string,kind:Kind,mimeType=""){
 }
 export function fileBadge(name:string,kind:Kind,mimeType=""){const visual=fileVisual(name,kind,mimeType);return visual==="pdf"?t("PDF"):visual==="word"?t("DOC"):visual==="sheet"?t("XLS"):visual==="presentation"?t("PPT"):visual==="archive"?t("ZIP"):visual==="text"?t("TXT"):visual==="code"?"</>":""}
 export function fileVisualClass(name:string,kind:Kind,mimeType=""){return`file-visual-${fileVisual(name,kind,mimeType)}`}
-export function formatSize(n:number){if(!n)return"0 B";const u=["B",t("KB"),t("MB"),t("GB"),t("TB"),t("PB")],x=Math.min(Math.floor(Math.log(n)/Math.log(1024)),u.length-1),v=n/1024**x;return`${v>=10||!x?v.toFixed(0):v.toFixed(1)} ${u[x]}`}
+// Match the native file-size formatters and the node's decimal GB storage limit.
+export function formatSize(n:number){if(!n)return"0 B";const u=["B",t("KB"),t("MB"),t("GB"),t("TB"),t("PB")],x=Math.min(Math.floor(Math.log(n)/Math.log(1000)),u.length-1),v=n/1000**x;return`${v>=10||!x?v.toFixed(0):v.toFixed(1)} ${u[x]}`}
 // Takes a name and MIME type rather than a File so a shared item, which arrives
 // as a name only, is classified the same way as an upload.
 export function fileKind(name:string,type=""):Kind{

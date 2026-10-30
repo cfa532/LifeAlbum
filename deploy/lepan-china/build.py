@@ -6,6 +6,8 @@ import shutil
 root = Path(__file__).resolve().parents[2]
 source = root / 'apps/lepan-site'
 out = root / 'deploy/lepan-china/dist'
+# Filed for this Mainland host only; the global lepan.org pages carry no filing number.
+icp_footer = '<p><a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener">京ICP备2026073601号-1</a></p>'
 (out / 'en').mkdir(parents=True, exist_ok=True)
 (out / 'assets').mkdir(exist_ok=True)
 shutil.copyfile(source / 'assets/icon.png', out / 'assets/icon.png')
@@ -27,6 +29,9 @@ def prepare(html, page, english=False):
     label = '简体中文' if english else 'English'
     html = html.replace('</nav>', f'<a class="language-switch" href="{alternate}" lang="{"zh-CN" if english else "en"}" hreflang="{"zh-CN" if english else "en"}">{label}</a></nav>', 1)
     html = html.replace('</head>', f'<link rel="alternate" hreflang="zh-CN" href="https://lepan.org.cn/{page if page != "index" else ""}"><link rel="alternate" hreflang="en" href="https://lepan.org.cn/en/{page if page != "index" else ""}"></head>')
+    # The Mainland footer carries no author/contact line; overseas pages keep the name.
+    html = html.replace('<p>乐盘 · Tomás Hongo</p>', '').replace('<p>LePan by Tomás Hongo</p>', '')
+    html = html.replace('</footer>', icp_footer + '</footer>')
     return html
 
 for page in pages:
@@ -37,7 +42,7 @@ for page in pages:
 
 
 header = '''<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{title} · 乐盘</title><link rel="icon" href="assets/icon.png"><link rel="stylesheet" href="style.css"></head><body><header><a class="brand" href="./"><img src="assets/icon.png" alt="">LePan <small>乐盘</small></a><nav aria-label="主导航"><a href="support.html">使用帮助</a><a href="privacy.html">隐私政策</a><a href="delete-data.html">删除数据</a></nav></header><main class="help-guide"><h1>{title}</h1>'''
-footer = '''</main><footer><p>乐盘 · Tomás Hongo · <a href="mailto:cfa532@yahoo.com">cfa532@yahoo.com</a></p><p>文件保存在你选择的兼容 Leither 节点上，不包含托管云存储账号。</p></footer></body></html>'''
+footer = '''</main><footer><p>文件保存在你选择的兼容 Leither 节点上，不包含托管云存储账号。</p></footer></body></html>'''
 # Chinese pages are shared with lepan.org: apps/lepan-site/i18n/zh-hans/.
 for page in pages:
     (out / f'{page}.html').write_text(prepare((source / 'i18n/zh-hans' / f'{page}.html').read_text(), page))
@@ -53,7 +58,7 @@ for english in (False, True):
     content = f'<p class="lead">{intro}</p>{cards}<p>{note}</p><p><a href="/download/SHA256SUMS">SHA-256</a> · <a href="/download/release.json">{"Release information" if english else "镜像版本信息"}</a></p>'
     html = prepare(header.format(title=title) + content + footer, 'download', english)
     if english:
-        html = html.replace('lang="zh-CN"', 'lang="en"', 1).replace('主导航','Main').replace('使用帮助','Support').replace('隐私政策','Privacy').replace('删除数据','Delete data').replace('乐盘 · Tomás Hongo','LePan by Tomás Hongo').replace('文件保存在你选择的兼容 Leither 节点上，不包含托管云存储账号。','Storage on your own compatible Leither node. No hosted storage account is included.')
+        html = html.replace('lang="zh-CN"', 'lang="en"', 1).replace('主导航','Main').replace('使用帮助','Support').replace('隐私政策','Privacy').replace('删除数据','Delete data').replace('文件保存在你选择的兼容 Leither 节点上，不包含托管云存储账号。','Storage on your own compatible Leither node. No hosted storage account is included.')
     folder = out / ('en/download' if english else 'download')
     folder.mkdir(parents=True, exist_ok=True)
     (folder / 'index.html').write_text(html)

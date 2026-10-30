@@ -47,6 +47,20 @@ installed apps retain the older links until their next app update.
 
 ## Deployment record
 
+Deployed on 2026-10-30 as Worker version
+`75207cdf-e477-4c72-bb16-65f9603f75f4`: the author credit moved to the last
+footer line on all sixteen pages (below the storage note). The Mainland build
+is unaffected because it strips the author line; its checksums were rechecked
+without redeploying. Earlier the same day, version
+`3d881e21-61fe-46ea-af1c-9b91c66437c8`, built with a temporary `npx wrangler`
+because the repository's `workerd` binary was missing for this platform, dropped
+the footer contact email from all sixteen pages while keeping the author
+credit; page-body privacy and deletion-request addresses are unchanged.
+Verified live: English, Simplified Chinese, Traditional Chinese, Japanese
+homepages, support, privacy, delete-data, and the download route.
+Mainland mirror changes are recorded in `deploy/lepan-china/README.md`; this
+deploy did not touch the mirror or GitHub Pages.
+
 Deployed on 2026-10-01 as Worker version
 `69fb74ca-59fd-4836-83f5-3524736eda79`. The three canonical pages, stylesheet,
 and icon were compared with the prepared files. Canonical redirects, the

@@ -40,6 +40,21 @@ were preserved.
 
 ## Deployment record
 
+2026-10-30: published release `20261030-153955-footer`. Removed the
+author/contact footer line (name and email) from every Mainland page, as
+requested for this mirror; `build.py` now strips the line that overseas pages
+keep without the email. Verified externally on all four entry pages: no footer
+email, no author line, ICP number still present, privacy and deletion-request
+contact addresses in page bodies unchanged. No source commit or push made.
+
+2026-10-30: published release `20261030-153245-icp`. `build.py` now injects the
+approved ICP number, linked to the MIIT registry, into every page footer. The
+upload was checksum-verified against the build; only the footer line differs
+from the previous release `20261027-212257-site`. Verified externally: Chinese
+and English homepages, the English download chooser, HTTP-to-HTTPS redirection,
+and the mirrored `release.json`. Aliyun's filing block cleared with the ICP
+approval. No source commit or push made.
+
 2026-10-23: published release `20261023-zh`. Verified public HTTPS Chinese and
 English homepages against the generated files, and checked Chinese help, privacy,
 data deletion, CSS, icon, and HTTP-to-HTTPS redirection. Nginx configuration
@@ -78,20 +93,17 @@ SHA-256 digests and sizes; `sha256sum -c SHA256SUMS` passed on Shanghai. Activat
 site release `20261023-downloads`, with Chinese and English local download pages.
 Nginx configuration validation passed and VPN services remained active.
 
-**Public access blocked by Aliyun:** external HTTP requests now return HTTP 403
-from `Server: Beaver` with the explicit page title `Non-compliance ICP Filing`.
-External HTTPS using `lepan.org.cn` resets the connection. This was independently
-observed locally and from the existing Tokyo host. Nginx serves the same hostname
-successfully via loopback with a valid certificate; the blocker is upstream of
-Nginx. The account/domain owner must resolve the ICP filing/access requirement
-with Aliyun before the mirror can be considered publicly available. Do not
-report this deployment as publicly verified until that restriction is cleared.
+**Public access blocked by Aliyun (resolved 2026-10-30):** external requests had
+returned HTTP 403 from `Server: Beaver` with the page title `Non-compliance ICP
+Filing`, and external HTTPS reset the connection. After the ICP approval, the
+block cleared: external HTTPS serves normally and HTTP redirects to HTTPS.
 
 ### ICP application status
 
-On 2026-10-23, the owner confirmed that the ICP application has been filed and
-estimated approval in about two weeks (around 2026-11-06). This is an estimate,
-not confirmation of approval. The website and verified installer mirror remain
-installed while approval is pending. After Aliyun clears the restriction, verify
-public HTTPS pages and direct installer downloads before declaring public access
-restored.
+Approved 2026-10-30: **京ICP备2026073601号-1**. `build.py` injects this number,
+linked to `https://beian.miit.gov.cn/`, into the footer of every generated page
+(Chinese, English, and both download choosers); the shared lepan.org source
+pages stay free of any filing number. The public-security (公安联网) filing is
+complete; its number is not yet displayed and should be added to the same footer
+line when available. The 403 filing block cleared with the approval; public
+HTTPS pages and direct installer downloads were verified on 2026-10-30.

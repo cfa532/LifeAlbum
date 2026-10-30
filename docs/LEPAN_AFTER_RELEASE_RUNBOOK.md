@@ -327,9 +327,13 @@ flavor has no updater. Clients only offer a greater `versionCode`.
 3. In `~/tweet/lifeDrive/lifedrive-release.json` (back it up) set `androidUpdate.size`,
    `sha256` and `cid`; run `bash ~/tweet/lifeDrive.sh`; then request
    `/entry?aid=<app>&ver=last&entry=android_update_publish` on the node until it returns
-   `published: true`.
+   `published: true`. Advertise the package with
+   `./Leither mimei provide --mid <package MiMei>` on the publishing node.
 4. Verify `android_update_info` advertises the new size and checksum, and that the file
-   downloaded from `/mm/<package MiMei>` is byte-for-byte the signed APK.
+   downloaded from `/mm/<package MiMei>` is byte-for-byte the signed APK. Also require
+   `android_update_providers&package_id=<package MiMei>` to return a reachable public
+   provider. A successful package publication alone can leave the provider list empty,
+   which prevents the Android client from offering the update.
 5. Same `versionCode` is a refresh: installed copies are not offered it. Raise
    `versionCode` in `app/build.gradle.kts` to push an update.
 6. Put the same size, SHA-256 and CID in `apps/inoku-web-demo/public/lifedrive-release.json`

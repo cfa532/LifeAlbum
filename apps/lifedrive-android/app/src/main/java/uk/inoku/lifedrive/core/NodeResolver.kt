@@ -46,8 +46,10 @@ class NodeResolver(context: Context, private val node: String, private val initi
             catch (e: CancellationException) { throw e } catch (_: Exception) { }
         }
         listOfNotNull(prefs.getString(node, null), initial.takeIf { valid(it) }).distinct().forEach { tasks += launch { probe(it) } }
-        // drive.lepan.org is a Leither boot page: its setParam lists every node running the app.
-        listOf("http://drive.lepan.org").forEach { page ->
+        // Leither boot pages: setParam lists every node running the app. The
+        // .cn name is served from the Shanghai mirror (ICP-filed domain), so a
+        // mainland device need not reach AV1 for first-run discovery.
+        listOf("http://drive.lepan.org", "http://drive.lepan.org.cn").forEach { page ->
             tasks += launch {
                 try {
                     val html = Http.request(page, timeout = 8000, maxBytes = 2 * 1024 * 1024).toString(Charsets.UTF_8)

@@ -232,7 +232,8 @@ device, and a share link carries its node as `?n=<node-id>`.
 
 | name | serves | scheme | notes |
 |---|---|---|---|
-| `drive.lepan.org` | the client, as a Leither boot page: nginx on AV1 proxies it to AV1's Leither | **http only**, DNS-only at Cloudflare | Bound to the application with `mimei setdomain` on 2026-10-05, so its page source carries the node list in `window.setParam`. The only entry name the current clients use. |
+| `drive.lepan.org` | the client, as a Leither boot page: nginx on AV1 proxies it to AV1's Leither | **http only**, DNS-only at Cloudflare | Bound to the application with `mimei setdomain` on 2026-10-05, so its page source carries the node list in `window.setParam`. The international entry name. |
+| `drive.lepan.org.cn` | the same client, as a Leither boot page: nginx on the Shanghai mirror proxies it to that server's own Leither (port 4803) | **http only**, Aliyun DNS on the ICP-filed domain | Bound 2026-10-30; the Mainland counterpart of `drive.lepan.org`, so first-run discovery does not depend on reaching AV1. The current iOS and Android clients fetch both names in parallel. |
 | `lifedrive.lepan.org` | the same client, from AV1's Leither | http | legacy: still hardcoded in already-installed iOS and Android builds, so it stays until they age out |
 | `minipc.lepan.org` | the same client, from minipc's Leither | http | legacy, as above |
 | `<base32 of node id>.nodes.lepan.org` | one node's own address | https | per-node Cloudflare record, DNS-only; used for photo upload |
@@ -257,7 +258,8 @@ page is its own bootstrap, so a client needs no hardcoded list of nodes to ask.
 these two names as places to read the list from. `drive.lepan.org` is now itself a
 Leither boot page, and the web, iOS and Android clients read the list from it:
 the web client from its own page (`param.ips`), iOS and Android by fetching
-`http://drive.lepan.org`. No client names any other node. Operator
+`http://drive.lepan.org` and, in parallel, its Mainland mirror
+`http://drive.lepan.org.cn`. No client names any other node. Operator
 overrides remain (`lifedrive.entry-nodes` in the web client's `localStorage`,
 `lifedrive.bootstrap-pages` in iOS defaults).
 
@@ -311,8 +313,9 @@ applies to it.
 - Installed iOS and Android builds still hardcode `lifedrive.lepan.org` and
   `minipc.lepan.org`, so those names and their vhosts stay until those builds
   have aged out.
-- A first-time lookup depends on `drive.lepan.org`, so on AV1 being reachable. A
-  remembered node address still works without it.
+- A first-time lookup depends on an entry page — `drive.lepan.org` on AV1 or
+  `drive.lepan.org.cn` on the Shanghai mirror — so on one of them being
+  reachable. A remembered node address still works without either.
 - `inoku.uk` is no longer used. Its names (`drive`, `registry`, `gw`, the bare
   domain and `*.inoku.uk`) were removed from the AV1 nginx `server_name` lists on
   2026-10-05; the matching `lepan.org` names are unchanged. Backups are in

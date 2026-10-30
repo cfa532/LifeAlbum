@@ -44,10 +44,12 @@ mainland counterpart of gen8's role:
   `WorkingDirectory=`, which systemd 255 rejects as a non-absolute path; the
   source now emits it unquoted and rejects whitespace in service paths.
 
-Pending external steps: a public DNS `A` record `drive.lepan.org.cn ->
-47.103.106.167` (hichina/Aliyun DNS). The Aliyun security group already allows
-inbound TCP 4803. Until the DNS record exists, the bound domain only answers
-through the local hosts entry and nginx.
+Pending external steps: none. The public wildcard DNS `*.lepan.org.cn ->
+47.103.106.167` is live, and the Aliyun security group allows inbound TCP 4803.
+`http://drive.lepan.org.cn/` serves the Leither boot page publicly, and the
+current iOS and Android clients fetch it as an entry page alongside
+`drive.lepan.org`. The server's `/etc/hosts` entry is kept so the name also
+resolves locally.
 
 `python3 deploy/lepan-china/build.py` produces the ignored `dist/` directory.
 Only the ten public HTML pages, CSS, and application icon belong in the

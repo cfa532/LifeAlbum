@@ -101,20 +101,24 @@ actor NodeEndpoint {
         return custom.isEmpty ? Self.publishedEntryPages : custom
     }
 
-    /// The name bound to the LifeDrive application with `mimei setdomain`.
+    /// The names bound to the LifeDrive application with `mimei setdomain`.
     ///
     /// drive.lepan.org is the same name the web client is served from. It is
     /// proxied to AV1's Leither, so its page is a Leither boot page and its
     /// `setParam` lists every node, minipc and AV1 included, rather than being a
-    /// static host that carries none. See docs/LIFEDRIVE_REACHING_A_NODE.md.
+    /// static host that carries none. drive.lepan.org.cn is the same boot page
+    /// served from the Shanghai mirror (ICP-filed domain), so a mainland device
+    /// need not reach AV1 for first-run discovery. See
+    /// docs/LIFEDRIVE_REACHING_A_NODE.md.
     ///
     /// Plain HTTP, deliberately. A node reached by address holds no certificate.
-    /// Nothing is read from this page but the application id and the addresses
+    /// Nothing is read from these pages but the application id and the addresses
     /// its nodes publish, both of which the DHT hands to anyone who asks, and the
     /// node_ips calls that follow are plain HTTP to those same nodes. A node
-    /// reached once is remembered, so a later open does not need this page.
+    /// reached once is remembered, so a later open does not need these pages.
     private static let publishedEntryPages = [
         "http://drive.lepan.org",
+        "http://drive.lepan.org.cn",
     ]
 
     /// This node's addresses, learned from a node that is not the gateway.

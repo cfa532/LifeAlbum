@@ -1,8 +1,16 @@
 # LePan China Android store submission
 
-Status: App 备案 for LePan乐盘 (Android, `uk.inoku.lifedrive`, release-key
-fingerprints) was submitted through Aliyun on 2026-10-30 and is awaiting
-review. Nothing has been submitted to Xiaomi, Tencent or Huawei yet.
+Status: amendment order **2034870202277** (变更备案, created and submitted
+2026-10-31 by the user through the Aliyun console) is **awaiting Aliyun initial
+review**. It amends App filing 京ICP备2026073601号-2A: App name LePan →
+**LePan乐盘** and a new **Android platform** entry (package
+`uk.inoku.lifedrive`, domain lepan.org.cn, release-key public key and
+certificate MD5; iOS platform unchanged). The rejected duplicate order
+2033869586920 was abandoned first. Next: Aliyun 初审 → 管局审核 (possible MIIT
+SMS verification on the filing phone), then the Android platform is covered by
+the existing -2A filing number and store submission can proceed.
+
+Nothing has been submitted to Xiaomi, Tencent or Huawei yet.
 This is the procedure and checklist; record actual submission IDs at the bottom
 when they exist. Store submissions are public actions: submit only when the user
 asks, and show new release notes first.
@@ -96,8 +104,10 @@ confusing despite the exact-name match, fall back to a descriptive name such
 as 乐盘私有云 and update the filing accordingly.
 
 Wait for the filing number before store submission; every mainland store asks
-for it in the listing form. An iOS entry can be added to the same filing later
-with just the bundle ID `uk.inoku.lifedrive`.
+for it in the listing form. The iOS platform entry under this 主体 was already
+filed on 2026-10-23 with bundle ID `uk.inoku.lifedrive`; Android joins that
+same filing as a platform amendment, which is why a separate Android filing
+was rejected as a duplicate.
 
 ### 3. Store developer accounts (user)
 

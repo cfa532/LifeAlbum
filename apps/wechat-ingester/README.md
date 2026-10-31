@@ -73,13 +73,38 @@ a cgo/module dependency.
    `key_info.db`, zero HMAC matches), so it must come from the running WeChat
    process. It is obtained there by the vetted local helper [`chatlog`]; the
    thin wrapper is pinned on first run.
-2. **`store.Contacts` / `store.MessagesSince`** — the exact 4.x table/column
-   names are confirmed with `inspect` against a decrypted DB, then the queries
-   are finalized. Everything they depend on (decrypt, read, media resolve,
-   archive) already works.
+2. **`store.Contacts` / `store.MessagesSince`** — the extraction logic is proven
+   in `reference/extract_wechat4.py` against the real 4.x schema (below). The Go
+   port lands on a networked build because it needs an in-process ZSTD decoder
+   (`github.com/klauspost/compress/zstd`); it mirrors the reference exactly. The
+   only runtime gate is the key.
 
 `scan` and `deobfuscate` need no key. `inspect` and `decrypt` need the key and
 confirm the schema / prove the decrypt on real data.
+
+## WeChat 4.x schema (confirmed)
+
+- `message_0.db` (and `biz_message_0.db`): one table per conversation named
+  `Msg_<md5(talker username)>` — the **same hash** as the `msg/attach/<hash>/`
+  media folder, which links a conversation to its media with no guessing.
+  Columns: `local_id`, `sort_seq` (high-water key), `create_time` (unix s),
+  `local_type` (1 text, 3 image, 34 voice, 43 video, 49 app/file, 10000 system),
+  `real_sender_id` (→ `Name2Id.user_name`; 0 = self), `status` (2 = sent),
+  `message_content` (ZSTD-compressed when `WCDB_CT_message_content == 4`),
+  `packed_info_data` (protobuf; holds media paths), `compress_content`.
+- `Name2Id(id, user_name)`: resolves a row's sender in group chats.
+- `contact.db` `contact(username, alias, NickName, Remark, …)`: display priority
+  Remark > NickName > alias > username.
+- Media: image/video refs come from the content XML (md5) and/or
+  `packed_info_data`; files live under `msg/<kind>/…` keyed by `md5(talker)`.
+
+### Reference extractor
+
+`reference/extract_wechat4.py` reads decrypted DBs and emits per-conversation
+manifests. Verified end-to-end on a database built to the schema above:
+ZSTD text decompressed, senders resolved via `Name2Id` + contact names,
+self-messages detected, `Msg_<md5>` tables matched to contacts, and image
+messages resolved to their media files.
 
 ## Usage
 

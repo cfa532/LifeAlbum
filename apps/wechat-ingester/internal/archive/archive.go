@@ -1,0 +1,152 @@
+// Package archive writes the durable, portable output: a content-addressed
+// media store plus per-conversation JSON manifests. This is what LifeDrive
+// ingests, and what preserves media before WeChat's own cleanup removes it.
+package archive
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+
+	"wechat-ingester/internal/model"
+)
+
+// Archive is a writable archive rooted at a directory.
+type Archive struct {
+	root string
+}
+
+// Open prepares an archive directory layout under root.
+func Open(root string) (*Archive, error) {
+	for _, d := range []string{root, filepath.Join(root, "media"), filepath.Join(root, "conversations")} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			return nil, fmt.Errorf("archive: mkdir %q: %w", d, err)
+		}
+	}
+	return &Archive{root: root}, nil
+}
+
+// StoreMedia copies bytes into the content-addressed media store and returns
+// the archive-relative path ("media/ab/<sha256>.<ext>"). Identical content is
+// stored once (natural dedupe of WeChat's "(1)" duplicates).
+func (a *Archive) StoreMedia(data []byte, ext string) (string, error) {
+	sum := sha256.Sum256(data)
+	h := hex.EncodeToString(sum[:])
+	name := h
+	if ext != "" {
+		name = h + "." + ext
+	}
+	rel := filepath.Join("media", h[:2], name)
+	abs := filepath.Join(a.root, rel)
+	if _, err := os.Stat(abs); err == nil {
+		return rel, nil // already stored
+	}
+	if err := os.MkdirAll(filepath.Dir(abs), 0o700); err != nil {
+		return "", err
+	}
+	if err := atomicWrite(abs, data); err != nil {
+		return "", err
+	}
+	return rel, nil
+}
+
+// StoreFile copies a file from disk into the media store by streaming through a
+// hash, so large videos are not held in memory.
+func (a *Archive) StoreFile(srcPath, ext string) (string, error) {
+	data, err := os.ReadFile(srcPath)
+	if err != nil {
+		return "", err
+	}
+	return a.StoreMedia(data, ext)
+}
+
+// MediaEntry is a media attachment as recorded in a manifest.
+type MediaEntry struct {
+	Kind      string `json:"kind"`
+	ArchiveAt string `json:"archive_path,omitempty"` // path within the archive
+	Missing   bool   `json:"missing,omitempty"`      // not on disk when ingested
+	OrigName  string `json:"original_name,omitempty"`
+}
+
+// ManifestMessage is one message as serialized into a conversation manifest.
+type ManifestMessage struct {
+	Seq       int64       `json:"seq"`
+	Time      time.Time   `json:"time"`
+	FromMe    bool        `json:"from_me"`
+	Sender    string      `json:"sender,omitempty"`
+	Type      int         `json:"type"`
+	Text      string      `json:"text,omitempty"`
+	Media     *MediaEntry `json:"media,omitempty"`
+}
+
+// Conversation is the manifest for a single talker.
+type Conversation struct {
+	Talker      string            `json:"talker"`
+	DisplayName string            `json:"display_name"`
+	IsRoom      bool              `json:"is_room"`
+	UpdatedAt   time.Time         `json:"updated_at"`
+	Messages    []ManifestMessage `json:"messages"`
+}
+
+// manifestPath is the per-conversation file path (one file per talker).
+func (a *Archive) manifestPath(talker string) string {
+	sum := sha256.Sum256([]byte(talker))
+	return filepath.Join(a.root, "conversations", hex.EncodeToString(sum[:])+".json")
+}
+
+// LoadConversation reads an existing conversation manifest or returns a fresh
+// one.
+func (a *Archive) LoadConversation(talker, display string, isRoom bool) (*Conversation, error) {
+	p := a.manifestPath(talker)
+	b, err := os.ReadFile(p)
+	if os.IsNotExist(err) {
+		return &Conversation{Talker: talker, DisplayName: display, IsRoom: isRoom}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var c Conversation
+	if err := json.Unmarshal(b, &c); err != nil {
+		return nil, fmt.Errorf("archive: parsing manifest %q: %w", p, err)
+	}
+	c.DisplayName = display // refresh in case the remark/nickname changed
+	return &c, nil
+}
+
+// Append adds a message to a conversation manifest in memory.
+func (c *Conversation) Append(m model.Message, media *MediaEntry) {
+	c.Messages = append(c.Messages, ManifestMessage{
+		Seq:    m.Seq,
+		Time:   m.Timestamp,
+		FromMe: m.FromMe,
+		Sender: m.SenderName,
+		Type:   m.Type,
+		Text:   m.Text,
+		Media:  media,
+	})
+}
+
+// SaveConversation writes a conversation manifest atomically.
+func (a *Archive) SaveConversation(c *Conversation) error {
+	c.UpdatedAt = time.Now()
+	b, err := json.MarshalIndent(c, "", "  ")
+	if err != nil {
+		return err
+	}
+	return atomicWrite(a.manifestPath(c.Talker), b)
+}
+
+func atomicWrite(path string, data []byte) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}

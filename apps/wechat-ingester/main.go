@@ -12,13 +12,17 @@
 package main
 
 import (
+	"encoding/hex"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
+	"wechat-ingester/internal/db"
 	"wechat-ingester/internal/key"
 	"wechat-ingester/internal/media"
 	"wechat-ingester/internal/pipeline"
+	"wechat-ingester/internal/source"
 	"wechat-ingester/internal/state"
 )
 
@@ -35,6 +39,10 @@ func main() {
 		err = cmdIngest(os.Args[2:])
 	case "status":
 		err = cmdStatus(os.Args[2:])
+	case "inspect":
+		err = cmdInspect(os.Args[2:])
+	case "decrypt":
+		err = cmdDecrypt(os.Args[2:])
 	case "deobfuscate", "deobf":
 		err = cmdDeobfuscate(os.Args[2:])
 	case "-h", "--help", "help":
@@ -58,10 +66,89 @@ usage:
   wechat-ingester scan        [-container DIR] [-account WXID]
   wechat-ingester ingest      [-container DIR] [-account WXID] [-archive DIR] [-state DIR] [-batch N] [-chatlog BIN]
   wechat-ingester status      [-archive DIR] [-state DIR] [-account WXID]
+  wechat-ingester inspect     -key HEX [-container DIR] [-account WXID]
+  wechat-ingester decrypt     -key HEX -db PATH -out PATH
   wechat-ingester deobfuscate SRC(.dat|dir) OUTDIR
 
-All subcommands run locally and use no network.
+The key is the account's raw SQLCipher key as 64 hex chars (see README: the
+chatlog key step). All subcommands run locally and use no network.
 `)
+}
+
+// parseKey accepts a 64-hex-char raw key, optionally wrapped as x'...'.
+func parseKey(s string) ([]byte, error) {
+	s = strings.TrimSpace(s)
+	s = strings.TrimPrefix(s, "x'")
+	s = strings.TrimPrefix(s, "0x")
+	s = strings.TrimSuffix(s, "'")
+	k, err := hex.DecodeString(s)
+	if err != nil {
+		return nil, fmt.Errorf("key: expected 64 hex chars: %w", err)
+	}
+	if len(k) != 32 {
+		return nil, fmt.Errorf("key: expected 32 bytes (64 hex chars), got %d", len(k))
+	}
+	return k, nil
+}
+
+func cmdInspect(args []string) error {
+	fs := newFlags("inspect")
+	keyHex := fs.String("key", "", "raw SQLCipher key (64 hex chars)")
+	container := fs.String("container", "", "override WeChat data root")
+	account := fs.String("account", "", "account wxid")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	k, err := parseKey(*keyHex)
+	if err != nil {
+		return err
+	}
+	cont, err := source.Locate(*container)
+	if err != nil {
+		return err
+	}
+	acct, err := cont.Select(*account)
+	if err != nil {
+		return err
+	}
+	work, err := os.MkdirTemp("", "wci-inspect-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(work)
+	reports, err := db.Inspect(db.Options{DBDir: acct.DBDir, Key: k, WorkDir: work})
+	if err != nil {
+		return err
+	}
+	for _, r := range reports {
+		fmt.Printf("\n=== %s ===\n", r.DB)
+		for _, t := range r.Tables {
+			fmt.Printf("  %-28s %8d rows  cols: %s\n", t.Name, t.Rows, strings.Join(t.Columns, ","))
+		}
+	}
+	return nil
+}
+
+func cmdDecrypt(args []string) error {
+	fs := newFlags("decrypt")
+	keyHex := fs.String("key", "", "raw SQLCipher key (64 hex chars)")
+	dbPath := fs.String("db", "", "encrypted .db to decrypt")
+	out := fs.String("out", "", "output plaintext .db path")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	k, err := parseKey(*keyHex)
+	if err != nil {
+		return err
+	}
+	if *dbPath == "" || *out == "" {
+		return fmt.Errorf("decrypt: -db and -out are required")
+	}
+	if err := db.DecryptToFile(*dbPath, *out, k); err != nil {
+		return err
+	}
+	fmt.Printf("decrypted %s -> %s\n", *dbPath, *out)
+	return nil
 }
 
 func cmdScan(args []string) error {

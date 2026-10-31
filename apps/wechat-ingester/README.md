@@ -50,24 +50,36 @@ updates the manifests.
 | Archive: content-addressed media + manifests | `internal/archive` | done |
 | Incremental progress | `internal/state` | done |
 | Key cache + acquisition | `internal/key` | cache done; chatlog invocation TODO |
-| Decrypted DB reader (SQLCipher 4) | `internal/db` | **interface only — wire on first decrypt** |
-| Orchestration | `internal/pipeline` | scan done; ingest loop done, gated on `db` |
-| CLI | `main.go` | done |
+| SQLCipher-4 decrypt (stdlib AES) | `internal/db/sqlcipher.go` | **done — verified vs sqlcipher 4.5.6** |
+| Decrypted-DB read (SQLite CLI) | `internal/db/sqlite_cli.go` | done |
+| Schema inspect (table/row/col dump) | `internal/db` `Inspect` | done |
+| Message/contact queries | `internal/db` `store` | pending real-schema confirm |
+| Orchestration | `internal/pipeline` | scan + ingest loop done |
+| CLI (`scan`/`inspect`/`decrypt`/`ingest`/`status`/`deobfuscate`) | `main.go` | done |
 
-### The two deliberately-unwired points
+### Decryption (done)
 
-1. **`internal/key/chatlog.go`** — the SQLCipher key exists only in the running
-   WeChat process. It is obtained there by the vetted local helper
-   [`chatlog`]. The exact invocation/output differ by OS and version, so it is
-   left as a thin wrapper to pin on first run rather than shipping a guess.
-2. **`internal/db/db.go`** — `OpenEncrypted` is isolated behind an interface so
-   the SQLCipher driver choice (a cgo SQLCipher driver, or a pure-Go
-   SQLCipher-compatible reader) and the exact 4.x table/column queries are
-   finalized against the live, decrypted databases.
+`DecryptToFile` implements SQLCipher-4 read decryption with Go stdlib only
+(AES-256-CBC per 4096-byte page, IV at the start of the 80-byte reserve, salt
+from the page-1 header). It is verified byte-for-byte against a known-key
+database made with `sqlcipher` 4.5.6 (raw-key mode, exactly how WeChat keys its
+DBs). Decrypted DBs are read with the `sqlite3` CLI (ships with macOS) to avoid
+a cgo/module dependency.
 
-Everything else — discovery, media decode/resolve/preserve, archive format,
-incremental state — works today and is exercised by `scan` and `deobfuscate`,
-which need no key.
+### The two remaining points
+
+1. **`internal/key/chatlog.go`** — the raw 32-byte key is not on disk in
+   recoverable form (confirmed empirically: 34k candidate windows in
+   `key_info.db`, zero HMAC matches), so it must come from the running WeChat
+   process. It is obtained there by the vetted local helper [`chatlog`]; the
+   thin wrapper is pinned on first run.
+2. **`store.Contacts` / `store.MessagesSince`** — the exact 4.x table/column
+   names are confirmed with `inspect` against a decrypted DB, then the queries
+   are finalized. Everything they depend on (decrypt, read, media resolve,
+   archive) already works.
+
+`scan` and `deobfuscate` need no key. `inspect` and `decrypt` need the key and
+confirm the schema / prove the decrypt on real data.
 
 ## Usage
 

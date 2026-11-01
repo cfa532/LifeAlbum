@@ -1266,6 +1266,15 @@ struct MediaGalleryScreen: View {
             .ignoresSafeArea()
             .overlay(alignment: .topLeading) {
                 HStack(spacing: 0) {
+                    Button { dismiss() } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 30))
+                            .foregroundStyle(.white.opacity(0.9), .black.opacity(0.35))
+                            .frame(width: 60, height: 60)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(L("Close viewer"))
                     if let object = currentObject { MediaInfoLabel(object: object) }
                     Spacer(minLength: 0)
                 }

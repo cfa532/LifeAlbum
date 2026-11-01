@@ -64,12 +64,19 @@ func (a *Archive) StoreFile(srcPath, ext string) (string, error) {
 	return a.StoreMedia(data, ext)
 }
 
-// MediaEntry is a media attachment as recorded in a manifest.
+// MediaEntry is a media attachment as recorded in a manifest. An attachment is
+// preserved to the user's LePan node and referenced by a durable IPFS share
+// link; LePanURL/CID are filled once BackupStatus is "backed_up", and the local
+// copy (ArchiveAt) is retained as a fallback until then.
 type MediaEntry struct {
-	Kind      string `json:"kind"`
-	ArchiveAt string `json:"archive_path,omitempty"` // path within the archive
-	Missing   bool   `json:"missing,omitempty"`      // not on disk when ingested
-	OrigName  string `json:"original_name,omitempty"`
+	Kind         string `json:"kind"`
+	OrigName     string `json:"original_name,omitempty"`
+	SHA256       string `json:"sha256,omitempty"`        // content hash of the (decoded) file
+	ArchiveAt    string `json:"archive_path,omitempty"`  // local copy within the archive
+	CID          string `json:"cid,omitempty"`           // IPFS CID on the LePan node
+	LePanURL     string `json:"lepan_url,omitempty"`     // durable https://lepan.org/ipfs/... link
+	BackupStatus string `json:"backup_status,omitempty"` // pending | backed_up | missing
+	Missing      bool   `json:"missing,omitempty"`       // not on disk when ingested
 }
 
 // ManifestMessage is one message as serialized into a conversation manifest.

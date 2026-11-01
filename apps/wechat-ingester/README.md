@@ -105,6 +105,31 @@ Verified against a real account: **218 conversations, ~209k messages**.
 - Media: image/video refs come from the content XML (md5) and/or
   `packed_info_data`; files live under `msg/<kind>/…` keyed by `md5(talker)`.
 
+## Attachment backup to LePan (the point of the archive)
+
+The conversation text is the backup; each attachment becomes a **durable LePan
+link** instead of a file WeChat will later purge. LePan/LifeDrive files are IPFS
+content-addressed, so backing up an attachment is: add it to the user's Leither
+node, read back its CID, and compose the link with no server round-trip —
+
+```
+https://lepan.org/ipfs/<cid>?name=<url-encoded-filename>&n=<node-id>
+```
+
+The add goes through LifeDrive's chunked upload API (`upload_begin` →
+`upload_write` → `upload_commit`), which stages bytes in a scratch MiMei and
+copies them into the drive; a `FilesStat` on the stored path returns the CID
+(see `apps/lifedrive-server/upload_entries.go`, `ipfs_entries.go`, and
+`docs/LIFEDRIVE_SHARED_LINKS.md`). This lives behind `internal/lepan.Backend`
+so the ingester builds and runs with no live node — attachments are marked
+`pending` (local copy retained) until a backend is configured, then flipped to
+`backed_up` with a live `lepan_url`. Each manifest `MediaEntry` carries
+`kind, original_name, sha256, archive_path, cid, lepan_url, backup_status`.
+
+Image `.dat` files are the keyed V1/V2 format on 4.1.x, so decoding them to real
+images before backup needs the image key (`wxkey image-key`); `msg/file` and
+`msg/video` are already plaintext and back up directly.
+
 ### Reference extractor
 
 `reference/extract_wechat4.py` reads decrypted DBs and emits per-conversation

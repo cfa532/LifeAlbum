@@ -1,3 +1,4 @@
 /wci
 *.exe
 /wci-*
+.scratch/

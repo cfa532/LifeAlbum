@@ -82,29 +82,36 @@ a cgo/module dependency.
 `scan` and `deobfuscate` need no key. `inspect` and `decrypt` need the key and
 confirm the schema / prove the decrypt on real data.
 
-## WeChat 4.x schema (confirmed)
+## WeChat 4.x schema (confirmed on a live 4.1.x account)
 
-- `message_0.db` (and `biz_message_0.db`): one table per conversation named
-  `Msg_<md5(talker username)>` — the **same hash** as the `msg/attach/<hash>/`
-  media folder, which links a conversation to its media with no guessing.
+Verified against a real account: **218 conversations, ~209k messages**.
+
+- Messages span **multiple files** (`message_0.db`, `message_1.db`, …); a
+  conversation's `Msg_<md5(talker)>` table must be **unioned across all of
+  them**. The suffix `md5(talker username)` is the **same hash** as the
+  `msg/attach/<hash>/` media folder, linking a conversation to its media.
   Columns: `local_id`, `sort_seq` (high-water key), `create_time` (unix s),
-  `local_type` (1 text, 3 image, 34 voice, 43 video, 49 app/file, 10000 system),
-  `real_sender_id` (→ `Name2Id.user_name`; 0 = self), `status` (2 = sent),
-  `message_content` (ZSTD-compressed when `WCDB_CT_message_content == 4`),
-  `packed_info_data` (protobuf; holds media paths), `compress_content`.
-- `Name2Id(id, user_name)`: resolves a row's sender in group chats.
-- `contact.db` `contact(username, alias, NickName, Remark, …)`: display priority
-  Remark > NickName > alias > username.
+  `local_type` (1 text, 3 image, 34 voice, 43 video, 49 appmsg/file,
+  47 sticker, 10000 system), `real_sender_id`, `status`, `message_content`
+  (ZSTD when `WCDB_CT_message_content == 4`), `packed_info_data` (protobuf,
+  media paths), `compress_content`, `WCDB_CT_source`.
+- `Name2Id(user_name, …)`: sender resolves by **ROWID** —
+  `real_sender_id == Name2Id.rowid`. `real_sender_id == 0`, or a rowid that
+  maps to the owner wxid, means the message is self-sent.
+- `contact.db` `contact(username, alias, nick_name, remark, …)` (snake_case):
+  display priority `remark > nick_name > alias > username`.
+- Each DB is keyed separately: the SQLCipher raw key is looked up by the DB's
+  own salt (first 16 bytes) in wxkey's `~/.config/wxcli/config.json` map.
 - Media: image/video refs come from the content XML (md5) and/or
   `packed_info_data`; files live under `msg/<kind>/…` keyed by `md5(talker)`.
 
 ### Reference extractor
 
 `reference/extract_wechat4.py` reads decrypted DBs and emits per-conversation
-manifests. Verified end-to-end on a database built to the schema above:
-ZSTD text decompressed, senders resolved via `Name2Id` + contact names,
-self-messages detected, `Msg_<md5>` tables matched to contacts, and image
-messages resolved to their media files.
+manifests. **Verified end-to-end on real decrypted databases**: ZSTD text
+decompressed (CJK intact), senders resolved via `Name2Id` rowid + contact
+display names, self-messages detected, `Msg_<md5>` tables matched to contacts,
+and messages unioned across `message_0.db` + `message_1.db`.
 
 ## Usage
 

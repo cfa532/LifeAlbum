@@ -95,6 +95,23 @@ func WriteBundle(w io.Writer, dbDir, msgDir, keysPath string, meta Meta, onlySuf
 	return gz.Close()
 }
 
+// ChatRoot is where an encrypted chat archive sits inside its bundle.
+const ChatRoot = "chat"
+
+// WriteDirBundle streams a gzip-compressed tar of dir (an encrypted chat
+// archive with its manifest) under ChatRoot.
+func WriteDirBundle(w io.Writer, dir string) error {
+	gz := gzip.NewWriter(w)
+	tw := tar.NewWriter(gz)
+	if err := addTree(tw, dir, ChatRoot); err != nil {
+		return err
+	}
+	if err := tw.Close(); err != nil {
+		return err
+	}
+	return gz.Close()
+}
+
 // addTree writes every regular file under dir into the tar under prefix,
 // preserving relative structure. A missing dir is skipped (not an error): a
 // capture may have no media, or a DB subdir may be laid out differently.

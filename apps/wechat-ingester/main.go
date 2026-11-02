@@ -26,9 +26,11 @@ import (
 	"time"
 
 	"wechat-ingester/internal/archive"
+	"wechat-ingester/internal/chatarchive"
 	"wechat-ingester/internal/db"
 	"wechat-ingester/internal/key"
 	"wechat-ingester/internal/lepan"
+	"wechat-ingester/internal/lifedrive"
 	"wechat-ingester/internal/media"
 	"wechat-ingester/internal/pipeline"
 	"wechat-ingester/internal/source"
@@ -68,6 +70,10 @@ func main() {
 		err = cmdPush(os.Args[2:])
 	case "serve":
 		err = cmdServe(os.Args[2:])
+	case "enroll":
+		err = cmdEnroll(os.Args[2:])
+	case "chat-push":
+		err = cmdChatPush(os.Args[2:])
 	case "deobfuscate", "deobf":
 		err = cmdDeobfuscate(os.Args[2:])
 	case "-h", "--help", "help":
@@ -96,8 +102,14 @@ usage:
   wechat-ingester wxgf        -in FILE(.wxgf|.dat) -out OUT.jpg [-ffmpeg BIN] [-aeskey K -xor HEX]
   wechat-ingester hydrate     -msgdir DIR [-top N] [-all]
   wechat-ingester push        -keys config.json -dbdir DIR -msgdir DIR -owner WXID -endpoint URL -token T [-imageaes K -imagexor N] [-suffix HASH] [-out bundle.tgz]
-  wechat-ingester serve       -token T -archive DIR [-addr 127.0.0.1:8787] [-leither BIN -node ID] [-ffmpeg BIN] [-tmp DIR] [-maxbytes N] [-dryrun]
+  wechat-ingester serve       -token T -archive DIR [-addr 127.0.0.1:8787] [-leither BIN -node ID] [-ffmpeg BIN] [-tmp DIR] [-maxbytes N] [-dryrun] [-device device.json]
+  wechat-ingester enroll      -invitation FILE -device device.json [-label NAME] [-identity http://127.0.0.1:4811]   (node)
+  wechat-ingester chat-push   -keys config.json -dbdir DIR -owner WXID -password-file FILE -endpoint URL -token T [-state DIR] [-out DIR]   (computer)
   wechat-ingester deobfuscate SRC(.dat|dir) OUTDIR
+
+chat-push extracts and encrypts the chats on this computer with your chat-backup
+password and sends only the encrypted archive; serve -device then stores it in
+your LePan backup area, where the apps show it under Synced → WeChat.
 
 The key is the account's raw SQLCipher key as 64 hex chars (see README: the
 chatlog/wxkey key step). Extraction runs locally; only push/serve use the
@@ -588,6 +600,7 @@ func cmdServe(args []string) error {
 	tmp := fs.String("tmp", "", "directory for unpacking bundles (default: OS temp)")
 	maxBytes := fs.Int64("maxbytes", 10<<30, "max bundle size in bytes")
 	dryrun := fs.Bool("dryrun", false, "accept and unpack bundles but only report file counts (no decrypt)")
+	devicePath := fs.String("device", "", "enrolled device file (from enroll); enables /chat-ingest into the backup area")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -630,9 +643,135 @@ func cmdServe(args []string) error {
 		}, nil
 	}
 
+	var chat transport.Ingestor
+	if *devicePath != "" {
+		device, err := lifedrive.LoadDevice(*devicePath)
+		if err != nil {
+			return err
+		}
+		client := lifedrive.NewClient(device)
+		// Which files were last uploaded, so unchanged ones are skipped.
+		tagsPath := strings.TrimSuffix(*devicePath, ".json") + ".uploaded.json"
+		chat = func(u *transport.Unpacked) (transport.Result, error) {
+			dir := filepath.Join(u.Dir, transport.ChatRoot)
+			m, err := chatarchive.ReadManifest(dir)
+			if err != nil {
+				return transport.Result{}, err
+			}
+			up, err := chatarchive.Upload(client, dir, m, tagsPath)
+			return transport.Result{Conversations: m.Conversations, Messages: m.Messages, Uploaded: up.Uploaded, Unchanged: up.Unchanged}, err
+		}
+		fmt.Printf("chat archives → backup area %s (device %s)\n", device.SyncRoot, device.Label)
+	}
+
 	fmt.Printf("wechat-ingester serve on %s → archive %s (dryrun=%v, upload=%v)\n",
 		*addr, *archiveRoot, *dryrun, *leitherBin != "")
-	return transport.Serve(*addr, *token, *tmp, *maxBytes, ingest)
+	return transport.Serve(*addr, *token, *tmp, *maxBytes, ingest, chat)
+}
+
+func cmdEnroll(args []string) error {
+	fs := newFlags("enroll")
+	invitation := fs.String("invitation", "", "device invitation JSON from your phone (My devices)")
+	devicePath := fs.String("device", "", "where to save the enrolled device (keep private)")
+	label := fs.String("label", "WeChat backup", "device name shown in My devices; also its backup folder")
+	identity := fs.String("identity", "http://127.0.0.1:4811", "the node's LifeDrive identity service")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *invitation == "" || *devicePath == "" {
+		return fmt.Errorf("enroll: -invitation and -device are required")
+	}
+	inv, err := os.ReadFile(*invitation)
+	if err != nil {
+		return err
+	}
+	d, err := lifedrive.Enroll(*identity, inv, *label, func(code string) {
+		fmt.Printf("Approve %q in LePan → Settings → My devices. Verification code: %s\nWaiting…\n", *label, code)
+	})
+	if err != nil {
+		return err
+	}
+	if err := d.Save(*devicePath); err != nil {
+		return err
+	}
+	fmt.Printf("enrolled: %s, backup folder %s (saved %s)\n", d.Label, d.SyncRoot, *devicePath)
+	return nil
+}
+
+func cmdChatPush(args []string) error {
+	fs := newFlags("chat-push")
+	keysPath := fs.String("keys", "", "wxkey config.json (salt->key map)")
+	dbdir := fs.String("dbdir", "", "db_storage directory")
+	owner := fs.String("owner", "", "account wxid (without the folder suffix)")
+	passwordFile := fs.String("password-file", "", "file holding the chat-backup password (first line)")
+	stateDir := fs.String("state", filepath.Join(defaultStateDir(), "chat"), "where this computer keeps each archive's key.json")
+	endpoint := fs.String("endpoint", "", "node chat ingest URL, e.g. http://127.0.0.1:18787/chat-ingest")
+	token := fs.String("token", "", "shared ingest token")
+	out := fs.String("out", "", "keep the encrypted archive in this directory (default: temporary)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *keysPath == "" || *dbdir == "" || *owner == "" || *passwordFile == "" {
+		return fmt.Errorf("chat-push: -keys, -dbdir, -owner and -password-file are required")
+	}
+	pw, err := os.ReadFile(*passwordFile)
+	if err != nil {
+		return err
+	}
+	password := strings.TrimRight(strings.SplitN(string(pw), "\n", 2)[0], "\r")
+	keys, err := wechat.LoadKeyMap(*keysPath)
+	if err != nil {
+		return err
+	}
+	work, err := os.MkdirTemp("", "wci-chat-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(work)
+	// Text only: no msg/ directory, so no media is read or uploaded.
+	sum, err := wechat.Extract(*dbdir, "", keys, *owner, filepath.Join(work, "plain"), buildBackend("", ""), nil, wechat.ImageKey{}, "")
+	if err != nil {
+		return err
+	}
+	const app = "WeChat"
+	key, keyFile, err := chatarchive.LoadOrCreateKey(filepath.Join(*stateDir, chatarchive.AccountFolder(app, *owner), "key.json"), password)
+	if err != nil {
+		return err
+	}
+	dir := *out
+	if dir == "" {
+		dir = filepath.Join(work, "encrypted")
+	}
+	m, err := chatarchive.Build(filepath.Join(work, "plain"), dir, app, *owner, key, keyFile)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("encrypted %d conversations, %d messages into %d files (extracted %d)\n", m.Conversations, m.Messages, len(m.Files), sum.Messages)
+	if *endpoint == "" {
+		return nil
+	}
+	if *token == "" {
+		return fmt.Errorf("chat-push: -token is required to send to -endpoint")
+	}
+	bundle := filepath.Join(work, "chat.tgz")
+	f, err := os.Create(bundle)
+	if err != nil {
+		return err
+	}
+	if err := transport.WriteDirBundle(f, dir); err != nil {
+		f.Close()
+		return err
+	}
+	f.Close()
+	res, err := transport.Push(*endpoint, *token, bundle)
+	if err != nil {
+		return err
+	}
+	if !res.OK {
+		return fmt.Errorf("node chat ingest failed: %s", res.Error)
+	}
+	fmt.Printf("stored in backup area: %d files uploaded, %d unchanged\n", res.Uploaded, res.Unchanged)
+	return nil
 }
 
 func countFiles(dir string) int {

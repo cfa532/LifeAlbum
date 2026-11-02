@@ -3,6 +3,7 @@ package db
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"os/exec"
 )
 
@@ -18,7 +19,13 @@ func Query(dbPath, sql string) ([]map[string]any, error) { return queryJSON(dbPa
 // queryJSON runs a read-only query against a plaintext SQLite file and returns
 // the rows as maps. It uses the CLI's -json output.
 func queryJSON(dbPath, sql string) ([]map[string]any, error) {
-	cmd := exec.Command(sqlite3Bin, "-readonly", "-json", dbPath, sql)
+	// WeChat's databases are in WAL mode, and a decrypted copy keeps that
+	// header flag. A read-only open of a WAL database must create its -shm
+	// file, which newer SQLite (3.54 on macOS) refuses ("unable to open
+	// database file"). The copies are private snapshots nothing writes to,
+	// so open them as immutable, which needs no -shm or -wal.
+	uri := (&url.URL{Scheme: "file", Path: dbPath, RawQuery: "immutable=1"}).String()
+	cmd := exec.Command(sqlite3Bin, "-readonly", "-json", uri, sql)
 	out, err := cmd.Output()
 	if err != nil {
 		if ee, ok := err.(*exec.ExitError); ok {

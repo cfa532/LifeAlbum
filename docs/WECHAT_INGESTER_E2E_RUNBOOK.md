@@ -202,3 +202,39 @@ content-addressed, so identical images are stored once.
 | `ipfs add` / `pin` error | check `-leither /home/pi/demo/Leither` is the running binary |
 | `curl …/healthz` refused from Mac | `serve` must bind `0.0.0.0:8787` (not `127.0.0.1`) for the LAN test, and gen8's firewall must allow 8787 on the LAN |
 | `go: command not found` on gen8 | you don't need Go on gen8 — it runs the cross-compiled `wci-gen8` binary |
+
+---
+
+## Encrypted chats for the LePan apps (Synced → WeChat)
+
+This path replaces node-side extraction for chat text: the computer extracts
+and encrypts, and the node only stores ciphertext in your backup area
+(format: `LIFEDRIVE_WECHAT_INGESTER.md` §8a). Media is not included yet.
+
+1. **Enroll the node-side ingester once, as a device of your account.** On the
+   phone: Settings → My devices → add a device, and share the invitation file
+   to the node. On the node (its identity service listens on
+   `127.0.0.1:4811`):
+
+   ```bash
+   ./wci enroll -invitation invitation.json -device ~/wci-device.json -label "WeChat backup"
+   ```
+
+   Approve "WeChat backup" on the phone when it asks; compare the code shown.
+   Keep `~/wci-device.json` private; revoking the device in My devices ends
+   its access.
+2. **Serve with the device:** add `-device ~/wci-device.json` to `wci serve`.
+3. **Push from the computer.** Put your chat-backup password on the first line
+   of a private file, then:
+
+   ```bash
+   ./wci chat-push -keys ~/.config/wxcli/config.json -dbdir "$BASE/db_storage" \
+     -owner "$OWNER" -password-file ~/.wci-chat-password \
+     -endpoint http://127.0.0.1:18787/chat-ingest -token "$WCI_TOKEN"
+   ```
+
+   The first run creates the archive's `key.json` under
+   `~/.lifealbum-wechat/chat/`; later runs reuse it and refuse a different
+   password. Re-runs upload only conversations that changed.
+4. **On the phone:** Settings → Chat apps → WeChat, then Synced → WeChat, and
+   enter the same password once.

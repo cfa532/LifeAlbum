@@ -13,12 +13,16 @@ import (
 
 // Result is the JSON the node returns after ingesting a bundle.
 type Result struct {
-	OK            bool   `json:"ok"`
-	Conversations int    `json:"conversations"`
-	Messages      int    `json:"messages"`
-	MediaStored   int    `json:"media_stored"`
-	MediaWxgf     int    `json:"media_wxgf"`
-	Error         string `json:"error,omitempty"`
+	OK            bool `json:"ok"`
+	Conversations int  `json:"conversations"`
+	Messages      int  `json:"messages"`
+	MediaStored   int  `json:"media_stored"`
+	MediaWxgf     int  `json:"media_wxgf"`
+	// Encrypted chat archive (/chat-ingest): files written to the backup area
+	// and files skipped because they had not changed.
+	Uploaded  int    `json:"uploaded,omitempty"`
+	Unchanged int    `json:"unchanged,omitempty"`
+	Error     string `json:"error,omitempty"`
 }
 
 // Push streams bundlePath to the node's ingest endpoint with a Bearer token and
@@ -68,14 +72,30 @@ type Ingestor func(u *Unpacked) (Result, error)
 // by Cloudflare (or another reverse proxy) in front, so this listens on plain
 // HTTP bound to localhost and the tunnel connects to it. token guards /ingest
 // with a constant-time Bearer check. tmpRoot is where bundles are unpacked
-// (""=OS temp). maxBytes caps bundle size.
-func Serve(addr, token, tmpRoot string, maxBytes int64, ingest Ingestor) error {
+// (""=OS temp). maxBytes caps bundle size. chat, when set, serves
+// /chat-ingest for encrypted chat archives the same way.
+func Serve(addr, token, tmpRoot string, maxBytes int64, ingest, chat Ingestor) error {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		io.WriteString(w, `{"ok":true}`)
 	})
-	mux.HandleFunc("/ingest", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/ingest", bundleHandler(token, tmpRoot, maxBytes, ingest))
+	if chat != nil {
+		mux.HandleFunc("/chat-ingest", bundleHandler(token, tmpRoot, maxBytes, chat))
+	}
+	srv := &http.Server{
+		Addr:        addr,
+		Handler:     mux,
+		ReadTimeout: 0, // large uploads; MaxBytesReader bounds size instead
+		IdleTimeout: 120 * time.Second,
+	}
+	return srv.ListenAndServe()
+}
+
+// bundleHandler authenticates, unpacks one bundle and runs ingest on it.
+func bundleHandler(token, tmpRoot string, maxBytes int64, ingest Ingestor) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			httpErr(w, http.StatusMethodNotAllowed, "POST only")
 			return
@@ -103,14 +123,7 @@ func Serve(addr, token, tmpRoot string, maxBytes int64, ingest Ingestor) error {
 		}
 		res.OK = true
 		writeJSON(w, http.StatusOK, res)
-	})
-	srv := &http.Server{
-		Addr:        addr,
-		Handler:     mux,
-		ReadTimeout: 0, // large uploads; MaxBytesReader bounds size instead
-		IdleTimeout: 120 * time.Second,
 	}
-	return srv.ListenAndServe()
 }
 
 func authOK(r *http.Request, token string) bool {

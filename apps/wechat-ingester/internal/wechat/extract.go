@@ -260,7 +260,9 @@ func Extract(dbDir, msgDir string, keys map[string][]byte, owner, archiveRoot st
 			conv.Append(m, nil) // media lives in the conversation gallery, not per-message
 			sum.Messages++
 		}
-		conv.Media = BackupConversationMedia(arc, msgDir, suffix, img, lep, sum, ffmpegBin)
+		if msgDir != "" { // no msg/ directory: text only (chat-push)
+			conv.Media = BackupConversationMedia(arc, msgDir, suffix, img, lep, sum, ffmpegBin)
+		}
 		if err := arc.SaveConversation(conv); err != nil {
 			return nil, err
 		}

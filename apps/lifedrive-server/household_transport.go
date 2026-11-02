@@ -236,7 +236,7 @@ func entryNetworkShare(c *ctx) (any, error) {
 		return fail(c, "lifedrive.share.not_found", "error.share.not_found", false), nil
 	}
 	values := map[string]string{}
-	for _, key := range []string{"op", "token", "viewer", "password_hash", "path", "version", "offset", "count"} {
+	for _, key := range []string{"op", "token", "viewer", "password_hash", "path", "version", "offset", "count", "items"} {
 		values[key] = c.str(key)
 	}
 	if !validToken(values["token"]) || !validToken(values["viewer"]) || len(values["path"]) > 4096 || len(values["version"]) > 100 {

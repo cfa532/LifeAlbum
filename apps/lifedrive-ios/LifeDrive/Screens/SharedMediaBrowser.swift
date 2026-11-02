@@ -76,6 +76,7 @@ struct SharedMediaBrowser: View {
             let listed: [NetworkEntry]
             if share.folder { listed = try await share.browse(path) } else { listed = [try await share.single()] }
             try Task.checkCancellation()
+            previews.clear()
             entries = listed
             sources = Dictionary(uniqueKeysWithValues: listed.filter { !$0.folder }.map { ($0.path, NetworkMediaSource(entry: $0, share: share)) })
         } catch is CancellationError {} catch { failure = SharedFileView.message(for: (error as? LifeDriveError)?.code ?? "", fallback: error.localizedDescription) }

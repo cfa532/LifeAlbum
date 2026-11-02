@@ -53,11 +53,14 @@ func (c *CLIBackend) Backup(localPath, destPath string) (string, error) {
 	if cid == "" {
 		return "", fmt.Errorf("lepan: no CID in `ipfs add` output: %s", strings.TrimSpace(out))
 	}
-	// Pin so the block survives GC and is served at /ipfs/<cid>. The pin argument
-	// is the bare CID: the CLI prepends `/ipfs/` itself (see type doc). Best-
-	// effort: re-pinning an already-pinned CID is cheap, and a pin failure is
-	// reported but does not void the add.
-	if pout, perr := c.run("ipfs", "pin", "add", cid); perr != nil {
+	// Pin so the content survives GC (which runs when disk is low and removes
+	// unpinned blocks; `ipfs add` does not pin). -r is required: without it the
+	// CLI makes a direct pin of the root only, and a file over one 256 KiB block
+	// would lose its other blocks. The pin argument is the bare CID: the CLI
+	// prepends `/ipfs/` itself (see type doc). Best-effort: re-pinning an
+	// already-pinned CID is cheap, and a pin failure is reported but does not
+	// void the add.
+	if pout, perr := c.run("ipfs", "pin", "add", "-r", cid); perr != nil {
 		return cid, fmt.Errorf("lepan: added %s but pin failed: %v: %s", cid, perr, strings.TrimSpace(pout))
 	}
 	return cid, nil

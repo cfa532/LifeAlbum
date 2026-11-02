@@ -685,7 +685,7 @@ func cmdEnroll(args []string) error {
 	if err != nil {
 		return err
 	}
-	d, err := lifedrive.Enroll(*identity, inv, *label, func(code string) {
+	d, err := lifedrive.Enroll(*identity, inv, *label, func(d *lifedrive.Device) error { return d.Save(*devicePath) }, func(code string) {
 		fmt.Printf("Approve %q in LePan → Settings → My devices. Verification code: %s\nWaiting…\n", *label, code)
 	})
 	if err != nil {

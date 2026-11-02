@@ -171,8 +171,10 @@ func call(hc *http.Client, endpoint, nodeID string, key ed25519.PrivateKey, op s
 // Enroll claims a device invitation (the JSON a phone shares from My devices)
 // with a fresh key, waits for the user to approve it on that phone, names the
 // device's top-level backup folder, and returns the credential. waiting is
-// told the verification code to compare on the phone.
-func Enroll(endpoint string, invitation []byte, label string, waiting func(code string)) (*Device, error) {
+// told the verification code to compare on the phone. save is called with the
+// key before waiting: once requested, the approval binds that key, so losing it
+// would leave an approved device nobody can use.
+func Enroll(endpoint string, invitation []byte, label string, save func(*Device) error, waiting func(code string)) (*Device, error) {
 	var inv struct {
 		Type      string `json:"type"`
 		NodeID    string `json:"node_id"`
@@ -196,29 +198,43 @@ func Enroll(endpoint string, invitation []byte, label string, waiting func(code 
 	if err != nil {
 		return nil, err
 	}
+	d := &Device{Endpoint: endpoint, NodeID: inv.NodeID, Label: label, Seed: base64.RawURLEncoding.EncodeToString(key.Seed())}
+	if err := save(d); err != nil {
+		return nil, err
+	}
 	waiting(fmt.Sprint(res["verification_code"]))
 	deadline := time.Now().Add(10 * time.Minute)
 	for time.Now().Before(deadline) {
 		time.Sleep(3 * time.Second)
 		res, err = call(hc, endpoint, inv.NodeID, key, "devices.binding_status", map[string]string{"request_id": inv.RequestID}, nil)
 		if err != nil {
-			return nil, err
+			// The node can stall while it commits the approval; keep asking
+			// until the request itself expires.
+			continue
 		}
 		if uid, _ := res["user_id"].(string); uid != "" {
-			d := &Device{Endpoint: endpoint, NodeID: inv.NodeID, UserID: uid, Label: label,
-				Seed: base64.RawURLEncoding.EncodeToString(key.Seed())}
+			d.UserID = uid
 			d.DeviceID, _ = res["device_id"].(string)
 			// One top-level folder of its own, named for the device, as a
 			// phone's Auto sync does; the Synced page shows it by this label.
 			d.SyncRoot = "/" + cleanFolder(label)
+			if err := save(d); err != nil {
+				return nil, err
+			}
 			c := NewClient(d)
-			if err := c.Open(); err != nil {
-				return nil, err
+			for {
+				err := c.Open()
+				if err == nil {
+					_, err = c.Call("devices.set_sync_root", map[string]string{"path": d.SyncRoot}, nil)
+				}
+				if err == nil {
+					return d, nil
+				}
+				if time.Now().After(deadline) {
+					return nil, err
+				}
+				time.Sleep(3 * time.Second)
 			}
-			if _, err := c.Call("devices.set_sync_root", map[string]string{"path": d.SyncRoot}, nil); err != nil {
-				return nil, err
-			}
-			return d, nil
 		}
 	}
 	return nil, errors.New("lifedrive: not approved within 10 minutes; create a new invitation and run enroll again")

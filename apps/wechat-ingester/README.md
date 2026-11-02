@@ -114,8 +114,16 @@ breakpoint; it needs a one-time SIP-disable and writes per-DB keys to
    as-is with their thumbnail decoded to a **JPEG preview** — recorded as a
    per-conversation media gallery (local filenames aren't in the message rows,
    so media is a gallery, not per-message). Verified on real data.
-   Remaining: the node upload client; optional `wxgf → JPEG` converter and a
-   computer-use "hydrate" step that makes WeChat download originals first.
+   **Node upload is implemented** (`internal/lepan.CLIBackend`): on the node it
+   shells to the Leither binary (`ipfs add` → CID, `ipfs pin add`, `getvar
+   hostid` for `?n=`) and fills each media entry's `cid`/`lepan_url` (and
+   `preview_url` for wxgf). It is **off by default** — `extract`/`media` only
+   touch the node when given `-leither <binary> [-node <id>]`; otherwise the
+   backend is a no-op and the archive stays local/pending. Its CLI
+   output-parsing is confirmed on first live run against the node.
+   Remaining: optional `wxgf → JPEG` converter; a computer-use "hydrate" step
+   that makes WeChat download originals first; and the off-site transport
+   (§ design doc).
 2. **Off-site transport + node ingest endpoint** — see the feature design doc
    `docs/LIFEDRIVE_WECHAT_INGESTER.md`.
 

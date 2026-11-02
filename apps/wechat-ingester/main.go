@@ -100,6 +100,15 @@ func parseKey(s string) ([]byte, error) {
 	return k, nil
 }
 
+// buildBackend returns a live CLI backend when a Leither binary is given,
+// otherwise the no-op Pending backend (local archive only, no node calls).
+func buildBackend(leitherBin, nodeID string) lepan.Backend {
+	if leitherBin != "" {
+		return lepan.NewCLIBackend(leitherBin, nodeID)
+	}
+	return lepan.Pending{}
+}
+
 func cmdExtract(args []string) error {
 	def := DefaultConfig()
 	fs := newFlags("extract")
@@ -112,6 +121,8 @@ func cmdExtract(args []string) error {
 	archiveRoot := fs.String("archive", def.ArchiveRoot, "archive output directory")
 	imageAES := fs.String("imageaes", "", "16-char image AES key (wxkey image-key .key)")
 	imageXor := fs.Int("imagexor", -1, "image XOR byte 0-255 (wxkey image-key .xor_key)")
+	leitherBin := fs.String("leither", "", "path to the Leither binary on the node (enables LePan upload)")
+	nodeID := fs.String("node", "", "node id for share links (else getvar hostid)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -144,7 +155,7 @@ func cmdExtract(args []string) error {
 	if err != nil {
 		return err
 	}
-	sum, err := wechat.Extract(dbDir, msgDir, keys, ownerID, *archiveRoot, lepan.Pending{}, nil, img)
+	sum, err := wechat.Extract(dbDir, msgDir, keys, ownerID, *archiveRoot, buildBackend(*leitherBin, *nodeID), nil, img)
 	if err != nil {
 		return err
 	}
@@ -300,6 +311,8 @@ func cmdMedia(args []string) error {
 	archiveRoot := fs.String("archive", DefaultConfig().ArchiveRoot, "archive output directory")
 	aes := fs.String("imageaes", "", "16-char image AES key (wxkey image-key .key)")
 	xor := fs.Int("imagexor", -1, "image XOR byte 0-255 (wxkey image-key .xor_key)")
+	leitherBin := fs.String("leither", "", "path to the Leither binary on the node (enables LePan upload)")
+	nodeID := fs.String("node", "", "node id for share links (else getvar hostid)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -318,7 +331,7 @@ func cmdMedia(args []string) error {
 		return err
 	}
 	sum := &wechat.Summary{}
-	ents := wechat.BackupConversationMedia(arc, *msgdir, *suffix, img, sum)
+	ents := wechat.BackupConversationMedia(arc, *msgdir, *suffix, img, buildBackend(*leitherBin, *nodeID), sum)
 	byFmt := map[string]int{}
 	previews := 0
 	for _, e := range ents {

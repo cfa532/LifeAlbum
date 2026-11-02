@@ -206,13 +206,12 @@ func Extract(dbDir, msgDir string, keys map[string][]byte, owner, archiveRoot st
 			conv.Append(m, nil) // media lives in the conversation gallery, not per-message
 			sum.Messages++
 		}
-		conv.Media = BackupConversationMedia(arc, msgDir, suffix, img, sum)
+		conv.Media = BackupConversationMedia(arc, msgDir, suffix, img, lep, sum)
 		if err := arc.SaveConversation(conv); err != nil {
 			return nil, err
 		}
 		sum.Conversations++
 	}
-	_ = lep // node upload wiring is the next phase; local archive is complete
 	return sum, nil
 }
 
@@ -221,7 +220,7 @@ func Extract(dbDir, msgDir string, keys map[string][]byte, owner, archiveRoot st
 // stored as-is with its thumbnail decoded to a JPEG preview), stores them in the
 // archive, and returns the manifest entries. It needs no database, so it is also
 // the standalone `media` command and is independently testable.
-func BackupConversationMedia(arc *archive.Archive, msgDir, suffix string, img ImageKey, sum *Summary) []archive.MediaEntry {
+func BackupConversationMedia(arc *archive.Archive, msgDir, suffix string, img ImageKey, backend lepan.Backend, sum *Summary) []archive.MediaEntry {
 	base := filepath.Join(msgDir, "attach", suffix)
 	var out []archive.MediaEntry
 	_ = filepath.WalkDir(base, func(p string, d fs.DirEntry, err error) error {
@@ -236,7 +235,7 @@ func BackupConversationMedia(arc *archive.Archive, msgDir, suffix string, img Im
 		if err != nil {
 			return nil
 		}
-		e := storeMediaFile(arc, data, p, img)
+		e := storeMediaFile(arc, data, p, img, backend)
 		out = append(out, e)
 		if sum != nil {
 			sum.MediaStored++
@@ -250,7 +249,9 @@ func BackupConversationMedia(arc *archive.Archive, msgDir, suffix string, img Im
 }
 
 // storeMediaFile decodes one media .dat and stores it (plus a preview for wxgf).
-func storeMediaFile(arc *archive.Archive, data []byte, path string, img ImageKey) archive.MediaEntry {
+// When backend is a live node, it also uploads the stored file(s) and fills the
+// CID/LePan URLs; otherwise the local copy stays pending.
+func storeMediaFile(arc *archive.Archive, data []byte, path string, img ImageKey, backend lepan.Backend) archive.MediaEntry {
 	e := archive.MediaEntry{
 		Kind:         string(model.KindImage),
 		Month:        monthFromPath(path),
@@ -285,6 +286,22 @@ func storeMediaFile(arc *archive.Archive, data []byte, path string, img ImageKey
 	}
 	s := sha256.Sum256(out)
 	e.SHA256 = hex.EncodeToString(s[:])
+
+	// Upload to the node when a live backend is configured.
+	if lepan.CheckConfig(backend) == nil {
+		if e.ArchiveAt != "" {
+			if cid, err := backend.Backup(arc.Abs(e.ArchiveAt), ""); err == nil && lepan.ValidCID(cid) {
+				e.CID = cid
+				e.LePanURL = lepan.IPFSShareURL(lepan.DefaultBase, cid, e.OrigName+"."+e.Format, backend.NodeID())
+				e.BackupStatus = lepan.StatusBackedUp
+			}
+		}
+		if e.Preview != "" {
+			if pcid, err := backend.Backup(arc.Abs(e.Preview), ""); err == nil && lepan.ValidCID(pcid) {
+				e.PreviewURL = lepan.IPFSShareURL(lepan.DefaultBase, pcid, e.OrigName+"_preview.jpg", backend.NodeID())
+			}
+		}
+	}
 	return e
 }
 

@@ -54,6 +54,12 @@ func (a *Archive) StoreMedia(data []byte, ext string) (string, error) {
 	return rel, nil
 }
 
+// Abs resolves an archive-relative path (e.g. a MediaEntry.ArchiveAt) to an
+// absolute path on disk, for handing to a backend that uploads the file.
+func (a *Archive) Abs(rel string) string {
+	return filepath.Join(a.root, rel)
+}
+
 // StoreFile copies a file from disk into the media store by streaming through a
 // hash, so large videos are not held in memory.
 func (a *Archive) StoreFile(srcPath, ext string) (string, error) {
@@ -76,10 +82,11 @@ type MediaEntry struct {
 	SHA256       string `json:"sha256,omitempty"`        // content hash of the (decoded) file
 	ArchiveAt    string `json:"archive_path,omitempty"`  // decoded file within the archive
 	Preview      string `json:"preview_path,omitempty"`  // JPEG preview, for wxgf originals
-	CID          string `json:"cid,omitempty"`           // IPFS CID on the LePan node
-	LePanURL     string `json:"lepan_url,omitempty"`     // durable https://lepan.org/ipfs/... link
-	BackupStatus string `json:"backup_status,omitempty"` // pending | backed_up | missing
-	Missing      bool   `json:"missing,omitempty"`       // not on disk when ingested
+	CID          string `json:"cid,omitempty"`            // IPFS CID of the stored file on the node
+	LePanURL     string `json:"lepan_url,omitempty"`      // durable https://lepan.org/ipfs/... link
+	PreviewURL   string `json:"preview_url,omitempty"`    // LePan link for the JPEG preview (wxgf)
+	BackupStatus string `json:"backup_status,omitempty"`  // pending | backed_up | missing
+	Missing      bool   `json:"missing,omitempty"`        // not on disk when ingested
 }
 
 // ManifestMessage is one message as serialized into a conversation manifest.

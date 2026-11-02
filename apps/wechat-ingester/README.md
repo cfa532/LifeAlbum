@@ -103,9 +103,13 @@ breakpoint; it needs a one-time SIP-disable and writes per-DB keys to
 ### Remaining (next phase)
 
 1. **Media backup to LePan** — resolve each media message's file, decode keyed
-   `.dat` images (needs `wxkey image-key`), upload to the node, and fill
-   `cid`/`lepan_url` via `internal/lepan.Backend`. The interface and manifest
-   fields exist; the upload client and image-key decode are the work.
+   `.dat` images, upload to the node, and fill `cid`/`lepan_url` via
+   `internal/lepan.Backend`. The `.dat` decoder is **done** (`internal/wechat`
+   `DecodeDatV4` + the `datdecode` command): WeChat 4.0/4.1 image `.dat`,
+   AES-128-ECB header region (per-account 16-byte key + single-byte XOR tail,
+   both from `wxkey image-key`) — verified on real 4.1.x files (JPEG/PNG out).
+   Remaining: wire decode + file resolution into `extract`, and the node upload
+   client.
 2. **Off-site transport + node ingest endpoint** — see the feature design doc
    `docs/LIFEDRIVE_WECHAT_INGESTER.md`.
 

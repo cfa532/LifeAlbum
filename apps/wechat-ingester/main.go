@@ -47,6 +47,8 @@ func main() {
 		err = cmdInspect(os.Args[2:])
 	case "decrypt":
 		err = cmdDecrypt(os.Args[2:])
+	case "datdecode":
+		err = cmdDatDecode(os.Args[2:])
 	case "deobfuscate", "deobf":
 		err = cmdDeobfuscate(os.Args[2:])
 	case "-h", "--help", "help":
@@ -275,6 +277,55 @@ func cmdStatus(args []string) error {
 	convDir := filepath.Join(*archiveRoot, "conversations")
 	if entries, err := os.ReadDir(convDir); err == nil {
 		fmt.Printf("\narchive conversations: %d\n", len(entries))
+	}
+	return nil
+}
+
+func cmdDatDecode(args []string) error {
+	fs := newFlags("datdecode")
+	in := fs.String("in", "", "a WeChat 4.0/4.1 image .dat file")
+	out := fs.String("out", "", "write decoded image here (optional)")
+	xorHex := fs.String("xor", "", "image XOR key byte in hex (else derived from the file)")
+	aesKey := fs.String("aeskey", "", "16-char header AES key (wxkey image-key .key; required on 4.1.x)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *in == "" {
+		return fmt.Errorf("datdecode: -in is required")
+	}
+	data, err := os.ReadFile(*in)
+	if err != nil {
+		return err
+	}
+	if !wechat.IsDatV4(data) {
+		return fmt.Errorf("datdecode: %s is not a WeChat 4.0 .dat", *in)
+	}
+	var xorKey byte
+	if *xorHex != "" {
+		b, err := hex.DecodeString(strings.TrimPrefix(*xorHex, "0x"))
+		if err != nil || len(b) != 1 {
+			return fmt.Errorf("datdecode: -xor must be one hex byte")
+		}
+		xorKey = b[0]
+	} else if k, ok := wechat.DeriveXorKey(data); ok {
+		xorKey = k
+	} else {
+		return fmt.Errorf("datdecode: could not derive XOR key (not a JPEG tail?); pass -xor from `wxkey image-key`")
+	}
+	var ak []byte
+	if *aesKey != "" {
+		ak = []byte(*aesKey)
+	}
+	img, ext, err := wechat.DecodeDatV4(data, ak, xorKey)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("decoded: type=%s size=%d bytes xorKey=0x%02x\n", ext, len(img), xorKey)
+	if *out != "" {
+		if err := os.WriteFile(*out, img, 0o600); err != nil {
+			return err
+		}
+		fmt.Printf("wrote %s\n", *out)
 	}
 	return nil
 }

@@ -270,7 +270,8 @@ func Extract(dbDir, msgDir string, keys map[string][]byte, owner, archiveRoot st
 }
 
 // BackupConversationMedia enumerates a conversation's downloaded attachments
-// under msg/attach/<suffix>, decodes image .dat (JPEG/PNG stored directly; wxgf
+// under msg/attach/<suffix> (the _h original in place of its compressed copy
+// when both exist), decodes image .dat (JPEG/PNG stored directly; wxgf
 // transcoded to a full-size JPEG via ffmpeg when available, else stored as-is
 // with its thumbnail as a JPEG preview), stores them in the archive, and returns
 // the manifest entries. ffmpegBin may be "" for ffmpeg on PATH. It needs no
@@ -286,6 +287,13 @@ func BackupConversationMedia(arc *archive.Archive, msgDir, suffix string, img Im
 		name := d.Name()
 		if !strings.HasSuffix(name, ".dat") || strings.HasSuffix(name, "_t.dat") {
 			return nil // skip non-.dat and thumbnails (thumbnails are used as previews)
+		}
+		// X.dat is WeChat's compressed copy; X_h.dat, when present, is the
+		// full-resolution original of the same image, so keep only that.
+		if !strings.HasSuffix(name, "_h.dat") {
+			if _, err := os.Stat(strings.TrimSuffix(p, ".dat") + "_h.dat"); err == nil {
+				return nil
+			}
 		}
 		data, err := os.ReadFile(p)
 		if err != nil {

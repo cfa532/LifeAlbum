@@ -242,7 +242,7 @@ func WxgfToImage(b []byte, bin string) ([]byte, string, error) {
 	out, err := runFFmpeg(bin, stream,
 		"-f", "hevc", "-i", "pipe:0",
 		"-frames:v", "1",
-		"-f", "image2pipe", "-vcodec", "mjpeg",
+		"-f", "image2pipe", "-vcodec", "mjpeg", "-q:v", "2", // near-lossless; the default visibly degrades
 		"pipe:1")
 	if err != nil {
 		return nil, "", fmt.Errorf("wechat: ffmpeg wxgf decode: %w", err)

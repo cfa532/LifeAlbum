@@ -130,6 +130,50 @@ per-zone cap entirely if ever needed. The **100** free "custom hostnames"
 (Cloudflare for SaaS, then $0.10/hostname/mo) applies only to terminating SSL on
 *users' own* domains under our account — a different, cost-bearing mechanism.
 
+### 4a. Node ingest wiring (implemented)
+
+The node ingest endpoint and the computer-side pusher are built into
+`wechat-ingester` as the `serve` and `push` commands (`internal/transport`):
+
+- **Capture bundle**: `push` packages only what the extractor reads — the
+  encrypted `contact.db` + `message_*.db`, the `msg/attach` media tree, the
+  wxkey `keys.json`, and a `meta.json` (owner wxid + image-key material) — into
+  one gzip tar and POSTs it to the node with a `Bearer` token. It can also write
+  the bundle to a file (`-out`) for inspection or out-of-band transfer.
+- **Node receiver**: `serve` listens on plain HTTP bound to localhost, guards
+  `/ingest` with a constant-time token check, unpacks the bundle into a temp
+  dir (path-traversal–safe, size-capped via `-maxbytes`), runs the extractor
+  with the LePan backend, and returns a JSON summary. `/healthz` is unauthenticated
+  for tunnel/uptime checks. A `-dryrun` mode accepts and unpacks without
+  decrypting, for transport health-checks that need no `sqlite3`/`ffmpeg`.
+
+TLS is terminated by the tunnel in front; `serve` never speaks TLS (Leither
+can't either, §3). Wiring on gen8:
+
+```bash
+# on the node (gen8): run the ingest endpoint, uploads enabled
+wechat-ingester serve -addr 127.0.0.1:8787 -token "$WCI_TOKEN" \
+  -archive ~/wechat-archive -leither /home/pi/demo/Leither \
+  -tmp /home/pi/wci-tmp -ffmpeg ffmpeg
+
+# expose it over HTTPS with a Cloudflare Tunnel (no inbound port / no 443 filter)
+cloudflared tunnel --no-autoupdate run --token "$CF_TUNNEL_TOKEN"
+#   ingress: wci.<subdomain>.lepan.org  ->  http://127.0.0.1:8787
+```
+
+```bash
+# on the computer (where WeChat + wxkey ran): ship the capture
+wechat-ingester push -keys ~/.config/wxcli/config.json \
+  -dbdir "<account>/db_storage" -msgdir "<account>/msg" -owner <wxid> \
+  -imageaes "$(wxkey image-key --key)" -imagexor "$(wxkey image-key --xor)" \
+  -endpoint https://wci.<subdomain>.lepan.org/ingest -token "$WCI_TOKEN"
+```
+
+The node needs `sqlite3` and (for wxgf) `ffmpeg` on PATH. The token is a shared
+secret provisioned with the free subdomain; the tunnel hostname is the stable
+`https://` name from §4. **`serve` is dormant until run** — it is a separate
+command, so the ordinary local `extract` path is unaffected.
+
 ## 5. Deployment models
 
 ### A. Self-hosted household node
@@ -211,15 +255,18 @@ baked into this design:
 
 ## 8. Phasing
 
-1. **Transport**: implement Cloudflare Tunnel support (option 1) + a node
-   `transport` config mode (`byo` | `managed`), licence check stubbed.
-2. **Node ingest endpoint**: accept staged encrypted DBs + keys over the
-   authenticated household transport; run the ingester; write manifests.
-3. **LePan backend**: wire `lepan.Backend` to the chunked upload API →
-   `FilesStat` CID → `lepan_url`; image-key decode for `.dat`.
-4. **Go port** of the extractor (needs `klauspost/compress/zstd` on a networked
-   build; mirrors the verified Python reference).
-5. **Cloud-node tier** with the client-side-encryption design from §5.
+1. **Node ingest endpoint** — **done**: `serve` (node) + `push` (computer) over
+   an authenticated HTTPS bundle; see §4a. Tunnel is a deploy-time artifact
+   (cloudflared config), not code.
+2. **LePan backend** — **done**: `internal/lepan.CLIBackend` shells to Leither
+   (`ipfs add` → CID, `pin add <cid>`, `getvar hostid`) and fills
+   `cid`/`lepan_url`; confirmed on a live gen8 run.
+3. **Go port** of the extractor — **done**: `internal/wechat` with vendored
+   `klauspost/compress/zstd`; verified on the real 4.x schema.
+4. **Image `.dat` + wxgf** — **done**: `DecodeDatV4` (per-account AES + XOR) and
+   `wxgf` → JPEG via HEVC + ffmpeg.
+5. **Hydrate** (make WeChat download originals before capture) and **cloud-node
+   tier** with the client-side-encryption design from §5 — remaining.
 
 ## 9. Open questions
 

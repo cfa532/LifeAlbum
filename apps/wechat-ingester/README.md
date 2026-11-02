@@ -132,9 +132,16 @@ breakpoint; it needs a one-time SIP-disable and writes per-DB keys to
    original plus the `_t` thumbnail JPEG preview. Verified end-to-end on an
    HEVC-backed fixture; a real-sample pass is pending a staged 4.1.x wxgf.
    Remaining: a computer-use "hydrate" step that makes WeChat download originals
-   first; and the off-site transport (§ design doc).
-2. **Off-site transport + node ingest endpoint** — see the feature design doc
-   `docs/LIFEDRIVE_WECHAT_INGESTER.md`.
+   first.
+2. **Off-site transport + node ingest endpoint** — **done**
+   (`internal/transport`, the `push` and `serve` commands). `push` (on the
+   computer) packages the encrypted DBs + `msg/attach` + `keys.json` + owner/
+   image-key meta into one gzip tar and POSTs it with a Bearer token; `serve`
+   (on the node) token-checks, unpacks safely (path-traversal-safe, size-capped),
+   runs the extractor with the LePan backend, and returns a JSON summary.
+   `-dryrun` validates transport without `sqlite3`/`ffmpeg`. TLS is terminated by
+   a Cloudflare Tunnel in front (deploy snippet in the design doc §4a). Verified
+   end-to-end over loopback (auth, bundle layout, path-traversal containment).
 
 `scan` and `deobfuscate` need no key. `extract`, `inspect` and `decrypt` need
 the key map / key.

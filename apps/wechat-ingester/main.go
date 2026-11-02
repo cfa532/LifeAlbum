@@ -1,7 +1,10 @@
 // Command wechat-ingester builds a durable, portable archive of a local WeChat
 // desktop install: conversations as text with their media attached, preserved
-// before WeChat's own cleanup removes undownloaded media. It runs locally on
-// the machine that hosts WeChat (macOS or Windows); it uses no network.
+// before WeChat's own cleanup removes undownloaded media. Extraction runs
+// locally on the machine that hosts WeChat (macOS or Windows). The only network
+// use is the optional node transport: `push` (on the computer) ships a capture
+// bundle to `serve` (on the node) over HTTPS so the ingester can run on the node
+// as designed, and the LePan upload backend talks to the local Leither binary.
 //
 // Subcommands:
 //
@@ -9,6 +12,9 @@
 //	ingest        incremental decrypt + archive (needs the account key)
 //	status        show archive + high-water progress
 //	deobfuscate   decode WeChat image .dat files to normal images (no key)
+//	wxgf          transcode a wxgf image to JPEG (needs ffmpeg)
+//	push          ship a capture bundle to the node ingest endpoint (computer)
+//	serve         run the node-side ingest endpoint (node)
 package main
 
 import (
@@ -17,6 +23,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"wechat-ingester/internal/archive"
 	"wechat-ingester/internal/db"
@@ -26,6 +33,7 @@ import (
 	"wechat-ingester/internal/pipeline"
 	"wechat-ingester/internal/source"
 	"wechat-ingester/internal/state"
+	"wechat-ingester/internal/transport"
 	"wechat-ingester/internal/wechat"
 )
 
@@ -54,6 +62,10 @@ func main() {
 		err = cmdDatDecode(os.Args[2:])
 	case "wxgf":
 		err = cmdWxgf(os.Args[2:])
+	case "push":
+		err = cmdPush(os.Args[2:])
+	case "serve":
+		err = cmdServe(os.Args[2:])
 	case "deobfuscate", "deobf":
 		err = cmdDeobfuscate(os.Args[2:])
 	case "-h", "--help", "help":
@@ -80,6 +92,8 @@ usage:
   wechat-ingester inspect     -key HEX [-container DIR] [-account WXID]
   wechat-ingester decrypt     -key HEX -db PATH -out PATH
   wechat-ingester wxgf        -in FILE(.wxgf|.dat) -out OUT.jpg [-ffmpeg BIN] [-aeskey K -xor HEX]
+  wechat-ingester push        -keys config.json -dbdir DIR -msgdir DIR -owner WXID -endpoint URL -token T [-imageaes K -imagexor N] [-out bundle.tgz]
+  wechat-ingester serve       -token T -archive DIR [-addr 127.0.0.1:8787] [-leither BIN -node ID] [-ffmpeg BIN] [-tmp DIR] [-maxbytes N] [-dryrun]
   wechat-ingester deobfuscate SRC(.dat|dir) OUTDIR
 
 The key is the account's raw SQLCipher key as 64 hex chars (see README: the
@@ -452,6 +466,138 @@ func cmdWxgf(args []string) error {
 	}
 	fmt.Printf("wxgf v%d %dx%d → %s (%d bytes JPEG)\n", info.Version, info.Width, info.Height, *out, len(jpg))
 	return nil
+}
+
+func cmdPush(args []string) error {
+	fs := newFlags("push")
+	keysPath := fs.String("keys", "", "wxkey config.json (salt->key map)")
+	dbdir := fs.String("dbdir", "", "db_storage directory")
+	msgdir := fs.String("msgdir", "", "msg/ directory")
+	owner := fs.String("owner", "", "account wxid")
+	imageAES := fs.String("imageaes", "", "16-char image AES key")
+	imageXor := fs.Int("imagexor", -1, "image XOR byte 0-255")
+	endpoint := fs.String("endpoint", "", "node ingest URL, e.g. https://<subdomain>/ingest")
+	token := fs.String("token", "", "shared ingest token")
+	out := fs.String("out", "", "also write the bundle to this file")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *dbdir == "" || *msgdir == "" {
+		return fmt.Errorf("push: -dbdir and -msgdir are required")
+	}
+	if *endpoint == "" && *out == "" {
+		return fmt.Errorf("push: give -endpoint (to send) and/or -out (to save the bundle)")
+	}
+	meta := transport.Meta{Version: transport.BundleVersion, Owner: *owner, ImageAES: *imageAES, ImageXOR: *imageXor, Created: time.Now()}
+
+	// Build the bundle to a temp file (so it can be both saved and streamed).
+	bundlePath := *out
+	if bundlePath == "" {
+		tf, err := os.CreateTemp("", "wci-bundle-*.tgz")
+		if err != nil {
+			return err
+		}
+		bundlePath = tf.Name()
+		tf.Close()
+		defer os.Remove(bundlePath)
+	}
+	bf, err := os.Create(bundlePath)
+	if err != nil {
+		return err
+	}
+	if err := transport.WriteBundle(bf, *dbdir, *msgdir, *keysPath, meta); err != nil {
+		bf.Close()
+		return err
+	}
+	bf.Close()
+	if st, err := os.Stat(bundlePath); err == nil {
+		fmt.Printf("bundle: %s (%.1f MiB)\n", bundlePath, float64(st.Size())/(1<<20))
+	}
+	if *endpoint == "" {
+		return nil
+	}
+	if *token == "" {
+		return fmt.Errorf("push: -token is required to send to -endpoint")
+	}
+	res, err := transport.Push(*endpoint, *token, bundlePath)
+	if err != nil {
+		return err
+	}
+	if !res.OK {
+		return fmt.Errorf("node ingest failed: %s", res.Error)
+	}
+	fmt.Printf("ingested on node: %d conversations, %d messages; media %d stored (%d wxgf)\n",
+		res.Conversations, res.Messages, res.MediaStored, res.MediaWxgf)
+	return nil
+}
+
+func cmdServe(args []string) error {
+	fs := newFlags("serve")
+	addr := fs.String("addr", "127.0.0.1:8787", "listen address (TLS terminated by the tunnel in front)")
+	token := fs.String("token", "", "shared ingest token (required)")
+	archiveRoot := fs.String("archive", DefaultConfig().ArchiveRoot, "archive output directory")
+	leitherBin := fs.String("leither", "", "path to the Leither binary (enables LePan upload)")
+	nodeID := fs.String("node", "", "node id for share links (else getvar hostid)")
+	ffmpegBin := fs.String("ffmpeg", "ffmpeg", "ffmpeg binary for wxgf transcode")
+	tmp := fs.String("tmp", "", "directory for unpacking bundles (default: OS temp)")
+	maxBytes := fs.Int64("maxbytes", 10<<30, "max bundle size in bytes")
+	dryrun := fs.Bool("dryrun", false, "accept and unpack bundles but only report file counts (no decrypt)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *token == "" {
+		return fmt.Errorf("serve: -token is required")
+	}
+	if *tmp != "" {
+		if err := os.MkdirAll(*tmp, 0o700); err != nil {
+			return fmt.Errorf("serve: -tmp %q: %w", *tmp, err)
+		}
+	}
+	backend := buildBackend(*leitherBin, *nodeID)
+
+	ingest := func(u *transport.Unpacked) (transport.Result, error) {
+		if *dryrun {
+			n := countFiles(u.DBDir) + countFiles(u.MsgDir)
+			return transport.Result{MediaStored: countFiles(filepath.Join(u.MsgDir, "attach")), Messages: n}, nil
+		}
+		if u.KeysPath == "" {
+			return transport.Result{}, fmt.Errorf("bundle has no keys.json")
+		}
+		keys, err := wechat.LoadKeyMap(u.KeysPath)
+		if err != nil {
+			return transport.Result{}, err
+		}
+		var img wechat.ImageKey
+		if u.Meta.ImageAES != "" {
+			img.AES = []byte(u.Meta.ImageAES)
+		}
+		if u.Meta.ImageXOR >= 0 && u.Meta.ImageXOR <= 255 {
+			img.XOR = byte(u.Meta.ImageXOR)
+		}
+		sum, err := wechat.Extract(u.DBDir, u.MsgDir, keys, u.Meta.Owner, *archiveRoot, backend, nil, img, *ffmpegBin)
+		if err != nil {
+			return transport.Result{}, err
+		}
+		return transport.Result{
+			Conversations: sum.Conversations, Messages: sum.Messages,
+			MediaStored: sum.MediaStored, MediaWxgf: sum.MediaWxgf,
+		}, nil
+	}
+
+	fmt.Printf("wechat-ingester serve on %s → archive %s (dryrun=%v, upload=%v)\n",
+		*addr, *archiveRoot, *dryrun, *leitherBin != "")
+	return transport.Serve(*addr, *token, *tmp, *maxBytes, ingest)
+}
+
+func countFiles(dir string) int {
+	n := 0
+	_ = filepath.Walk(dir, func(_ string, fi os.FileInfo, err error) error {
+		if err == nil && fi.Mode().IsRegular() {
+			n++
+		}
+		return nil
+	})
+	return n
 }
 
 func cmdDeobfuscate(args []string) error {

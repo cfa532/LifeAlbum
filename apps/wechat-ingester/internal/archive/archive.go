@@ -70,9 +70,12 @@ func (a *Archive) StoreFile(srcPath, ext string) (string, error) {
 // copy (ArchiveAt) is retained as a fallback until then.
 type MediaEntry struct {
 	Kind         string `json:"kind"`
+	Format       string `json:"format,omitempty"`        // jpg | png | wxgf | …
+	Month        string `json:"month,omitempty"`         // YYYY-MM from the on-disk path
 	OrigName     string `json:"original_name,omitempty"`
 	SHA256       string `json:"sha256,omitempty"`        // content hash of the (decoded) file
-	ArchiveAt    string `json:"archive_path,omitempty"`  // local copy within the archive
+	ArchiveAt    string `json:"archive_path,omitempty"`  // decoded file within the archive
+	Preview      string `json:"preview_path,omitempty"`  // JPEG preview, for wxgf originals
 	CID          string `json:"cid,omitempty"`           // IPFS CID on the LePan node
 	LePanURL     string `json:"lepan_url,omitempty"`     // durable https://lepan.org/ipfs/... link
 	BackupStatus string `json:"backup_status,omitempty"` // pending | backed_up | missing
@@ -97,6 +100,10 @@ type Conversation struct {
 	IsRoom      bool              `json:"is_room"`
 	UpdatedAt   time.Time         `json:"updated_at"`
 	Messages    []ManifestMessage `json:"messages"`
+	// Media is the conversation's downloaded attachments, enumerated from disk.
+	// Local filenames are not recoverable from message rows, so media is a
+	// per-conversation gallery rather than attached to individual messages.
+	Media []MediaEntry `json:"media,omitempty"`
 }
 
 // manifestPath is the per-conversation file path (one file per talker).

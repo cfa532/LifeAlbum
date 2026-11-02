@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"wechat-ingester/internal/archive"
 	"wechat-ingester/internal/db"
 	"wechat-ingester/internal/key"
 	"wechat-ingester/internal/lepan"
@@ -47,6 +48,8 @@ func main() {
 		err = cmdInspect(os.Args[2:])
 	case "decrypt":
 		err = cmdDecrypt(os.Args[2:])
+	case "media":
+		err = cmdMedia(os.Args[2:])
 	case "datdecode":
 		err = cmdDatDecode(os.Args[2:])
 	case "deobfuscate", "deobf":
@@ -107,11 +110,20 @@ func cmdExtract(args []string) error {
 	container := fs.String("container", "", "override WeChat data root")
 	account := fs.String("account", "", "account wxid")
 	archiveRoot := fs.String("archive", def.ArchiveRoot, "archive output directory")
+	imageAES := fs.String("imageaes", "", "16-char image AES key (wxkey image-key .key)")
+	imageXor := fs.Int("imagexor", -1, "image XOR byte 0-255 (wxkey image-key .xor_key)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if *keysPath == "" {
 		return fmt.Errorf("extract: -keys (wxkey config.json) is required")
+	}
+	var img wechat.ImageKey
+	if *imageAES != "" {
+		img.AES = []byte(*imageAES)
+	}
+	if *imageXor >= 0 && *imageXor <= 255 {
+		img.XOR = byte(*imageXor)
 	}
 	dbDir, msgDir, ownerID := *dbdir, *msgdir, *owner
 	if dbDir == "" {
@@ -132,12 +144,12 @@ func cmdExtract(args []string) error {
 	if err != nil {
 		return err
 	}
-	sum, err := wechat.Extract(dbDir, msgDir, keys, ownerID, *archiveRoot, lepan.Pending{}, nil)
+	sum, err := wechat.Extract(dbDir, msgDir, keys, ownerID, *archiveRoot, lepan.Pending{}, nil, img)
 	if err != nil {
 		return err
 	}
-	fmt.Printf("extracted %d conversations, %d messages, %d media pending → %s\n",
-		sum.Conversations, sum.Messages, sum.MediaPending, *archiveRoot)
+	fmt.Printf("extracted %d conversations, %d messages; media: %d stored (%d wxgf) → %s\n",
+		sum.Conversations, sum.Messages, sum.MediaStored, sum.MediaWxgf, *archiveRoot)
 	return nil
 }
 
@@ -278,6 +290,46 @@ func cmdStatus(args []string) error {
 	if entries, err := os.ReadDir(convDir); err == nil {
 		fmt.Printf("\narchive conversations: %d\n", len(entries))
 	}
+	return nil
+}
+
+func cmdMedia(args []string) error {
+	fs := newFlags("media")
+	msgdir := fs.String("msgdir", "", "msg/ directory")
+	suffix := fs.String("suffix", "", "conversation hash (the Msg_<suffix> / attach folder name)")
+	archiveRoot := fs.String("archive", DefaultConfig().ArchiveRoot, "archive output directory")
+	aes := fs.String("imageaes", "", "16-char image AES key (wxkey image-key .key)")
+	xor := fs.Int("imagexor", -1, "image XOR byte 0-255 (wxkey image-key .xor_key)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *msgdir == "" || *suffix == "" {
+		return fmt.Errorf("media: -msgdir and -suffix are required")
+	}
+	var img wechat.ImageKey
+	if *aes != "" {
+		img.AES = []byte(*aes)
+	}
+	if *xor >= 0 && *xor <= 255 {
+		img.XOR = byte(*xor)
+	}
+	arc, err := archive.Open(*archiveRoot)
+	if err != nil {
+		return err
+	}
+	sum := &wechat.Summary{}
+	ents := wechat.BackupConversationMedia(arc, *msgdir, *suffix, img, sum)
+	byFmt := map[string]int{}
+	previews := 0
+	for _, e := range ents {
+		byFmt[e.Format]++
+		if e.Preview != "" {
+			previews++
+		}
+	}
+	fmt.Printf("media: %d files stored (%d wxgf, %d jpg previews) → %s\n",
+		sum.MediaStored, sum.MediaWxgf, previews, *archiveRoot)
+	fmt.Printf("by format: %v\n", byFmt)
 	return nil
 }
 

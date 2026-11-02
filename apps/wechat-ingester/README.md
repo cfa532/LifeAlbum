@@ -108,8 +108,14 @@ breakpoint; it needs a one-time SIP-disable and writes per-DB keys to
    `DecodeDatV4` + the `datdecode` command): WeChat 4.0/4.1 image `.dat`,
    AES-128-ECB header region (per-account 16-byte key + single-byte XOR tail,
    both from `wxkey image-key`) — verified on real 4.1.x files (JPEG/PNG out).
-   Remaining: wire decode + file resolution into `extract`, and the node upload
-   client.
+   **Media enumeration is done** too: `extract` (and the standalone `media`
+   command) walk each conversation's `attach/<suffix>` tree, decode images,
+   store JPEG/PNG directly, and store WeChat's proprietary **`wxgf`** originals
+   as-is with their thumbnail decoded to a **JPEG preview** — recorded as a
+   per-conversation media gallery (local filenames aren't in the message rows,
+   so media is a gallery, not per-message). Verified on real data.
+   Remaining: the node upload client; optional `wxgf → JPEG` converter and a
+   computer-use "hydrate" step that makes WeChat download originals first.
 2. **Off-site transport + node ingest endpoint** — see the feature design doc
    `docs/LIFEDRIVE_WECHAT_INGESTER.md`.
 

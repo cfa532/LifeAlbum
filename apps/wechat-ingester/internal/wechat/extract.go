@@ -5,9 +5,11 @@ package wechat
 
 import (
 	"crypto/md5"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -26,19 +28,21 @@ var zdec, _ = zstd.NewReader(nil)
 
 const sysType = 10000
 
-var mediaType = map[int]model.MediaKind{
-	3: model.KindImage, 34: model.KindVoice, 43: model.KindVideo,
-	47: model.KindEmoji, 49: model.KindFile,
-}
-var typeLabel = map[int]string{
-	1: "text", 3: "image", 34: "voice", 43: "video", 47: "sticker", 49: "appmsg",
+// mediaType marks message types whose message_content is media XML, not text.
+var mediaType = map[int]bool{3: true, 34: true, 43: true, 47: true, 49: true}
+
+// ImageKey is the per-account image .dat key material from `wxkey image-key`.
+type ImageKey struct {
+	AES []byte // 16-byte header AES key
+	XOR byte   // single-byte tail key
 }
 
 // Summary reports what an extraction produced.
 type Summary struct {
 	Conversations int
 	Messages      int
-	MediaPending  int
+	MediaStored   int // files decoded + stored
+	MediaWxgf     int // stored as wxgf (preview only until converted)
 }
 
 // LoadKeyMap reads wxkey's config.json (salt-hex -> key-hex) into salt->key.
@@ -70,8 +74,6 @@ func md5hex(s string) string {
 	return hex.EncodeToString(h[:])
 }
 
-// decryptWithMap decrypts src to dst using the key whose salt matches src's
-// 16-byte header salt.
 func decryptWithMap(src, dst string, keys map[string][]byte) error {
 	f, err := os.Open(src)
 	if err != nil {
@@ -91,11 +93,11 @@ func decryptWithMap(src, dst string, keys map[string][]byte) error {
 }
 
 // Extract decrypts contact.db + every message_*.db under dbDir with the salt->key
-// map, extracts conversations into archiveRoot manifests, and records each
-// attachment for LePan backup (Pending leaves it local/pending). owner is the
-// account wxid for self-message detection. since holds per-conversation
-// high-water sort_seq for incremental runs (nil = full).
-func Extract(dbDir, msgDir string, keys map[string][]byte, owner, archiveRoot string, lep lepan.Backend, since map[string]int64) (*Summary, error) {
+// map, writes per-conversation manifests to archiveRoot, and for each
+// conversation enumerates its downloaded media from disk (decoding image .dat
+// with img) into the manifest's media gallery. owner is the account wxid for
+// self-message detection. since holds per-conversation high-water sort_seq.
+func Extract(dbDir, msgDir string, keys map[string][]byte, owner, archiveRoot string, lep lepan.Backend, since map[string]int64, img ImageKey) (*Summary, error) {
 	if since == nil {
 		since = map[string]int64{}
 	}
@@ -105,7 +107,6 @@ func Extract(dbDir, msgDir string, keys map[string][]byte, owner, archiveRoot st
 	}
 	defer os.RemoveAll(work)
 
-	// contacts
 	cdst := filepath.Join(work, "contact.db")
 	if err := decryptWithMap(filepath.Join(dbDir, "contact", "contact.db"), cdst, keys); err != nil {
 		return nil, err
@@ -124,7 +125,6 @@ func Extract(dbDir, msgDir string, keys map[string][]byte, owner, archiveRoot st
 		return nil, err
 	}
 
-	// gather messages per conversation across all message DBs
 	msgDbs, _ := filepath.Glob(filepath.Join(dbDir, "message", "message_*.db"))
 	sort.Strings(msgDbs)
 	perConv := map[string][]model.Message{}
@@ -164,7 +164,7 @@ func Extract(dbDir, msgDir string, keys map[string][]byte, owner, archiveRoot st
 				sid := toInt(r["real_sender_id"])
 				fromMe := sid == 0 || n2[sid] == owner
 				text := ""
-				if _, isMedia := mediaType[lt]; !isMedia {
+				if !mediaType[lt] {
 					text = decodeContent(r["mc"], int(toInt(r["flag"])))
 				}
 				sender := owner
@@ -175,9 +175,10 @@ func Extract(dbDir, msgDir string, keys map[string][]byte, owner, archiveRoot st
 						sender = u
 					}
 				}
+				ct := toInt(r["create_time"])
 				perConv[suffix] = append(perConv[suffix], model.Message{
 					Seq:        seq,
-					Timestamp:  time.Unix(toInt(r["create_time"]), 0),
+					Timestamp:  time.Unix(ct/msgTimeDiv(ct), 0),
 					FromMe:     fromMe,
 					SenderName: displayName(contacts, sender),
 					Type:       lt,
@@ -202,26 +203,118 @@ func Extract(dbDir, msgDir string, keys map[string][]byte, owner, archiveRoot st
 		}
 		sort.Slice(msgs, func(i, j int) bool { return msgs[i].Seq < msgs[j].Seq })
 		for _, m := range msgs {
-			var entry *archive.MediaEntry
-			if kind, ok := mediaType[m.Type]; ok {
-				// v1: record the attachment for backup; file resolution,
-				// .dat image decode, and LePan upload are the next phase.
-				entry = &archive.MediaEntry{Kind: string(kind), BackupStatus: lepan.StatusPending}
-				sum.MediaPending++
-			}
-			conv.Append(m, entry)
+			conv.Append(m, nil) // media lives in the conversation gallery, not per-message
 			sum.Messages++
 		}
+		conv.Media = BackupConversationMedia(arc, msgDir, suffix, img, sum)
 		if err := arc.SaveConversation(conv); err != nil {
 			return nil, err
 		}
 		sum.Conversations++
 	}
-	_ = lep // backup wiring lands in the next phase (needs live node + image key)
+	_ = lep // node upload wiring is the next phase; local archive is complete
 	return sum, nil
 }
 
-// --- small helpers ---
+// BackupConversationMedia enumerates a conversation's downloaded attachments
+// under msg/attach/<suffix>, decodes image .dat (JPEG/PNG stored directly; wxgf
+// stored as-is with its thumbnail decoded to a JPEG preview), stores them in the
+// archive, and returns the manifest entries. It needs no database, so it is also
+// the standalone `media` command and is independently testable.
+func BackupConversationMedia(arc *archive.Archive, msgDir, suffix string, img ImageKey, sum *Summary) []archive.MediaEntry {
+	base := filepath.Join(msgDir, "attach", suffix)
+	var out []archive.MediaEntry
+	_ = filepath.WalkDir(base, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return nil
+		}
+		name := d.Name()
+		if !strings.HasSuffix(name, ".dat") || strings.HasSuffix(name, "_t.dat") {
+			return nil // skip non-.dat and thumbnails (thumbnails are used as previews)
+		}
+		data, err := os.ReadFile(p)
+		if err != nil {
+			return nil
+		}
+		e := storeMediaFile(arc, data, p, img)
+		out = append(out, e)
+		if sum != nil {
+			sum.MediaStored++
+			if e.Format == "wxgf" {
+				sum.MediaWxgf++
+			}
+		}
+		return nil
+	})
+	return out
+}
+
+// storeMediaFile decodes one media .dat and stores it (plus a preview for wxgf).
+func storeMediaFile(arc *archive.Archive, data []byte, path string, img ImageKey) archive.MediaEntry {
+	e := archive.MediaEntry{
+		Kind:         string(model.KindImage),
+		Month:        monthFromPath(path),
+		OrigName:     strings.TrimSuffix(filepath.Base(path), ".dat"),
+		BackupStatus: lepan.StatusPending,
+	}
+	out, ext := data, "bin"
+	if IsDatV4(data) && len(img.AES) == 16 {
+		if dec, dext, err := DecodeDatV4(data, img.AES, img.XOR); err == nil {
+			out, ext = dec, dext
+		}
+	}
+	if ext == "bin" && len(out) >= 4 && string(out[:4]) == "wxgf" {
+		e.Format = "wxgf"
+		if rel, err := arc.StoreMedia(out, "wxgf"); err == nil {
+			e.ArchiveAt = rel
+		}
+		// preview from the sibling _t thumbnail (standard JPEG)
+		th := strings.TrimSuffix(path, ".dat") + "_t.dat"
+		if tb, err := os.ReadFile(th); err == nil && IsDatV4(tb) && len(img.AES) == 16 {
+			if tdec, _, terr := DecodeDatV4(tb, img.AES, img.XOR); terr == nil {
+				if prev, perr := arc.StoreMedia(tdec, "jpg"); perr == nil {
+					e.Preview = prev
+				}
+			}
+		}
+	} else {
+		e.Format = ext
+		if rel, err := arc.StoreMedia(out, ext); err == nil {
+			e.ArchiveAt = rel
+		}
+	}
+	s := sha256.Sum256(out)
+	e.SHA256 = hex.EncodeToString(s[:])
+	return e
+}
+
+func monthFromPath(p string) string {
+	for _, seg := range strings.Split(p, string(filepath.Separator)) {
+		if len(seg) == 7 && seg[4] == '-' && allDigits(seg[:4]) && allDigits(seg[5:]) {
+			return seg
+		}
+	}
+	return ""
+}
+
+func allDigits(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return len(s) > 0
+}
+
+// msgTimeDiv returns 1000 when create_time is in milliseconds (13+ digits).
+func msgTimeDiv(ct int64) int64 {
+	if ct > 1e12 {
+		return 1000
+	}
+	return 1
+}
+
+// --- contact / name2id / content helpers ---
 
 func loadContacts(contactDB string) (map[string]contactInfo, error) {
 	rows, err := db.Query(contactDB, "SELECT username, alias, nick_name, remark FROM contact")
@@ -234,11 +327,7 @@ func loadContacts(contactDB string) (map[string]contactInfo, error) {
 		if u == "" {
 			continue
 		}
-		m[u] = contactInfo{
-			alias:  str(r["alias"]),
-			nick:   str(r["nick_name"]),
-			remark: str(r["remark"]),
-		}
+		m[u] = contactInfo{alias: str(r["alias"]), nick: str(r["nick_name"]), remark: str(r["remark"])}
 	}
 	return m, nil
 }
@@ -271,8 +360,6 @@ func loadName2Id(messageDB string) map[int64]string {
 	return m
 }
 
-// decodeContent turns hex(message_content) back into text, decompressing ZSTD
-// when the compression flag is 4.
 func decodeContent(hexval any, flag int) string {
 	h := str(hexval)
 	if h == "" {

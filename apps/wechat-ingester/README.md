@@ -115,15 +115,24 @@ breakpoint; it needs a one-time SIP-disable and writes per-DB keys to
    per-conversation media gallery (local filenames aren't in the message rows,
    so media is a gallery, not per-message). Verified on real data.
    **Node upload is implemented** (`internal/lepan.CLIBackend`): on the node it
-   shells to the Leither binary (`ipfs add` → CID, `ipfs pin add`, `getvar
+   shells to the Leither binary (`ipfs add` → CID, `ipfs pin add <cid>`, `getvar
    hostid` for `?n=`) and fills each media entry's `cid`/`lepan_url` (and
    `preview_url` for wxgf). It is **off by default** — `extract`/`media` only
    touch the node when given `-leither <binary> [-node <id>]`; otherwise the
-   backend is a no-op and the archive stays local/pending. Its CLI
-   output-parsing is confirmed on first live run against the node.
-   Remaining: optional `wxgf → JPEG` converter; a computer-use "hydrate" step
-   that makes WeChat download originals first; and the off-site transport
-   (§ design doc).
+   backend is a no-op and the archive stays local/pending. Confirmed on a live
+   gen8 run (CID + node id parsed; pin takes the bare CID).
+   **wxgf → JPEG is implemented** (`internal/wechat/wxgf.go` + the `wxgf`
+   command): WeChat's proprietary `wxgf` is a container whose pixels are HEVC
+   (H.265) Annex-B; we locate the HEVC parameter-set start code (skipping the
+   proprietary header without parsing it) and transcode the first frame to JPEG
+   with `ffmpeg`. `extract`/`media` do this automatically when `ffmpeg` is on
+   PATH (override/disable with `-ffmpeg`): the viewable JPEG becomes
+   `archive_path` and the `wxgf` original is kept as `original_path` provenance;
+   if `ffmpeg` is absent or a file can't be decoded, it falls back to the wxgf
+   original plus the `_t` thumbnail JPEG preview. Verified end-to-end on an
+   HEVC-backed fixture; a real-sample pass is pending a staged 4.1.x wxgf.
+   Remaining: a computer-use "hydrate" step that makes WeChat download originals
+   first; and the off-site transport (§ design doc).
 2. **Off-site transport + node ingest endpoint** — see the feature design doc
    `docs/LIFEDRIVE_WECHAT_INGESTER.md`.
 
@@ -176,7 +185,10 @@ so the ingester builds and runs with no live node — attachments are marked
 
 Image `.dat` files are the keyed V1/V2 format on 4.1.x, so decoding them to real
 images before backup needs the image key (`wxkey image-key`); `msg/file` and
-`msg/video` are already plaintext and back up directly.
+`msg/video` are already plaintext and back up directly. Images that decode to
+WeChat's proprietary `wxgf` (HEVC-backed) are transcoded to a full-size JPEG
+with `ffmpeg` before backup (see the remaining-work section); the original is
+retained as provenance.
 
 ### Reference extractor
 

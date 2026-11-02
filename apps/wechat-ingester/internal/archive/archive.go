@@ -80,8 +80,10 @@ type MediaEntry struct {
 	Month        string `json:"month,omitempty"`         // YYYY-MM from the on-disk path
 	OrigName     string `json:"original_name,omitempty"`
 	SHA256       string `json:"sha256,omitempty"`        // content hash of the (decoded) file
-	ArchiveAt    string `json:"archive_path,omitempty"`  // decoded file within the archive
-	Preview      string `json:"preview_path,omitempty"`  // JPEG preview, for wxgf originals
+	ArchiveAt    string `json:"archive_path,omitempty"`  // decoded, viewable file within the archive
+	OriginalAt   string `json:"original_path,omitempty"` // authentic source kept as provenance (e.g. the wxgf original when ArchiveAt is a transcoded JPEG)
+	OriginalFmt  string `json:"original_format,omitempty"` // format of OriginalAt (e.g. "wxgf")
+	Preview      string `json:"preview_path,omitempty"`  // JPEG preview, for wxgf originals that could not be transcoded
 	CID          string `json:"cid,omitempty"`            // IPFS CID of the stored file on the node
 	LePanURL     string `json:"lepan_url,omitempty"`      // durable https://lepan.org/ipfs/... link
 	PreviewURL   string `json:"preview_url,omitempty"`    // LePan link for the JPEG preview (wxgf)

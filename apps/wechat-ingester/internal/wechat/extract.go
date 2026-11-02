@@ -97,7 +97,7 @@ func decryptWithMap(src, dst string, keys map[string][]byte) error {
 // conversation enumerates its downloaded media from disk (decoding image .dat
 // with img) into the manifest's media gallery. owner is the account wxid for
 // self-message detection. since holds per-conversation high-water sort_seq.
-func Extract(dbDir, msgDir string, keys map[string][]byte, owner, archiveRoot string, lep lepan.Backend, since map[string]int64, img ImageKey) (*Summary, error) {
+func Extract(dbDir, msgDir string, keys map[string][]byte, owner, archiveRoot string, lep lepan.Backend, since map[string]int64, img ImageKey, ffmpegBin string) (*Summary, error) {
 	if since == nil {
 		since = map[string]int64{}
 	}
@@ -206,7 +206,7 @@ func Extract(dbDir, msgDir string, keys map[string][]byte, owner, archiveRoot st
 			conv.Append(m, nil) // media lives in the conversation gallery, not per-message
 			sum.Messages++
 		}
-		conv.Media = BackupConversationMedia(arc, msgDir, suffix, img, lep, sum)
+		conv.Media = BackupConversationMedia(arc, msgDir, suffix, img, lep, sum, ffmpegBin)
 		if err := arc.SaveConversation(conv); err != nil {
 			return nil, err
 		}
@@ -217,10 +217,12 @@ func Extract(dbDir, msgDir string, keys map[string][]byte, owner, archiveRoot st
 
 // BackupConversationMedia enumerates a conversation's downloaded attachments
 // under msg/attach/<suffix>, decodes image .dat (JPEG/PNG stored directly; wxgf
-// stored as-is with its thumbnail decoded to a JPEG preview), stores them in the
-// archive, and returns the manifest entries. It needs no database, so it is also
-// the standalone `media` command and is independently testable.
-func BackupConversationMedia(arc *archive.Archive, msgDir, suffix string, img ImageKey, backend lepan.Backend, sum *Summary) []archive.MediaEntry {
+// transcoded to a full-size JPEG via ffmpeg when available, else stored as-is
+// with its thumbnail as a JPEG preview), stores them in the archive, and returns
+// the manifest entries. ffmpegBin may be "" for ffmpeg on PATH. It needs no
+// database, so it is also the standalone `media` command and independently
+// testable.
+func BackupConversationMedia(arc *archive.Archive, msgDir, suffix string, img ImageKey, backend lepan.Backend, sum *Summary, ffmpegBin string) []archive.MediaEntry {
 	base := filepath.Join(msgDir, "attach", suffix)
 	var out []archive.MediaEntry
 	_ = filepath.WalkDir(base, func(p string, d fs.DirEntry, err error) error {
@@ -235,7 +237,7 @@ func BackupConversationMedia(arc *archive.Archive, msgDir, suffix string, img Im
 		if err != nil {
 			return nil
 		}
-		e := storeMediaFile(arc, data, p, img, backend)
+		e := storeMediaFile(arc, data, p, img, backend, ffmpegBin)
 		out = append(out, e)
 		if sum != nil {
 			sum.MediaStored++
@@ -251,7 +253,7 @@ func BackupConversationMedia(arc *archive.Archive, msgDir, suffix string, img Im
 // storeMediaFile decodes one media .dat and stores it (plus a preview for wxgf).
 // When backend is a live node, it also uploads the stored file(s) and fills the
 // CID/LePan URLs; otherwise the local copy stays pending.
-func storeMediaFile(arc *archive.Archive, data []byte, path string, img ImageKey, backend lepan.Backend) archive.MediaEntry {
+func storeMediaFile(arc *archive.Archive, data []byte, path string, img ImageKey, backend lepan.Backend, ffmpegBin string) archive.MediaEntry {
 	e := archive.MediaEntry{
 		Kind:         string(model.KindImage),
 		Month:        monthFromPath(path),
@@ -264,28 +266,44 @@ func storeMediaFile(arc *archive.Archive, data []byte, path string, img ImageKey
 			out, ext = dec, dext
 		}
 	}
-	if ext == "bin" && len(out) >= 4 && string(out[:4]) == "wxgf" {
-		e.Format = "wxgf"
-		if rel, err := arc.StoreMedia(out, "wxgf"); err == nil {
-			e.ArchiveAt = rel
+	if ext == "bin" && IsWxgf(out) {
+		// Prefer a transcoded full-size JPEG. Keep the wxgf original as
+		// provenance either way.
+		if orig, err := arc.StoreMedia(out, "wxgf"); err == nil {
+			e.OriginalAt, e.OriginalFmt = orig, "wxgf"
 		}
-		// preview from the sibling _t thumbnail (standard JPEG)
-		th := strings.TrimSuffix(path, ".dat") + "_t.dat"
-		if tb, err := os.ReadFile(th); err == nil && IsDatV4(tb) && len(img.AES) == 16 {
-			if tdec, _, terr := DecodeDatV4(tb, img.AES, img.XOR); terr == nil {
-				if prev, perr := arc.StoreMedia(tdec, "jpg"); perr == nil {
-					e.Preview = prev
+		if jpg, _, cerr := WxgfToImage(out, ffmpegBin); cerr == nil {
+			e.Format = "jpg"
+			if rel, err := arc.StoreMedia(jpg, "jpg"); err == nil {
+				e.ArchiveAt = rel
+			}
+			s := sha256.Sum256(jpg)
+			e.SHA256 = hex.EncodeToString(s[:])
+		} else {
+			// No ffmpeg or undecodable: fall back to the wxgf original plus a
+			// JPEG preview from the sibling _t thumbnail.
+			e.Format = "wxgf"
+			e.ArchiveAt = e.OriginalAt
+			e.OriginalAt, e.OriginalFmt = "", ""
+			th := strings.TrimSuffix(path, ".dat") + "_t.dat"
+			if tb, err := os.ReadFile(th); err == nil && IsDatV4(tb) && len(img.AES) == 16 {
+				if tdec, _, terr := DecodeDatV4(tb, img.AES, img.XOR); terr == nil {
+					if prev, perr := arc.StoreMedia(tdec, "jpg"); perr == nil {
+						e.Preview = prev
+					}
 				}
 			}
+			s := sha256.Sum256(out)
+			e.SHA256 = hex.EncodeToString(s[:])
 		}
 	} else {
 		e.Format = ext
 		if rel, err := arc.StoreMedia(out, ext); err == nil {
 			e.ArchiveAt = rel
 		}
+		s := sha256.Sum256(out)
+		e.SHA256 = hex.EncodeToString(s[:])
 	}
-	s := sha256.Sum256(out)
-	e.SHA256 = hex.EncodeToString(s[:])
 
 	// Upload to the node when a live backend is configured.
 	if lepan.CheckConfig(backend) == nil {

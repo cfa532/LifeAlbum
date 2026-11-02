@@ -52,6 +52,8 @@ func main() {
 		err = cmdMedia(os.Args[2:])
 	case "datdecode":
 		err = cmdDatDecode(os.Args[2:])
+	case "wxgf":
+		err = cmdWxgf(os.Args[2:])
 	case "deobfuscate", "deobf":
 		err = cmdDeobfuscate(os.Args[2:])
 	case "-h", "--help", "help":
@@ -77,6 +79,7 @@ usage:
   wechat-ingester status      [-archive DIR] [-state DIR] [-account WXID]
   wechat-ingester inspect     -key HEX [-container DIR] [-account WXID]
   wechat-ingester decrypt     -key HEX -db PATH -out PATH
+  wechat-ingester wxgf        -in FILE(.wxgf|.dat) -out OUT.jpg [-ffmpeg BIN] [-aeskey K -xor HEX]
   wechat-ingester deobfuscate SRC(.dat|dir) OUTDIR
 
 The key is the account's raw SQLCipher key as 64 hex chars (see README: the
@@ -123,6 +126,7 @@ func cmdExtract(args []string) error {
 	imageXor := fs.Int("imagexor", -1, "image XOR byte 0-255 (wxkey image-key .xor_key)")
 	leitherBin := fs.String("leither", "", "path to the Leither binary on the node (enables LePan upload)")
 	nodeID := fs.String("node", "", "node id for share links (else getvar hostid)")
+	ffmpegBin := fs.String("ffmpeg", "ffmpeg", "ffmpeg binary for wxgf→JPEG transcode (empty to disable)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -155,7 +159,7 @@ func cmdExtract(args []string) error {
 	if err != nil {
 		return err
 	}
-	sum, err := wechat.Extract(dbDir, msgDir, keys, ownerID, *archiveRoot, buildBackend(*leitherBin, *nodeID), nil, img)
+	sum, err := wechat.Extract(dbDir, msgDir, keys, ownerID, *archiveRoot, buildBackend(*leitherBin, *nodeID), nil, img, *ffmpegBin)
 	if err != nil {
 		return err
 	}
@@ -313,6 +317,7 @@ func cmdMedia(args []string) error {
 	xor := fs.Int("imagexor", -1, "image XOR byte 0-255 (wxkey image-key .xor_key)")
 	leitherBin := fs.String("leither", "", "path to the Leither binary on the node (enables LePan upload)")
 	nodeID := fs.String("node", "", "node id for share links (else getvar hostid)")
+	ffmpegBin := fs.String("ffmpeg", "ffmpeg", "ffmpeg binary for wxgf→JPEG transcode (empty to disable)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -331,7 +336,7 @@ func cmdMedia(args []string) error {
 		return err
 	}
 	sum := &wechat.Summary{}
-	ents := wechat.BackupConversationMedia(arc, *msgdir, *suffix, img, buildBackend(*leitherBin, *nodeID), sum)
+	ents := wechat.BackupConversationMedia(arc, *msgdir, *suffix, img, buildBackend(*leitherBin, *nodeID), sum, *ffmpegBin)
 	byFmt := map[string]int{}
 	previews := 0
 	for _, e := range ents {
@@ -392,6 +397,60 @@ func cmdDatDecode(args []string) error {
 		}
 		fmt.Printf("wrote %s\n", *out)
 	}
+	return nil
+}
+
+func cmdWxgf(args []string) error {
+	fs := newFlags("wxgf")
+	in := fs.String("in", "", "a wxgf file, or a WeChat .dat that decodes to wxgf")
+	out := fs.String("out", "", "write the transcoded JPEG here")
+	ffmpegBin := fs.String("ffmpeg", "ffmpeg", "ffmpeg binary")
+	aesKey := fs.String("aeskey", "", "16-char header AES key (when -in is a .dat)")
+	xorHex := fs.String("xor", "", "image XOR byte in hex (when -in is a .dat)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *in == "" || *out == "" {
+		return fmt.Errorf("wxgf: -in and -out are required")
+	}
+	data, err := os.ReadFile(*in)
+	if err != nil {
+		return err
+	}
+	// If given a .dat, decode it first to reveal the wxgf payload.
+	if wechat.IsDatV4(data) {
+		var ak []byte
+		if *aesKey != "" {
+			ak = []byte(*aesKey)
+		}
+		var xorKey byte
+		if *xorHex != "" {
+			b, herr := hex.DecodeString(strings.TrimPrefix(*xorHex, "0x"))
+			if herr != nil || len(b) != 1 {
+				return fmt.Errorf("wxgf: -xor must be one hex byte")
+			}
+			xorKey = b[0]
+		} else if k, ok := wechat.DeriveXorKey(data); ok {
+			xorKey = k
+		}
+		dec, _, derr := wechat.DecodeDatV4(data, ak, xorKey)
+		if derr != nil {
+			return derr
+		}
+		data = dec
+	}
+	if !wechat.IsWxgf(data) {
+		return fmt.Errorf("wxgf: %s is not a wxgf container (decode the .dat first)", *in)
+	}
+	info := wechat.ParseWxgfHeader(data)
+	jpg, _, err := wechat.WxgfToImage(data, *ffmpegBin)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(*out, jpg, 0o600); err != nil {
+		return err
+	}
+	fmt.Printf("wxgf v%d %dx%d → %s (%d bytes JPEG)\n", info.Version, info.Width, info.Height, *out, len(jpg))
 	return nil
 }
 

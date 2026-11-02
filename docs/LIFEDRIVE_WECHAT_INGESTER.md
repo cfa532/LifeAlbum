@@ -169,12 +169,19 @@ for the cloud tier).
 
 ### Free tier (build this first)
 
-Every user runs **their own household node** and gets a **free LePan-issued
-subdomain** (`<node>.lepan.org`) for off-site HTTPS reachability. For **early
-users this subdomain is free forever** — an early-adopter benefit, not a
-time-limited trial. Near-zero marginal cost to us (a DNS record / tunnel
-hostname; capacity is thousands per §4). This is the default experience: own
-your node, own your data, reachable off-site at a stable name, at no cost.
+Every user runs **their own household node**. A **free LePan-issued subdomain**
+(`<node>.lepan.org`) is provisioned **on demand, only when the user turns on an
+off-site feature** — WeChat-ingester capture from away from home, or remote
+photo/file access. A purely at-home setup needs no subdomain at all, **including
+at-home WeChat ingestion**, which reaches the node over the LAN. So the subdomain
+is tied to *off-site reachability in general*, not to the WeChat ingester
+specifically.
+
+For the **first 50 early users this subdomain is free forever** — an
+early-adopter benefit, not a time-limited trial. Near-zero marginal cost (a DNS
+/ tunnel hostname; capacity is thousands per §4). Default experience: own your
+node, own your data, and — when you want it — reach it off-site at a stable name,
+at no cost.
 
 ### Paid tiers (designed, deferred)
 

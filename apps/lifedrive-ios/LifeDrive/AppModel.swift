@@ -2069,13 +2069,21 @@ final class AppModel: ObservableObject {
 
     func revokeShare(_ share: ShareRecord) async {
         guard let client else { return }
+        let expected = identity
         busy = true
         defer { busy = false }
         do {
             try await client.revokeShare(share.token)
-            shares = try await client.shares()
+            guard expected == identity else { return }
+            shares.removeAll { $0.token == share.token }
+            let loaded = try await client.shares()
+            guard expected == identity else { return }
+            shares = loaded
+            guard !loaded.contains(where: { $0.token == share.token }) else {
+                throw HouseholdError(L("The link could not be revoked."))
+            }
         } catch {
-            report(error)
+            if expected == identity { report(error) }
         }
     }
 

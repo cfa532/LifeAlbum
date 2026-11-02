@@ -54,26 +54,27 @@ struct SharingView: View {
         }
         .confirmationDialog(L("Discard this file?"),
                             isPresented: Binding(get: { discarding != nil }, set: { if !$0 { discarding = nil } }),
-                            titleVisibility: .visible) {
+                            titleVisibility: .visible, presenting: discarding) { delivery in
             Button(L("Discard"), role: .destructive) {
-                if let delivery = discarding { Task { await model.rejectDelivery(delivery) } }
+                Task { await model.rejectDelivery(delivery) }
                 discarding = nil
             }
             Button(L("Cancel"), role: .cancel) { discarding = nil }
-        } message: {
+        } message: { _ in
             Text(L("It is deleted rather than moved to the trash."))
         }
         // A swipe was deliberate enough on its own; a button sitting on the row
         // is not, and revoking a link cannot be undone.
         .confirmationDialog(L("Revoke this link?"),
                             isPresented: Binding(get: { revoking != nil }, set: { if !$0 { revoking = nil } }),
-                            titleVisibility: .visible) {
+                            titleVisibility: .visible, presenting: revoking) { share in
             Button(L("Revoke"), role: .destructive) {
-                if let share = revoking { Task { await model.revokeShare(share) } }
+                // Use the presented value: dismissal can clear revoking first.
+                Task { await model.revokeShare(share) }
                 revoking = nil
             }
             Button(L("Cancel"), role: .cancel) { revoking = nil }
-        } message: {
+        } message: { _ in
             Text(L("Anyone holding it stops being able to use it."))
         }
         .sheet(item: $choosingFolderFor) { delivery in

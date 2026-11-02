@@ -597,7 +597,10 @@ actor DriveClient {
     }
 
     func revokeShare(_ token: String) async throws {
-        _ = try await run("share_revoke", ["token": token])
+        let result = try await run("share_revoke", ["token": token])
+        guard result["token"]?.stringValue == token, result["revoked"]?.boolValue == true else {
+            throw HouseholdError(L("The link could not be revoked."))
+        }
     }
 
     /// A bounded bare CID, never an arbitrary IPFS/MFS path. Leither validates

@@ -98,6 +98,7 @@ type ManifestMessage struct {
 	FromMe    bool        `json:"from_me"`
 	Sender    string      `json:"sender,omitempty"`
 	Type      int         `json:"type"`
+	SubType   int         `json:"sub_type,omitempty"`
 	Text      string      `json:"text,omitempty"`
 	Media     *MediaEntry `json:"media,omitempty"`
 }
@@ -147,9 +148,10 @@ func (c *Conversation) Append(m model.Message, media *MediaEntry) {
 		Time:   m.Timestamp,
 		FromMe: m.FromMe,
 		Sender: m.SenderName,
-		Type:   m.Type,
-		Text:   m.Text,
-		Media:  media,
+		Type:    m.Type,
+		SubType: m.SubType,
+		Text:    m.Text,
+		Media:   media,
 	})
 }
 

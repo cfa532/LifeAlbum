@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"encoding/xml"
 	"fmt"
 	"io/fs"
 	"os"
@@ -30,6 +31,36 @@ const sysType = 10000
 
 // mediaType marks message types whose message_content is media XML, not text.
 var mediaType = map[int]bool{3: true, 34: true, 43: true, 47: true, 49: true}
+
+// appMsgType is the appmsg family (replies, links, files, mini programs, …).
+const appMsgType = 49
+
+// appMsgTitle returns an appmsg's readable text: <title> (reply text, link
+// title, file name), else <des> (notes, subtype 24), else <textannouncement>
+// (group announcements, subtype 87). Group-chat content is prefixed with
+// "<sender>:\n" before the XML.
+func appMsgTitle(content string) string {
+	i := strings.Index(content, "<")
+	if i < 0 {
+		return ""
+	}
+	var m struct {
+		AppMsg struct {
+			Title        string `xml:"title"`
+			Des          string `xml:"des"`
+			Announcement string `xml:"textannouncement"`
+		} `xml:"appmsg"`
+	}
+	if err := xml.Unmarshal([]byte(content[i:]), &m); err != nil {
+		return ""
+	}
+	for _, s := range []string{m.AppMsg.Title, m.AppMsg.Des, m.AppMsg.Announcement} {
+		if s = strings.TrimSpace(s); s != "" {
+			return s
+		}
+	}
+	return ""
+}
 
 // ImageKey is the per-account image .dat key material from `wxkey image-key`.
 type ImageKey struct {
@@ -174,7 +205,10 @@ func Extract(dbDir, msgDir string, keys map[string][]byte, owner, archiveRoot st
 				if seq <= since[suffix] {
 					continue
 				}
-				lt := int(toInt(r["local_type"]))
+				// 4.x packs the appmsg subtype into the high 32 bits
+				// (a quoted reply is 57<<32 | 49).
+				raw := toInt(r["local_type"])
+				lt, sub := int(raw&0xffffffff), int(raw>>32)
 				if lt == sysType {
 					continue
 				}
@@ -183,6 +217,8 @@ func Extract(dbDir, msgDir string, keys map[string][]byte, owner, archiveRoot st
 				text := ""
 				if !mediaType[lt] {
 					text = decodeContent(r["mc"], int(toInt(r["flag"])))
+				} else if lt == appMsgType {
+					text = appMsgTitle(decodeContent(r["mc"], int(toInt(r["flag"]))))
 				}
 				sender := owner
 				if !fromMe {
@@ -199,6 +235,7 @@ func Extract(dbDir, msgDir string, keys map[string][]byte, owner, archiveRoot st
 					FromMe:     fromMe,
 					SenderName: displayName(contacts, sender),
 					Type:       lt,
+					SubType:    sub,
 					Text:       text,
 					Talker:     suffix,
 				})

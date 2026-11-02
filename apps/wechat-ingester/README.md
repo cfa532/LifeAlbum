@@ -160,7 +160,9 @@ Verified against a real account: **218 conversations, ~209k messages**.
   `msg/attach/<hash>/` media folder, linking a conversation to its media.
   Columns: `local_id`, `sort_seq` (high-water key), `create_time` (unix s),
   `local_type` (1 text, 3 image, 34 voice, 43 video, 49 appmsg/file,
-  47 sticker, 10000 system), `real_sender_id`, `status`, `message_content`
+  47 sticker, 10000 system; appmsg packs its subtype in the high 32 bits,
+  e.g. 57<<32|49 is a quoted reply — manifests store `type` and `sub_type`,
+  with the appmsg's title/des/announcement as `text`), `real_sender_id`, `status`, `message_content`
   (ZSTD when `WCDB_CT_message_content == 4`), `packed_info_data` (protobuf,
   media paths), `compress_content`, `WCDB_CT_source`.
 - `Name2Id(user_name, …)`: sender resolves by **ROWID** —

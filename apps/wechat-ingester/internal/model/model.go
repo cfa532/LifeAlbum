@@ -58,7 +58,8 @@ type Message struct {
 	SenderName string    // resolved sender display name
 	FromMe     bool      // true if the local user sent it
 	Timestamp  time.Time // message time
-	Type       int       // raw WeChat message type
+	Type       int       // WeChat message type (low 32 bits of local_type)
+	SubType    int       // appmsg subtype (high 32 bits of local_type), e.g. 57 reply, 5 link
 	Text       string    // text content (or caption / summary for media)
 	Media      *MediaRef // nil for plain text
 	Raw        string    // raw content/XML, retained for later reprocessing

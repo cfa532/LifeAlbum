@@ -131,8 +131,12 @@ breakpoint; it needs a one-time SIP-disable and writes per-DB keys to
    if `ffmpeg` is absent or a file can't be decoded, it falls back to the wxgf
    original plus the `_t` thumbnail JPEG preview. Verified end-to-end on an
    HEVC-backed fixture; a real-sample pass is pending a staged 4.1.x wxgf.
-   Remaining: a computer-use "hydrate" step that makes WeChat download originals
-   first.
+   **Hydrate is implemented**: `hydrate -msgdir <msg>` scans `attach` and lists,
+   per conversation, images present only as `_t` thumbnails (CDN-only, not yet
+   downloaded) so hydration is targeted and verifiable; `scripts/hydrate-wechat.
+   applescript` drives WeChat desktop to load a chat's originals, after which
+   `extract` (or `push`) picks them up. When a Mac is linked for agentic
+   computer-use the same sweep can be driven live.
 2. **Off-site transport + node ingest endpoint** — **done**
    (`internal/transport`, the `push` and `serve` commands). `push` (on the
    computer) packages the encrypted DBs + `msg/attach` + `keys.json` + owner/
@@ -212,7 +216,17 @@ wechat-ingester scan                      # inventory: version, DBs, media on di
 wechat-ingester deobfuscate SRC OUTDIR    # decode .dat images (no key)
 wechat-ingester ingest                    # full incremental run (needs key)
 wechat-ingester status                    # archive + progress
+wechat-ingester extract  -keys … -dbdir … -msgdir … -owner …   # decrypt + archive + media
+wechat-ingester media    -msgdir … -suffix … -imageaes … -imagexor …  # one chat's media only
+wechat-ingester wxgf     -in F.dat -out F.jpg -aeskey … -xor …  # wxgf → JPEG (needs ffmpeg)
+wechat-ingester hydrate  -msgdir …        # list chats with thumbnail-only images
+wechat-ingester push     -keys … -dbdir … -msgdir … -owner … -endpoint … -token …  # ship capture to node
+wechat-ingester serve    -token … -archive … [-leither … -node …]   # node ingest endpoint
 ```
+
+`extract`/`media`/`push`/`serve` take `-leither <bin> [-node <id>]` to back
+attachments up to the node as durable `lepan.org/ipfs/<cid>` links; without it
+the archive stays local and each media entry is marked `pending`.
 
 SQLCipher 4 parameters for reference when wiring `db`: 4096-byte pages, 16-byte
 per-DB salt from the header, PBKDF2-HMAC-SHA512, page HMAC verification; open a

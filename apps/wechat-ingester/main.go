@@ -62,6 +62,8 @@ func main() {
 		err = cmdDatDecode(os.Args[2:])
 	case "wxgf":
 		err = cmdWxgf(os.Args[2:])
+	case "hydrate":
+		err = cmdHydrate(os.Args[2:])
 	case "push":
 		err = cmdPush(os.Args[2:])
 	case "serve":
@@ -92,12 +94,14 @@ usage:
   wechat-ingester inspect     -key HEX [-container DIR] [-account WXID]
   wechat-ingester decrypt     -key HEX -db PATH -out PATH
   wechat-ingester wxgf        -in FILE(.wxgf|.dat) -out OUT.jpg [-ffmpeg BIN] [-aeskey K -xor HEX]
+  wechat-ingester hydrate     -msgdir DIR [-top N] [-all]
   wechat-ingester push        -keys config.json -dbdir DIR -msgdir DIR -owner WXID -endpoint URL -token T [-imageaes K -imagexor N] [-out bundle.tgz]
   wechat-ingester serve       -token T -archive DIR [-addr 127.0.0.1:8787] [-leither BIN -node ID] [-ffmpeg BIN] [-tmp DIR] [-maxbytes N] [-dryrun]
   wechat-ingester deobfuscate SRC(.dat|dir) OUTDIR
 
 The key is the account's raw SQLCipher key as 64 hex chars (see README: the
-chatlog key step). All subcommands run locally and use no network.
+chatlog/wxkey key step). Extraction runs locally; only push/serve use the
+network (the node transport), and the LePan backend talks to the local Leither.
 `)
 }
 
@@ -465,6 +469,47 @@ func cmdWxgf(args []string) error {
 		return err
 	}
 	fmt.Printf("wxgf v%d %dx%d → %s (%d bytes JPEG)\n", info.Version, info.Width, info.Height, *out, len(jpg))
+	return nil
+}
+
+func cmdHydrate(args []string) error {
+	fs := newFlags("hydrate")
+	msgdir := fs.String("msgdir", "", "msg/ directory")
+	top := fs.Int("top", 20, "show at most this many conversations")
+	all := fs.Bool("all", false, "list every conversation, not just those needing hydration")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *msgdir == "" {
+		return fmt.Errorf("hydrate: -msgdir is required")
+	}
+	rep := wechat.HydrationReport(*msgdir)
+	var needConv, needImgs, haveImgs int
+	for _, c := range rep {
+		haveImgs += c.FullImages
+		if c.NeedsHydrate() {
+			needConv++
+			needImgs += c.ThumbOnly
+		}
+	}
+	fmt.Printf("hydration: %d conversations, %d full-size images on disk, %d thumbnail-only images in %d conversations need hydrating\n",
+		len(rep), haveImgs, needImgs, needConv)
+	fmt.Printf("%-34s %8s %10s %6s\n", "conversation", "full", "need", "other")
+	shown := 0
+	for _, c := range rep {
+		if !*all && !c.NeedsHydrate() {
+			continue
+		}
+		if shown >= *top {
+			fmt.Printf("… (%d more; raise -top or pass -all)\n", len(rep)-shown)
+			break
+		}
+		fmt.Printf("%-34s %8d %10d %6d\n", c.Suffix, c.FullImages, c.ThumbOnly, c.OtherMedia)
+		shown++
+	}
+	if needConv > 0 {
+		fmt.Printf("\nTo hydrate: open each flagged chat in WeChat desktop and let it load the\nimages (scripts/hydrate-wechat.applescript on macOS), then re-run `extract`.\n")
+	}
 	return nil
 }
 

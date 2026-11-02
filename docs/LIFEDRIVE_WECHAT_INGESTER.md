@@ -265,8 +265,12 @@ baked into this design:
    `klauspost/compress/zstd`; verified on the real 4.x schema.
 4. **Image `.dat` + wxgf** — **done**: `DecodeDatV4` (per-account AES + XOR) and
    `wxgf` → JPEG via HEVC + ffmpeg.
-5. **Hydrate** (make WeChat download originals before capture) and **cloud-node
-   tier** with the client-side-encryption design from §5 — remaining.
+5. **Hydrate** — **done** (planning + manual drive): `hydrate` flags the
+   conversations whose images are thumbnail-only (CDN-only), and
+   `scripts/hydrate-wechat.applescript` drives WeChat desktop to load a chat's
+   originals; agentic computer-use can drive the same sweep when a Mac is linked.
+6. **Cloud-node tier** with the client-side-encryption design from §5 —
+   remaining.
 
 ## 9. Open questions
 

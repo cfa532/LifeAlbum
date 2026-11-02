@@ -45,19 +45,39 @@ suspend fun DriveClient.nodeThumbnail(item: DriveObject): NodeThumbnail = Thumbn
 
 object ThumbnailBatcher {
     private class Waiting(val item: DriveObject, val answer: CompletableDeferred<NodeThumbnail>)
-    private class Open(val client: DriveClient) { val waiting = mutableListOf<Waiting>() }
+    private class Open(
+        val send: suspend (List<DriveObject>) -> List<JSONObject>,
+        val single: suspend (DriveObject) -> NodeThumbnail,
+        val checksContentID: Boolean
+    ) { val waiting = mutableListOf<Waiting>() }
     private const val MAXIMUM = 8
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val open = mutableMapOf<String, Open>()
     @Volatile private var legacy = false
 
     suspend fun request(client: DriveClient, item: DriveObject): NodeThumbnail {
-        if (legacy) return single(client, item)
+        return request("${client.identity.scope}:${item.area}", item, !item.network,
+            send = { list ->
+                if (item.network) client.household.call("network.previews", mapOf("id" to item.driveID, "items" to json(list))).rows("thumbnails")
+                else client.call("thumbnails", mapOf("items" to json(list))).rows("thumbnails")
+            }, single = { single(client, it) })
+    }
+
+    suspend fun request(share: SharedMedia, item: DriveObject): NodeThumbnail =
+        request("public:${share.id}", item, false,
+            send = { share.call("previews", mapOf("items" to json(it))).rows("thumbnails") },
+            single = { parseNodeThumbnail(share.call("preview", mapOf("path" to it.path, "version" to it.cid))) })
+
+    private fun json(items: List<DriveObject>) = JSONArray(items.map { obj("path" to it.path, "content_id" to it.cid, "version" to it.cid) }).toString()
+
+    private suspend fun request(group: String, item: DriveObject, checksContentID: Boolean,
+                                send: suspend (List<DriveObject>) -> List<JSONObject>,
+                                single: suspend (DriveObject) -> NodeThumbnail): NodeThumbnail {
+        if (legacy) return single(item)
         val answer = CompletableDeferred<NodeThumbnail>()
-        val group = "${client.identity.scope}:${item.area}"
         var batch: Open? = null
         synchronized(open) {
-            val current = open.getOrPut(group) { Open(client).also { created -> scope.launch { delay(40); send(group, created) } } }
+            val current = open.getOrPut(group) { Open(send, single, checksContentID).also { created -> scope.launch { delay(40); flush(group, created) } } }
             current.waiting += Waiting(item, answer)
             // A full batch goes now; a request after it starts the next one.
             if (current.waiting.size >= MAXIMUM) { open.remove(group); batch = current }
@@ -66,24 +86,20 @@ object ThumbnailBatcher {
         return answer.await()
     }
 
-    private suspend fun send(group: String, batch: Open) {
+    private suspend fun flush(group: String, batch: Open) {
         synchronized(open) { if (open[group] === batch) open.remove(group) else return }
         transmit(batch)
     }
 
     private suspend fun transmit(batch: Open) {
         val waiting = synchronized(open) { batch.waiting.toList() }
-        val client = batch.client
         try {
-            val first = waiting.first().item
-            val items = JSONArray(waiting.map { obj("path" to it.item.path, "content_id" to it.item.cid, "version" to it.item.cid) }).toString()
-            val rows = if (first.network) client.household.call("network.previews", mapOf("id" to first.driveID, "items" to items)).rows("thumbnails")
-                else client.call("thumbnails", mapOf("items" to items)).rows("thumbnails")
+            val rows = batch.send(waiting.map { it.item })
             waiting.forEachIndexed { index, entry ->
                 val row = rows.getOrNull(index)
                 try {
                     entry.answer.complete(if (row == null || row.optString("path") != entry.item.path) NodeThumbnail.Unavailable
-                        else parseNodeThumbnail(row, if (entry.item.network) null else entry.item.cid))
+                        else parseNodeThumbnail(row, if (batch.checksContentID) entry.item.cid else null))
                 } catch (e: Exception) { entry.answer.completeExceptionally(e) }
             }
         } catch (e: CancellationException) { waiting.forEach { it.answer.cancel() }; throw e }
@@ -91,7 +107,7 @@ object ThumbnailBatcher {
             if (e.message.orEmpty().contains("is not available in household mode")) {
                 // A node without batching: ask for each file on its own.
                 legacy = true
-                waiting.forEach { entry -> scope.launch { try { entry.answer.complete(single(client, entry.item)) } catch (e: Exception) { entry.answer.completeExceptionally(e) } } }
+                waiting.forEach { entry -> scope.launch { try { entry.answer.complete(batch.single(entry.item)) } catch (e: Exception) { entry.answer.completeExceptionally(e) } } }
             } else waiting.forEach { it.answer.completeExceptionally(e) }
         }
     }

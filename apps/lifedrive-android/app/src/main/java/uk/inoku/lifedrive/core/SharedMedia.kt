@@ -32,6 +32,17 @@ class SharedMedia(val context: Context, val origin: String, val token: String, p
     private fun fileFor(item: DriveObject) = File(directory, hex(sha((item.path + item.cid).toByteArray())) + "." + item.name.substringAfterLast('.', "dat").filter { it.isLetterOrDigit() }.take(12))
     suspend fun call(op: String, values: Map<String, String> = emptyMap()): JSONObject = Http.run(origin, "network_share",
         mapOf("op" to op, "token" to token, "viewer" to viewer, "password_hash" to passwordHash) + values)
+    suspend fun nodeThumbnail(item: DriveObject): NodeThumbnail {
+        if (token.isEmpty()) return NodeThumbnail.Unavailable // Direct CID links use the local decoder.
+        return try {
+            ThumbnailBatcher.request(this, item).also { currentCoroutineContext().ensureActive() }
+        } catch (e: CancellationException) { throw e }
+        catch (e: IllegalStateException) {
+            // An older node has no share-preview operation. Access and transport
+            // failures must not turn into a download of the original.
+            if (e.message == "lifedrive.share.invalid_path") NodeThumbnail.Unavailable else throw e
+        }
+    }
     suspend fun browse(path: String): List<DriveObject> = withContext(Dispatchers.IO) {
         val rows = call(if (network) "browse" else "snapshot_browse", mapOf("path" to path)).getJSONArray("entries")
         (0 until rows.length()).map { entry(rows.getJSONObject(it)) }

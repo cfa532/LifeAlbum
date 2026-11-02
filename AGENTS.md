@@ -4,6 +4,7 @@
 
 - Do not ask for permission to read documents, source code, local files, or public web pages needed for the task. Routine read-only inspection and retrieval are already authorized. If an enforced sandbox blocks a read, explain that the restriction comes from the runtime rather than from AGENTS.md, and use existing permitted read tools when available.
 - Work on the current branch unless the user explicitly asks otherwise. Do not create or switch branches by default.
+- Discover each node's current Leither directory from its running process before maintenance. Canonicalize symlinks, verify the expected node identity, and reuse the discovered directory; do not hardcode historical mount paths. Let the installer discover the root unless selecting among multiple running nodes.
 - Always build and install the Android `direct` flavor on the Mate30. Never install the `googlePlay` flavor on that device.
 - Do not ask the user to review design documents, specifications, or implementation plans. After the user approves a direction or asks to proceed, continue through implementation and static review, then summarize the result.
 - Do not run tests unless the user explicitly asks. Static checks, compilers, and production builds are allowed when needed to validate a release.

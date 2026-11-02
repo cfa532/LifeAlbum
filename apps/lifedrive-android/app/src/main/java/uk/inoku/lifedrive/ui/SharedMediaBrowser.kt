@@ -90,9 +90,22 @@ import java.io.File
 
 @Composable private fun SharedCover(share: SharedMedia, entry: DriveObject, modifier: Modifier) {
     val image by produceState<Bitmap?>(share.cover(entry), share.id, entry.id) {
-        if (entry.folder || !entry.mime.startsWith("image/")) return@produceState
+        if (entry.folder || !(entry.mime.startsWith("image/") || entry.mime.startsWith("video/"))) return@produceState
         try {
-            value = withContext(Dispatchers.IO) { decodedCover(share.original(entry)).also { it?.let { bitmap -> share.keepCover(entry, bitmap) } } }
+            value = withContext(Dispatchers.IO) {
+                var image: Bitmap? = null
+                var waiting = true
+                while (waiting) {
+                    when (val thumbnail = share.nodeThumbnail(entry)) {
+                        is NodeThumbnail.Ready -> { image = decodeNodeThumbnail(thumbnail.bytes); waiting = false }
+                        is NodeThumbnail.Pending -> delay(thumbnail.retryAfter * 1000L)
+                        NodeThumbnail.Unavailable -> waiting = false
+                    }
+                    ensureActive()
+                }
+                if (image == null && entry.mime.startsWith("image/")) image = decodedCover(share.original(entry))
+                image?.also { share.keepCover(entry, it) }
+            }
         } catch (e: CancellationException) { throw e } catch (_: Exception) {}
     }
     Box(modifier, contentAlignment = Alignment.Center) {

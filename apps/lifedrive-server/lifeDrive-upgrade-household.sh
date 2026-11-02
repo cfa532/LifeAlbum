@@ -100,7 +100,12 @@ identity_process_ready() {
     [[ "$pid" =~ ^[1-9][0-9]*$ ]] && lsof -nP -a -p "$pid" -iTCP:4811 -sTCP:LISTEN -t >/dev/null 2>&1
   fi
 }
-for attempt in {1..15}; do
+# Startup verifies the shared app and advertises it through Leither before
+# opening the health endpoint. Those network operations can outlast 15 seconds.
+# Bound elapsed time, including each health request, rather than probe count.
+echo "Waiting for the account service to start..."
+identity_ready_deadline=$((SECONDS + 180))
+while (( SECONDS < identity_ready_deadline )); do
   health=$(curl -q --noproxy '*' -fsS --max-time 2 http://127.0.0.1:4811/health 2>/dev/null || true)
   if identity_process_ready && [[ "$health" =~ \"service\"[[:space:]]*:[[:space:]]*\"lifedrive-identity\" ]]; then
     node_name=$(hostname -s 2>/dev/null || hostname 2>/dev/null || printf 'unknown')
@@ -115,5 +120,5 @@ for attempt in {1..15}; do
   fi
   sleep 1
 done
-echo "The identity service did not become ready; activation is incomplete. Check its service log." >&2
+echo "The identity service was not ready within 180 seconds; activation could not be verified. Check its service log." >&2
 exit 1

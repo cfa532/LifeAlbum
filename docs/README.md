@@ -47,6 +47,7 @@ and dated verification records. Current status and historical evidence are index
 
 - [QR login and browser pairing](LIFEDRIVE_QR_LOGIN.md)
 - [WeChat integration discovery](LIFEDRIVE_WECHAT_SYNC.md) — Closed: physical-storage requirement and rejected LifeDrive locations; WeChat-specific feature removed.
+- [REA assessment for LePan WeChat backup](LEPAN_WECHAT_REA_MEMO_2026-11-02.md) — Desktop key-extraction research, existing prototype findings, and current verification gaps.
 - [Pending deliveries](LIFEDRIVE_PENDING_DELIVERIES.md)
 - [Account and Tweet binding](LIFEDRIVE_ACCOUNT_AND_TWEET_BINDING.md)
 - [Universal application and HTTPS](LIFEDRIVE_UNIVERSAL_APP_AND_HTTPS.md)

@@ -49,8 +49,11 @@ const (
 
 // WriteBundle streams a gzip-compressed tar of the capture inputs to w. It
 // includes only what the extractor reads: contact.db, message_*.db, and the
-// msg/attach media tree — not the whole WeChat container.
-func WriteBundle(w io.Writer, dbDir, msgDir, keysPath string, meta Meta) error {
+// msg/attach media tree — not the whole WeChat container. When onlySuffix is
+// non-empty, only that one conversation's attach subtree is bundled (the DBs are
+// always included in full, so all text still extracts); this keeps a first
+// end-to-end test small instead of shipping the whole media tree.
+func WriteBundle(w io.Writer, dbDir, msgDir, keysPath string, meta Meta, onlySuffix string) error {
 	gz := gzip.NewWriter(w)
 	tw := tar.NewWriter(gz)
 
@@ -76,8 +79,14 @@ func WriteBundle(w io.Writer, dbDir, msgDir, keysPath string, meta Meta) error {
 			return err
 		}
 	}
-	// msg/attach media tree.
-	if err := addTree(tw, filepath.Join(msgDir, "attach"), rootMsg+"/attach"); err != nil {
+	// msg/attach media tree (optionally just one conversation).
+	attachRoot := filepath.Join(msgDir, "attach")
+	attachPrefix := rootMsg + "/attach"
+	if onlySuffix != "" {
+		attachRoot = filepath.Join(attachRoot, onlySuffix)
+		attachPrefix = attachPrefix + "/" + onlySuffix
+	}
+	if err := addTree(tw, attachRoot, attachPrefix); err != nil {
 		return err
 	}
 	if err := tw.Close(); err != nil {

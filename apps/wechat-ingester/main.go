@@ -95,7 +95,7 @@ usage:
   wechat-ingester decrypt     -key HEX -db PATH -out PATH
   wechat-ingester wxgf        -in FILE(.wxgf|.dat) -out OUT.jpg [-ffmpeg BIN] [-aeskey K -xor HEX]
   wechat-ingester hydrate     -msgdir DIR [-top N] [-all]
-  wechat-ingester push        -keys config.json -dbdir DIR -msgdir DIR -owner WXID -endpoint URL -token T [-imageaes K -imagexor N] [-out bundle.tgz]
+  wechat-ingester push        -keys config.json -dbdir DIR -msgdir DIR -owner WXID -endpoint URL -token T [-imageaes K -imagexor N] [-suffix HASH] [-out bundle.tgz]
   wechat-ingester serve       -token T -archive DIR [-addr 127.0.0.1:8787] [-leither BIN -node ID] [-ffmpeg BIN] [-tmp DIR] [-maxbytes N] [-dryrun]
   wechat-ingester deobfuscate SRC(.dat|dir) OUTDIR
 
@@ -523,6 +523,7 @@ func cmdPush(args []string) error {
 	imageXor := fs.Int("imagexor", -1, "image XOR byte 0-255")
 	endpoint := fs.String("endpoint", "", "node ingest URL, e.g. https://<subdomain>/ingest")
 	token := fs.String("token", "", "shared ingest token")
+	suffix := fs.String("suffix", "", "bundle only this one conversation's media (DBs still included; good for a first test)")
 	out := fs.String("out", "", "also write the bundle to this file")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -550,7 +551,7 @@ func cmdPush(args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := transport.WriteBundle(bf, *dbdir, *msgdir, *keysPath, meta); err != nil {
+	if err := transport.WriteBundle(bf, *dbdir, *msgdir, *keysPath, meta, *suffix); err != nil {
 		bf.Close()
 		return err
 	}

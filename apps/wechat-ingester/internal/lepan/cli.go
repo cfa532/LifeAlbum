@@ -8,8 +8,11 @@ import (
 	"sync"
 )
 
-// cidPattern matches a CIDv0 (Qm…) or a common CIDv1 base32 (bafy…/bafk…).
-var cidPattern = regexp.MustCompile(`Qm[1-9A-HJ-NP-Za-km-z]{44}|ba[a-z2-7]{48,}`)
+// cidPattern matches a CID in `ipfs add` output. It mirrors the set the public
+// lepan.org gateway accepts (deploy/inoku-deeplink/worker.js): CIDv0 (Qm…),
+// CIDv1 base32 (b…), and CIDv1 base58btc (z…). Keeping it in sync guarantees any
+// CID we extract composes into a gateway-valid share link.
+var cidPattern = regexp.MustCompile(`Qm[1-9A-HJ-NP-Za-km-z]{44}|b[a-z2-7]{9,127}|z[1-9A-HJ-NP-Za-km-z]{9,127}`)
 
 // CLIBackend adds files to the local Leither node by shelling to the Leither
 // binary on the node (`ipfs add` → CID, `ipfs pin add` to persist), and reads
@@ -18,9 +21,11 @@ var cidPattern = regexp.MustCompile(`Qm[1-9A-HJ-NP-Za-km-z]{44}|ba[a-z2-7]{48,}`
 //
 // NOTE: the exact `ipfs add` stdout and `getvar hostid` formats are confirmed on
 // first live run against the node; parsing here is defensive (CID by pattern,
-// hostid as the last token). Verified syntax from the Leither reference:
-// `./Leither ipfs add <file>`, `./Leither ipfs pin add ipfs/<cid>`,
-// `./Leither getvar hostid` (path spelling `ipfs/<cid>`, no leading slash).
+// hostid as the last token). Verified syntax from live gen8 runs:
+// `./Leither ipfs add <file>` (prints the CID), `./Leither getvar hostid`
+// (node id as the last token), and `./Leither ipfs pin add <cid>` — the CLI
+// prepends `/ipfs/` to the pin argument itself, so the argument is the BARE CID.
+// Passing `ipfs/<cid>` yields `/ipfs/ipfs/<cid>` → "invalid path" (observed).
 type CLIBackend struct {
 	Bin  string // path to the Leither binary on the node
 	node string // node id for ?n= ; discovered via getvar hostid if empty
@@ -48,10 +53,11 @@ func (c *CLIBackend) Backup(localPath, destPath string) (string, error) {
 	if cid == "" {
 		return "", fmt.Errorf("lepan: no CID in `ipfs add` output: %s", strings.TrimSpace(out))
 	}
-	// Pin so the block survives GC and is served at /ipfs/<cid>. Best-effort:
-	// a changed/identical already-pinned CID is cheap, and a pin failure is
+	// Pin so the block survives GC and is served at /ipfs/<cid>. The pin argument
+	// is the bare CID: the CLI prepends `/ipfs/` itself (see type doc). Best-
+	// effort: re-pinning an already-pinned CID is cheap, and a pin failure is
 	// reported but does not void the add.
-	if pout, perr := c.run("ipfs", "pin", "add", "ipfs/"+cid); perr != nil {
+	if pout, perr := c.run("ipfs", "pin", "add", cid); perr != nil {
 		return cid, fmt.Errorf("lepan: added %s but pin failed: %v: %s", cid, perr, strings.TrimSpace(pout))
 	}
 	return cid, nil

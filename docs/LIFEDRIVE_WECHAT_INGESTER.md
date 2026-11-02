@@ -8,7 +8,9 @@ This is a **product feature**, not a one-off backup: let a LifeDrive/LePan user
 preserve their WeChat history — conversation text plus attachments — into their
 own LePan drive, where attachments survive WeChat's own cleanup as durable
 links. It drove two adjacent designs: how a node is reachable off-site over
-HTTPS, and how we host the node for users who can't self-host.
+HTTPS, and how we host the node for users who can't self-host. WeChat is the
+**first** ingester; the same framework is built to take other major IM apps
+(§2a).
 
 ## 1. What is proven (prototype)
 
@@ -72,6 +74,26 @@ to the node** and are processed there. Acceptable when the node is the owner's
 own trusted machine. The alternative — decrypt/extract on the computer and
 upload only the finished archive + media — keeps keys off the node. This choice
 becomes critical for cloud nodes (§5).
+
+## 2a. Extensible to other IM apps (planned)
+
+WeChat is the first source; the ingester is a framework so other major IM apps
+(QQ, WhatsApp, Telegram, Line, …) slot in as additional sources. Each source
+implements a small interface:
+
+- **locate** its on-disk data for an account on the user's computer,
+- **obtain its key(s)** (delegated to an external, per-app extractor — never
+  bundled; see §7),
+- **decrypt + extract** into the shared normalized model (conversation,
+  message, sender, timestamp, media reference), and
+- **resolve media** files for backup.
+
+Everything downstream of the normalized model is shared and app-agnostic: LePan
+attachment backup (IPFS links), the conversation manifest format, incremental
+state, and the node ingest endpoint. Adding an IM app is then a new source
+module plus its key-extraction dependency, not a new pipeline. The Go package
+layout reflects this: `internal/source/<app>` per app, shared `internal/model`,
+`internal/archive`, `internal/lepan`, `internal/state`.
 
 ## 3. Why off-site reachability is hard (measured)
 
@@ -143,18 +165,28 @@ so the cloud node stores ciphertext it cannot read — this contradicts
 (node-side ingest for a trusted home node; client-side ingest + encrypted upload
 for the cloud tier).
 
-## 6. Pricing tiers (consolidated)
+## 6. Tiers
 
-| Tier | What | Cost to us | Suggested price |
+### Free tier (build this first)
+
+Every user runs **their own household node** and gets a **free LePan-issued
+subdomain** (`<node>.lepan.org`) for off-site HTTPS reachability. For **early
+users this subdomain is free forever** — an early-adopter benefit, not a
+time-limited trial. Near-zero marginal cost to us (a DNS record / tunnel
+hostname; capacity is thousands per §4). This is the default experience: own
+your node, own your data, reachable off-site at a stable name, at no cost.
+
+### Paid tiers (designed, deferred)
+
+| Tier | What | Cost to us | Direction |
 |---|---|---|---|
-| **BYO** (bring-your-own) | User's own domain on their own Cloudflare + own tunnel; self-hosted node | $0 | **Free** |
-| **Managed name** | LePan-issued `<node>.lepan.org` + managed tunnel token; self-hosted node | ~$0 | **$9.99/yr or $19.99 lifetime** (selling convenience; lifetime safe) |
-| **Managed SSL on your domain** (optional, later) | User's own domain, SSL terminated under our account (Cloudflare for SaaS) | $0.10/hostname/mo past 100 | annual only (recurring cost) |
-| **Cloud node** | LePan-hosted node; no device, no port-forward | hosting + storage | subscription (covers real infra); premium for the private-by-encryption variant |
+| **BYO** (bring-your-own) | User's own domain on their own Cloudflare + own tunnel | $0 | free; power-user self-serve |
+| **Managed SSL on your domain** | User's own domain, SSL under our account (Cloudflare for SaaS) | $0.10/hostname/mo past 100 | annual (recurring cost) |
+| **Cloud node** | LePan-hosted node; no device, no port-forward | hosting + storage | subscription; premium for the private-by-encryption variant (§5) |
 
-BYO stays free *and* free to us (it runs on the user's own Cloudflare account).
-The scarce/cost-bearing paths are managed-SSL-on-user-domain and cloud hosting —
-price those to cover cost; price managed-name purely as margin.
+Cloud node is the larger paid play (it removes the self-hosting + port-forward
+friction entirely, §5), but it is **not** part of the free-feature work; it is
+documented here and deferred.
 
 ## 7. Legal posture
 

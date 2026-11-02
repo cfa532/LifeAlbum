@@ -53,9 +53,33 @@ updates the manifests.
 | SQLCipher-4 decrypt (stdlib AES) | `internal/db/sqlcipher.go` | **done — verified vs sqlcipher 4.5.6** |
 | Decrypted-DB read (SQLite CLI) | `internal/db/sqlite_cli.go` | done |
 | Schema inspect (table/row/col dump) | `internal/db` `Inspect` | done |
-| Message/contact queries | `internal/db` `store` | pending real-schema confirm |
-| Orchestration | `internal/pipeline` | scan + ingest loop done |
-| CLI (`scan`/`inspect`/`decrypt`/`ingest`/`status`/`deobfuscate`) | `main.go` | done |
+| Conversation extraction (Go) | `internal/wechat` | **done — verified on the real 4.x schema** |
+| In-process ZSTD | `github.com/klauspost/compress/zstd` (vendored) | done |
+| Archive: content-addressed media + manifests | `internal/archive` | done |
+| LePan attachment backup (IPFS links) | `internal/lepan` | interface done; upload wiring = next phase |
+| CLI (`scan`/`extract`/`inspect`/`decrypt`/`ingest`/`status`/`deobfuscate`) | `main.go` | done |
+
+### Extraction (done)
+
+`internal/wechat.Extract` decrypts `contact.db` + every `message_*.db` with the
+salt→key map (from wxkey's `~/.config/wxcli/config.json`), unions each
+conversation's `Msg_<md5(talker)>` table across DBs, decompresses ZSTD
+`message_content` in-process, resolves senders via `Name2Id` rowid + contact
+display names, detects self-messages, and writes per-conversation manifests.
+Run it:
+
+```
+wechat-ingester extract -keys ~/.config/wxcli/config.json \
+  -dbdir <account>/db_storage -msgdir <account>/msg -owner <wxid> -archive OUT
+```
+
+Verified end-to-end against a synthetic encrypted database built to the
+confirmed real schema (per-DB-key decrypt, ZSTD + plain text, rowid sender
+resolution, self-detection, media typing), and the same logic is validated on
+real data via `reference/extract_wechat4.py` (218 conversations, ~209k
+messages). Runtime needs the `sqlite3` CLI; the module **vendors** its one
+dependency so `go build -mod=vendor ./...` needs no network (safe on a node
+behind the GFW).
 
 ### Decryption (done)
 
@@ -66,21 +90,27 @@ database made with `sqlcipher` 4.5.6 (raw-key mode, exactly how WeChat keys its
 DBs). Decrypted DBs are read with the `sqlite3` CLI (ships with macOS) to avoid
 a cgo/module dependency.
 
-### The two remaining points
+### Key acquisition
 
-1. **`internal/key/chatlog.go`** — the raw 32-byte key is not on disk in
-   recoverable form (confirmed empirically: 34k candidate windows in
-   `key_info.db`, zero HMAC matches), so it must come from the running WeChat
-   process. It is obtained there by the vetted local helper [`chatlog`]; the
-   thin wrapper is pinned on first run.
-2. **`store.Contacts` / `store.MessagesSince`** — the extraction logic is proven
-   in `reference/extract_wechat4.py` against the real 4.x schema (below). The Go
-   port lands on a networked build because it needs an in-process ZSTD decoder
-   (`github.com/klauspost/compress/zstd`); it mirrors the reference exactly. The
-   only runtime gate is the key.
+The raw key is not on disk in recoverable form (confirmed empirically: 34k
+candidate windows in `key_info.db`, zero HMAC matches), so it comes from the
+running WeChat process via the vetted local helper **`wxkey`** (the maintained
+successor to `chatlog`, which was removed under Tencent's DMCA notice). `wxkey`
+supports WeChat 4.1.x on macOS Sequoia via a re-signed shadow WeChat + PBKDF
+breakpoint; it needs a one-time SIP-disable and writes per-DB keys to
+`~/.config/wxcli/config.json` — the salt→key map `extract` consumes.
 
-`scan` and `deobfuscate` need no key. `inspect` and `decrypt` need the key and
-confirm the schema / prove the decrypt on real data.
+### Remaining (next phase)
+
+1. **Media backup to LePan** — resolve each media message's file, decode keyed
+   `.dat` images (needs `wxkey image-key`), upload to the node, and fill
+   `cid`/`lepan_url` via `internal/lepan.Backend`. The interface and manifest
+   fields exist; the upload client and image-key decode are the work.
+2. **Off-site transport + node ingest endpoint** — see the feature design doc
+   `docs/LIFEDRIVE_WECHAT_INGESTER.md`.
+
+`scan` and `deobfuscate` need no key. `extract`, `inspect` and `decrypt` need
+the key map / key.
 
 ## WeChat 4.x schema (confirmed on a live 4.1.x account)
 

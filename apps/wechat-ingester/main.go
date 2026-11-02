@@ -20,10 +20,12 @@ import (
 
 	"wechat-ingester/internal/db"
 	"wechat-ingester/internal/key"
+	"wechat-ingester/internal/lepan"
 	"wechat-ingester/internal/media"
 	"wechat-ingester/internal/pipeline"
 	"wechat-ingester/internal/source"
 	"wechat-ingester/internal/state"
+	"wechat-ingester/internal/wechat"
 )
 
 func main() {
@@ -39,6 +41,8 @@ func main() {
 		err = cmdIngest(os.Args[2:])
 	case "status":
 		err = cmdStatus(os.Args[2:])
+	case "extract":
+		err = cmdExtract(os.Args[2:])
 	case "inspect":
 		err = cmdInspect(os.Args[2:])
 	case "decrypt":
@@ -89,6 +93,50 @@ func parseKey(s string) ([]byte, error) {
 		return nil, fmt.Errorf("key: expected 32 bytes (64 hex chars), got %d", len(k))
 	}
 	return k, nil
+}
+
+func cmdExtract(args []string) error {
+	def := DefaultConfig()
+	fs := newFlags("extract")
+	keysPath := fs.String("keys", "", "wxkey config.json (salt->key map)")
+	dbdir := fs.String("dbdir", "", "db_storage directory (else use -container/-account)")
+	msgdir := fs.String("msgdir", "", "msg/ directory (default: sibling of db_storage)")
+	owner := fs.String("owner", "", "account wxid for self-message detection")
+	container := fs.String("container", "", "override WeChat data root")
+	account := fs.String("account", "", "account wxid")
+	archiveRoot := fs.String("archive", def.ArchiveRoot, "archive output directory")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *keysPath == "" {
+		return fmt.Errorf("extract: -keys (wxkey config.json) is required")
+	}
+	dbDir, msgDir, ownerID := *dbdir, *msgdir, *owner
+	if dbDir == "" {
+		cont, err := source.Locate(*container)
+		if err != nil {
+			return err
+		}
+		acct, err := cont.Select(*account)
+		if err != nil {
+			return err
+		}
+		dbDir, msgDir, ownerID = acct.DBDir, acct.MsgDir, acct.WxID
+	}
+	if msgDir == "" {
+		msgDir = filepath.Join(filepath.Dir(dbDir), "msg")
+	}
+	keys, err := wechat.LoadKeyMap(*keysPath)
+	if err != nil {
+		return err
+	}
+	sum, err := wechat.Extract(dbDir, msgDir, keys, ownerID, *archiveRoot, lepan.Pending{}, nil)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("extracted %d conversations, %d messages, %d media pending → %s\n",
+		sum.Conversations, sum.Messages, sum.MediaPending, *archiveRoot)
+	return nil
 }
 
 func cmdInspect(args []string) error {

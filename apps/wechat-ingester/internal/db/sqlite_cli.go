@@ -11,6 +11,10 @@ import (
 // (the Go module proxy is not reachable in some build environments).
 var sqlite3Bin = "sqlite3"
 
+// Query runs a read-only query against a plaintext SQLite file and returns the
+// rows as maps (exported wrapper over queryJSON).
+func Query(dbPath, sql string) ([]map[string]any, error) { return queryJSON(dbPath, sql) }
+
 // queryJSON runs a read-only query against a plaintext SQLite file and returns
 // the rows as maps. It uses the CLI's -json output.
 func queryJSON(dbPath, sql string) ([]map[string]any, error) {

@@ -42,7 +42,8 @@ enum SyncArchives {
         var grouped = Dictionary(uniqueKeysWithValues: builtInDirectories.map { ($0, [SyncAppArchive]()) })
         for folder in folders {
             let directory = (folder.path as NSString).lastPathComponent
-            if deviceRoots.contains(folder.parentPath), directory != "iOS" {
+            // Chat app folders appear through Settings → Chat apps instead.
+            if deviceRoots.contains(folder.parentPath), directory != "iOS", ChatApp(rawValue: directory) == nil {
                 grouped[directory, default: []].append(SyncAppArchive(
                     path: folder.path, deviceRoot: folder.parentPath, isLegacy: false))
             } else if builtInDirectories.contains(directory),

@@ -69,6 +69,18 @@ import java.util.Date
                         }
                     }
                 }
+                if (identity != null && identity.transport != "legacy") {
+                    var chatApps by remember { mutableStateOf(ChatApp.selected(model.context)) }
+                    InsetSection(L("Chat apps"), L("Selected chat apps appear on the Synced page with their backed-up chats.")) {
+                        ChatApp.entries.forEachIndexed { index, app ->
+                            if (index > 0) InsetDivider()
+                            ToggleRow(app.label, app in chatApps) { on ->
+                                ChatApp.setSelected(model.context, app, on)
+                                chatApps = ChatApp.selected(model.context)
+                            }
+                        }
+                    }
+                }
                 if (identity != null) {
                     if (model.uploadStatus.isNotEmpty()) InsetSection { Note(model.uploadStatus) }
                     InsetSection(L("Storage")) {
@@ -339,16 +351,20 @@ import java.util.Date
 @Composable fun SyncedScreen(model: AppModel, settings: () -> Unit) {
     LaunchedEffect(model.identity?.scope) { model.refreshBackups(automatically = true) }
     var source by rememberSaveable { mutableStateOf("") }; var archive by rememberSaveable { mutableStateOf("") }; var trash by rememberSaveable { mutableStateOf(false) }
+    var chatApp by rememberSaveable { mutableStateOf("") }
     var discard by remember { mutableStateOf<DriveObject?>(null) }
     var contextItem by remember { mutableStateOf<DriveObject?>(null) }
     var actionItem by remember { mutableStateOf<DriveObject?>(null) }
     var itemAction by remember { mutableStateOf("") }
     if (trash) { FilesScreen(model, area = "backups", initialTrash = true, back = { trash = false }); return }
     if (archive.isNotEmpty()) { FilesScreen(model, initialPath = archive, area = "backups", back = { archive = "" }); return }
+    ChatApp.byFolder(chatApp)?.let { app -> ChatListScreen(model, app) { chatApp = "" }; return }
     BackHandler(source.isNotEmpty()) { source = "" }
     val folders = model.backups.filter { it.folder }
     val roots = folders.filter { it.parent == "/" }.map { it.path }.toSet()
-    val archives = folders.filter { it.parent in roots && it.name != "iOS" || (it.parent.endsWith("/iOS") && parentOf(it.parent) in roots && it.name in listOf("Photos", "Files")) }
+    // Chat app folders appear through Settings → Chat apps instead.
+    val archives = folders.filter { it.parent in roots && it.name != "iOS" && ChatApp.byFolder(it.name) == null || (it.parent.endsWith("/iOS") && parentOf(it.parent) in roots && it.name in listOf("Photos", "Files")) }
+    val chatApps = ChatApp.selected(model.context)
     val sources = (listOf("Photos", "Files") + archives.map { it.name }.filter { it !in listOf("Photos", "Files") }.sorted()).distinct()
     Column { PageBar(if (source.isEmpty()) L("Synced devices") else syncedSourceName(source), if (source.isNotEmpty()) {{ source = "" }} else null,
         leading = if (source.isEmpty()) {{ IconButton(onClick = { trash = true }) { Icon(Icons.Outlined.DeleteOutline, L("Backup Trash")) } }} else null) {
@@ -361,7 +377,11 @@ import java.util.Date
         else PullToRefreshBox(isRefreshing = model.refreshingBackups, onRefresh = { model.refreshBackups() }, modifier = Modifier.fillMaxSize()) { Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 12.dp, bottom = 24.dp)) {
             if (source.isEmpty()) InsetSection { sources.forEachIndexed { index, name ->
                 if (index > 0) InsetDivider(start = 52)
-                SyncedNavigationRow(syncedSourceName(name), icon = when (name) { "Photos" -> Icons.Outlined.PhotoLibrary; "Files" -> Icons.Outlined.Folder; else -> Icons.Outlined.Layers }, detail = archives.count { it.name == name }.let { if (it == 0) L("No backups listed") else L("{0} backup folder{1}", it, if (it == 1) "" else "s") }, action = { source = name; model.loadDevices(automatically = true) }) } }
+                SyncedNavigationRow(syncedSourceName(name), icon = when (name) { "Photos" -> Icons.Outlined.PhotoLibrary; "Files" -> Icons.Outlined.Folder; else -> Icons.Outlined.Layers }, detail = archives.count { it.name == name }.let { if (it == 0) L("No backups listed") else L("{0} backup folder{1}", it, if (it == 1) "" else "s") }, action = { source = name; model.loadDevices(automatically = true) }) }
+                chatApps.forEach { app ->
+                    InsetDivider(start = 52)
+                    SyncedNavigationRow(app.label, icon = Icons.Outlined.Forum, detail = ChatArchives.archives(app, model.backups).size.let { if (it == 0) L("No backups listed") else L("{0} backup folder{1}", it, if (it == 1) "" else "s") }, action = { chatApp = app.folder })
+                } }
             else {
                 SyncedSourceStatus(model, source)
                 val selected = archives.filter { it.name == source }

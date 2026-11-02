@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 struct SyncedAppsView: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject var sync: AutoSync
+    @AppStorage(ChatApp.selectionKey) private var chatApps = ""
 
     private var apps: [SyncAppEntry] {
         SyncArchives.apps(in: model.backupObjects, currentDeviceRoot: sync.destination)
@@ -23,6 +24,23 @@ struct SyncedAppsView: View {
                         }
                     } icon: {
                         Image(systemName: app.systemImage).foregroundStyle(Color.accentColor)
+                    }
+                    .padding(.vertical, 4)
+                }
+            }
+            ForEach(ChatApp.selected(chatApps)) { app in
+                let count = ChatArchives.archives(for: app, in: model.backupObjects).count
+                NavigationLink {
+                    ChatListView(app: app)
+                } label: {
+                    Label {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(app.name)
+                            Text(count == 0 ? L("No backups listed") : L("{0} backup folder{1}", count, count == 1 ? "" : "s"))
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
+                    } icon: {
+                        Image(systemName: "bubble.left.and.bubble.right").foregroundStyle(Color.accentColor)
                     }
                     .padding(.vertical, 4)
                 }

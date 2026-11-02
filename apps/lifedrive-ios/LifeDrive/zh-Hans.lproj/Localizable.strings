@@ -140,6 +140,10 @@
 "Cannot read this file from the share." = "无法读取共享中的此文件。";
 "Cannot save photo backup access ({0})." = "无法保存照片备份访问信息（{0}）。";
 "Changes only the name shown in Files." = "仅更改“文件”中显示的名称。";
+"Chat apps" = "聊天应用";
+"Chat backup password" = "聊天备份密码";
+"Chats are backed up from a computer where {0} is installed. They appear here after the first backup." = "聊天记录从安装了{0}的电脑备份。首次备份后会显示在这里。";
+"Chats are encrypted on the computer with the password you chose there. This phone keeps the key in secure storage." = "聊天记录在电脑上用你设置的密码加密。此手机将密钥保存在安全存储中。";
 "Check your backup" = "检查备份";
 "Checked" = "已勾选";
 "Checking Photos access…" = "正在检查照片权限…";
@@ -355,6 +359,7 @@
 "Enter a whole number of gigabytes greater than zero." = "请输入大于零的整数 GB。";
 "Enter an opening limit" = "输入打开次数上限";
 "Enter share manually" = "手动输入共享名称";
+"Enter the chat backup password" = "输入聊天备份密码";
 "Enter the recovery secret saved separately from this backup." = "输入与此备份分开保存的恢复密钥。";
 "Enter the server and share separately, for example 192.168.1.10 and Family. The node stores your credentials securely and connects on your behalf." = "请分别输入服务器和共享名称，例如 192.168.1.10 和 Family。节点会安全存储凭据并代您连接。";
 "Enter your name before pairing." = "请先输入你的名字，再配对。";
@@ -502,6 +507,7 @@
 "Kind" = "类型";
 "LIFEDRIVE STATUS" = "乐盘状态";
 "LIFEDRIVE UPDATE" = "乐盘更新";
+"LINE" = "LINE";
 "LO" = "LO";
 "Language" = "语言";
 "Last active {0} ago" = "{0}前活跃";
@@ -555,6 +561,7 @@
 "Linux PC" = "Linux 电脑";
 "Linux or Mac: install Node.js 18 or later and run the command below." = "Linux 或 Mac：安装 Node.js 18 或更高版本，然后运行下面的命令。";
 "List view" = "列表视图";
+"Load earlier messages" = "加载更早的消息";
 "Loading" = "正在加载";
 "Loading files for search…" = "正在加载用于搜索的文件…";
 "Loading folders…" = "正在加载文件夹…";
@@ -620,6 +627,7 @@
 "Next page" = "下一页";
 "No backed-up files are listed in this folder." = "此文件夹中没有列出的备份文件。";
 "No backups listed" = "没有备份";
+"No chats match “{0}”." = "没有与“{0}”匹配的聊天。";
 "No completed uploads in this browser." = "此浏览器中没有已完成的上传。";
 "No file ticket returned" = "未返回文件访问票据";
 "No files" = "没有文件";
@@ -637,6 +645,7 @@
 "No shared folders found. Enter the share name manually." = "未找到共享文件夹。请手动输入共享名称。";
 "No update offered by this node" = "此节点未提供更新";
 "No {0} backups listed" = "没有 {0} 备份";
+"No {0} chats backed up" = "没有已备份的{0}聊天";
 "Nobody approved this device in time. Create a new invitation on a device you already use, then import it here." = "此设备未在规定时间内获批。请在已使用的设备上创建新邀请，再导入这里。";
 "Node" = "节点";
 "Node address" = "节点地址";
@@ -919,6 +928,7 @@
 "Search" = "搜索";
 "Search again" = "重新搜索";
 "Search backup filenames" = "搜索备份文件名";
+"Search chats" = "搜索聊天";
 "Search file contents" = "搜索文件内容";
 "Search is limited to the items returned by the node." = "搜索仅限于节点返回的项目。";
 "Search keywords" = "搜索关键词";
@@ -936,6 +946,7 @@
 "Select items" = "选择项目";
 "Select items from one storage area." = "请选择同一存储区域中的项目。";
 "Select page" = "选择此页";
+"Selected chat apps appear on the Synced page with their backed-up chats." = "选中的聊天应用会和已备份的聊天记录一起显示在“已同步”页面。";
 "Send" = "发送";
 "Send files in your browser" = "在浏览器中发送文件";
 "Send files to this LifeDrive. You can add files here; you cannot see what the drive already holds." = "向此乐盘发送文件。你可以添加文件，但无法查看已有内容。";
@@ -1162,6 +1173,8 @@
 "This browser’s name" = "此浏览器的名称";
 "This browser’s pairing changed. Please try again." = "此浏览器的配对已更改，请重试。";
 "This browser’s session expired or was removed. Scan a new code with your phone to pair again." = "浏览器会话已过期或被移除。请用手机扫描新配对码以重新配对。";
+"This chat backup file is damaged." = "此聊天备份文件已损坏。";
+"This chat backup uses a format this app does not support. Update LePan." = "此聊天备份的格式不受此应用支持。请更新乐盘。";
 "This code belongs to a different LifeDrive node." = "此码属于另一个乐盘节点。";
 "This code expired. Show a new code in the browser." = "此码已过期，请在浏览器中显示新码。";
 "This code expired. Show a new code." = "此码已过期，请显示新码。";
@@ -1202,6 +1215,7 @@
 "This link has reached its limit." = "此链接已达到使用上限。";
 "This link is no longer available." = "此链接已不可用。";
 "This link no longer accepts this password" = "此链接不再接受此密码";
+"This month of the chat is not in the backup listing. Pull to refresh Synced devices." = "备份列表中没有这个月的聊天记录。请在“已同步设备”中下拉刷新。";
 "This part of LifeDrive could not be loaded. Check your connection and try again." = "无法加载乐盘的这一部分。请检查网络连接后重试。";
 "This phone" = "此手机";
 "This phone is not connected to a network." = "此手机未连接到网络。";
@@ -1332,6 +1346,7 @@
 "Waiting to retry automatically…" = "等待自动重试…";
 "Waiting to start…" = "等待开始…";
 "Waiting to upload…" = "等待上传…";
+"WeChat" = "微信";
 "Weekly" = "每周";
 "Where should it go?" = "保存到哪里？";
 "Where your files live" = "文件存储位置";
@@ -1364,6 +1379,15 @@
 "Your share links could not be loaded." = "无法加载分享链接。";
 "Your uploads are stored on LifeDrive" = "上传的文件保存在乐盘上";
 "ZIP" = "ZIP";
+"[Call]" = "[通话]";
+"[Contact card]" = "[名片]";
+"[Location]" = "[位置]";
+"[Message]" = "[消息]";
+"[Photo]" = "[图片]";
+"[Shared item]" = "[分享]";
+"[Sticker]" = "[表情]";
+"[Video]" = "[视频]";
+"[Voice message]" = "[语音]";
 "a removed link" = "已移除的链接";
 "active" = "有效";
 "approved" = "已批准";

@@ -140,6 +140,10 @@
 "Cannot read this file from the share." = "Cannot read this file from the share.";
 "Cannot save photo backup access ({0})." = "Cannot save photo backup access ({0}).";
 "Changes only the name shown in Files." = "Changes only the name shown in Files.";
+"Chat apps" = "Chat apps";
+"Chat backup password" = "Chat backup password";
+"Chats are backed up from a computer where {0} is installed. They appear here after the first backup." = "Chats are backed up from a computer where {0} is installed. They appear here after the first backup.";
+"Chats are encrypted on the computer with the password you chose there. This phone keeps the key in secure storage." = "Chats are encrypted on the computer with the password you chose there. This phone keeps the key in secure storage.";
 "Check your backup" = "Check your backup";
 "Checked" = "Checked";
 "Checking Photos access…" = "Checking Photos access…";
@@ -355,6 +359,7 @@
 "Enter a whole number of gigabytes greater than zero." = "Enter a whole number of gigabytes greater than zero.";
 "Enter an opening limit" = "Enter an opening limit";
 "Enter share manually" = "Enter share manually";
+"Enter the chat backup password" = "Enter the chat backup password";
 "Enter the recovery secret saved separately from this backup." = "Enter the recovery secret saved separately from this backup.";
 "Enter the server and share separately, for example 192.168.1.10 and Family. The node stores your credentials securely and connects on your behalf." = "Enter the server and share separately, for example 192.168.1.10 and Family. The node stores your credentials securely and connects on your behalf.";
 "Enter your name before pairing." = "Enter your name before pairing.";
@@ -502,6 +507,7 @@
 "Kind" = "Kind";
 "LIFEDRIVE STATUS" = "LIFEDRIVE STATUS";
 "LIFEDRIVE UPDATE" = "LIFEDRIVE UPDATE";
+"LINE" = "LINE";
 "LO" = "LO";
 "Language" = "Language";
 "Last active {0} ago" = "Last active {0} ago";
@@ -555,6 +561,7 @@
 "Linux PC" = "Linux PC";
 "Linux or Mac: install Node.js 18 or later and run the command below." = "Linux or Mac: install Node.js 18 or later and run the command below.";
 "List view" = "List view";
+"Load earlier messages" = "Load earlier messages";
 "Loading" = "Loading";
 "Loading files for search…" = "Loading files for search…";
 "Loading folders…" = "Loading folders…";
@@ -620,6 +627,7 @@
 "Next page" = "Next page";
 "No backed-up files are listed in this folder." = "No backed-up files are listed in this folder.";
 "No backups listed" = "No backups listed";
+"No chats match “{0}”." = "No chats match “{0}”.";
 "No completed uploads in this browser." = "No completed uploads in this browser.";
 "No file ticket returned" = "No file ticket returned";
 "No files" = "No files";
@@ -637,6 +645,7 @@
 "No shared folders found. Enter the share name manually." = "No shared folders found. Enter the share name manually.";
 "No update offered by this node" = "No update offered by this node";
 "No {0} backups listed" = "No {0} backups listed";
+"No {0} chats backed up" = "No {0} chats backed up";
 "Nobody approved this device in time. Create a new invitation on a device you already use, then import it here." = "Nobody approved this device in time. Create a new invitation on a device you already use, then import it here.";
 "Node" = "Node";
 "Node address" = "Node address";
@@ -919,6 +928,7 @@
 "Search" = "Search";
 "Search again" = "Search again";
 "Search backup filenames" = "Search backup filenames";
+"Search chats" = "Search chats";
 "Search file contents" = "Search file contents";
 "Search is limited to the items returned by the node." = "Search is limited to the items returned by the node.";
 "Search keywords" = "Search keywords";
@@ -936,6 +946,7 @@
 "Select items" = "Select items";
 "Select items from one storage area." = "Select items from one storage area.";
 "Select page" = "Select page";
+"Selected chat apps appear on the Synced page with their backed-up chats." = "Selected chat apps appear on the Synced page with their backed-up chats.";
 "Send" = "Send";
 "Send files in your browser" = "Send files in your browser";
 "Send files to this LifeDrive. You can add files here; you cannot see what the drive already holds." = "Send files to this LePan. You can add files here; you cannot see what the drive already holds.";
@@ -1162,6 +1173,8 @@
 "This browser’s name" = "This browser’s name";
 "This browser’s pairing changed. Please try again." = "This browser’s pairing changed. Please try again.";
 "This browser’s session expired or was removed. Scan a new code with your phone to pair again." = "This browser’s session expired or was removed. Scan a new code with your phone to pair again.";
+"This chat backup file is damaged." = "This chat backup file is damaged.";
+"This chat backup uses a format this app does not support. Update LePan." = "This chat backup uses a format this app does not support. Update LePan.";
 "This code belongs to a different LifeDrive node." = "This code belongs to a different LePan node.";
 "This code expired. Show a new code in the browser." = "This code expired. Show a new code in the browser.";
 "This code expired. Show a new code." = "This code expired. Show a new code.";
@@ -1202,6 +1215,7 @@
 "This link has reached its limit." = "This link has reached its limit.";
 "This link is no longer available." = "This link is no longer available.";
 "This link no longer accepts this password" = "This link no longer accepts this password";
+"This month of the chat is not in the backup listing. Pull to refresh Synced devices." = "This month of the chat is not in the backup listing. Pull to refresh Synced devices.";
 "This part of LifeDrive could not be loaded. Check your connection and try again." = "This part of LifeDrive could not be loaded. Check your connection and try again.";
 "This phone" = "This phone";
 "This phone is not connected to a network." = "This phone is not connected to a network.";
@@ -1332,6 +1346,7 @@
 "Waiting to retry automatically…" = "Waiting to retry automatically…";
 "Waiting to start…" = "Waiting to start…";
 "Waiting to upload…" = "Waiting to upload…";
+"WeChat" = "WeChat";
 "Weekly" = "Weekly";
 "Where should it go?" = "Where should it go?";
 "Where your files live" = "Where your files live";
@@ -1364,6 +1379,15 @@
 "Your share links could not be loaded." = "Your share links could not be loaded.";
 "Your uploads are stored on LifeDrive" = "Your uploads are stored on LePan";
 "ZIP" = "ZIP";
+"[Call]" = "[Call]";
+"[Contact card]" = "[Contact card]";
+"[Location]" = "[Location]";
+"[Message]" = "[Message]";
+"[Photo]" = "[Photo]";
+"[Shared item]" = "[Shared item]";
+"[Sticker]" = "[Sticker]";
+"[Video]" = "[Video]";
+"[Voice message]" = "[Voice message]";
 "a removed link" = "a removed link";
 "active" = "active";
 "approved" = "approved";

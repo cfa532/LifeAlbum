@@ -8,6 +8,7 @@ struct SettingsView: View {
     @State private var filesBusy = true
     @State private var filesError: String?
     @State private var showingFilesInfo = false
+    @AppStorage(ChatApp.selectionKey) private var chatApps = ""
     /// Renewed each time the page appears, so the form is rebuilt scrolled to
     /// the top -- large title included -- instead of where it was left.
     @State private var formID = UUID()
@@ -93,6 +94,24 @@ struct SettingsView: View {
                     NavigationLink(L("Auto sync")) {
                         AutoSyncView(sync: model.autoSync, nodeID: identity.nodeID)
                     }
+                }
+            }
+
+            if model.identity?.household != nil {
+                Section {
+                    ForEach(ChatApp.allCases) { app in
+                        Toggle(app.name, isOn: Binding(
+                            get: { ChatApp.selected(chatApps).contains(app) },
+                            set: { on in
+                                var apps = ChatApp.selected(chatApps)
+                                if on { apps.append(app) } else { apps.removeAll { $0 == app } }
+                                chatApps = ChatApp.storing(apps)
+                            }))
+                    }
+                } header: {
+                    Text(L("Chat apps"))
+                } footer: {
+                    Text(L("Selected chat apps appear on the Synced page with their backed-up chats."))
                 }
             }
 

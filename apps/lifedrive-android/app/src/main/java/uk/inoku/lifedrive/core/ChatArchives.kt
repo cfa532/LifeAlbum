@@ -1,0 +1,164 @@
+package uk.inoku.lifedrive.core
+
+import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.security.KeyStore
+import java.time.OffsetDateTime
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.PBEKeySpec
+import javax.crypto.spec.SecretKeySpec
+
+/** A chat app whose history is backed up from a computer. [folder] is the persisted folder name. */
+enum class ChatApp(val folder: String) {
+    WeChat("WeChat"), Line("LINE");
+
+    val label get() = when (this) { WeChat -> L("WeChat"); Line -> L("LINE") }
+
+    companion object {
+        fun byFolder(name: String) = entries.firstOrNull { it.folder == name }
+        /** Settings → Chat apps; the choice belongs to this phone, like the Auto sync switches. */
+        fun selected(context: Context): List<ChatApp> {
+            val stored = context.getSharedPreferences("chat-apps", Context.MODE_PRIVATE).getStringSet("selected", emptySet()).orEmpty()
+            return entries.filter { it.folder in stored }
+        }
+        fun setSelected(context: Context, app: ChatApp, on: Boolean) {
+            val prefs = context.getSharedPreferences("chat-apps", Context.MODE_PRIVATE)
+            val stored = prefs.getStringSet("selected", emptySet()).orEmpty().toMutableSet()
+            if (on) stored += app.folder else stored -= app.folder
+            prefs.edit().putStringSet("selected", stored).apply()
+        }
+    }
+}
+
+/** `/<device>/<App>/<account>/` with its key.json and index.json.enc (docs/LIFEDRIVE_WECHAT_INGESTER.md §8a). */
+data class ChatArchive(val path: String, val keyFile: DriveObject, val index: DriveObject)
+
+data class ChatSummary(val id: String, val name: String, val isRoom: Boolean, val lastTime: OffsetDateTime?,
+                       val lastPreview: String, val messages: Int, val months: List<String>, val archive: ChatArchive)
+
+data class ChatMessage(val time: OffsetDateTime?, val fromMe: Boolean, val sender: String, val type: Int, val text: String) {
+    /** Message bodies the ingester keeps as raw XML (calls, locations, contact cards) are named rather than shown. */
+    val display get() = when (type) {
+        1 -> text
+        3 -> L("[Photo]")
+        34 -> L("[Voice message]")
+        43 -> L("[Video]")
+        47 -> L("[Sticker]")
+        49 -> text.ifEmpty { L("[Shared item]") }
+        50 -> L("[Call]")
+        48 -> L("[Location]")
+        42 -> L("[Contact card]")
+        else -> text.ifEmpty { L("[Message]") }
+    }
+}
+
+object ChatArchives {
+    fun archives(app: ChatApp, objects: List<DriveObject>): List<ChatArchive> {
+        val keys = mutableMapOf<String, DriveObject>(); val indexes = mutableMapOf<String, DriveObject>()
+        for (item in objects) {
+            if (item.folder) continue
+            val parts = item.path.split('/')
+            if (parts.size != 5 || parts[0].isNotEmpty() || parts[2] != app.folder) continue
+            when (parts[4]) { "key.json" -> keys[item.parent] = item; "index.json.enc" -> indexes[item.parent] = item }
+        }
+        return indexes.mapNotNull { (path, index) -> keys[path]?.let { ChatArchive(path, it, index) } }.sortedBy { it.path }
+    }
+
+    suspend fun read(client: DriveClient, item: DriveObject): ByteArray =
+        ByteArrayOutputStream().also { client.downloadTo(item, it) }.toByteArray()
+
+    fun summaries(json: ByteArray, archive: ChatArchive): List<ChatSummary> {
+        val list = JSONObject(json.toString(Charsets.UTF_8)).getJSONArray("conversations")
+        return (0 until list.length()).map { i ->
+            val c = list.getJSONObject(i)
+            val months = c.optJSONArray("months")?.let { m -> (0 until m.length()).map { m.getString(it) } }.orEmpty().sortedDescending()
+            ChatSummary(c.getString("id"), c.getString("name"), c.optBoolean("is_room"), date(c.optString("last_time")),
+                c.optString("last_preview"), c.optInt("messages"), months, archive)
+        }
+    }
+
+    /** The month file's path relative to its archive, which is also its associated data. */
+    fun monthName(chat: ChatSummary, month: String) = "chats/${chat.id}/$month.json"
+
+    fun messages(json: ByteArray): List<ChatMessage> {
+        val list = JSONObject(json.toString(Charsets.UTF_8)).getJSONArray("messages")
+        return (0 until list.length()).map { i ->
+            val m = list.getJSONObject(i)
+            ChatMessage(date(m.optString("time")), m.optBoolean("from_me"), m.optString("sender"), m.optInt("type", 1), m.optString("text"))
+        }
+    }
+
+    private fun date(text: String) = runCatching { OffsetDateTime.parse(text) }.getOrNull()
+}
+
+/** Chats are encrypted on the computer with a key derived from the chat-backup password (§8a). */
+object ChatCrypto {
+    private val magic = "LPC1".toByteArray()
+    private val checkText = "lepan chat archive".toByteArray()
+
+    class KeyFile(val iterations: Int, val salt: String, val check: String)
+
+    fun keyFile(json: ByteArray): KeyFile {
+        val o = JSONObject(json.toString(Charsets.UTF_8))
+        val salt = o.optString("salt")
+        check(o.optInt("version") == 1 && o.optString("kdf") == "pbkdf2-sha256" && o.optInt("iterations") >= 100_000 &&
+            runCatching { Base64.decode(salt, Base64.DEFAULT).size >= 16 }.getOrDefault(false)) {
+            L("This chat backup uses a format this app does not support. Update LePan.")
+        }
+        return KeyFile(o.getInt("iterations"), salt, o.getString("check"))
+    }
+
+    /** Derives and checks the key; null means the password is wrong. Slow: call off the main thread. */
+    fun key(password: String, file: KeyFile): ByteArray? {
+        val spec = PBEKeySpec(password.toCharArray(), Base64.decode(file.salt, Base64.DEFAULT), file.iterations, 256)
+        val key = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+        spec.clearPassword()
+        val check = runCatching { open(Base64.decode(file.check, Base64.DEFAULT), "key-check", key) }.getOrNull()
+        return if (check != null && check.contentEquals(checkText)) key else null
+    }
+
+    /** `"LPC1" ‖ nonce ‖ ciphertext ‖ tag`, bound to the file's relative name. */
+    fun open(data: ByteArray, name: String, key: ByteArray): ByteArray {
+        check(data.size > magic.size + 28 && data.copyOfRange(0, magic.size).contentEquals(magic)) { L("This chat backup file is damaged.") }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, data, magic.size, 12))
+        cipher.updateAAD(name.toByteArray())
+        return try { cipher.doFinal(data, magic.size + 12, data.size - magic.size - 12) }
+        catch (e: Exception) { throw IllegalStateException(L("This chat backup file is damaged.")) }
+    }
+}
+
+/** Derived chat keys, one per archive salt; only Keystore ciphertext enters preferences. */
+class ChatKeyStore(context: Context) {
+    private val prefs = context.getSharedPreferences("chat-keys", Context.MODE_PRIVATE)
+    private fun wrapping(): SecretKey {
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (store.getKey("lifedrive.chat-keys.v1", null) as? SecretKey)?.let { return it }
+        return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
+            init(KeyGenParameterSpec.Builder("lifedrive.chat-keys.v1", KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build())
+        }.generateKey()
+    }
+    @Synchronized fun load(salt: String): ByteArray? {
+        val bytes = prefs.getString(salt, null)?.let { Base64.decode(it, Base64.NO_WRAP) } ?: return null
+        return runCatching {
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, wrapping(), GCMParameterSpec(128, bytes.copyOfRange(0, 12)))
+            cipher.updateAAD(salt.toByteArray())
+            cipher.doFinal(bytes.copyOfRange(12, bytes.size))
+        }.getOrNull()
+    }
+    @Synchronized fun save(salt: String, key: ByteArray) {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding"); cipher.init(Cipher.ENCRYPT_MODE, wrapping()); cipher.updateAAD(salt.toByteArray())
+        prefs.edit().putString(salt, Base64.encodeToString(cipher.iv + cipher.doFinal(key), Base64.NO_WRAP)).apply()
+    }
+    @Synchronized fun forget() { prefs.edit().clear().commit() }
+}

@@ -384,6 +384,7 @@ class AppModel(val context: Context) {
     }
     suspend fun forget() {
         removeThisDeviceFromNode()
+        ChatKeyStore(context).forget()
         discardPreview()
         generation++; revision++
         refreshJob?.cancel(); refreshJob = null; refreshInFlight = false; refreshing = false

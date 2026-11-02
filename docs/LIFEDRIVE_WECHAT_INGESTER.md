@@ -271,6 +271,66 @@ baked into this design:
    originals; agentic computer-use can drive the same sweep when a Mac is linked.
 6. **Cloud-node tier** with the client-side-encryption design from §5 —
    remaining.
+7. **Encrypted chat archive in the user's backup area** (format below) — the
+   native apps read it; the ingester does not write it yet. Writing it moves
+   extraction to the computer: `push` uploads only the encrypted archive, so the
+   node no longer receives WeChat database keys or plaintext.
+
+## 8a. Chat archive format read by the apps
+
+Settings → Chat apps (WeChat, LINE) chooses which chat apps appear on the
+Synced page. Each archive is ordinary backup-area content, so it is listed,
+shared, trashed and pinned like any other backup:
+
+```text
+/<device folder>/<App>/<account>/key.json
+/<device folder>/<App>/<account>/index.json.enc
+/<device folder>/<App>/<account>/chats/<conversation id>/<YYYY-MM>.json.enc
+```
+
+`<App>` is the persisted folder name `WeChat` or `LINE` (never localized);
+`<device folder>` is the computer's top-level backup folder. An app may have
+several accounts and several computers; the chat list merges every archive it
+finds. `<account>` and `<conversation id>` must not reveal names (use hashes).
+
+**Encryption (required).** Chats are encrypted on the computer with a key
+derived from a chat-backup password the user chooses; the node only ever
+stores ciphertext. Each phone asks for the password once per archive and keeps
+the derived key in its keychain.
+
+- `key.json` (plaintext): `{"version": 1, "kdf": "pbkdf2-sha256",
+  "iterations": 600000, "salt": "<base64, 16+ bytes>", "check": "<base64>"}`.
+  The key is PBKDF2-HMAC-SHA256(password, salt, iterations, 32 bytes).
+  `check` is the encrypted-file layout below for the plaintext
+  `lepan chat archive` with associated data `key-check`; a phone that cannot
+  open it reports a wrong password.
+- Every `.enc` file is `"LPC1" ‖ nonce (12 bytes) ‖ AES-256-GCM ciphertext ‖
+  tag (16 bytes)`, with a fresh random nonce per file. The associated data is
+  the file's path relative to the account folder without `.enc`
+  (`index.json`, `chats/<id>/<YYYY-MM>.json`), so files cannot be swapped.
+- Attachments stored for chats follow the same rule; they are not given public
+  `lepan.org/ipfs` links.
+
+Decrypted `index.json`:
+
+```json
+{
+  "version": 1,
+  "app": "WeChat",
+  "account": "wxid_…",
+  "updated_at": "2026-11-02T19:10:47+08:00",
+  "conversations": [
+    {"id": "<hex>", "name": "Display name", "is_room": false,
+     "last_time": "2026-11-02T18:55:00+08:00", "last_preview": "text",
+     "messages": 1234, "months": ["2026-11", "2026-10"]}
+  ]
+}
+```
+
+A decrypted month file is `{"messages": [...]}` in time order, each message in the
+manifest shape `{"time", "from_me", "sender", "type", "sub_type", "text"}`.
+`months` lists the files that exist; the app opens the newest and loads
+earlier months on demand. Times are RFC 3339.
 
 ## 9. Open questions
 

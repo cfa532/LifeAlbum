@@ -540,6 +540,7 @@ final class AppModel: ObservableObject {
         }
         if removeAccessFirst { await removeThisDeviceFromNode() }
         await autoSync.forget()
+        ChatKeyStore.forget()
         uploadWorker?.cancel()
         uploadBackground.finish(success: false)
         uploadBackgroundRequested = false

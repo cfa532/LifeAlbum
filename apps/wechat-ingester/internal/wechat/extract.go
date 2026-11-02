@@ -92,7 +92,21 @@ func decryptWithMap(src, dst string, keys map[string][]byte) error {
 	return db.DecryptToFile(src, dst, k)
 }
 
-// Extract decrypts contact.db + every message_*.db under dbDir with the salt->key
+// isMessageShard reports whether base is message_<N>.db.
+func isMessageShard(base string) bool {
+	n := strings.TrimSuffix(strings.TrimPrefix(base, "message_"), ".db")
+	if n == "" || len(n) == len(base) {
+		return false
+	}
+	for _, c := range n {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// Extract decrypts contact.db + every message_<N>.db under dbDir with the salt->key
 // map, writes per-conversation manifests to archiveRoot, and for each
 // conversation enumerates its downloaded media from disk (decoding image .dat
 // with img) into the manifest's media gallery. owner is the account wxid for
@@ -131,7 +145,10 @@ func Extract(dbDir, msgDir string, keys map[string][]byte, owner, archiveRoot st
 
 	for _, src := range msgDbs {
 		base := filepath.Base(src)
-		if strings.Contains(base, "fts") {
+		// Only the numbered shards hold Msg_<md5> tables; message_fts.db and
+		// message_resource.db share the prefix and are not read (and may have
+		// no key in the map).
+		if !isMessageShard(base) {
 			continue
 		}
 		dst := filepath.Join(work, base)

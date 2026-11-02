@@ -1,0 +1,204 @@
+# LifeDrive WeChat ingester + off-site reachability + hosting tiers
+
+Status: design. The decrypt/extract core is prototyped and verified on a live
+WeChat 4.1.x account (below). Transport, deployment tiers, and pricing are
+designed here, not yet built. Nothing in this design runs a live node sync.
+
+This is a **product feature**, not a one-off backup: let a LifeDrive/LePan user
+preserve their WeChat history — conversation text plus attachments — into their
+own LePan drive, where attachments survive WeChat's own cleanup as durable
+links. It drove two adjacent designs: how a node is reachable off-site over
+HTTPS, and how we host the node for users who can't self-host.
+
+## 1. What is proven (prototype)
+
+Verified on a real account (`wxid_oh2a7t0mcwo12`, WeChat 4.1.13/4.1.15 on macOS
+Sequoia), entirely on the user's own machine:
+
+- **Key extraction**: the SQLCipher key is not recoverable from disk; it lives
+  in WeChat's running process. `wxkey` (the maintained successor to the
+  now-removed `chatlog`) extracts it via a re-signed shadow WeChat + PBKDF
+  breakpoint. Requires a one-time SIP-disable on macOS. Keys are per-DB, mapped
+  by each DB's salt in `~/.config/wxcli/config.json`.
+- **Decryption**: SQLCipher-4 (AES-256-CBC per 4096-byte page, salt in the
+  page-1 header). Reimplemented in Go stdlib (`apps/wechat-ingester`,
+  `DecryptToFile`), verified byte-for-byte against `sqlcipher` 4.5.6.
+- **Extraction**: 218 conversations, ~209k messages. ZSTD `message_content`
+  decoded (CJK intact), senders resolved via `Name2Id` rowid + contact display
+  names, self-messages detected, `Msg_<md5(talker)>` tables matched to contacts
+  and unioned across `message_0.db` + `message_1.db`. Reference in
+  `apps/wechat-ingester/reference/extract_wechat4.py`.
+
+Confirmed WeChat 4.x schema is documented in the ingester README.
+
+## 2. Architecture
+
+```
+┌─ user's computer (where WeChat runs) ─┐        ┌─ LePan node (gen8 or cloud) ─┐
+│  wxkey: extract per-DB keys           │        │  ingester:                   │
+│  (one-time SIP-off on macOS)          │ HTTPS  │   decrypt → extract          │
+│  stage encrypted DBs + keys  ─────────┼────────┼→  → back up attachments to   │
+│                                       │ domain │     LePan (IPFS CID)         │
+└───────────────────────────────────────┘        │   → write conversation      │
+                                                  │     manifests to the drive  │
+                                                  └──────────────────────────────┘
+```
+
+- **Capture stays on the computer.** The key only exists in WeChat's live
+  process, which runs on the user's Mac/PC, not the node. So key extraction is
+  always client-side. macOS needs a one-time SIP-off; **Windows needs no system
+  change** (ordinary same-user process read), so Windows is the layman capture
+  platform and macOS the power-user one.
+- **Transport**: the computer reaches the node **by domain over HTTPS** (§4) and
+  ships the encrypted DBs + per-DB keys.
+- **Ingester runs on the node** (explicit requirement). It decrypts, extracts,
+  backs up attachments, and writes the archive to the owner's drive.
+- **Attachment backup = durable LePan link.** LePan files are IPFS
+  content-addressed, so each attachment is added to the drive and referenced by
+  `https://lepan.org/ipfs/<cid>?name=<file>&n=<node-id>` — no server round-trip
+  to mint the link (see `LIFEDRIVE_SHARED_LINKS.md`,
+  `apps/lifedrive-server/ipfs_entries.go`). Implemented behind
+  `internal/lepan.Backend`; each manifest `MediaEntry` carries
+  `cid, lepan_url, backup_status (pending|backed_up|missing)` with the local
+  copy retained until backed up.
+- **Image `.dat`** files are the keyed V1/V2 format on 4.1.x; decoding them to
+  real images needs the image key (`wxkey image-key`). `msg/file` and
+  `msg/video` are already plaintext and back up directly.
+
+### Trust note on "ingester on node"
+
+Running the ingester on the node means the **decryption keys and raw DBs travel
+to the node** and are processed there. Acceptable when the node is the owner's
+own trusted machine. The alternative — decrypt/extract on the computer and
+upload only the finished archive + media — keeps keys off the node. This choice
+becomes critical for cloud nodes (§5).
+
+## 3. Why off-site reachability is hard (measured)
+
+- **Leither has no TLS.** A node cannot serve HTTPS itself (`SystemVars.json`
+  exposes only `ServicePort`). TLS must be terminated in front of Leither.
+- **Many home ISPs filter 80/443.** Measured: gen8 (China Telecom) has 80 and
+  443 filtered; only high ports pass. This rules out ACME HTTP-01 and
+  TLS-ALPN-01 on gen8, so the node cannot obtain its own cert there.
+- Browsers need a secure origin for the Ed25519 WebCrypto auth, so HTTP-only is
+  not a long-term option for the web client (native clients are unaffected).
+
+See `LIFEDRIVE_UNIVERSAL_APP_AND_HTTPS.md` and `LIFEDRIVE_REACHING_A_NODE.md`.
+
+## 4. Reachability / HTTPS transport options
+
+All give the client a stable HTTPS hostname for the node; TLS terminates at the
+edge/tunnel, never on Leither.
+
+1. **Cloudflare Tunnel (`cloudflared`) — best for a filtered/CGNAT home node.**
+   Outbound connection from the node to Cloudflare: **no open inbound port, no
+   port-forward**, immune to the 443 filter. Real HTTPS on a hostname; traffic
+   rides the tunnel to Leither's HTTP port. New capability (the repo has no
+   tunnel/relay today).
+2. **Cloudflare-proxied DNS record → HTTP origin on a high port** (the model in
+   `LIFEDRIVE_UNIVERSAL_APP_AND_HTTPS.md`). Needs one router forward of an
+   obscure Cloudflare-allowed port the ISP passes (e.g. 2052; not 8080/8880).
+3. **Own ACME cert via `setup-photo-https.sh`** — real per-node cert, but only
+   on nodes whose ISP allows inbound 443 (e.g. minipc; not gen8).
+
+Capacity for LePan-issued names: plain DNS records are limited to **1,000 per
+zone** (free, post-Sept-2024), with **unlimited zones** — thousands of nodes,
+~$0. A **wildcard + node-id routing** (the existing gateway design) removes the
+per-zone cap entirely if ever needed. The **100** free "custom hostnames"
+(Cloudflare for SaaS, then $0.10/hostname/mo) applies only to terminating SSL on
+*users' own* domains under our account — a different, cost-bearing mechanism.
+
+## 5. Deployment models
+
+### A. Self-hosted household node
+
+User owns the device at home. Hardest for laymen: installing the node and, with
+transport option 2, configuring port-forwarding. Transport option 1 (tunnel)
+removes the port-forward, which is the main friction.
+
+### B. Cloud node (hosted by LePan) — new paid tier
+
+LePan runs the user's Leither node in the cloud. **No home device, no
+port-forward, clean public TLS** (open 443), so §3's constraints vanish and the
+node gets a `<node>.lepan.org` name trivially. This is the lowest-friction
+option for non-technical users and the natural home for the WeChat ingester
+(runs on the cloud node; the user's computer ships DBs + keys to it).
+
+**Privacy is the design question, not a given.** "Keep data private" on a cloud
+node is only as true as the encryption story, because the user's drive — and, if
+the ingester runs there, their WeChat keys and decrypted chats — sit on
+LePan-operated infrastructure. IPFS/MiMei content is addressed by hash, not
+encrypted at rest by default, so the operator can technically read it unless:
+
+- the drive is **encrypted with a key only the user holds** (client-side
+  encryption), and
+- WeChat keys are **used transiently and never persisted** on the cloud node
+  (or decryption is done client-side and only ciphertext is uploaded).
+
+Until there is a client-side-encryption design, a cloud node should be described
+honestly as *hosted*, not *zero-knowledge*. Recommended direction: decrypt/extract
+on the user's computer, upload only an **archive encrypted to the user's key**,
+so the cloud node stores ciphertext it cannot read — this contradicts
+"ingester on node" for the cloud tier, so the two tiers may legitimately differ
+(node-side ingest for a trusted home node; client-side ingest + encrypted upload
+for the cloud tier).
+
+## 6. Pricing tiers (consolidated)
+
+| Tier | What | Cost to us | Suggested price |
+|---|---|---|---|
+| **BYO** (bring-your-own) | User's own domain on their own Cloudflare + own tunnel; self-hosted node | $0 | **Free** |
+| **Managed name** | LePan-issued `<node>.lepan.org` + managed tunnel token; self-hosted node | ~$0 | **$9.99/yr or $19.99 lifetime** (selling convenience; lifetime safe) |
+| **Managed SSL on your domain** (optional, later) | User's own domain, SSL terminated under our account (Cloudflare for SaaS) | $0.10/hostname/mo past 100 | annual only (recurring cost) |
+| **Cloud node** | LePan-hosted node; no device, no port-forward | hosting + storage | subscription (covers real infra); premium for the private-by-encryption variant |
+
+BYO stays free *and* free to us (it runs on the user's own Cloudflare account).
+The scarce/cost-bearing paths are managed-SSL-on-user-domain and cloud hosting —
+price those to cover cost; price managed-name purely as margin.
+
+## 7. Legal posture
+
+Tencent's Jan-2026 DMCA wave (§1201 anti-circumvention) removed the major WeChat
+export/decrypt tools, including `chatlog`, and GitHub blocks forks. Implications
+baked into this design:
+
+- The ingester contains **no key-cracking**; it decrypts with a key the *user*
+  supplies, and key extraction is delegated to the external `wxkey`. The
+  circumvention step stays out of our tree.
+- This is a **user-run, own-data** feature, not a bundled one-click. Keep
+  `wechat-ingester` in the **private** repo; do not ship circumvention in the
+  public installer.
+- Legal declarations (e.g. store export-compliance) are the owner's to make.
+
+## 8. Phasing
+
+1. **Transport**: implement Cloudflare Tunnel support (option 1) + a node
+   `transport` config mode (`byo` | `managed`), licence check stubbed.
+2. **Node ingest endpoint**: accept staged encrypted DBs + keys over the
+   authenticated household transport; run the ingester; write manifests.
+3. **LePan backend**: wire `lepan.Backend` to the chunked upload API →
+   `FilesStat` CID → `lepan_url`; image-key decode for `.dat`.
+4. **Go port** of the extractor (needs `klauspost/compress/zstd` on a networked
+   build; mirrors the verified Python reference).
+5. **Cloud-node tier** with the client-side-encryption design from §5.
+
+## 9. Open questions
+
+- Node-side ingest (keys to node) vs client-side ingest + encrypted upload —
+  likely split by tier (home vs cloud).
+- Client-side-encryption design for the cloud node (what the operator can read).
+- Windows capture path (layman): package the key step without a system change.
+- Where the archive lives in the drive tree, and how the LePan web/iOS client
+  browses a WeChat conversation (new view vs generic Files).
+
+## References
+
+- `apps/wechat-ingester/README.md` — implementation + confirmed 4.x schema
+- `LIFEDRIVE_SHARED_LINKS.md`, `apps/lifedrive-server/ipfs_entries.go`,
+  `upload_entries.go` — IPFS links + upload API
+- `LIFEDRIVE_UNIVERSAL_APP_AND_HTTPS.md`, `LIFEDRIVE_REACHING_A_NODE.md` —
+  reachability + HTTPS constraints
+- `LIFEDRIVE_OWN_DOMAIN_PHOTO_BACKUP.md`, `apps/lifedrive-identity/` — ACME
+  own-cert path (option 3)
+- Superseded: `LIFEDRIVE_WECHAT_SYNC.md` (the earlier iOS Files-provider attempt,
+  closed 2026-09-10)

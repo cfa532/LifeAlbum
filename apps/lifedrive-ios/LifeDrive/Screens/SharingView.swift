@@ -18,6 +18,8 @@ struct SharingView: View {
     @State private var discarding: PendingDelivery?
     @State private var revoking: ShareRecord?
     @State private var rowHeight: CGFloat = 0
+    /// The first load of the links, shown for at most six seconds.
+    @State private var loadingLinks = false
 
     var body: some View {
         List {
@@ -50,7 +52,15 @@ struct SharingView: View {
         .refreshable { await model.refresh(); await model.loadShares() }
         // Keyed to the identity, as Android is: at launch this screen can appear before
         // the pairing is restored, when there is no client yet and the load returns.
-        .task(id: model.identity?.cacheIdentity) { await model.loadShares(automatically: true) }
+        .task(id: model.identity?.cacheIdentity) {
+            loadingLinks = true
+            // A slow node keeps loading past six seconds, but the spinner goes.
+            let cap = Task { try await Task.sleep(for: .seconds(6)); loadingLinks = false }
+            await model.loadShares(automatically: true)
+            cap.cancel()
+            // A newer identity's load owns the spinner now.
+            if !Task.isCancelled { loadingLinks = false }
+        }
         .sheet(isPresented: $composingUploadLink) {
             NavigationStack { ShareComposerView(object: nil, destination: nil) }
         }
@@ -174,7 +184,11 @@ struct SharingView: View {
         Section {
             linkList(model.shares.filter { !$0.isUploadLink })
             if !model.shares.contains(where: { !$0.isUploadLink }) {
-                Text(L("No links yet"))
+                if loadingLinks {
+                    ProgressView().frame(maxWidth: .infinity).accessibilityLabel(L("Loading"))
+                } else {
+                    Text(L("No links yet"))
+                }
             }
         } header: {
             Text(L("Links you shared"))

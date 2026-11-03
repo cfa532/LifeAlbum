@@ -684,11 +684,13 @@ class AppModel(val context: Context) {
             }
         }
     }
-    fun loadSharing(automatically: Boolean = false) {
-        if (identity == null) return
+    /** Returns the links' load, so the Sharing screen can show a spinner while it runs. */
+    fun loadSharing(automatically: Boolean = false): Job? {
+        if (identity == null) return null
         val expected = generation; val c = client()
-        work(reportFailure = !automatically) { val result = withContext(Dispatchers.IO) { c.call("share_list") }; if (expected == generation) shares = result.rows("shares") }
+        val links = work(reportFailure = !automatically) { val result = withContext(Dispatchers.IO) { c.call("share_list") }; if (expected == generation) shares = result.rows("shares") }
         work(reportFailure = !automatically) { val result = withContext(Dispatchers.IO) { c.call("pending_list") }; if (expected == generation) deliveries = result.rows("deliveries") }
+        return links
     }
     /**
      * Watches for the approval request a device invitation brings, whatever

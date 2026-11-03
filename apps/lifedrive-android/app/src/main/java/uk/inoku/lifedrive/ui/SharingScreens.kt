@@ -46,7 +46,13 @@ import java.time.Instant
     }
     var revoke by remember { mutableStateOf<JSONObject?>(null) }; var discard by remember { mutableStateOf<JSONObject?>(null) }
     var keep by remember { mutableStateOf<JSONObject?>(null) }; var compose by remember { mutableStateOf(false) }
-    LaunchedEffect(model.identity?.scope) { model.loadSharing(automatically = true) }
+    // The first load of the links, shown for at most six seconds, as on iOS. A slow node
+    // keeps loading past that, but the spinner goes.
+    var loadingLinks by remember { mutableStateOf(false) }
+    LaunchedEffect(model.identity?.scope) {
+        loadingLinks = true
+        try { withTimeoutOrNull(6_000) { model.loadSharing(automatically = true)?.join() } } finally { loadingLinks = false }
+    }
     fun operate(op: String, values: Map<String, String>) = model.exclusive { withContext(Dispatchers.IO) { model.client().call(op, values) }; model.loadSharing(); model.refresh() }
     val requests = model.shares.filter { it.optString("kind") == "upload" }
     val shared = model.shares.filter { it.optString("kind") != "upload" }
@@ -80,7 +86,10 @@ import java.time.Instant
             }
             InsetSection(L("Links you shared")) {
                 LinkList(model, shared) { revoke = it }
-                if (shared.isEmpty()) SettingsListRow(L("No links yet"))
+                if (shared.isEmpty()) {
+                    if (loadingLinks) Box(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) }
+                    else SettingsListRow(L("No links yet"))
+                }
             }
         } }
     }

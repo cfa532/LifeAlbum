@@ -83,6 +83,12 @@ type catalogIndex struct {
 	counts                    map[string]int               // CID -> referencing objects and deliveries
 	deliveries                map[string]catalogDelivery
 	receipts                  map[string]catalogReceipt
+	// The revision of each area's last visible change. List cursors check it
+	// instead of the catalog revision, so an upload into backups no longer
+	// restarts a Files listing. An area unchanged since loading reports the
+	// revision the index was loaded at.
+	areaRevision   map[string]uint64
+	loadedRevision uint64
 }
 
 type userCatalog struct {
@@ -451,7 +457,8 @@ func catalogMeta(rt *runtime, h string) (map[string]string, error) {
 
 func (rt *runtime) loadCatalogIndex(uc *userCatalog, sid, h string) (*catalogIndex, error) {
 	ix := &catalogIndex{objects: map[string]*catalogObject{}, children: map[string]map[string]string{},
-		counts: map[string]int{}, deliveries: map[string]catalogDelivery{}, receipts: map[string]catalogReceipt{}}
+		counts: map[string]int{}, deliveries: map[string]catalogDelivery{}, receipts: map[string]catalogReceipt{},
+		areaRevision: map[string]uint64{}}
 	meta, err := catalogMeta(rt, h)
 	if err != nil {
 		return nil, err
@@ -536,6 +543,7 @@ func (rt *runtime) loadCatalogIndex(uc *userCatalog, sid, h string) (*catalogInd
 	if err := rt.reconcileCatalogRefs(uc, sid, ix); err != nil {
 		return nil, err
 	}
+	ix.loadedRevision = ix.revision
 	return ix, nil
 }
 
@@ -647,8 +655,9 @@ func (rt *runtime) readCatalog(u *user, fn func(ix *catalogIndex) error) error {
 	return errors.New("catalog unavailable; retry")
 }
 
-// Cursors include the catalog revision. A changed catalog requires restarting
-// the read; pages from different revisions are never combined.
+// Cursors include the listed area's revision. A change in that area requires
+// restarting the read; pages from different revisions are never combined.
+// Changes in another area, or receipts alone, leave the listing valid.
 type catalogFrame struct{ ID, After string }
 type catalogCursor struct {
 	Revision uint64
@@ -661,15 +670,23 @@ func cursorEncode(v catalogCursor) string {
 	return base64.RawURLEncoding.EncodeToString([]byte(catalogJSON(v)))
 }
 
-func (ix *catalogIndex) cursor(raw, scope string, queue []string) (catalogCursor, error) {
+func (ix *catalogIndex) areaRev(area string) uint64 {
+	if rev, ok := ix.areaRevision[area]; ok {
+		return rev
+	}
+	return ix.loadedRevision
+}
+
+func (ix *catalogIndex) cursor(raw, scope, area string, queue []string) (catalogCursor, error) {
 	frames := []catalogFrame{}
 	for _, id := range queue {
 		frames = append(frames, catalogFrame{ID: id})
 	}
-	v := catalogCursor{Revision: ix.revision, Scope: scope, Queue: frames}
+	revision := ix.areaRev(area)
+	v := catalogCursor{Revision: revision, Scope: scope, Queue: frames}
 	if raw != "" {
 		b, err := base64.RawURLEncoding.DecodeString(raw)
-		if err != nil || len(b) > 65536 || json.Unmarshal(b, &v) != nil || v.Scope != scope || v.Revision != ix.revision {
+		if err != nil || len(b) > 65536 || json.Unmarshal(b, &v) != nil || v.Scope != scope || v.Revision != revision {
 			return v, errors.New("catalog_cursor_changed: restart listing")
 		}
 	}

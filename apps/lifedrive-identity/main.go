@@ -258,6 +258,13 @@ func start(path string, issue bool, reviewName string, recoveryUser ...string) e
 	if cfg.StateDir == "" || cfg.LeitherRoot == "" || cfg.LeitherBinary == "" || cfg.NodeID == "" || cfg.AppID == "" || cfg.Listen == "" {
 		return errors.New("incomplete identity configuration")
 	}
+	// Use the Leither actually running for this node, not the paths saved
+	// when the node was configured. The state directory stays as configured:
+	// it is this service's own data, and following a moved root to a
+	// different directory could start an empty household.
+	if err = discoverLeither(&cfg); err != nil {
+		return err
+	}
 	if err = os.MkdirAll(cfg.StateDir, 0700); err != nil {
 		return err
 	}

@@ -2252,8 +2252,6 @@ struct TrashView: View {
             }
         }
         .disabled(model.busy)
-        // As in a folder: its own bar above the floating tabs, not a bottomBar toolbar.
-        .safeAreaInset(edge: .bottom) { selectionBar }
         .onChange(of: items.map(\.id)) { _, ids in chosen.formIntersection(ids) }
         .quickLookPreview($previewing)
         .fullScreenCover(item: $viewing, onDismiss: {
@@ -2277,53 +2275,11 @@ struct TrashView: View {
             }
             .presentationBackground(.clear)
         }
-        .navigationTitle(title)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                if emptying {
-                    ProgressView().accessibilityLabel(L("Emptying {0}", title))
-                } else {
-                    Button(L("Empty Trash"), role: .destructive) {
-                        confirmedItems = items
-                        deletingSelection = false
-                        confirmingEmpty = true
-                    }
-                    .disabled(items.isEmpty || model.busy || selecting)
-                }
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    // A submenu, as in the Files menu.
-                    Menu {
-                        ForEach(AppModel.SortOrder.allCases) { order in
-                            Button {
-                                model.chooseSort(order, for: "/", area: area, deleted: true)
-                            } label: {
-                                HStack {
-                                    Text(L(order.title))
-                                    Spacer()
-                                    if sortPreference.order == order {
-                                        Image(systemName: sortPreference.ascending ? "arrow.up" : "arrow.down")
-                                    }
-                                }
-                            }
-                        }
-                    } label: {
-                        Label(L("Sort"), systemImage: "arrow.up.arrow.down")
-                    }
-                    Divider()
-                    Button { gridView.toggle() } label: {
-                        Label(gridView ? L("List view") : L("Grid view"),
-                              systemImage: gridView ? "list.bullet" : "square.grid.2x2")
-                    }
-                    Button { selecting = true } label: { Label(L("Select"), systemImage: "checkmark.square") }
-                        .disabled(items.isEmpty)
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                        .accessibilityLabel(L("File options"))
-                }
-            }
-        }
+        .navigationTitle(selecting ? (selected.isEmpty ? L("Select items") : L("{0} selected", selected.count)) : title)
+        // Selecting swaps the bar's contents in place, under the Select the user just
+        // tapped: Select all where Back was, then the selection's actions and Done.
+        .navigationBarBackButtonHidden(selecting)
+        .toolbar { if selecting { selectionToolbar } else { trashToolbar } }
         .confirmationDialog(L("Delete permanently"), isPresented: Binding(get: { purging != nil }, set: { if !$0 { purging = nil } }),
                             titleVisibility: .visible, presenting: purging) { object in
             Button(L("Delete permanently"), role: .destructive) { Task { await model.purge(object) } }
@@ -2365,39 +2321,81 @@ struct TrashView: View {
         chosen = []
     }
 
-    @ViewBuilder
-    private var selectionBar: some View {
-        if selecting {
-            HStack(spacing: 22) {
-                Text(selected.isEmpty ? L("Select items") : L("{0} selected", selected.count))
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                Spacer()
-                let all = !items.isEmpty && selected.count == items.count
-                SelectAllButton(all: all) { chosen = all ? [] : Set(items.map(\.id)) }
-                Group {
-                    Button {
-                        let snapshot = selected
-                        endSelection()
-                        Task { await model.restore(snapshot) }
-                    } label: { Image(systemName: "arrow.uturn.backward") }
-                        .accessibilityLabel(L("Restore"))
-                    // Emptying the trash and deleting a selection share the
-                    // confirmation and the delete-exactly-these snapshot.
-                    Button(role: .destructive) {
-                        confirmedItems = selected
-                        deletingSelection = true
-                        confirmingEmpty = true
-                    } label: { Image(systemName: "trash.slash") }
-                        .accessibilityLabel(L("Delete permanently"))
+    @ToolbarContentBuilder
+    private var trashToolbar: some ToolbarContent {
+        ToolbarItem(placement: .topBarTrailing) {
+            if emptying {
+                ProgressView().accessibilityLabel(L("Emptying {0}", title))
+            } else {
+                Button(L("Empty Trash"), role: .destructive) {
+                    confirmedItems = items
+                    deletingSelection = false
+                    confirmingEmpty = true
                 }
-                .disabled(selected.isEmpty || model.busy)
-                Button(L("Done")) { endSelection() }
-                    .font(.body.weight(.medium))
+                .disabled(items.isEmpty || model.busy)
             }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 12)
-            .background(.bar)
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            Menu {
+                // A submenu, as in the Files menu.
+                Menu {
+                    ForEach(AppModel.SortOrder.allCases) { order in
+                        Button {
+                            model.chooseSort(order, for: "/", area: area, deleted: true)
+                        } label: {
+                            HStack {
+                                Text(L(order.title))
+                                Spacer()
+                                if sortPreference.order == order {
+                                    Image(systemName: sortPreference.ascending ? "arrow.up" : "arrow.down")
+                                }
+                            }
+                        }
+                    }
+                } label: {
+                    Label(L("Sort"), systemImage: "arrow.up.arrow.down")
+                }
+                Divider()
+                Button { gridView.toggle() } label: {
+                    Label(gridView ? L("List view") : L("Grid view"),
+                          systemImage: gridView ? "list.bullet" : "square.grid.2x2")
+                }
+                Button { selecting = true } label: { Label(L("Select"), systemImage: "checkmark.square") }
+                    .disabled(items.isEmpty)
+            } label: {
+                Image(systemName: "ellipsis.circle")
+                    .accessibilityLabel(L("File options"))
+            }
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var selectionToolbar: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            let all = !items.isEmpty && selected.count == items.count
+            SelectAllButton(all: all) { chosen = all ? [] : Set(items.map(\.id)) }
+        }
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            Button {
+                let snapshot = selected
+                endSelection()
+                Task { await model.restore(snapshot) }
+            } label: { Image(systemName: "arrow.uturn.backward") }
+                .accessibilityLabel(L("Restore"))
+                .disabled(selected.isEmpty || model.busy)
+            // Emptying the trash and deleting a selection share the
+            // confirmation and the delete-exactly-these snapshot.
+            Button(role: .destructive) {
+                confirmedItems = selected
+                deletingSelection = true
+                confirmingEmpty = true
+            } label: { Image(systemName: "trash.slash") }
+                .accessibilityLabel(L("Delete permanently"))
+                .disabled(selected.isEmpty || model.busy)
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            Button(L("Done")) { endSelection() }
+                .font(.body.weight(.medium))
         }
     }
 

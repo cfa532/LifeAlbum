@@ -48,7 +48,9 @@ struct SharingView: View {
         .navigationBarTitleDisplayMode(.inline)
         .nodeOfflineBar()
         .refreshable { await model.refresh(); await model.loadShares() }
-        .task { await model.loadShares(automatically: true) }
+        // Keyed to the identity, as Android is: at launch this screen can appear before
+        // the pairing is restored, when there is no client yet and the load returns.
+        .task(id: model.identity?.cacheIdentity) { await model.loadShares(automatically: true) }
         .sheet(isPresented: $composingUploadLink) {
             NavigationStack { ShareComposerView(object: nil, destination: nil) }
         }

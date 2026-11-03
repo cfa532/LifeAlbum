@@ -332,6 +332,69 @@ manifest shape `{"time", "from_me", "sender", "type", "sub_type", "text"}`.
 `months` lists the files that exist; the app opens the newest and loads
 earlier months on demand. Times are RFC 3339.
 
+## 8b. The "Back up WeChat" switch and status
+
+The Synced page shows an always-visible **Chat backup** section with a WeChat
+entry. Before any backup exists it explains itself; once backups exist it shows
+the last backup time and which computer it came from (readable before the
+password); and it carries a **Back up WeChat** switch. While the switch is on
+the computer backs up hourly; while it is off the computer does nothing.
+
+**Why a node-relayed switch.** The capture must run on the computer where WeChat
+runs (the SQLCipher key lives only in WeChat's process — §2), so the switch is
+an instruction *to that computer*. But the computer reaches only the node's
+`serve` endpoint over HTTPS (the push token), never the identity service, while
+the phone reaches only the identity service, never `serve`. The one channel
+both share is the backup area, so the switch lives there and the node relays it:
+
+```
+phone  ──writes──▶  /WeChat/control.json  ──read by node serve──▶  computer's chat-push
+computer ──push──▶  node serve  ──writes──▶  /WeChat/status.json  ──read by──▶  phone
+```
+
+**Storage (both plaintext).** Two files per chat app at a fixed top-level path:
+
+```text
+/<App>/control.json   the phone writes the on/off intent
+/<App>/status.json    the node writes after each ingest (no password needed)
+```
+
+- `control.json`: `{"version": 1, "backup": true, "updated_at": "<RFC3339>"}`.
+- `status.json`: `{"version": 1, "last_backup": "<RFC3339>", "computer": "<hostname>",
+  "account": "<hash>", "conversations": N, "messages": N}`.
+
+`<App>` is the persisted folder name (`WeChat`, `LINE`), never localized.
+
+This fixed top-level `/<App>/` path is deliberately **not** under the archive's
+`<device>/<App>/<account>/` folder (§8a): the phone can address it before any
+backup exists, without knowing the ingester's device-folder name or the account
+hash. It stays invisible to the Synced **device** list because both apps already
+exclude a top-level folder whose name is a chat app, and invisible to the
+**archive** scan, which only matches the 5-part `key.json` / `index.json.enc`
+paths. The backup area is one per-user container and `sync_root` is only a label
+(not a write boundary), so any of the user's devices may write these files.
+
+**Who reads and writes what.**
+
+- Phone: writes `control.json` through its own device client when the switch is
+  toggled; reads `status.json` to fill the status row (plaintext, so no password
+  is needed to show it).
+- Node `serve`: answers a token-guarded `GET /chat-control` with the current
+  `backup` value (read from `control.json`), and writes `status.json` after a
+  successful `/chat-ingest`. The capturing computer's hostname rides in the chat
+  `manifest.json` (`computer`) so the node can record it.
+- Computer `chat-push`: calls `/chat-control` before doing any work and exits
+  quietly while the switch is off (`-force` overrides). A node too old to answer
+  (`404`) is treated as on, so an un-upgraded node keeps backing up.
+
+The switch is global per app; only the user's own computer and node are set up
+(one-click setup on other people's computers stays out of scope — §9).
+
+**Deployment.** The node's `serve` runs as a background service that survives
+reboots; the computer runs `chat-push` on an hourly timer that self-checks the
+switch. Installation steps are in
+`docs/WECHAT_INGESTER_E2E_RUNBOOK.md` ("Encrypted chats for the LePan apps").
+
 ## 9. Open questions
 
 - Node-side ingest (keys to node) vs client-side ingest + encrypted upload —

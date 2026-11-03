@@ -63,18 +63,56 @@ func Push(endpoint, token, bundlePath string) (*Result, error) {
 	return &r, nil
 }
 
+// GetControl asks the node whether the phone's switch is on. The endpoint is
+// the chat-ingest URL; its companion /chat-control is derived from it. A node
+// too old to answer (404) is treated as on, so an unchanged node keeps backing
+// up as before.
+func GetControl(chatEndpoint, token string) (Control, error) {
+	u := strings.TrimSuffix(chatEndpoint, "/chat-ingest") + "/chat-control"
+	req, err := http.NewRequest(http.MethodGet, u, nil)
+	if err != nil {
+		return Control{}, err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := (&http.Client{Timeout: time.Minute}).Do(req)
+	if err != nil {
+		return Control{}, err
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode == http.StatusNotFound {
+		return Control{OK: true, Backup: true}, nil
+	}
+	if resp.StatusCode != http.StatusOK {
+		return Control{}, fmt.Errorf("chat-control returned %s: %s", resp.Status, strings.TrimSpace(string(body)))
+	}
+	var c Control
+	if err := json.Unmarshal(body, &c); err != nil {
+		return Control{}, fmt.Errorf("chat-control returned non-JSON: %s", strings.TrimSpace(string(body)))
+	}
+	return c, nil
+}
+
 // Ingestor runs the extractor over an unpacked bundle and returns a Result. It
 // is supplied by the node binary so this package stays decoupled from the
 // extractor and its toolchain.
 type Ingestor func(u *Unpacked) (Result, error)
+
+// Control is the on/off intent the node reports to the computer's chat-push
+// agent so it runs only while the phone's switch is on.
+type Control struct {
+	OK     bool `json:"ok"`
+	Backup bool `json:"backup"`
+}
 
 // Serve runs the node-side ingest HTTP server. TLS is expected to be terminated
 // by Cloudflare (or another reverse proxy) in front, so this listens on plain
 // HTTP bound to localhost and the tunnel connects to it. token guards /ingest
 // with a constant-time Bearer check. tmpRoot is where bundles are unpacked
 // (""=OS temp). maxBytes caps bundle size. chat, when set, serves
-// /chat-ingest for encrypted chat archives the same way.
-func Serve(addr, token, tmpRoot string, maxBytes int64, ingest, chat Ingestor) error {
+// /chat-ingest for encrypted chat archives the same way. control, when set,
+// answers GET /chat-ingest's companion /chat-control with the on/off intent.
+func Serve(addr, token, tmpRoot string, maxBytes int64, ingest, chat Ingestor, control func() (bool, error)) error {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -83,6 +121,20 @@ func Serve(addr, token, tmpRoot string, maxBytes int64, ingest, chat Ingestor) e
 	mux.HandleFunc("/ingest", bundleHandler(token, tmpRoot, maxBytes, ingest))
 	if chat != nil {
 		mux.HandleFunc("/chat-ingest", bundleHandler(token, tmpRoot, maxBytes, chat))
+	}
+	if control != nil {
+		mux.HandleFunc("/chat-control", func(w http.ResponseWriter, r *http.Request) {
+			if !authOK(r, token) {
+				httpErr(w, http.StatusUnauthorized, "bad token")
+				return
+			}
+			on, err := control()
+			if err != nil {
+				httpErr(w, http.StatusInternalServerError, err.Error())
+				return
+			}
+			writeJSON(w, http.StatusOK, Control{OK: true, Backup: on})
+		})
 	}
 	srv := &http.Server{
 		Addr:        addr,

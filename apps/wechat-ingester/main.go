@@ -104,7 +104,7 @@ usage:
   wechat-ingester push        -keys config.json -dbdir DIR -msgdir DIR -owner WXID -endpoint URL -token T [-imageaes K -imagexor N] [-suffix HASH] [-out bundle.tgz]
   wechat-ingester serve       -token T -archive DIR [-addr 127.0.0.1:8787] [-leither BIN -node ID] [-ffmpeg BIN] [-tmp DIR] [-maxbytes N] [-dryrun] [-device device.json]
   wechat-ingester enroll      -invitation FILE -device device.json [-label NAME] [-identity http://127.0.0.1:4811]   (node)
-  wechat-ingester chat-push   -keys config.json -dbdir DIR -owner WXID -password-file FILE -endpoint URL -token T [-state DIR] [-out DIR]   (computer)
+  wechat-ingester chat-push   -keys config.json -dbdir DIR -owner WXID -password-file FILE -endpoint URL -token T [-state DIR] [-out DIR] [-force]   (computer)
   wechat-ingester deobfuscate SRC(.dat|dir) OUTDIR
 
 chat-push extracts and encrypts the chats on this computer with your chat-backup
@@ -644,6 +644,7 @@ func cmdServe(args []string) error {
 	}
 
 	var chat transport.Ingestor
+	var control func() (bool, error)
 	if *devicePath != "" {
 		device, err := lifedrive.LoadDevice(*devicePath)
 		if err != nil {
@@ -659,14 +660,31 @@ func cmdServe(args []string) error {
 				return transport.Result{}, err
 			}
 			up, err := chatarchive.Upload(client, dir, m, tagsPath)
-			return transport.Result{Conversations: m.Conversations, Messages: m.Messages, Uploaded: up.Uploaded, Unchanged: up.Unchanged}, err
+			if err != nil {
+				return transport.Result{}, err
+			}
+			// Record the last backup so a phone shows it before unlocking.
+			if serr := chatarchive.WriteStatus(client, m.App, chatarchive.Status{
+				Computer: m.Computer, Account: m.Account,
+				Conversations: m.Conversations, Messages: m.Messages,
+			}); serr != nil {
+				fmt.Fprintf(os.Stderr, "warning: chat status not updated: %v\n", serr)
+			}
+			return transport.Result{Conversations: m.Conversations, Messages: m.Messages, Uploaded: up.Uploaded, Unchanged: up.Unchanged}, nil
+		}
+		// The phone's switch is read from the backup area; the computer's
+		// hourly agent asks before it does any work. WeChat is the only chat
+		// app whose capture tool exists today.
+		control = func() (bool, error) {
+			ctrl, _, err := chatarchive.ReadControl(client, "WeChat")
+			return ctrl.Backup, err
 		}
 		fmt.Printf("chat archives → backup area %s (device %s)\n", device.SyncRoot, device.Label)
 	}
 
 	fmt.Printf("wechat-ingester serve on %s → archive %s (dryrun=%v, upload=%v)\n",
 		*addr, *archiveRoot, *dryrun, *leitherBin != "")
-	return transport.Serve(*addr, *token, *tmp, *maxBytes, ingest, chat)
+	return transport.Serve(*addr, *token, *tmp, *maxBytes, ingest, chat, control)
 }
 
 func cmdEnroll(args []string) error {
@@ -708,11 +726,27 @@ func cmdChatPush(args []string) error {
 	endpoint := fs.String("endpoint", "", "node chat ingest URL, e.g. http://127.0.0.1:18787/chat-ingest")
 	token := fs.String("token", "", "shared ingest token")
 	out := fs.String("out", "", "keep the encrypted archive in this directory (default: temporary)")
+	force := fs.Bool("force", false, "back up even if the phone's switch is off")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if *keysPath == "" || *dbdir == "" || *owner == "" || *passwordFile == "" {
 		return fmt.Errorf("chat-push: -keys, -dbdir, -owner and -password-file are required")
+	}
+	// Honor the phone's "Back up WeChat" switch before doing any work. The
+	// hourly agent runs this unconditionally; the switch lives on the node.
+	if *endpoint != "" && !*force {
+		if *token == "" {
+			return fmt.Errorf("chat-push: -token is required to check the backup switch")
+		}
+		ctrl, err := transport.GetControl(*endpoint, *token)
+		if err != nil {
+			return fmt.Errorf("chat-push: could not read the backup switch: %w", err)
+		}
+		if !ctrl.Backup {
+			fmt.Println("Back up WeChat is off; nothing to do.")
+			return nil
+		}
 	}
 	pw, err := os.ReadFile(*passwordFile)
 	if err != nil {
@@ -742,7 +776,8 @@ func cmdChatPush(args []string) error {
 	if dir == "" {
 		dir = filepath.Join(work, "encrypted")
 	}
-	m, err := chatarchive.Build(filepath.Join(work, "plain"), dir, app, *owner, key, keyFile)
+	computer, _ := os.Hostname()
+	m, err := chatarchive.Build(filepath.Join(work, "plain"), dir, app, *owner, computer, key, keyFile)
 	if err != nil {
 		return err
 	}

@@ -153,6 +153,7 @@ type Manifest struct {
 	Version       int    `json:"version"`
 	App           string `json:"app"`
 	Account       string `json:"account"`
+	Computer      string `json:"computer,omitempty"` // the capturing computer's hostname, for status.json
 	Conversations int    `json:"conversations"`
 	Messages      int    `json:"messages"`
 	Files         []File `json:"files"`
@@ -190,13 +191,13 @@ type monthMessage struct {
 
 // Build encrypts the conversation manifests under archiveRoot (as written by
 // wechat.Extract) into outDir, with keyFile copied as key.json.
-func Build(archiveRoot, outDir, app, owner string, key, keyFile []byte) (*Manifest, error) {
+func Build(archiveRoot, outDir, app, owner, computer string, key, keyFile []byte) (*Manifest, error) {
 	paths, err := filepath.Glob(filepath.Join(archiveRoot, "conversations", "*.json"))
 	if err != nil {
 		return nil, err
 	}
 	sort.Strings(paths)
-	m := &Manifest{Version: 1, App: app, Account: AccountFolder(app, owner)}
+	m := &Manifest{Version: 1, App: app, Account: AccountFolder(app, owner), Computer: computer}
 	write := func(name string, plain []byte, encrypt bool) error {
 		rel, data := name, plain
 		if encrypt {

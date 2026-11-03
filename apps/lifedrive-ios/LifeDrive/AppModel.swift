@@ -37,6 +37,10 @@ final class AppModel: ObservableObject {
     @Published private(set) var backupTrash: [DriveObject] = []
     @Published private(set) var trashed: [DriveObject] = []
     @Published private(set) var shares: [ShareRecord] = []
+    /// When the links last came from the node; reopening Sharing within 30 seconds
+    /// does not ask again.
+    private var sharesCheckedAt: Date?
+    var sharesCheckedRecently: Bool { sharesCheckedAt.map { Date().timeIntervalSince($0) < 30 } ?? false }
     @Published private(set) var pending: [PendingDelivery] = []
     /// This user's devices, the enrollments waiting for approval, and the
     /// household's members. Held here rather than in the screen that shows
@@ -578,7 +582,7 @@ final class AppModel: ObservableObject {
         listingRevision += 1
         deviceNameRevision += 1
         renamingDevices.removeAll()
-        objects = []; trashed = []; shares = []; pending = []; storage = nil; profile = nil
+        objects = []; trashed = []; shares = []; sharesCheckedAt = nil; pending = []; storage = nil; profile = nil
         stage = .unpaired
     }
 
@@ -591,7 +595,7 @@ final class AppModel: ObservableObject {
         foregroundRefresh?.cancel(); uploadWorker?.cancel()
         uploadBackground.finish(success: false)
         uploadBackgroundRequested = false
-        fileChanges = [:]; objects = []; backupObjects = []; trashed = []; backupTrash = []; shares = []; pending = []
+        fileChanges = [:]; objects = []; backupObjects = []; trashed = []; backupTrash = []; shares = []; sharesCheckedAt = nil; pending = []
         observedTimes = [:]; persistObservedTimes()
         DriveListingCache.forget(nodeID: stored.cacheIdentity)
         DriveListingCache.forget(nodeID: stored.cacheIdentity + ".backups")
@@ -1961,6 +1965,7 @@ final class AppModel: ObservableObject {
             let loaded = try await client.shares()
             guard expected == identity else { return }
             shares = loaded
+            sharesCheckedAt = Date()
         } catch {
             if expected == identity { reportRefresh(error, automatically: automatically) }
         }

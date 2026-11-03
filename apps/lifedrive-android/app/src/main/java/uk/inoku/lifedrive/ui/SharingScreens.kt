@@ -50,6 +50,7 @@ import java.time.Instant
     // keeps loading past that, but the spinner goes.
     var loadingLinks by remember { mutableStateOf(false) }
     LaunchedEffect(model.identity?.scope) {
+        if (model.sharesCheckedRecently) return@LaunchedEffect
         loadingLinks = true
         try { withTimeoutOrNull(6_000) { model.loadSharing(automatically = true)?.join() } } finally { loadingLinks = false }
     }

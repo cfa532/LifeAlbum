@@ -53,6 +53,7 @@ struct SharingView: View {
         // Keyed to the identity, as Android is: at launch this screen can appear before
         // the pairing is restored, when there is no client yet and the load returns.
         .task(id: model.identity?.cacheIdentity) {
+            guard !model.sharesCheckedRecently else { return }
             loadingLinks = true
             // A slow node keeps loading past six seconds, but the spinner goes.
             let cap = Task { try await Task.sleep(for: .seconds(6)); loadingLinks = false }

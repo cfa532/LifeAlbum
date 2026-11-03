@@ -63,6 +63,9 @@ class AppModel(val context: Context) {
     var pendingDevices by mutableStateOf<List<JSONObject>>(emptyList()); private set
     var members by mutableStateOf<List<JSONObject>>(emptyList()); private set
     var shares by mutableStateOf<List<JSONObject>>(emptyList()); private set
+    /** When the links last came from the node; reopening Sharing within 30 seconds does not ask again, as on iOS. */
+    private var sharesCheckedAt = 0L
+    val sharesCheckedRecently get() = sharesCheckedAt != 0L && android.os.SystemClock.elapsedRealtime() - sharesCheckedAt < 30_000
     var deliveries by mutableStateOf<List<JSONObject>>(emptyList()); private set
     var profile by mutableStateOf(JSONObject()); private set
     var storage by mutableStateOf(JSONObject()); private set
@@ -176,7 +179,7 @@ class AppModel(val context: Context) {
         hasBackupListing = false; backupCatalogToken = ""
         refreshInFlight = false; refreshing = false
         pendingPaths = emptySet(); objects = emptyList(); backups = emptyList(); trash = emptyList(); backupTrash = emptyList()
-        shares = emptyList(); deliveries = emptyList(); hasFilesListing = false
+        shares = emptyList(); sharesCheckedAt = 0L; deliveries = emptyList(); hasFilesListing = false
         firstSeen.clear(); persistObservedTimes()
         toast = if (mode == "empty") L("Drive reset. Tap Sync now to rebuild backups.") else L("Drive reset. Refreshing files and rebuilding enabled backups.")
         context.contentResolver.notifyChange(DocumentsContract.buildRootsUri("${context.packageName}.documents"), null)
@@ -412,7 +415,7 @@ class AppModel(val context: Context) {
         store.forget(); identity = null; appUpdater.clear(); NodeConnection.reset()
         forgetNetworkDrives()
         objects = emptyList(); backups = emptyList(); trash = emptyList(); backupTrash = emptyList()
-        devices = emptyList(); pendingDevices = emptyList(); members = emptyList(); shares = emptyList(); deliveries = emptyList()
+        devices = emptyList(); pendingDevices = emptyList(); members = emptyList(); shares = emptyList(); sharesCheckedAt = 0L; deliveries = emptyList()
         profile = JSONObject(); storage = JSONObject(); serverVersion = ""; nodeName = ""; pendingPaths = emptySet(); busy = false
         context.contentResolver.notifyChange(DocumentsContract.buildRootsUri("${context.packageName}.documents"), null)
         pairing = true
@@ -688,7 +691,7 @@ class AppModel(val context: Context) {
     fun loadSharing(automatically: Boolean = false): Job? {
         if (identity == null) return null
         val expected = generation; val c = client()
-        val links = work(reportFailure = !automatically) { val result = withContext(Dispatchers.IO) { c.call("share_list") }; if (expected == generation) shares = result.rows("shares") }
+        val links = work(reportFailure = !automatically) { val result = withContext(Dispatchers.IO) { c.call("share_list") }; if (expected == generation) { shares = result.rows("shares"); sharesCheckedAt = android.os.SystemClock.elapsedRealtime() } }
         work(reportFailure = !automatically) { val result = withContext(Dispatchers.IO) { c.call("pending_list") }; if (expected == generation) deliveries = result.rows("deliveries") }
         return links
     }

@@ -496,6 +496,13 @@ class AppModel(val context: Context) {
                     saveCache()
                     context.contentResolver.notifyChange(DocumentsContract.buildRootsUri("${context.packageName}.documents"), null)
                 }
+                // Files waiting for approval come with every foreground refresh, as on iOS,
+                // so the Sharing tab shows their count without the page being opened.
+                if (visible || isForeground) {
+                    val waiting = try { withContext(Dispatchers.IO) { files.call("pending_list") }.rows("deliveries") }
+                        catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+                    if (waiting != null && expected == generation) deliveries = waiting
+                }
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
                 // Automatic reads stay quiet even without a saved listing.
@@ -687,13 +694,12 @@ class AppModel(val context: Context) {
             }
         }
     }
-    /** Returns the links' load, so the Sharing screen can show a spinner while it runs. */
+    /** Loads the links, as iOS loadShares; files waiting for approval come with refresh().
+     * Returns the load, so the Sharing screen can show a spinner while it runs. */
     fun loadSharing(automatically: Boolean = false): Job? {
         if (identity == null) return null
         val expected = generation; val c = client()
-        val links = work(reportFailure = !automatically) { val result = withContext(Dispatchers.IO) { c.call("share_list") }; if (expected == generation) { shares = result.rows("shares"); sharesCheckedAt = android.os.SystemClock.elapsedRealtime() } }
-        work(reportFailure = !automatically) { val result = withContext(Dispatchers.IO) { c.call("pending_list") }; if (expected == generation) deliveries = result.rows("deliveries") }
-        return links
+        return work(reportFailure = !automatically) { val result = withContext(Dispatchers.IO) { c.call("share_list") }; if (expected == generation) { shares = result.rows("shares"); sharesCheckedAt = android.os.SystemClock.elapsedRealtime() } }
     }
     /**
      * Watches for the approval request a device invitation brings, whatever

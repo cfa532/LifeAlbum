@@ -134,7 +134,11 @@ import java.io.File
                 // and the bar centres each item, so the icons stopped lining up.
                 NavigationBarItem(selected = tab == index, onClick = {
                     selectTab(index)
-                }, icon = { Icon(if (tab == index) selectedIcon else icon, name) }, label = {
+                }, icon = {
+                    // Files waiting for approval, counted on the Sharing tab as on iOS.
+                    val waiting = if (index == 2) model.deliveries.size else 0
+                    BadgedBox(badge = { if (waiting > 0) Badge { Text("$waiting") } }) { Icon(if (tab == index) selectedIcon else icon, name) }
+                }, label = {
                     Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = MaterialTheme.typography.labelMedium.fontSize))
                 })

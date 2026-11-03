@@ -58,7 +58,7 @@ import java.time.Instant
     val requests = model.shares.filter { it.optString("kind") == "upload" }
     val shared = model.shares.filter { it.optString("kind") != "upload" }
     Column { PageBar(L("Sharing"))
-        PullToRefreshBox(isRefreshing = false, onRefresh = model::loadSharing, modifier = Modifier.fillMaxSize()) { Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 12.dp, bottom = 24.dp)) {
+        PullToRefreshBox(isRefreshing = false, onRefresh = { model.refresh(); model.loadSharing() }, modifier = Modifier.fillMaxSize()) { Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 12.dp, bottom = 24.dp)) {
             CopySection(model)
             DownloadSection(model)
             val waiting = model.deliveries

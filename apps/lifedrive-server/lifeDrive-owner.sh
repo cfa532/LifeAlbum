@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-LEITHER_WORKDIR="${LIFEDRIVE_WORKDIR:-/home/pi/demo}"
+SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
+default_root=$(cd "$SCRIPT_DIR/.." && pwd)
+if [[ "$(basename "$default_root")" == lepan && -f "$default_root/.installer-layout-v1" ]]; then
+  default_root=$(cd "$default_root/.." && pwd)
+fi
+LEITHER_WORKDIR="${LIFEDRIVE_WORKDIR:-$default_root}"
 LEITHER_BIN="${LIFEDRIVE_LEITHER_PATH:-$LEITHER_WORKDIR/Leither}"
 APP_NAME="${LIFEDRIVE_APP_NAME:-lifeDrive}"
 STATE_FILE="${LIFEDRIVE_PUBLICATION_STATE:-$LEITHER_WORKDIR/$APP_NAME.appid}"

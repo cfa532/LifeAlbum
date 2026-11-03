@@ -4,7 +4,12 @@ set -euo pipefail
 # LifeDrive uploads now pass through Leither's own RunMApp endpoint. Disable an
 # older 8011 companion if this node previously installed one. Its files are
 # intentionally left in place so an operator can inspect or remove them later.
-LEITHER_WORKDIR="${LIFEDRIVE_WORKDIR:-/home/pi/demo}"
+SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
+default_root=$(cd "$SCRIPT_DIR/.." && pwd)
+if [[ "$(basename "$default_root")" == lepan && -f "$default_root/.installer-layout-v1" ]]; then
+  default_root=$(cd "$default_root/.." && pwd)
+fi
+LEITHER_WORKDIR="${LIFEDRIVE_WORKDIR:-$default_root}"
 
 case "$(uname -s)" in
   Linux)

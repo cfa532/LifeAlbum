@@ -219,7 +219,7 @@ actor DriveClient {
                 if attempt < 2 { try await Task.sleep(for: .milliseconds(250 * (attempt + 1))) }
             }
         }
-        throw HouseholdError(L("Files are still changing. Pull to refresh again shortly."))
+        throw ListingChangedError()
     }
 
     private func listingPass(_ entry: String, requireComplete: Bool) async throws -> [DriveObject] {
@@ -805,4 +805,9 @@ func driveKind(for name: String) -> String {
     if ["mp3", "m4a", "aac", "wav", "flac", "ogg", "opus"].contains(ext) { return "audio" }
     if ext == "pdf" { return "pdf" }
     return "file"
+}
+
+/// The catalog kept changing under a paged listing, as Android's ListingChangedException.
+struct ListingChangedError: LocalizedError {
+    var errorDescription: String? { L("Files are still changing. Pull to refresh again shortly.") }
 }

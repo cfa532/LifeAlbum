@@ -1000,7 +1000,12 @@ final class AppModel: ObservableObject {
 
     private func reportRefresh(_ error: Error, automatically: Bool) {
         guard !Task.isCancelled, !Self.wasCancelled(error) else { return }
-        if automatically && Self.isConnectionFailure(error) {
+        if error is ListingChangedError {
+            // As on Android: a refresh the person did not ask for keeps the listing
+            // on screen quietly; a pull says why it did not update, as a toast.
+            if !automatically { showToast(phrase(error)) }
+            return
+        } else if automatically && Self.isConnectionFailure(error) {
             // The shared request policy already retried and checked the node.
             // Keep cached content visible; the Offline row is the only notice.
             return

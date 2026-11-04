@@ -1571,7 +1571,12 @@
     "[Shared item]": "[Shared item]",
     "[Sticker]": "[Sticker]",
     "[Video]": "[Video]",
-    "[Voice message]": "[Voice message]"
+    "[Voice message]": "[Voice message]",
+    "Chat backup": "Chat backup",
+    "Back up WeChat": "Back up WeChat",
+    "No WeChat backup yet.": "No WeChat backup yet.",
+    "Your configured computer backs up WeChat hourly while this switch is on. Keep the computer connected to your node. Chats are encrypted with your chat backup password.": "Your configured computer backs up WeChat hourly while this switch is on. Keep the computer connected to your node. Chats are encrypted with your chat backup password.",
+    "Last backup": "Last backup"
   },
   "zh-Hans": {
     " Upload runs when LifeDrive opens.": "打开乐盘后开始上传。",
@@ -3145,7 +3150,12 @@
     "[Shared item]": "[分享]",
     "[Sticker]": "[表情]",
     "[Video]": "[视频]",
-    "[Voice message]": "[语音]"
+    "[Voice message]": "[语音]",
+    "Chat backup": "聊天备份",
+    "Back up WeChat": "备份微信",
+    "No WeChat backup yet.": "尚无微信备份。",
+    "Your configured computer backs up WeChat hourly while this switch is on. Keep the computer connected to your node. Chats are encrypted with your chat backup password.": "开启后，已配置的电脑每小时备份一次微信。请保持电脑与节点连接。聊天记录使用你的聊天备份密码加密。",
+    "Last backup": "上次备份"
   },
   "zh-Hant": {
     " Upload runs when LifeDrive opens.": "開啟樂盤後開始上傳。",
@@ -4719,7 +4729,12 @@
     "[Shared item]": "[分享]",
     "[Sticker]": "[貼圖]",
     "[Video]": "[影片]",
-    "[Voice message]": "[語音]"
+    "[Voice message]": "[語音]",
+    "Chat backup": "聊天備份",
+    "Back up WeChat": "備份微信",
+    "No WeChat backup yet.": "尚無微信備份。",
+    "Your configured computer backs up WeChat hourly while this switch is on. Keep the computer connected to your node. Chats are encrypted with your chat backup password.": "開啟後，已設定的電腦每小時備份一次微信。請保持電腦與節點連線。聊天記錄使用你的聊天備份密碼加密。",
+    "Last backup": "上次備份"
   },
   "ja": {
     " Upload runs when LifeDrive opens.": "LePanを開くとアップロードが始まります。",
@@ -6293,6 +6308,11 @@
     "[Shared item]": "[共有アイテム]",
     "[Sticker]": "[スタンプ]",
     "[Video]": "[動画]",
-    "[Voice message]": "[ボイスメッセージ]"
+    "[Voice message]": "[ボイスメッセージ]",
+    "Chat backup": "チャットのバックアップ",
+    "Back up WeChat": "WeChatをバックアップ",
+    "No WeChat backup yet.": "WeChatのバックアップはまだありません。",
+    "Your configured computer backs up WeChat hourly while this switch is on. Keep the computer connected to your node. Chats are encrypted with your chat backup password.": "オンにすると、設定済みのコンピュータが1時間ごとにWeChatをバックアップします。コンピュータをノードに接続しておいてください。チャットはチャットバックアップ用パスワードで暗号化されます。",
+    "Last backup": "前回のバックアップ"
   }
 }

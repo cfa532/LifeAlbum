@@ -1504,3 +1504,8 @@
 "Synced devices" = "同期済みデバイス";
 "Original date" = "元の日付";
 "Modified date" = "更新日";
+"Back up WeChat" = "WeChatをバックアップ";
+"Chat backup" = "チャットのバックアップ";
+"Last backup" = "前回のバックアップ";
+"No WeChat backup yet." = "WeChatのバックアップはまだありません。";
+"Your configured computer backs up WeChat hourly while this switch is on. Keep the computer connected to your node. Chats are encrypted with your chat backup password." = "オンにすると、設定済みのコンピュータが1時間ごとにWeChatをバックアップします。コンピュータをノードに接続しておいてください。チャットはチャットバックアップ用パスワードで暗号化されます。";

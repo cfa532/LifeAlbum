@@ -271,6 +271,27 @@ actor DriveClient {
         }
     }
 
+    func chatBackupJSON(app: String, name: String) async throws -> Data? {
+        guard let object = try await backupObject(at: "/\(app)/\(name).json") else { return nil }
+        return try await readRange(object.readPath, offset: 0, count: 65536, contentID: object.contentID)
+    }
+
+    func setChatBackup(_ enabled: Bool, app: String) async throws {
+        try await prepareBackupUploads()
+        let existing = try await backupObject(at: "/\(app)/control.json")
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("control.json")
+        let data = try JSONSerialization.data(withJSONObject: ["version": 1, "backup": enabled,
+            "updated_at": ISO8601DateFormatter().string(from: Date())])
+        try data.write(to: file)
+        _ = try await upload(file, into: "/\(app)", kind: "file",
+                             replacingContentID: existing?.contentID) { _ in }
+        // This account-level operation returns queue metadata, not storage_area.
+        if let household { _ = try await household.call("backups.commit", ["storage_area": "backups"]) }
+    }
+
     func listTrash() async throws -> [DriveObject] {
         return try await pagedListing("trash_list", requireComplete: true)
     }

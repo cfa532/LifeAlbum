@@ -23,6 +23,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"wechat-ingester/internal/archive"
@@ -651,9 +652,12 @@ func cmdServe(args []string) error {
 			return err
 		}
 		client := lifedrive.NewClient(device)
+		var chatMu sync.Mutex
 		// Which files were last uploaded, so unchanged ones are skipped.
 		tagsPath := strings.TrimSuffix(*devicePath, ".json") + ".uploaded.json"
 		chat = func(u *transport.Unpacked) (transport.Result, error) {
+			chatMu.Lock()
+			defer chatMu.Unlock()
 			dir := filepath.Join(u.Dir, transport.ChatRoot)
 			m, err := chatarchive.ReadManifest(dir)
 			if err != nil {
@@ -676,6 +680,8 @@ func cmdServe(args []string) error {
 		// hourly agent asks before it does any work. WeChat is the only chat
 		// app whose capture tool exists today.
 		control = func() (bool, error) {
+			chatMu.Lock()
+			defer chatMu.Unlock()
 			ctrl, _, err := chatarchive.ReadControl(client, "WeChat")
 			return ctrl.Backup, err
 		}

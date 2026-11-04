@@ -1556,5 +1556,10 @@
   "Waiting for iOS to allow background changes.": "正在等待 iOS 允許背景變更。",
   "Background changes need iOS 26 or later. Keep LifeDrive open on this iPhone.": "背景變更需要 iOS 26 或更新版本。請在此 iPhone 上保持樂盤開啟。",
   "Stopped. The remaining items were not changed.": "已停止。其餘項目未變更。",
-  "{0} is downloading. Your browser shows its progress.": "正在下載 {0}。下載進度會顯示在瀏覽器中。"
+  "{0} is downloading. Your browser shows its progress.": "正在下載 {0}。下載進度會顯示在瀏覽器中。",
+  "Chat backup": "聊天備份",
+  "Back up WeChat": "備份微信",
+  "No WeChat backup yet.": "尚無微信備份。",
+  "Your configured computer backs up WeChat hourly while this switch is on. Keep the computer connected to your node. Chats are encrypted with your chat backup password.": "開啟後，已設定的電腦每小時備份一次微信。請保持電腦與節點連線。聊天記錄使用你的聊天備份密碼加密。",
+  "Last backup": "上次備份"
 }

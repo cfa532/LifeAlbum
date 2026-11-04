@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path"
+	"strings"
 	"time"
 
 	"wechat-ingester/internal/lifedrive"
@@ -52,20 +53,35 @@ func ReadControl(c *lifedrive.Client, app string) (ctrl Control, found bool, err
 	if err = c.Open(); err != nil {
 		return ctrl, false, err
 	}
+	_, err = c.Backup("file_get_info", map[string]string{"path": controlPath(app)}, nil)
+	if err != nil {
+		if strings.HasSuffix(err.Error(), ": lifedrive.file.not_found") {
+			return ctrl, false, nil
+		}
+		return ctrl, false, err
+	}
 	res, err := c.Backup("file_read", map[string]string{"path": controlPath(app), "start": "0", "count": "65536"}, nil)
 	if err != nil {
-		// A phone that never flipped the switch leaves no control.json; the
-		// read fails rather than returning an empty file. Off by default.
-		return ctrl, false, nil
+		return ctrl, false, err
 	}
+
 	raw, _ := res["bytes"].(string)
 	data, err := base64.StdEncoding.DecodeString(raw)
 	if err != nil {
 		return ctrl, false, fmt.Errorf("chatarchive: control.json is not base64: %w", err)
 	}
-	if err := json.Unmarshal(data, &ctrl); err != nil {
+	var record struct {
+		Version   int    `json:"version"`
+		Backup    *bool  `json:"backup"`
+		UpdatedAt string `json:"updated_at"`
+	}
+	if err := json.Unmarshal(data, &record); err != nil {
 		return ctrl, false, fmt.Errorf("chatarchive: control.json is not JSON: %w", err)
 	}
+	if record.Version != 1 || record.Backup == nil {
+		return ctrl, false, fmt.Errorf("chatarchive: invalid or unsupported control record")
+	}
+	ctrl = Control{Version: record.Version, Backup: *record.Backup, UpdatedAt: record.UpdatedAt}
 	return ctrl, true, nil
 }
 

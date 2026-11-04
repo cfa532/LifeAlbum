@@ -1,8 +1,8 @@
 # LifeDrive WeChat ingester + off-site reachability + hosting tiers
 
-Status: design. The decrypt/extract core is prototyped and verified on a live
-WeChat 4.1.x account (below). Transport, deployment tiers, and pricing are
-designed here, not yet built. Nothing in this design runs a live node sync.
+Status: transport, encrypted chat-text archives, and the phone backup switch
+are implemented. Background-service templates are included; installing them is
+a separate operator step. Deployment tiers and pricing remain design work.
 
 This is a **product feature**, not a one-off backup: let a LifeDrive/LePan user
 preserve their WeChat history — conversation text plus attachments — into their
@@ -48,9 +48,9 @@ Confirmed WeChat 4.x schema is documented in the ingester README.
 
 - **Capture stays on the computer.** The key only exists in WeChat's live
   process, which runs on the user's Mac/PC, not the node. So key extraction is
-  always client-side. macOS needs a one-time SIP-off; **Windows needs no system
-  change** (ordinary same-user process read), so Windows is the layman capture
-  platform and macOS the power-user one.
+  always client-side. macOS needs a one-time SIP-off; Windows is an intended capture platform, but its key acquisition, packaging,
+  scheduling, and complete backup workflow still need development and testing.
+  Do not describe Windows capture as ready for users.
 - **Transport**: the computer reaches the node **by domain over HTTPS** (§4) and
   ships the encrypted DBs + per-DB keys.
 - **Ingester runs on the node** (explicit requirement). It decrypts, extracts,
@@ -271,15 +271,17 @@ baked into this design:
    originals; agentic computer-use can drive the same sweep when a Mac is linked.
 6. **Cloud-node tier** with the client-side-encryption design from §5 —
    remaining.
-7. **Encrypted chat archive in the user's backup area** (format below) — the
-   native apps read it; the ingester does not write it yet. Writing it moves
-   extraction to the computer: `push` uploads only the encrypted archive, so the
-   node no longer receives WeChat database keys or plaintext.
+7. **Encrypted chat archive in the user's backup area** — **implemented for
+   chat text**: `chat-push` extracts and encrypts on the computer, and
+   `/chat-ingest` stores only the encrypted archive. Native apps read it.
+   Encrypted attachment capture remains pending. The older `push` / `/ingest`
+   path still sends raw DBs and keys to the trusted node (§4a).
 
 ## 8a. Chat archive format read by the apps
 
-Settings → Chat apps (WeChat, LINE) chooses which chat apps appear on the
-Synced page. Each archive is ordinary backup-area content, so it is listed,
+Synced → Chat backup always shows WeChat and its shared backup switch;
+existing LINE archives also remain browsable. Each archive is ordinary
+backup-area content, so it is listed,
 shared, trashed and pinned like any other backup:
 
 ```text
@@ -400,11 +402,17 @@ switch. Installation steps are in
 - Node-side ingest (keys to node) vs client-side ingest + encrypted upload —
   likely split by tier (home vs cloud).
 - Client-side-encryption design for the cloud node (what the operator can read).
-- Windows capture path (layman): package the key step without a system change.
+- **Windows development and testing required:** implement and validate account
+  discovery, key acquisition, extraction, encrypted upload, hourly scheduling,
+  switch and status behavior, and recovery on a real Windows installation.
+  See the checklist in `LEPAN_WECHAT_BACKUP_USER_MANUAL.md`.
 - Where the archive lives in the drive tree, and how the LePan web/iOS client
   browses a WeChat conversation (new view vs generic Files).
 
 ## References
+
+- `LEPAN_WECHAT_BACKUP_USER_MANUAL.md` — current Mac and node setup, daily use,
+  troubleshooting, and the required Windows development and testing checklist
 
 - `apps/wechat-ingester/README.md` — implementation + confirmed 4.x schema
 - `LIFEDRIVE_SHARED_LINKS.md`, `apps/lifedrive-server/ipfs_entries.go`,

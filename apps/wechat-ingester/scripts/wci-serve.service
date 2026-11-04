@@ -1,0 +1,21 @@
+[Unit]
+Description=LePan WeChat backup receiver
+Wants=network-online.target
+After=network-online.target
+RequiresMountsFor=/mnt/6T2/wechat-ingester
+
+[Service]
+Type=simple
+User=pi
+Group=pi
+WorkingDirectory=/mnt/6T2/wechat-ingester
+EnvironmentFile=/etc/wci-serve.env
+ExecStart=/home/pi/demo/wci serve -addr 127.0.0.1:8787 -token ${WCI_TOKEN} -archive /mnt/6T2/wechat-ingester/archive2 -tmp /mnt/6T2/wechat-ingester/tmp -device /mnt/6T2/wechat-ingester/device.json
+Restart=on-failure
+RestartSec=10
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,422 @@
+# LePan WeChat backup setup and user manual
+
+Updated 3 November 2026.
+
+Back up the WeChat chat text stored on your Mac to your own LePan node, then
+read it in LePan on your phone. The Mac encrypts the archive with a chat backup
+password before uploading it. On the phone, **Synced → Chat backup** controls
+whether the configured Mac backs up hourly.
+
+This is an early feature with manual setup. Use app and ingester builds that
+include the WeChat backup switch; an older installed app may not show it.
+The instructions below cover a Mac and a Linux node, using gen8 as the node
+example. Installing the services is required; adding the source templates alone
+does not start backups.
+
+**Windows still needs development and testing.** Windows setup is not ready for
+users. Its required work is recorded under [Windows development and testing](#windows-development-and-testing).
+
+## What is included
+
+- Chat text available in the chosen WeChat desktop account, including
+  conversation names, senders, and message times.
+- A conversation list on the phone, with search and earlier months loaded on
+  demand.
+- A shared backup switch and the last successful ingest time and computer name.
+
+Encrypted attachment backup is not included yet. A photo, video, or voice
+message may appear as a message label without its attachment. The older media
+experiment in the developer runbook uses a different privacy model and is not
+part of this setup.
+
+Only history present on the computer can be captured. If older messages exist
+only on the phone, use WeChat's own migration or backup tools to make that
+history available on the computer first. LePan cannot recover history that
+WeChat has already removed from every source.
+
+## Before you start
+
+You need:
+
+1. Your own LePan node with its identity service running, and a phone already
+   connected to your account on that node.
+2. A Mac with the intended WeChat account and its local chat databases.
+3. The current private `wechat-ingester` build, named `wci`, for both the Mac
+   and the node. These tools are not included in the public installer.
+4. WeChat database keys obtained locally using the external `wxkey` helper,
+   normally saved in `~/.config/wxcli/config.json`.
+5. `sqlite3` available to the Mac capture process. The wrapper searches
+   `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin`, and `/bin`.
+6. A chat backup password and a separate shared connection token.
+
+Database key extraction is a separate prerequisite. The current macOS method
+requires a one-time SIP change and a helper setup; the phone switch does not
+perform this. Follow the maintained helper instructions with the person setting
+up the Mac. See the [ingester key acquisition notes](../apps/wechat-ingester/README.md#key-acquisition)
+for the project's current integration reference.
+
+The three credentials have different purposes:
+
+| Credential | Purpose | Location |
+| --- | --- | --- |
+| WeChat database keys | Read your local WeChat history | Mac only |
+| Chat backup password | Encrypt and unlock the archive | Private Mac password file; entered on each phone |
+| Connection token | Allow the Mac to contact the receiver | Private Mac and node configuration files |
+
+Keep the password available in your password manager. A new phone needs it to
+unlock the archive. Preserve the Mac's archive state folder as well; setup does
+not include a password-change or recovery workflow.
+
+## Prepare the node
+
+This section is for the person administering the node. Other node layouts need
+paths and the service user adjusted to match their installation.
+
+### Install the receiver
+
+From the LifeAlbum checkout on the Mac, build the two binaries:
+
+```sh
+mkdir -p "$HOME/.local/bin"
+go -C apps/wechat-ingester build -o "$HOME/.local/bin/wci" .
+GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go -C apps/wechat-ingester build \
+  -o /private/tmp/wci-gen8 .
+```
+
+The Linux build above is for gen8's AMD64 processor. Use the correct processor
+architecture for another node. Copy the Linux binary and
+`apps/wechat-ingester/scripts/wci-serve.service` to the node. Install the binary
+at the service's `ExecStart` path; the template uses `/home/pi/demo/wci`.
+If your installation uses `/mnt/6T2/demo/wci`, change `ExecStart` accordingly.
+
+Create `/mnt/6T2/wechat-ingester`, with `archive2` and `tmp` subdirectories,
+owned and writable by the service user `pi`. The service configuration uses
+these directories and `/mnt/6T2/wechat-ingester/device.json`.
+
+### Connect the receiver to your account
+
+On the phone, open **Settings → My devices**, add a device, and transfer its
+invitation file privately to the node. On the node, run:
+
+```sh
+/home/pi/demo/wci enroll \
+  -invitation /path/to/invitation.json \
+  -device /mnt/6T2/wechat-ingester/device.json \
+  -label "WeChat backup"
+```
+
+Replace the binary and invitation paths as needed. Compare the verification
+code shown by the command with the phone, then approve **WeChat backup**.
+The receiver now has access to your account's backup area. Keep `device.json`
+private and readable only by its owner.
+
+### Start the receiver service
+
+Create `/etc/wci-serve.env` using a private editor with administrator access.
+It must be owned by root and have permission mode `600`. Put the shared
+connection token in it:
+
+```text
+WCI_TOKEN=<your shared connection token>
+```
+
+Enter the real token in the editor, not in a command or source file. Use the
+same token in the Mac configuration below.
+
+From the directory containing the copied service template, run on the node:
+
+```sh
+sudo install -m 644 wci-serve.service /etc/systemd/system/wci-serve.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now wci-serve.service
+sudo systemctl is-active wci-serve.service
+curl --fail http://127.0.0.1:8787/healthz
+```
+
+If a manually started `wci serve` already occupies port 8787, stop that specific
+receiver before starting the service. Do not restart Leither. The expected
+results are `active` and a health response containing `"ok":true`.
+
+## Prepare the Mac
+
+### Choose the account and its database folder
+
+The normal account location is:
+
+```text
+~/Library/Containers/com.tencent.xinWeChat/Data/Documents/xwechat_files/<account folder>/db_storage
+```
+
+Choose the account explicitly if several are present. Its folder may end with
+an extra suffix, for example `wxid_example_abcd`; the owner value is the actual
+WeChat ID, for example `wxid_example`, without that folder suffix.
+
+Confirm that the chosen folder contains the account's contact and message
+databases and that the key file belongs to that account. Keep WeChat signed
+into the intended account when acquiring or refreshing its database keys.
+
+### Save the private configuration
+
+Copy the wrapper from the LifeAlbum checkout:
+
+```sh
+install -m 700 apps/wechat-ingester/scripts/wci-chat-push.sh "$HOME/.local/bin/wci-chat-push.sh"
+umask 077
+touch "$HOME/.wci-chat.env" "$HOME/.wci-chat-password"
+chmod 600 "$HOME/.wci-chat.env" "$HOME/.wci-chat-password"
+```
+
+Open `~/.wci-chat-password` in a private editor and put your chosen chat backup
+password on the first line. This is separate from your WeChat login password.
+
+Open `~/.wci-chat.env` in the editor and fill in:
+
+```sh
+WCI_OWNER='wxid_example'
+WCI_DBDIR='/Users/yourname/Library/Containers/com.tencent.xinWeChat/Data/Documents/xwechat_files/wxid_example_abcd/db_storage'
+WCI_TOKEN='<the same shared connection token as the node>'
+WCI_KEYS="$HOME/.config/wxcli/config.json"
+WCI_PASSWORD_FILE="$HOME/.wci-chat-password"
+WCI_STATE="$HOME/.lifealbum-wechat/chat"
+WCI_ENDPOINT='http://127.0.0.1:18787/chat-ingest'
+```
+
+Replace all example values. Use the full database path; a quoted `~` inside a
+path does not expand. This is shell configuration, so use shell quoting if a
+value contains an apostrophe or other special characters. Preserve `WCI_STATE`
+when moving or reinstalling the capture tool.
+
+### Connect the Mac to the node
+
+The current gen8 setup uses an SSH tunnel. In a separate Terminal window, run:
+
+```sh
+ssh -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=60 \
+  -L 18787:127.0.0.1:8787 pi@100.79.13.15
+```
+
+Use your own node's SSH user and address if different. Leave the connection
+open while backing up. The loopback HTTP address in the configuration travels
+inside this encrypted tunnel. Do not replace it with remote plain HTTP.
+
+The hourly job does not establish this tunnel. After a Mac restart or a lost
+connection, reconnect it. The node must be reachable over the network used by
+SSH; the example address requires access to that private network.
+
+## Make the first backup
+
+1. On the phone, open **Synced → Chat backup** and turn on **Back up WeChat**.
+   The switch starts off until you enable it. It applies to all configured
+   computers backing up WeChat to this account.
+2. On the Mac, with the tunnel connected, run:
+
+   ```sh
+   "$HOME/.local/bin/wci-chat-push.sh"
+   ```
+
+3. Wait for extraction, encryption, and upload to finish. Large histories take
+   longer; do not close the connection during the upload.
+4. On the phone, pull to refresh **Synced**. Look for a backup time and the
+   Mac's name in **Chat backup**. Open **WeChat** and enter the chat backup
+   password when asked.
+5. Open a conversation and check some recent and older messages. Use
+   **Load earlier messages** to browse earlier months when available.
+
+Each phone keeps the derived archive key in secure storage after unlocking.
+The backup status is readable before unlocking. The displayed time records a
+successful ingest, including a run with no new messages; it does not mean all
+history or attachments from your phone were captured. Archive publication may
+finish shortly after the upload, so refresh again if the chats are not yet listed.
+
+## Enable hourly backups
+
+After the first backup succeeds, install the launch agent from the LifeAlbum
+checkout on the Mac:
+
+```sh
+mkdir -p "$HOME/Library/LaunchAgents"
+sed "s|__HOME__|$HOME|g" \
+  apps/wechat-ingester/scripts/com.inoku.wci-chat-push.plist \
+  > "$HOME/Library/LaunchAgents/com.inoku.wci-chat-push.plist"
+launchctl bootstrap "gui/$(id -u)" \
+  "$HOME/Library/LaunchAgents/com.inoku.wci-chat-push.plist"
+```
+
+Install the agent once. It runs when loaded and approximately hourly while your
+Mac user is logged in. A sleeping or disconnected Mac cannot meet an exact
+hourly schedule. Keep the Mac awake when you need a capture to complete, and
+keep its connection to the node available. You can run the wrapper manually
+at any time to see capture results or errors.
+
+## Daily operation steps
+
+Complete the setup above before following these steps. The phone controls the
+backup setting; the configured Mac performs the capture. Turning on the switch
+does not install or start the Mac helper by itself.
+
+### Start or resume automatic backup
+
+1. Log in to your Mac and make sure the intended WeChat account has the chat
+   history you want to save.
+2. Connect the Mac to the node using the SSH tunnel described above. Leave
+   that Terminal window open.
+3. On the phone, open **LePan → Synced**.
+4. Find **Chat backup** and turn on **Back up WeChat**. Wait for the switch
+   change to finish. If an error appears, resolve it before continuing.
+5. Leave the configured hourly job loaded on the Mac. Its next run reads the
+   switch and begins a backup if it is on.
+6. After the next run, pull down on **Synced** to refresh. Check **Last backup**
+   and **Computer** for the latest successful ingest.
+
+Enabling the switch does not immediately trigger a capture. To capture now,
+follow the next procedure.
+
+### Run a backup now
+
+1. On the phone, confirm **Synced → Chat backup → Back up WeChat** is on.
+2. On the Mac, confirm the SSH tunnel is connected.
+3. Open another Terminal window and run:
+
+   ```sh
+   "$HOME/.local/bin/wci-chat-push.sh"
+   ```
+
+4. Leave this command running until it finishes. If it reports that backup is
+   off, refresh the phone's switch setting and try again. If it reports an
+   error, use the troubleshooting table below.
+5. On the phone, return to **Synced** and pull down to refresh.
+6. Check that **Last backup** advances and **Computer** shows the expected Mac.
+   Open **WeChat** to check the uploaded conversations; publication can take
+   a little longer than the upload.
+
+There is currently no **Back up now** button on the phone for WeChat. The
+phone's photo or file **Sync now** controls do not start this Mac capture.
+
+### Check backup status
+
+1. Open **LePan → Synced** and pull down to refresh.
+2. Under **Chat backup**, read the **Back up WeChat** switch. On means future
+   scheduled captures are enabled; it does not mean a capture is running.
+3. Read **Last backup** and **Computer**. These describe the latest successful
+   ingest reported by the node and are available without the archive password.
+4. If **No WeChat backup yet.** appears, complete the first backup procedure.
+   If an error appears instead, restore the node connection and refresh.
+5. If the time remains old, run a backup manually on the Mac to see its result.
+
+The phone currently shows the last result, rather than live extraction or
+upload progress. A new timestamp may also represent a run with no new messages.
+
+### Unlock and read conversations
+
+1. Open **LePan → Synced → Chat backup → WeChat**.
+2. If the archive is locked, tap **Enter the chat backup password** for the
+   archive you want to open.
+3. Enter the password chosen on the Mac and tap **Unlock**. Passwords are
+   case-sensitive. Use the archive password, not the connection token or your
+   WeChat login password.
+4. Tap a conversation in the list to read its backed-up messages.
+5. Scroll through the loaded messages. When available, tap **Load earlier
+   messages** to load another earlier month. Repeat to go further back.
+6. Use the back control to return to the conversation list.
+
+If several accounts or computers contributed archives, you may be asked to
+unlock each archive separately. A new phone must also unlock its archives.
+This reader displays saved history; it does not send messages to WeChat.
+
+### Find a conversation
+
+1. Open the unlocked WeChat conversation list.
+2. Find **Search chats**. On iOS, pull down within the list if the search field
+   is not visible.
+3. Enter a contact name, group name, or words from the latest message preview.
+4. Tap a matching conversation to open it.
+5. Clear the search text to return to the full list.
+
+Search filters conversation names and their latest message previews. It does
+not search every message in the complete archive.
+
+### Pause and resume capture
+
+1. Open **LePan → Synced → Chat backup**.
+2. Turn off **Back up WeChat** and wait for the change to finish.
+3. Leave existing archives in place; they remain available to read. A capture
+   that already started can finish, but subsequent scheduled runs skip capture.
+4. To resume, turn the same switch on again.
+5. Wait for the next hourly run, or follow **Run a backup now**, then refresh
+   the phone's status.
+
+The setting applies to every configured WeChat capture computer using this
+account. Pausing on one phone is not a setting for only that phone.
+
+### Continue after a restart or lost connection
+
+1. After restarting the Mac, log in to the user account where the helper and
+   launch agent were installed.
+2. Reopen the SSH tunnel to the node. The current hourly job does not restore
+   this connection automatically.
+3. If the node also restarted, its installed receiver service should start
+   automatically. If the tunnel connects but backup still fails, ask the node
+   administrator to check `systemctl is-active wci-serve.service`.
+4. Confirm **Back up WeChat** is still on in the phone app.
+5. Run the Mac wrapper once manually and check its result.
+6. Pull to refresh **Synced** on the phone and check the new backup time.
+
+You do not need to enroll the receiver again or reinstall the launch agent
+for a normal restart. Preserve the existing password file, key file, and
+archive state folder.
+
+## Pause or remove backups
+
+Turn off **Back up WeChat** on the phone to prevent subsequent captures. An
+already running capture can finish. Existing archives stay available.
+
+To stop the hourly Mac job completely:
+
+```sh
+launchctl bootout "gui/$(id -u)" \
+  "$HOME/Library/LaunchAgents/com.inoku.wci-chat-push.plist"
+```
+
+To remove the receiver's account access, revoke **WeChat backup** under
+**Settings → My devices**. Revocation does not delete already stored backups.
+
+## Troubleshooting
+
+| What you see | What to do |
+| --- | --- |
+| No Chat backup section | Install a LePan build containing this feature and connect to your node. |
+| Switch cannot load or save | Check the phone's node connection and account access. The control setting is stored on the node. |
+| `Back up WeChat is off; nothing to do.` | Enable the switch on the phone, then run the wrapper again. |
+| Connection refused or control request fails | Reconnect the SSH tunnel and check that `wci-serve.service` is active on the node. |
+| `401 bad token` | Make the private Mac and node token values match; restart only the receiver service after changing its configuration. |
+| Missing database or decryption failure | Recheck the account folder and database keys. WeChat updates or account changes may require refreshing the keys. |
+| Wrong archive password | Use the password originally chosen for that archive. Changing the Mac password file does not reset existing archive encryption. |
+| Backup time is old | Run the Mac wrapper manually to see the error; check login, sleep, tunnel, and switch state. |
+| Older messages are absent | Check whether those messages exist in the selected desktop account; migrate them using WeChat if needed, then capture again. |
+| Photos or voice messages do not open | Encrypted attachment backup is not implemented yet. |
+
+## Windows development and testing
+
+**Required follow-up: develop and test the complete Windows workflow before
+advertising Windows support.** Existing platform discovery code and a possible
+key-extraction approach are not a validated Windows setup.
+
+The Windows work must cover:
+
+- WeChat version and account discovery, local database paths, and key
+  acquisition on a real Windows installation.
+- Windows builds, SQLite availability, paths with spaces and non-ASCII
+  characters, and local file permissions.
+- Local extraction and archive encryption, upload, and reopening that same
+  archive on both iOS and Android.
+- A Windows background job, including hourly scheduling, sign-in, restart,
+  sleep and wake, connection recovery, and visible failure reporting.
+- The shared on/off switch, no-capture behavior while off, backup status,
+  repeated captures, and preservation of the archive's encryption state.
+- User installation, update, removal, and a Windows-specific user guide.
+
+## Technical references
+
+- [WeChat feature design](LIFEDRIVE_WECHAT_INGESTER.md)
+- [Developer setup and end to end runbook](WECHAT_INGESTER_E2E_RUNBOOK.md)
+- [Ingester implementation notes](../apps/wechat-ingester/README.md)

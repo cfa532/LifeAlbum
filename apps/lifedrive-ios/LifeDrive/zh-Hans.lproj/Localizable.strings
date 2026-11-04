@@ -1572,3 +1572,8 @@
 "Waiting for iOS to allow background changes." = "正在等待 iOS 允许后台更改。";
 "Background changes need iOS 26 or later. Keep LifeDrive open on this iPhone." = "后台更改需要 iOS 26 或更新版本。请在此 iPhone 上保持乐盘打开。";
 "Stopped. The remaining items were not changed." = "已停止。其余项目未更改。";
+"Back up WeChat" = "备份微信";
+"Chat backup" = "聊天备份";
+"Last backup" = "上次备份";
+"No WeChat backup yet." = "尚无微信备份。";
+"Your configured computer backs up WeChat hourly while this switch is on. Keep the computer connected to your node. Chats are encrypted with your chat backup password." = "开启后，已配置的电脑每小时备份一次微信。请保持电脑与节点连接。聊天记录使用你的聊天备份密码加密。";

@@ -4,7 +4,6 @@ import UniformTypeIdentifiers
 struct SyncedAppsView: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject var sync: AutoSync
-    @AppStorage(ChatApp.selectionKey) private var chatApps = ""
 
     private var apps: [SyncAppEntry] {
         SyncArchives.apps(in: model.backupObjects, currentDeviceRoot: sync.destination)
@@ -28,23 +27,7 @@ struct SyncedAppsView: View {
                     .padding(.vertical, 4)
                 }
             }
-            ForEach(ChatApp.selected(chatApps)) { app in
-                let count = ChatArchives.archives(for: app, in: model.backupObjects).count
-                NavigationLink {
-                    ChatListView(app: app)
-                } label: {
-                    Label {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(app.name)
-                            Text(count == 0 ? L("No backups listed") : L("{0} backup folder{1}", count, count == 1 ? "" : "s"))
-                                .font(.footnote).foregroundStyle(.secondary)
-                        }
-                    } icon: {
-                        Image(systemName: "bubble.left.and.bubble.right").foregroundStyle(Color.accentColor)
-                    }
-                    .padding(.vertical, 4)
-                }
-            }
+            WeChatBackupSection()
         }
     }
 
@@ -82,6 +65,84 @@ struct SyncedAppsView: View {
         // Pushed archive paths belong to this exact account/device scope.
         .id(sync.scopeID)
     }
+}
+
+private struct WeChatBackupSection: View {
+    @EnvironmentObject private var model: AppModel
+    @State private var enabled = false
+    @State private var loaded = false
+    @State private var saving = false
+    @State private var lastBackup: Date?
+    @State private var computer = ""
+    @State private var failure: String?
+
+    private var revision: String {
+        model.backupObjects.filter { $0.parentPath == "/WeChat" }
+            .map { $0.path + ":" + $0.contentID }.sorted().joined(separator: "|")
+    }
+
+    var body: some View {
+        Section {
+            NavigationLink { ChatListView(app: .wechat) } label: {
+                Label(L("WeChat"), systemImage: "bubble.left.and.bubble.right")
+            }
+            Toggle(L("Back up WeChat"), isOn: Binding(get: { enabled }, set: save))
+                .disabled(!loaded || saving || model.identity?.household == nil)
+            if let lastBackup {
+                LabeledContent(L("Last backup")) { Text(lastBackup, format: .dateTime) }
+                if !computer.isEmpty { LabeledContent(L("Computer"), value: computer) }
+            } else {
+                Text(L("No WeChat backup yet.")).foregroundStyle(.secondary)
+            }
+            if !ChatArchives.archives(for: .line, in: model.backupObjects).isEmpty {
+                NavigationLink { ChatListView(app: .line) } label: {
+                    Label(L("LINE"), systemImage: "bubble.left.and.bubble.right")
+                }
+            }
+            if let failure { Text(failure).font(.footnote).foregroundStyle(.red) }
+        } header: { Text(L("Chat backup")) } footer: {
+            Text(L("Your configured computer backs up WeChat hourly while this switch is on. Keep the computer connected to your node. Chats are encrypted with your chat backup password."))
+        }
+        .task(id: revision) { await load() }
+    }
+
+    private func load() async {
+        guard let identity = model.identity, identity.household != nil, !saving else { return }
+        let client = DriveClient(identity: identity, backups: true)
+        loaded = false
+        do {
+            if let data = try await client.chatBackupJSON(app: "WeChat", name: "control") {
+                let control = try JSONDecoder().decode(Control.self, from: data)
+                guard control.version == 1 else { throw HouseholdError(L("This chat backup uses a format this app does not support. Update LePan.")) }
+                enabled = control.backup
+            } else { enabled = false }
+            loaded = true
+            if let data = try await client.chatBackupJSON(app: "WeChat", name: "status") {
+                let status = try JSONDecoder().decode(Status.self, from: data)
+                guard status.version == 1 else { throw HouseholdError(L("This chat backup uses a format this app does not support. Update LePan.")) }
+                lastBackup = ISO8601DateFormatter().date(from: status.last_backup)
+                computer = status.computer ?? ""
+            } else { lastBackup = nil; computer = "" }
+            failure = nil
+        } catch is CancellationError { }
+        catch { failure = error.localizedDescription }
+    }
+
+    private func save(_ value: Bool) {
+        guard let identity = model.identity, !saving else { return }
+        saving = true
+        Task {
+            do {
+                try await DriveClient(identity: identity, backups: true).setChatBackup(value, app: "WeChat")
+                enabled = value
+                failure = nil
+            } catch { failure = error.localizedDescription }
+            saving = false
+        }
+    }
+
+    private struct Control: Decodable { let version: Int; let backup: Bool }
+    private struct Status: Decodable { let version: Int; let last_backup: String; let computer: String? }
 }
 
 private struct SyncAppBackupsView: View {

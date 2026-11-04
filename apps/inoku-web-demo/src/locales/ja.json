@@ -1556,5 +1556,10 @@
   "Waiting for iOS to allow background changes.": "iOSがバックグラウンドでの変更を許可するのを待っています。",
   "Background changes need iOS 26 or later. Keep LifeDrive open on this iPhone.": "バックグラウンドでの変更にはiOS 26以降が必要です。このiPhoneではLeDriveを開いたままにしてください。",
   "Stopped. The remaining items were not changed.": "停止しました。残りの項目は変更されていません。",
-  "{0} is downloading. Your browser shows its progress.": "{0} をダウンロードしています。進行状況はブラウザに表示されます。"
+  "{0} is downloading. Your browser shows its progress.": "{0} をダウンロードしています。進行状況はブラウザに表示されます。",
+  "Chat backup": "チャットのバックアップ",
+  "Back up WeChat": "WeChatをバックアップ",
+  "No WeChat backup yet.": "WeChatのバックアップはまだありません。",
+  "Your configured computer backs up WeChat hourly while this switch is on. Keep the computer connected to your node. Chats are encrypted with your chat backup password.": "オンにすると、設定済みのコンピュータが1時間ごとにWeChatをバックアップします。コンピュータをノードに接続しておいてください。チャットはチャットバックアップ用パスワードで暗号化されます。",
+  "Last backup": "前回のバックアップ"
 }

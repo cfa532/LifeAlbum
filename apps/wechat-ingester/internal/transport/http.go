@@ -86,11 +86,17 @@ func GetControl(chatEndpoint, token string) (Control, error) {
 	if resp.StatusCode != http.StatusOK {
 		return Control{}, fmt.Errorf("chat-control returned %s: %s", resp.Status, strings.TrimSpace(string(body)))
 	}
-	var c Control
+	var c struct {
+		OK     bool  `json:"ok"`
+		Backup *bool `json:"backup"`
+	}
 	if err := json.Unmarshal(body, &c); err != nil {
 		return Control{}, fmt.Errorf("chat-control returned non-JSON: %s", strings.TrimSpace(string(body)))
 	}
-	return c, nil
+	if !c.OK || c.Backup == nil {
+		return Control{}, fmt.Errorf("chat-control returned an invalid control record")
+	}
+	return Control{OK: true, Backup: *c.Backup}, nil
 }
 
 // Ingestor runs the extractor over an unpacked bundle and returns a Result. It
@@ -124,6 +130,11 @@ func Serve(addr, token, tmpRoot string, maxBytes int64, ingest, chat Ingestor, c
 	}
 	if control != nil {
 		mux.HandleFunc("/chat-control", func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodGet {
+				w.Header().Set("Allow", "GET")
+				httpErr(w, http.StatusMethodNotAllowed, "GET only")
+				return
+			}
 			if !authOK(r, token) {
 				httpErr(w, http.StatusUnauthorized, "bad token")
 				return

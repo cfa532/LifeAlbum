@@ -1,11 +1,27 @@
 # WeChat ingester — end-to-end test runbook (gen8)
 
+For user setup, start with [LePan WeChat backup setup and user manual](LEPAN_WECHAT_BACKUP_USER_MANUAL.md). Windows development and testing remain required.
+
 Run this from the local project on the Mac. It deploys the ingester to the gen8
 node and backs up one WeChat conversation's chats + images to LePan, then shows
 how to view the result on cPhone. Everything is built from source; no prebuilt
 binaries required.
 
-gen8 is **linux/amd64**, Leither **V0.24.64** at `/home/pi/demo/Leither`.
+gen8 is **linux/amd64**, Leither **V0.24.72**, running in `/mnt/6T2/demo`
+(`leither-demo.service`, port 8002). Find the root from the running process
+(`readlink -f /proc/$(pgrep -x Leither)/cwd`) rather than trusting a path.
+
+> **Current path for chats: "Encrypted chats for the LePan apps" at the end.**
+> Sections 1–7 are the original node-side test: they ship the WeChat database
+> keys and decrypted chats to the node and give images public `lepan.org` links.
+> Keep them for media experiments only.
+>
+> As run on gen8 (2026-11): copy the binary to `/mnt/6T2/demo/wci`; run `serve`
+> on `127.0.0.1:8787` and reach it from the Mac through
+> `ssh -L 18787:127.0.0.1:8787 pi@<gen8>` instead of binding `0.0.0.0` on the LAN;
+> keep the token in `~/.wci-token` (mode 600). Tailscale (`pi@100.79.13.15`) is
+> the steadiest route to gen8. `sqlite3` is needed on the node only for the
+> original node-side path.
 
 ---
 
@@ -236,5 +252,91 @@ and encrypts, and the node only stores ciphertext in your backup area
    The first run creates the archive's `key.json` under
    `~/.lifealbum-wechat/chat/`; later runs reuse it and refuse a different
    password. Re-runs upload only conversations that changed.
-4. **On the phone:** Settings → Chat apps → WeChat, then Synced → WeChat, and
-   enter the same password once.
+4. **On the phone:** Synced → Chat backup → turn on **Back up WeChat**,
+   then open **WeChat** and enter the same password once. The switch defaults
+   to off until the phone writes it. For a deliberate first manual capture
+   before turning it on, pass `-force` to `chat-push`.
+
+
+### Keep the node receiver running (gen8)
+
+The templates in `apps/wechat-ingester/scripts/` contain no credentials.
+Build the updated receiver for gen8 (`GOOS=linux GOARCH=amd64 go build -o
+/private/tmp/wci-gen8 .` from `apps/wechat-ingester`) and copy it to
+`/home/pi/demo/wci` on the node. The service template uses the existing gen8
+paths, runs as `pi`, and binds only to loopback. Adjust paths for another node.
+
+Create `/etc/wci-serve.env` privately on gen8, owned by root with mode `600`,
+containing `WCI_TOKEN=<the existing shared token>`. Do not paste the real token
+into source, command history, or logs. Keep `device.json` private too.
+
+After copying `wci-serve.service` to the node:
+
+```sh
+sudo install -m 644 wci-serve.service /etc/systemd/system/wci-serve.service
+sudo systemctl daemon-reload
+```
+
+If a receiver is already running by hand, identify that specific `wci serve`
+process and stop it before starting the unit; it owns the same listener.
+Do not restart Leither. Then:
+
+```sh
+sudo systemctl enable --now wci-serve.service
+sudo systemctl is-active wci-serve.service
+curl --fail http://127.0.0.1:8787/healthz
+```
+
+### Hourly capture on the Mac
+
+Install the Mac `wci` binary and `wci-chat-push.sh` in `~/.local/bin/`.
+Create `~/.wci-chat.env` as a private shell configuration (mode `600`):
+
+```sh
+WCI_OWNER='<your account wxid>'
+WCI_DBDIR='<absolute account path>/db_storage'
+WCI_TOKEN='<the existing shared token>'
+# Optional defaults:
+# WCI_BIN="$HOME/.local/bin/wci"
+# WCI_KEYS="$HOME/.config/wxcli/config.json"
+# WCI_PASSWORD_FILE="$HOME/.wci-chat-password"
+# WCI_STATE="$HOME/.lifealbum-wechat/chat"
+# WCI_ENDPOINT='http://127.0.0.1:18787/chat-ingest'
+```
+
+The password file is private (mode `600`); its first line is the chat-backup
+password already used for this archive. Preserve `WCI_STATE` across runs so
+existing archives keep their salt and encryption key.
+
+This setup uses the existing SSH tunnel to gen8:
+
+```sh
+ssh -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=60 \
+  -L 18787:127.0.0.1:8787 pi@100.79.13.15
+```
+
+Keep that tunnel running. The hourly job does not manage it; after a reboot
+or disconnect, restore the tunnel. A future HTTPS endpoint can replace this
+loopback URL. Do not send the token over an unencrypted remote HTTP connection.
+
+Install the launch agent, replacing its literal `__HOME__` placeholder:
+
+```sh
+mkdir -p "$HOME/Library/LaunchAgents"
+sed "s|__HOME__|$HOME|g" com.inoku.wci-chat-push.plist \
+  > "$HOME/Library/LaunchAgents/com.inoku.wci-chat-push.plist"
+launchctl bootstrap "gui/$(id -u)" "$HOME/Library/LaunchAgents/com.inoku.wci-chat-push.plist"
+```
+
+The agent runs on load and every 3600 seconds while logged in; sleeping Macs
+resume on the operating system's schedule. `chat-push` checks `/chat-control`
+before reading the password or extracting anything. Off means no capture;
+connection or invalid-control errors fail visibly rather than acting as off.
+A legacy receiver returning `404` still means on for compatibility.
+
+The switch is global for WeChat, across the user's configured computers.
+Turning it off prevents future captures; a capture already running can finish.
+After successful ingestion, the node writes `/WeChat/status.json`; pull to
+refresh Synced to see its time and computer name without unlocking the chats.
+Encrypted attachment capture is still pending: this archive path backs up chat
+text, not attachments.

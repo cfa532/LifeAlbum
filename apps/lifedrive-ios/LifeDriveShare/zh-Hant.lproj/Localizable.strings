@@ -1504,3 +1504,8 @@
 "Synced devices" = "已同步裝置";
 "Original date" = "原始日期";
 "Modified date" = "修改日期";
+"Back up WeChat" = "備份微信";
+"Chat backup" = "聊天備份";
+"Last backup" = "上次備份";
+"No WeChat backup yet." = "尚無微信備份。";
+"Your configured computer backs up WeChat hourly while this switch is on. Keep the computer connected to your node. Chats are encrypted with your chat backup password." = "開啟後，已設定的電腦每小時備份一次微信。請保持電腦與節點連線。聊天記錄使用你的聊天備份密碼加密。";

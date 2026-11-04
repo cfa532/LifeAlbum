@@ -17,18 +17,7 @@ enum ChatApp: String, CaseIterable, Identifiable {
         }
     }
 
-    /// Settings → Chat apps chooses which of these appear on the Synced page.
-    /// The choice belongs to this phone, like the Auto sync switches.
-    static let selectionKey = "lifedrive.chat-apps"
 
-    static func selected(_ stored: String) -> [ChatApp] {
-        let names = Set(stored.split(separator: ",").map(String.init))
-        return allCases.filter { names.contains($0.rawValue) }
-    }
-
-    static func storing(_ apps: [ChatApp]) -> String {
-        allCases.filter(apps.contains).map(\.rawValue).joined(separator: ",")
-    }
 }
 
 /// One backed-up account of a chat app: `/<device>/<App>/<account>/`

@@ -69,18 +69,6 @@ import java.util.Date
                         }
                     }
                 }
-                if (identity != null && identity.transport != "legacy") {
-                    var chatApps by remember { mutableStateOf(ChatApp.selected(model.context)) }
-                    InsetSection(L("Chat apps"), L("Selected chat apps appear on the Synced page with their backed-up chats.")) {
-                        ChatApp.entries.forEachIndexed { index, app ->
-                            if (index > 0) InsetDivider()
-                            ToggleRow(app.label, app in chatApps) { on ->
-                                ChatApp.setSelected(model.context, app, on)
-                                chatApps = ChatApp.selected(model.context)
-                            }
-                        }
-                    }
-                }
                 if (identity != null) {
                     if (model.uploadStatus.isNotEmpty()) InsetSection { Note(model.uploadStatus) }
                     InsetSection(L("Storage")) {
@@ -362,9 +350,8 @@ import java.util.Date
     BackHandler(source.isNotEmpty()) { source = "" }
     val folders = model.backups.filter { it.folder }
     val roots = folders.filter { it.parent == "/" }.map { it.path }.toSet()
-    // Chat app folders appear through Settings → Chat apps instead.
+    // Chat app folders appear in the Chat backup section instead.
     val archives = folders.filter { it.parent in roots && it.name != "iOS" && ChatApp.byFolder(it.name) == null || (it.parent.endsWith("/iOS") && parentOf(it.parent) in roots && it.name in listOf("Photos", "Files")) }
-    val chatApps = ChatApp.selected(model.context)
     val sources = (listOf("Photos", "Files") + archives.map { it.name }.filter { it !in listOf("Photos", "Files") }.sorted()).distinct()
     Column { PageBar(if (source.isEmpty()) L("Synced devices") else syncedSourceName(source), if (source.isNotEmpty()) {{ source = "" }} else null,
         leading = if (source.isEmpty()) {{ IconButton(onClick = { trash = true }) { Icon(Icons.Outlined.DeleteOutline, L("Backup Trash")) } }} else null) {
@@ -378,11 +365,9 @@ import java.util.Date
             if (source.isEmpty()) InsetSection { sources.forEachIndexed { index, name ->
                 if (index > 0) InsetDivider(start = 52)
                 SyncedNavigationRow(syncedSourceName(name), icon = when (name) { "Photos" -> Icons.Outlined.PhotoLibrary; "Files" -> Icons.Outlined.Folder; else -> Icons.Outlined.Layers }, detail = archives.count { it.name == name }.let { if (it == 0) L("No backups listed") else L("{0} backup folder{1}", it, if (it == 1) "" else "s") }, action = { source = name; model.loadDevices(automatically = true) }) }
-                chatApps.forEach { app ->
-                    InsetDivider(start = 52)
-                    SyncedNavigationRow(app.label, icon = Icons.Outlined.Forum, detail = ChatArchives.archives(app, model.backups).size.let { if (it == 0) L("No backups listed") else L("{0} backup folder{1}", it, if (it == 1) "" else "s") }, action = { chatApp = app.folder })
-                } }
-            else {
+                }
+            if (source.isEmpty()) WeChatBackupSection(model) { chatApp = it.folder }
+            if (source.isNotEmpty()) {
                 SyncedSourceStatus(model, source)
                 val selected = archives.filter { it.name == source }
                 if (selected.isEmpty()) EmptyState(L("No {0} backups listed", syncedSourceName(source)), L("Pull to refresh copies saved on your node. To start copying from this phone, open Auto sync in Settings."), if (source == "Photos") Icons.Outlined.PhotoLibrary else Icons.Outlined.Folder)
@@ -700,4 +685,59 @@ private fun syncedSourceName(source: String): String = when (source) {
         text = { Text(L("Adds LePan as a location in Android's file picker, where you can browse, open and save files on your drive. It works independently of Auto sync.")) },
         confirmButton = { TextButton(onClick = { showingHelp = false }) { Text(L("OK")) } })
 
+}
+
+/** The switch writes the shared backup intent, rather than a phone preference. */
+@Composable private fun WeChatBackupSection(model: AppModel, open: (ChatApp) -> Unit) {
+    val scope = rememberCoroutineScope()
+    var enabled by remember(model.identity?.scope) { mutableStateOf(false) }
+    var loaded by remember(model.identity?.scope) { mutableStateOf(false) }
+    var saving by remember(model.identity?.scope) { mutableStateOf(false) }
+    var backupTime by remember(model.identity?.scope) { mutableStateOf("") }
+    var computer by remember(model.identity?.scope) { mutableStateOf("") }
+    var failure by remember(model.identity?.scope) { mutableStateOf<String?>(null) }
+    val revision = model.backups.filter { it.parent == "/WeChat" }.joinToString("|") { it.path + ":" + it.cid }
+    LaunchedEffect(model.identity?.scope, revision) {
+        if (model.identity?.transport == "legacy" || saving) return@LaunchedEffect
+        loaded = false
+        try {
+            val client = model.client("backups")
+            enabled = ChatBackup.json(client, "control")?.getBoolean("backup") ?: false
+            loaded = true
+            val status = ChatBackup.json(client, "status")
+            backupTime = status?.getString("last_backup")?.let {
+                java.time.OffsetDateTime.parse(it).atZoneSameInstant(java.time.ZoneId.systemDefault())
+                    .format(java.time.format.DateTimeFormatter.ofLocalizedDateTime(java.time.format.FormatStyle.SHORT))
+            }.orEmpty()
+            computer = status?.optString("computer").orEmpty()
+            failure = null
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) { failure = e.message }
+    }
+    InsetSection(L("Chat backup"), L("Your configured computer backs up WeChat hourly while this switch is on. Keep the computer connected to your node. Chats are encrypted with your chat backup password.")) {
+        SyncedNavigationRow(L("WeChat"), Icons.Outlined.Forum, detail = backupTime.ifEmpty { L("No WeChat backup yet.") }, action = { open(ChatApp.WeChat) })
+        InsetDivider()
+        // Keep navigation available even when the control endpoint is unavailable.
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(L("Back up WeChat"), Modifier.weight(1f))
+            Switch(checked = enabled, enabled = loaded && !saving, onCheckedChange = { value ->
+                saving = true
+                scope.launch {
+                    try {
+                        ChatBackup.set(model.client("backups"), value, model.context.cacheDir)
+                        enabled = value; failure = null
+                    } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                    catch (e: Exception) { failure = e.message }
+                    finally { saving = false }
+                }
+            })
+        }
+        if (backupTime.isNotEmpty()) SettingsListRow(L("Last backup"), backupTime)
+        if (computer.isNotEmpty()) SettingsListRow(L("Computer"), computer)
+        if (ChatArchives.archives(ChatApp.Line, model.backups).isNotEmpty()) {
+            InsetDivider()
+            SyncedNavigationRow(L("LINE"), Icons.Outlined.Forum, detail = "", action = { open(ChatApp.Line) })
+        }
+        failure?.let { Note(it, error = true) }
+    }
 }

@@ -24,17 +24,7 @@ enum class ChatApp(val folder: String) {
 
     companion object {
         fun byFolder(name: String) = entries.firstOrNull { it.folder == name }
-        /** Settings → Chat apps; the choice belongs to this phone, like the Auto sync switches. */
-        fun selected(context: Context): List<ChatApp> {
-            val stored = context.getSharedPreferences("chat-apps", Context.MODE_PRIVATE).getStringSet("selected", emptySet()).orEmpty()
-            return entries.filter { it.folder in stored }
-        }
-        fun setSelected(context: Context, app: ChatApp, on: Boolean) {
-            val prefs = context.getSharedPreferences("chat-apps", Context.MODE_PRIVATE)
-            val stored = prefs.getStringSet("selected", emptySet()).orEmpty().toMutableSet()
-            if (on) stored += app.folder else stored -= app.folder
-            prefs.edit().putStringSet("selected", stored).apply()
-        }
+
     }
 }
 
@@ -97,6 +87,29 @@ object ChatArchives {
     }
 
     private fun date(text: String) = runCatching { OffsetDateTime.parse(text) }.getOrNull()
+}
+
+/** Plaintext control and status are readable before unlocking chat archives. */
+object ChatBackup {
+    suspend fun json(client: DriveClient, name: String): JSONObject? {
+        val item = client.backupObject("/WeChat/$name.json") ?: return null
+        return JSONObject(ChatArchives.read(client, item).toString(Charsets.UTF_8)).also {
+            check(it.getInt("version") == 1) { L("This chat backup uses a format this app does not support. Update LePan.") }
+        }
+    }
+
+    suspend fun set(client: DriveClient, enabled: Boolean, cache: java.io.File) {
+        client.prepareBackupUploads()
+        val existing = client.backupObject("/WeChat/control.json")
+        val file = java.io.File.createTempFile("chat-control-", ".json", cache)
+        try {
+            file.writeText(JSONObject().put("version", 1).put("backup", enabled)
+                .put("updated_at", OffsetDateTime.now().toString()).toString())
+            client.upload(file, "/WeChat", name = "control.json", replacing = existing?.cid.orEmpty())
+            // Account-level queue metadata has no storage_area echo.
+            client.household.call("backups.commit", mapOf("storage_area" to "backups"))
+        } finally { file.delete() }
+    }
 }
 
 /** Chats are encrypted on the computer with a key derived from the chat-backup password (§8a). */

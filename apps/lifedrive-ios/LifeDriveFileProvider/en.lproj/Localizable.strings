@@ -1504,3 +1504,8 @@
 "Synced devices" = "Synced devices";
 "Original date" = "Original date";
 "Modified date" = "Modified date";
+"Back up WeChat" = "Back up WeChat";
+"Chat backup" = "Chat backup";
+"Last backup" = "Last backup";
+"No WeChat backup yet." = "No WeChat backup yet.";
+"Your configured computer backs up WeChat hourly while this switch is on. Keep the computer connected to your node. Chats are encrypted with your chat backup password." = "Your configured computer backs up WeChat hourly while this switch is on. Keep the computer connected to your node. Chats are encrypted with your chat backup password.";

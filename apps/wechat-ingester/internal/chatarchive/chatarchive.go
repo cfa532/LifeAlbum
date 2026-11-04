@@ -182,17 +182,18 @@ type indexEntry struct {
 }
 
 type monthMessage struct {
-	Time    string `json:"time"`
-	FromMe  bool   `json:"from_me"`
-	Sender  string `json:"sender,omitempty"`
-	Type    int    `json:"type"`
-	SubType int    `json:"sub_type,omitempty"`
-	Text    string `json:"text,omitempty"`
+	Time     string `json:"time"`
+	FromMe   bool   `json:"from_me"`
+	Sender   string `json:"sender,omitempty"`
+	SenderID string `json:"sender_id,omitempty"`
+	Type     int    `json:"type"`
+	SubType  int    `json:"sub_type,omitempty"`
+	Text     string `json:"text,omitempty"`
 }
 
 // Build encrypts the conversation manifests under archiveRoot (as written by
 // wechat.Extract) into outDir, with keyFile copied as key.json.
-func Build(archiveRoot, outDir, app, owner, computer string, key, keyFile []byte) (*Manifest, error) {
+func Build(archiveRoot, outDir, app, owner, computer string, key, keyFile []byte, avatars ...archive.AvatarIndex) (*Manifest, error) {
 	paths, err := filepath.Glob(filepath.Join(archiveRoot, "conversations", "*.json"))
 	if err != nil {
 		return nil, err
@@ -239,7 +240,7 @@ func Build(archiveRoot, outDir, app, owner, computer string, key, keyFile []byte
 		for _, msg := range c.Messages {
 			month := msg.Time.Local().Format("2006-01")
 			months[month] = append(months[month], monthMessage{Time: msg.Time.Format(time.RFC3339), FromMe: msg.FromMe,
-				Sender: msg.Sender, Type: msg.Type, SubType: msg.SubType, Text: msg.Text})
+				Sender: msg.Sender, SenderID: msg.SenderID, Type: msg.Type, SubType: msg.SubType, Text: msg.Text})
 		}
 		names := make([]string, 0, len(months))
 		for month, msgs := range months {
@@ -259,8 +260,13 @@ func Build(archiveRoot, outDir, app, owner, computer string, key, keyFile []byte
 		m.Conversations++
 		m.Messages += len(c.Messages)
 	}
-	plain, err := json.Marshal(map[string]any{"version": 1, "app": app, "account": m.Account,
-		"updated_at": time.Now().Format(time.RFC3339), "conversations": index})
+	indexFile := map[string]any{"version": 1, "app": app, "account": m.Account,
+		"updated_at": time.Now().Format(time.RFC3339), "conversations": index}
+	if len(avatars) > 0 {
+		indexFile["owner_id"] = avatars[0].OwnerID
+		indexFile["avatars"] = avatars[0].Images
+	}
+	plain, err := json.Marshal(indexFile)
 	if err != nil {
 		return nil, err
 	}

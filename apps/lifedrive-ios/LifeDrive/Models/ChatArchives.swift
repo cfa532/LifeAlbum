@@ -51,6 +51,13 @@ struct ChatSummary: Identifiable, Hashable {
     let months: [String]
     let archive: ChatArchive
     let avatar: Data?
+    var ownerAvatar: Data? = nil
+    var senderAvatars: [String: Data] = [:]
+
+    func avatar(for message: ChatMessage) -> Data? {
+        if message.fromMe { return ownerAvatar }
+        return senderAvatars[message.senderID] ?? (isRoom ? nil : avatar)
+    }
 
     var uniqueID: String { archive.path + "/" + id }
 }
@@ -63,6 +70,7 @@ struct ChatMessage: Identifiable, Hashable {
     let type: Int
     let subType: Int
     let text: String
+    var senderID: String = ""
 
     /// What the bubble shows. Message bodies the ingester keeps as raw XML
     /// (calls, locations, contact cards) are named rather than shown.
@@ -113,11 +121,18 @@ enum ChatArchives {
 
     static func summaries(from data: Data, archive: ChatArchive) throws -> [ChatSummary] {
         let index = try JSONDecoder().decode(IndexFile.self, from: data)
+        var budget = 8 * 1024 * 1024
+        let avatars = (index.avatars ?? [:]).filter { _, data in
+            guard data.count <= 131072, data.count <= budget else { return false }
+            budget -= data.count
+            return true
+        }
         return index.conversations.map {
             ChatSummary(id: $0.id, name: $0.name, isRoom: $0.is_room ?? false, lastTime: date($0.last_time),
                         lastPreview: $0.last_preview ?? "", messageCount: $0.messages ?? 0,
                         months: ($0.months ?? []).sorted(by: >), archive: archive,
-                        avatar: $0.avatar.flatMap { $0.count <= 131072 ? $0 : nil })
+                        avatar: $0.avatar.flatMap { $0.count <= 131072 ? $0 : nil },
+                        ownerAvatar: index.owner_id.flatMap { avatars[$0] }, senderAvatars: avatars)
         }
     }
 
@@ -130,7 +145,7 @@ enum ChatArchives {
     static func messages(from data: Data, startingAt base: Int) throws -> [ChatMessage] {
         try JSONDecoder().decode(MonthFile.self, from: data).messages.enumerated().map { offset, row in
             ChatMessage(id: base + offset, time: date(row.time), fromMe: row.from_me ?? false, sender: row.sender ?? "",
-                        type: row.type ?? 1, subType: row.sub_type ?? 0, text: row.text ?? "")
+                        type: row.type ?? 1, subType: row.sub_type ?? 0, text: row.text ?? "", senderID: row.sender_id ?? "")
         }
     }
 
@@ -144,6 +159,8 @@ enum ChatArchives {
 
     private struct IndexFile: Decodable {
         let conversations: [Conversation]
+        let owner_id: String?
+        let avatars: [String: Data]?
         struct Conversation: Decodable {
             let id: String
             let name: String
@@ -162,6 +179,7 @@ enum ChatArchives {
             let time: String?
             let from_me: Bool?
             let sender: String?
+            let sender_id: String?
             let type: Int?
             let sub_type: Int?
             let text: String?

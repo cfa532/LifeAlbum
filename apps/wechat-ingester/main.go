@@ -783,12 +783,12 @@ func cmdChatPush(args []string) error {
 		dir = filepath.Join(work, "encrypted")
 	}
 	computer, _ := os.Hostname()
-	m, err := chatarchive.Build(filepath.Join(work, "plain"), dir, app, *owner, computer, key, keyFile)
+	m, err := chatarchive.Build(filepath.Join(work, "plain"), dir, app, *owner, computer, key, keyFile, sum.AvatarIndex)
 	if err != nil {
 		return err
 	}
 	fmt.Printf("encrypted %d conversations, %d messages into %d files (extracted %d)\n", m.Conversations, m.Messages, len(m.Files), sum.Messages)
-	fmt.Printf("included %d locally cached contact/group avatars\n", sum.Avatars)
+	fmt.Printf("included %d locally cached owner/contact/group/sender avatars\n", sum.Avatars)
 	if *endpoint == "" {
 		return nil
 	}

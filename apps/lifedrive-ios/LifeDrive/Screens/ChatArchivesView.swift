@@ -1,4 +1,5 @@
 import CryptoKit
+import ImageIO
 import SwiftUI
 
 /// Every backed-up conversation of one chat app, most recent first.
@@ -129,7 +130,9 @@ struct ChatListView: View {
                     continue
                 }
                 let index = try ChatCrypto.open(try await ChatArchives.read(archive.index, with: client), name: "index.json", key: key)
-                found += try ChatArchives.summaries(from: index, archive: archive)
+                found += try await Task.detached(priority: .userInitiated) {
+                    try ChatArchives.summaries(from: index, archive: archive)
+                }.value
                 foundKeys[archive.path] = key
             } catch {
                 guard !Task.isCancelled else { return }
@@ -240,38 +243,66 @@ struct ChatView: View {
     @State private var loadedMonths = 0
     @State private var loading = false
     @State private var failure: String?
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var canvas: Color { colorScheme == .dark ? Color(white: 0.07) : Color(white: 0.93) }
 
     var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(spacing: 6) {
-                    if loadedMonths < chat.months.count {
-                        Button(L("Load earlier messages")) { Task { await loadMonth() } }
-                            .disabled(loading)
-                            .padding(.vertical, 8)
-                    }
-                    if let failure { Text(failure).foregroundStyle(.red).padding() }
-                    ForEach(Array(messages.enumerated()), id: \.element.id) { index, message in
-                        if index == 0 || !Calendar.current.isDate(message.time ?? .distantPast, inSameDayAs: messages[index - 1].time ?? .distantPast) {
-                            Text(message.time.map(ChatDates.day) ?? "")
-                                .font(.caption).foregroundStyle(.secondary).padding(.top, 8)
+        GeometryReader { geometry in
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(spacing: 16) {
+                        if loadedMonths < chat.months.count {
+                            Button(L("Load earlier messages")) { Task { await loadMonth() } }
+                                .disabled(loading)
+                                .padding(.vertical, 8)
                         }
-                        ChatBubble(message: message, showSender: chat.isRoom)
-                            .id(message.id)
+                        if let failure { Text(failure).foregroundStyle(.red).padding() }
+                        ForEach(Array(messages.enumerated()), id: \.element.id) { index, message in
+                            if let time = message.time, ChatDates.needsTimestamp(time, after: index == 0 ? nil : messages[index - 1].time) {
+                                Text(ChatDates.separator(time))
+                                    .font(.caption).foregroundStyle(.secondary)
+                                    .frame(maxWidth: .infinity).padding(.vertical, 8)
+                            }
+                            ChatBubble(message: message, showSender: chat.isRoom, avatar: chat.avatar(for: message),
+                                       fallbackName: message.sender.isEmpty ? chat.name : message.sender,
+                                       maxWidth: min(560, max(100, geometry.size.width - 112)))
+                                .id(message.id)
+                        }
                     }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 12)
                 }
-                .padding(.horizontal, 12)
-                .padding(.bottom, 12)
+                .overlay { if loading && messages.isEmpty { ProgressView() } }
+                .task {
+                    guard loadedMonths == 0 else { return }
+                    await loadMonth()
+                    if let last = messages.last { proxy.scrollTo(last.id, anchor: .bottom) }
+                }
             }
-            .overlay { if loading && messages.isEmpty { ProgressView() } }
-            .task {
-                guard loadedMonths == 0 else { return }
-                await loadMonth()
-                if let last = messages.last { proxy.scrollTo(last.id, anchor: .bottom) }
-            }
+        }
+        .background(canvas)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            Label(L("Read only"), systemImage: "lock.fill")
+                .font(.footnote).foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity).padding(.vertical, 12)
+                .background(Color(.secondarySystemBackground))
+                .overlay(alignment: .top) { Divider() }
         }
         .navigationTitle(chat.name)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(canvas, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Button { UIPasteboard.general.string = chat.name } label: { Label(L("Copy"), systemImage: "doc.on.doc") }
+                    Button(L("Load earlier messages")) { Task { await loadMonth() } }
+                        .disabled(loading || loadedMonths >= chat.months.count)
+                } label: { Image(systemName: "ellipsis").foregroundStyle(.primary) }
+                .accessibilityLabel(L("More actions for {0}", chat.name))
+            }
+        }
     }
 
     private func loadMonth() async {
@@ -289,7 +320,11 @@ struct ChatView: View {
             }
             let data = try ChatCrypto.open(try await ChatArchives.read(object, with: client), name: name, key: key)
             // Earlier months go above; ids stay unique and ascending.
-            let earlier = try ChatArchives.messages(from: data, startingAt: (messages.first?.id ?? 0) - 1_000_000)
+            let base = (messages.first?.id ?? 0) - 1_000_000
+            let earlier = try await Task.detached(priority: .userInitiated) {
+                try ChatArchives.messages(from: data, startingAt: base)
+            }.value
+            try Task.checkCancellation()
             messages = earlier + messages
             loadedMonths += 1
         } catch {
@@ -301,29 +336,104 @@ struct ChatView: View {
 private struct ChatBubble: View {
     let message: ChatMessage
     let showSender: Bool
+    let avatar: Data?
+    let fallbackName: String
+    let maxWidth: CGFloat
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var fill: Color {
+        if message.fromMe { return colorScheme == .dark ? Color(red: 0.24, green: 0.69, blue: 0.35) : Color(red: 0.58, green: 0.93, blue: 0.41) }
+        return colorScheme == .dark ? Color(white: 0.17) : .white
+    }
 
     var body: some View {
-        HStack {
-            if message.fromMe { Spacer(minLength: 48) }
-            VStack(alignment: message.fromMe ? .trailing : .leading, spacing: 2) {
-                if showSender && !message.fromMe && !message.sender.isEmpty {
-                    Text(message.sender).font(.caption).foregroundStyle(.secondary)
-                }
-                if message.type == 10000 {
-                    Text(message.text).font(.caption).foregroundStyle(.secondary)
-                } else {
+        if message.type == 10000 {
+            Text(message.text).font(.caption).foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity).padding(.horizontal, 40)
+        } else {
+            HStack(alignment: .top, spacing: 10) {
+                if message.fromMe { Spacer(minLength: 0) }
+                if !message.fromMe { ChatAvatar(data: avatar, name: fallbackName, fromMe: false) }
+                VStack(alignment: message.fromMe ? .trailing : .leading, spacing: 5) {
+                    if showSender && !message.fromMe && !message.sender.isEmpty {
+                        Text(message.sender).font(.caption).foregroundStyle(.secondary)
+                    }
                     Text(message.displayText)
+                        .font(.body).foregroundStyle(message.fromMe ? Color.black : Color.primary)
                         .textSelection(.enabled)
-                        .padding(.horizontal, 12).padding(.vertical, 8)
-                        .background(message.fromMe ? Color.accentColor.opacity(0.2) : Color(.secondarySystemBackground),
-                                    in: RoundedRectangle(cornerRadius: 14))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 12).padding(.vertical, 10)
+                        .background(fill, in: RoundedRectangle(cornerRadius: 5))
+                        .overlay(alignment: message.fromMe ? .topTrailing : .topLeading) {
+                            ChatBubbleTail(outgoing: message.fromMe).fill(fill).frame(width: 6, height: 12)
+                                .offset(x: message.fromMe ? 6 : -6, y: 14)
+                        }
                 }
-                if let time = message.time {
-                    Text(time, style: .time).font(.caption2).foregroundStyle(.secondary)
-                }
+                .frame(maxWidth: maxWidth, alignment: message.fromMe ? .trailing : .leading)
+                if message.fromMe { ChatAvatar(data: avatar, name: "", fromMe: true) }
+                if !message.fromMe { Spacer(minLength: 0) }
             }
-            if !message.fromMe { Spacer(minLength: 48) }
         }
+    }
+}
+
+private struct ChatBubbleTail: SwiftUI.Shape {
+    let outgoing: Bool
+    func path(in rect: CGRect) -> Path {
+        Path { path in
+            let edge = outgoing ? rect.minX : rect.maxX
+            path.move(to: CGPoint(x: edge, y: rect.minY))
+            path.addLine(to: CGPoint(x: outgoing ? rect.maxX : rect.minX, y: rect.midY))
+            path.addLine(to: CGPoint(x: edge, y: rect.maxY))
+            path.closeSubpath()
+        }
+    }
+}
+
+private struct ChatAvatar: View {
+    let data: Data?
+    let name: String
+    let fromMe: Bool
+    @State private var image: UIImage?
+
+    var body: some View {
+        ZStack {
+            Color(.systemGray4)
+            if let image { Image(uiImage: image).resizable().scaledToFill() }
+            else if fromMe || name.isEmpty { Image(systemName: "person.fill").foregroundStyle(.secondary) }
+            else { Text(String(name.prefix(1))).font(.headline).foregroundStyle(.secondary) }
+        }
+        .frame(width: 40, height: 40).clipShape(RoundedRectangle(cornerRadius: 4))
+        .accessibilityHidden(true)
+        .task(id: data) {
+            image = nil
+            let data = data
+            let decoded = await Task.detached(priority: .utility) { data.flatMap(ChatAvatarImages.image) }.value
+            guard !Task.isCancelled else { return }
+            image = decoded
+        }
+    }
+}
+
+/// Share small decoded images across repeated messages without retaining full-size bitmaps.
+private enum ChatAvatarImages {
+    static let cache: NSCache<NSData, UIImage> = {
+        let cache = NSCache<NSData, UIImage>()
+        cache.totalCostLimit = 8 * 1024 * 1024
+        return cache
+    }()
+    static func image(_ data: Data) -> UIImage? {
+        if let image = cache.object(forKey: data as NSData) { return image }
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let pixels = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: 160,
+                kCGImageSourceShouldCacheImmediately: true,
+              ] as CFDictionary) else { return nil }
+        let image = UIImage(cgImage: pixels)
+        cache.setObject(image, forKey: data as NSData, cost: pixels.bytesPerRow * pixels.height)
+        return image
     }
 }
 
@@ -338,4 +448,13 @@ enum ChatDates {
     }
 
     static func day(_ date: Date) -> String { date.formatted(date: .abbreviated, time: .omitted) }
+
+    static func needsTimestamp(_ time: Date, after previous: Date?) -> Bool {
+        guard let previous else { return true }
+        return !Calendar.current.isDate(time, inSameDayAs: previous) || abs(time.timeIntervalSince(previous)) >= 300
+    }
+
+    static func separator(_ time: Date) -> String {
+        time.formatted(date: Calendar.current.isDateInToday(time) ? .omitted : .abbreviated, time: .shortened)
+    }
 }

@@ -93,14 +93,29 @@ type MediaEntry struct {
 
 // ManifestMessage is one message as serialized into a conversation manifest.
 type ManifestMessage struct {
-	Seq     int64       `json:"seq"`
-	Time    time.Time   `json:"time"`
-	FromMe  bool        `json:"from_me"`
-	Sender  string      `json:"sender,omitempty"`
-	Type    int         `json:"type"`
-	SubType int         `json:"sub_type,omitempty"`
-	Text    string      `json:"text,omitempty"`
-	Media   *MediaEntry `json:"media,omitempty"`
+	Seq      int64       `json:"seq"`
+	Time     time.Time   `json:"time"`
+	FromMe   bool        `json:"from_me"`
+	Sender   string      `json:"sender,omitempty"`
+	SenderID string      `json:"sender_id,omitempty"`
+	Type     int         `json:"type"`
+	SubType  int         `json:"sub_type,omitempty"`
+	Text     string      `json:"text,omitempty"`
+	Media    *MediaEntry `json:"media,omitempty"`
+}
+
+// AvatarIndex is carried into the encrypted index, never uploaded as plaintext.
+type AvatarIndex struct {
+	OwnerID string
+	Images  map[string][]byte
+}
+
+func SenderID(username string) string {
+	if username == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(username))
+	return hex.EncodeToString(sum[:])
 }
 
 // Conversation is the manifest for a single talker.
@@ -145,14 +160,15 @@ func (a *Archive) LoadConversation(talker, display string, isRoom bool) (*Conver
 // Append adds a message to a conversation manifest in memory.
 func (c *Conversation) Append(m model.Message, media *MediaEntry) {
 	c.Messages = append(c.Messages, ManifestMessage{
-		Seq:     m.Seq,
-		Time:    m.Timestamp,
-		FromMe:  m.FromMe,
-		Sender:  m.SenderName,
-		Type:    m.Type,
-		SubType: m.SubType,
-		Text:    m.Text,
-		Media:   media,
+		Seq:      m.Seq,
+		Time:     m.Timestamp,
+		FromMe:   m.FromMe,
+		Sender:   m.SenderName,
+		SenderID: SenderID(m.Sender),
+		Type:     m.Type,
+		SubType:  m.SubType,
+		Text:     m.Text,
+		Media:    media,
 	})
 }
 

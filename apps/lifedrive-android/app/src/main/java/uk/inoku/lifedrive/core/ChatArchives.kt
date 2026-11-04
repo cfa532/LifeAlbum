@@ -33,9 +33,14 @@ data class ChatArchive(val path: String, val keyFile: DriveObject, val index: Dr
 
 data class ChatSummary(val id: String, val name: String, val isRoom: Boolean, val lastTime: OffsetDateTime?,
                        val lastPreview: String, val messages: Int, val months: List<String>, val archive: ChatArchive,
-                       val avatar: ByteArray? = null)
+                       val avatar: ByteArray? = null, val ownerAvatar: ByteArray? = null,
+                       val senderAvatars: Map<String, ByteArray> = emptyMap()) {
+    fun avatarFor(message: ChatMessage): ByteArray? = if (message.fromMe) ownerAvatar
+        else senderAvatars[message.senderId] ?: avatar.takeUnless { isRoom }
+}
 
-data class ChatMessage(val time: OffsetDateTime?, val fromMe: Boolean, val sender: String, val type: Int, val text: String) {
+data class ChatMessage(val time: OffsetDateTime?, val fromMe: Boolean, val sender: String, val type: Int, val text: String,
+                       val senderId: String = "") {
     /** Message bodies the ingester keeps as raw XML (calls, locations, contact cards) are named rather than shown. */
     val display get() = when (type) {
         1 -> text
@@ -67,15 +72,23 @@ object ChatArchives {
         ByteArrayOutputStream().also { client.downloadTo(item, it) }.toByteArray()
 
     fun summaries(json: ByteArray, archive: ChatArchive): List<ChatSummary> {
-        val list = JSONObject(json.toString(Charsets.UTF_8)).getJSONArray("conversations")
+        val index = JSONObject(json.toString(Charsets.UTF_8))
+        val list = index.getJSONArray("conversations")
+        var budget = 8 * 1024 * 1024
+        val avatars = buildMap<String, ByteArray> {
+            index.optJSONObject("avatars")?.let { images ->
+                for (id in images.keys()) decodeAvatar(images.optString(id))?.let { image ->
+                    if (image.size <= budget) { put(id, image); budget -= image.size }
+                }
+            }
+        }
         return (0 until list.length()).map { i ->
             val c = list.getJSONObject(i)
             val months = c.optJSONArray("months")?.let { m -> (0 until m.length()).map { m.getString(it) } }.orEmpty().sortedDescending()
-            val encoded = c.optString("avatar")
-            val avatar = if (encoded.length in 1..174764) runCatching { Base64.decode(encoded, Base64.NO_WRAP) }
-                .getOrNull()?.takeIf { it.size <= 131072 } else null
+            val avatar = decodeAvatar(c.optString("avatar"))
             ChatSummary(c.getString("id"), c.getString("name"), c.optBoolean("is_room"), date(c.optString("last_time")),
-                c.optString("last_preview"), c.optInt("messages"), months, archive, avatar)
+                c.optString("last_preview"), c.optInt("messages"), months, archive, avatar,
+                avatars[index.optString("owner_id")], avatars)
         }
     }
 
@@ -86,11 +99,14 @@ object ChatArchives {
         val list = JSONObject(json.toString(Charsets.UTF_8)).getJSONArray("messages")
         return (0 until list.length()).map { i ->
             val m = list.getJSONObject(i)
-            ChatMessage(date(m.optString("time")), m.optBoolean("from_me"), m.optString("sender"), m.optInt("type", 1), m.optString("text"))
+            ChatMessage(date(m.optString("time")), m.optBoolean("from_me"), m.optString("sender"), m.optInt("type", 1), m.optString("text"),
+                m.optString("sender_id"))
         }
     }
 
     private fun date(text: String) = runCatching { OffsetDateTime.parse(text) }.getOrNull()
+    private fun decodeAvatar(encoded: String): ByteArray? = if (encoded.length in 1..174764)
+        runCatching { Base64.decode(encoded, Base64.NO_WRAP) }.getOrNull()?.takeIf { it.size <= 131072 } else null
 }
 
 /** Plaintext control and status are readable before unlocking chat archives. */

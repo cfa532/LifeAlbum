@@ -330,7 +330,7 @@ Decrypted `index.json`:
 ```
 
 A decrypted month file is `{"messages": [...]}` in time order, each message in the
-manifest shape `{"time", "from_me", "sender", "type", "sub_type", "text"}`.
+manifest shape `{"time", "from_me", "sender", "sender_id", "type", "sub_type", "text"}`.
 `months` lists the files that exist; the app opens the newest and loads
 earlier months on demand. Times are RFC 3339.
 
@@ -341,6 +341,22 @@ reads `head_image/head_image.db` with saved database keys, with a local account
 cache fallback. JPEG/PNG avatars are limited to 128 KiB and 1024 pixels per edge,
 with an 8 MiB image-byte budget per capture. Missing avatars preserve chat text
 and show the app's existing placeholder. Older indexes remain readable.
+
+The encrypted index may also include `owner_id` and an `avatars` dictionary,
+keyed by SHA-256 of the local sender username. Month messages carry the matching
+optional `sender_id`; `sender` remains the display name. This lets the viewer
+show the owner's image on outgoing messages and each participant's image in
+group chats. The same 8 MiB budget covers all images, prioritizing the owner and
+conversation icons. No new plaintext receiver paths are introduced. Older
+archives use the contact avatar for direct chats and placeholders where a
+sender image is unavailable.
+
+The iOS and Android conversation viewers use a grey canvas, square avatars,
+white incoming bubbles and green outgoing bubbles. Centered timestamps appear
+at the first message, a date change, or a gap of at least five minutes. Group
+sender names appear above incoming bubbles. A read-only footer identifies this
+as a backup viewer; the menu supports copying the conversation name and loading
+earlier messages. Both appearances support dark mode and system text sizes.
 
 The native clients retain only confirmed shared switch values, scoped to the
 enrollment and content generation, then revalidate on entry. An unknown value

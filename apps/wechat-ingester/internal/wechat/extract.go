@@ -72,9 +72,10 @@ type ImageKey struct {
 type Summary struct {
 	Conversations int
 	Messages      int
-	Avatars       int // contact/group avatars included in the encrypted chat index
-	MediaStored   int // files decoded + stored
-	MediaWxgf     int // stored as wxgf (preview only until converted)
+	Avatars       int                 // contact/group avatars included in the encrypted chat index
+	AvatarIndex   archive.AvatarIndex `json:"-"`
+	MediaStored   int                 // files decoded + stored
+	MediaWxgf     int                 // stored as wxgf (preview only until converted)
 }
 
 // LoadKeyMap reads wxkey's config.json (salt-hex -> key-hex) into salt->key.
@@ -223,9 +224,10 @@ func Extract(dbDir, msgDir string, keys map[string][]byte, owner, archiveRoot st
 				}
 				sender := owner
 				if !fromMe {
+					sender = ""
 					if u, ok := n2[sid]; ok {
 						sender = u
-					} else if u := hash2user[suffix]; u != "" {
+					} else if u := hash2user[suffix]; u != "" && !strings.HasSuffix(u, "@chatroom") {
 						sender = u
 					}
 				}
@@ -234,6 +236,7 @@ func Extract(dbDir, msgDir string, keys map[string][]byte, owner, archiveRoot st
 					Seq:        seq,
 					Timestamp:  time.Unix(ct/msgTimeDiv(ct), 0),
 					FromMe:     fromMe,
+					Sender:     sender,
 					SenderName: displayName(contacts, sender),
 					Type:       lt,
 					SubType:    sub,
@@ -244,14 +247,35 @@ func Extract(dbDir, msgDir string, keys map[string][]byte, owner, archiveRoot st
 		}
 	}
 
-	users := make([]string, 0, len(perConv))
-	for suffix := range perConv {
+	// Prioritize the owner and conversation icons before group participants.
+	users := []string{owner}
+	seen := map[string]bool{owner: true}
+	var talkers, senders []string
+	for suffix, msgs := range perConv {
 		if user := hash2user[suffix]; user != "" {
+			talkers = append(talkers, user)
+		}
+		for _, msg := range msgs {
+			if msg.Sender != "" {
+				senders = append(senders, msg.Sender)
+			}
+		}
+	}
+	sort.Strings(talkers)
+	sort.Strings(senders)
+	for _, user := range append(talkers, senders...) {
+		if !seen[user] {
 			users = append(users, user)
+			seen[user] = true
 		}
 	}
 	avatars := loadAvatars(dbDir, cdst, work, keys, users)
-	sum := &Summary{}
+	sum := &Summary{Avatars: len(avatars), AvatarIndex: archive.AvatarIndex{
+		OwnerID: archive.SenderID(owner), Images: make(map[string][]byte, len(avatars)),
+	}}
+	for user, image := range avatars {
+		sum.AvatarIndex.Images[archive.SenderID(user)] = image
+	}
 	for suffix, msgs := range perConv {
 		talker := hash2user[suffix]
 		if talker == "" {
@@ -265,7 +289,6 @@ func Extract(dbDir, msgDir string, keys map[string][]byte, owner, archiveRoot st
 		}
 		if avatar := avatars[talker]; len(avatar) > 0 {
 			conv.Avatar = avatar
-			sum.Avatars++
 		}
 		sort.Slice(msgs, func(i, j int) bool { return msgs[i].Seq < msgs[j].Seq })
 		for _, m := range msgs {

@@ -3,6 +3,7 @@ package uk.inoku.lifedrive.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -11,6 +12,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
@@ -21,20 +23,25 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.layout.ContentScale
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import uk.inoku.lifedrive.core.*
 import java.time.LocalDate
+import java.time.Duration
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -84,7 +91,7 @@ import java.time.format.FormatStyle
                 val key = store.load(file.salt)
                 if (key == null) { foundLocked += archive to file; continue }
                 val index = ChatCrypto.open(ChatArchives.read(client, archive.index), "index.json", key)
-                found += ChatArchives.summaries(index, archive)
+                found += withContext(Dispatchers.Default) { ChatArchives.summaries(index, archive) }
                 foundKeys[archive.path] = key
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { failure = e.message ?: e.toString() }
@@ -202,6 +209,10 @@ import java.time.format.FormatStyle
     var failure by remember { mutableStateOf<String?>(null) }
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
+    val dark = isSystemInDarkTheme()
+    val canvas = if (dark) Color(0xFF111111) else Color(0xFFEDEDED)
+    var menu by remember { mutableStateOf(false) }
+    val clipboard = LocalClipboardManager.current
     suspend fun loadMonth() {
         if (loading || loadedMonths >= chat.months.size) return
         loading = true; failure = null
@@ -211,8 +222,13 @@ import java.time.format.FormatStyle
             val item = client.backupObject(chat.archive.path + "/" + name + ".enc")
                 ?: error(L("This month of the chat is not in the backup listing. Pull to refresh Synced devices."))
             val data = ChatCrypto.open(ChatArchives.read(client, item), name, key)
-            messages = ChatArchives.messages(data) + messages
+            val earlier = withContext(Dispatchers.Default) { ChatArchives.messages(data) }
+            val visibleIndex = list.firstVisibleItemIndex
+            val visibleOffset = list.firstVisibleItemScrollOffset
+            val keepingPosition = messages.isNotEmpty()
+            messages = earlier + messages
             loadedMonths++
+            if (keepingPosition) list.scrollToItem(visibleIndex + earlier.size, visibleOffset)
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) { failure = e.message ?: e.toString() }
         finally { loading = false }
@@ -221,48 +237,109 @@ import java.time.format.FormatStyle
         loadMonth()
         if (messages.isNotEmpty()) list.scrollToItem(messages.size)
     }
-    Column {
-        PageBar(chat.name, back)
+    Column(Modifier.fillMaxSize().background(canvas)) {
+        PageBar(chat.name, back, container = canvas, actions = {
+            Box {
+                IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreHoriz, L("More actions for {0}", chat.name)) }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(text = { Text(L("Copy")) }, onClick = { clipboard.setText(AnnotatedString(chat.name)); menu = false })
+                    DropdownMenuItem(text = { Text(L("Load earlier messages")) }, enabled = !loading && loadedMonths < chat.months.size,
+                        onClick = { menu = false; scope.launch { loadMonth() } })
+                }
+            }
+        })
         failure?.let { Note(it, error = true) }
-        LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, contentPadding = PaddingValues(12.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)) {
             item {
-                if (loadedMonths < chat.months.size) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                if (loading) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+                } else if (loadedMonths < chat.months.size) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                     TextButton(onClick = { scope.launch { loadMonth() } }, enabled = !loading) { Text(L("Load earlier messages")) }
-                } else if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+                }
             }
             itemsIndexed(messages) { index, message ->
-                val day = message.time?.atZoneSameInstant(ZoneId.systemDefault())?.toLocalDate()
-                if (index == 0 || day != messages[index - 1].time?.atZoneSameInstant(ZoneId.systemDefault())?.toLocalDate()) {
-                    Text(day?.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)).orEmpty(), Modifier.fillMaxWidth().padding(top = 8.dp),
+                if (message.time != null && ChatDates.needsTimestamp(message.time, messages.getOrNull(index - 1)?.time)) {
+                    Text(ChatDates.separator(message.time), Modifier.fillMaxWidth().padding(vertical = 8.dp),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 }
-                ChatBubble(message, chat.isRoom)
+                ChatBubble(message, chat)
             }
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+        Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow).padding(vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.Lock, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(L("Read only"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
 
-@Composable private fun ChatBubble(message: ChatMessage, showSender: Boolean) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = if (message.fromMe) Arrangement.End else Arrangement.Start) {
-        Column(Modifier.fillMaxWidth(0.8f), horizontalAlignment = if (message.fromMe) Alignment.End else Alignment.Start) {
-            if (showSender && !message.fromMe && message.sender.isNotEmpty()) {
-                Text(message.sender, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+@Composable private fun ChatBubble(message: ChatMessage, chat: ChatSummary) {
+    if (message.type == 10000) {
+        Text(message.text, Modifier.fillMaxWidth().padding(horizontal = 40.dp), style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        return
+    }
+    val dark = isSystemInDarkTheme()
+    val fill = if (message.fromMe) { if (dark) Color(0xFF3DB059) else Color(0xFF95EC69) }
+        else if (dark) Color(0xFF2B2B2B) else Color.White
+    val tail = remember(message.fromMe) { GenericShape { size, _ ->
+        val edge = if (message.fromMe) 0f else size.width
+        moveTo(edge, 0f); lineTo(if (message.fromMe) size.width else 0f, size.height / 2); lineTo(edge, size.height); close()
+    } }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val bubbleWidth = minOf(560.dp, (maxWidth - 88.dp).coerceAtLeast(100.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = if (message.fromMe) Arrangement.End else Arrangement.Start,
+            verticalAlignment = Alignment.Top) {
+            if (!message.fromMe) { ChatAvatar(chat.avatarFor(message), message.sender.ifEmpty { chat.name }, false); Spacer(Modifier.width(10.dp)) }
+            Column(Modifier.widthIn(max = bubbleWidth), horizontalAlignment = if (message.fromMe) Alignment.End else Alignment.Start,
+                verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                if (chat.isRoom && !message.fromMe && message.sender.isNotEmpty()) {
+                    Text(message.sender, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Box {
+                    SelectionContainer {
+                        Text(message.display, Modifier.background(fill, RoundedCornerShape(5.dp)).padding(horizontal = 12.dp, vertical = 10.dp),
+                            color = if (message.fromMe) Color.Black else MaterialTheme.colorScheme.onSurface,
+                            style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, lineHeight = 24.sp))
+                    }
+                    Box(Modifier.align(if (message.fromMe) Alignment.TopEnd else Alignment.TopStart)
+                        .offset(x = if (message.fromMe) 6.dp else (-6).dp, y = 14.dp).size(6.dp, 12.dp).background(fill, tail))
+                }
             }
-            if (message.type == 10000) {
-                Text(message.text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            } else SelectionContainer {
-                Text(message.display, Modifier
-                    .background(if (message.fromMe) MaterialTheme.colorScheme.primary.copy(alpha = 0.2f) else MaterialTheme.colorScheme.surfaceVariant,
-                        RoundedCornerShape(14.dp))
-                    .padding(horizontal = 12.dp, vertical = 8.dp))
-            }
-            message.time?.let {
-                Text(it.atZoneSameInstant(ZoneId.systemDefault()).toLocalTime().format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)),
-                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+            if (message.fromMe) { Spacer(Modifier.width(10.dp)); ChatAvatar(chat.avatarFor(message), "", true) }
         }
+    }
+}
+
+@Composable private fun ChatAvatar(data: ByteArray?, name: String, fromMe: Boolean) {
+    val image by produceState<Bitmap?>(null, data) {
+        value = withContext(Dispatchers.Default) { data?.let(ChatAvatarImages::image) }
+    }
+    Box(Modifier.size(40.dp).clip(RoundedCornerShape(4.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest),
+        contentAlignment = Alignment.Center) {
+        if (image != null) Image(image!!.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        else if (fromMe || name.isEmpty()) Icon(Icons.Outlined.Person, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        else Text(name.take(1), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+private object ChatAvatarImages {
+    private val cache = object : android.util.LruCache<String, Bitmap>(8 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap) = value.byteCount
+    }
+    fun image(bytes: ByteArray): Bitmap? {
+        val id = java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+        cache.get(id)?.let { return it }
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 160) sample *= 2
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+            ?.also { cache.put(id, it) }
     }
 }
 
@@ -276,5 +353,15 @@ private object ChatDates {
             local.year == today.year -> local.format(DateTimeFormatter.ofPattern("MMM d"))
             else -> local.toLocalDate().format(DateTimeFormatter.ofLocalizedDate(FormatStyle.SHORT))
         }
+    }
+
+    fun needsTimestamp(time: OffsetDateTime, previous: OffsetDateTime?): Boolean = previous == null ||
+        time.atZoneSameInstant(ZoneId.systemDefault()).toLocalDate() != previous.atZoneSameInstant(ZoneId.systemDefault()).toLocalDate() ||
+        Duration.between(previous, time).abs().seconds >= 300
+
+    fun separator(time: OffsetDateTime): String {
+        val local = time.atZoneSameInstant(ZoneId.systemDefault())
+        return if (local.toLocalDate() == LocalDate.now()) local.format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT))
+            else local.format(DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT))
     }
 }

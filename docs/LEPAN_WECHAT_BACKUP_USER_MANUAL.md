@@ -1,6 +1,6 @@
 # LePan WeChat backup setup and user manual
 
-Updated 3 November 2026.
+Updated 4 November 2026.
 
 Back up the WeChat chat text stored on your Mac to your own LePan node, then
 read it in LePan on your phone. The Mac encrypts the archive with a chat backup
@@ -203,6 +203,31 @@ The hourly job does not establish this tunnel. After a Mac restart or a lost
 connection, reconnect it. The node must be reachable over the network used by
 SSH; the example address requires access to that private network.
 
+### Reconnect the tunnel automatically
+
+For a Mac dedicated to hourly capture, install the companion tunnel agent once
+from the LifeAlbum checkout. First close any manually started tunnel using
+local port 18787. Replace the example SSH destination for another node:
+
+```sh
+umask 077
+mkdir -p "$HOME/Library/LaunchAgents" "$HOME/Library/Logs"
+touch "$HOME/Library/Logs/wci-tunnel.log" "$HOME/Library/Logs/wci-chat-push.log"
+chmod 600 "$HOME/Library/Logs/wci-tunnel.log" "$HOME/Library/Logs/wci-chat-push.log"
+sed -e "s|__HOME__|$HOME|g" -e 's|__SSH_DESTINATION__|pi@100.79.13.15|g' \
+  apps/wechat-ingester/scripts/com.inoku.wci-tunnel.plist \
+  > "$HOME/Library/LaunchAgents/com.inoku.wci-tunnel.plist"
+launchctl bootstrap "gui/$(id -u)" \
+  "$HOME/Library/LaunchAgents/com.inoku.wci-tunnel.plist"
+```
+
+The SSH key and host trust must already allow a normal connection without a
+password prompt. This agent reconnects after connection failures and starts
+when you log in. It requires the node's private network to be reachable. With
+this agent installed, there is no need to keep a manual tunnel Terminal open.
+Connection errors go to `~/Library/Logs/wci-tunnel.log`; capture results go to
+`~/Library/Logs/wci-chat-push.log` after the hourly agent is installed.
+
 ## Make the first backup
 
 1. On the phone, open **Synced → Chat backup** and turn on **Back up WeChat**.
@@ -352,8 +377,9 @@ account. Pausing on one phone is not a setting for only that phone.
 
 1. After restarting the Mac, log in to the user account where the helper and
    launch agent were installed.
-2. Reopen the SSH tunnel to the node. The current hourly job does not restore
-   this connection automatically.
+2. If you installed the companion tunnel agent, let it reconnect. Otherwise,
+   reopen the SSH tunnel manually. The capture job itself does not establish
+   the connection.
 3. If the node also restarted, its installed receiver service should start
    automatically. If the tunnel connects but backup still fails, ask the node
    administrator to check `systemctl is-active wci-serve.service`.

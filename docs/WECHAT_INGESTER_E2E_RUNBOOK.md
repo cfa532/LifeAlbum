@@ -340,3 +340,11 @@ After successful ingestion, the node writes `/WeChat/status.json`; pull to
 refresh Synced to see its time and computer name without unlocking the chats.
 Encrypted attachment capture is still pending: this archive path backs up chat
 text, not attachments.
+
+
+## Deployment validation record
+
+The Mac → gen8 → cPhone encrypted chat-text flow and shared switch were
+validated on 4 November 2026. See
+[the deployment and validation record](WECHAT_BACKUP_VALIDATION_2026-11-04.md)
+for results, the existing catalog repair, and remaining coverage limits.

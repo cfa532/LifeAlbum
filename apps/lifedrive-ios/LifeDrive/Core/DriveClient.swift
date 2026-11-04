@@ -273,7 +273,10 @@ actor DriveClient {
 
     func chatBackupJSON(app: String, name: String) async throws -> Data? {
         guard let object = try await backupObject(at: "/\(app)/\(name).json") else { return nil }
-        return try await readRange(object.readPath, offset: 0, count: 65536, contentID: object.contentID)
+        guard object.size > 0, object.size <= 65536 else {
+            throw HouseholdError(L("This chat backup file is damaged."))
+        }
+        return try await readRange(object.readPath, offset: 0, count: object.size, contentID: object.contentID)
     }
 
     func setChatBackup(_ enabled: Bool, app: String) async throws {

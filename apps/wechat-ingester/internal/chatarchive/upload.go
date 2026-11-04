@@ -8,6 +8,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"wechat-ingester/internal/lifedrive"
@@ -81,8 +82,9 @@ func listCIDs(c *lifedrive.Client, root string) (map[string]string, error) {
 	for {
 		res, err := c.Backup("drive_list", map[string]string{"path": root, "cursor": cursor}, nil)
 		if err != nil {
-			// A first backup has no folder yet.
-			if len(out) == 0 && cursor == "" {
+			// A first backup has no folder yet. Other failures must stop the
+			// upload: treating an unreadable catalog as empty loses overwrite guards.
+			if len(out) == 0 && cursor == "" && strings.HasSuffix(err.Error(), ": lifedrive.drive.list_failed") {
 				return out, nil
 			}
 			return nil, err

@@ -7,6 +7,8 @@
     <array><string>/bin/bash</string><string>__HOME__/.local/bin/wci-chat-push.sh</string></array>
     <key>StartInterval</key><integer>3600</integer>
     <key>RunAtLoad</key><true/>
+    <key>StandardOutPath</key><string>__HOME__/Library/Logs/wci-chat-push.log</string>
+    <key>StandardErrorPath</key><string>__HOME__/Library/Logs/wci-chat-push.log</string>
     <key>ProcessType</key><string>Background</string>
 </dict>
 </plist>

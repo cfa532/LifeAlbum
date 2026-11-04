@@ -1509,3 +1509,4 @@
 "Last backup" = "上次备份";
 "No WeChat backup yet." = "尚无微信备份。";
 "Your configured computer backs up WeChat hourly while this switch is on. Keep the computer connected to your node. Chats are encrypted with your chat backup password." = "开启后，已配置的电脑每小时备份一次微信。请保持电脑与节点连接。聊天记录使用你的聊天备份密码加密。";
+"Show WeChat in Synced and add setup guides to Files. Backup stays off until you enable it in Synced." = "在已同步页面显示微信，并将设置指南添加到文件。备份将保持关闭，直到你在已同步页面开启。";

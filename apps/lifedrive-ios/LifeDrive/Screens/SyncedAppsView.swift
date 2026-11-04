@@ -27,7 +27,12 @@ struct SyncedAppsView: View {
                     .padding(.vertical, 4)
                 }
             }
-            WeChatBackupSection()
+            if model.weChatVisible { WeChatBackupSection() }
+            if !ChatArchives.archives(for: .line, in: model.backupObjects).isEmpty {
+                NavigationLink { ChatListView(app: .line) } label: {
+                    Label(L("LINE"), systemImage: "bubble.left.and.bubble.right")
+                }
+            }
         }
     }
 
@@ -63,7 +68,7 @@ struct SyncedAppsView: View {
             }
         }
         // Pushed archive paths belong to this exact account/device scope.
-        .id(sync.scopeID)
+        .id(sync.scopeID.uuidString + (model.weChatVisible ? ".wechat" : ".hidden"))
     }
 }
 
@@ -93,11 +98,6 @@ private struct WeChatBackupSection: View {
                 if !computer.isEmpty { LabeledContent(L("Computer"), value: computer) }
             } else {
                 Text(L("No WeChat backup yet.")).foregroundStyle(.secondary)
-            }
-            if !ChatArchives.archives(for: .line, in: model.backupObjects).isEmpty {
-                NavigationLink { ChatListView(app: .line) } label: {
-                    Label(L("LINE"), systemImage: "bubble.left.and.bubble.right")
-                }
             }
             if let failure { Text(failure).font(.footnote).foregroundStyle(.red) }
         } header: { Text(L("Chat backup")) } footer: {

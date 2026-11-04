@@ -962,6 +962,11 @@ if [[ -d "$INSTALL_TEMP/bundle/identity" ]]; then
     mv "$LEITHER_WORKDIR/lifedrive-identity/.$identity_name.new" "$LEITHER_WORKDIR/lifedrive-identity/$identity_name"
   done
   chmod 700 "$LEITHER_WORKDIR/lifedrive-identity"
+  # Receiver assets are managed by the identity service, not a second installer.
+  for receiver_asset in "$LEITHER_WORKDIR/lifedrive-identity/"lifedrive-wechat-receiver-*; do
+    [[ -f "$receiver_asset" ]] || continue
+    chmod 700 "$receiver_asset"
+  done
 fi
 chmod 700 "$LEITHER_WORKDIR/lifeDrive"
 chmod 700 "$LEITHER_WORKDIR/lifeDrive/"*.sh

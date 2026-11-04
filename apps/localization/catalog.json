@@ -1576,7 +1576,8 @@
     "Back up WeChat": "Back up WeChat",
     "No WeChat backup yet.": "No WeChat backup yet.",
     "Your configured computer backs up WeChat hourly while this switch is on. Keep the computer connected to your node. Chats are encrypted with your chat backup password.": "Your configured computer backs up WeChat hourly while this switch is on. Keep the computer connected to your node. Chats are encrypted with your chat backup password.",
-    "Last backup": "Last backup"
+    "Last backup": "Last backup",
+    "Show WeChat in Synced and add setup guides to Files. Backup stays off until you enable it in Synced.": "Show WeChat in Synced and add setup guides to Files. Backup stays off until you enable it in Synced."
   },
   "zh-Hans": {
     " Upload runs when LifeDrive opens.": "打开乐盘后开始上传。",
@@ -3155,7 +3156,8 @@
     "Back up WeChat": "备份微信",
     "No WeChat backup yet.": "尚无微信备份。",
     "Your configured computer backs up WeChat hourly while this switch is on. Keep the computer connected to your node. Chats are encrypted with your chat backup password.": "开启后，已配置的电脑每小时备份一次微信。请保持电脑与节点连接。聊天记录使用你的聊天备份密码加密。",
-    "Last backup": "上次备份"
+    "Last backup": "上次备份",
+    "Show WeChat in Synced and add setup guides to Files. Backup stays off until you enable it in Synced.": "在已同步页面显示微信，并将设置指南添加到文件。备份将保持关闭，直到你在已同步页面开启。"
   },
   "zh-Hant": {
     " Upload runs when LifeDrive opens.": "開啟樂盤後開始上傳。",
@@ -4734,7 +4736,8 @@
     "Back up WeChat": "備份微信",
     "No WeChat backup yet.": "尚無微信備份。",
     "Your configured computer backs up WeChat hourly while this switch is on. Keep the computer connected to your node. Chats are encrypted with your chat backup password.": "開啟後，已設定的電腦每小時備份一次微信。請保持電腦與節點連線。聊天記錄使用你的聊天備份密碼加密。",
-    "Last backup": "上次備份"
+    "Last backup": "上次備份",
+    "Show WeChat in Synced and add setup guides to Files. Backup stays off until you enable it in Synced.": "在已同步頁面顯示微信，並將設定指南新增至檔案。備份會保持關閉，直到你在已同步頁面開啟。"
   },
   "ja": {
     " Upload runs when LifeDrive opens.": "LePanを開くとアップロードが始まります。",
@@ -6313,6 +6316,7 @@
     "Back up WeChat": "WeChatをバックアップ",
     "No WeChat backup yet.": "WeChatのバックアップはまだありません。",
     "Your configured computer backs up WeChat hourly while this switch is on. Keep the computer connected to your node. Chats are encrypted with your chat backup password.": "オンにすると、設定済みのコンピュータが1時間ごとにWeChatをバックアップします。コンピュータをノードに接続しておいてください。チャットはチャットバックアップ用パスワードで暗号化されます。",
-    "Last backup": "前回のバックアップ"
+    "Last backup": "前回のバックアップ",
+    "Show WeChat in Synced and add setup guides to Files. Backup stays off until you enable it in Synced.": "同期済みにWeChatを表示し、設定ガイドをファイルに追加します。同期済みで有効にするまでバックアップはオフのままです。"
   }
 }

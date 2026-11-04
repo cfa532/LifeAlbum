@@ -1561,5 +1561,6 @@
   "Back up WeChat": "Back up WeChat",
   "No WeChat backup yet.": "No WeChat backup yet.",
   "Your configured computer backs up WeChat hourly while this switch is on. Keep the computer connected to your node. Chats are encrypted with your chat backup password.": "Your configured computer backs up WeChat hourly while this switch is on. Keep the computer connected to your node. Chats are encrypted with your chat backup password.",
-  "Last backup": "Last backup"
+  "Last backup": "Last backup",
+  "Show WeChat in Synced and add setup guides to Files. Backup stays off until you enable it in Synced.": "Show WeChat in Synced and add setup guides to Files. Backup stays off until you enable it in Synced."
 }

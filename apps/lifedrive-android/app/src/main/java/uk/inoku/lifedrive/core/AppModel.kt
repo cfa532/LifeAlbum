@@ -55,6 +55,7 @@ class AppModel(val context: Context) {
     val appUpdater = AppUpdater(this)
     val preferences = context.getSharedPreferences("display", Context.MODE_PRIVATE)
     var identity by mutableStateOf<Credential?>(null); private set
+    var weChatVisible by mutableStateOf(false); private set
     var objects by mutableStateOf<List<DriveObject>>(emptyList()); private set
     var backups by mutableStateOf<List<DriveObject>>(emptyList()); private set
     var trash by mutableStateOf<List<DriveObject>>(emptyList()); private set
@@ -161,7 +162,7 @@ class AppModel(val context: Context) {
         ContentReset.changed = { credential, mode -> reconcileReset(credential, mode) }
         loadFolderSorts()
         loadObservedTimes()
-        try { identity = store.load(); pairing = identity == null; restoreCache() }
+        try { identity = store.load(); weChatVisible = settings().getBoolean("wechat-visible", false); pairing = identity == null; restoreCache() }
         catch (_: Exception) { message = L("The saved identity could not be opened. Its Android Keystore key is unavailable.") }
         configureNodeConnection()
         identity?.takeIf { it.transport != "legacy" }?.let { Backups.appRestarted(context, it) }
@@ -345,10 +346,34 @@ class AppModel(val context: Context) {
     fun pair(text: String, name: String, label: String) = exclusive {
         check(identity == null) { L("Forget the current identity before importing another invitation.") }
         val paired = withContext(Dispatchers.IO) { HouseholdClient.pair(context, text, name, label) { code -> withContext(Dispatchers.Main) { verificationCode = code } } }
-        identity = paired; generation++; pairing = false; configureNodeConnection(); restoreCache(); refresh(); loadSettings(); observeUploads(); observeBackups(); resumeUploads()
+        identity = paired; weChatVisible = settings().getBoolean("wechat-visible", false); generation++; pairing = false; configureNodeConnection(); restoreCache(); refresh(); loadSettings(); observeUploads(); observeBackups(); resumeUploads()
         if (paired.transport == "legacy") nameLegacyOwner(name.trim())
         placeGuide()
     }
+    suspend fun setWeChatVisible(visible: Boolean) {
+        val expected = identity ?: error(L("Not connected"))
+        val files = client(); val backupsClient = client("backups")
+        withContext(Dispatchers.IO) {
+            ChatBackup.set(backupsClient, false, context.cacheDir)
+            if (visible) {
+                val objects = files.list()
+                if (objects.none { !it.folder && it.name in WeChatGuide.names }) {
+                    val folder = File(context.cacheDir, "wechat-guide-${System.nanoTime()}").apply { mkdirs() }
+                    try {
+                        for (guide in WeChatGuide.files(context)) {
+                            check(identity?.scope == expected.scope) { L("This request belongs to another identity.") }
+                            files.upload(File(folder, guide.name).apply { writeBytes(guide.text) }, "/")
+                        }
+                    } finally { folder.deleteRecursively() }
+                }
+            }
+        }
+        if (identity?.scope != expected.scope) return
+        check(settings().edit().putBoolean("wechat-visible", visible).commit())
+        weChatVisible = visible
+        refresh(); refreshBackups()
+    }
+
     /** First pairing leaves the user guide in the drive's Files: English, and the phone's language when it is translated.
      *  A file already there is left alone, so pairing a second device does not add duplicates. */
     private suspend fun placeGuide() {
@@ -413,7 +438,7 @@ class AppModel(val context: Context) {
             seenPreferences.edit().clear().commit(); firstSeen.clear()
             if (held.transport == "legacy") withContext(Dispatchers.IO) { LegacySession.close(held, NodeResolver(context, held.node)) }
         }
-        store.forget(); identity = null; appUpdater.clear(); NodeConnection.reset()
+        store.forget(); identity = null; weChatVisible = false; appUpdater.clear(); NodeConnection.reset()
         forgetNetworkDrives()
         objects = emptyList(); backups = emptyList(); trash = emptyList(); backupTrash = emptyList()
         devices = emptyList(); pendingDevices = emptyList(); members = emptyList(); shares = emptyList(); sharesCheckedAt = 0L; deliveries = emptyList()

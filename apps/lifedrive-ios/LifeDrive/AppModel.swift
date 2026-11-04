@@ -34,6 +34,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var identity: DeviceIdentity?
     @Published private(set) var objects: [DriveObject] = []
     @Published private(set) var backupObjects: [DriveObject] = []
+    @Published private(set) var weChatVisible = false
     @Published private(set) var backupTrash: [DriveObject] = []
     @Published private(set) var trashed: [DriveObject] = []
     @Published private(set) var shares: [ShareRecord] = []
@@ -352,6 +353,35 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Visibility is local to this enrollment; capture remains a separate shared switch.
+    func setWeChatVisible(_ visible: Bool) async throws {
+        guard let expected = identity, expected.household != nil, let files = client else {
+            throw HouseholdError(L("Not connected"))
+        }
+        // Both enabling the feature and hiding it leave capture paused.
+        try await DriveClient(identity: expected, backups: true).setChatBackup(false, app: "WeChat")
+        if visible {
+            let objects = try await files.list(requireComplete: true)
+            // Any existing language edition, even moved into a folder, suppresses creation.
+            if !objects.contains(where: { !$0.isFolder && WeChatGuide.names.contains($0.displayName) }) {
+                let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                defer { try? FileManager.default.removeItem(at: folder) }
+                for guide in try WeChatGuide.files() {
+                    guard identity?.cacheIdentity == expected.cacheIdentity else { throw CancellationError() }
+                    let file = folder.appendingPathComponent(guide.name)
+                    try guide.text.write(to: file)
+                    _ = try await files.upload(file, into: "/", kind: "file") { _ in }
+                }
+            }
+        }
+        guard identity?.cacheIdentity == expected.cacheIdentity else { throw CancellationError() }
+        UserDefaults.standard.set(visible, forKey: "lifedrive.wechat-visible." + expected.cacheIdentity)
+        weChatVisible = visible
+        await refresh(automatically: true)
+        await refreshBackups(automatically: true)
+    }
+
     /// First pairing leaves the user guide in the drive's Files: English, and the
     /// phone's language when it is translated. A file already there is left alone,
     /// so pairing a second device does not add duplicates.
@@ -581,6 +611,7 @@ final class AppModel: ObservableObject {
         listedPhotoBackup = nil
         backupListingRequestID = nil
         identity = nil
+        weChatVisible = false
         NodeConnection.shared.reset()
         foregroundRefresh?.cancel()
         refreshSequence += 1
@@ -634,6 +665,7 @@ final class AppModel: ObservableObject {
         cancelSettingsLoad()
         cancelDevicesLoad()
         identity = stored
+        weChatVisible = UserDefaults.standard.bool(forKey: "lifedrive.wechat-visible." + stored.cacheIdentity)
         contentGeneration = stored.household.map(ContentReset.generation) ?? 0
         let savedBackups = DriveListingCache.readSnapshot(nodeID: stored.cacheIdentity + ".backups")
         backupObjects = savedBackups?.objects ?? []

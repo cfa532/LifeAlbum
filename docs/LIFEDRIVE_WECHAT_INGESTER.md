@@ -279,7 +279,7 @@ baked into this design:
 
 ## 8a. Chat archive format read by the apps
 
-Synced → Chat backup always shows WeChat and its shared backup switch;
+Settings → Auto sync → WeChat reveals WeChat and its shared backup switch on Synced;
 existing LINE archives also remain browsable. Each archive is ordinary
 backup-area content, so it is listed,
 shared, trashed and pinned like any other backup:
@@ -336,11 +336,21 @@ earlier months on demand. Times are RFC 3339.
 
 ## 8b. The "Back up WeChat" switch and status
 
-The Synced page shows an always-visible **Chat backup** section with a WeChat
-entry. Before any backup exists it explains itself; once backups exist it shows
-the last backup time and which computer it came from (readable before the
-password); and it carries a **Back up WeChat** switch. While the switch is on
-the computer backs up hourly; while it is off the computer does nothing.
+Settings → Auto sync has a **WeChat** toggle, initially off. When it is off,
+Synced has no WeChat entry. Enabling it checks Files for a WeChat user manual;
+if any supported language edition exists, no manual is created or overwritten.
+Otherwise English and the current supported app language edition are added
+(English is written only once). The WeChat entry then appears in Synced, with
+**Back up WeChat still off** until first-time setup is complete. Disabling the
+settings toggle hides the entry and pauses the shared capture switch without
+deleting archives or guides.
+
+The settings choice belongs to the phone's account scope. The actual capture
+switch remains shared per app through the backup area as described below.
+The standard LifeDrive installation now bundles a receiver-only executable
+managed by the identity service after explicit account enrollment. The Mac
+ingester remains a separate installation. See
+`LIFEDRIVE_WECHAT_RECEIVER_INSTALLATION.md` for setup and migration details.
 
 **Why a node-relayed switch.** The capture must run on the computer where WeChat
 runs (the SQLCipher key lives only in WeChat's process — §2), so the switch is
@@ -392,10 +402,11 @@ paths. The backup area is one per-user container and `sync_root` is only a label
 The switch is global per app; only the user's own computer and node are set up
 (one-click setup on other people's computers stays out of scope — §9).
 
-**Deployment.** The node's `serve` runs as a background service that survives
-reboots; the computer runs `chat-push` on an hourly timer that self-checks the
-switch. Installation steps are in
-`docs/WECHAT_INGESTER_E2E_RUNBOOK.md` ("Encrypted chats for the LePan apps").
+**Deployment.** LifeDrive manages the bundled encrypted receiver after its account
+is configured; the computer runs `chat-push` on an hourly timer that self-checks
+the switch. Bundled receiver setup and migration are in
+`docs/LIFEDRIVE_WECHAT_RECEIVER_INSTALLATION.md`; the older standalone service
+procedure remains in `docs/WECHAT_INGESTER_E2E_RUNBOOK.md` for existing installs.
 
 ## 9. Open questions
 

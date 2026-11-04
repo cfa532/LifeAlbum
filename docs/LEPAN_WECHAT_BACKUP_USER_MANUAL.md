@@ -9,9 +9,10 @@ whether the configured Mac backs up hourly.
 
 This is an early feature with manual setup. Use app and ingester builds that
 include the WeChat backup switch; an older installed app may not show it.
-The instructions below cover a Mac and a Linux node, using gen8 as the node
-example. Installing the services is required; adding the source templates alone
-does not start backups.
+The instructions below cover a Mac and a LifeDrive node. The standard
+LifeDrive installer includes the node receiver; Mac capture remains separate.
+The bundled receiver still needs account enrollment; enabling the phone
+feature does not complete the Mac setup.
 
 **Windows still needs development and testing.** Windows setup is not ready for
 users. Its required work is recorded under [Windows development and testing](#windows-development-and-testing).
@@ -34,6 +35,16 @@ only on the phone, use WeChat's own migration or backup tools to make that
 history available on the computer first. LePan cannot recover history that
 WeChat has already removed from every source.
 
+## Show WeChat and obtain the setup guides
+
+1. Open LePan → Settings → Auto sync and turn on WeChat.
+2. If no WeChat guide exists in Files, the app adds English and the current app
+   language edition. If any edition already exists, all guides are left alone.
+3. WeChat appears under Synced → Chat backup, with Back up WeChat off. Complete
+   node and Mac setup before enabling that second switch.
+4. Turning WeChat off in settings pauses capture and hides its Synced entry.
+   Existing archives and guides remain available in storage.
+
 ## Before you start
 
 You need:
@@ -41,8 +52,8 @@ You need:
 1. Your own LePan node with its identity service running, and a phone already
    connected to your account on that node.
 2. A Mac with the intended WeChat account and its local chat databases.
-3. The current private `wechat-ingester` build, named `wci`, for both the Mac
-   and the node. These tools are not included in the public installer.
+3. The private Mac `wechat-ingester` build, named `wci`. The node uses the
+   encrypted-only receiver bundled with LifeDrive.
 4. WeChat database keys obtained locally using the external `wxkey` helper,
    normally saved in `~/.config/wxcli/config.json`.
 5. `sqlite3` available to the Mac capture process. The wrapper searches
@@ -67,75 +78,23 @@ Keep the password available in your password manager. A new phone needs it to
 unlock the archive. Preserve the Mac's archive state folder as well; setup does
 not include a password-change or recovery workflow.
 
-## Prepare the node
+## Prepare the LifeDrive node
 
-This section is for the person administering the node. Other node layouts need
-paths and the service user adjusted to match their installation.
-
-### Install the receiver
-
-From the LifeAlbum checkout on the Mac, build the two binaries:
+1. Install or upgrade LifeDrive to a release containing the bundled encrypted chat receiver. A separate WeChat receiver installation is no longer required. The Mac capture helper remains a separate installation.
+2. On the phone, open Settings → My devices, add a device and transfer its invitation privately to the node administrator.
+3. On the node, run the following command as the LifeDrive service user. Replace the two directory placeholders with this node's installed identity directory and the `state_dir` from its private identity configuration. Choose the receiver filename matching the node platform; Linux AMD64 is shown here.
 
 ```sh
-mkdir -p "$HOME/.local/bin"
-go -C apps/wechat-ingester build -o "$HOME/.local/bin/wci" .
-GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go -C apps/wechat-ingester build \
-  -o /private/tmp/wci-gen8 .
+RECEIVER="<LifeDrive identity directory>/lifedrive-wechat-receiver-linux-amd64"
+STATE_DIR="<identity configuration state_dir>"
+"$RECEIVER" -configure -config "$STATE_DIR/wechat-receiver.json" \
+  -invitation "/private/path/invitation.json"
 ```
 
-The Linux build above is for gen8's AMD64 processor. Use the correct processor
-architecture for another node. Copy the Linux binary and
-`apps/wechat-ingester/scripts/wci-serve.service` to the node. Install the binary
-at the service's `ExecStart` path; the template uses `/home/pi/demo/wci`.
-If your installation uses `/mnt/6T2/demo/wci`, change `ExecStart` accordingly.
+4. Compare the verification code on the node and phone, then approve WeChat backup on the phone. The command creates a private device file, token file and receiver configuration. LifeDrive starts the receiver automatically within about five seconds.
+5. The administrator privately supplies the connection token and node SSH address to the Mac user. Keep the token file private; do not paste its contents into chat or source code. An old standalone `wci-serve.service` must be stopped once when migrating to the bundled receiver so it releases port 8787. Do not restart Leither.
 
-Create `/mnt/6T2/wechat-ingester`, with `archive2` and `tmp` subdirectories,
-owned and writable by the service user `pi`. The service configuration uses
-these directories and `/mnt/6T2/wechat-ingester/device.json`.
-
-### Connect the receiver to your account
-
-On the phone, open **Settings → My devices**, add a device, and transfer its
-invitation file privately to the node. On the node, run:
-
-```sh
-/home/pi/demo/wci enroll \
-  -invitation /path/to/invitation.json \
-  -device /mnt/6T2/wechat-ingester/device.json \
-  -label "WeChat backup"
-```
-
-Replace the binary and invitation paths as needed. Compare the verification
-code shown by the command with the phone, then approve **WeChat backup**.
-The receiver now has access to your account's backup area. Keep `device.json`
-private and readable only by its owner.
-
-### Start the receiver service
-
-Create `/etc/wci-serve.env` using a private editor with administrator access.
-It must be owned by root and have permission mode `600`. Put the shared
-connection token in it:
-
-```text
-WCI_TOKEN=<your shared connection token>
-```
-
-Enter the real token in the editor, not in a command or source file. Use the
-same token in the Mac configuration below.
-
-From the directory containing the copied service template, run on the node:
-
-```sh
-sudo install -m 644 wci-serve.service /etc/systemd/system/wci-serve.service
-sudo systemctl daemon-reload
-sudo systemctl enable --now wci-serve.service
-sudo systemctl is-active wci-serve.service
-curl --fail http://127.0.0.1:8787/healthz
-```
-
-If a manually started `wci serve` already occupies port 8787, stop that specific
-receiver before starting the service. Do not restart Leither. The expected
-results are `active` and a health response containing `"ok":true`.
+The token file is normally `wechat-token` beside `wechat-receiver.json`. For an existing receiver, the administrator can configure the bundled receiver with `-device <existing device.json> -token-file <existing token file>` instead of `-invitation`, preserving its archive and enrollment.
 
 ## Prepare the Mac
 
@@ -410,7 +369,7 @@ To remove the receiver's account access, revoke **WeChat backup** under
 
 | What you see | What to do |
 | --- | --- |
-| No Chat backup section | Install a LePan build containing this feature and connect to your node. |
+| No WeChat entry in Synced | In Settings → Auto sync, enable WeChat on a supported LePan build. Connect to your node to finish guide setup. |
 | Switch cannot load or save | Check the phone's node connection and account access. The control setting is stored on the node. |
 | `Back up WeChat is off; nothing to do.` | Enable the switch on the phone, then run the wrapper again. |
 | Connection refused or control request fails | Reconnect the SSH tunnel and check that `wci-serve.service` is active on the node. |

@@ -1577,3 +1577,4 @@
 "Last backup" = "前回のバックアップ";
 "No WeChat backup yet." = "WeChatのバックアップはまだありません。";
 "Your configured computer backs up WeChat hourly while this switch is on. Keep the computer connected to your node. Chats are encrypted with your chat backup password." = "オンにすると、設定済みのコンピュータが1時間ごとにWeChatをバックアップします。コンピュータをノードに接続しておいてください。チャットはチャットバックアップ用パスワードで暗号化されます。";
+"Show WeChat in Synced and add setup guides to Files. Backup stays off until you enable it in Synced." = "同期済みにWeChatを表示し、設定ガイドをファイルに追加します。同期済みで有効にするまでバックアップはオフのままです。";

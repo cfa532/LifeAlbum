@@ -8,6 +8,7 @@ struct AutoSyncView: View {
     @State private var consent: SyncSource?
     @State private var choosingFolders = false
     @State private var requestingPhotos = false
+    @State private var changingWeChat = false
     @Environment(\.openURL) private var openURL
     @Environment(\.dismiss) private var dismiss
     @State private var consentScope: UUID?
@@ -70,6 +71,22 @@ struct AutoSyncView: View {
                 sectionHeader(L("iOS Files"), help: .files)
             }
 
+
+            Section {
+                Toggle(L("WeChat"), isOn: Binding(get: { model.weChatVisible }, set: { visible in
+                    changingWeChat = true
+                    Task {
+                        do { try await model.setWeChatVisible(visible) }
+                        catch is CancellationError { }
+                        catch { sync.error = error.localizedDescription }
+                        changingWeChat = false
+                    }
+                }))
+                .disabled(changingWeChat || model.identity?.household == nil)
+                if changingWeChat { ProgressView() }
+            } header: { Text(L("Chat backup")) } footer: {
+                Text(L("Show WeChat in Synced and add setup guides to Files. Backup stays off until you enable it in Synced."))
+            }
 
             Section {
                 Toggle(L("Wi-Fi only"), isOn: Binding(get: { sync.wifiOnly }, set: { sync.setWiFiOnly($0) }))

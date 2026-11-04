@@ -118,13 +118,16 @@ type Control struct {
 // (""=OS temp). maxBytes caps bundle size. chat, when set, serves
 // /chat-ingest for encrypted chat archives the same way. control, when set,
 // answers GET /chat-ingest's companion /chat-control with the on/off intent.
-func Serve(addr, token, tmpRoot string, maxBytes int64, ingest, chat Ingestor, control func() (bool, error)) error {
+// Handler can also serve encrypted archives without the legacy raw-database endpoint.
+func Handler(token, tmpRoot string, maxBytes int64, ingest, chat Ingestor, control func() (bool, error)) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		io.WriteString(w, `{"ok":true}`)
 	})
-	mux.HandleFunc("/ingest", bundleHandler(token, tmpRoot, maxBytes, ingest))
+	if ingest != nil {
+		mux.HandleFunc("/ingest", bundleHandler(token, tmpRoot, maxBytes, ingest))
+	}
 	if chat != nil {
 		mux.HandleFunc("/chat-ingest", bundleHandler(token, tmpRoot, maxBytes, chat))
 	}
@@ -147,12 +150,11 @@ func Serve(addr, token, tmpRoot string, maxBytes int64, ingest, chat Ingestor, c
 			writeJSON(w, http.StatusOK, Control{OK: true, Backup: on})
 		})
 	}
-	srv := &http.Server{
-		Addr:        addr,
-		Handler:     mux,
-		ReadTimeout: 0, // large uploads; MaxBytesReader bounds size instead
-		IdleTimeout: 120 * time.Second,
-	}
+	return mux
+}
+
+func Serve(addr, token, tmpRoot string, maxBytes int64, ingest, chat Ingestor, control func() (bool, error)) error {
+	srv := &http.Server{Addr: addr, Handler: Handler(token, tmpRoot, maxBytes, ingest, chat, control), IdleTimeout: 120 * time.Second, ReadHeaderTimeout: 15 * time.Second}
 	return srv.ListenAndServe()
 }
 

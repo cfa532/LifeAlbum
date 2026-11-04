@@ -613,3 +613,19 @@ If an older tagged workflow fails at `Upload cross-platform installer input` wit
 `Artifact storage quota has been hit`, dispatch the current main-branch workflow
 with `release_tag` set to the existing immutable source tag. The workflow checks
 out that tag for all application and packaging source; do not move the tag.
+
+
+## Bundled encrypted chat receiver
+
+The private release workflow also builds
+`apps/wechat-ingester/cmd/receiver` into the identity payload for Linux and
+macOS AMD64/ARM64 and Windows AMD64. The ordinary installers already copy all
+identity assets, and the identity service manages this receiver after private
+account setup. No additional public release asset or separate node installer
+is needed. Preserve the six-asset release contract.
+
+Only this encrypted-only target is allowlisted for distribution; never package
+the full Mac ingester, WeChat extraction libraries, keys, private configuration,
+or the external key-acquisition helper. The workflow checks capture dependency
+exclusion. See `LIFEDRIVE_WECHAT_RECEIVER_INSTALLATION.md` for runtime setup and
+migration, and keep Windows runtime validation marked as pending.

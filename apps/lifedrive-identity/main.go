@@ -351,6 +351,8 @@ func start(path string, issue bool, reviewName string, recoveryUser ...string) e
 	if photoServer != nil {
 		defer photoServer.Close()
 	}
+	stopWeChat := manageWeChatReceiver(cfg)
+	defer stopWeChat()
 	go s.catalogWorker()
 	go s.tusWatcher()
 	go s.expireShares()

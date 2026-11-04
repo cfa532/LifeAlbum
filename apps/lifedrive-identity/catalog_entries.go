@@ -24,7 +24,7 @@ func (ix *catalogIndex) list(area string, v map[string]string, driveMID, catalog
 	if limit < 1 || limit > maxItems {
 		return nil, errors.New("invalid page size")
 	}
-	cur, err := ix.cursor(v["cursor"], digest(area+root+fmt.Sprint(recursive, folders)), []string{o.ID})
+	cur, err := ix.cursor(v["cursor"], digest(area+root+fmt.Sprint(recursive, folders)), area, []string{o.ID})
 	if err != nil {
 		return nil, err
 	}
@@ -141,7 +141,7 @@ func (ix *catalogIndex) search(area string, v map[string]string) (map[string]any
 	if limit < 1 || limit > 1000 {
 		return nil, errors.New("invalid page size")
 	}
-	cur, err := ix.cursor(v["cursor"], digest("names/v3:"+area+query), nil)
+	cur, err := ix.cursor(v["cursor"], digest("names/v3:"+area+query), area, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -180,7 +180,7 @@ func (ix *catalogIndex) search(area string, v map[string]string) (map[string]any
 }
 
 func (ix *catalogIndex) trashList(area string, v map[string]string) (map[string]any, error) {
-	cur, err := ix.cursor(v["cursor"], "trash:"+area, nil)
+	cur, err := ix.cursor(v["cursor"], "trash:"+area, area, nil)
 	if err != nil {
 		return nil, err
 	}

@@ -24,6 +24,26 @@ struct SharedMediaClient: Sendable {
               Set(entries.map(\.path)).count == entries.count else { throw HproseError.malformedResponse }
         return entries
     }
+    func nodeThumbnail(_ entry: NetworkEntry) async throws -> NodeThumbnail {
+        // Direct CID links have no managed-share capability; keep their local decoder.
+        guard !token.isEmpty else { return .unavailable }
+        let source = ThumbnailSource(group: scope, checksContentID: false,
+            send: { items in
+                try await call("previews", ["items": ThumbnailBatcher.json(items)])["thumbnails"]?.listValue ?? []
+            },
+            single: { item in
+                try NodeThumbnail.parse(try await call("preview", ["path": item.path, "version": item.contentID]))
+            })
+        do {
+            let result = try await ThumbnailBatcher.shared.request(source, ThumbnailItem(path: entry.path, contentID: entry.version))
+            try Task.checkCancellation()
+            return result
+        } catch let error as LifeDriveError where error.code == "lifedrive.share.invalid_path" {
+            // Older nodes did not expose share previews. Other failures (expiry,
+            // revocation, transport) must not turn into a full-file download.
+            return .unavailable
+        }
+    }
     func single() async throws -> NetworkEntry {
         guard validLeaf(name) else { throw HproseError.malformedResponse }
         if network {

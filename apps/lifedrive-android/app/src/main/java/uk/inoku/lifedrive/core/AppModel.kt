@@ -63,6 +63,9 @@ class AppModel(val context: Context) {
     var pendingDevices by mutableStateOf<List<JSONObject>>(emptyList()); private set
     var members by mutableStateOf<List<JSONObject>>(emptyList()); private set
     var shares by mutableStateOf<List<JSONObject>>(emptyList()); private set
+    /** When the links last came from the node; reopening Sharing within 30 seconds does not ask again, as on iOS. */
+    private var sharesCheckedAt = 0L
+    val sharesCheckedRecently get() = sharesCheckedAt != 0L && android.os.SystemClock.elapsedRealtime() - sharesCheckedAt < 30_000
     var deliveries by mutableStateOf<List<JSONObject>>(emptyList()); private set
     var profile by mutableStateOf(JSONObject()); private set
     var storage by mutableStateOf(JSONObject()); private set
@@ -176,7 +179,7 @@ class AppModel(val context: Context) {
         hasBackupListing = false; backupCatalogToken = ""
         refreshInFlight = false; refreshing = false
         pendingPaths = emptySet(); objects = emptyList(); backups = emptyList(); trash = emptyList(); backupTrash = emptyList()
-        shares = emptyList(); deliveries = emptyList(); hasFilesListing = false
+        shares = emptyList(); sharesCheckedAt = 0L; deliveries = emptyList(); hasFilesListing = false
         firstSeen.clear(); persistObservedTimes()
         toast = if (mode == "empty") L("Drive reset. Tap Sync now to rebuild backups.") else L("Drive reset. Refreshing files and rebuilding enabled backups.")
         context.contentResolver.notifyChange(DocumentsContract.buildRootsUri("${context.packageName}.documents"), null)
@@ -413,7 +416,7 @@ class AppModel(val context: Context) {
         store.forget(); identity = null; appUpdater.clear(); NodeConnection.reset()
         forgetNetworkDrives()
         objects = emptyList(); backups = emptyList(); trash = emptyList(); backupTrash = emptyList()
-        devices = emptyList(); pendingDevices = emptyList(); members = emptyList(); shares = emptyList(); deliveries = emptyList()
+        devices = emptyList(); pendingDevices = emptyList(); members = emptyList(); shares = emptyList(); sharesCheckedAt = 0L; deliveries = emptyList()
         profile = JSONObject(); storage = JSONObject(); serverVersion = ""; nodeName = ""; pendingPaths = emptySet(); busy = false
         context.contentResolver.notifyChange(DocumentsContract.buildRootsUri("${context.packageName}.documents"), null)
         pairing = true
@@ -493,6 +496,13 @@ class AppModel(val context: Context) {
                     trash = deleted
                     saveCache()
                     context.contentResolver.notifyChange(DocumentsContract.buildRootsUri("${context.packageName}.documents"), null)
+                }
+                // Files waiting for approval come with every foreground refresh, as on iOS,
+                // so the Sharing tab shows their count without the page being opened.
+                if (visible || isForeground) {
+                    val waiting = try { withContext(Dispatchers.IO) { files.call("pending_list") }.rows("deliveries") }
+                        catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+                    if (waiting != null && expected == generation) deliveries = waiting
                 }
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
@@ -685,11 +695,12 @@ class AppModel(val context: Context) {
             }
         }
     }
-    fun loadSharing(automatically: Boolean = false) {
-        if (identity == null) return
+    /** Loads the links, as iOS loadShares; files waiting for approval come with refresh().
+     * Returns the load, so the Sharing screen can show a spinner while it runs. */
+    fun loadSharing(automatically: Boolean = false): Job? {
+        if (identity == null) return null
         val expected = generation; val c = client()
-        work(reportFailure = !automatically) { val result = withContext(Dispatchers.IO) { c.call("share_list") }; if (expected == generation) shares = result.rows("shares") }
-        work(reportFailure = !automatically) { val result = withContext(Dispatchers.IO) { c.call("pending_list") }; if (expected == generation) deliveries = result.rows("deliveries") }
+        return work(reportFailure = !automatically) { val result = withContext(Dispatchers.IO) { c.call("share_list") }; if (expected == generation) { shares = result.rows("shares"); sharesCheckedAt = android.os.SystemClock.elapsedRealtime() } }
     }
     /**
      * Watches for the approval request a device invitation brings, whatever

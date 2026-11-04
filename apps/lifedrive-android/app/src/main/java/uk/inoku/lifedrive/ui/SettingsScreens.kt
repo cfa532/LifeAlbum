@@ -84,19 +84,12 @@ import java.util.Date
                     if (identity.transport != "legacy") FilesIntegrationSettings(model)
                 }
                 if (model.appUpdater.supported && identity != null &&
-                    (model.appUpdater.available != null || model.appUpdater.checking || model.appUpdater.downloading || model.appUpdater.status != null)) InsetSection(L("Updates")) {
+                    (model.appUpdater.available != null || model.appUpdater.status != null)) InsetSection(L("Updates")) {
+                    // Checking and download progress stay silent; only actionable states are shown.
                     val update = model.appUpdater.available
-                    when {
-                        model.appUpdater.checking -> LinearProgressIndicator(Modifier.fillMaxWidth())
-                        model.appUpdater.downloading -> Unit
-                        update != null -> SettingsListRow(L("Download update {0}", update.versionName), accent = true,
+                    if (!model.appUpdater.downloading && update != null)
+                        SettingsListRow(L("Download update {0}", update.versionName), accent = true,
                             action = { model.appUpdater.startDownload(model.context) })
-                        else -> Unit
-                    }
-                    if (model.appUpdater.downloading) {
-                        LinearProgressIndicator(progress = { model.appUpdater.progress }, modifier = Modifier.fillMaxWidth())
-                        Note(L("Downloading update…"))
-                    }
                     model.appUpdater.status?.let { Note(it) }
                 }
                 InsetSection {

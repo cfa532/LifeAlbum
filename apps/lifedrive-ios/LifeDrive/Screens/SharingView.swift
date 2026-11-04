@@ -18,6 +18,8 @@ struct SharingView: View {
     @State private var discarding: PendingDelivery?
     @State private var revoking: ShareRecord?
     @State private var rowHeight: CGFloat = 0
+    /// The first load of the links, shown for at most six seconds.
+    @State private var loadingLinks = false
 
     var body: some View {
         List {
@@ -48,32 +50,44 @@ struct SharingView: View {
         .navigationBarTitleDisplayMode(.inline)
         .nodeOfflineBar()
         .refreshable { await model.refresh(); await model.loadShares() }
-        .task { await model.loadShares(automatically: true) }
+        // Keyed to the identity, as Android is: at launch this screen can appear before
+        // the pairing is restored, when there is no client yet and the load returns.
+        .task(id: model.identity?.cacheIdentity) {
+            guard !model.sharesCheckedRecently else { return }
+            loadingLinks = true
+            // A slow node keeps loading past six seconds, but the spinner goes.
+            let cap = Task { try await Task.sleep(for: .seconds(6)); loadingLinks = false }
+            await model.loadShares(automatically: true)
+            cap.cancel()
+            // A newer identity's load owns the spinner now.
+            if !Task.isCancelled { loadingLinks = false }
+        }
         .sheet(isPresented: $composingUploadLink) {
             NavigationStack { ShareComposerView(object: nil, destination: nil) }
         }
         .confirmationDialog(L("Discard this file?"),
                             isPresented: Binding(get: { discarding != nil }, set: { if !$0 { discarding = nil } }),
-                            titleVisibility: .visible) {
+                            titleVisibility: .visible, presenting: discarding) { delivery in
             Button(L("Discard"), role: .destructive) {
-                if let delivery = discarding { Task { await model.rejectDelivery(delivery) } }
+                Task { await model.rejectDelivery(delivery) }
                 discarding = nil
             }
             Button(L("Cancel"), role: .cancel) { discarding = nil }
-        } message: {
+        } message: { _ in
             Text(L("It is deleted rather than moved to the trash."))
         }
         // A swipe was deliberate enough on its own; a button sitting on the row
         // is not, and revoking a link cannot be undone.
         .confirmationDialog(L("Revoke this link?"),
                             isPresented: Binding(get: { revoking != nil }, set: { if !$0 { revoking = nil } }),
-                            titleVisibility: .visible) {
+                            titleVisibility: .visible, presenting: revoking) { share in
             Button(L("Revoke"), role: .destructive) {
-                if let share = revoking { Task { await model.revokeShare(share) } }
+                // Use the presented value: dismissal can clear revoking first.
+                Task { await model.revokeShare(share) }
                 revoking = nil
             }
             Button(L("Cancel"), role: .cancel) { revoking = nil }
-        } message: {
+        } message: { _ in
             Text(L("Anyone holding it stops being able to use it."))
         }
         .sheet(item: $choosingFolderFor) { delivery in
@@ -171,7 +185,11 @@ struct SharingView: View {
         Section {
             linkList(model.shares.filter { !$0.isUploadLink })
             if !model.shares.contains(where: { !$0.isUploadLink }) {
-                Text(L("No links yet"))
+                if loadingLinks {
+                    ProgressView().frame(maxWidth: .infinity).accessibilityLabel(L("Loading"))
+                } else {
+                    Text(L("No links yet"))
+                }
             }
         } header: {
             Text(L("Links you shared"))

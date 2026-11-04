@@ -138,7 +138,7 @@ func (s *service) networkShare(packet string) map[string]any {
 	return result
 }
 func (s *service) networkShareLocked(v map[string]string) (map[string]any, error) {
-	if !oneOf(v["op"], "stat", "browse", "read", "download", "snapshot_browse") {
+	if !oneOf(v["op"], "stat", "browse", "read", "download", "snapshot_browse", "preview", "previews") {
 		return nil, errors.New("lifedrive.share.invalid_path")
 	}
 	if _, err := s.openManagedShare(v["token"], v["viewer"], v["password_hash"]); err != nil {
@@ -149,6 +149,9 @@ func (s *service) networkShareLocked(v map[string]string) (map[string]any, error
 		return s.browseSnapshotShare(v, r)
 	}
 	if r.NetworkDrive == "" {
+		if v["op"] == "preview" || v["op"] == "previews" {
+			return s.snapshotSharePreviews(v, r)
+		}
 		return nil, errors.New("lifedrive.share.not_found")
 	}
 	full, err := networkSharePath(r, v["path"])
@@ -172,6 +175,25 @@ func (s *service) networkShareLocked(v map[string]string) (map[string]any, error
 	}
 	remote, _ := networkPath(full)
 	fields := map[string]string{"path": full, "offset": v["offset"], "count": v["count"], "version": v["version"]}
+	var previewItems []thumbnailRequest
+	if v["op"] == "previews" {
+		previewItems, err = parseThumbnailRequests(v["items"])
+		if err != nil {
+			return nil, errors.New("lifedrive.share.invalid_path")
+		}
+		resolved := make([]thumbnailRequest, len(previewItems))
+		for i, item := range previewItems {
+			fullPath, err := networkSharePath(r, item.Path)
+			if err != nil {
+				return nil, err
+			}
+			resolved[i] = thumbnailRequest{Path: fullPath, Version: item.Version}
+		}
+		encoded, _ := json.Marshal(resolved)
+		fields["items"] = string(encoded)
+	}
+	thumbs := s.runtime.thumbnails()
+	previewKey := networkThumbnailKey(n.UserID, n.ID, full, v["version"])
 	s.networkBusy++
 	s.networkShareBusy++
 	s.mu.Unlock()
@@ -179,7 +201,7 @@ func (s *service) networkShareLocked(v map[string]string) (map[string]any, error
 	if operation == "download" {
 		operation = "stat"
 	}
-	result, readErr := networkSMB(connection, password, "network."+operation, remote, fields, nil, "")
+	result, readErr := networkSMB(connection, password, "network."+operation, remote, fields, thumbs, previewKey)
 	s.mu.Lock()
 	s.networkBusy--
 	s.networkShareBusy--
@@ -203,6 +225,12 @@ func (s *service) networkShareLocked(v map[string]string) (map[string]any, error
 			return nil, errors.New("lifedrive.share.changed")
 		}
 		return s.issueNetworkDownload(v, answer)
+	}
+	if rows, ok := answer["thumbnails"].([]map[string]any); ok {
+		for i, row := range rows {
+			// Return only the visitor's relative path, never the private NAS root.
+			row["path"] = previewItems[i].Path
+		}
 	}
 	if rows, ok := answer["entries"].([]map[string]any); ok {
 		for _, row := range rows {

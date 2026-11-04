@@ -44,11 +44,40 @@ not establish that all three delivery steps succeeded.
 | Node | Role | Leither root | Loopback app port |
 |---|---|---|---|
 | minipc | Holds the retained shared-app publishing identity; run its existing publisher script | `~/tweet` | `8088` |
-| gen8 | Household node and original publication node; upgrades sync the shared app | `/mnt/2T3/demo` | `8002` |
+| gen8 | Household node and original publication node; upgrades sync the shared app | Discover from the running process; observed `/mnt/6T2/demo` on November 2, 2026 | `8002` |
 | AV1 | Serves the public web entry; shared app syncs automatically | Existing AV1 installation | `4801` |
 
-These roots and ports were verified on October 19, 2026; inspect the current
-installation if they change. Use configured `ssh minipc` and `ssh gen8` first.
+These paths and ports are observations, not deployment defaults. Use configured
+`ssh minipc` and `ssh gen8` first. Discover the current Leither root before each
+operation, canonicalize it, and verify the node identity on its loopback port.
+On gen8, `/mnt/2T3/demo` currently resolves to `/mnt/6T2/demo`; do not rely on
+that compatibility path remaining available.
+
+On Linux, find the running Leither process without reading node keys:
+
+```bash
+LIFEDRIVE_RUNNING_PIDS=$(ps -axww -o pid=,comm= | awk '{pid=$1; sub(/^[[:space:]]*[0-9]+[[:space:]]+/, "")} $0 == "Leither" || $0 ~ /\/Leither$/ {print pid}')
+LIFEDRIVE_NODE_ROOT=""
+while IFS= read -r LIFEDRIVE_RUNNING_PID; do
+  [[ "$LIFEDRIVE_RUNNING_PID" =~ ^[0-9]+$ ]] || continue
+  LIFEDRIVE_CANDIDATE_ROOT=$(readlink -f "/proc/$LIFEDRIVE_RUNNING_PID/cwd") || continue
+  [[ -x "$LIFEDRIVE_CANDIDATE_ROOT/Leither" ]] || continue
+  if [[ -n "$LIFEDRIVE_NODE_ROOT" && "$LIFEDRIVE_NODE_ROOT" != "$LIFEDRIVE_CANDIDATE_ROOT" ]]; then
+    echo "Multiple node directories found; select the intended node explicitly." >&2
+    exit 1
+  fi
+  LIFEDRIVE_NODE_ROOT="$LIFEDRIVE_CANDIDATE_ROOT"
+done <<< "$LIFEDRIVE_RUNNING_PIDS"
+[[ -n "$LIFEDRIVE_NODE_ROOT" ]] || { echo "Could not discover the running node directory." >&2; exit 1; }
+printf 'Leither directory: %s\n' "$LIFEDRIVE_NODE_ROOT"
+```
+
+Read only `ServicePort` from `SystemVars.json` (or `systemvars.json`) and verify
+the expected public node ID through loopback health before mutation; never
+print the complete node configuration. On macOS use the running process's
+working directory from `lsof -a -p <pid> -d cwd -Fn` and canonicalize it with
+`cd <directory> && pwd -P`. If inspection is unavailable, stop rather than guess.
+
 For gen8's public fallback, resolve `gen8.leither.uk` again and use port 220 with
 `HostKeyAlias='[gen8.leither.uk]:220'`; do not rely on an old public IP.
 
@@ -77,7 +106,8 @@ using an operator-owned temporary directory and replacing the example version:
 ```bash
 umask 077
 LIFEDRIVE_VERSION="0.7.76"
-LIFEDRIVE_NODE_ROOT="$HOME/tweet"
+# Set LIFEDRIVE_NODE_ROOT using the process discovery above and verify its node ID.
+: "${LIFEDRIVE_NODE_ROOT:?Discover and verify the publishing node directory first}"
 LIFEDRIVE_BUNDLE="/tmp/lifedrive-publish-$LIFEDRIVE_VERSION.tar.gz"
 LIFEDRIVE_PUBLISH_WORK="$(mktemp -d /tmp/lifedrive-publish.XXXXXX)"
 sha256sum "$LIFEDRIVE_BUNDLE"  # must equal the previously verified release digest
@@ -119,7 +149,7 @@ After shared-app activation, run on each requested node from its existing
 Leither root or supply `--leither-root` explicitly:
 
 ```bash
-npx --yes @inoku/lepan@<version> --upgrade --leither-root <existing-root>
+npx --yes @inoku/lepan@<version> --upgrade
 ```
 
 Use the matching npm version. Never use `@inoku/lifedrive@latest`; that package
@@ -297,9 +327,10 @@ The browser client is the published application. Its page is served by Leither:
 (`docs/LIFEDRIVE_REACHING_A_NODE.md`). There is no static copy to update.
 
 1. `npm run build:vue`.
-2. Back up and copy `dist/lifedrive-web/*` (every file the build changed: the page's styles are in
-   `index.html`, the views are their own `.js` files) into `~/tweet/lifeDrive/` on minipc, then
-   `bash ~/tweet/lifeDrive.sh`. Commit and push the source first, or say the published app is ahead
+2. Discover and verify minipc's current `LIFEDRIVE_NODE_ROOT` as in section 1.1.
+   Back up and copy `dist/lifedrive-web/*` (every file the build changed: the page's styles are in
+   `index.html`, the views are their own `.js` files) into `$LIFEDRIVE_NODE_ROOT/lifeDrive/`, then
+   `bash "$LIFEDRIVE_NODE_ROOT/lifeDrive.sh"`. Commit and push the source first, or say the published app is ahead
    of `origin/main`.
 3. **Publishing on minipc is the whole job.** minipc hosts the app, and every other provider node
    (gen8, AV1) picks the new version up by itself, and the browsers and phones that load the app get
@@ -322,10 +353,11 @@ flavor has no updater. Clients only offer a greater `versionCode`.
 1. `./gradlew :app:assembleDirectRelease`, then `zipalign -p -f 4` and `apksigner sign`
    with `~/.android/debug.keystore` (the certificate the installed app uses). Confirm the
    certificate SHA-256 `94d9a7dc…268901`.
-2. Copy the APK to minipc as `~/tweet/lifeDrive.android-update.apk` (keep the previous
-   one), then `./Leither ipfs add lifeDrive.android-update.apk` and note the CID.
-3. In `~/tweet/lifeDrive/lifedrive-release.json` (back it up) set `androidUpdate.size`,
-   `sha256` and `cid`; run `bash ~/tweet/lifeDrive.sh`; then request
+2. Discover and verify minipc's current `LIFEDRIVE_NODE_ROOT` as in section 1.1.
+   Copy the APK to `$LIFEDRIVE_NODE_ROOT/lifeDrive.android-update.apk` (keep the previous
+   one), then run `./Leither ipfs add lifeDrive.android-update.apk` from that root and note the CID.
+3. In `$LIFEDRIVE_NODE_ROOT/lifeDrive/lifedrive-release.json` (back it up) set `androidUpdate.size`,
+   `sha256` and `cid`; run `bash "$LIFEDRIVE_NODE_ROOT/lifeDrive.sh"`; then request
    `/entry?aid=<app>&ver=last&entry=android_update_publish` on the node until it returns
    `published: true`. Advertise the package with
    `./Leither mimei provide --mid <package MiMei>` on the publishing node.

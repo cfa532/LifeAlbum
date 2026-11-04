@@ -134,7 +134,11 @@ import java.io.File
                 // and the bar centres each item, so the icons stopped lining up.
                 NavigationBarItem(selected = tab == index, onClick = {
                     selectTab(index)
-                }, icon = { Icon(if (tab == index) selectedIcon else icon, name) }, label = {
+                }, icon = {
+                    // Files waiting for approval, counted on the Sharing tab as on iOS.
+                    val waiting = if (index == 2) model.deliveries.size else 0
+                    BadgedBox(badge = { if (waiting > 0) Badge { Text("$waiting") } }) { Icon(if (tab == index) selectedIcon else icon, name) }
+                }, label = {
                     Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = MaterialTheme.typography.labelMedium.fontSize))
                 })
@@ -587,6 +591,14 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
     }
 }
 
+/** Select all for a selection: an outline, filled and tinted only while everything is selected (tapping it then deselects), as on iOS. */
+@Composable private fun SelectAllButton(visible: List<DriveObject>, chosen: Set<String>, choose: (Set<String>) -> Unit) {
+    val all = visible.isNotEmpty() && visible.all { it.id in chosen }
+    IconButton(onClick = { choose(if (all) emptySet() else visible.map { it.id }.toSet()) }) {
+        if (all) Icon(Icons.Filled.SelectAll, L("Deselect all"), tint = MaterialTheme.colorScheme.primary) else Icon(Icons.Outlined.SelectAll, L("Select all"))
+    }
+}
+
 @Composable fun FilesScreen(model: AppModel, initialPath: String = "/", area: String = "files", initialTrash: Boolean = false, back: (() -> Unit)? = null) {
     LaunchedEffect(model.identity?.scope, area, initialTrash) {
         if (area == "backups") model.refreshBackups(automatically = !initialTrash)
@@ -658,8 +670,11 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
         }
         if (model.mediaPreview == null) model.consumeMediaReturnTarget(target)
     }
-    fun goBack() { if (query.isNotEmpty()) query = "" else if (deleted && !initialTrash) deleted = false else if (path != initialPath) path = parentOf(path) else back?.invoke() }
-    BackHandler(query.isNotEmpty() || path != initialPath || (deleted && !initialTrash)) { goBack() }
+    fun endSelection() { selecting = false; chosen = emptySet() }
+    // Back leaves selection first. Leaving the trash or a folder while still selecting
+    // carried the selection to the next screen, where Empty Trash stayed disabled.
+    fun goBack() { if (selecting) endSelection() else if (query.isNotEmpty()) query = "" else if (deleted && !initialTrash) deleted = false else if (path != initialPath) path = parentOf(path) else back?.invoke() }
+    BackHandler(selecting || query.isNotEmpty() || path != initialPath || (deleted && !initialTrash)) { goBack() }
     // A removed or renamed connection is looked up again, so a deleted drive closes its screen.
     model.networkDrives.firstOrNull { it.id == openDriveID }?.let { drive ->
         NetworkDriveScreen(model, drive) { openDriveID = null }
@@ -673,7 +688,17 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
         onRefresh = { if (area == "backups") model.refreshBackups() else { model.refresh(); model.loadNetworkDrives() } },
         modifier = Modifier.fillMaxSize().background(page)) {
     Column(Modifier.fillMaxSize()) {
-        PageBar(if (deleted) { if (area == "backups") L("Backup Trash") else L("Files Trash") } else if (path == "/") L("Files") else path.substringAfterLast('/'),
+        // Selecting in the trash swaps the bar's contents in place, under the Select the
+        // user just tapped: Select all where Back was, then the selection's actions and
+        // Done, as on iOS. Folders keep their bottom bar, which has more actions to fit.
+        if (deleted && selecting) PageBar(if (chosen.isEmpty()) L("Select items") else L("{0} selected", chosen.size), container = page,
+            leading = { SelectAllButton(visible, chosen) { chosen = it } }) {
+            val ready = chosen.isNotEmpty() && !model.busy
+            IconButton(onClick = { model.mutateMany("Restore", visible.filter { it.id in chosen }, ""); endSelection() }, enabled = ready) { Icon(Icons.Outlined.Restore, L("Restore")) }
+            IconButton(onClick = { purging = visible.filter { it.id in chosen } to false }, enabled = ready,
+                colors = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Icon(Icons.Outlined.DeleteForever, L("Delete permanently")) }
+            TextButton(onClick = ::endSelection) { Text(L("Done")) }
+        } else PageBar(if (deleted) { if (area == "backups") L("Backup Trash") else L("Files Trash") } else if (path == "/") L("Files") else path.substringAfterLast('/'),
             if (back != null || path != initialPath || deleted || query.isNotEmpty()) ::goBack else null, page,
             leading = if (area == "files" && path == "/" && !deleted && query.isEmpty() && back == null) ({ ProfileAvatar(model) }) else null) {
             // Only content search shows a spinner here. The quiet revalidation
@@ -681,7 +706,7 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
             // pull-to-refresh already has its own indicator.
             if (searching) CircularProgressIndicator(Modifier.padding(12.dp).size(20.dp), strokeWidth = 2.dp)
             // As on iOS, the trash's own action sits in the bar beside its menu.
-            if (deleted) TextButton(onClick = { purging = visible to true }, enabled = visible.isNotEmpty() && !model.busy && !selecting,
+            if (deleted) TextButton(onClick = { purging = visible to true }, enabled = visible.isNotEmpty() && !model.busy,
                 colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text(L("Empty Trash")) }
             if (!deleted && area == "files") {
                 IconButton(onClick = { uploader.launch(arrayOf("*/*")) }, enabled = model.identity != null && !model.busy) { Icon(Icons.Outlined.Add, L("Add files")) }
@@ -724,7 +749,7 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
                         DropdownMenuItem(text = { Text(L("New folder")) }, leadingIcon = { Icon(Icons.Outlined.CreateNewFolder, null) }, enabled = model.identity != null && !model.busy, onClick = { menu = false; folderDialog = true })
                         if (household && back == null) DropdownMenuItem(text = { Text(L("Add Shared Drive")) }, leadingIcon = { Icon(Icons.Outlined.AddLink, null) },
                             enabled = model.identity?.manager == true && !model.busy, onClick = { menu = false; model.openNetworkConnector() })
-                        DropdownMenuItem(text = { Text(L("Trash")) }, leadingIcon = { Icon(Icons.Outlined.DeleteOutline, null) }, onClick = { menu = false; deleted = true; query = "" })
+                        DropdownMenuItem(text = { Text(L("Trash")) }, leadingIcon = { Icon(Icons.Outlined.DeleteOutline, null) }, onClick = { menu = false; endSelection(); deleted = true; query = "" })
                         if (model.identity?.transport == "legacy") DropdownMenuItem(text = { Text(L("Sign a browser in")) }, leadingIcon = { Icon(Icons.Outlined.QrCodeScanner, null) }, onClick = { menu = false; legacyScan = true })
                     }
                 }
@@ -779,29 +804,20 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
                 }
             }
         }
-        // Selection actions sit in their own bar above the tabs, as on iOS.
-        if (selecting) Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+        // A folder's selection actions sit in their own bar above the tabs, as on iOS.
+        if (selecting && !deleted) Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(if (chosen.isEmpty()) L("Select items") else L("{0} selected", chosen.size), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                // An outline, filled and tinted only while everything is selected (tapping it then deselects), as on iOS.
-                val all = visible.isNotEmpty() && visible.all { it.id in chosen }
-                IconButton(onClick = { chosen = if (all) emptySet() else visible.map { it.id }.toSet() }) {
-                    if (all) Icon(Icons.Filled.SelectAll, L("Deselect all"), tint = MaterialTheme.colorScheme.primary) else Icon(Icons.Outlined.SelectAll, L("Select all"))
-                }
+                SelectAllButton(visible, chosen) { chosen = it }
                 val ready = chosen.isNotEmpty() && !model.busy
                 val danger = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.error)
-                if (deleted) {
-                    IconButton(onClick = { model.mutateMany("Restore", visible.filter { it.id in chosen }, ""); chosen = emptySet(); selecting = false }, enabled = ready) { Icon(Icons.Outlined.Restore, L("Restore")) }
-                    IconButton(onClick = { purging = visible.filter { it.id in chosen } to false }, enabled = ready, colors = danger) { Icon(Icons.Outlined.DeleteForever, L("Delete permanently")) }
-                } else {
-                    // A link covers one file or folder, so Share needs exactly one.
-                    IconButton(onClick = { sharing = visible.firstOrNull { it.id in chosen }; selecting = false; chosen = emptySet() }, enabled = chosen.size == 1 && !model.busy) { Icon(Icons.Outlined.Link, L("Share")) }
-                    IconButton(onClick = { batchAction = "Move" }, enabled = ready) { Icon(Icons.AutoMirrored.Outlined.DriveFileMove, L("Move")) }
-                    val copy = if (area == "backups") "Copy to Files" else "Copy"
-                    IconButton(onClick = { batchAction = copy }, enabled = ready) { Icon(Icons.Outlined.ContentCopy, L(copy)) }
-                    IconButton(onClick = { batchAction = "Delete" }, enabled = ready, colors = danger) { Icon(Icons.Outlined.DeleteOutline, L("Delete")) }
-                }
-                TextButton(onClick = { selecting = false; chosen = emptySet() }) { Text(L("Done")) }
+                // A link covers one file or folder, so Share needs exactly one.
+                IconButton(onClick = { sharing = visible.firstOrNull { it.id in chosen }; endSelection() }, enabled = chosen.size == 1 && !model.busy) { Icon(Icons.Outlined.Link, L("Share")) }
+                IconButton(onClick = { batchAction = "Move" }, enabled = ready) { Icon(Icons.AutoMirrored.Outlined.DriveFileMove, L("Move")) }
+                val copy = if (area == "backups") "Copy to Files" else "Copy"
+                IconButton(onClick = { batchAction = copy }, enabled = ready) { Icon(Icons.Outlined.ContentCopy, L(copy)) }
+                IconButton(onClick = { batchAction = "Delete" }, enabled = ready, colors = danger) { Icon(Icons.Outlined.DeleteOutline, L("Delete")) }
+                TextButton(onClick = ::endSelection) { Text(L("Done")) }
             }
         }
     }
@@ -828,9 +844,9 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
         Confirm(if (everything) L("Empty {0}?", trashName) else L("Delete permanently"),
             L("These items and everything inside their folders will be deleted from {0}. You cannot restore them from Trash afterwards.", trashName),
             L("Delete {0} item{1}", items.size, if (items.size == 1) "" else "s"),
-            { model.mutateMany("Delete permanently", items, ""); chosen = emptySet(); selecting = false }, { purging = null })
+            { model.mutateMany("Delete permanently", items, ""); endSelection() }, { purging = null })
     }
-    if (batchAction.isNotEmpty()) BatchDialog(model, all.filter { it.id in chosen }, batchAction) { batchAction = ""; chosen = emptySet(); selecting = false }
+    if (batchAction.isNotEmpty()) BatchDialog(model, all.filter { it.id in chosen }, batchAction) { batchAction = ""; endSelection() }
     if (legacyScan) androidx.compose.ui.window.Dialog(onDismissRequest = { legacyScan = false }, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize()) { Column { PageBar(L("Sign a browser in"), { legacyScan = false }); Scanner { legacyCode = it; legacyScan = false } } }
     }

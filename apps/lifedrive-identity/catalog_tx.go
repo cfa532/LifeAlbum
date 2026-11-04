@@ -280,11 +280,13 @@ func (tx *catalogTx) apply() {
 	ix := tx.ix
 	for id := range tx.objects {
 		if old := ix.objects[id]; old != nil {
+			ix.areaRevision[old.Area] = tx.rev
 			ix.remove(old)
 		}
 	}
 	for _, o := range tx.objects {
 		if o != nil {
+			ix.areaRevision[o.Area] = tx.rev
 			ix.add(o)
 		}
 	}

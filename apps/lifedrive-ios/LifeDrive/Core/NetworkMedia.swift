@@ -35,6 +35,7 @@ final class NetworkMediaSource: Identifiable {
     let scope: String
     let client: DriveClient?
     private let publicRead: ((Int64, Int) async throws -> Data)?
+    private let publicThumbnail: (() async throws -> NodeThumbnail)?
     private weak var model: AppModel?
     private var cacheLease: MediaCacheLease?
     var contentKey: DownloadedContentCache.Key {
@@ -45,19 +46,21 @@ final class NetworkMediaSource: Identifiable {
         self.entry = entry; self.drive = drive; self.model = model; self.client = client
         scope = model.identity?.cacheIdentity ?? ""
         publicRead = nil
+        publicThumbnail = nil
     }
     init(entry: NetworkEntry, share: SharedMediaClient) {
         self.entry = entry; client = nil; model = nil
         drive = NetworkDrive(.map(["id": .string(share.scope), "name": .string(share.name)]))
         scope = share.scope
         publicRead = { offset, count in try await share.read(entry, offset: offset, count: count) }
+        publicThumbnail = { try await share.nodeThumbnail(entry) }
     }
     var cacheKey: String { [scope, drive.id, entry.path, entry.version].joined(separator: "\u{0}") }
     func discardBufferedReads() { cacheLease = nil }
     /// The node's thumbnail for this file: the same batched request a personal file uses.
     func nodeThumbnail() async throws -> NodeThumbnail {
         try Task.checkCancellation()
-        if publicRead != nil { return .unavailable }
+        if let publicThumbnail { return try await publicThumbnail() }
         guard !scope.isEmpty, model?.identity?.cacheIdentity == scope else { throw CancellationError() }
         guard let client else { return .unavailable }
         let (drive, entry) = (self.drive, self.entry)
@@ -213,8 +216,21 @@ final class NetworkPreviewStore: ObservableObject {
                 // before waiting for a transfer slot: one small reply, and the node uses the photo's
                 // embedded preview itself. A failed request ends this attempt and is retried later;
                 // it never becomes a whole-file download.
-                if case .ready(let data) = try await source.nodeThumbnail() {
-                    result = ThumbnailStore.imagePreview(in: data)
+                // A queued preview is not an unsupported format. Keep asking while this
+                // cell is visible instead of downloading the RAW original as a fallback.
+                var waiting = true
+                while waiting {
+                    switch try await source.nodeThumbnail() {
+                    case .ready(let data):
+                        result = ThumbnailStore.imagePreview(in: data)
+                        waiting = false
+                    case .pending(let delay):
+                        try await Task.sleep(for: .seconds(delay))
+                    case .unavailable:
+                        waiting = false
+                    }
+                    try Task.checkCancellation()
+                    guard expectedGeneration == self.generation else { return nil }
                 }
             }
             // Only what the node cannot make is read here, and only a few such reads run at once.

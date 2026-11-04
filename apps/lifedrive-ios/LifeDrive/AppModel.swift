@@ -37,6 +37,10 @@ final class AppModel: ObservableObject {
     @Published private(set) var backupTrash: [DriveObject] = []
     @Published private(set) var trashed: [DriveObject] = []
     @Published private(set) var shares: [ShareRecord] = []
+    /// When the links last came from the node; reopening Sharing within 30 seconds
+    /// does not ask again.
+    private var sharesCheckedAt: Date?
+    var sharesCheckedRecently: Bool { sharesCheckedAt.map { Date().timeIntervalSince($0) < 30 } ?? false }
     @Published private(set) var pending: [PendingDelivery] = []
     /// This user's devices, the enrollments waiting for approval, and the
     /// household's members. Held here rather than in the screen that shows
@@ -579,7 +583,7 @@ final class AppModel: ObservableObject {
         listingRevision += 1
         deviceNameRevision += 1
         renamingDevices.removeAll()
-        objects = []; trashed = []; shares = []; pending = []; storage = nil; profile = nil
+        objects = []; trashed = []; shares = []; sharesCheckedAt = nil; pending = []; storage = nil; profile = nil
         stage = .unpaired
     }
 
@@ -592,7 +596,7 @@ final class AppModel: ObservableObject {
         foregroundRefresh?.cancel(); uploadWorker?.cancel()
         uploadBackground.finish(success: false)
         uploadBackgroundRequested = false
-        fileChanges = [:]; objects = []; backupObjects = []; trashed = []; backupTrash = []; shares = []; pending = []
+        fileChanges = [:]; objects = []; backupObjects = []; trashed = []; backupTrash = []; shares = []; sharesCheckedAt = nil; pending = []
         observedTimes = [:]; persistObservedTimes()
         DriveListingCache.forget(nodeID: stored.cacheIdentity)
         DriveListingCache.forget(nodeID: stored.cacheIdentity + ".backups")
@@ -997,7 +1001,12 @@ final class AppModel: ObservableObject {
 
     private func reportRefresh(_ error: Error, automatically: Bool) {
         guard !Task.isCancelled, !Self.wasCancelled(error) else { return }
-        if automatically && Self.isConnectionFailure(error) {
+        if error is ListingChangedError {
+            // As on Android: a refresh the person did not ask for keeps the listing
+            // on screen quietly; a pull says why it did not update, as a toast.
+            if !automatically { showToast(phrase(error)) }
+            return
+        } else if automatically && Self.isConnectionFailure(error) {
             // The shared request policy already retried and checked the node.
             // Keep cached content visible; the Offline row is the only notice.
             return
@@ -1962,6 +1971,7 @@ final class AppModel: ObservableObject {
             let loaded = try await client.shares()
             guard expected == identity else { return }
             shares = loaded
+            sharesCheckedAt = Date()
         } catch {
             if expected == identity { reportRefresh(error, automatically: automatically) }
         }
@@ -2070,13 +2080,21 @@ final class AppModel: ObservableObject {
 
     func revokeShare(_ share: ShareRecord) async {
         guard let client else { return }
+        let expected = identity
         busy = true
         defer { busy = false }
         do {
             try await client.revokeShare(share.token)
-            shares = try await client.shares()
+            guard expected == identity else { return }
+            shares.removeAll { $0.token == share.token }
+            let loaded = try await client.shares()
+            guard expected == identity else { return }
+            shares = loaded
+            guard !loaded.contains(where: { $0.token == share.token }) else {
+                throw HouseholdError(L("The link could not be revoked."))
+            }
         } catch {
-            report(error)
+            if expected == identity { report(error) }
         }
     }
 

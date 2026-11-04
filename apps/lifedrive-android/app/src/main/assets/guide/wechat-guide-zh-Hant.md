@@ -34,8 +34,11 @@ STATE_DIR="<identity configuration state_dir>"
 
 ## 準備 Mac
 
-1. 將獨立 Mac 擷取工具 `wci` 和 `wci-chat-push.sh` 安裝至 `~/.local/bin/` 並給予執行權限，確認可用 `sqlite3`。
+1. 將簽署的 `WeChat Backup.app` 安裝至 `~/Applications/`，將獨立腳本 `wci-chat-push.sh` 安裝至 `~/.local/bin/` 並給予執行權限，確認可用 `sqlite3`。
 2. 選擇正確微信帳號，透過外部金鑰工具在本機取得資料庫金鑰。LifeDrive 不包含金鑰擷取；目前 macOS 工具需要獨立設定並變更 SIP。資料庫金鑰應留在 Mac。
+
+開始備份前，開啟「系統設定 → 隱私權與安全性 → 檔案與檔案夾 → WeChat Backup」，允許存取微信。此權限與 SIP 分開，必須由你親自授權。日常備份讀取已儲存的金鑰；開啟資料庫時出現「operation not permitted」不表示需要關閉 SIP。如果更新工具後權限無法保持開啟，請讓安裝管理員使用固定 Developer ID 簽署的 `WeChat Backup.app` 應用程式套件，重新開啟系統設定並重新授予微信存取權限。
+
 3. 在私有檔案 `~/.wci-chat-password` 第一行儲存聊天備份密碼，並另存於密碼管理器。它與微信登入密碼及連線權杖不同。
 4. 用私有編輯器建立 `~/.wci-chat.env`，替換帳號、資料庫完整路徑及權杖。`WCI_OWNER` 是實際微信 ID，不含帳號資料夾的額外後綴。
 

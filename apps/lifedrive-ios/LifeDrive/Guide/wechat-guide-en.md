@@ -34,8 +34,11 @@ The token file is normally `wechat-token` beside `wechat-receiver.json`. For an 
 
 ## Prepare the Mac
 
-1. Install the separate Mac ingester `wci` and `wci-chat-push.sh` in `~/.local/bin/`, and make them executable. Ensure `sqlite3` is available.
+1. Install the signed `WeChat Backup.app` in `~/Applications/` and the separate `wci-chat-push.sh` wrapper in `~/.local/bin/`. The helper remains a separate Mac installation. Ensure `sqlite3` is available.
 2. Choose the intended WeChat account and obtain its database keys locally using the external key helper. Key acquisition is not included in LifeDrive; the current macOS helper requires its own setup and a SIP change. Keep database keys on the Mac.
+
+Before starting a backup, open System Settings → Privacy & Security → Files & Folders → WeChat Backup and allow access to WeChat. This permission is separate from SIP and must be granted by you. Routine backups read saved keys; a database-file “operation not permitted” error does not mean SIP must be disabled. If this permission will not stay on after a helper update, ask the installer administrator to use a consistently Developer ID-signed `WeChat Backup.app` bundle, reopen System Settings and renew the WeChat permission.
+
 3. Save the chat backup password on the first line of `~/.wci-chat-password`. Keep it in your password manager too. This is separate from your WeChat password and the connection token.
 4. In a private editor, create `~/.wci-chat.env` with the following settings. Replace the example account, full database path and token. The owner is the actual WeChat ID without the account folder suffix.
 

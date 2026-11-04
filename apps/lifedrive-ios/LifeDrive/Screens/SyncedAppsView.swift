@@ -91,8 +91,13 @@ private struct WeChatBackupSection: View {
             NavigationLink { ChatListView(app: .wechat) } label: {
                 Label(L("WeChat"), systemImage: "bubble.left.and.bubble.right")
             }
-            Toggle(L("Back up WeChat"), isOn: Binding(get: { enabled }, set: save))
-                .disabled(!loaded || saving || model.identity?.household == nil)
+            Toggle(isOn: Binding(get: { enabled }, set: save)) {
+                HStack(spacing: 8) {
+                    Text(L("Back up WeChat"))
+                    if saving { ProgressView().controlSize(.small) }
+                }
+            }
+            .disabled(!loaded || saving || model.identity?.household == nil)
             if let lastBackup {
                 LabeledContent(L("Last backup")) { Text(lastBackup, format: .dateTime) }
                 if !computer.isEmpty { LabeledContent(L("Computer"), value: computer) }

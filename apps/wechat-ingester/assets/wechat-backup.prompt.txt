@@ -1,0 +1,6 @@
+Tool: built-in image_gen (edit/compositing).
+Edit target: apps/lifedrive-ios/LifeDrive/Assets.xcassets/AppIcon.appiconset/icon-1024.png
+Insert reference: AppIcon.icns from the locally installed official WeChat.app, converted to PNG.
+
+Prompt:
+Use case: compositing. Asset type: macOS app icon, square 1024x1024 PNG. Edit target image 1 is the existing LePan app avatar. Supporting insert image 2 is the WeChat icon. Preserve image 1 exactly as the full square background, including its muted green texture, cream curved mark, orange center, colors and layout. Make only one edit: overlay a small copy of the WeChat icon from image 2 in the lower-right corner, like an app badge. The badge should occupy about 30 percent of the full image width, sit about 3 percent of the canvas from the right and bottom edges, and have a narrow cream outline separating it from the base avatar. Preserve the green rounded square and two white speech bubbles from the WeChat reference, with no black background around the badge. Keep LePan as the dominant mark and the orange center unobscured. No added text, no lettering, no additional symbols, no scene or mockup. Deliver only the finished flat square app icon.

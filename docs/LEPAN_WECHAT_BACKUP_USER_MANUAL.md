@@ -98,6 +98,15 @@ The token file is normally `wechat-token` beside `wechat-receiver.json`. For an 
 
 ## Prepare the Mac
 
+In System Settings → Privacy & Security → Files & Folders → WeChat Backup, allow access
+to WeChat. This scoped file permission is separate from SIP and must be granted
+by you. Routine backups read saved keys; an `operation not permitted` error
+opening a database does not call for disabling SIP. If the access switch turns
+off immediately after a helper update, have the administrator install a
+consistently Developer ID-signed `WeChat Backup.app` at
+`~/Applications/WeChat Backup.app`, reopen System Settings and grant its
+WeChat access again. Signing alone does not grant access.
+
 ### Choose the account and its database folder
 
 The normal account location is:

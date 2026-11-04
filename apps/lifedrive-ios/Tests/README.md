@@ -46,6 +46,11 @@ are counted separately from the preview itself. Some checks mark the preview
 store as transferring to verify the foreground request is not blocked; this is
 a scheduling check, not an actual concurrent upload benchmark.
 
+`--heic-preview-checks` limits that diagnostic to three existing HEIC/HEIF photos
+in Backups, keeps the phone awake, and writes `Documents/heic-preview-checks.json`.
+It checks cold thumbnail generation and compares the result with a complete
+original decoded by ImageIO. It creates no node files or folders.
+
 `--cleanup-files-checks` is separate and mutates only recoverable Trash: it finds
 old root-level diagnostic names, verifies that each is empty or contains only
 the exact synthetic bytes produced by `FilesIntegrationCheck`, then moves those

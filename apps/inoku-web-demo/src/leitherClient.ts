@@ -378,6 +378,23 @@ export async function listLeitherObjects(path = "/", options: { recursive?: bool
   return {objects:await pagedObjects("drive_list",{path,recursive:String(options.recursive??false),folders_only:String(options.foldersOnly??false),storage_area:options.area??"files",...(options.folderTotals?{folder_totals:"true"}:{})}),truncated:false};
 }
 export async function listLeitherTrash(area:StorageArea="files") {return pagedObjects("trash_list",{storage_area:area})}
+
+// Old archives remain stored while capture is off. Their existence must not
+// make WeChat appear enabled in the web Synced page. Read the current signed
+// metadata first, rather than reusing an earlier CID for the control file.
+export async function isWeChatBackupEnabled(): Promise<boolean> {
+  try {
+    const object = await run<RemoteObject>("file_get_info", {path:"/WeChat/control.json",storage_area:"backups"});
+    if(object.path!=="/WeChat/control.json"||object.kind==="folder"||object.plaintext_size<=0||object.plaintext_size>65536)return false;
+    const control:unknown=JSON.parse(await (await readFromLeither(object,"backups")).text());
+    if(!control||typeof control!=="object")return false;
+    const record=control as {version?:unknown;backup?:unknown};
+    return record.version===1&&record.backup===true;
+  } catch {
+    // Never show a stale enabled state for absent, unreadable or invalid control.
+    return false;
+  }
+}
 export async function searchLeither(query:string,area:StorageArea="files") {return {objects:await pagedObjects("drive_search",{query,storage_area:area}),truncated:false}}
 
 export type UploadCancellationResult = "cancelled" | "saving" | "pending";

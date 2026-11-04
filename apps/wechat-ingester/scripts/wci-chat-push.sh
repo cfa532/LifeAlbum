@@ -12,7 +12,13 @@ source "$config"
 : "${WCI_OWNER:?Set WCI_OWNER in the configuration}"
 : "${WCI_DBDIR:?Set WCI_DBDIR in the configuration}"
 : "${WCI_TOKEN:?Set WCI_TOKEN in the configuration}"
-exec "${WCI_BIN:-$HOME/.local/bin/wci}" chat-push \
+# macOS records scoped app-data access against the signed app bundle. Keep the
+# old path as a compatibility fallback for existing installations.
+binary="${WCI_BIN:-$HOME/Applications/WeChat Backup.app/Contents/MacOS/wci}"
+if [[ -z "${WCI_BIN:-}" && ! -x "$binary" ]]; then
+    binary="$HOME/.local/bin/wci"
+fi
+exec "$binary" chat-push \
     -keys "${WCI_KEYS:-$HOME/.config/wxcli/config.json}" \
     -dbdir "$WCI_DBDIR" -owner "$WCI_OWNER" \
     -password-file "${WCI_PASSWORD_FILE:-$HOME/.wci-chat-password}" \

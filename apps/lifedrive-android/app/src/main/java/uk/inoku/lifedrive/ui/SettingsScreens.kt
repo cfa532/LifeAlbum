@@ -734,7 +734,13 @@ private fun syncedSourceName(source: String): String = when (source) {
         InsetDivider()
         // Keep navigation available even when the control endpoint is unavailable.
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(L("Back up WeChat"), Modifier.weight(1f))
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                Text(L("Back up WeChat"))
+                if (saving) {
+                    Spacer(Modifier.width(8.dp))
+                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                }
+            }
             Switch(checked = enabled, enabled = loaded && !saving, onCheckedChange = { value ->
                 saving = true
                 scope.launch {

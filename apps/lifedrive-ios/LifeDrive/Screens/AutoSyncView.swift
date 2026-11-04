@@ -73,7 +73,7 @@ struct AutoSyncView: View {
 
 
             Section {
-                Toggle(L("WeChat"), isOn: Binding(get: { model.weChatVisible }, set: { visible in
+                Toggle(isOn: Binding(get: { model.weChatVisible }, set: { visible in
                     changingWeChat = true
                     Task {
                         do { try await model.setWeChatVisible(visible) }
@@ -81,9 +81,13 @@ struct AutoSyncView: View {
                         catch { sync.error = error.localizedDescription }
                         changingWeChat = false
                     }
-                }))
+                })) {
+                    HStack(spacing: 8) {
+                        Text(L("WeChat"))
+                        if changingWeChat { ProgressView().controlSize(.small) }
+                    }
+                }
                 .disabled(changingWeChat || model.identity?.household == nil)
-                if changingWeChat { ProgressView() }
             } header: { Text(L("Chat backup")) } footer: {
                 Text(L("Show WeChat in Synced and add setup guides to Files. Backup stays off until you enable it in Synced."))
             }

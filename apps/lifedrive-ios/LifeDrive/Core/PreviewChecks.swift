@@ -3,11 +3,11 @@ import Foundation
 import ImageIO
 import UIKit
 
-/// Read-only simulator diagnostic: existing media only, no uploads or folders.
+/// Read-only device diagnostic: existing media only, no uploads or folders.
 enum PreviewChecks {
-    static func run(identity: DeviceIdentity) async {
+    static func run(identity: DeviceIdentity, heicOnly: Bool = false) async {
         let report = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("preview-checks.json")
+            .appendingPathComponent(heicOnly ? "heic-preview-checks.json" : "preview-checks.json")
         var rows: [[String: Any]] = []
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("cold-preview-checks-\(UUID())")
         let store = ThumbnailStore(directory: directory)
@@ -19,12 +19,14 @@ enum PreviewChecks {
             }
         }
         record("running")
-        for backups in [false, true] {
+        for backups in heicOnly ? [true] : [false, true] {
             let client = DriveClient(identity: identity, backups: backups)
             do {
                 let objects = try await client.list(requireComplete: true)
                 let media = objects.filter { ["image", "video"].contains($0.previewKind) }
-                let selected = Array(media.prefix(8)) + Array(media.filter { $0.previewKind == "image" && $0.size > 2 * 1024 * 1024 }.prefix(5))
+                let selected = heicOnly
+                    ? Array(media.filter { ["heic", "heif"].contains(($0.displayName as NSString).pathExtension.lowercased()) }.prefix(3))
+                    : Array(media.prefix(8)) + Array(media.filter { $0.previewKind == "image" && $0.size > 2 * 1024 * 1024 }.prefix(5))
                 for object in selected {
                     var row: [String: Any] = ["name": object.displayName, "backups": backups, "size": object.size, "kind": object.previewKind]
                     do {
@@ -46,7 +48,7 @@ enum PreviewChecks {
                     // Catch a successful but blank/partially decoded result,
                     // not just an API that returned a non-nil image.
                     if object.previewKind == "image", object.size < 5 * 1024 * 1024,
-                       (object.displayName == "upload-test.png" || object.size > 2 * 1024 * 1024) {
+                       (heicOnly || object.displayName == "upload-test.png" || object.size > 2 * 1024 * 1024) {
                         do { row["matchesOriginal"] = try await matchesOriginal(image, object: object, client: client) }
                         catch { row["referenceError"] = error.localizedDescription }
                     }

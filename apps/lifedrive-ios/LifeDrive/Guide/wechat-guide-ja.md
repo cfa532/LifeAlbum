@@ -34,8 +34,11 @@ STATE_DIR="<identity configuration state_dir>"
 
 ## Macを準備する
 
-1. Mac用の取得ツール `wci` と `wci-chat-push.sh` を `~/.local/bin/` に配置して実行権限を付け、`sqlite3` が使えることを確認します。
+1. 署名済みの `WeChat Backup.app` を `~/Applications/` に、専用スクリプト `wci-chat-push.sh` を `~/.local/bin/` に配置して実行権限を付け、`sqlite3` が使えることを確認します。
 2. 対象のWeChatアカウントを選び、外部キーツールでローカルのデータベースキーを取得します。LifeDriveはキー取得機能を含みません。現在のmacOS向け方法には専用の設定とSIPの変更が必要です。データベースキーはMacに保管します。
+
+バックアップ開始前に「システム設定 → プライバシーとセキュリティ → ファイルとフォルダ → WeChat Backup」でWeChatへのアクセスを許可してください。この権限はSIPとは別で、本人による許可が必要です。通常のバックアップは保存済みキーを読み取ります。データベースを開く際の「operation not permitted」は、SIPを無効にする必要があることを意味しません。ツール更新後に権限をオンに保てない場合は、管理者に同じDeveloper IDで署名した`WeChat Backup.app`バンドルの使用を依頼し、システム設定を開き直してWeChatへのアクセスを再許可してください。
+
 3. `~/.wci-chat-password` の最初の行にチャットバックアップ用パスワードを保存し、パスワードマネージャーにも保管します。WeChatのログインパスワードや接続トークンとは別です。
 4. 非公開のエディタで `~/.wci-chat.env` を作成し、アカウント、データベースの絶対パス、トークンを置き換えます。`WCI_OWNER` はアカウントフォルダの追加サフィックスを除いた実際のWeChat IDです。
 

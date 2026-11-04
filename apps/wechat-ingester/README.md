@@ -100,6 +100,50 @@ supports WeChat 4.1.x on macOS Sequoia via a re-signed shadow WeChat + PBKDF
 breakpoint; it needs a one-time SIP-disable and writes per-DB keys to
 `~/.config/wxcli/config.json` — the salt→key map `extract` consumes.
 
+### macOS privacy access for scheduled capture
+
+Routine `chat-push` reads the saved key map and the encrypted database files; it
+does not attach to WeChat or acquire keys again. If macOS reports `operation
+not permitted` opening `contact.db`, first check System Settings → Privacy &
+Security → Files & Folders → WeChat Backup → WeChat. The user must enable that scoped
+permission. Keep SIP enabled when repairing this file-access denial.
+
+Package Mac builds as a real app bundle before installing them, using a
+consistent Developer ID Application identity and signing identifier:
+
+```sh
+bash scripts/package-macos-wci.sh ./wci './WeChat Backup.app' \
+    'Developer ID Application: <your identity>'
+```
+
+Install that bundle at `~/Applications/WeChat Backup.app`. The wrapper prefers
+its native executable; an explicit `WCI_BIN` must point inside the installed
+bundle too. The capture launch-agent template associates the job with bundle
+ID `uk.inoku.wechat-ingester`. Preserve the bundle path, ID and signing identity
+across upgrades. Register the installed bundle with Launch Services before
+requesting access:
+
+```sh
+touch "$HOME/Applications/WeChat Backup.app"
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister \
+    -f "$HOME/Applications/WeChat Backup.app"
+```
+
+The package includes the LePan avatar with a WeChat badge at the lower right.
+Its PNG master is `assets/wechat-backup.png`; packaging generates the macOS icon
+sizes and bundles the `.icns` before signing. Touch and re-register the installed
+bundle after an update so macOS refreshes its cached icon.
+
+A bare CLI can fail scoped app-data authorization on macOS
+27 with `access requires indirect object have an associated app bundle`, even
+when it has a valid Developer ID signature.
+
+The default Go linker signature is ad hoc (`a.out`) and does not provide a
+stable developer identity across builds. A stale privacy grant may need to be
+removed and granted again after replacing an ad-hoc build. Packaging and signing
+do not grant file access: the user still authorizes it in System Settings.
+Reopen the settings panel after replacement so it displays the current executable.
+
 ### Remaining (next phase)
 
 1. **Media backup to LePan** — resolve each media message's file, decode keyed

@@ -72,9 +72,23 @@ cd ~/Documents/GitHub/LifeAlbum/apps/wechat-ingester
 # Mac binary (capture / push side)
 go build -o ./wci .
 
+# Package the Mac helper with the same bundle ID and Developer ID each time.
+bash scripts/package-macos-wci.sh ./wci './WeChat Backup.app' \
+  'Developer ID Application: <your identity>'
+
 # gen8 binary (linux/amd64)
 GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o ./wci-gen8 .
 ```
+
+For scheduled Mac capture, authorize the installed `wci` in System Settings →
+Privacy & Security → Files & Folders → WeChat Backup → WeChat. Install the signed
+bundle at `~/Applications/WeChat Backup.app` and use the updated capture wrapper
+and launch-agent template. A file-open `operation not
+permitted` error is a privacy-access failure, distinct from initial key
+acquisition. Routine `chat-push` uses saved keys and does not require attaching
+to the WeChat process. Keep SIP enabled when resolving this file permission.
+After replacing a previously ad-hoc-signed helper, reopen System Settings and
+renew its scoped WeChat permission if necessary; signing never grants it.
 
 ---
 

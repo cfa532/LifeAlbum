@@ -347,6 +347,11 @@ deleting archives or guides.
 
 The settings choice belongs to the phone's account scope. The actual capture
 switch remains shared per app through the backup area as described below.
+The web Synced backup-folder browser reads that shared capture switch and hides
+retained WeChat archives while it is off (including when control is absent or
+unreadable). Internal top-level chat control folders are never device roots.
+The page rechecks control while open and retires an open WeChat folder if
+capture is turned off. This display rule does not delete stored archives.
 The standard LifeDrive installation now bundles a receiver-only executable
 managed by the identity service after explicit account enrollment. The Mac
 ingester remains a separate installation. See
@@ -407,6 +412,17 @@ is configured; the computer runs `chat-push` on an hourly timer that self-checks
 the switch. Bundled receiver setup and migration are in
 `docs/LIFEDRIVE_WECHAT_RECEIVER_INSTALLATION.md`; the older standalone service
 procedure remains in `docs/WECHAT_INGESTER_E2E_RUNBOOK.md` for existing installs.
+
+**Mac privacy access.** Run the capture executable inside the Developer ID-signed
+`~/Applications/WeChat Backup.app` bundle. The wrapper prefers this path, and the
+capture launch agent associates itself with `uk.inoku.wechat-ingester`. The user
+grants Files & Folders → WeChat Backup → WeChat in System Settings. A standalone
+CLI can appear in that panel yet fail to save its scoped permission on macOS 27
+(`SystemPolicyAppDataDetailed`: no associated app bundle). Signing the bare
+executable alone was insufficient in the observed case. Routine captures use
+saved database keys, so this file-access repair does not require disabling SIP.
+Packaging instructions are in the ingester README; Windows capture still needs
+development and testing.
 
 ## 9. Open questions
 

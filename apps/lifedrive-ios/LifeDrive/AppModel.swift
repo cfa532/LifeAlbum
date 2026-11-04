@@ -286,7 +286,7 @@ final class AppModel: ObservableObject {
         loadObservedTimes()
         noteSeen(objects)
 #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains(where: { $0.hasPrefix("--wechat-backup-check-") }) {
+        if ProcessInfo.processInfo.arguments.contains(where: { $0.hasPrefix("--wechat-backup-check-") || $0 == "--heic-preview-checks" }) {
             // Keep the physical phone awake for the explicitly requested network checks.
             UIApplication.shared.isIdleTimerDisabled = true
         }
@@ -299,6 +299,9 @@ final class AppModel: ObservableObject {
             }
             if ProcessInfo.processInfo.arguments.contains("--preview-checks") {
                 await PreviewChecks.run(identity: stored)
+            }
+            if ProcessInfo.processInfo.arguments.contains("--heic-preview-checks") {
+                await PreviewChecks.run(identity: stored, heicOnly: true)
             }
             for mode in ["off", "on", "verify"] where ProcessInfo.processInfo.arguments.contains("--wechat-backup-check-" + mode) {
                 await WeChatBackupCheck.run(identity: stored, mode: mode)

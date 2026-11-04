@@ -80,8 +80,19 @@ export default {
         event.preventDefault();void batch("copy");
       }
     }
-    onMounted(()=>window.addEventListener("keydown",copyShortcut));
-    onBeforeUnmount(()=>window.removeEventListener("keydown",copyShortcut));
+    let controlTimer:ReturnType<typeof setInterval>|undefined;
+    function refreshChatControl(){if(document.visibilityState==="visible")void app.refreshWeChatBackupVisibility()}
+    onMounted(()=>{
+      window.addEventListener("keydown",copyShortcut);
+      document.addEventListener("visibilitychange",refreshChatControl);
+      refreshChatControl();
+      controlTimer=setInterval(refreshChatControl,15000);
+    });
+    onBeforeUnmount(()=>{
+      window.removeEventListener("keydown",copyShortcut);
+      document.removeEventListener("visibilitychange",refreshChatControl);
+      if(controlTimer!==undefined)clearInterval(controlTimer);
+    });
     watch(()=>[app.syncedPath,app.syncedTab],()=>{clear();page.value=1});
     watch([order,ascending,pageSize],()=>{page.value=1});
     watch(()=>objects.value.length,()=>{page.value=Math.min(page.value,Math.max(1,Math.ceil(objects.value.length/pageSize.value)))});

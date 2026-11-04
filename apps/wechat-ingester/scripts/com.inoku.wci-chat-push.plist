@@ -3,6 +3,7 @@
 <plist version="1.0">
 <dict>
     <key>Label</key><string>com.inoku.wci-chat-push</string>
+    <key>AssociatedBundleIdentifiers</key><array><string>uk.inoku.wechat-ingester</string></array>
     <key>ProgramArguments</key>
     <array><string>/bin/bash</string><string>__HOME__/.local/bin/wci-chat-push.sh</string></array>
     <key>StartInterval</key><integer>3600</integer>

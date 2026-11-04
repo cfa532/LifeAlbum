@@ -178,6 +178,7 @@ type indexEntry struct {
 	LastPreview string   `json:"last_preview"`
 	Messages    int      `json:"messages"`
 	Months      []string `json:"months"`
+	Avatar      []byte   `json:"avatar,omitempty"` // base64 inside the encrypted index only
 }
 
 type monthMessage struct {
@@ -254,7 +255,7 @@ func Build(archiveRoot, outDir, app, owner, computer string, key, keyFile []byte
 		sort.Sort(sort.Reverse(sort.StringSlice(names)))
 		last := c.Messages[len(c.Messages)-1]
 		index = append(index, indexEntry{ID: id, Name: c.DisplayName, IsRoom: c.IsRoom, LastTime: last.Time.Format(time.RFC3339),
-			LastPreview: preview(last), Messages: len(c.Messages), Months: names})
+			LastPreview: preview(last), Messages: len(c.Messages), Months: names, Avatar: c.Avatar})
 		m.Conversations++
 		m.Messages += len(c.Messages)
 	}

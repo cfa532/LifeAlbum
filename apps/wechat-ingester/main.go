@@ -788,6 +788,7 @@ func cmdChatPush(args []string) error {
 		return err
 	}
 	fmt.Printf("encrypted %d conversations, %d messages into %d files (extracted %d)\n", m.Conversations, m.Messages, len(m.Files), sum.Messages)
+	fmt.Printf("included %d locally cached contact/group avatars\n", sum.Avatars)
 	if *endpoint == "" {
 		return nil
 	}

@@ -20,6 +20,16 @@ enum ChatApp: String, CaseIterable, Identifiable {
 
 }
 
+/// Confirmed shared intent only; an unavailable node never overwrites it.
+enum ChatBackupCache {
+    static func enabled(scope: String, app: String) -> Bool? {
+        UserDefaults.standard.object(forKey: "lifedrive.chat-control.\(scope).\(app)") as? Bool
+    }
+    static func save(_ enabled: Bool, scope: String, app: String) {
+        UserDefaults.standard.set(enabled, forKey: "lifedrive.chat-control.\(scope).\(app)")
+    }
+}
+
 /// One backed-up account of a chat app: `/<device>/<App>/<account>/`
 /// (docs/LIFEDRIVE_WECHAT_INGESTER.md §8a).
 struct ChatArchive: Identifiable, Hashable {
@@ -40,6 +50,7 @@ struct ChatSummary: Identifiable, Hashable {
     /// Month files that exist, newest first.
     let months: [String]
     let archive: ChatArchive
+    let avatar: Data?
 
     var uniqueID: String { archive.path + "/" + id }
 }
@@ -105,7 +116,8 @@ enum ChatArchives {
         return index.conversations.map {
             ChatSummary(id: $0.id, name: $0.name, isRoom: $0.is_room ?? false, lastTime: date($0.last_time),
                         lastPreview: $0.last_preview ?? "", messageCount: $0.messages ?? 0,
-                        months: ($0.months ?? []).sorted(by: >), archive: archive)
+                        months: ($0.months ?? []).sorted(by: >), archive: archive,
+                        avatar: $0.avatar.flatMap { $0.count <= 131072 ? $0 : nil })
         }
     }
 
@@ -140,6 +152,7 @@ enum ChatArchives {
             let last_preview: String?
             let messages: Int?
             let months: [String]?
+            let avatar: Data?
         }
     }
 

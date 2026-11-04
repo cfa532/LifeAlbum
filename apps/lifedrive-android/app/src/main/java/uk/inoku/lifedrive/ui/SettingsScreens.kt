@@ -704,20 +704,23 @@ private fun syncedSourceName(source: String): String = when (source) {
 
 /** The switch writes the shared backup intent, rather than a phone preference. */
 @Composable private fun WeChatBackupSection(model: AppModel, open: (ChatApp) -> Unit) {
+    val identity = model.identity ?: return
+    val controlScope = "${identity.scope}:${model.contentGeneration}"
     val scope = rememberCoroutineScope()
-    var enabled by remember(model.identity?.scope) { mutableStateOf(false) }
-    var loaded by remember(model.identity?.scope) { mutableStateOf(false) }
-    var saving by remember(model.identity?.scope) { mutableStateOf(false) }
+    var enabled by remember(controlScope) { mutableStateOf(ChatBackup.cachedEnabled(model.context, identity)) }
+    var loaded by remember(controlScope) { mutableStateOf(false) }
+    var saving by remember(controlScope) { mutableStateOf(false) }
     var backupTime by remember(model.identity?.scope) { mutableStateOf("") }
     var computer by remember(model.identity?.scope) { mutableStateOf("") }
     var failure by remember(model.identity?.scope) { mutableStateOf<String?>(null) }
     val revision = model.backups.filter { it.parent == "/WeChat" }.joinToString("|") { it.path + ":" + it.cid }
-    LaunchedEffect(model.identity?.scope, revision) {
+    LaunchedEffect(controlScope, revision) {
         if (model.identity?.transport == "legacy" || saving) return@LaunchedEffect
         loaded = false
         try {
             val client = model.client("backups")
             enabled = ChatBackup.json(client, "control")?.getBoolean("backup") ?: false
+            ChatBackup.rememberEnabled(model.context, identity, enabled == true)
             loaded = true
             val status = ChatBackup.json(client, "status")
             backupTime = status?.getString("last_backup")?.let {
@@ -741,17 +744,18 @@ private fun syncedSourceName(source: String): String = when (source) {
                     CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                 }
             }
-            Switch(checked = enabled, enabled = loaded && !saving, onCheckedChange = { value ->
+            if (enabled != null) Switch(checked = enabled == true, enabled = loaded && !saving, onCheckedChange = { value ->
                 saving = true
                 scope.launch {
                     try {
                         ChatBackup.set(model.client("backups"), value, model.context.cacheDir)
                         enabled = value; failure = null
+                        ChatBackup.rememberEnabled(model.context, identity, value)
                     } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                     catch (e: Exception) { failure = e.message }
                     finally { saving = false }
                 }
-            })
+            }) else if (failure == null) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
         }
         if (backupTime.isNotEmpty()) SettingsListRow(L("Last backup"), backupTime)
         if (computer.isNotEmpty()) SettingsListRow(L("Computer"), computer)

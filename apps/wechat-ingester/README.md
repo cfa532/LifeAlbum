@@ -102,6 +102,13 @@ breakpoint; it needs a one-time SIP-disable and writes per-DB keys to
 
 ### macOS privacy access for scheduled capture
 
+`chat-push` also captures locally cached contact and group avatars from
+`head_image/head_image.db`, using the existing saved-key map. A local account
+image cache is a fallback. Only conversations included in this backup are
+considered; no contact URL is fetched. Optional avatar bytes are embedded in the
+encrypted conversation index, so receivers and older clients need no format
+upgrade. Missing avatar data never prevents text backup.
+
 Routine `chat-push` reads the saved key map and the encrypted database files; it
 does not attach to WeChat or acquire keys again. If macOS reports `operation
 not permitted` opening `contact.db`, first check System Settings → Privacy &

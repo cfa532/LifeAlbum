@@ -13,11 +13,20 @@ struct ChatListView: View {
     @State private var failure: String?
     @State private var query = ""
     @State private var reload = 0
+    @State private var discoveredArchives: [ChatArchive]?
+    @State private var discovering = true
+    @State private var discoveryFailure: String?
+    @State private var discoveryRequest = UUID()
 
-    private var archives: [ChatArchive] { ChatArchives.archives(for: app, in: model.backupObjects) }
+    private var cachedArchives: [ChatArchive] { ChatArchives.archives(for: app, in: model.backupObjects) }
+    private var archives: [ChatArchive] { discoveredArchives ?? cachedArchives }
+    private var discoveryKey: String {
+        (model.identity?.cacheIdentity ?? "unpaired") + ".g\(model.contentGeneration):" +
+        cachedArchives.map { $0.path + ":" + $0.index.contentID }.joined(separator: "|")
+    }
     /// Reload when an archive is added, removed or replaced.
     private var loadKey: String {
-        archives.map { $0.path + ":" + $0.index.contentID + ":" + $0.keyFile.contentID }.joined(separator: "|") + "#\(reload)"
+        discoveryKey + "#" + archives.map { $0.path + ":" + $0.index.contentID + ":" + $0.keyFile.contentID }.joined(separator: "|") + "#\(reload)"
     }
 
     private var shown: [ChatSummary] {
@@ -29,6 +38,7 @@ struct ChatListView: View {
 
     var body: some View {
         List {
+            if let discoveryFailure { Text(discoveryFailure).foregroundStyle(.red) }
             if let failure { Text(failure).foregroundStyle(.red) }
             if !locked.isEmpty {
                 Section {
@@ -54,7 +64,7 @@ struct ChatListView: View {
         }
         .listStyle(.plain)
         .overlay {
-            if loaded && archives.isEmpty && failure == nil {
+            if loaded && !discovering && archives.isEmpty && failure == nil && discoveryFailure == nil {
                 ContentUnavailableView {
                     Label(L("No {0} chats backed up", app.name), systemImage: "bubble.left.and.bubble.right")
                 } description: {
@@ -62,7 +72,7 @@ struct ChatListView: View {
                 }
             } else if loaded && !query.isEmpty && shown.isEmpty {
                 ContentUnavailableView.search(text: query)
-            } else if !loaded {
+            } else if (!loaded || discovering) && chats.isEmpty && locked.isEmpty {
                 ProgressView()
             }
         }
@@ -70,7 +80,8 @@ struct ChatListView: View {
         .navigationTitle(app.name)
         .navigationBarTitleDisplayMode(.inline)
         .nodeOfflineBar()
-        .refreshable { await model.refreshBackups() }
+        .refreshable { await discover(); reload += 1 }
+        .task(id: discoveryKey) { await discover() }
         .task(id: loadKey) { await load() }
         .sheet(item: $unlocking) { archive in
             if let file = locked[archive] {
@@ -88,8 +99,26 @@ struct ChatListView: View {
         return parts.first.map(String.init) ?? archive.path
     }
 
+    private func discover() async {
+        guard let identity = model.identity else { return }
+        let scope = discoveryKey
+        let request = UUID()
+        discoveryRequest = request
+        discovering = true
+        defer { if scope == discoveryKey && request == discoveryRequest { discovering = false } }
+        do {
+            let objects = try await DriveClient(identity: identity, backups: true).chatArchiveObjects(app: app.rawValue)
+            try Task.checkCancellation()
+            guard scope == discoveryKey, request == discoveryRequest else { return }
+            discoveredArchives = ChatArchives.archives(for: app, in: objects)
+            discoveryFailure = nil
+        } catch is CancellationError { }
+        catch { if scope == discoveryKey && request == discoveryRequest { discoveryFailure = error.localizedDescription } }
+    }
+
     private func load() async {
         failure = nil
+        if chats.isEmpty && locked.isEmpty { loaded = false }
         var found: [ChatSummary] = [], foundKeys: [String: SymmetricKey] = [:], foundLocked: [ChatArchive: ChatCrypto.KeyFile] = [:]
         for archive in archives {
             guard let client = model.client(for: archive.index) else { continue }
@@ -165,18 +194,22 @@ private struct ChatPasswordSheet: View {
 
 private struct ChatRow: View {
     let chat: ChatSummary
+    @State private var avatar: UIImage?
 
     var body: some View {
         HStack(spacing: 12) {
             ZStack {
                 Circle().fill(Color.accentColor.opacity(0.15))
-                if chat.isRoom {
+                if let avatar {
+                    Image(uiImage: avatar).resizable().scaledToFill()
+                } else if chat.isRoom {
                     Image(systemName: "person.2.fill").foregroundStyle(Color.accentColor)
                 } else {
                     Text(String(chat.name.prefix(1))).font(.headline).foregroundStyle(Color.accentColor)
                 }
             }
             .frame(width: 44, height: 44)
+            .clipShape(Circle())
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline) {
                     Text(chat.name).font(.body.weight(.semibold)).lineLimit(1)
@@ -189,6 +222,12 @@ private struct ChatRow: View {
             }
         }
         .padding(.vertical, 2)
+        .task(id: chat.avatar) {
+            let data = chat.avatar
+            avatar = await Task.detached(priority: .utility) {
+                data.flatMap { ThumbnailStore.imagePreview(in: $0) }
+            }.value
+        }
     }
 }
 
@@ -243,8 +282,9 @@ struct ChatView: View {
         let name = ChatArchives.monthName(chat, month: chat.months[loadedMonths])
         let path = chat.archive.path + "/" + name + ".enc"
         do {
-            guard let object = model.backupObjects.first(where: { $0.path == path }),
-                  let client = model.client(for: object) else {
+            guard let identity = model.identity else { return }
+            let client = DriveClient(identity: identity, backups: true)
+            guard let object = try await client.backupObject(at: path) else {
                 throw HouseholdError(L("This month of the chat is not in the backup listing. Pull to refresh Synced devices."))
             }
             let data = try ChatCrypto.open(try await ChatArchives.read(object, with: client), name: name, key: key)

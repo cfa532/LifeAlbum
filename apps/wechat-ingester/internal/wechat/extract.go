@@ -72,6 +72,7 @@ type ImageKey struct {
 type Summary struct {
 	Conversations int
 	Messages      int
+	Avatars       int // contact/group avatars included in the encrypted chat index
 	MediaStored   int // files decoded + stored
 	MediaWxgf     int // stored as wxgf (preview only until converted)
 }
@@ -243,6 +244,13 @@ func Extract(dbDir, msgDir string, keys map[string][]byte, owner, archiveRoot st
 		}
 	}
 
+	users := make([]string, 0, len(perConv))
+	for suffix := range perConv {
+		if user := hash2user[suffix]; user != "" {
+			users = append(users, user)
+		}
+	}
+	avatars := loadAvatars(dbDir, cdst, work, keys, users)
 	sum := &Summary{}
 	for suffix, msgs := range perConv {
 		talker := hash2user[suffix]
@@ -254,6 +262,10 @@ func Extract(dbDir, msgDir string, keys map[string][]byte, owner, archiveRoot st
 		conv, err := arc.LoadConversation(talker, disp, isRoom)
 		if err != nil {
 			return nil, err
+		}
+		if avatar := avatars[talker]; len(avatar) > 0 {
+			conv.Avatar = avatar
+			sum.Avatars++
 		}
 		sort.Slice(msgs, func(i, j int) bool { return msgs[i].Seq < msgs[j].Seq })
 		for _, m := range msgs {

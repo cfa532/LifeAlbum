@@ -23,6 +23,8 @@ users. Its required work is recorded under [Windows development and testing](#wi
   conversation names, senders, and message times.
 - A conversation list on the phone, with search and earlier months loaded on
   demand.
+- Locally available contact and group avatars, encrypted with the chat index.
+  A missing local avatar uses the usual placeholder and does not stop backup.
 - A shared backup switch and the last successful ingest time and computer name.
 
 Encrypted attachment backup is not included yet. A photo, video, or voice

@@ -12,6 +12,8 @@ Enabling this feature creates this English guide and an edition in the app's lan
 
 The Mac captures chat text present in the selected WeChat desktop account and encrypts it with your chat backup password before upload. The node stores the encrypted archive. Each phone needs the password once per archive and retains its derived key securely. Encrypted attachment capture is still in development; a photo, video or voice message may appear only as a label.
 
+Locally cached contact and group avatars are backed up inside the encrypted chat index and shown in the conversation list after unlocking. An unavailable avatar uses a placeholder; the helper does not fetch avatar URLs from the internet.
+
 Windows capture still needs development and testing. These computer instructions apply to macOS. History that exists only on your phone must first be made available on the computer using WeChat's own migration tools.
 
 ## Prepare the LifeDrive node

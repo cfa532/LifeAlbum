@@ -74,12 +74,18 @@ struct SyncedAppsView: View {
 
 private struct WeChatBackupSection: View {
     @EnvironmentObject private var model: AppModel
-    @State private var enabled = false
+    @State private var enabled: Bool?
+    @State private var enabledScope = ""
     @State private var loaded = false
     @State private var saving = false
     @State private var lastBackup: Date?
     @State private var computer = ""
     @State private var failure: String?
+
+    private var cacheScope: String { (model.identity?.cacheIdentity ?? "unpaired") + ".g\(model.contentGeneration)" }
+    private var confirmedEnabled: Bool? {
+        (enabledScope == cacheScope ? enabled : nil) ?? ChatBackupCache.enabled(scope: cacheScope, app: "WeChat")
+    }
 
     private var revision: String {
         model.backupObjects.filter { $0.parentPath == "/WeChat" }
@@ -91,13 +97,20 @@ private struct WeChatBackupSection: View {
             NavigationLink { ChatListView(app: .wechat) } label: {
                 Label(L("WeChat"), systemImage: "bubble.left.and.bubble.right")
             }
-            Toggle(isOn: Binding(get: { enabled }, set: save)) {
-                HStack(spacing: 8) {
-                    Text(L("Back up WeChat"))
-                    if saving { ProgressView().controlSize(.small) }
+            if let confirmedEnabled {
+                Toggle(isOn: Binding(get: { confirmedEnabled }, set: save)) {
+                    HStack(spacing: 8) {
+                        Text(L("Back up WeChat"))
+                        if saving { ProgressView().controlSize(.small) }
+                    }
+                }
+                .disabled(!loaded || saving || model.identity?.household == nil)
+            } else {
+                HStack {
+                    Text(L("Back up WeChat")); Spacer()
+                    if failure == nil { ProgressView().controlSize(.small) }
                 }
             }
-            .disabled(!loaded || saving || model.identity?.household == nil)
             if let lastBackup {
                 LabeledContent(L("Last backup")) { Text(lastBackup, format: .dateTime) }
                 if !computer.isEmpty { LabeledContent(L("Computer"), value: computer) }
@@ -108,19 +121,26 @@ private struct WeChatBackupSection: View {
         } header: { Text(L("Chat backup")) } footer: {
             Text(L("Your configured computer backs up WeChat hourly while this switch is on. Keep the computer connected to your node. Chats are encrypted with your chat backup password."))
         }
-        .task(id: revision) { await load() }
+        .task(id: cacheScope + ":" + revision) { await load() }
     }
 
     private func load() async {
         guard let identity = model.identity, identity.household != nil, !saving else { return }
         let client = DriveClient(identity: identity, backups: true)
+        let scope = cacheScope
         loaded = false
         do {
+            let value: Bool
             if let data = try await client.chatBackupJSON(app: "WeChat", name: "control") {
                 let control = try JSONDecoder().decode(Control.self, from: data)
                 guard control.version == 1 else { throw HouseholdError(L("This chat backup uses a format this app does not support. Update LePan.")) }
-                enabled = control.backup
-            } else { enabled = false }
+                value = control.backup
+            } else { value = false }
+            try Task.checkCancellation()
+            guard scope == cacheScope, !saving else { return }
+            enabled = value
+            enabledScope = scope
+            ChatBackupCache.save(value, scope: scope, app: "WeChat")
             loaded = true
             if let data = try await client.chatBackupJSON(app: "WeChat", name: "status") {
                 let status = try JSONDecoder().decode(Status.self, from: data)
@@ -136,13 +156,17 @@ private struct WeChatBackupSection: View {
     private func save(_ value: Bool) {
         guard let identity = model.identity, !saving else { return }
         saving = true
+        let scope = cacheScope
         Task {
+            defer { saving = false }
             do {
                 try await DriveClient(identity: identity, backups: true).setChatBackup(value, app: "WeChat")
+                guard scope == cacheScope else { return }
                 enabled = value
+                enabledScope = scope
+                ChatBackupCache.save(value, scope: scope, app: "WeChat")
                 failure = nil
             } catch { failure = error.localizedDescription }
-            saving = false
         }
     }
 

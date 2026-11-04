@@ -2,6 +2,7 @@ package uk.inoku.lifedrive.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -18,6 +19,11 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -36,22 +42,39 @@ import java.time.format.FormatStyle
 
 /** Every backed-up conversation of one chat app, most recent first. */
 @Composable fun ChatListScreen(model: AppModel, app: ChatApp, back: () -> Unit) {
-    val archives = ChatArchives.archives(app, model.backups)
+    val account = "${model.identity?.scope}:${model.contentGeneration}:${app.folder}"
+    val cachedArchives = ChatArchives.archives(app, model.backups)
+    var discoveredArchives by remember(account) { mutableStateOf<List<ChatArchive>?>(null) }
+    var discovering by remember(account) { mutableStateOf(true) }
+    var discoveryFailure by remember(account) { mutableStateOf<String?>(null) }
+    val archives = discoveredArchives ?: cachedArchives
     // Reload when an archive is added, removed or replaced.
     val loadKey = archives.joinToString("|") { it.path + ":" + it.index.cid + ":" + it.keyFile.cid }
-    var chats by remember { mutableStateOf<List<ChatSummary>>(emptyList()) }
-    var keys by remember { mutableStateOf<Map<String, ByteArray>>(emptyMap()) }
-    var locked by remember { mutableStateOf<List<Pair<ChatArchive, ChatCrypto.KeyFile>>>(emptyList()) }
-    var unlocking by remember { mutableStateOf<Pair<ChatArchive, ChatCrypto.KeyFile>?>(null) }
-    var loaded by remember { mutableStateOf(false) }
-    var failure by remember { mutableStateOf<String?>(null) }
-    var query by remember { mutableStateOf("") }
-    var reload by remember { mutableIntStateOf(0) }
-    var open by remember { mutableStateOf<ChatSummary?>(null) }
-    val store = remember { ChatKeyStore(model.context) }
+    var chats by remember(account) { mutableStateOf<List<ChatSummary>>(emptyList()) }
+    var keys by remember(account) { mutableStateOf<Map<String, ByteArray>>(emptyMap()) }
+    var locked by remember(account) { mutableStateOf<List<Pair<ChatArchive, ChatCrypto.KeyFile>>>(emptyList()) }
+    var unlocking by remember(account) { mutableStateOf<Pair<ChatArchive, ChatCrypto.KeyFile>?>(null) }
+    var loaded by remember(account) { mutableStateOf(false) }
+    var failure by remember(account) { mutableStateOf<String?>(null) }
+    var query by remember(account) { mutableStateOf("") }
+    var reload by remember(account) { mutableIntStateOf(0) }
+    var open by remember(account) { mutableStateOf<ChatSummary?>(null) }
+    val store = remember(account) { ChatKeyStore(model.context) }
 
-    LaunchedEffect(loadKey, reload) {
+    val cachedKey = cachedArchives.joinToString("|") { it.path + ":" + it.index.cid }
+    LaunchedEffect(account, cachedKey, reload) {
+        discovering = true
+        try {
+            discoveredArchives = model.client("backups").chatArchives(app)
+            discoveryFailure = null
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) { discoveryFailure = e.message ?: e.toString() }
+        finally { discovering = false }
+    }
+
+    LaunchedEffect(account, loadKey, reload) {
         failure = null
+        if (chats.isEmpty() && locked.isEmpty()) loaded = false
         val found = mutableListOf<ChatSummary>(); val foundKeys = mutableMapOf<String, ByteArray>()
         val foundLocked = mutableListOf<Pair<ChatArchive, ChatCrypto.KeyFile>>()
         val client = runCatching { model.client("backups") }.getOrNull()
@@ -83,9 +106,10 @@ import java.time.format.FormatStyle
         OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             placeholder = { Text(L("Search chats")) }, leadingIcon = { Icon(Icons.Outlined.Search, null) }, singleLine = true)
         failure?.let { Note(it, error = true) }
+        discoveryFailure?.let { Note(it, error = true) }
         when {
-            !loaded -> Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-            archives.isEmpty() -> EmptyState(L("No {0} chats backed up", app.label),
+            (!loaded || discovering) && chats.isEmpty() && locked.isEmpty() -> Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            archives.isEmpty() && discoveryFailure == null -> EmptyState(L("No {0} chats backed up", app.label),
                 L("Chats are backed up from a computer where {0} is installed. They appear here after the first backup.", app.label), Icons.Outlined.Forum)
             else -> LazyColumn(Modifier.fillMaxSize()) {
                 if (locked.isNotEmpty()) {
@@ -110,10 +134,24 @@ import java.time.format.FormatStyle
 }
 
 @Composable private fun ChatRow(chat: ChatSummary, open: () -> Unit) {
+    val avatar by produceState<Bitmap?>(null, chat.avatar) {
+        value = withContext(Dispatchers.Default) {
+            chat.avatar?.let { bytes ->
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) null else {
+                    var sample = 1
+                    while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 176) sample *= 2
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+                }
+            }
+        }
+    }
     Row(Modifier.fillMaxWidth().clickable(onClick = open).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Box(Modifier.size(44.dp).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f), CircleShape), contentAlignment = Alignment.Center) {
-            if (chat.isRoom) Icon(Icons.Outlined.Groups, null, tint = MaterialTheme.colorScheme.primary)
+            if (avatar != null) Image(avatar!!.asImageBitmap(), null, Modifier.fillMaxSize().clip(CircleShape), contentScale = ContentScale.Crop)
+            else if (chat.isRoom) Icon(Icons.Outlined.Groups, null, tint = MaterialTheme.colorScheme.primary)
             else Text(chat.name.take(1), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
         }
         Column(Modifier.weight(1f)) {
@@ -169,9 +207,10 @@ import java.time.format.FormatStyle
         loading = true; failure = null
         try {
             val name = ChatArchives.monthName(chat, chat.months[loadedMonths])
-            val item = model.backups.firstOrNull { it.path == chat.archive.path + "/" + name + ".enc" }
+            val client = model.client("backups")
+            val item = client.backupObject(chat.archive.path + "/" + name + ".enc")
                 ?: error(L("This month of the chat is not in the backup listing. Pull to refresh Synced devices."))
-            val data = ChatCrypto.open(ChatArchives.read(model.client("backups"), item), name, key)
+            val data = ChatCrypto.open(ChatArchives.read(client, item), name, key)
             messages = ChatArchives.messages(data) + messages
             loadedMonths++
         } catch (e: CancellationException) { throw e }

@@ -76,31 +76,31 @@ func (a *Archive) StoreFile(srcPath, ext string) (string, error) {
 // copy (ArchiveAt) is retained as a fallback until then.
 type MediaEntry struct {
 	Kind         string `json:"kind"`
-	Format       string `json:"format,omitempty"`        // jpg | png | wxgf | …
-	Month        string `json:"month,omitempty"`         // YYYY-MM from the on-disk path
+	Format       string `json:"format,omitempty"` // jpg | png | wxgf | …
+	Month        string `json:"month,omitempty"`  // YYYY-MM from the on-disk path
 	OrigName     string `json:"original_name,omitempty"`
-	SHA256       string `json:"sha256,omitempty"`        // content hash of the (decoded) file
-	ArchiveAt    string `json:"archive_path,omitempty"`  // decoded, viewable file within the archive
-	OriginalAt   string `json:"original_path,omitempty"` // authentic source kept as provenance (e.g. the wxgf original when ArchiveAt is a transcoded JPEG)
+	SHA256       string `json:"sha256,omitempty"`          // content hash of the (decoded) file
+	ArchiveAt    string `json:"archive_path,omitempty"`    // decoded, viewable file within the archive
+	OriginalAt   string `json:"original_path,omitempty"`   // authentic source kept as provenance (e.g. the wxgf original when ArchiveAt is a transcoded JPEG)
 	OriginalFmt  string `json:"original_format,omitempty"` // format of OriginalAt (e.g. "wxgf")
-	Preview      string `json:"preview_path,omitempty"`  // JPEG preview, for wxgf originals that could not be transcoded
-	CID          string `json:"cid,omitempty"`            // IPFS CID of the stored file on the node
-	LePanURL     string `json:"lepan_url,omitempty"`      // durable https://lepan.org/ipfs/... link
-	PreviewURL   string `json:"preview_url,omitempty"`    // LePan link for the JPEG preview (wxgf)
-	BackupStatus string `json:"backup_status,omitempty"`  // pending | backed_up | missing
-	Missing      bool   `json:"missing,omitempty"`        // not on disk when ingested
+	Preview      string `json:"preview_path,omitempty"`    // JPEG preview, for wxgf originals that could not be transcoded
+	CID          string `json:"cid,omitempty"`             // IPFS CID of the stored file on the node
+	LePanURL     string `json:"lepan_url,omitempty"`       // durable https://lepan.org/ipfs/... link
+	PreviewURL   string `json:"preview_url,omitempty"`     // LePan link for the JPEG preview (wxgf)
+	BackupStatus string `json:"backup_status,omitempty"`   // pending | backed_up | missing
+	Missing      bool   `json:"missing,omitempty"`         // not on disk when ingested
 }
 
 // ManifestMessage is one message as serialized into a conversation manifest.
 type ManifestMessage struct {
-	Seq       int64       `json:"seq"`
-	Time      time.Time   `json:"time"`
-	FromMe    bool        `json:"from_me"`
-	Sender    string      `json:"sender,omitempty"`
-	Type      int         `json:"type"`
-	SubType   int         `json:"sub_type,omitempty"`
-	Text      string      `json:"text,omitempty"`
-	Media     *MediaEntry `json:"media,omitempty"`
+	Seq     int64       `json:"seq"`
+	Time    time.Time   `json:"time"`
+	FromMe  bool        `json:"from_me"`
+	Sender  string      `json:"sender,omitempty"`
+	Type    int         `json:"type"`
+	SubType int         `json:"sub_type,omitempty"`
+	Text    string      `json:"text,omitempty"`
+	Media   *MediaEntry `json:"media,omitempty"`
 }
 
 // Conversation is the manifest for a single talker.
@@ -108,6 +108,7 @@ type Conversation struct {
 	Talker      string            `json:"talker"`
 	DisplayName string            `json:"display_name"`
 	IsRoom      bool              `json:"is_room"`
+	Avatar      []byte            `json:"avatar,omitempty"` // locally cached contact/group image
 	UpdatedAt   time.Time         `json:"updated_at"`
 	Messages    []ManifestMessage `json:"messages"`
 	// Media is the conversation's downloaded attachments, enumerated from disk.
@@ -144,10 +145,10 @@ func (a *Archive) LoadConversation(talker, display string, isRoom bool) (*Conver
 // Append adds a message to a conversation manifest in memory.
 func (c *Conversation) Append(m model.Message, media *MediaEntry) {
 	c.Messages = append(c.Messages, ManifestMessage{
-		Seq:    m.Seq,
-		Time:   m.Timestamp,
-		FromMe: m.FromMe,
-		Sender: m.SenderName,
+		Seq:     m.Seq,
+		Time:    m.Timestamp,
+		FromMe:  m.FromMe,
+		Sender:  m.SenderName,
 		Type:    m.Type,
 		SubType: m.SubType,
 		Text:    m.Text,

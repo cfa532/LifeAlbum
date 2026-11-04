@@ -355,6 +355,7 @@ class AppModel(val context: Context) {
         val files = client(); val backupsClient = client("backups")
         withContext(Dispatchers.IO) {
             ChatBackup.set(backupsClient, false, context.cacheDir)
+            ChatBackup.rememberEnabled(context, expected, false)
             if (visible) {
                 val objects = files.list()
                 if (objects.none { !it.folder && it.name in WeChatGuide.names }) {

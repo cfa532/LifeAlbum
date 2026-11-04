@@ -334,6 +334,21 @@ manifest shape `{"time", "from_me", "sender", "type", "sub_type", "text"}`.
 `months` lists the files that exist; the app opens the newest and loads
 earlier months on demand. Times are RFC 3339.
 
+Each conversation may include `avatar`, the base64 bytes of its locally cached
+contact or group image. This optional field stays inside encrypted `index.json.enc`;
+the node never receives public avatar links or plaintext avatar objects. The Mac
+reads `head_image/head_image.db` with saved database keys, with a local account
+cache fallback. JPEG/PNG avatars are limited to 128 KiB and 1024 pixels per edge,
+with an 8 MiB image-byte budget per capture. Missing avatars preserve chat text
+and show the app's existing placeholder. Older indexes remain readable.
+
+The native clients retain only confirmed shared switch values, scoped to the
+enrollment and content generation, then revalidate on entry. An unknown value
+shows loading instead of briefly claiming capture is off. Chat-list entry
+discovers current index/key metadata independently of photo-list caching;
+month files are resolved by indexed path when opened. A manual pull-to-refresh
+is no longer required to discover an already-uploaded archive.
+
 ## 8b. The "Back up WeChat" switch and status
 
 Settings → Auto sync has a **WeChat** toggle, initially off. When it is off,

@@ -32,7 +32,8 @@ enum class ChatApp(val folder: String) {
 data class ChatArchive(val path: String, val keyFile: DriveObject, val index: DriveObject)
 
 data class ChatSummary(val id: String, val name: String, val isRoom: Boolean, val lastTime: OffsetDateTime?,
-                       val lastPreview: String, val messages: Int, val months: List<String>, val archive: ChatArchive)
+                       val lastPreview: String, val messages: Int, val months: List<String>, val archive: ChatArchive,
+                       val avatar: ByteArray? = null)
 
 data class ChatMessage(val time: OffsetDateTime?, val fromMe: Boolean, val sender: String, val type: Int, val text: String) {
     /** Message bodies the ingester keeps as raw XML (calls, locations, contact cards) are named rather than shown. */
@@ -70,8 +71,11 @@ object ChatArchives {
         return (0 until list.length()).map { i ->
             val c = list.getJSONObject(i)
             val months = c.optJSONArray("months")?.let { m -> (0 until m.length()).map { m.getString(it) } }.orEmpty().sortedDescending()
+            val encoded = c.optString("avatar")
+            val avatar = if (encoded.length in 1..174764) runCatching { Base64.decode(encoded, Base64.NO_WRAP) }
+                .getOrNull()?.takeIf { it.size <= 131072 } else null
             ChatSummary(c.getString("id"), c.getString("name"), c.optBoolean("is_room"), date(c.optString("last_time")),
-                c.optString("last_preview"), c.optInt("messages"), months, archive)
+                c.optString("last_preview"), c.optInt("messages"), months, archive, avatar)
         }
     }
 
@@ -91,6 +95,14 @@ object ChatArchives {
 
 /** Plaintext control and status are readable before unlocking chat archives. */
 object ChatBackup {
+    private fun preferences(context: Context, identity: Credential) = context.getSharedPreferences(
+        "chat-control-${identity.scope}-g${ContentReset.generation(context, identity)}", Context.MODE_PRIVATE)
+    fun cachedEnabled(context: Context, identity: Credential): Boolean? = preferences(context, identity).let {
+        if (it.contains("WeChat")) it.getBoolean("WeChat", false) else null
+    }
+    fun rememberEnabled(context: Context, identity: Credential, enabled: Boolean) {
+        preferences(context, identity).edit().putBoolean("WeChat", enabled).apply()
+    }
     suspend fun json(client: DriveClient, name: String): JSONObject? {
         val item = client.backupObject("/WeChat/$name.json") ?: return null
         return JSONObject(ChatArchives.read(client, item).toString(Charsets.UTF_8)).also {

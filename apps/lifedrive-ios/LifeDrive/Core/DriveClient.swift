@@ -208,10 +208,10 @@ actor DriveClient {
     }
 
     private var objectVersions: [String: [String: String]] = [:]
-    private func pagedListing(_ entry: String, requireComplete: Bool) async throws -> [DriveObject] {
+    private func pagedListing(_ entry: String, requireComplete: Bool, values: [String: String] = [:]) async throws -> [DriveObject] {
         for attempt in 0..<3 {
             do {
-                return try await listingPass(entry, requireComplete: requireComplete)
+                return try await listingPass(entry, requireComplete: requireComplete, values: values)
             } catch let error as HouseholdError where error.message == "catalog_cursor_changed: restart listing" {
                 // Uploads from any device can invalidate the cursor between pages.
                 // Start again with an empty listing rather than retaining stale
@@ -222,10 +222,12 @@ actor DriveClient {
         throw ListingChangedError()
     }
 
-    private func listingPass(_ entry: String, requireComplete: Bool) async throws -> [DriveObject] {
+    private func listingPass(_ entry: String, requireComplete: Bool, values: [String: String]) async throws -> [DriveObject] {
         var cursor = "", seen = Set<String>(), objects: [DriveObject] = []
         repeat {
-            let record = try await run(entry, cursor.isEmpty ? [:] : ["cursor": cursor])
+            var page = values
+            if !cursor.isEmpty { page["cursor"] = cursor }
+            let record = try await run(entry, page)
             if entry == "drive_list" { stagesBackupsOnNode = storageArea == "backups" && record["node_staging"]?.intValue == 1 }
             guard let rows = record["objects"]?.listValue else { throw HouseholdError(L("The node did not return a file listing.")) }
             objects.append(contentsOf: rows.compactMap { tagged($0) })
@@ -241,6 +243,20 @@ actor DriveClient {
 
     func list(requireComplete: Bool = false) async throws -> [DriveObject] {
         return try await pagedListing("drive_list", requireComplete: requireComplete)
+    }
+
+    /// Discover chat indexes without re-listing every photo and month file.
+    func chatArchiveObjects(app: String) async throws -> [DriveObject] {
+        let indexes = try await pagedListing("drive_search", requireComplete: true, values: ["query": "index.json.enc"])
+        var files: [DriveObject] = []
+        for index in indexes where index.displayName == "index.json.enc" {
+            let parts = index.path.split(separator: "/")
+            guard parts.count == 4, parts[1] == app else { continue }
+            if let key = try await backupObject(at: index.parentPath + "/key.json") {
+                files += [index, key]
+            }
+        }
+        return files
     }
 
     /// Capability metadata is sufficient to upload; never list the whole tree

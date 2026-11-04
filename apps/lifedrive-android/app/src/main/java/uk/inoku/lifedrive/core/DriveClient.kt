@@ -130,6 +130,20 @@ class DriveClient(private val context: Context, val identity: Credential, val ar
     }
 
     suspend fun list(trash: Boolean = false): List<DriveObject> {
+        return pagedObjects(if (trash) "trash_list" else "drive_list")
+    }
+
+    suspend fun chatArchives(app: ChatApp): List<ChatArchive> {
+        val files = mutableListOf<DriveObject>()
+        for (index in pagedObjects("drive_search", mapOf("query" to "index.json.enc"))) {
+            val parts = index.path.split('/')
+            if (parts.size != 5 || parts[2] != app.folder || index.name != "index.json.enc") continue
+            backupObject(index.parent + "/key.json")?.let { files += listOf(index, it) }
+        }
+        return ChatArchives.archives(app, files)
+    }
+
+    private suspend fun pagedObjects(operation: String, values: Map<String, String> = emptyMap()): List<DriveObject> {
         if (identity.transport == "legacy" && area == "backups") return emptyList()
         repeat(3) { attempt ->
             // A cursor belongs to one catalog revision. After a concurrent
@@ -137,7 +151,7 @@ class DriveClient(private val context: Context, val identity: Credential, val ar
             val objects = linkedMapOf<String, DriveObject>(); val seen = mutableSetOf<String>(); var cursor = ""
             try {
                 do {
-                    val result = call(if (trash) "trash_list" else "drive_list", if (cursor.isEmpty()) emptyMap() else mapOf("cursor" to cursor))
+                    val result = call(operation, values + if (cursor.isEmpty()) emptyMap() else mapOf("cursor" to cursor))
                     check(result.has("objects")) { L("The node did not return a file listing.") }
                     // The final page can include staged-upload parent folders
                     // already returned by an earlier catalog page. Keep the

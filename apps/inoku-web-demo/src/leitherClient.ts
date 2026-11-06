@@ -1,4 +1,5 @@
 import { mediaResponseBlob, type DownloadProgress } from "./mediaDownload";
+import { nodeCallPriority, withNodeCall } from "./nodeCallQueue";
 import { t } from "./i18n";
 import { NodeTransportError, nodeResponded, nodeRequest } from "./nodeConnection";
 import hprose from "hprose-html5";
@@ -217,7 +218,8 @@ export async function getNodeName(): Promise<string> {
   return info.nodeName;
 }
 
-export async function runPublic<T>(entry: string, values: Record<string, unknown> = {}, args: unknown[] = [], signal?: AbortSignal): Promise<T> {
+export async function runPublic<T>(entry: string, values: Record<string, unknown> = {}, args: unknown[] = [], signal?: AbortSignal,
+  priority = nodeCallPriority(String(values.op ?? entry))): Promise<T> {
   if (!nodeUrl()) throw new NodeTransportError(t("Node unavailable"));
   requireLeitherRuntime();
   const request = {
@@ -229,7 +231,19 @@ export async function runPublic<T>(entry: string, values: Record<string, unknown
   };
   let envelope: Envelope<T>;
   const scope = householdScope();
-  try { envelope = signal ? await cancellableRPC<Envelope<T>>(entry, request, args, signal) : (await client().RunMApp(entry, request, args)) as Envelope<T>; }
+  try {
+    envelope = await withNodeCall(`${nodeUrl()}|${LIFEDRIVE_APP_ID}`, priority, signal, async () => {
+      for (let attempt = 0; ; attempt++) {
+        try { return signal ? await cancellableRPC<Envelope<T>>(entry, request, args, signal) : (await client().RunMApp(entry, request, args)) as Envelope<T>; }
+        catch (error) {
+          signal?.throwIfAborted();
+          // This explicit engine rejection occurs before the entry executes.
+          if (attempt >= 3 || !String((error as Error)?.message ?? error).startsWith("app busy: another request is still running for this app")) throw error;
+          await new Promise(resolve => setTimeout(resolve, 250 * (attempt + 1)));
+        }
+      }
+    });
+  }
   catch (error) {
     if (signal?.aborted) throw signal.reason;
     if (error instanceof NodeTransportError) throw error;

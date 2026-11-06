@@ -5,19 +5,46 @@ import Combine
 /// than letting foreground reads and background uploads reject one another.
 private actor MAppCalls {
     static let shared = MAppCalls()
+    private struct Waiting {
+        let id: UUID
+        let priority: Int
+        let continuation: CheckedContinuation<Void, Error>
+    }
     private var active = Set<String>()
-    private var waiting: [String:[CheckedContinuation<Void,Never>]] = [:]
-    func acquire(_ key:String) async {
+    private var waiting: [String:[Waiting]] = [:]
+    func acquire(_ key:String, priority: Int) async throws {
+        try Task.checkCancellation()
         if active.insert(key).inserted {return}
-        await withCheckedContinuation { waiting[key,default:[]].append($0) }
+        let id = UUID()
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                waiting[key,default:[]].append(Waiting(id: id, priority: priority, continuation: continuation))
+            }
+        } onCancel: {
+            Task { await self.cancel(key, id: id) }
+        }
+    }
+    private func cancel(_ key: String, id: UUID) {
+        guard var queue = waiting[key], let index = queue.firstIndex(where: { $0.id == id }) else { return }
+        let cancelled = queue.remove(at: index)
+        waiting[key] = queue.isEmpty ? nil : queue
+        cancelled.continuation.resume(throwing: CancellationError())
     }
     func release(_ key:String) {
         if var queue=waiting[key], !queue.isEmpty {
-            let next=queue.removeFirst()
+            // Stable within a priority; foreground reads pass queued covers and backups.
+            let priority = queue.map(\.priority).max()!
+            let next=queue.remove(at: queue.firstIndex(where: { $0.priority == priority })!)
             waiting[key]=queue.isEmpty ? nil : queue
-            next.resume()
+            next.continuation.resume()
         } else {active.remove(key)}
     }
+}
+
+func mediaRequestPriority(_ operation: String) -> Int {
+    if ["network.read", "file_read", "file.ticket", "file_ticket", "drive_download", "read", "download", "stat"].contains(operation) { return 1 }
+    if ["network.preview", "network.previews", "video_poster", "thumbnails", "preview", "previews"].contains(operation) { return -1 }
+    return 0
 }
 
 /// One HTTP transport for everything the app asks a node.
@@ -116,9 +143,9 @@ struct HproseClient: Sendable {
     /// under a constant baked into this build would be asking about a different
     /// application that node may not hold.
     func runMApp(_ entry: String, request values: [String: String], arguments: [HproseValue] = [],
-                 appID: String = LifeDrive.appID) async throws -> [String: HproseValue] {
+                 appID: String = LifeDrive.appID, priority: Int? = nil) async throws -> [String: HproseValue] {
         let gate=endpoint.absoluteString+"|"+appID
-        await MAppCalls.shared.acquire(gate)
+        try await MAppCalls.shared.acquire(gate, priority: priority ?? mediaRequestPriority(values["op"] ?? entry))
         do {
             try Task.checkCancellation()
             let result=try await runMAppOnce(entry,request:values,arguments:arguments,appID:appID)

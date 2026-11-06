@@ -233,20 +233,18 @@ func (s *service) networkOperation(u *user, d *device, r request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	thumbs := s.runtime.thumbnails()
-	previewKey := networkThumbnailKey(n.UserID, n.ID, v["path"], v["version"])
 	if r.Op == "network.preview" {
-		// A stored thumbnail needs no SMB session at all.
-		if data, ok := thumbs.cached(previewKey); ok {
-			return thumbnailReply(data), nil
-		}
+		return s.networkPreview(n, password, v["path"], v["version"]), nil
+	}
+	if r.Op == "network.previews" {
+		return s.networkPreviews(n, password, v)
 	}
 	if s.networkBusy >= 8 {
 		return nil, errors.New("Network drives are busy. Try again shortly.")
 	}
 	s.networkBusy++
 	s.mu.Unlock()
-	result, err := networkSMB(n, password, r.Op, remote, v, thumbs, previewKey)
+	result, err := networkSMB(n, password, r.Op, remote, v)
 	s.mu.Lock()
 	s.networkBusy--
 	if s.fatal || u.State != "active" || !active(d) {
@@ -294,12 +292,12 @@ func (s *service) networkOperation(u *user, d *device, r request) (any, error) {
 	current := s.state.NetworkDrives[n.ID]
 	if current == nil || current.UserID != u.ID || current.ID != n.ID || current.Host != n.Host || current.Share != n.Share || current.Username != n.Username || current.Domain != n.Domain || current.Secret != n.Secret || current.Guest != n.Guest || current.AddedAt != n.AddedAt {
 		// A thumbnail finished after the removal must not outlive the connection.
-		thumbs.forget(networkThumbnailPrefix(u.ID, n.ID))
+		s.runtime.thumbnails().forget(networkThumbnailPrefix(u.ID, n.ID))
 		return nil, errors.New("Network drive was disconnected.")
 	}
 	return result, nil
 }
-func networkSMB(n networkDrive, password, op, remote string, v map[string]string, thumbs *posterCache, thumbKey string) (any, error) {
+func networkSMB(n networkDrive, password, op, remote string, v map[string]string) (any, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 	defer cancel()
 	session, closeSession, err := connectNetworkSMB(ctx, n, password)
@@ -313,9 +311,6 @@ func networkSMB(n networkDrive, password, op, remote string, v map[string]string
 	}
 	share = share.WithContext(ctx)
 	defer share.Umount()
-	if op == "network.previews" {
-		return networkPreviews(share, n, thumbs, v)
-	}
 	if op == "network.add" {
 		remote = "."
 	}
@@ -330,9 +325,6 @@ func networkSMB(n networkDrive, password, op, remote string, v map[string]string
 			return nil, errors.New("Cannot open this file or folder on the share.")
 		}
 		return map[string]any{"folder": info.IsDir(), "size": info.Size(), "version": networkVersion(info), "max_read": maxNetworkRead}, nil
-	}
-	if op == "network.preview" {
-		return networkPreview(thumbs, thumbKey, file, remote, v["version"])
 	}
 	if op == "network.add" || op == "network.browse" {
 		entries, e := file.Readdir(10001)

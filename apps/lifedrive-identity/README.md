@@ -245,8 +245,11 @@ Shared-drive file reads (`network.read`) carry up to `maxNetworkRead` bytes (4 M
 clients as `max_read` in `network.list` and `network.browse`; change the constant here to tune it,
 no app release needed. Every request from a phone passes through Leither's interpreter one at a
 time, so covers are asked for in batches of up to eight: `thumbnails` for personal files, and `network.previews`
-for a share, which opens one SMB session and makes up to four thumbnails at once. Each answer
-is in the order asked, and one file that fails never fails the rest; a node without these
+for a share. Cached network covers return without an SMB connection; missing covers return
+`pending` and enter a bounded background queue. One network worker owns each generation session,
+separate from foreground reads and the personal-file thumbnail worker, so generation never
+holds the application's interpreter invocation. Connection removal is rechecked before saving.
+Each batch answer is in the order asked, and one file that fails never fails the rest; a node without these
 operations is asked one file at a time with `video_poster` and `network.preview`.
 A camera JPEG's own embedded preview is used when it is small enough, so only the first 64 KiB
 of the original is read; other photos are decoded whole, by FFmpeg or, if it is missing or

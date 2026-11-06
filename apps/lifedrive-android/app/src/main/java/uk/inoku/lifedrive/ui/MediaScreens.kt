@@ -710,7 +710,10 @@ private class GalleryPreloader(private val model: AppModel, private val scope: C
         val previous = items.subList(0, index).asReversed().asSequence().filter { Covers.kind(it) && !it.network }.take(2).toList()
         val window = previous + current + upcoming
         val wanted = window.map(::key).toSet()
-        for (key in jobs.keys.toList()) if (key !in wanted) jobs.remove(key)?.cancel()
+        val selectedKey = key(current)
+        for (key in jobs.keys.toList()) {
+            if (key !in wanted || (key != selectedKey && jobs[key]?.isCompleted == false)) jobs.remove(key)?.cancel()
+        }
         for (key in prepared.keys.toList()) if (key !in wanted) prepared.remove(key)
         retained = window.map { model.localCopyFile(held, it) }.toSet()
         previous.filter { it.mime.startsWith("image/") }.forEach { start(it, cachedOnly = true) }

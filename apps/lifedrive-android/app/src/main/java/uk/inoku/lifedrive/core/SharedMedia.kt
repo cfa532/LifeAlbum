@@ -30,7 +30,12 @@ class SharedMedia(val context: Context, val origin: String, val token: String, p
         override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
     }
     @Volatile private var pinnedFile = ""
-    fun pin(item: DriveObject) { pinnedFile = fileFor(item).name }
+    fun pin(item: DriveObject?) {
+        pinnedFile = item?.let { fileFor(it).name }.orEmpty()
+        synchronized(jobs) {
+            jobs.filterKeys { it != item?.id }.values.filter { !it.isCompleted }.forEach { it.cancel() }
+        }
+    }
     private fun fileFor(item: DriveObject) = File(directory, hex(sha((item.path + item.cid).toByteArray())) + "." + item.name.substringAfterLast('.', "dat").filter { it.isLetterOrDigit() }.take(12))
     suspend fun call(op: String, values: Map<String, String> = emptyMap()): JSONObject = Http.run(origin, "network_share",
         mapOf("op" to op, "token" to token, "viewer" to viewer, "password_hash" to passwordHash) + values)

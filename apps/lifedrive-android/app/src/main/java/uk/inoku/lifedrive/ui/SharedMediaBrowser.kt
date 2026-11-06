@@ -65,6 +65,7 @@ import java.io.File
         }
     }
     selected?.let { initial ->
+        DisposableEffect(share) { onDispose { share.pin(null) } }
         FullscreenMediaDialog(dismiss = { selected = null }) { close, transitioning ->
             val pager = rememberPagerState(initialPage = media.indexOfFirst { it.id == initial.id }.coerceAtLeast(0), pageCount = { media.size })
             val scope = rememberCoroutineScope()

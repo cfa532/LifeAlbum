@@ -77,6 +77,9 @@ type posterJob struct {
 	image            bool
 	// read overrides the cache's content reader, for sources that are not IPFS.
 	read func(start, count int64) ([]byte, error)
+	// Network jobs acquire their SMB session only in the worker, outside RunMApp.
+	generate func() ([]byte, int64, error)
+	save     func([]byte) error
 }
 
 // chunk is how much one read fetches. A video is sampled, so its reads stay small;
@@ -99,6 +102,7 @@ type posterCache struct {
 	mu           sync.Mutex
 	root, ffmpeg string
 	jobs         chan posterJob
+	networkJobs  chan posterJob
 	// Zero means queued/running; a future time backs off failed generation.
 	active map[string]time.Time
 	read   func(cid string, start, count int64) ([]byte, error)
@@ -110,9 +114,10 @@ func (rt *runtime) thumbnails() *posterCache {
 	rt.postersOnce.Do(func() {
 		ffmpeg, _ := exec.LookPath("ffmpeg")
 		p := &posterCache{root: filepath.Join(rt.cfg.StateDir, "video-posters-v1"), ffmpeg: ffmpeg,
-			jobs: make(chan posterJob, 32), active: map[string]time.Time{}, read: rt.readContent}
+			jobs: make(chan posterJob, 32), networkJobs: make(chan posterJob, 32), active: map[string]time.Time{}, read: rt.readContent}
 		rt.posters = p
-		go p.work()
+		go p.work(p.jobs)
+		go p.work(p.networkJobs)
 	})
 	return rt.posters
 }
@@ -143,18 +148,6 @@ func networkThumbnailPrefix(userID, drive string) string {
 }
 func networkThumbnailKey(userID, drive, path, version string) string {
 	return networkThumbnailPrefix(userID, drive) + digest(path + "\x00" + version)[:32]
-}
-
-// build makes a thumbnail now, for a source that already holds an open file.
-func (p *posterCache) build(job posterJob) ([]byte, error) {
-	started := time.Now()
-	job, spent := p.timed(job)
-	data, read, err := p.generate(job)
-	if err == nil {
-		err = p.save(job.key, data)
-	}
-	log.Printf("thumbnail source=network ready=%t image=%t source_bytes=%d poster_bytes=%d ms=%d read_ms=%d", err == nil, job.image, read, len(data), time.Since(started).Milliseconds(), time.Duration(spent.Load()).Milliseconds())
-	return data, err
 }
 
 // videoPoster serves the video_poster operation, which now also serves photos:
@@ -219,13 +212,26 @@ func validPoster(data []byte) bool {
 	return err == nil && shape.Width > 0 && shape.Height > 0 && shape.Width <= 320 && shape.Height <= 320
 }
 
-func (p *posterCache) work() {
-	for job := range p.jobs {
+func (p *posterCache) work(jobs <-chan posterJob) {
+	for job := range jobs {
 		started := time.Now()
 		job, spent := p.timed(job)
-		data, read, err := p.generate(job)
+		var data []byte
+		var read int64
+		var err error
+		source := "ipfs"
+		if job.generate != nil {
+			source = "network"
+			data, read, err = job.generate()
+		} else {
+			data, read, err = p.generate(job)
+		}
 		if err == nil {
-			err = p.save(job.key, data)
+			if job.save != nil {
+				err = job.save(data)
+			} else {
+				err = p.save(job.key, data)
+			}
 		}
 		p.mu.Lock()
 		if err == nil {
@@ -235,7 +241,11 @@ func (p *posterCache) work() {
 		}
 		p.mu.Unlock()
 		// No file names, credentials or decoder stderr in the service log.
-		log.Printf("thumbnail source=ipfs ready=%t image=%t source_bytes=%d poster_bytes=%d ms=%d read_ms=%d", err == nil, job.image, read, len(data), time.Since(started).Milliseconds(), time.Duration(spent.Load()).Milliseconds())
+		if source == "network" {
+			log.Printf("thumbnail source=network ready=%t image=%t source_bytes=%d poster_bytes=%d ms=%d", err == nil, job.image, read, len(data), time.Since(started).Milliseconds())
+		} else {
+			log.Printf("thumbnail source=ipfs ready=%t image=%t source_bytes=%d poster_bytes=%d ms=%d read_ms=%d", err == nil, job.image, read, len(data), time.Since(started).Milliseconds(), time.Duration(spent.Load()).Milliseconds())
+		}
 	}
 }
 

@@ -6,6 +6,7 @@ import { ed25519 } from "@noble/curves/ed25519.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { useNode, nodeUrl, LIFEDRIVE_APP_ID } from "./leitherRuntime";
 import { probeLeitherNode, runPublic } from "./leitherClient";
+import { nodeCallPriority } from "./nodeCallQueue";
 export type HouseholdBinding = { user_id: string; device_id: string; node_id: string; endpoint: string; drive_mid: string; identity_mid: string; display_name: string; label?: string; administrator: boolean; manage_devices: boolean };
 export type Invitation = { type: string; transport?: string; transport_key?: string; version: number; request_id: string; secret: string; node_id: string; endpoint: string; app_id: string; expires: number };
 type Saved = { privateKey: Uint8Array; publicKey: string; invitation: Invitation; binding?: HouseholdBinding; expiresAt?: number };
@@ -212,7 +213,7 @@ async function householdCallOnce<T>(op:string,values:Record<string,string>,chunk
   if (current.invitation.transport === "leither") {
     await useNode(current.invitation.node_id);
     const sealed = sealHousehold(current.invitation.node_id,current.invitation.transport_key??"",{body:raw,device_key:current.publicKey,signature:base64url(signature)});
-    const result=sealed.open(await runPublic<{nonce:string;data:string}>("household_request", {packet:sealed.packet}, body.chunk_sha256&&chunk?[chunk]:[], signal));
+    const result=sealed.open(await runPublic<{nonce:string;data:string}>("household_request", {packet:sealed.packet}, body.chunk_sha256&&chunk?[chunk]:[], signal, nodeCallPriority(op)));
     return acceptResponse<T>(current, result, sent);
   }
   let response: Response;

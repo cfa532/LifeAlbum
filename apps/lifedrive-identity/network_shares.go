@@ -192,8 +192,21 @@ func (s *service) networkShareLocked(v map[string]string) (map[string]any, error
 		encoded, _ := json.Marshal(resolved)
 		fields["items"] = string(encoded)
 	}
-	thumbs := s.runtime.thumbnails()
-	previewKey := networkThumbnailKey(n.UserID, n.ID, full, v["version"])
+	// Access and every visitor-relative path were checked above. Reply from the
+	// cache/queue without holding the application invocation through SMB decoding.
+	if v["op"] == "preview" {
+		return s.networkPreview(connection, password, full, v["version"]), nil
+	}
+	if v["op"] == "previews" {
+		answer, err := s.networkPreviews(connection, password, fields)
+		if err != nil {
+			return nil, err
+		}
+		for i, row := range answer["thumbnails"].([]map[string]any) {
+			row["path"] = previewItems[i].Path
+		}
+		return answer, nil
+	}
 	s.networkBusy++
 	s.networkShareBusy++
 	s.mu.Unlock()
@@ -201,7 +214,7 @@ func (s *service) networkShareLocked(v map[string]string) (map[string]any, error
 	if operation == "download" {
 		operation = "stat"
 	}
-	result, readErr := networkSMB(connection, password, "network."+operation, remote, fields, thumbs, previewKey)
+	result, readErr := networkSMB(connection, password, "network."+operation, remote, fields)
 	s.mu.Lock()
 	s.networkBusy--
 	s.networkShareBusy--

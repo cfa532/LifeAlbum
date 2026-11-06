@@ -9,8 +9,6 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
 import kotlinx.coroutines.*
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLContext
 import javax.net.ssl.X509TrustManager
@@ -113,8 +111,38 @@ object Hprose {
 
 class HttpStatusException(val status: Int) : IllegalStateException(L("The node returned HTTP {0}.", status))
 
+fun mediaRequestPriority(operation: String): Int = when (operation) {
+    "network.read", "file_read", "file.ticket", "file_ticket", "drive_download", "read", "download", "stat" -> 1
+    "network.preview", "network.previews", "video_poster", "thumbnails", "preview", "previews" -> -1
+    else -> 0
+}
+
+/** One invocation per node/app, with opened-file reads ahead of queued covers. */
+private class MAppCalls {
+    private class Waiting(val priority: Int, val turn: CompletableDeferred<Unit> = CompletableDeferred())
+    private var active = false
+    private val waiting = mutableListOf<Waiting>()
+    suspend fun <T> withTurn(priority: Int, block: suspend () -> T): T {
+        val call = Waiting(priority)
+        synchronized(this) {
+            if (!active) { active = true; call.turn.complete(Unit) } else waiting += call
+        }
+        try { call.turn.await(); currentCoroutineContext().ensureActive(); return block() }
+        finally {
+            synchronized(this) {
+                // Cancellation before admission removes just this waiter; after admission it hands off the slot.
+                if (!waiting.remove(call)) {
+                    val next = waiting.maxByOrNull { it.priority }
+                    if (next == null) active = false
+                    else { waiting.remove(next); next.turn.complete(Unit) }
+                }
+            }
+        }
+    }
+}
+
 object Http {
-    private val appCalls=java.util.concurrent.ConcurrentHashMap<String,Mutex>()
+    private val appCalls=java.util.concurrent.ConcurrentHashMap<String,MAppCalls>()
     private val requests = java.util.concurrent.Executors.newFixedThreadPool(12)
     suspend fun request(url: String, body: ByteArray? = null, headers: Map<String, String> = emptyMap(),
                         fingerprint: String? = null, timeout: Int = 60_000, maxBytes: Int = 16 * 1024 * 1024,
@@ -198,11 +226,12 @@ object Http {
         } } finally { if (received.get()) onResponse?.invoke() }
     }
     suspend fun rpc(origin: String, method: String, args: List<Any?>, timeout: Int = 60_000, onResponse: (suspend () -> Unit)? = null): Any? = Hprose.result(request(origin.trimEnd('/') + "/webapi/", Hprose.call(method, args), mapOf("Content-Type" to "application/hprose"), timeout = timeout, onResponse = onResponse))
-    suspend fun run(origin: String, entry: String, values: Map<String, String> = emptyMap(), arguments: List<Any> = emptyList(), onResponse: (suspend () -> Unit)? = null): JSONObject =
-        appCalls.computeIfAbsent(origin.trimEnd('/')+"|"+APP_ID){Mutex()}.withLock {
+    suspend fun run(origin: String, entry: String, values: Map<String, String> = emptyMap(), arguments: List<Any> = emptyList(), onResponse: (suspend () -> Unit)? = null,
+                    priority: Int = mediaRequestPriority(values["op"] ?: entry)): JSONObject =
+        appCalls.computeIfAbsent(origin.trimEnd('/')+"|"+APP_ID){MAppCalls()}.withTurn(priority) {
             val request=mapOf("aid" to APP_ID,"ver" to "last","api_version" to "v1","request_id" to "android_${b64(randomBytes(12))}")+values
             repeat(4){attempt->
-                try{return@withLock checked(rpc(origin,"RunMApp",listOf(entry,request,arguments),onResponse=onResponse) as? JSONObject?:error(L("Invalid node response")))}
+                try{return@withTurn checked(rpc(origin,"RunMApp",listOf(entry,request,arguments),onResponse=onResponse) as? JSONObject?:error(L("Invalid node response")))}
                 catch(e:CancellationException){throw e}
                 catch(e:Exception){
                     if(e.message?.startsWith("app busy: another request is still running for this app")!=true || attempt==3)throw e

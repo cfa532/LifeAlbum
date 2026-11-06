@@ -912,6 +912,7 @@
 "Rename could not be completed on LifeDrive." = "Rename could not be completed on LePan.";
 "Rename device" = "Rename device";
 "Rename item" = "Rename item";
+"Rendering…" = "Rendering…";
 "Request files" = "Request files";
 "Request files here" = "Request files here";
 "Request files into {0}" = "Request files into {0}";

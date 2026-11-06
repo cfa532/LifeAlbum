@@ -20,6 +20,8 @@ import { defaultBrowserName } from "./browserName";
 import { checkNode, nodeConnection, stopNodeConnection } from "./nodeConnection";
 import type { NetworkDrive, NetworkEntry } from "./networkDrives";
 import FilePagination from "./FilePagination.vue";
+import { imageDisplayUrl, type DownloadProgress } from "./mediaDownload";
+import MediaDownloadProgress from "./MediaDownloadProgress.vue";
 import { ZipBuilder, ZipTooLarge } from "./zipArchive";
 import { fileBadge, fileIcon, fileKind, fileVisual, fileVisualClass, formatSize, type Kind } from "./fileVisuals";
 import brandIcon from "./assets/ledrive-icon.png?inline";
@@ -166,6 +168,7 @@ const linkUploads=ref<LinkUpload[]>([]), linkUploadBusy=ref(false), linkUploadPa
 // A share link is a visitor surface, not a way into the drive. This flag selects
 // the share-only view, so the owner's app shell is never rendered behind it.
 const shareVisit=ref(isShareRequest());
+const directMediaLoading=ref(true);
 const sharedVisitor=ref<{name:string;kind:string;url:string;expiresAt:string;viewersUsed:number;maxViewers:number;maxBytes:number;source?:string}|null>(null);
 // A shared video, picture or recording opens as the file itself, filling the
 // page. It is not a navigation to the file's URL because Chrome downloads a
@@ -182,6 +185,8 @@ const profileFileInput=ref<HTMLInputElement|null>(null);
 const driveDropActive=ref(false);let driveDragDepth=0;
 const fileInput=ref<HTMLInputElement|null>(null), linkUploadInput=ref<HTMLInputElement|null>(null), linkFolderInput=ref<HTMLInputElement|null>(null), searchInput=ref<HTMLInputElement|null>(null), thumbnailUrls=ref<Record<string,string>>({}), thumbnailSources:Record<string,string>={},previewUrl=ref(""), previewText=ref<string|null>(null), previewLoading=ref(false), previewError=ref(""), videoLoading=ref(false); let toastTimer:number|undefined, itemClickTimer:number|undefined, thumbnailRun=0;
 const previewRun=ref(0);
+const mediaPreparing=ref(false),mediaProgress=ref<number|null>(null);
+let previewRead:AbortController|undefined;
 
 const nav=computed(()=>[
   {id:"files" as View,label:t("Files"),icon:Files},{id:"synced" as View,label:t("Synced devices"),icon:Layers},{id:"network" as View,label:t("Network drives"),icon:HardDrive},
@@ -352,11 +357,17 @@ function doubleClickItem(item:Item){
 function activate(item:Item){item.kind==="folder"?openFolder(item):openPreview(item)}
 function releasePreviewUrl(){if(previewUrl.value){releaseObjectUrl(previewUrl.value);previewUrl.value=""}previewText.value=null;previewError.value=""}
 function releaseBackupPreviewUrl(){releaseObjectUrl(backupPreviewUrl.value);backupPreviewUrl.value=""}
-function stopPreviewWork(){previewRun.value++}
+function stopPreviewWork(){previewRun.value++;previewRead?.abort();previewRead=undefined;mediaPreparing.value=false;mediaProgress.value=null}
 // Only display URLs are converted; downloads and synced originals keep their bytes.
-async function displayContentUrl(object:RemoteObject,area:StorageArea="files",requireRanges=false){
-  if(!needsImageConversion(object.display_name,object.media_type))return fileContentUrl(object,area,requireRanges);
-  return URL.createObjectURL(await browserImageBlob(await readFromLeither(object,area),object.display_name));
+async function displayContentUrl(object:RemoteObject,area:StorageArea="files",requireRanges=false,signal?:AbortSignal,progress?:DownloadProgress){
+  if(!progress&&!needsImageConversion(object.display_name,object.media_type))return fileContentUrl(object,area,requireRanges);
+  const blob=await readFromLeither(object,area,signal,progress);
+  signal?.throwIfAborted();
+  return URL.createObjectURL(await browserImageBlob(blob,object.display_name));
+}
+function beginMediaPreparation(current:()=>boolean):DownloadProgress{
+  mediaPreparing.value=true;mediaProgress.value=0;previewRead=new AbortController();
+  return(received,total)=>{if(current())mediaProgress.value=total>0?Math.min(1,received/total):null};
 }
 function thumbnailKey(object:RemoteObject,area:StorageArea){
   return JSON.stringify([householdScope(),householdGeneration(),area,object.path,object.content_id||object.modified_at,object.plaintext_size]);
@@ -435,7 +446,8 @@ async function openPreview(item:Item,direction=1){
     if(remote&&!isTextFile(item)){
       if(nodeConnection.value==="offline")void checkNode();
       try{
-        const url=await displayContentUrl(remote,"files",item.kind==="video");
+        const progress=item.kind==="image"?beginMediaPreparation(current):undefined;
+        const url=await displayContentUrl(remote,"files",item.kind==="video",previewRead?.signal,progress);
         if(!current()){releaseObjectUrl(url);return}
         try{if(item.kind==="image")await loadImage(url)}catch(error){releaseObjectUrl(url);throw error}
         if(current()){previewUrl.value=url}else releaseObjectUrl(url)
@@ -444,21 +456,29 @@ async function openPreview(item:Item,direction=1){
         const blob=item.blobId?await getFileBlob(item.blobId):null;
         if(!current())return;
         if(!blob)throw error;
-        const display=await browserImageBlob(blob,item.name);if(current())previewUrl.value=URL.createObjectURL(display);
+        if(item.kind==="image"){mediaPreparing.value=true;mediaProgress.value=1}
+        const display=await browserImageBlob(blob,item.name);
+        const url=item.kind==="image"?await imageDisplayUrl(display):URL.createObjectURL(display);
+        if(current())previewUrl.value=url;else releaseObjectUrl(url);
       }
     }else{
       const blob=await ensureItemBlob(item);
       if(!current())return;
       if(blob){
         if(isTextFile(item)){const text=await blob.text();if(current())previewText.value=text}
-        else {const display=await browserImageBlob(blob,item.name);if(current())previewUrl.value=URL.createObjectURL(display);}
+        else {
+          if(item.kind==="image"){mediaPreparing.value=true;mediaProgress.value=1}
+          const display=await browserImageBlob(blob,item.name);
+          const url=item.kind==="image"?await imageDisplayUrl(display):URL.createObjectURL(display);
+          if(current())previewUrl.value=url;else releaseObjectUrl(url);
+        }
       }else if(!item.demo)throw new Error("preview.file_unavailable");
     }
   }catch{
     if(current())previewError.value=t("This file could not be opened from LifeDrive.");
   }finally{
     if(current()){
-      previewLoading.value=false;
+      previewLoading.value=false;mediaPreparing.value=false;
       if(!previewUrl.value||previewError.value)videoLoading.value=false;
     }
   }
@@ -1633,11 +1653,13 @@ async function openBackupObject(object:RemoteObject,direction=1){
   // With a cover the preview stays open on it, and a failed load is a notice.
   try{
     if(nodeConnection.value==="offline")void checkNode();
-    const url=await displayContentUrl(object,"backups",remoteMediaKind(object)==="video");
+    const progress=remoteMediaKind(object)==="image"?beginMediaPreparation(current):undefined;
+    const url=await displayContentUrl(object,"backups",remoteMediaKind(object)==="video",previewRead?.signal,progress);
     if(!current()){releaseObjectUrl(url);return}
     try{if(remoteMediaKind(object)==="image")await loadImage(url)}catch(error){releaseObjectUrl(url);throw error}
     if(current()){backupPreviewUrl.value=url}else releaseObjectUrl(url)
   }catch{if(!current())return;videoLoading.value=false;previewError.value=backupPoster(object)?t("The full picture could not be loaded from LifeDrive."):t("This backup could not be opened.")}
+  finally{if(current())mediaPreparing.value=false}
 }
 async function downloadBackup(object:RemoteObject){
   if(syncedBusy.value)return;
@@ -1861,7 +1883,7 @@ provide("lifedrive-app", {
   nav, navigatePreview, nodeId, nodeName, nodeUrl, notify, copyEntries, onDrop, onFileInput, onProfileAvatar, openBackupObject, openFolder,
   networkShareItem, openMove, openPreview, openReceivedLink, openRename, openRequestFiles, openShare, openSynced, openSyncedArchive,
   ownerMid, ownerSession, pairedBinding, pendingBusy, pendingDeliveries, pendingDevices, pendingFiles,
-  previewDetails, previewError, previewItems, previewLoading, previewPoster, previewRun,
+  mediaPreparing, mediaProgress, previewDetails, previewError, previewItems, previewLoading, previewPoster, previewRun,
   previewText, previewUrl, profile, profileAvatarDataUrl, profileAvatarError, profileBio, profileDisplayName,
   applyProfileCrop, profileCropSource, profileDraftInitials, profileFileInput, profileSaveError, profileSavePending, profileSaving, protectionFilter,
   purgeBackup, query, receiveLiveUrl, receiveBusy, receiveError, receiveNeedsPassword, receivePassword, receivePinned,
@@ -1885,10 +1907,11 @@ provide("lifedrive-app", {
        is not theirs to browse. There is no dismiss control -- a visitor has
        nowhere to go, and offering one only lands them on the pairing gate. -->
   <div v-if="shareVisit&&sharedDirect" class="share-direct">
-    <video v-if="sharedDirect==='video'" :src="sharedVisitor?.url" controls autoplay playsinline></video>
-    <SharedImage v-else-if="sharedDirect==='image'&&sharedVisitor&&needsImageConversion(sharedVisitor.name)" :key="activeShareToken" :token="activeShareToken" :password="linkUploadPassword" :name="sharedVisitor.name" :url="sharedVisitor.url"/>
+    <video v-if="sharedDirect==='video'" :src="sharedVisitor?.url" controls autoplay playsinline @loadstart="directMediaLoading=true" @waiting="directMediaLoading=true" @canplay="directMediaLoading=false" @playing="directMediaLoading=false" @error="directMediaLoading=false"></video>
+    <SharedImage v-else-if="sharedDirect==='image'&&sharedVisitor" :key="activeShareToken" :token="activeShareToken" :password="linkUploadPassword" :name="sharedVisitor.name" :url="sharedVisitor.url"/>
     <img v-else-if="sharedDirect==='image'" :src="sharedVisitor?.url" :alt="sharedVisitor?.name"/>
-    <audio v-else :src="sharedVisitor?.url" controls autoplay></audio>
+    <audio v-else :src="sharedVisitor?.url" controls autoplay @loadstart="directMediaLoading=true" @waiting="directMediaLoading=true" @canplay="directMediaLoading=false" @playing="directMediaLoading=false" @error="directMediaLoading=false"></audio>
+    <MediaDownloadProgress v-if="sharedDirect!=='image'&&directMediaLoading" :value="1"/>
   </div>
   <div v-else-if="shareVisit" class="owner-auth-shell">
     <div class="modal-backdrop">

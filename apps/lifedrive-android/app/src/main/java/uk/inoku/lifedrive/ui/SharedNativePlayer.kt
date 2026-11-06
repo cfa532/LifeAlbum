@@ -35,7 +35,7 @@ private class SharedRangeSource(private val share: SharedMedia, private val item
     override fun close() { closed = true; scope.cancel() }
 }
 
-internal class SharedNativePlayer(context: Context, share: SharedMedia, item: DriveObject, failure: (String) -> Unit) : FrameLayout(context), MediaController.MediaPlayerControl {
+internal class SharedNativePlayer(context: Context, share: SharedMedia, item: DriveObject, failure: (String) -> Unit, private val preparation: (Boolean) -> Unit) : FrameLayout(context), MediaController.MediaPlayerControl {
     private val source = SharedRangeSource(share, item)
     private val player = MediaPlayer()
     private val surface = SurfaceView(context)
@@ -43,6 +43,7 @@ internal class SharedNativePlayer(context: Context, share: SharedMedia, item: Dr
     private var ready = false
     private var released = false
     init {
+        preparation(true)
         addView(surface, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, Gravity.CENTER))
         controls.setMediaPlayer(this); controls.setAnchorView(this)
         setOnClickListener { controls.show(3000) }
@@ -51,16 +52,21 @@ internal class SharedNativePlayer(context: Context, share: SharedMedia, item: Dr
             override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {}
             override fun surfaceDestroyed(holder: SurfaceHolder) { if (!released) player.setDisplay(null) }
         })
-        player.setOnPreparedListener { ready = true; it.start(); controls.show(2000) }
+        player.setOnPreparedListener { ready = true; preparation(false); it.start(); controls.show(2000) }
+        player.setOnInfoListener { _, what, _ ->
+            if(what==MediaPlayer.MEDIA_INFO_BUFFERING_START)preparation(true)
+            if(what==MediaPlayer.MEDIA_INFO_BUFFERING_END || what==MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START)preparation(false)
+            false
+        }
         player.setOnVideoSizeChangedListener { _, w, h -> post {
             if (w > 0 && h > 0 && width > 0 && height > 0) {
                 val scale = minOf(width.toFloat() / w, height.toFloat() / h)
                 surface.layoutParams = LayoutParams((w * scale).toInt().coerceAtLeast(1), (h * scale).toInt().coerceAtLeast(1), Gravity.CENTER)
             }
         } }
-        player.setOnErrorListener { _, _, _ -> if (!released) failure(L("This media could not be played.")); true }
+        player.setOnErrorListener { _, _, _ -> preparation(false);if (!released) failure(L("This media could not be played.")); true }
         try { player.setDataSource(source); player.prepareAsync() }
-        catch (_: Exception) { failure(L("This media could not be played.")) }
+        catch (_: Exception) { preparation(false);failure(L("This media could not be played.")) }
     }
     fun close() { if (released) return; released = true; controls.hide(); source.close(); player.release() }
     override fun start() { if (ready && !released) player.start() }

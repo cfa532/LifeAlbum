@@ -7,15 +7,17 @@ import { t } from "./i18n";
 import SharedFileListing from "./SharedFileListing.vue";
 import { useSharedImages } from "./sharedImageCache";
 import { sharedImagePreview } from "./sharedImagePreview";
+import MediaDownloadProgress from "./MediaDownloadProgress.vue";
+import { mediaResponseBlob } from "./mediaDownload";
 type Entry={name:string;path:string;folder:boolean;size:number};
 const props=defineProps<{token:string;password:string;name:string;url:string}>();
 const entries=ref<Entry[]>([]),path=ref("/"),loading=ref(false),error=ref(""),preview=ref<Entry|null>(null);
 const previewUrl=ref(""),previewLoading=ref(false),previewError=ref(""),orderedEntries=ref<Entry[]>([]);
-const images=useSharedImages<Entry>(async(entry,signal)=>{
+const images=useSharedImages<Entry>(async(entry,signal,progress)=>{
  if(entry.size>128*1024*1024)throw new Error("Image too large");
  const response=await fetch(url(entry),{signal,credentials:"omit"});
  if(!response.ok)throw new Error("Shared image unavailable");
- const blob=await response.blob();
+ const blob=await mediaResponseBlob(response,entry.size,progress);
  if(blob.size!==entry.size)throw new Error("Shared image incomplete");
  return blob;
 },sharedImagePreview(props.token,props.password));
@@ -25,6 +27,7 @@ const lifetime=new AbortController();let run=0,previewRun=0;
 const files=computed(()=>orderedEntries.value.filter(entry=>!entry.folder));
 const index=computed(()=>files.value.findIndex(entry=>entry.path===preview.value?.path));
 const kind=computed(()=>preview.value?fileKind(preview.value.name):"file");
+const downloadProgress=computed(()=>preview.value?images.downloads.value[images.key(preview.value)]:undefined);
 const parent=computed(()=>path.value.slice(0,path.value.lastIndexOf("/"))||"/");
 function url(entry:Entry){return props.url.replace(/\/$/,"")+entry.path.split("/").map(encodeURIComponent).join("/")}
 async function browse(next:string){
@@ -39,7 +42,7 @@ async function browse(next:string){
 function closePreview(){previewRun++;preview.value=null;previewUrl.value="";previewError.value="";previewLoading.value=false}
 async function open(entry:Entry){
  if(entry.folder){void browse(entry.path);return}
- closePreview();preview.value=entry;previewLoading.value=true;
+ closePreview();preview.value=entry;previewUrl.value=imageUrl(entry);previewLoading.value=true;
  const current=previewRun;
  try{
   const result=fileKind(entry.name)==="image"?await images.get(entry,true):url(entry);
@@ -67,7 +70,8 @@ onBeforeUnmount(()=>{lifetime.abort();window.removeEventListener("keydown",keydo
   <p v-if="!loading&&!error&&!entries.length">{{t("This folder is empty.")}}</p>
   <Teleport to="body"><div v-if="preview" class="modal-backdrop preview-backdrop shared-preview-backdrop" @click.self="closePreview"><section class="preview-modal" role="dialog" aria-modal="true" :aria-label="preview.name" @keydown.esc="closePreview">
    <header class="preview-header"><strong>{{preview.name}}</strong><div class="preview-header-actions"><a class="preview-action" :href="url(preview)" download target="_blank" rel="noopener"><Download :size="18"/>{{t("Download")}}</a><button autofocus class="preview-close" :aria-label="t('Close preview')" @click="closePreview"><X :size="23"/></button></div></header>
-   <div class="preview-stage" :key="preview.path"><div v-if="previewError" class="preview-placeholder"><h3>{{preview.name}}</h3><p>{{previewError}}</p></div><div v-else-if="previewLoading" class="preview-placeholder"><RefreshCw class="preview-spinner" :size="32"/><strong>{{t("Opening preview…")}}</strong></div><img v-else-if="kind==='image'" class="preview-image" :src="previewUrl" :alt="preview.name"/><video v-else-if="kind==='video'" class="preview-video" :src="previewUrl" controls autoplay playsinline/><div v-else-if="kind==='audio'" class="preview-audio"><h2>{{preview.name}}</h2><audio :src="previewUrl" controls autoplay/></div><iframe v-else-if="kind==='pdf'" class="preview-pdf" :src="previewUrl" :title="preview.name"/><div v-else class="preview-placeholder"><h3>{{preview.name}}</h3><p>{{t("This file type does not have a browser preview. You can download it to open it in another app.")}}</p></div>
+   <div class="preview-stage" :key="preview.path"><div v-if="previewError" class="preview-placeholder"><h3>{{preview.name}}</h3><p>{{previewError}}</p></div><div v-else-if="previewLoading&&!previewUrl" class="preview-placeholder"><RefreshCw class="preview-spinner" :size="32"/><strong>{{t("Opening preview…")}}</strong></div><img v-else-if="kind==='image'" class="preview-image" :src="previewUrl" :alt="preview.name"/><video v-else-if="kind==='video'" class="preview-video" :src="previewUrl" controls autoplay playsinline/><div v-else-if="kind==='audio'" class="preview-audio"><h2>{{preview.name}}</h2><audio :src="previewUrl" controls autoplay/></div><iframe v-else-if="kind==='pdf'" class="preview-pdf" :src="previewUrl" :title="preview.name"/><div v-else class="preview-placeholder"><h3>{{preview.name}}</h3><p>{{t("This file type does not have a browser preview. You can download it to open it in another app.")}}</p></div>
+    <MediaDownloadProgress v-if="downloadProgress !== undefined" :value="downloadProgress"/>
     <button v-if="files.length>1" class="preview-nav preview-previous" :aria-label="t('Previous file')" @click="navigate(-1)"><ArrowLeft :size="24"/></button><button v-if="files.length>1" class="preview-nav preview-next" :aria-label="t('Next file')" @click="navigate(1)"><ArrowRight :size="24"/></button>
    </div><footer class="preview-footer"><span>{{t("{0} of {1} in {2}",index+1,files.length,path==='/'?name:path.split('/').at(-1))}}</span><span>{{t("← → to browse · Esc to close")}}</span></footer>
   </section></div></Teleport>

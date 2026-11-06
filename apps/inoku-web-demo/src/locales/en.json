@@ -1615,5 +1615,6 @@
   "· used up": "· used up",
   "“{0}” is asking to use your drive. Approve only if it shows the match code {1}.": "“{0}” is asking to use your drive. Approve only if it shows the match code {1}.",
   "“{0}” wants to join. Confirm it with match code {1}.": "“{0}” wants to join. Confirm it with match code {1}.",
-  "← → to browse · Esc to close": "← → to browse · Esc to close"
+  "← → to browse · Esc to close": "← → to browse · Esc to close",
+  "Rendering…": "Rendering…"
 }

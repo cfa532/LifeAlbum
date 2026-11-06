@@ -11,6 +11,8 @@ import { canShareNetworkFiles, canStreamNetworkMedia, browseNetwork, listNetwork
 import { ZipBuilder, ZipTooLarge } from "./zipArchive";
 import FilePagination from "./FilePagination.vue";
 import NetworkMediaPlayer from "./NetworkMediaPlayer.vue";
+import MediaDownloadProgress from "./MediaDownloadProgress.vue";
+import { imageDisplayUrl } from "./mediaDownload";
 
 const emit = defineEmits<{ notify: [message: string]; copy: [drive: NetworkDrive, entries: NetworkEntry[]]; share: [drive:NetworkDrive, entry:NetworkEntry] }>();
 const drives = ref<NetworkDrive[]>([]);
@@ -23,7 +25,7 @@ const thumbs = ref<Record<string, string>>({});
 const viewMode = ref<"grid" | "list">("grid");
 const sortBy = ref("Recently modified"), ascending = ref(false);
 const page = ref(1), pageSize = ref(50);
-const preview = ref<{ entry: NetworkEntry; kind: Kind; url: string; failure: string; streaming: boolean } | null>(null);
+const preview = ref<{ entry: NetworkEntry; kind: Kind; url: string; failure: string; streaming: boolean; progress?: number | null } | null>(null);
 const busy = ref("");
 // The download in progress, so its status line can offer Cancel. A folder is zipped here a file at a time.
 const downloadTask = ref<AbortController | null>(null);
@@ -195,18 +197,23 @@ async function open(entry: NetworkEntry, wholeFile = false) {
   const held = kept.get(key);
   if (held) { kept.delete(key); kept.set(key, held); }
   preview.value = { entry, kind, streaming, url: held?.url ?? "", failure: !streaming && entry.size > previewLimit(kind) ? t("This file is too large to open in the browser. Download it instead.") : "" };
-  // The photo loads behind its cover with no spinner or progress; only a failure is shown.
+  // Keep the cover visible, with byte progress followed by a rendering indicator.
   if (streaming || held || preview.value.failure || !["image","video","audio","pdf"].includes(kind)) return;
   try {
-    const original = await readNetworkFile(drive.value!, entry, () => {}, abort.signal);
+    preview.value.progress = 0;
+    const original = await readNetworkFile(drive.value!, entry, (received,total)=>{
+      const shown=current();if(shown)shown.progress=total>0?Math.min(1,received/total):null;
+    }, abort.signal);
+    if(current())current()!.progress=1;
     if(!current())return;
     const blob = kind === "image" ? await browserImageBlob(original,entry.name) : original;
     const shown = current();
-    const url = URL.createObjectURL(blob.slice(0, blob.size, kind === "image" ? blob.type : mimeOf(entry.name)));
+    const url = kind === "image" ? await imageDisplayUrl(blob, abort.signal) : URL.createObjectURL(blob.slice(0, blob.size, mimeOf(entry.name)));
     if (!shown) { URL.revokeObjectURL(url); return; }
     keep(key, blob, url);
     shown.url = url;
   } catch (failure) { const shown = current(); if (shown && !abort.signal.aborted) shown.failure = t((failure as Error).message); }
+  finally { const shown=current();if(shown)delete shown.progress; }
 }
 function streamFailed(message: string) {
   const shown = preview.value;
@@ -336,6 +343,7 @@ onBeforeUnmount(() => { if(entryClickTimer)clearTimeout(entryClickTimer);documen
           <div v-else-if="preview.kind === 'audio'" class="preview-audio"><h3>{{ preview.entry.name }}</h3><audio :src="preview.url" controls autoplay></audio></div>
           <iframe v-else-if="preview.kind==='pdf'" class="preview-pdf" :src="preview.url" :title="preview.entry.name"></iframe>
           <div v-else class="preview-placeholder"><component :is="fileIcon(preview.entry.name,preview.kind)" :size="84"/><h3>{{preview.entry.name}}</h3><p>{{t("This file type does not have a browser preview. You can download it to open it in another app.")}}</p><button class="preview-download" :disabled="!!busy||batchBusy" @click="download(preview.entry)"><Download :size="18"/>{{t("Download file")}}</button></div>
+          <MediaDownloadProgress v-if="preview.progress !== undefined" :value="preview.progress"/>
           <button v-if="previewEntries.length>1" class="preview-nav preview-previous" :aria-label="t('Previous file')" @click="navigatePreview(-1)"><ArrowLeft :size="24"/></button>
           <button v-if="previewEntries.length>1" class="preview-nav preview-next" :aria-label="t('Next file')" @click="navigatePreview(1)"><ArrowRight :size="24"/></button>
         </div>

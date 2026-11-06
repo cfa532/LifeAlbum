@@ -581,6 +581,19 @@ private fun Modifier.swipeDownToDismiss(enabled: () -> Boolean, onDrag: (Offset)
                 Button(onClick = { model.exclusive { openExternal(model.context, exportCopy(model.context, file), item.mime) } }) { Text(L("Open in another app")) }
             }
         }
+        if (active) prefetcher.progress(item)?.let {
+            MediaPreparationProgress(it, Modifier.align(Alignment.BottomCenter))
+        }
+    }
+}
+
+/** A real byte count while downloading, then an activity bar while rendering. */
+@Composable internal fun MediaPreparationProgress(progress: Float, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.5f))) {
+        Text(L(if (progress >= 1f) "Rendering…" else "Downloading…"), color = Color.White,
+            style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+        if (progress >= 1f) LinearProgressIndicator(modifier = Modifier.fillMaxWidth().height(3.dp), color = Color.White, trackColor = Color.White.copy(alpha = 0.2f))
+        else LinearProgressIndicator(progress = { progress.coerceIn(0f,1f) }, modifier = Modifier.fillMaxWidth().height(3.dp), color = Color.White, trackColor = Color.White.copy(alpha = 0.2f))
     }
 }
 
@@ -594,9 +607,11 @@ private class GalleryPreloader(private val model: AppModel, private val scope: C
     private var retained = emptySet<File>()
 
     private fun key(item: DriveObject) = "${item.id}:${item.cid}:${item.size}"
+    private val progress = mutableStateMapOf<String, Float>()
+    fun progress(item: DriveObject): Float? = progress[key(item)]
     fun ready(item: DriveObject): PreparedMedia? = prepared[key(item)]
 
-    fun stop() { jobs.values.forEach { it.cancel() }; jobs.clear(); prepared.clear() }
+    fun stop() { jobs.values.forEach { it.cancel() }; jobs.clear(); prepared.clear(); progress.clear() }
 
     suspend fun load(item: DriveObject): PreparedMedia {
         val ready = ready(item)
@@ -627,6 +642,7 @@ private class GalleryPreloader(private val model: AppModel, private val scope: C
         val key = key(item)
         jobs[key]?.let { if (!it.isCompleted || key in prepared) return it }
         val task = scope.async<Result<PreparedMedia?>>(start = CoroutineStart.LAZY) {
+            progress[key] = if(cachedOnly) 1f else 0f
             try {
                 val held = identity ?: throw CancellationException("No identity")
                 if (model.identity?.scope != held.scope) throw CancellationException("Identity changed")
@@ -634,12 +650,21 @@ private class GalleryPreloader(private val model: AppModel, private val scope: C
                 val coverGeneration = CoverCache.generation
                 val started = android.os.SystemClock.elapsedRealtime()
                 var downloaded = started
+                var lastPercent = -1
                 val result = MediaReadPriority.read {
                     val file = if (cachedOnly) withContext(Dispatchers.IO) {
                         model.localCopyFile(held, item).takeIf { it.isFile && it.length() == item.size }
-                    } else model.localCopy(item, reportProgress = false)
+                    } else model.localCopy(item, reportProgress = false, progress = { received,total ->
+                        val next = if(total>0) (received.toDouble()/total).toFloat().coerceIn(0f,1f) else 0f
+                        val percent = (next * 100).toInt()
+                        if(percent != lastPercent) {
+                            lastPercent = percent
+                            withContext(Dispatchers.Main) { progress[key] = next }
+                        }
+                    })
                     if (file == null) return@read null
                     downloaded = android.os.SystemClock.elapsedRealtime()
+                    progress[key] = 1f
                     withContext(Dispatchers.IO) {
                         val bitmap = if (item.mime.startsWith("image/")) decodeGalleryImage(file) else null
                         ensureActive()
@@ -667,7 +692,7 @@ private class GalleryPreloader(private val model: AppModel, private val scope: C
             } catch (e: CancellationException) { throw e } catch (e: Exception) {
                 android.util.Log.w("LifeDrivePreload", "Media preparation failed: ${e.javaClass.simpleName}")
                 Result.failure(e)
-            }
+            } finally { progress.remove(key) }
         }
         jobs[key] = task
         task.start()
@@ -760,6 +785,7 @@ internal fun decodeGalleryImage(file: File): Bitmap? {
     val showActions by rememberUpdatedState(onLongClick)
     val mediaLoaded by rememberUpdatedState(onLoaded)
     var player by remember { mutableStateOf<StreamPlayer?>(null) }
+    var preparing by remember { mutableStateOf(true) }
     var visible by remember { mutableStateOf(true) }
     var playing by remember { mutableStateOf(false) }
     var position by remember { mutableIntStateOf(0) }; var duration by remember { mutableIntStateOf(0) }
@@ -768,7 +794,7 @@ internal fun decodeGalleryImage(file: File): Bitmap? {
     LaunchedEffect(player) { val p = player ?: return@LaunchedEffect; while (true) { playing = p.isPlaying(); duration = p.getDuration(); position = p.getCurrentPosition(); delay(250) } }
     LaunchedEffect(visible, playing, touched, dragging) { if (visible && playing && dragging == null) { delay(3000); visible = false } }
     Box(Modifier.fillMaxSize()) {
-        AndroidView(factory = { context -> StreamPlayer(context, model, item, poster, failure, onLoaded = { mediaLoaded() }).also { player = it } }, Modifier.fillMaxSize(), onRelease = { it.release() })
+        AndroidView(factory = { context -> StreamPlayer(context, model, item, poster, failure, onLoaded = { mediaLoaded() }, onPreparing = { preparing = it }).also { player = it } }, Modifier.fillMaxSize(), onRelease = { it.release() })
         Box(Modifier.matchParentSize().pointerInput(item.id) {
             detectTapGestures(onTap = { visible = !visible; touched++ }, onLongPress = { showActions(it) })
         }.semantics {
@@ -790,13 +816,14 @@ internal fun decodeGalleryImage(file: File): Bitmap? {
                 Text(clock(duration), color = Color.White, style = MaterialTheme.typography.labelMedium)
             }
         }
+        if(preparing) MediaPreparationProgress(1f, Modifier.align(Alignment.BottomCenter))
     }
 }
 private fun clock(ms: Int) = (ms / 1000).let { if (it >= 3600) "%d:%02d:%02d".format(it / 3600, it / 60 % 60, it % 60) else "%d:%02d".format(it / 60, it % 60) }
 
 /** Full-screen playback with bounded read-ahead and explicit preparation/buffering feedback. */
 private class StreamPlayer(context: Context, model: AppModel, item: DriveObject, poster: Bitmap?, failure: (String) -> Unit,
-                           onLoaded: () -> Unit) : FrameLayout(context) {
+                           onLoaded: () -> Unit, private val onPreparing: (Boolean) -> Unit) : FrameLayout(context) {
     private val player = MediaPlayer()
     private var ready = false
     private var released = false
@@ -890,7 +917,9 @@ private class StreamPlayer(context: Context, model: AppModel, item: DriveObject,
     // The poster is a still of the film, not progress, so the spinner shows
     // above it while the node's bytes are still arriving.
     private fun updateSpinner() {
-        spinner.visibility = if (!released && (preparing || (wantsPlayback && (buffering || reading || seeking)))) VISIBLE else GONE
+        val waiting = !released && (preparing || (wantsPlayback && (buffering || reading || seeking)))
+        spinner.visibility = if(waiting) VISIBLE else GONE
+        onPreparing(waiting)
     }
     private fun updateVideoSize(width: Int, height: Int) {
         if (width <= 0 || height <= 0 || (videoWidth == width && videoHeight == height)) return

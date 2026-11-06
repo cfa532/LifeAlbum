@@ -1616,7 +1616,8 @@
     "· used up": "· used up",
     "“{0}” is asking to use your drive. Approve only if it shows the match code {1}.": "“{0}” is asking to use your drive. Approve only if it shows the match code {1}.",
     "“{0}” wants to join. Confirm it with match code {1}.": "“{0}” wants to join. Confirm it with match code {1}.",
-    "← → to browse · Esc to close": "← → to browse · Esc to close"
+    "← → to browse · Esc to close": "← → to browse · Esc to close",
+    "Rendering…": "Rendering…"
   },
   "zh-Hans": {
     " Upload runs when LifeDrive opens.": "打开乐盘后开始上传。",
@@ -3235,7 +3236,8 @@
     "· used up": "· 已用完",
     "“{0}” is asking to use your drive. Approve only if it shows the match code {1}.": "“{0}”请求使用你的网盘。仅在它显示核对码 {1} 时批准。",
     "“{0}” wants to join. Confirm it with match code {1}.": "“{0}”请求加入。请用核对码 {1} 确认。",
-    "← → to browse · Esc to close": "← → 浏览 · Esc 关闭"
+    "← → to browse · Esc to close": "← → 浏览 · Esc 关闭",
+    "Rendering…": "正在渲染…"
   },
   "zh-Hant": {
     " Upload runs when LifeDrive opens.": "開啟樂盤後開始上傳。",
@@ -4854,7 +4856,8 @@
     "· used up": "· 已用完",
     "“{0}” is asking to use your drive. Approve only if it shows the match code {1}.": "「{0}」請求使用你的雲端硬碟。僅在它顯示核對碼 {1} 時核准。",
     "“{0}” wants to join. Confirm it with match code {1}.": "「{0}」請求加入。請用核對碼 {1} 確認。",
-    "← → to browse · Esc to close": "← → 瀏覽 · Esc 關閉"
+    "← → to browse · Esc to close": "← → 瀏覽 · Esc 關閉",
+    "Rendering…": "正在繪製…"
   },
   "ja": {
     " Upload runs when LifeDrive opens.": "LePanを開くとアップロードが始まります。",
@@ -6473,6 +6476,7 @@
     "· used up": "· 上限に到達",
     "“{0}” is asking to use your drive. Approve only if it shows the match code {1}.": "「{0}」がドライブへのアクセスを要求しています。確認コード {1} が表示されている場合のみ承認してください。",
     "“{0}” wants to join. Confirm it with match code {1}.": "「{0}」が参加を求めています。確認コード {1} で確認してください。",
-    "← → to browse · Esc to close": "← → で移動 · Escで閉じる"
+    "← → to browse · Esc to close": "← → で移動 · Escで閉じる",
+    "Rendering…": "描画中…"
   }
 }

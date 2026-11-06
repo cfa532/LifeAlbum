@@ -4,9 +4,10 @@
 // the template reads and writes the same refs and calls the same functions as before.
 import { inject } from "vue";
 import AvatarCropper from "../AvatarCropper.vue";
+import MediaDownloadProgress from "../MediaDownloadProgress.vue";
 import { Info, Download, MoreHorizontal, Link2, Move, Copy, Trash2, X, RefreshCw, FileVideo, FileIcon, FileAudio, ArrowLeft, ArrowRight, Upload, Check, ShieldCheck, Camera } from "lucide-vue-next";
 export default {
-  components: { AvatarCropper, Info, Download, MoreHorizontal, Link2, Move, Copy, Trash2, X, RefreshCw, FileVideo, FileIcon, FileAudio, ArrowLeft, ArrowRight, Upload, Check, ShieldCheck, Camera },
+  components: { MediaDownloadProgress, AvatarCropper, Info, Download, MoreHorizontal, Link2, Move, Copy, Trash2, X, RefreshCw, FileVideo, FileIcon, FileAudio, ArrowLeft, ArrowRight, Upload, Check, ShieldCheck, Camera },
   setup: () => inject<Record<string, unknown>>("lifedrive-app")!,
 };
 </script>
@@ -26,6 +27,7 @@ export default {
           <pre v-else-if="previewText!==null" class="preview-text">{{previewText}}</pre>
           <div v-else class="preview-placeholder" :class="[modalItem?.accent,fileVisualClass(modalItem?.name??'',modalItem?.kind??'file',modalItem?.mimeType)]" :data-file-badge="fileBadge(modalItem?.name??'',modalItem?.kind??'file',modalItem?.mimeType)"><component :is="fileIcon(modalItem?.name??'',modalItem?.kind??'file',modalItem?.mimeType)" :size="84"/><h3>{{modalItem?.name}}</h3><p v-if="modalItem?.demo">{{ t("This sample shows how the preview opens. Its original file bytes are not stored in the demo.") }}</p><p v-else>{{ t("This file type does not have a browser preview. You can download it to open it in another app.") }}</p><button v-if="modalItem" class="preview-download" @click="download(modalItem)"><Download :size="18"/>{{ t("Download file") }}</button></div>
           <div v-if="videoLoading&&!previewError&&modalItem?.kind==='video'&&(previewUrl||previewPoster(modalItem))" class="preview-video-loading" role="status" :aria-label="t(&quot;Loading video&quot;)"><RefreshCw class="preview-spinner" :size="32"/></div>
+          <MediaDownloadProgress v-if="mediaPreparing||videoLoading&&modalItem?.kind==='video'&&!previewError" :value="mediaPreparing?mediaProgress:1"/>
           <button v-if="previewItems.length>1" class="preview-nav preview-previous" :aria-label="t(&quot;Previous file&quot;)" @click="navigatePreview(-1)"><ArrowLeft :size="24"/></button><button v-if="previewItems.length>1" class="preview-nav preview-next" :aria-label="t(&quot;Next file&quot;)" @click="navigatePreview(1)"><ArrowRight :size="24"/></button>
         </div>
         <footer class="preview-footer"><span>{{ t("{0} of {1} in {2}", previewItems.findIndex(item=>item.id===modalItem?.id)+1, previewItems.length, modalItem?itemLocation(modalItem):t("Home")) }}</span><span>{{ t("← → to browse · Esc to close") }}</span></footer>
@@ -41,6 +43,7 @@ export default {
           <iframe v-else-if="backupPreview&&remoteMediaKind(backupPreview)==='pdf'" class="preview-pdf" :src="backupPreviewUrl" :title="backupPreview.display_name"></iframe>
           <div v-else class="preview-placeholder"><h3>{{backupPreview?.display_name}}</h3><p>{{ t("This file type does not have a browser preview. You can download it to open it in another app.") }}</p></div>
           <div v-if="videoLoading&&backupPreview&&remoteMediaKind(backupPreview)==='video'&&(backupPreviewUrl||backupPoster(backupPreview))" class="preview-video-loading" role="status" :aria-label="t(&quot;Loading video&quot;)"><RefreshCw class="preview-spinner" :size="32"/></div>
+          <MediaDownloadProgress v-if="mediaPreparing||videoLoading&&backupPreview&&remoteMediaKind(backupPreview)==='video'&&!previewError" :value="mediaPreparing?mediaProgress:1"/>
           <button v-if="backupPreviewItems.length>1" class="preview-nav preview-previous" :aria-label="t('Previous file')" @click="navigateBackupPreview(-1)"><ArrowLeft :size="24"/></button>
           <button v-if="backupPreviewItems.length>1" class="preview-nav preview-next" :aria-label="t('Next file')" @click="navigateBackupPreview(1)"><ArrowRight :size="24"/></button>
         </div>

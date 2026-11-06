@@ -919,7 +919,7 @@ class AppModel(val context: Context) {
     }
     /** Where a file's finished local copy is kept, whether or not it is there yet. */
     fun localCopyFile(held: Credential, item: DriveObject) = MediaLocalFiles.file(context, held, item)
-    suspend fun localCopy(item: DriveObject, reportProgress: Boolean = true): File = withContext(Dispatchers.IO) {
+    suspend fun localCopy(item: DriveObject, reportProgress: Boolean = true, progress: (suspend (Long, Long) -> Unit)? = null): File = withContext(Dispatchers.IO) {
         val cacheGeneration = MediaLocalFiles.generation
         val held = identity ?: error(L("Connect to your node first"))
         MediaLocalFiles.lock(held, item).withLock {
@@ -929,6 +929,7 @@ class AppModel(val context: Context) {
                 val partial = File(dir, ".download-${b64(randomBytes(8))}")
                 try {
                     DriveClient(context, held, item.area).download(item, partial) { done, total ->
+                        progress?.invoke(done,total)
                         if (reportProgress) withContext(Dispatchers.Main) { transfer = L("Downloading {0} · {1}%", item.name, percent(done, total)) }
                     }
                     check(store.load()?.scope == held.scope) { L("This file belongs to another identity") }

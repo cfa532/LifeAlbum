@@ -1615,5 +1615,6 @@
   "· used up": "· 已用完",
   "“{0}” is asking to use your drive. Approve only if it shows the match code {1}.": "“{0}”请求使用你的网盘。仅在它显示核对码 {1} 时批准。",
   "“{0}” wants to join. Confirm it with match code {1}.": "“{0}”请求加入。请用核对码 {1} 确认。",
-  "← → to browse · Esc to close": "← → 浏览 · Esc 关闭"
+  "← → to browse · Esc to close": "← → 浏览 · Esc 关闭",
+  "Rendering…": "正在渲染…"
 }

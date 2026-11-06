@@ -2971,6 +2971,7 @@ h1 {
 /* A shared video, picture or recording opened as the file itself, the way a
    browser shows a media file on its own: centred on black, filling the window. */
 .share-direct {
+  position: relative;
   display: grid;
   place-items: center;
   width: 100%;

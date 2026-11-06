@@ -118,17 +118,25 @@ import java.io.File
     var prepared by remember(entry.id) { mutableStateOf<Pair<File, Bitmap?>?>(null) }
     var failure by remember(entry.id) { mutableStateOf<String?>(null) }
     val streaming = entry.mime.startsWith("video/") || entry.mime.startsWith("audio/")
+    var preparing by remember(share,entry.id) { mutableStateOf(false) }
+    var streamPreparing by remember(share,entry.id) { mutableStateOf(true) }
+    val progress by remember(share,entry.id) { share.downloadProgress(entry) }.collectAsState()
+    val cover = remember(share,entry.id) { share.cover(entry) }
     LaunchedEffect(share, entry.id, active) {
         if (!active || streaming || prepared != null) return@LaunchedEffect
+        preparing=true
         try { prepared = withContext(Dispatchers.IO) { val file = share.original(entry); file to if (entry.mime.startsWith("image/")) decodeGalleryImage(file) else null } }
         catch (e: CancellationException) { throw e } catch (e: Exception) { failure = e.message }
+        finally { preparing=false }
     }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         if (failure != null) Text(failure.orEmpty(), color = Color.White, modifier = Modifier.padding(24.dp))
-        else if (streaming && active) AndroidView(factory = { SharedNativePlayer(it, share, entry) { message -> failure = message } }, modifier = Modifier.fillMaxSize(), onRelease = { it.close() })
+        else if (streaming && active) AndroidView(factory = { SharedNativePlayer(it, share, entry, failure = { message -> failure = message }, preparation = { streamPreparing = it }) }, modifier = Modifier.fillMaxSize(), onRelease = { it.close() })
+        else if (prepared == null && cover != null) Image(cover.asImageBitmap(),entry.name,Modifier.fillMaxSize(),contentScale=ContentScale.Fit)
         else if (prepared == null) CircularProgressIndicator(color = Color.White)
         else if (prepared?.second != null) ZoomableImage(entry, prepared!!.second!!, me.saket.telephoto.zoomable.rememberZoomableState(), {})
         else if (entry.mime == "application/pdf") PDFPreview(prepared!!.first)
         else Text(L("This file type does not have a preview."), color = Color.White)
+        if(active && failure==null && (preparing || streaming&&streamPreparing)) MediaPreparationProgress(if(streaming)1f else progress ?: 1f, Modifier.align(Alignment.BottomCenter))
     }
 }

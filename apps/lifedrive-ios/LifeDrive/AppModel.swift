@@ -1329,12 +1329,12 @@ final class AppModel: ObservableObject {
     /// The same copy, for a viewer already on screen that reports a failure
     /// itself: an alert raised behind a full-screen cover is never seen. A copy
     /// already here is returned without asking the node for bytes.
-    func cachedCopy(of object: DriveObject) async throws -> URL {
+    func cachedCopy(of object: DriveObject, progress: (@MainActor @Sendable (Int64, Int64) -> Void)? = nil) async throws -> URL {
         if let finished = await FileCache.shared.completedCopy(of: object) { return finished }
         guard let remote = await fileURL(for: object) else {
             throw HouseholdError(L("LifeDrive does not know where that file lives."))
         }
-        return try await FileCache.shared.localCopy(of: object, from: remote, nodeID: identity?.nodeID ?? "")
+        return try await FileCache.shared.localCopy(of: object, from: remote, nodeID: identity?.nodeID ?? "", progress: progress)
     }
 
     /// A stable export copy, independent of preview-cache eviction.

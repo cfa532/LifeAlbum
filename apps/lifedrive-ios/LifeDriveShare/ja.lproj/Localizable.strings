@@ -912,6 +912,7 @@
 "Rename could not be completed on LifeDrive." = "LePanで名前を変更できませんでした。";
 "Rename device" = "デバイス名を変更";
 "Rename item" = "項目の名前を変更";
+"Rendering…" = "描画中…";
 "Request files" = "ファイルをリクエスト";
 "Request files here" = "ここにファイルをリクエスト";
 "Request files into {0}" = "{0} にファイルをリクエスト";

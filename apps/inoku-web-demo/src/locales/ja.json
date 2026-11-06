@@ -1615,5 +1615,6 @@
   "· used up": "· 上限に到達",
   "“{0}” is asking to use your drive. Approve only if it shows the match code {1}.": "「{0}」がドライブへのアクセスを要求しています。確認コード {1} が表示されている場合のみ承認してください。",
   "“{0}” wants to join. Confirm it with match code {1}.": "「{0}」が参加を求めています。確認コード {1} で確認してください。",
-  "← → to browse · Esc to close": "← → で移動 · Escで閉じる"
+  "← → to browse · Esc to close": "← → で移動 · Escで閉じる",
+  "Rendering…": "描画中…"
 }

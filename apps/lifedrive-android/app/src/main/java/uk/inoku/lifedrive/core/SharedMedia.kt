@@ -4,6 +4,8 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import org.json.JSONObject
@@ -101,17 +103,20 @@ class SharedMedia(val context: Context, val origin: String, val token: String, p
     }
     fun cover(item: DriveObject): Bitmap? = covers.get(item.path + item.cid)
     fun keepCover(item: DriveObject, bitmap: Bitmap) { covers.put(item.path + item.cid, bitmap) }
+    private val progress = java.util.concurrent.ConcurrentHashMap<String, MutableStateFlow<Float?>>()
+    fun downloadProgress(item: DriveObject): StateFlow<Float?> = progress.getOrPut(item.id) { MutableStateFlow(null) }
     suspend fun original(item: DriveObject): File {
         val task = synchronized(jobs) {
             jobs[item.id]?.takeIf { !it.isCancelled && (!it.isCompleted || fileFor(item).isFile) } ?: scope.async(start = CoroutineStart.LAZY) {
-                permits.withPermit {
+                val state=progress.getOrPut(item.id) { MutableStateFlow(null) };state.value=0f
+                try { permits.withPermit {
                     check(item.size in 0..128L * 1024 * 1024) { L("This file is too large to preview.") }
                     val file = fileFor(item)
                     val partial = File.createTempFile(".shared-", ".partial", directory)
                     try {
                         partial.outputStream().use { output ->
                             var offset = 0L
-                            while (offset < item.size) { ensureActive(); val bytes = read(item, offset, minOf(4 * 1024 * 1024L, item.size - offset).toInt()); output.write(bytes); offset += bytes.size }
+                            while (offset < item.size) { ensureActive(); val bytes = read(item, offset, minOf(4 * 1024 * 1024L, item.size - offset).toInt()); output.write(bytes); offset += bytes.size;state.value=if(item.size>0)(offset.toDouble()/item.size).toFloat() else 1f }
                         }
                         if (network) check(call("stat", mapOf("path" to item.path)).optString("version") == item.cid) { L("The file changed. Refresh the folder and download again.") }
                         ensureActive()
@@ -125,7 +130,7 @@ class SharedMedia(val context: Context, val origin: String, val token: String, p
                         }
                         file
                     } finally { partial.delete() }
-                }
+                } } finally { state.value=null }
             }.also { jobs[item.id] = it; it.start() }
         }
         synchronized(jobs) { waiters[task] = (waiters[task] ?: 0) + 1 }

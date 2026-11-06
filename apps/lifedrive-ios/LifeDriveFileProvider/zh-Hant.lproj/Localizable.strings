@@ -912,6 +912,7 @@
 "Rename could not be completed on LifeDrive." = "無法在樂盤上完成重新命名。";
 "Rename device" = "重新命名裝置";
 "Rename item" = "重新命名項目";
+"Rendering…" = "正在繪製…";
 "Request files" = "請求檔案";
 "Request files here" = "在此接收檔案";
 "Request files into {0}" = "向 {0} 請求檔案";

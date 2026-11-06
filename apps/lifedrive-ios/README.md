@@ -28,6 +28,11 @@ download. Opening a file starts its original download or media stream.
 Neighboring gallery pages may warm previews or reuse existing local originals,
 but do not download unopened files.
 
+Full-screen photos keep their preview visible with a bottom progress bar while
+the original downloads. The indicator changes to “Rendering…” during decoding
+and disappears when the image is ready. Streaming media uses an activity bar
+while preparing or buffering. Closing the viewer or a failure ends the indicator.
+
 ## Pairing defaults
 
 Setup, including after forgetting a device, prefills the user name with English

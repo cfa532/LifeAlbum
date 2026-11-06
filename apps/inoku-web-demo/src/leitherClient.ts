@@ -1,3 +1,4 @@
+import { mediaResponseBlob, type DownloadProgress } from "./mediaDownload";
 import { t } from "./i18n";
 import { NodeTransportError, nodeResponded, nodeRequest } from "./nodeConnection";
 import hprose from "hprose-html5";
@@ -765,10 +766,10 @@ export async function fileContentUrl(object: RemoteObject, area: StorageArea = "
   return householdFile(object.path, area);
 }
 
-export async function readFromLeither(object: RemoteObject, area: StorageArea = "files", signal?: AbortSignal): Promise<Blob> {
+export async function readFromLeither(object: RemoteObject, area: StorageArea = "files", signal?: AbortSignal, progress?: DownloadProgress): Promise<Blob> {
   const response = await fetchNodeFile(await fileContentUrl(object, area), signal);
   if (!response.ok) throw new Error(`lifedrive.file.read_failed:${response.status}`);
-  const blob = await response.blob();
+  const blob = await mediaResponseBlob(response, object.plaintext_size, progress);
   if (blob.size !== object.plaintext_size) throw new Error("lifedrive.file.incomplete_read");
   return object.media_type ? blob.slice(0, blob.size, object.media_type) : blob;
 }

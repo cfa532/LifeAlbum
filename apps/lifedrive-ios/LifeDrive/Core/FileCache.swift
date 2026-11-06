@@ -26,7 +26,7 @@ actor FileCache {
     }()
 
     /// Returns the cached copy, downloading it only if it is not already here.
-    func localCopy(of object: DriveObject, from remote: URL, nodeID: String, retaining: [DriveObject] = []) async throws -> URL {
+    func localCopy(of object: DriveObject, from remote: URL, nodeID: String, retaining: [DriveObject] = [], progress: (@MainActor @Sendable (Int64, Int64) -> Void)? = nil) async throws -> URL {
         try Task.checkCancellation()
         let scope = HouseholdStore.cacheKey("media")
         let expectedGeneration = generation
@@ -40,8 +40,10 @@ actor FileCache {
         }
         try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(),
                                                 withIntermediateDirectories: true)
+        if let progress { await progress(0, object.size) }
+        let observer = progress.map { FileDownloadObserver(size: object.size, progress: $0) }
         let (downloaded, response) = try await NodeConnection.shared.request(node: nodeID, readOnly: true) {
-            try await HouseholdStore.transport(for: remote).download(for: URLRequest(url: remote, cachePolicy: .reloadIgnoringLocalCacheData))
+            try await HouseholdStore.transport(for: remote).download(for: URLRequest(url: remote, cachePolicy: .reloadIgnoringLocalCacheData), delegate: observer)
         }
         defer { try? FileManager.default.removeItem(at: downloaded) }
         try Task.checkCancellation()
@@ -49,6 +51,7 @@ actor FileCache {
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else { throw HouseholdError(L("File access was refused.")) }
         let attributes = try FileManager.default.attributesOfItem(atPath: downloaded.path)
         guard (attributes[.size] as? NSNumber)?.int64Value == object.size else { throw HouseholdError(L("The download was incomplete.")) }
+        if let progress { await progress(object.size, object.size) }
         try? FileManager.default.removeItem(at: destination)
         try FileManager.default.moveItem(at: downloaded, to: destination)
         touch(destination)
@@ -213,4 +216,25 @@ actor FileCache {
             at: root, includingPropertiesForKeys: nil, options: .skipsHiddenFiles) else { return 0 }
         return entries.reduce(0) { $0 + directorySize($1) }
     }
+}
+
+/// Observe the existing download task without replacing its session or TLS policy.
+private final class FileDownloadObserver: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
+    private let size: Int64
+    private let progress: @MainActor @Sendable (Int64, Int64) -> Void
+    private let lock = NSLock()
+    private var lastUpdate: TimeInterval = 0
+    init(size: Int64, progress: @escaping @MainActor @Sendable (Int64, Int64) -> Void) {
+        self.size = size; self.progress = progress
+    }
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64,
+                    totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
+        let total = size > 0 ? size : totalBytesExpectedToWrite
+        let now = Date.timeIntervalSinceReferenceDate
+        lock.lock()
+        if now - lastUpdate < 0.08 && (total <= 0 || totalBytesWritten < total) { lock.unlock(); return }
+        lastUpdate = now; lock.unlock()
+        Task { @MainActor [progress] in progress(totalBytesWritten, total) }
+    }
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {}
 }

@@ -1,6 +1,21 @@
 import AVKit
 import SwiftUI
 
+/// Byte progress becomes an activity indicator while the complete image decodes.
+struct MediaPreparationProgress: View {
+    let progress: Double?
+    private var rendering: Bool { (progress ?? 0) >= 1 }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(L(rendering ? "Rendering…" : "Downloading…"))
+                .font(.caption).padding(.horizontal, 12)
+            ProgressView(value: rendering ? nil : progress).progressViewStyle(.linear).tint(.white)
+        }
+        .foregroundStyle(.white).padding(.top, 8).background(.black.opacity(0.5))
+        .allowsHitTesting(false)
+    }
+}
+
 struct NetworkEntryThumbnail: View {
     let source: NetworkMediaSource
     @ObservedObject var store: NetworkPreviewStore
@@ -55,13 +70,14 @@ private struct NetworkProgressivePhoto: View {
             }
             VStack {
                 Spacer()
-                if active && loading && (image != nil || cover != nil) { ProgressView(value: progress).tint(.white).padding().background(.black.opacity(0.6)) }
+                if active && loading { MediaPreparationProgress(progress: progress) }
                 if !error.isEmpty { Text(error).foregroundStyle(.white).padding().background(.black.opacity(0.7)) }
             }
         }.clipped()
         .task(id: active) {
             guard active, !complete else { return }
             loading = true
+            progress = 0
             error = ""
             defer { loading = false }
             do {
@@ -74,13 +90,13 @@ private struct NetworkProgressivePhoto: View {
                     // One read carries as much as the node allows: a 7 MB photo is one trip, not fifteen.
                     let part = try await source.read(offset: offset, count: NetworkReadLimit.value)
                     offset += Int64(part.count)
+                    progress = Double(offset) / Double(source.entry.size)
                     let next = await decoder.append(part, final: offset == source.entry.size, pixels: 4096)
                     try Task.checkCancellation()
                     if offset == source.entry.size && next == nil {
                         throw HouseholdError(L("This picture could not be loaded from your node."))
                     }
                     if let next { image = next }
-                    progress = Double(offset) / Double(source.entry.size)
                 }
                 if image == nil { throw HouseholdError(L("This picture could not be loaded from your node.")) }
                 complete = true
@@ -106,6 +122,9 @@ private struct NetworkStreamingVideo: View {
             }
             if active && loading { ProgressView().tint(.white).controlSize(.large).allowsHitTesting(false) }
             if !error.isEmpty { Text(error).foregroundStyle(.white).multilineTextAlignment(.center).padding().background(.black.opacity(0.8)) }
+        }
+        .overlay(alignment: .bottom) {
+            if active && loading && error.isEmpty { MediaPreparationProgress(progress: 1) }
         }
         .task(id: active) {
             guard active else { return }

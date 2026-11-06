@@ -1773,6 +1773,8 @@ private struct ImageScreen: View {
     @State private var full: UIImage?
     @State private var loading = true
     @State private var cover: UIImage?
+    @State private var downloadProgress: Double? = 0
+    @State private var preparationID = UUID()
 
     private var loadRequest: ImageLoadRequest { ImageLoadRequest(active: active, cacheRevision: cacheRevision) }
     // Keep the displayed derivative until the full image can replace it.
@@ -1786,20 +1788,28 @@ private struct ImageScreen: View {
                 ProgressView().controlSize(.large).tint(.white)
             }
         }
+        .overlay(alignment: .bottom) {
+            if active && loading && full == nil { MediaPreparationProgress(progress: downloadProgress) }
+        }
         .task(id: loadRequest) {
             guard full == nil, let identity = model.identity?.cacheIdentity else { return }
-            loading = true
-            defer { loading = false }
+            let requestID = UUID(); preparationID = requestID
+            loading = true; downloadProgress = 0
+            defer { if preparationID == requestID { loading = false } }
             let file: URL
             do {
                 if let cached = await FileCache.shared.completedCopy(of: object) {
-                    file = cached
+                    file = cached; downloadProgress = 1
                 } else {
                     let fallback = await ThumbnailStore.shared.readyCover(for: object)
                     try Task.checkCancellation()
                     cover = fallback
                     guard active else { return }
-                    file = try await model.cachedCopy(of: object)
+                    file = try await model.cachedCopy(of: object, progress: { received, total in
+                        guard preparationID == requestID, active else { return }
+                        downloadProgress = total > 0 ? max(downloadProgress ?? 0, min(1, Double(received) / Double(total))) : nil
+                    })
+                    downloadProgress = 1
                 }
                 try Task.checkCancellation()
             } catch {
@@ -1977,6 +1987,9 @@ private struct VideoPlayerScreen: View {
                         .allowsHitTesting(false)
                 }
             }
+        }
+        .overlay(alignment: .bottom) {
+            if active && buffering && !failed { MediaPreparationProgress(progress: 1) }
         }
         .task(id: active) {
             guard active else { return }

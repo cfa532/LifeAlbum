@@ -13,7 +13,7 @@ import { savedThumbnail, keepThumbnail } from "./thumbnailStorage";
 import { deleteFileBlob, getFileBlob, LIFEDRIVE_APP_ID, loadDriveState, putFileBlob, saveDriveState } from "./driveStorage";
 import { forgetHousehold, isNodeId, linkedNodeId, needsPlainHTTP, nodeUrl, startNodeDownload } from "./leitherRuntime";
 import { browserImageBlob, needsImageConversion } from "./imagePreview";
-import { CancelledUpload, confirmUploadCancellation, type UploadCancellationTicket, type UploadCancellationResult, fetchNodeFile, copyBackupToFiles, copyOnLeither, createShareOnLeither, driveDownloadUrl, fileContentUrl, uploadOverLink, openShare as resolveShareToken, openShareOnNode, shareContentUrl, createFolderOnLeither, getLeitherHealth, getNodeName, getOwnerProfile, getStorageSettings, LEITHER_NODE_URL, listLeitherObjects, isWeChatBackupEnabled, searchLeither, listLeitherTrash, listSharesOnLeither, moveOnLeither, pinSharedFile, purgeOnLeither, readFromLeither, restoreOnLeither, revokeShareOnLeither, setOwnerProfile, setStorageMax, trashOnLeither, videoPoster, fileThumbnail, type RemoteObject, type ShareRecordRemote, type StorageArea, type StorageSettings, uploadProfileAvatar, uploadToLeither, randomId, listPendingDeliveries, acceptPendingDelivery, rejectPendingDelivery, type PendingDelivery } from "./leitherClient";
+import { CancelledUpload, confirmUploadCancellation, type UploadCancellationTicket, type UploadCancellationResult, fetchNodeFile, copyBackupToFiles, copyOnLeither, createShareOnLeither, driveDownloadUrl, fileContentUrl, uploadOverLink, openShare as resolveShareToken, openShareOnNode, shareContentUrl, createFolderOnLeither, getLeitherHealth, getNodeName, getOwnerProfile, getStorageSettings, LEITHER_NODE_URL, listLeitherObjects, isWeChatBackupEnabled, searchLeither, listLeitherTrash, listSharesOnLeither, moveOnLeither, pinSharedFile, purgeOnLeither, readFromLeither, restoreOnLeither, revokeShareOnLeither, setOwnerProfile, setStorageMax, trashOnLeither, fileThumbnail, type RemoteObject, type ShareRecordRemote, type StorageArea, type StorageSettings, uploadProfileAvatar, uploadToLeither, randomId, listPendingDeliveries, acceptPendingDelivery, rejectPendingDelivery, type PendingDelivery } from "./leitherClient";
 import { beginBrowserPairing, finishBrowserPairing, forgetHouseholdDevice, householdBinding, householdCall, loadHousehold, HouseholdSessionEnded, householdGeneration, householdScope, ContentChanged, startNodeConnection, type HouseholdBinding } from "./householdClient";
 import { finishOpenTrace, traceStep } from "./openTrace";
 import { defaultBrowserName } from "./browserName";
@@ -30,6 +30,7 @@ import brandIcon from "./assets/ledrive-icon.png?inline";
 const lazyFailed={render:()=>h("p",{class:"capacity-error",role:"alert"},t("This part of LifeDrive could not be loaded. Check your connection and try again."))};
 const lazy=(loader:()=>Promise<unknown>)=>defineAsyncComponent({loader:loader as never,errorComponent:lazyFailed,delay:0});
 const SharedFolder=lazy(()=>import("./SharedFolder.vue"));
+const SharedImage=lazy(()=>import("./SharedImage.vue"));
 const LiveNetworkShare=lazy(()=>import("./LiveNetworkShare.vue"));
 const NetworkDrives=lazy(()=>import("./NetworkDrives.vue"));
 const SearchView=lazy(()=>import("./views/SearchView.vue"));
@@ -181,13 +182,6 @@ const profileFileInput=ref<HTMLInputElement|null>(null);
 const driveDropActive=ref(false);let driveDragDepth=0;
 const fileInput=ref<HTMLInputElement|null>(null), linkUploadInput=ref<HTMLInputElement|null>(null), linkFolderInput=ref<HTMLInputElement|null>(null), searchInput=ref<HTMLInputElement|null>(null), thumbnailUrls=ref<Record<string,string>>({}), thumbnailSources:Record<string,string>={},previewUrl=ref(""), previewText=ref<string|null>(null), previewLoading=ref(false), previewError=ref(""), videoLoading=ref(false); let toastTimer:number|undefined, itemClickTimer:number|undefined, thumbnailRun=0;
 const previewRun=ref(0);
-let previewPreload:AbortController|undefined,previewPreloadStarted=false;
-// Which way the viewer is paging (1 forward, -1 back), so the photos preloaded are the ones about to be shown.
-let previewDirection=1;
-// At most the current file and the next two originals; blobs are reused by the
-// actual viewer, including video, rather than relying on the HTTP range cache.
-const previewCache=new Map<string,Blob>();
-type PreviewSource={key:string;load:(signal:AbortSignal)=>Promise<Blob|null>};
 
 const nav=computed(()=>[
   {id:"files" as View,label:t("Files"),icon:Files},{id:"synced" as View,label:t("Synced devices"),icon:Layers},{id:"network" as View,label:t("Network drives"),icon:HardDrive},
@@ -285,7 +279,7 @@ watch(modal,(next,previous)=>{
     if(previous==="preview")releasePreviewUrl();else releaseBackupPreviewUrl();
   }
 },{flush:"sync"});
-watch(authState,state=>{if(state!=="authenticated"){stopPreviewWork();previewCache.clear()}},{flush:"sync"});
+watch(authState,state=>{if(state!=="authenticated"){stopPreviewWork()}},{flush:"sync"});
 watch(folderId,()=>clearSelection());
 watch([query,searchContents,activeView],()=>void searchFileContents());
 watch([query,searchContents],()=>{if(activeView.value==="search")void loadSearchListing()});
@@ -358,80 +352,14 @@ function doubleClickItem(item:Item){
 function activate(item:Item){item.kind==="folder"?openFolder(item):openPreview(item)}
 function releasePreviewUrl(){if(previewUrl.value){releaseObjectUrl(previewUrl.value);previewUrl.value=""}previewText.value=null;previewError.value=""}
 function releaseBackupPreviewUrl(){releaseObjectUrl(backupPreviewUrl.value);backupPreviewUrl.value=""}
-function stopPreviewWork(){previewRun.value++;previewPreload?.abort();previewPreload=undefined;previewPreloadStarted=false}
+function stopPreviewWork(){previewRun.value++}
 // Only display URLs are converted; downloads and synced originals keep their bytes.
 async function displayContentUrl(object:RemoteObject,area:StorageArea="files",requireRanges=false){
   if(!needsImageConversion(object.display_name,object.media_type))return fileContentUrl(object,area,requireRanges);
   return URL.createObjectURL(await browserImageBlob(await readFromLeither(object,area),object.display_name));
 }
-function remotePreviewSource(object:RemoteObject,area:StorageArea):PreviewSource{
-  return {
-    key:JSON.stringify([householdScope(),householdGeneration(),area,object.path,object.content_id||object.modified_at,object.plaintext_size]),
-    load:async signal=>{
-      const url=await fileContentUrl(object,area);
-      if(signal.aborted)return null;
-      const response=await fetch(url,{credentials:"omit",signal});
-      if(!response.ok)throw new Error("preview.preload_failed");
-      const blob=await response.blob();
-      if(blob.size!==Number(object.plaintext_size))throw new Error("preview.incomplete_read");
-      return browserImageBlob(object.media_type?blob.slice(0,blob.size,object.media_type):blob,object.display_name);
-    },
-  };
-}
-function itemPreviewSource(item:Item):PreviewSource{
-  const remote=item.remoteId?remoteObjects.value[item.remoteId]:undefined;
-  if(remote)return remotePreviewSource(remote,"files");
-  return {key:JSON.stringify([householdScope(),householdGeneration(),"local",item.id,item.blobId]),load:async()=>{const blob=item.blobId?await getFileBlob(item.blobId):null;return blob?browserImageBlob(blob,item.name):null}};
-}
-// The next two photos or videos the viewer will reach in the direction they are paging. Paging wraps
-// from the last item to the first, so the window does too.
-function mediaAhead<T>(listing:T[],index:number,isMedia:(item:T)=>boolean):T[]{
-  const ahead:T[]=[];
-  for(let step=1;step<listing.length&&ahead.length<2;step++){
-    const candidate=listing[((index+previewDirection*step)%listing.length+listing.length)%listing.length]!;
-    if(isMedia(candidate))ahead.push(candidate);
-  }
-  return ahead;
-}
-function previewWindow():PreviewSource[]{
-  if(modal.value==="preview"&&modalItem.value){
-    const current=modalItem.value,index=previewItems.value.findIndex(item=>item.id===current.id);
-    const next=index<0?[]:mediaAhead(previewItems.value,index,item=>item.kind==="image"||item.kind==="video");
-    return [current,...next].map(itemPreviewSource);
-  }
-  if(modal.value==="backupPreview"&&backupPreview.value){
-    const current=backupPreview.value,index=backupPreviewItems.value.findIndex(item=>item.path===current.path);
-    const next=index<0?[]:mediaAhead(backupPreviewItems.value,index,item=>["image","video"].includes(remoteMediaKind(item)));
-    return [current,...next].map(item=>remotePreviewSource(item,"backups"));
-  }
-  return [];
-}
-function trimPreviewCache(){const keep=new Set(previewWindow().map(source=>source.key));for(const key of previewCache.keys())if(!keep.has(key))previewCache.delete(key)}
-async function preloadNextMedia(run:number){
-  if(run!==previewRun.value||previewPreloadStarted)return;
-  previewPreloadStarted=true;
-  trimPreviewCache();
-  const scope=householdScope(),generation=householdGeneration(),controller=new AbortController();
-  previewPreload=controller;
-  for(const source of previewWindow().slice(1)){
-    if(controller.signal.aborted||run!==previewRun.value)return;
-    if(previewCache.has(source.key))continue;
-    // Give an unavailable neighbor a deadline without stopping the second one.
-    const request=new AbortController(),cancel=()=>request.abort();
-    controller.signal.addEventListener("abort",cancel,{once:true});
-    const timeout=window.setTimeout(cancel,45000);
-    try{
-      const blob=await source.load(request.signal);
-      if(request.signal.aborted||run!==previewRun.value||scope!==householdScope()||generation!==householdGeneration())continue;
-      if(blob)previewCache.set(source.key,blob);
-    }catch{/* Speculative failures must never interrupt the displayed media. */}
-    finally{clearTimeout(timeout);controller.signal.removeEventListener("abort",cancel)}
-  }
-}
-function previewMediaLoaded(event:Event){
-  const media=event.currentTarget as HTMLMediaElement|HTMLImageElement;
-  const url=modal.value==="preview"?previewUrl.value:modal.value==="backupPreview"?backupPreviewUrl.value:"";
-  if(url&&media.currentSrc===url&&media.dataset.previewRun===String(previewRun.value))void preloadNextMedia(previewRun.value);
+function thumbnailKey(object:RemoteObject,area:StorageArea){
+  return JSON.stringify([householdScope(),householdGeneration(),area,object.path,object.content_id||object.modified_at,object.plaintext_size]);
 }
 function isTextFile(item:Item){return Boolean(item.mimeType?.toLowerCase().startsWith("text/")||/\.(txt|md|markdown|json|csv|log|xml|yaml|yml)$/i.test(item.name))}
 // What a cover was made from: the file's content ID, so a replaced file gets a
@@ -448,7 +376,7 @@ async function refreshThumbnails(){
   const visible=thumbnailItems.value.filter(item=>["image","video"].includes(item.kind)&&!item.trashedAt&&item.remoteId&&remoteObjects.value[item.remoteId]&&
     !(thumbnailUrls.value[item.id]&&thumbnailSources[item.id]===thumbnailSource(item)));
   for(const item of visible)thumbnailSources[item.id]=thumbnailSource(item);
-  const keys=new Map(visible.map(item=>[item.id,remotePreviewSource(remoteObjects.value[item.remoteId!],"files").key]));
+  const keys=new Map(visible.map(item=>[item.id,thumbnailKey(remoteObjects.value[item.remoteId!],"files")]));
   const restored=new Set<string>();
   for(const item of visible){
     const blob=await savedThumbnail(keys.get(item.id)!);
@@ -460,7 +388,6 @@ async function refreshThumbnails(){
   // embedded preview where it has one (a RAW's too). The node answers "pending" while it
   // makes one; ask again after the delay it names, a few rounds, while this page of covers
   // is still the one shown.
-  const decodeHere:Item[]=[];
   let waiting=visible.filter(item=>!restored.has(item.id));
   for(let round=0;round<4&&waiting.length;round++){
     const still:Item[]=[];let delay=3;
@@ -470,19 +397,13 @@ async function refreshThumbnails(){
         if(run!==thumbnailRun)return;
         if(cover.status==="ready"){releaseObjectUrl(thumbnailUrls.value[item.id]??"");thumbnailUrls.value[item.id]=cover.url;void keepThumbnail(keys.get(item.id)!,cover.url)}
         else if(cover.status==="pending"){still.push(item);delay=Math.max(delay,cover.retryAfter)}
-        else if(item.kind==="image")decodeHere.push(item);
-      }catch{if(item.kind==="image")decodeHere.push(item)}
+      }catch{/* the file icon stays; browsing never reads the original */}
     }));
     if(run!==thumbnailRun)return;
     waiting=still;
     if(waiting.length&&round<3)await new Promise(resolve=>window.setTimeout(resolve,Math.min(30,delay)*1000));
   }
-  // Only a photo the node could not draw is read whole and decoded in the browser. A video's
-  // cover is never made by downloading the video here.
-  for(const item of [...decodeHere,...waiting.filter(item=>item.kind==="image")]){
-    if(run!==thumbnailRun)return;
-    try{const url=await displayContentUrl(remoteObjects.value[item.remoteId!]);if(run!==thumbnailRun){releaseObjectUrl(url);return}releaseObjectUrl(thumbnailUrls.value[item.id]??"");thumbnailUrls.value[item.id]=url;void keepThumbnail(keys.get(item.id)!,url)}catch{/* the file icon stays */}
-  }
+
 }
 function releaseObjectUrl(url:string){if(url.startsWith("blob:"))URL.revokeObjectURL(url)}
 // Resolves once the browser holds the whole picture, so swapping it in for the
@@ -504,13 +425,10 @@ function mediaUnavailable(event:Event){
 function previewPoster(item:Item|null|undefined){return item&&["image","video"].includes(item.kind)?thumbnailUrls.value[item.id]??"":""}
 async function openPreview(item:Item,direction=1){
   if(item.kind==="folder")return openFolder(item);
-  previewDirection=direction;
   selected.value=null;menuId.value=null;modalItemId.value=item.id;releasePreviewUrl();previewLoading.value=true;videoLoading.value=item.kind==="video";modal.value="preview";
-  stopPreviewWork();trimPreviewCache();
+  stopPreviewWork();
   const run=previewRun.value,current=()=>run===previewRun.value&&modal.value==="preview"&&modalItemId.value===item.id;
   try{
-    const cached=previewCache.get(itemPreviewSource(item).key);
-    if(cached){previewUrl.value=URL.createObjectURL(cached);return}
     // Stream remote media so large videos can start and seek immediately.
     // If preparing that URL fails, a recent upload may still be stored locally.
     const remote=item.remoteId?remoteObjects.value[item.remoteId]:undefined;
@@ -520,7 +438,7 @@ async function openPreview(item:Item,direction=1){
         const url=await displayContentUrl(remote,"files",item.kind==="video");
         if(!current()){releaseObjectUrl(url);return}
         try{if(item.kind==="image")await loadImage(url)}catch(error){releaseObjectUrl(url);throw error}
-        if(current()){previewUrl.value=url;if(item.kind==="image")void preloadNextMedia(run)}else releaseObjectUrl(url)
+        if(current()){previewUrl.value=url}else releaseObjectUrl(url)
       }catch(error){
         if(!current())return;
         const blob=item.blobId?await getFileBlob(item.blobId):null;
@@ -765,7 +683,7 @@ async function reopenPairing(){
 function reconcileContentReset(){
   fileClipboard.value=null;filesContextMenu.value=null;
   const scope=householdScope(),generation=householdGeneration();if(!scope||(scope===cacheScope&&generation===cacheGeneration))return;
-  stopPreviewWork();previewCache.clear();
+  stopPreviewWork();
   const known=new Set(recovered.value.map(item=>item.id));
   for(const item of items.value)if(item.blobId&&!known.has(item.id))recovered.value.push({...item,remoteId:undefined,parentId:null,trashedAt:null,trashPath:undefined,protected:false,detail:t("Saved in this browser before the drive changed")});
   items.value=[];shares.value=[];remoteObjects.value={};sharedLinks.value=[];pendingDeliveries.value=[];
@@ -1687,47 +1605,38 @@ async function openSynced(path:string,title=syncedTitle.value){
   }catch{if(run===syncedRun)syncedError.value=t("This backup folder could not be loaded.")}
   finally{if(run===syncedRun)syncedListing.value=false}
 }
-// The same covers as Files: HEIC photos get a browser-readable copy; video covers are drawn by
-// the node, asked again a few rounds while it answers "pending".
+// Photos and videos use the same node-generated derivatives as Files.
 async function loadSyncedThumbnails(run:number,objects=syncedObjects.value){
-  const media=objects.filter(object=>!syncedThumbs.value[object.path]&&["image","video"].includes(remoteMediaKind(object)));
-  for(const object of media.filter(object=>remoteMediaKind(object)==="image")){
-    if(run!==syncedRun)return;
-    try{const url=await displayContentUrl(object,"backups");if(run!==syncedRun){releaseObjectUrl(url);return}syncedThumbs.value[object.path]=url}catch{/* the file icon stays */}
-  }
-  let waiting=media.filter(object=>remoteMediaKind(object)==="video");
+  let waiting=objects.filter(object=>!syncedThumbs.value[object.path]&&["image","video"].includes(remoteMediaKind(object)));
   for(let round=0;round<4&&waiting.length;round++){
     const still:RemoteObject[]=[];let delay=3;
-    for(const object of waiting){
-      if(run!==syncedRun)return;
+    await Promise.all(waiting.map(async object=>{
       try{
-        const poster=await videoPoster(object,"backups");
+        const cover=await fileThumbnail(object,"backups");
         if(run!==syncedRun)return;
-        if(poster.status==="ready"&&poster.bytes)syncedThumbs.value[object.path]=`data:${poster.media_type||"image/jpeg"};base64,${poster.bytes}`;
-        else if(poster.status==="pending"){still.push(object);delay=Math.max(delay,Number(poster.retry_after)||3)}
-      }catch{/* the video icon stays */}
-    }
+        if(cover.status==="ready")syncedThumbs.value[object.path]=cover.url;
+        else if(cover.status==="pending"){still.push(object);delay=Math.max(delay,cover.retryAfter)}
+      }catch{/* the file icon stays; browsing never reads the original */}
+    }));
+    if(run!==syncedRun)return;
     waiting=still;
-    if(waiting.length)await new Promise(resolve=>window.setTimeout(resolve,Math.min(30,delay)*1000));
+    if(waiting.length&&round<3)await new Promise(resolve=>window.setTimeout(resolve,Math.min(30,delay)*1000));
   }
 }
 // A backup's cover, to show the moment its preview opens.
 function backupPoster(object:RemoteObject|null){return object&&["image","video"].includes(remoteMediaKind(object))?syncedThumbs.value[object.path]??"":""}
 async function openBackupObject(object:RemoteObject,direction=1){
   if(object.kind==="folder")return openSynced(object.path);
-  previewDirection=direction;
   backupPreview.value=object;releaseBackupPreviewUrl();previewError.value="";videoLoading.value=remoteMediaKind(object)==="video";modal.value="backupPreview";
-  stopPreviewWork();trimPreviewCache();
+  stopPreviewWork();
   const run=previewRun.value,current=()=>run===previewRun.value&&modal.value==="backupPreview"&&backupPreview.value?.path===object.path;
-  const cached=previewCache.get(remotePreviewSource(object,"backups").key);
-  if(cached){backupPreviewUrl.value=URL.createObjectURL(cached);return}
   // With a cover the preview stays open on it, and a failed load is a notice.
   try{
     if(nodeConnection.value==="offline")void checkNode();
     const url=await displayContentUrl(object,"backups",remoteMediaKind(object)==="video");
     if(!current()){releaseObjectUrl(url);return}
     try{if(remoteMediaKind(object)==="image")await loadImage(url)}catch(error){releaseObjectUrl(url);throw error}
-    if(current()){backupPreviewUrl.value=url;if(remoteMediaKind(object)==="image")void preloadNextMedia(run)}else releaseObjectUrl(url)
+    if(current()){backupPreviewUrl.value=url}else releaseObjectUrl(url)
   }catch{if(!current())return;videoLoading.value=false;previewError.value=backupPoster(object)?t("The full picture could not be loaded from LifeDrive."):t("This backup could not be opened.")}
 }
 async function downloadBackup(object:RemoteObject){
@@ -1933,7 +1842,7 @@ onMounted(()=>{
   addEventListener("keydown",keydown);addEventListener("hashchange",openSharedItem);addEventListener("beforeunload",warnBeforeUnload);document.addEventListener("visibilitychange",retryPendingCancellations);retryPendingCancellations();
   void openSharedItem();
   if(!shareVisit.value){void loadInstalledVersion();void loadOfficialVersion();void bootstrapOwner()}
-});onBeforeUnmount(()=>{stopPreviewWork();previewCache.clear();releaseBackupPreviewUrl();stopNodeConnection();removeEventListener("lifedrive-node-recovered",nodeRecovered);removeEventListener("lifedrive-content-reset",contentResetEvent);thumbnailRun++;contentSearchRun++;stopPairing();removeEventListener("keydown",keydown);removeEventListener("hashchange",openSharedItem);removeEventListener("beforeunload",warnBeforeUnload);document.removeEventListener("visibilitychange",retryPendingCancellations);if(toastTimer)clearTimeout(toastTimer);if(itemClickTimer)clearTimeout(itemClickTimer);releasePreviewUrl();for(const url of [...Object.values(thumbnailUrls.value),...Object.values(syncedThumbs.value)])releaseObjectUrl(url)});
+});onBeforeUnmount(()=>{stopPreviewWork();releaseBackupPreviewUrl();stopNodeConnection();removeEventListener("lifedrive-node-recovered",nodeRecovered);removeEventListener("lifedrive-content-reset",contentResetEvent);thumbnailRun++;contentSearchRun++;stopPairing();removeEventListener("keydown",keydown);removeEventListener("hashchange",openSharedItem);removeEventListener("beforeunload",warnBeforeUnload);document.removeEventListener("visibilitychange",retryPendingCancellations);if(toastTimer)clearTimeout(toastTimer);if(itemClickTimer)clearTimeout(itemClickTimer);releasePreviewUrl();for(const url of [...Object.values(thumbnailUrls.value),...Object.values(syncedThumbs.value)])releaseObjectUrl(url)});
 
 // The lazily loaded views (src/views) draw with this app's state. Refs are unwrapped by the view's
 // setup, so a template reads and writes them as it did here; plain `let` bindings go through accessors.
@@ -1952,7 +1861,7 @@ provide("lifedrive-app", {
   nav, navigatePreview, nodeId, nodeName, nodeUrl, notify, copyEntries, onDrop, onFileInput, onProfileAvatar, openBackupObject, openFolder,
   networkShareItem, openMove, openPreview, openReceivedLink, openRename, openRequestFiles, openShare, openSynced, openSyncedArchive,
   ownerMid, ownerSession, pairedBinding, pendingBusy, pendingDeliveries, pendingDevices, pendingFiles,
-  previewDetails, previewError, previewItems, previewLoading, previewMediaLoaded, previewPoster, previewRun,
+  previewDetails, previewError, previewItems, previewLoading, previewPoster, previewRun,
   previewText, previewUrl, profile, profileAvatarDataUrl, profileAvatarError, profileBio, profileDisplayName,
   applyProfileCrop, profileCropSource, profileDraftInitials, profileFileInput, profileSaveError, profileSavePending, profileSaving, protectionFilter,
   purgeBackup, query, receiveLiveUrl, receiveBusy, receiveError, receiveNeedsPassword, receivePassword, receivePinned,
@@ -1977,6 +1886,7 @@ provide("lifedrive-app", {
        nowhere to go, and offering one only lands them on the pairing gate. -->
   <div v-if="shareVisit&&sharedDirect" class="share-direct">
     <video v-if="sharedDirect==='video'" :src="sharedVisitor?.url" controls autoplay playsinline></video>
+    <SharedImage v-else-if="sharedDirect==='image'&&sharedVisitor&&needsImageConversion(sharedVisitor.name)" :key="activeShareToken" :token="activeShareToken" :password="linkUploadPassword" :name="sharedVisitor.name" :url="sharedVisitor.url"/>
     <img v-else-if="sharedDirect==='image'" :src="sharedVisitor?.url" :alt="sharedVisitor?.name"/>
     <audio v-else :src="sharedVisitor?.url" controls autoplay></audio>
   </div>

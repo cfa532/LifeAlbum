@@ -18,6 +18,16 @@ for the household browser flow. The Synced browser build from `05c0a73` is
 installed in the paired iPhone 17 simulator; see its
 [verification record](../../docs/LIFEDRIVE_SYNC_BROWSER_SIMULATOR_2026-09-10.md).
 
+## Media browsing
+
+Files, backups, network drives and shared links show cached or node-generated
+previews in lists and grids. An unavailable preview leaves the file icon;
+browsing never downloads an original to generate a cover. Copies already on the
+phone and Photos-library thumbnails may still supply covers without a network
+download. Opening a file starts its original download or media stream.
+Neighboring gallery pages may warm previews or reuse existing local originals,
+but do not download unopened files.
+
 ## Pairing defaults
 
 Setup, including after forgetting a device, prefills the user name with English
@@ -193,15 +203,12 @@ cache. Metadata survives relaunch in protected Caches storage, bounded to 128
 snapshots / 32 MiB on disk and 24 folders / 40,000 entries in memory. Empty folders
 are cache hits too. Media bytes still require their normal authorized reads.
 
-Rows show image/video/document previews using the same cover rendering as Files.
-Folders always use the standard folder icon. Image covers share Files’ complete
-embedded-JPEG decoder and the same node thumbnail request (`NodeThumbnail`); incomplete
-image prefixes are never cached as covers. Unsupported items retain file-type icons.
-Visible preview work is limited to two requests. The node creates the 320-pixel
-derivative with FFmpeg, reading SMB ranges through a private loopback bridge, and stores
-it on disk, so each file is slow at most once. Only a format the node cannot decode is
-downloaded whole (up to 128 MiB) and decoded on the phone. No original movie is
-downloaded for a thumbnail.
+Rows show image/video previews using the same cover rendering as Files.
+Folders and unsupported items retain their file-type icons. Image and video
+covers use the same batched node thumbnail request (`NodeThumbnail`). The node
+creates and caches the 320-pixel derivative from bounded source reads, including
+embedded RAW previews. No original is downloaded to the phone for a list or grid
+cover, even when the node cannot generate one.
 
 Network media uses the same fullscreen gallery, native pager, photo zoom view,
 video controls, auto-hiding file information, long-press actions, and swipe-down
@@ -305,31 +312,20 @@ does not wait for decoding. The link is removed after decoding and abandoned
 links are cleaned on launch. Only the small JPEG preview is retained. Manual
 uploads and previously downloaded files can also supply local previews.
 
-While browsing, visible rows have priority. The current sorted/search result
-window prefetches up to eight neighboring media files within four items of a
-visible row, after a 300 ms scroll debounce. Leaving the screen, changing the
-window or account, and app backgrounding cancel speculative work. Two remote
-requests can run together, with at most one video so images have a slot. During
-backup, one visible preview can run; speculative work waits. iOS 18+ uses actual
-scroll visibility, rather than treating every materialized lazy row as visible.
+While browsing, the current sorted/search window may warm up to eight nearby
+media previews after a 300 ms scroll debounce. Leaving the screen, changing the
+window or account, and app backgrounding cancel speculative work. Speculative
+previews wait during backup. iOS 18+ uses actual scroll visibility rather than
+treating every materialized lazy row as visible.
 
-Remote previews use direct CID ranges of at most 512 KiB (signed reads for
-pending ingress or legacy files). Images first
-extract a complete EXIF thumbnail when present. A visible image without one is
-read into a temporary file and decoded at thumbnail size. A completed original
-is retained in the bounded file cache; incomplete reads are removed. This fixes the 0.7.24 two-megabyte cutoff and partial
-ImageIO decodes being cached as blank/incomplete previews. The v3 cache namespace
-regenerates those older derivatives. Speculative neighbors remain capped at
-512 KiB. Videos use an AVFoundation resource loader with a 2 MiB visible budget,
-512 KiB speculative budget and an eight-second deadline; no whole-video fallback.
-A photo whose first 64 KiB hold no embedded thumbnail asks the node for its thumbnail
-(the same `video_poster` answer, made once on first view and kept) before any larger
-read; only a format the node cannot decode is downloaded whole and decoded here, and a
-node still making it is awaited using `retry_after`. A video first asks the node for its
-shared ffmpeg poster (`video_poster`, the only source Android and the browser use), which downloads no video bytes and also covers
-indexes or first frames beyond that budget and MKV/WebM/AVI. The AVFoundation read
-runs only when the node has no poster; a poster still pending is awaited using the
-node's `retry_after`.
+Remote image and video covers request only the node's small derivative through
+`thumbnails` / `video_poster`. Pending results retry after the node's requested
+delay; unavailable or failed results retain an icon. There is no remote-range or
+whole-original fallback for covers. Existing local files may supply a derivative
+without a network download. Full originals are fetched or streamed only after
+the user opens the file; adjacent gallery pages do not start original downloads.
+The v3 cache namespace still excludes earlier incomplete ImageIO derivatives.
+
 September 12 simulator validation covered 21 media checks, eight comparisons
 against complete images, preview requests with the backup flag active, malformed
 EXIF inputs, and temporary-file cleanup. See the

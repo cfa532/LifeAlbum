@@ -8,7 +8,7 @@ enum NodeThumbnail: Sendable {
     case ready(Data)
     /// The node is making it. Ask again after this many seconds.
     case pending(retryAfter: TimeInterval)
-    /// The node cannot make this one (format, no FFmpeg, backing off): use the phone's own decoder.
+    /// The node cannot make this one. Browsing keeps an icon and never downloads an original.
     case unavailable
 
     /// Reads a `video_poster` or `network.preview` reply; both carry `status`, `bytes` and `media_type`.

@@ -66,7 +66,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.sync.withLock
 import me.saket.telephoto.zoomable.zoomable
 import uk.inoku.lifedrive.core.*
 import uk.inoku.lifedrive.platform.*
@@ -112,29 +111,20 @@ import kotlin.math.abs
     }
 }
 
-/**
- * Fetches covers the way iOS's ThumbnailStore does, so a folder with many files
- * does not start a download for every tile at once: at most two remote covers
- * at a time (one while uploads run), one video poster at a time, a failed
- * cover is not asked for again for a minute, and speculative neighbors wait
- * until no visible tile and no upload needs the lane.
- */
+/** List and grid covers use local derivatives or the node's preview, never remote originals. */
 object Covers {
     private val lock = Any()
-    private var active = 0
-    private var videos = 0
-    private var visibleRequests = 0
     private val loading = mutableSetOf<String>()
     private val retries = mutableMapOf<String, Long>()
 
     fun kind(item: DriveObject) = !item.folder && (item.mime.startsWith("image/") || item.mime.startsWith("video/"))
 
     suspend fun load(model: AppModel, item: DriveObject, prefetch: Boolean): Bitmap? {
-        val cacheGeneration = CoverCache.generation
         if (!kind(item)) return null
         val held = model.identity ?: return null
+        val cacheGeneration = CoverCache.generation
         withContext(Dispatchers.IO) { CoverCache.load(model.context, held.scope, item) }?.let { return it }
-        // Reuse a complete original even when an earlier node request is in retry backoff.
+        // A copy already on the phone costs no network transfer.
         if (item.mime.startsWith("image/")) {
             val local = withContext(Dispatchers.IO) {
                 model.localCopyFile(held, item).takeIf { it.isFile && it.length() == item.size }?.let(::decodedCover)
@@ -144,82 +134,37 @@ object Covers {
                 return local
             }
         }
+        if (prefetch && model.uploadsRunning) return null
         val key = "${held.scope}:${item.area}:${item.readPath}:${item.cid}"
-        val video = item.mime.startsWith("video/")
-        // A shared-drive cover the node cannot make is not asked for again this session.
-        if (item.network && NetworkMedia.isUnavailable(key)) return null
         synchronized(lock) {
             if (key in loading || (retries[key] ?: 0L) > System.currentTimeMillis()) return null
             loading += key
-            if (!prefetch) visibleRequests++
         }
-        var claimed = false
-        var nodeTried = false
         try {
-            if (!prefetch) {
-                // A visible tile asks the node, batched with its neighbours, before it waits for
-                // a download lane: the answer is one small reply, not a transfer.
-                val attempt = try { nodeCover(DriveClient(model.context, held, item.area), item) }
-                    catch (e: CancellationException) { throw e }
-                    catch (_: Exception) { synchronized(lock) { retries[key] = System.currentTimeMillis() + 60_000 }; return null }
-                attempt.bitmap?.let { cover ->
-                    if (model.identity?.scope != held.scope) return null
-                    CoverCache.save(model.context, held.scope, item, cover, expectedGeneration = cacheGeneration)
-                    return cover
+            val thumbnail = DriveClient(model.context, held, item.area).nodeThumbnail(item)
+            currentCoroutineContext().ensureActive()
+            if (model.identity?.scope != held.scope || cacheGeneration != CoverCache.generation) return null
+            val cover = when (thumbnail) {
+                is NodeThumbnail.Ready -> withContext(Dispatchers.IO) { decodeNodeThumbnail(thumbnail.bytes) }
+                is NodeThumbnail.Pending -> {
+                    synchronized(lock) { retries[key] = System.currentTimeMillis() + thumbnail.retryAfter * 1000L }
+                    return null
                 }
-                if (attempt.pending) return null
-                // A video has no other source.
-                if (video) { if (item.network) NetworkMedia.markUnavailable(key); return null }
-                nodeTried = true
-            }
-            while (true) {
-                synchronized(lock) {
-                    val busy = active >= (if (model.uploadsRunning) 1 else 4) || (video && videos >= 1) ||
-                        (prefetch && (model.uploadsRunning || visibleRequests > 0))
-                    if (!busy) { active++; if (video) videos++; claimed = true }
+                NodeThumbnail.Unavailable -> {
+                    synchronized(lock) { retries[key] = System.currentTimeMillis() + 300_000 }
+                    return null
                 }
-                if (claimed) break
-                delay(100)
             }
-            return withContext(Dispatchers.IO) {
-                CoverCache.load(model.context, held.scope, item)?.let { return@withContext it }
-                var failed = false
-                val cover = try { fetch(model, held, item, prefetch, nodeTried) } catch (e: CancellationException) { throw e } catch (_: Exception) {
-                    failed = true
-                    if (!prefetch) synchronized(lock) { retries[key] = System.currentTimeMillis() + 60_000 }
-                    null
-                }
-                ensureActive()
-                if (cover == null || model.identity?.scope != held.scope) {
-                    if (cover == null && !failed && item.network) NetworkMedia.markUnavailable(key)
-                    return@withContext null
-                }
-                CoverCache.save(model.context, held.scope, item, cover, expectedGeneration = cacheGeneration)
-                cover
+            if (cover != null && model.identity?.scope == held.scope) {
+                withContext(Dispatchers.IO) { CoverCache.save(model.context, held.scope, item, cover, expectedGeneration = cacheGeneration) }
             }
-        } finally {
-            synchronized(lock) {
-                loading -= key
-                if (!prefetch) visibleRequests--
-                if (claimed) { active--; if (video) videos-- }
-            }
-        }
+            return cover
+        } catch (e: CancellationException) { throw e }
+        catch (_: Exception) {
+            synchronized(lock) { retries[key] = System.currentTimeMillis() + 60_000 }
+            return null
+        } finally { synchronized(lock) { loading -= key } }
     }
-
-    /** A thumbnail the node has not made yet returns null without counting as a failure. */
-    private suspend fun fetch(model: AppModel, held: Credential, item: DriveObject, prefetch: Boolean, nodeTried: Boolean): Bitmap? {
-        val c = DriveClient(model.context, held, item.area)
-        if (item.mime.startsWith("video/")) return nodeCover(c, item).bitmap
-        return imageCover(model, held, c, item, prefetch, nodeTried)
-    }
-}
-
-/** The step every file source shares: ask the node. A null bitmap with [pending] set means ask again; otherwise the phone decodes it itself. */
-internal class CoverAttempt(val bitmap: Bitmap?, val pending: Boolean = false)
-internal suspend fun nodeCover(client: DriveClient, item: DriveObject): CoverAttempt = when (val thumbnail = client.nodeThumbnail(item)) {
-    is NodeThumbnail.Ready -> CoverAttempt(decodeNodeThumbnail(thumbnail.bytes))
-    is NodeThumbnail.Pending -> CoverAttempt(null, pending = true)
-    NodeThumbnail.Unavailable -> CoverAttempt(null)
 }
 
 /**
@@ -258,61 +203,6 @@ private const val CoverWash = 0.06f
 }
 
 /** The largest original the phone downloads to make a cover itself, after the node could not. */
-private const val COVER_FALLBACK_LIMIT = 128L * 1024 * 1024
-
-/**
- * A photo cover, for personal files and shared drives alike: the node's thumbnail,
- * made once on first view and kept (it uses the original's embedded preview when
- * there is one). Only a format the node cannot decode is read here: the embedded
- * EXIF thumbnail from the first bytes, then the whole original. A truncated JPEG decodes without error
- * into a partly blank picture, so a prefix is never decoded as the image.
- */
-private suspend fun imageCover(model: AppModel, held: Credential, client: DriveClient, item: DriveObject, prefetch: Boolean, nodeTried: Boolean = false): Bitmap? {
-    if (item.size <= 0) return null
-    val target = model.localCopyFile(held, item)
-    if (target.isFile && target.length() == item.size) {
-        target.setLastModified(System.currentTimeMillis())
-        return decodedCover(target)
-    }
-    // The node first: a stored thumbnail costs one small reply, and the node reads the
-    // original's embedded preview itself. Only a format it cannot decode is read here.
-    if (!nodeTried) {
-        val attempt = nodeCover(client, item)
-        attempt.bitmap?.let { return it }
-        if (attempt.pending) return null
-    }
-    val read = client.ranges(item)
-    // Small photos need one read. Larger camera originals usually contain an
-    // EXIF thumbnail in their first 64 KiB.
-    val first = if (item.size <= 256 * 1024) item.size else 64L * 1024
-    val prefix = read(0, first.toInt())
-    if (first == item.size) return wholeCover(model, held, item, target, prefix)
-    exifThumbnail(prefix)?.let { return it }
-    if (item.size > COVER_FALLBACK_LIMIT || (prefetch && item.size > 512 * 1024)) return null
-    // Kept as the download, so opening the picture reuses it.
-    return decodedCover(model.localCopy(item, reportProgress = false))
-}
-
-/** A photo small enough to have been read whole: decode it, and keep it for the viewer when its identity is stable. */
-private suspend fun wholeCover(model: AppModel, held: Credential, item: DriveObject, target: File, bytes: ByteArray): Bitmap? {
-    val cacheGeneration = MediaLocalFiles.generation
-    return MediaLocalFiles.lock(held, item).withLock {
-        target.parentFile!!.mkdirs()
-        val temporary = File.createTempFile(".preview-", null, target.parentFile)
-        try {
-            temporary.writeBytes(bytes)
-            val cover = decodedCover(temporary) ?: return@withLock null
-            currentCoroutineContext().ensureActive()
-            if (model.identity?.scope != held.scope || cacheGeneration != MediaLocalFiles.generation) return@withLock null
-            if (item.network || validContentID(item.cid)) {
-                check(temporary.renameTo(target)) { L("Could not keep the preview's original") }
-                if (item.network) NetworkContentCache.wrote(model.context, item.size) else MediaLocalFiles.prune(model.context, held, target)
-            }
-            cover
-        } finally { temporary.delete() }
-    }
-}
-
 private fun embeddedFileImage(file: File): Bitmap? = runCatching {
     val exif = android.media.ExifInterface(file.path)
     exif.thumbnailBitmap?.let { oriented(it, exif.getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1)) }
@@ -791,7 +681,7 @@ private class GalleryPreloader(private val model: AppModel, private val scope: C
         // Only the page on screen reads from a network drive; its neighbours never start a download.
         val upcoming = items.asSequence().drop(index + 1).filter { Covers.kind(it) && !it.network }.take(2).toList()
         // Keep the images just viewed decoded, and warm older originals from
-        // disk as the user swipes back. Only the next two may start downloads.
+        // disk as the user swipes back. Unopened pages never start downloads.
         val previous = items.subList(0, index).asReversed().asSequence().filter { Covers.kind(it) && !it.network }.take(2).toList()
         val window = previous + current + upcoming
         val wanted = window.map(::key).toSet()
@@ -800,8 +690,8 @@ private class GalleryPreloader(private val model: AppModel, private val scope: C
         retained = window.map { model.localCopyFile(held, it) }.toSet()
         previous.filter { it.mime.startsWith("image/") }.forEach { start(it, cachedOnly = true) }
         if (loadedItem != current.id) return
-        // Two independent jobs: a large video or failed neighbor cannot hold up the other.
-        upcoming.forEach { start(it) }
+        // Neighbors may reuse disk copies; only the selected page downloads an original.
+        upcoming.filter { it.mime.startsWith("image/") }.forEach { start(it, cachedOnly = true) }
     }
 }
 

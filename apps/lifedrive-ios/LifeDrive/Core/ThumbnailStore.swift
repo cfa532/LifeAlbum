@@ -2,9 +2,8 @@ import AVFoundation
 import ImageIO
 import Photos
 import UIKit
-import UniformTypeIdentifiers
 
-/// Small derivatives and downloaded original ranges use the shared disk policy.
+/// Small derivatives use the shared disk policy; browsing never downloads originals.
 actor ThumbnailStore {
     static let shared = ThumbnailStore()
     private static let pixelSize: CGFloat = 160
@@ -13,9 +12,6 @@ actor ThumbnailStore {
     private var generation = 0
     private var loading: Set<String> = []
     private var retries: [String: Date] = [:]
-    private var activeDownloads = 0
-    private var activeVideos = 0
-    private var visibleRequests = 0
     private var transfersActive = false
     private struct LocalJob: Sendable {
         let generation: Int
@@ -85,9 +81,6 @@ actor ThumbnailStore {
         }
         try FileManager.default.createDirectory(at: diskRoot, withIntermediateDirectories: true)
     }
-
-    func remotePreviewsAllowed(prefetch: Bool = false) -> Bool { !prefetch || !transfersActive }
-
     init(directory: URL? = nil) {
         diskRoot = directory ?? FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("lifedrive-covers", isDirectory: true)
@@ -162,143 +155,42 @@ actor ThumbnailStore {
         return nil
     }
 
+    /// Browsing reads only an existing local copy or a node-generated derivative.
+    /// An unsupported or failed preview keeps the file icon; it never downloads an original.
     func thumbnail(for object: DriveObject, at url: URL?, client: DriveClient? = nil, prefetch: Bool = false) async -> UIImage? {
         let expectedGeneration = generation
         if let cached = readyCover(for: object) { return cached }
-        guard ["image", "video"].contains(object.previewKind) else { return nil }
+        guard ["image", "video"].contains(object.previewKind), !Task.isCancelled else { return nil }
         let key = cacheKey(for: object)
         if localKeys.contains(key) { return nil }
         guard !loading.contains(key), url?.isFileURL == true || (retries[key] ?? .distantPast) <= Date() else { return nil }
+        if prefetch && transfersActive { return nil }
         loading.insert(key)
         defer { loading.remove(key) }
         let image: UIImage?
-        var retryDelay: TimeInterval = 60
         if let url, url.isFileURL {
             image = await Self.preview(at: url, kind: object.previewKind)
         } else {
-            // Keep one foreground preview lane available during uploads.
-            // Only speculative neighbors wait for the backup pass to finish.
-            if !prefetch { visibleRequests += 1 }
-            defer { if !prefetch { visibleRequests -= 1 } }
-            let isVideo = object.previewKind == "video"
-            // A visible cover asks the node first, batched with the others on screen, before it
-            // waits for a download slot: the answer is one small reply, not a transfer. A failed
-            // request retries later; it never turns into a download.
-            var nodeTried = false
-            if !prefetch, let client {
-                do {
-                    switch try await client.nodeThumbnail(for: object) {
-                    case .ready(let data):
-                        if let poster = Self.imagePreview(in: data), expectedGeneration == generation {
-                            save(poster, key: key)
-                            return poster
-                        }
-                    case .pending(let wait):
-                        retries[key] = Date().addingTimeInterval(wait)
-                        return nil
-                    case .unavailable: break
-                    }
-                } catch {
-                    if !Task.isCancelled { retries[key] = Date().addingTimeInterval(60) }
-                    return nil
-                }
-                nodeTried = true
-            }
-            while activeDownloads >= (transfersActive ? 1 : 4) || (isVideo && activeVideos >= 1) || (prefetch && (transfersActive || visibleRequests > 0)) {
-                do { try await Task.sleep(for: .milliseconds(100)) } catch { return nil }
-            }
-            if let cached = readyCover(for: object) { return cached }
-            guard !Task.isCancelled, expectedGeneration == generation, let client else { return nil }
-            activeDownloads += 1
-            if isVideo { activeVideos += 1 }
-            defer { activeDownloads -= 1; if isVideo { activeVideos -= 1 } }
-            if object.previewKind == "image" {
-                let remote = await remoteImage(of: object, client: client, prefetch: prefetch, nodeTried: nodeTried)
-                image = remote.image
-                if let wait = remote.retryAfter { retryDelay = wait }
-            } else {
-                // The node's ffmpeg poster covers what a 2 MiB AVFoundation read
-                // cannot: an index or first frame beyond the budget, and MKV/WebM/AVI.
-                // Android and the browser use only this poster. A poster the node is
-                // still making is awaited, not replaced by a second download.
-                let node = nodeTried ? (image: nil as UIImage?, pending: false, retryAfter: 300.0) : await Self.nodeThumbnail(of: object, client: client)
-                if let poster = node.image {
-                    image = poster
-                } else if node.pending {
-                    image = nil
-                    retryDelay = node.retryAfter
-                } else {
-                    image = await Self.partialVideo(of: object, client: client, byteLimit: prefetch ? 512 * 1024 : 2 * 1024 * 1024, prefetch: prefetch)
-                }
-            }
-        }
-        guard expectedGeneration == generation else { return nil }
-        guard let image, !Task.isCancelled else {
-            if !Task.isCancelled && !prefetch { retries[key] = Date().addingTimeInterval(retryDelay) }
-            return nil
-        }
-        save(image, key: key)
-        return image
-    }
-
-    /// A cover for a photo: the node's thumbnail, made once on first view and kept (it
-    /// uses the original's embedded preview when there is one). Only when the node cannot
-    /// decode the format are the embedded preview and then the whole original read here. `retryAfter` is set when
-    /// the node is still making it.
-    private func remoteImage(of object: DriveObject, client: DriveClient, prefetch: Bool, nodeTried: Bool) async -> (image: UIImage?, retryAfter: TimeInterval?) {
-        let expectedGeneration = generation
-        guard object.size > 0 else { return (nil, nil) }
-        if let cached = await FileCache.shared.completedCopy(of: object) {
-            return (await Self.preview(at: cached, kind: "image"), nil)
-        }
-        let expectedScope = HouseholdStore.cacheKey("media")
-        // The node first: a stored thumbnail costs one small reply, and the node reads
-        // the original's embedded preview itself. A failed request retries later; it never
-        // turns into a whole-file download.
-        if !nodeTried {
+            guard let client else { return nil }
             do {
                 switch try await client.nodeThumbnail(for: object) {
-                case .ready(let data): if let image = Self.imagePreview(in: data) { return (image, nil) }
-                case .pending(let wait): return (nil, wait)
-                case .unavailable: break
+                case .ready(let data): image = Self.imagePreview(in: data)
+                case .pending(let delay):
+                    if expectedGeneration == generation { retries[key] = Date().addingTimeInterval(delay) }
+                    return nil
+                case .unavailable:
+                    if expectedGeneration == generation { retries[key] = Date().addingTimeInterval(300) }
+                    return nil
                 }
-            } catch { return (nil, Task.isCancelled ? nil : 60) }
-        }
-        // A JPEG/PNG/HEIC is not guaranteed to contain an embedded thumbnail.
-        // For visible photos, finish a temporary original when necessary, then
-        // decode a small derivative and retain the complete original for opening.
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("lifedrive-preview-\(UUID())", isDirectory: true)
-        let file = directory.appendingPathComponent("image")
-        defer { try? FileManager.default.removeItem(at: directory) }
-        do { try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true) }
-        catch { return (nil, nil) }
-        guard FileManager.default.createFile(atPath: file.path, contents: nil),
-              let handle = try? FileHandle(forWritingTo: file) else { return (nil, nil) }
-        defer { try? handle.close() }
-        var prefix = Data()
-        var offset: Int64 = 0
-        let limit = prefetch ? min(object.size, 512 * 1024) : object.size
-        while offset < limit && !Task.isCancelled && (!prefetch || !transfersActive) {
-            // A small first request finds embedded previews quickly: a JPEG's
-            // EXIF thumbnail sits in APP1, which the format caps at 64 KB (on
-            // 29 of 30 camera photos measured it ended 14-53 KB in). Larger
-            // subsequent ranges avoid a signed round trip for every 128 KiB.
-            let count = min(offset == 0 ? 64 * 1024 : 512 * 1024, limit - offset)
-            guard let part = try? await DownloadedContentCache.shared.fileRange(object, client: client, offset: offset, count: Int(count)),
-                  !part.isEmpty, part.count <= Int(count) else { return (nil, nil) }
-            do { try handle.write(contentsOf: part) } catch { return (nil, nil) }
-            offset += Int64(part.count)
-            if prefix.count < 1024 * 1024 {
-                prefix.append(part)
-                if let image = Self.embeddedImage(in: prefix) { return (image, nil) }
+            } catch {
+                if !Task.isCancelled, expectedGeneration == generation { retries[key] = Date().addingTimeInterval(60) }
+                return nil
             }
         }
-        guard offset == object.size, !Task.isCancelled else { return (nil, nil) }
-        let image = await Self.preview(at: file, kind: "image")
-        if image != nil, !Task.isCancelled, expectedGeneration == generation, DriveClient.validSharedCID(object.contentID) {
-            await FileCache.shared.adopt(file, as: object, expectedScope: expectedScope)
-        }
-        return (image, nil)
+        guard expectedGeneration == generation, !Task.isCancelled else { return nil }
+        guard let image else { retries[key] = Date().addingTimeInterval(60); return nil }
+        save(image, key: key)
+        return image
     }
 
     /// A prefix may contain a complete EXIF preview, but decoding the prefix
@@ -330,23 +222,6 @@ actor ThumbnailStore {
                 kCGImageSourceShouldCacheImmediately: true,
               ] as CFDictionary) else { return nil }
         return UIImage(cgImage: pixels)
-    }
-
-    private nonisolated static func nodeThumbnail(of object: DriveObject, client: DriveClient) async -> (image: UIImage?, pending: Bool, retryAfter: TimeInterval) {
-        guard let reply = try? await client.nodeThumbnail(for: object) else { return (nil, false, 60) }
-        switch reply {
-        case .ready(let data): return (imagePreview(in: data), false, 60)
-        case .pending(let wait): return (nil, true, wait)
-        case .unavailable: return (nil, false, 300)
-        }
-    }
-
-    private nonisolated static func partialVideo(of object: DriveObject, client: DriveClient, byteLimit: Int, prefetch: Bool) async -> UIImage? {
-        let loader = PreviewResourceLoader(object: object, client: client, byteLimit: byteLimit, prefetch: prefetch)
-        let asset = AVURLAsset(url: URL(string: "lifedrive-preview://media/" + UUID().uuidString)!)
-        asset.resourceLoader.setDelegate(loader, queue: loader.queue)
-        defer { loader.cancel() }
-        return await videoFrame(asset: asset)
     }
 
     nonisolated static func preview(at url: URL, kind: String) async -> UIImage? {
@@ -382,97 +257,6 @@ actor ThumbnailStore {
                   !Task.isCancelled else { return nil }
             return UIImage(cgImage: image)
         } onCancel: { generator.cancelAllCGImageGeneration() }
-    }
-}
-
-/// AVFoundation chooses the needed header/sample ranges. Charge every fetched
-/// byte to one small budget; never allow its "all data to end" request to
-/// download the whole movie. Fetched ranges remain reusable in the disk cache.
-private actor PreviewRangeBudget {
-    let client: DriveClient
-    let object: DriveObject
-    let prefetch: Bool
-    private var remaining: Int
-
-    init(object: DriveObject, client: DriveClient, byteLimit: Int, prefetch: Bool) {
-        self.object = object; self.client = client; remaining = byteLimit; self.prefetch = prefetch
-    }
-
-    func read(offset: Int64, count: Int) async throws -> Data {
-        try Task.checkCancellation()
-        guard await ThumbnailStore.shared.remotePreviewsAllowed(prefetch: prefetch) else { throw CancellationError() }
-        guard offset >= 0, offset < object.size, remaining > 0 else { throw CancellationError() }
-        let length = min(count, remaining, 256 * 1024, Int(min(object.size - offset, Int64(Int.max))))
-        guard length > 0 else { throw CancellationError() }
-        remaining -= length
-        let data = try await DownloadedContentCache.shared.fileRange(object, client: client, offset: offset, count: length)
-        guard !data.isEmpty, data.count <= length else { throw CancellationError() }
-        return data
-    }
-}
-
-private final class PreviewResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unchecked Sendable {
-    let queue = DispatchQueue(label: "LifeDrive.preview-ranges", qos: .utility)
-    private let object: DriveObject
-    private let budget: PreviewRangeBudget
-    private var work: [ObjectIdentifier: Task<Void, Never>] = [:]
-    private var cancelled = false
-
-    init(object: DriveObject, client: DriveClient, byteLimit: Int, prefetch: Bool) {
-        self.object = object
-        budget = PreviewRangeBudget(object: object, client: client, byteLimit: byteLimit, prefetch: prefetch)
-    }
-
-    func resourceLoader(_ resourceLoader: AVAssetResourceLoader, shouldWaitForLoadingOfRequestedResource request: AVAssetResourceLoadingRequest) -> Bool {
-        guard !cancelled else { request.finishLoading(with: CancellationError()); return false }
-        if let info = request.contentInformationRequest {
-            info.contentLength = object.size
-            info.isByteRangeAccessSupported = true
-            info.contentType = (UTType(mimeType: object.mediaType) ?? UTType(filenameExtension: (object.displayName as NSString).pathExtension) ?? .movie).identifier
-        }
-        guard let dataRequest = request.dataRequest else { request.finishLoading(); return true }
-        let key = ObjectIdentifier(request)
-        work[key] = Task { [self] in
-            do {
-                var offset = max(dataRequest.requestedOffset, dataRequest.currentOffset)
-                let end = dataRequest.requestsAllDataToEndOfResource ? object.size : min(object.size, dataRequest.requestedOffset + Int64(dataRequest.requestedLength))
-                while offset < end {
-                    try Task.checkCancellation()
-                    let bytes = try await budget.read(offset: offset, count: Int(min(end - offset, 256 * 1024)))
-                    let delivered = await withCheckedContinuation { continuation in
-                        queue.async {
-                            guard !self.cancelled, !request.isCancelled else { continuation.resume(returning: false); return }
-                            dataRequest.respond(with: bytes)
-                            continuation.resume(returning: true)
-                        }
-                    }
-                    guard delivered else { throw CancellationError() }
-                    offset += Int64(bytes.count)
-                }
-                finish(request, error: nil)
-            } catch { finish(request, error: error) }
-        }
-        return true
-    }
-
-    private func finish(_ request: AVAssetResourceLoadingRequest, error: Error?) {
-        queue.async {
-            self.work[ObjectIdentifier(request)] = nil
-            guard !self.cancelled, !request.isCancelled else { return }
-            if let error { request.finishLoading(with: error) } else { request.finishLoading() }
-        }
-    }
-
-    func resourceLoader(_ resourceLoader: AVAssetResourceLoader, didCancel request: AVAssetResourceLoadingRequest) {
-        work.removeValue(forKey: ObjectIdentifier(request))?.cancel()
-    }
-
-    func cancel() {
-        queue.async {
-            self.cancelled = true
-            self.work.values.forEach { $0.cancel() }
-            self.work.removeAll()
-        }
     }
 }
 

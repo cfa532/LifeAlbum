@@ -1,6 +1,5 @@
 import AVFoundation
 import ImageIO
-import QuickLookThumbnailing
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -173,7 +172,6 @@ actor NetworkImageDecoder {
 final class NetworkPreviewStore: ObservableObject {
     private let images = NSCache<NSString, UIImage>()
     private var unavailable: Set<String> = []
-    private var active = 0
     private var generation = 0
     private var accessed: [String: Date] = [:]
     init() { images.totalCostLimit = 16 * 1024 * 1024; images.countLimit = 160 }
@@ -192,7 +190,7 @@ final class NetworkPreviewStore: ObservableObject {
     }
     func clear() { generation += 1; images.removeAllObjects(); unavailable = []; accessed = [:] }
     func preview(_ source: NetworkMediaSource) async -> UIImage? {
-        guard !source.entry.folder else { return nil }
+        guard !source.entry.folder, source.entry.isImage || source.entry.isVideo else { return nil }
         let expectedGeneration = generation
         if let image = cached(source) { return image }
         if unavailable.contains(source.cacheKey) { return nil }
@@ -208,8 +206,6 @@ final class NetworkPreviewStore: ObservableObject {
             return image
         }
         var result: UIImage?
-        var holding = false
-        defer { if holding { active -= 1 } }
         do {
             if source.entry.isImage || source.entry.isVideo {
                 // The node's thumbnail first, asked together with the other covers on screen and
@@ -233,28 +229,7 @@ final class NetworkPreviewStore: ObservableObject {
                     guard expectedGeneration == self.generation else { return nil }
                 }
             }
-            // Only what the node cannot make is read here, and only a few such reads run at once.
-            if result == nil && !source.entry.isVideo && !source.entry.isAudio {
-                while active >= 4 {
-                    try await Task.sleep(for: .milliseconds(80))
-                }
-                active += 1
-                holding = true
-            }
-            // Only a format the node cannot decode is read here.
-            if result == nil && source.entry.isImage && source.entry.size > 0 {
-                let part = try await source.read(offset: 0, count: 65536)
-                result = ThumbnailStore.embeddedImage(in: part)
-                if result == nil && Int64(part.count) == source.entry.size {
-                    result = ThumbnailStore.imagePreview(in: part)
-                }
-            }
-            try Task.checkCancellation()
-            if result == nil && source.entry.isImage && source.entry.size > 0 && source.entry.size <= 128 * 1024 * 1024 {
-                result = try await localPreview(source, image: true)
-            } else if result == nil && !source.entry.isImage && !source.entry.isVideo && !source.entry.isAudio && source.entry.size > 0 && source.entry.size <= 2 * 1024 * 1024 {
-                result = try await localPreview(source, image: false)
-            }
+            // No original-file reads for list or grid covers.
             try Task.checkCancellation()
             guard expectedGeneration == self.generation else { return nil }
             if let result {
@@ -268,26 +243,7 @@ final class NetworkPreviewStore: ObservableObject {
         } catch {}
         return result
     }
-    private func localPreview(_ source: NetworkMediaSource, image: Bool) async throws -> UIImage? {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("network-cover-" + UUID().uuidString)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let file = directory.appendingPathComponent(source.entry.name)
-        guard FileManager.default.createFile(atPath: file.path, contents: nil) else { return nil }
-        let output = try FileHandle(forWritingTo: file)
-        defer { try? output.close() }
-        var offset: Int64 = 0
-        while offset < source.entry.size {
-            let part = try await source.read(offset: offset, count: NetworkReadLimit.value)
-            try output.write(contentsOf: part)
-            offset += Int64(part.count)
-        }
-        try Task.checkCancellation()
-        try output.synchronize()
-        if image { return await ThumbnailStore.preview(at: file, kind: "image") }
-        let request = QLThumbnailGenerator.Request(fileAt: file, size: CGSize(width: 160, height: 160), scale: 1, representationTypes: .thumbnail)
-        return try await QLThumbnailGenerator.shared.generateBestRepresentation(for: request).uiImage
-    }
+
 }
 
 /// Native playback asks only for the byte ranges it needs, including after a

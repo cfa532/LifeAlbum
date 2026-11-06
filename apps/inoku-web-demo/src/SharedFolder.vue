@@ -6,7 +6,7 @@ import { fileKind } from "./fileVisuals";
 import { t } from "./i18n";
 import SharedFileListing from "./SharedFileListing.vue";
 import { useSharedImages } from "./sharedImageCache";
-import { needsImageConversion } from "./imagePreview";
+import { sharedImagePreview } from "./sharedImagePreview";
 type Entry={name:string;path:string;folder:boolean;size:number};
 const props=defineProps<{token:string;password:string;name:string;url:string}>();
 const entries=ref<Entry[]>([]),path=ref("/"),loading=ref(false),error=ref(""),preview=ref<Entry|null>(null);
@@ -18,9 +18,9 @@ const images=useSharedImages<Entry>(async(entry,signal)=>{
  const blob=await response.blob();
  if(blob.size!==entry.size)throw new Error("Shared image incomplete");
  return blob;
-});
-const imageUrl=(entry:Entry)=>entry.folder?"":needsImageConversion(entry.name)?images.urls.value[images.key(entry)]??"":fileKind(entry.name)==="image"?url(entry):"";
-const loadImage=(entry:Entry,signal:AbortSignal)=>needsImageConversion(entry.name)?images.get(entry,false,signal):Promise.resolve(url(entry));
+},sharedImagePreview(props.token,props.password));
+const imageUrl=(entry:Entry)=>images.urls.value[images.key(entry)]??"";
+const loadImage=(entry:Entry,signal:AbortSignal)=>images.get(entry,false,signal);
 const lifetime=new AbortController();let run=0,previewRun=0;
 const files=computed(()=>orderedEntries.value.filter(entry=>!entry.folder));
 const index=computed(()=>files.value.findIndex(entry=>entry.path===preview.value?.path));
@@ -42,7 +42,7 @@ async function open(entry:Entry){
  closePreview();preview.value=entry;previewLoading.value=true;
  const current=previewRun;
  try{
-  const result=fileKind(entry.name)==="image"&&needsImageConversion(entry.name)?await images.get(entry,true):url(entry);
+  const result=fileKind(entry.name)==="image"?await images.get(entry,true):url(entry);
   if(current===previewRun)previewUrl.value=result;
  }catch{if(current===previewRun)previewError.value=t("This file could not be opened from LifeDrive.")}
  finally{if(current===previewRun)previewLoading.value=false}

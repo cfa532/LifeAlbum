@@ -1290,8 +1290,8 @@ final class AppModel: ObservableObject {
     }
 
     /// Where to draw a cover from: the copy on this phone when there is one,
-    /// and the node otherwise. ThumbnailStore removes any original fetched
-    /// solely to generate a cover.
+    /// and the node's generated preview otherwise. Browsing never downloads
+    /// an original solely to generate a cover.
     func coverURL(for object: DriveObject) async -> URL? {
         if let local = await FileCache.shared.completedCopy(of: object) { return local }
         return await fileURL(for: object)

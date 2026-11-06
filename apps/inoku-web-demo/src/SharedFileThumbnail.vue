@@ -6,7 +6,7 @@ const target = ref<HTMLElement | null>(null), ready = ref("");
 const controller=new AbortController();
 let observer: IntersectionObserver | undefined, alive = true;
 onMounted(() => {
-  if (props.kind !== "image" || !target.value) return;
+  if (!["image", "video"].includes(props.kind) || !target.value) return;
   observer = new IntersectionObserver(entries => {
     if (!entries.some(entry => entry.isIntersecting)) return;
     observer?.disconnect();

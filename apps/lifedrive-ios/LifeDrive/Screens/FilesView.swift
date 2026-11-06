@@ -1739,27 +1739,18 @@ private struct MediaGalleryPage: View {
     }
 }
 
-/// Full originals share the viewer's cache. Each page owns and cancels its work.
+/// Adjacent pages may warm derivatives or reuse originals already on disk.
+/// Only selecting a page starts a new original-file download.
 @MainActor
 private func preloadMedia(after current: DriveObject, upcoming: [DriveObject], model: AppModel, cacheReady: (DriveObject) -> Void) async {
     guard let identity = model.identity else { return }
-    let retained = [current] + upcoming
     for object in upcoming {
         guard !Task.isCancelled, model.identity?.cacheIdentity == identity.cacheIdentity else { return }
         if await FileCache.shared.completedCopy(of: object) != nil {
             guard !Task.isCancelled, model.identity?.cacheIdentity == identity.cacheIdentity else { return }
             cacheReady(object)
-            continue
-        }
-        guard let remote = await model.fileURL(for: object) else { continue }
-        guard !Task.isCancelled, model.identity?.cacheIdentity == identity.cacheIdentity else { return }
-        do {
-            _ = try await FileCache.shared.localCopy(of: object, from: remote, nodeID: identity.nodeID, retaining: retained)
-            guard !Task.isCancelled, model.identity?.cacheIdentity == identity.cacheIdentity else { return }
-            cacheReady(object)
-        } catch {
-            // Missing neighbors are silent, and do not block the following item.
-            if Task.isCancelled { return }
+        } else {
+            _ = await model.previewThumbnail(for: object, prefetch: true)
         }
     }
 }

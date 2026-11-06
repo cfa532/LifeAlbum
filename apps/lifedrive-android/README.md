@@ -13,6 +13,15 @@ The app targets Android 16 (API 36), supports Android 10 (API 29) and later, and
 compiles with SDK 37. Its application ID is `uk.inoku.lifedrive`. Version 0.1.0
 is the first Android development build, independently versioned from the node.
 
+## Media browsing
+
+Files, backups, network drives and shared links show cached or node-generated
+previews in lists and grids. An unavailable preview leaves the file icon;
+browsing never downloads an original to generate a cover. Copies already on the
+phone may still supply covers without a network download. Opening a file starts
+its original download or media stream. Neighboring gallery pages may reuse
+existing local originals, but do not download unopened files.
+
 ## Build and install
 
 Open this directory in Android Studio, select the `app` configuration, and use
@@ -157,11 +166,10 @@ an IPFS CID and non-Leither connections retain signed reads. Directory listings,
 mutations and poster-generation requests still use the identity service.
 
 Node discovery refreshes at most once a minute while a saved route exists;
-failed CID connections retire that route immediately. When creating a photo
-cover requires downloading the complete original, the app keeps that original
-for the full-image viewer in a bounded cache. Preview and viewer downloads of
-the same image share a lock. Speculative previews without an embedded thumbnail
-do not download originals larger than 512 KiB.
+failed CID connections retire that route immediately. Browsing reuses local
+covers or requests node-generated previews. Missing previews never trigger an
+original download. Full-image viewers reuse downloaded copies, and only the
+selected gallery page may start a new original download.
 
 ## Network drives
 
@@ -200,15 +208,14 @@ clears what no longer applies. Listings survive relaunch (at most 128 snapshots 
 32 MiB on disk; 24 folders and 40,000 entries in memory). The folder and the New
 connection form live in the application model, so rotating the phone keeps both.
 
-**Previews and viewing.** Rows use Files' covers, and personal (IPFS) files and shared
-drives take the same path (`NodeThumbnail`, one `imageCover`): a photo's embedded EXIF
-thumbnail from the first 64 KiB, then the node's 320-pixel thumbnail, made once on first
-view from bounded ranges of the original and stored on the node (`video_poster` and
-`network.preview` share one answer; an original movie is never downloaded for a poster).
-Only a format the node cannot decode is downloaded whole, up to 128 MiB, and decoded on the
-phone; that original is kept as the download. A cover the node cannot make is not asked for
-again this session. Text documents show their opening lines. Neighbor
-prefetching is off for network drives and the gallery reads only the page on screen.
+**Previews and viewing.** Rows use Files' covers, and personal files, backups,
+network drives and shared links request the same node-generated derivatives
+(`NodeThumbnail`). The node stores each preview after generating it, including
+from embedded RAW JPEGs. The phone never reads original ranges or downloads an
+original for a list or grid cover. Pending previews retry after the requested
+delay; unavailable previews leave an icon. Existing local originals can supply
+covers without a download. Text documents show their opening lines. The gallery
+reads only the selected page; neighboring pages reuse local copies only.
 A read carries as much as the node announces (`max_read`, 4 MiB by default; 512 KiB until it has), because
 every request passes through the node's interpreter one at a time and the number of requests is the cost.
 Photos, PDFs and text open from a downloaded copy; video and audio stream through

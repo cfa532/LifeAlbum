@@ -10,8 +10,8 @@ android {
         applicationId = "uk.inoku.lifedrive"
         minSdk = 29
         targetSdk = 36
-        versionCode = 30
-        versionName = "0.1.28"
+        versionCode = 31
+        versionName = "0.1.29"
     }
     productFlavors {
         create("googlePlay") {

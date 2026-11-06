@@ -91,6 +91,7 @@ import java.io.File
 @Composable private fun SharedCover(share: SharedMedia, entry: DriveObject, modifier: Modifier) {
     val image by produceState<Bitmap?>(share.cover(entry), share.id, entry.id) {
         if (entry.folder || !(entry.mime.startsWith("image/") || entry.mime.startsWith("video/"))) return@produceState
+        if (value != null) return@produceState
         try {
             value = withContext(Dispatchers.IO) {
                 var image: Bitmap? = null
@@ -103,7 +104,6 @@ import java.io.File
                     }
                     ensureActive()
                 }
-                if (image == null && entry.mime.startsWith("image/")) image = decodedCover(share.original(entry))
                 image?.also { share.keepCover(entry, it) }
             }
         } catch (e: CancellationException) { throw e } catch (_: Exception) {}

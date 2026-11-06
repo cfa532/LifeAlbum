@@ -17,7 +17,7 @@ sealed interface NodeThumbnail {
     class Ready(val bytes: ByteArray) : NodeThumbnail
     /** The node is making it. Ask again after [retryAfter] seconds. */
     class Pending(val retryAfter: Int) : NodeThumbnail
-    /** The node cannot make this one (format, no FFmpeg, backing off): use the phone's own decoder. */
+    /** The node cannot make this one. Browsing keeps an icon and never downloads an original. */
     object Unavailable : NodeThumbnail
 }
 

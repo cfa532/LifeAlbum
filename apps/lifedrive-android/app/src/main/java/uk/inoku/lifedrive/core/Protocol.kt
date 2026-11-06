@@ -9,6 +9,8 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLContext
 import javax.net.ssl.X509TrustManager
@@ -112,6 +114,7 @@ object Hprose {
 class HttpStatusException(val status: Int) : IllegalStateException(L("The node returned HTTP {0}.", status))
 
 object Http {
+    private val appCalls=java.util.concurrent.ConcurrentHashMap<String,Mutex>()
     private val requests = java.util.concurrent.Executors.newFixedThreadPool(12)
     suspend fun request(url: String, body: ByteArray? = null, headers: Map<String, String> = emptyMap(),
                         fingerprint: String? = null, timeout: Int = 60_000, maxBytes: Int = 16 * 1024 * 1024,
@@ -195,6 +198,18 @@ object Http {
         } } finally { if (received.get()) onResponse?.invoke() }
     }
     suspend fun rpc(origin: String, method: String, args: List<Any?>, timeout: Int = 60_000, onResponse: (suspend () -> Unit)? = null): Any? = Hprose.result(request(origin.trimEnd('/') + "/webapi/", Hprose.call(method, args), mapOf("Content-Type" to "application/hprose"), timeout = timeout, onResponse = onResponse))
-    suspend fun run(origin: String, entry: String, values: Map<String, String> = emptyMap(), arguments: List<Any> = emptyList(), onResponse: (suspend () -> Unit)? = null): JSONObject = checked(rpc(origin, "RunMApp", listOf(entry,
-        mapOf("aid" to APP_ID, "ver" to "last", "api_version" to "v1", "request_id" to "android_${b64(randomBytes(12))}") + values, arguments), onResponse = onResponse) as? JSONObject ?: error(L("Invalid node response")))
+    suspend fun run(origin: String, entry: String, values: Map<String, String> = emptyMap(), arguments: List<Any> = emptyList(), onResponse: (suspend () -> Unit)? = null): JSONObject =
+        appCalls.computeIfAbsent(origin.trimEnd('/')+"|"+APP_ID){Mutex()}.withLock {
+            val request=mapOf("aid" to APP_ID,"ver" to "last","api_version" to "v1","request_id" to "android_${b64(randomBytes(12))}")+values
+            repeat(4){attempt->
+                try{return@withLock checked(rpc(origin,"RunMApp",listOf(entry,request,arguments),onResponse=onResponse) as? JSONObject?:error(L("Invalid node response")))}
+                catch(e:CancellationException){throw e}
+                catch(e:Exception){
+                    if(e.message?.startsWith("app busy: another request is still running for this app")!=true || attempt==3)throw e
+                    delay(250L*(attempt+1))
+                }
+            }
+            error(L("The node refused this request."))
+        }
+
 }

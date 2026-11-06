@@ -102,12 +102,22 @@ breakpoint; it needs a one-time SIP-disable and writes per-DB keys to
 
 ### macOS privacy access for scheduled capture
 
-`chat-push` also captures locally cached contact and group avatars from
-`head_image/head_image.db`, using the existing saved-key map. A local account
-image cache is a fallback. Only conversations included in this backup are
-considered; no contact URL is fetched. Optional avatar bytes are embedded in the
-encrypted conversation index, so receivers and older clients need no format
-upgrade. Missing avatar data never prevents text backup.
+`chat-push` captures locally cached owner, contact, group, and message sender
+avatars, using the existing saved-key map. Each avatar is compressed to at most
+200,000 bytes; there is no count or combined-size limit. Avatars are encrypted
+in `avatars.json.enc`, independently of frequently updated chat metadata.
+Missing avatars use placeholders and never prevent chat backup. No contact URL
+is fetched.
+
+The encrypted path also captures `msg/` originals, resolves current hardlink
+metadata, and extracts cached voice payloads. Original `.dat` photos are always
+preserved; a separate owner-only `image-key.json` under the account state adds
+viewable previews without sending the image key to the node. See the
+[user manual](../../docs/LEPAN_WECHAT_BACKUP_USER_MANUAL.md) for setup and reading.
+New archives publish recent chat months and their required packs first, then
+backfill older months. Encrypted packs are retained locally and resumed against
+the node's live receipts. `chat-verify` reads back and checks every complete file;
+`-month YYYY-MM` verifies a completed checkpoint before backfill finishes.
 
 Routine `chat-push` reads the saved key map and the encrypted database files; it
 does not attach to WeChat or acquire keys again. If macOS reports `operation

@@ -1,8 +1,8 @@
 # LePan WeChat backup setup and user manual
 
-Updated 4 November 2026.
+Updated 5 November 2026.
 
-Back up the WeChat chat text stored on your Mac to your own LePan node, then
+Back up WeChat chats and locally available attachments stored on your Mac to your own LePan node, then
 read it in LePan on your phone. The Mac encrypts the archive with a chat backup
 password before uploading it. On the phone, **Synced → Chat backup** controls
 whether the configured Mac backs up hourly.
@@ -23,14 +23,50 @@ users. Its required work is recorded under [Windows development and testing](#wi
   conversation names, senders, and message times.
 - A conversation list on the phone, with search and earlier months loaded on
   demand.
-- Locally available contact and group avatars, encrypted with the chat index.
+- Locally available owner, contact, group, and sender avatars, encrypted in a
+  separate reusable avatar file. Each avatar is compressed to at most 200 KB;
+  there is no avatar-count or aggregate-size limit.
   A missing local avatar uses the usual placeholder and does not stop backup.
 - A shared backup switch and the last successful ingest time and computer name.
 
-Encrypted attachment backup is not included yet. A photo, video, or voice
-message may appear as a message label without its attachment. The older media
-experiment in the developer runbook uses a different privacy model and is not
-part of this setup.
+Photos, videos, documents, and cached voice recordings are captured and encrypted
+on the Mac. Original WeChat `.dat` image files are preserved too. With the
+separate image key saved privately on the Mac, compatible images also receive
+viewable previews. Database keys, the image key, and the backup password stay
+off the node.
+
+The first backup uploads recent chat months and their attachments first, then
+works backward through older history. Previously backed-up months stay visible
+when an existing archive is updated. Unlinked cached files are retained in the
+complete attachment gallery after the remaining files finish uploading.
+
+To view an attachment in the updated iOS or Android app:
+
+1. Open Synced → WeChat, unlock the archive if prompted, and open a chat.
+2. Tap a photo or attachment bubble to open it. Use the share button to export it.
+   Pull down at the top of a chat to load one earlier month. Pull up at the
+   bottom to fetch newer backed-up messages.
+   The “Load earlier messages” button also adds one earlier month. Each history
+   load has no fixed message-count cap. Already loaded history stays visible.
+3. Use the paperclip on the conversation list, or a chat's menu → Attachments,
+   to browse backed-up attachments. Pull to refresh after another month completes.
+4. Photos open and share as regular decoded images; there is no separate
+   original-file download. Raw WeChat `.dat` containers stay in the backup.
+   Documents keep their filename and file type so the phone can offer a suitable
+   app, such as PowerPoint. Some voice formats (SILK) are preserved for export
+   but have no in-app playback decoder yet.
+
+Previously opened chat lists, loaded messages, and attachment galleries appear
+from the local cache when reopened, then refresh in the background. Conversations
+keep their loaded history and scroll position. After restarting the app, it
+restores encrypted cached pages before contacting the node. Pull down to load earlier history; pull up at the bottom to check
+for newer backed-up messages. Clearing the cache or signing out removes these
+local snapshots; your backup on the node stays intact.
+
+An unavailable attachment label means no matching source file was found on this
+computer. Open the original message in WeChat and download it there, then run
+another capture. Disabling WeChat's “open folder” action does not prevent the
+helper from reading permitted local caches and their file-mapping database.
 
 Only history present on the computer can be captured. If older messages exist
 only on the phone, use WeChat's own migration or backup tools to make that
@@ -389,7 +425,7 @@ To remove the receiver's account access, revoke **WeChat backup** under
 | Wrong archive password | Use the password originally chosen for that archive. Changing the Mac password file does not reset existing archive encryption. |
 | Backup time is old | Run the Mac wrapper manually to see the error; check login, sleep, tunnel, and switch state. |
 | Older messages are absent | Check whether those messages exist in the selected desktop account; migrate them using WeChat if needed, then capture again. |
-| Photos or voice messages do not open | Encrypted attachment backup is not implemented yet. |
+| Attachment does not open | Wait for its month to finish uploading, refresh the chat, and retry. Download missing originals in WeChat on the Mac. `.dat` previews need the separate image key; SILK voice files can be exported. |
 
 ## Windows development and testing
 
@@ -416,3 +452,34 @@ The Windows work must cover:
 - [WeChat feature design](LIFEDRIVE_WECHAT_INGESTER.md)
 - [Developer setup and end to end runbook](WECHAT_INGESTER_E2E_RUNBOOK.md)
 - [Ingester implementation notes](../apps/wechat-ingester/README.md)
+
+## Attachment setup notes for the administrator
+
+The attachment-capable receiver and native reader must be installed together.
+`chat-push` captures all available files below the selected account's `msg`
+directory, maps messages with the current hardlink database, and retains cached
+voice payloads from the message media databases. It does not depend on WeChat's
+“open folder” menu. The existing private archive state retains encrypted packs
+and source receipts so interrupted transfers can resume without starting over.
+
+The separate image key can be read from a private JSON file via
+`-image-key-file FILE`, or automatically from `<account-state>/image-key.json`.
+The file must be owner-only (mode 600), with `key` and `xor_key` fields. Never
+paste the values into chat, command arguments, logs, or the node. Recent
+[wxkey releases](https://github.com/r266-tech/wxkey/releases) support deriving the
+image key from the local `kvcomm` cache; validate it against local photo headers.
+This is separate from initial database-key acquisition and needs no further SIP
+change when the database keys are already saved.
+
+The scheduled Mac agent checks the switch once a minute, starts after observing
+it enabled, then captures hourly while enabled. The manual wrapper invocation
+still starts a capture immediately. Off pauses subsequent upload batches;
+already saved encrypted packs are retained for resuming.
+
+For a saved encrypted snapshot, `wci chat-send -snapshot DIR -endpoint URL
+-token-file FILE` resumes upload. `wci chat-verify -snapshot DIR -owner WXID
+-state DIR -password-file FILE -endpoint URL -token-file FILE` reads every pack
+back from the node and verifies reconstructed file sizes and SHA-256 checksums.
+An upload acknowledgement confirms durable node staging; background catalog
+publication may still be pending. Do not describe an interrupted upload or an
+unverified archive as complete.

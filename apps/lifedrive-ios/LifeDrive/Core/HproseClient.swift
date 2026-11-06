@@ -1,6 +1,25 @@
 import Foundation
 import Combine
 
+/// Leither admits one invocation per application. Queue our own calls rather
+/// than letting foreground reads and background uploads reject one another.
+private actor MAppCalls {
+    static let shared = MAppCalls()
+    private var active = Set<String>()
+    private var waiting: [String:[CheckedContinuation<Void,Never>]] = [:]
+    func acquire(_ key:String) async {
+        if active.insert(key).inserted {return}
+        await withCheckedContinuation { waiting[key,default:[]].append($0) }
+    }
+    func release(_ key:String) {
+        if var queue=waiting[key], !queue.isEmpty {
+            let next=queue.removeFirst()
+            waiting[key]=queue.isEmpty ? nil : queue
+            next.resume()
+        } else {active.remove(key)}
+    }
+}
+
 /// One HTTP transport for everything the app asks a node.
 ///
 /// The web client needs two: a WebSocket for `LoginWithPPT` and HTTP for
@@ -98,6 +117,17 @@ struct HproseClient: Sendable {
     /// application that node may not hold.
     func runMApp(_ entry: String, request values: [String: String], arguments: [HproseValue] = [],
                  appID: String = LifeDrive.appID) async throws -> [String: HproseValue] {
+        let gate=endpoint.absoluteString+"|"+appID
+        await MAppCalls.shared.acquire(gate)
+        do {
+            try Task.checkCancellation()
+            let result=try await runMAppOnce(entry,request:values,arguments:arguments,appID:appID)
+            await MAppCalls.shared.release(gate)
+            return result
+        } catch {await MAppCalls.shared.release(gate);throw error}
+    }
+
+    private func runMAppOnce(_ entry:String,request values:[String:String],arguments:[HproseValue],appID:String) async throws -> [String:HproseValue] {
         var payload: [String: HproseValue] = [
             "aid": .string(appID),
             "ver": .string(LifeDrive.appVersion),
@@ -105,7 +135,14 @@ struct HproseClient: Sendable {
             "request_id": .string("ios_\(Int(Date().timeIntervalSince1970 * 1000))_\(UUID().uuidString.prefix(8))"),
         ]
         for (key, value) in values { payload[key] = .string(value) }
-        let reply = try await invoke("RunMApp", [.string(entry), .map(payload), .list(arguments)])
+        var reply:HproseValue = .null
+        for attempt in 0..<4 {
+            do { reply=try await invoke("RunMApp", [.string(entry), .map(payload), .list(arguments)]);break }
+            catch HproseError.remote(let message) where message.hasPrefix("app busy: another request is still running for this app") && attempt<3 {
+                // This explicit engine rejection happens before the entry runs.
+                try await Task.sleep(for:.milliseconds(250*(attempt+1)))
+            }
+        }
         if reply["success"]?.boolValue == true, let data = reply["data"]?.mapValue {
             return data
         }

@@ -47,7 +47,7 @@ actor MediaCachePolicy {
         let now = Date()
         lastSweep = now; written = 0
         var entries: [(url: URL, accessed: Date, bytes: Int64)] = []
-        for name in ["lifedrive-files", "lifedrive-downloaded-content-v1", "lifedrive-covers", "lifedrive-peeks"] {
+        for name in ["lifedrive-files", "lifedrive-downloaded-content-v1", "lifedrive-covers", "lifedrive-peeks", "lifedrive-chat-pages-v1"] {
             let root = base.appendingPathComponent(name, isDirectory: true)
             for entry in (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? [] {
                 entries.append((entry, CacheRetention.accessed(entry), allocatedSize(entry)))

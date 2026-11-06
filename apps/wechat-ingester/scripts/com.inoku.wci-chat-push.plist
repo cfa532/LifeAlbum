@@ -5,8 +5,8 @@
     <key>Label</key><string>com.inoku.wci-chat-push</string>
     <key>AssociatedBundleIdentifiers</key><array><string>uk.inoku.wechat-ingester</string></array>
     <key>ProgramArguments</key>
-    <array><string>/bin/bash</string><string>__HOME__/.local/bin/wci-chat-push.sh</string></array>
-    <key>StartInterval</key><integer>3600</integer>
+    <array><string>/bin/bash</string><string>__HOME__/.local/bin/wci-chat-push.sh</string><string>--scheduled</string></array>
+    <key>StartInterval</key><integer>60</integer>
     <key>RunAtLoad</key><true/>
     <key>StandardOutPath</key><string>__HOME__/Library/Logs/wci-chat-push.log</string>
     <key>StandardErrorPath</key><string>__HOME__/Library/Logs/wci-chat-push.log</string>

@@ -1,0 +1,445 @@
+package wechat
+
+import (
+	"encoding/hex"
+	"encoding/xml"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"time"
+
+	"wechat-ingester/internal/archive"
+	"wechat-ingester/internal/db"
+	"wechat-ingester/internal/media"
+)
+
+type AttachmentStore interface {
+	AddFile(source, path, name, kind, format, conversation string) (*archive.Attachment, error)
+	AddBytes(source string, data []byte, name, kind, format, conversation string, when time.Time) (*archive.Attachment, error)
+	Existing(source string) *archive.Attachment
+	Catalog() []*archive.Attachment
+	Finish() error
+}
+
+type attachmentCapture struct {
+	store   AttachmentStore
+	byName  map[string][]*archive.Attachment
+	byHash  map[string][]*archive.Attachment
+	byMD5   map[string][]*archive.Attachment
+	voices  map[string]*archive.Attachment
+	paths   map[string]string
+	missing int
+}
+
+var attachmentHashRE = regexp.MustCompile(`[0-9a-fA-F]{32}`)
+
+func newAttachmentCapture(dbDir, work string, keys map[string][]byte, talkers map[string]string, store AttachmentStore, img ImageKey, ffmpeg string) (*attachmentCapture, error) {
+	c := &attachmentCapture{store: store, byName: map[string][]*archive.Attachment{}, byHash: map[string][]*archive.Attachment{}, byMD5: map[string][]*archive.Attachment{}, voices: map[string]*archive.Attachment{}, paths: map[string]string{}}
+	msgDir := filepath.Join(filepath.Dir(dbDir), "msg")
+	// An absent msg/ holds no local files, exactly like AddFile's missing-file
+	// case: journaled captures still resolve below and text backup proceeds.
+	// An unreadable or non-directory msg/ still stops the capture.
+	walk := true
+	if info, err := os.Stat(msgDir); os.IsNotExist(err) {
+		walk = false
+		fmt.Println("WeChat has no local attachment folder; backing up chats with previously captured attachments")
+	} else if err != nil || !info.IsDir() {
+		return nil, errors.New("WeChat attachment directory could not be opened; attachment capture stopped")
+	}
+	count := 0
+	visit := func(path string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if entry.IsDir() || entry.Type()&os.ModeSymlink != 0 || entry.Name() == ".DS_Store" {
+			return nil
+		}
+		info, e := entry.Info()
+		if e != nil {
+			return e
+		}
+		if !info.Mode().IsRegular() {
+			return nil
+		}
+		rel, e := filepath.Rel(msgDir, path)
+		if e != nil {
+			return e
+		}
+		rel = filepath.ToSlash(rel)
+		conversation := ""
+		parts := strings.Split(rel, "/")
+		if len(parts) > 2 && parts[0] == "attach" {
+			conversation = archive.SenderID(talkers[parts[1]])
+		}
+		format := strings.ToLower(strings.TrimPrefix(filepath.Ext(path), "."))
+		kind := "file"
+		switch format {
+		case "dat":
+			kind = "image"
+			format = "wechat-dat"
+		case "jpg", "jpeg", "png", "gif", "webp", "heic":
+			kind = "image"
+		case "mp4", "mov", "mkv":
+			kind = "video"
+		case "mp3", "m4a", "wav", "silk", "amr":
+			kind = "audio"
+		}
+		item, e := store.AddFile("file/"+rel, path, entry.Name(), kind, format, conversation)
+		if e != nil {
+			return e
+		}
+		if item == nil {
+			return nil
+		}
+		c.paths[item.ID] = rel
+		c.byName[entry.Name()] = append(c.byName[entry.Name()], item)
+		for _, hash := range attachmentHashRE.FindAllString(entry.Name(), -1) {
+			c.byHash[strings.ToLower(hash)] = append(c.byHash[strings.ToLower(hash)], item)
+		}
+		if item.MD5 != "" {
+			c.byMD5[item.MD5] = append(c.byMD5[item.MD5], item)
+		}
+		if format == "wechat-dat" && item.Preview == nil {
+			if e = c.previewImage(item, path, rel, img, ffmpeg); e != nil {
+				return e
+			}
+		}
+		count++
+		if count%2000 == 0 {
+			fmt.Printf("captured %d local attachment files\n", count)
+		}
+		return nil
+	}
+	var err error
+	if walk {
+		err = filepath.WalkDir(msgDir, visit)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("attachment capture: %w", err)
+	}
+	for _, item := range store.Catalog() {
+		inferAttachmentType(item)
+		if item.Kind == "preview" || c.paths[item.ID] != "" || item.RelativePath == "" || strings.HasPrefix(item.RelativePath, "voice/") {
+			continue
+		}
+		c.paths[item.ID] = item.RelativePath
+		c.byName[item.Name] = append(c.byName[item.Name], item)
+		for _, hash := range attachmentHashRE.FindAllString(item.Name, -1) {
+			c.byHash[strings.ToLower(hash)] = append(c.byHash[strings.ToLower(hash)], item)
+		}
+		if item.MD5 != "" {
+			c.byMD5[item.MD5] = append(c.byMD5[item.MD5], item)
+		}
+	}
+	// Match database MD5 references to exact local names. No directory-wide or
+	// sole-file guessing: an unavailable original stays explicitly unavailable.
+	hardlink := filepath.Join(work, "attachment-hardlink.db")
+	if err = decryptWithMap(filepath.Join(dbDir, "hardlink", "hardlink.db"), hardlink, keys); err != nil {
+		return nil, fmt.Errorf("attachment file mapping: %w", err)
+	}
+	for _, table := range []string{"image_hardlink_info_v4", "video_hardlink_info_v4", "file_hardlink_info_v4"} {
+		rows, e := db.Query(hardlink, "SELECT md5,file_name FROM "+table)
+		if e != nil {
+			return nil, e
+		}
+		for _, r := range rows {
+			hash := strings.ToLower(str(r["md5"]))
+			name := str(r["file_name"])
+			for _, candidate := range c.byName[name] {
+				if table == "file_hardlink_info_v4" && candidate.MD5 != hash {
+					continue
+				}
+				c.byMD5[hash] = append(c.byMD5[hash], candidate)
+			}
+			if hash != "" {
+				for _, filenameHash := range attachmentHashRE.FindAllString(name, -1) {
+					for _, candidate := range c.byHash[strings.ToLower(filenameHash)] {
+						if table != "file_hardlink_info_v4" || candidate.MD5 == hash {
+							c.byMD5[hash] = append(c.byMD5[hash], candidate)
+						}
+					}
+				}
+			}
+		}
+	}
+	if err = c.captureVoices(dbDir, work, keys); err != nil {
+		return nil, err
+	}
+	fmt.Printf("captured %d local attachment files and %d voice records\n", count, len(c.voices))
+	return c, nil
+}
+
+func (c *attachmentCapture) previewImage(item *archive.Attachment, path, relative string, img ImageKey, ffmpeg string) error {
+	// A downloaded original may replace a smaller image at the same path.
+	// Its preview must follow the source content, not just the file name.
+	source := "preview/" + relative + "/" + item.SHA256
+	if previous := c.store.Existing(source); previous != nil {
+		item.Preview = previous
+		item.PreviewID = previous.ID
+		return nil
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	header := make([]byte, 16)
+	n, _ := f.Read(header)
+	f.Close()
+	// Preserve encrypted originals even when this account's separate image key
+	// is unavailable. Never label undecodable bytes as JPEG or a valid preview.
+	if IsDatV4(header[:n]) && len(img.AES) != 16 {
+		return nil
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	var decoded []byte
+	var format string
+	if IsDatV4(raw) {
+		decoded, format, err = DecodeDatV4(raw, img.AES, img.XOR)
+	} else {
+		decoded, format, err = media.DecodeDat(raw)
+	}
+	if err != nil {
+		return nil
+	}
+	if IsWxgf(decoded) {
+		decoded, _, err = WxgfToImage(decoded, ffmpeg)
+		format = "jpg"
+	}
+	if err != nil || format == "bin" || format == "" {
+		return nil
+	}
+	preview, err := c.store.AddBytes(source, decoded, strings.TrimSuffix(item.Name, filepath.Ext(item.Name))+"."+format, "preview", format, item.ConversationID, time.Time{})
+	if err != nil {
+		return err
+	}
+	item.Preview = preview
+	item.PreviewID = preview.ID
+	return nil
+}
+
+func (c *attachmentCapture) captureVoices(dbDir, work string, keys map[string][]byte) error {
+	paths, err := filepath.Glob(filepath.Join(dbDir, "message", "media_*.db"))
+	if err != nil {
+		return err
+	}
+	sort.Strings(paths)
+	for _, path := range paths {
+		plain := filepath.Join(work, "voice-"+filepath.Base(path))
+		if err = decryptWithMap(path, plain, keys); err != nil {
+			return fmt.Errorf("voice attachment database: %w", err)
+		}
+		names := loadName2Id(plain)
+		rows, e := db.Query(plain, "SELECT rowid AS rid,chat_name_id,create_time,local_id,svr_id,length(voice_data) AS size FROM VoiceInfo WHERE length(voice_data)>0")
+		if e != nil {
+			return e
+		}
+		for _, row := range rows {
+			server := toInt(row["svr_id"])
+			talker := names[toInt(row["chat_name_id"])]
+			source := fmt.Sprintf("voice/%s/%d/%d", filepath.Base(path), server, toInt(row["rid"]))
+			item := c.store.Existing(source)
+			if item == nil {
+				data, e := db.Query(plain, fmt.Sprintf("SELECT hex(voice_data) AS data FROM VoiceInfo WHERE rowid=%d", toInt(row["rid"])))
+				if e != nil {
+					return e
+				}
+				if len(data) != 1 {
+					return errors.New("voice record disappeared during capture")
+				}
+				payload, e := hex.DecodeString(str(data[0]["data"]))
+				if e != nil {
+					return e
+				}
+				format := "bin"
+				if strings.Contains(string(payload[:min(len(payload), 16)]), "SILK") {
+					format = "silk"
+				} else if strings.HasPrefix(string(payload), "#!AMR") {
+					format = "amr"
+				}
+				ct := toInt(row["create_time"])
+				item, e = c.store.AddBytes(source, payload, fmt.Sprintf("voice-%d.%s", server, format), "audio", format, archive.SenderID(talker), time.Unix(ct/msgTimeDiv(ct), 0))
+				if e != nil {
+					return e
+				}
+			}
+			if server != 0 {
+				c.voices[fmt.Sprintf("%s:%d", talker, server)] = item
+			}
+		}
+	}
+	return nil
+}
+
+func (c *attachmentCapture) resolve(kind int, body string, packed []byte, talkerHash, talker string, serverID int64) (resolved *archive.Attachment) {
+	defer func() {
+		if resolved == nil {
+			return
+		}
+		inferAttachmentType(resolved)
+		if talker != "" {
+			id := archive.SenderID(talker)
+			if resolved.ConversationID == "" {
+				resolved.ConversationID = id
+			} else if resolved.ConversationID != id {
+				known := false
+				for _, value := range resolved.ConversationIDs {
+					if value == id {
+						known = true
+						break
+					}
+				}
+				if !known {
+					resolved.ConversationIDs = append(resolved.ConversationIDs, id)
+				}
+			}
+		}
+		if kind == 49 {
+			name, ext := fileAttachmentMetadata(body)
+			if name != "" && ext != "" {
+				if resolved.OriginalName == "" {
+					resolved.OriginalName = name
+					resolved.OriginalExtension = ext
+					resolved.MIMEType = attachmentMIME(ext)
+				}
+				copy := *resolved
+				copy.Name = name
+				copy.OriginalName = name
+				copy.OriginalExtension = ext
+				copy.MIMEType = attachmentMIME(ext)
+				resolved = &copy
+			}
+		}
+	}()
+
+	if kind == 49 {
+		pos := strings.IndexByte(body, '<')
+		if pos < 0 {
+			return nil
+		}
+		var app struct {
+			App struct {
+				Type int `xml:"type"`
+			} `xml:"appmsg"`
+		}
+		if xml.Unmarshal([]byte(body[pos:]), &app) != nil || app.App.Type != 6 {
+			return nil
+		}
+	}
+	if kind == 34 {
+		if item := c.voices[fmt.Sprintf("%s:%d", talker, serverID)]; item != nil {
+			return item
+		}
+		c.missing++
+		return nil
+	}
+	if kind != 3 && kind != 43 && kind != 47 && kind != 49 {
+		return nil
+	}
+	for _, hash := range attachmentHashRE.FindAllString(string(packed), -1) {
+		if item := c.choose(c.byHash[strings.ToLower(hash)], talkerHash, kind); item != nil {
+			return item
+		}
+	}
+	if pos := strings.IndexByte(body, '<'); pos >= 0 {
+		decoder := xml.NewDecoder(strings.NewReader(body[pos:]))
+		field := ""
+		for {
+			token, err := decoder.Token()
+			if err == io.EOF {
+				break
+			}
+			if err != nil {
+				break
+			}
+			switch v := token.(type) {
+			case xml.StartElement:
+				field = strings.ToLower(v.Name.Local)
+				for _, a := range v.Attr {
+					if strings.Contains(strings.ToLower(a.Name.Local), "md5") {
+						if item := c.choose(c.byMD5[strings.ToLower(a.Value)], talkerHash, kind); item != nil {
+							return item
+						}
+					}
+				}
+			case xml.CharData:
+				if strings.Contains(field, "md5") {
+					if item := c.choose(c.byMD5[strings.ToLower(strings.TrimSpace(string(v)))], talkerHash, kind); item != nil {
+						return item
+					}
+				}
+			}
+		}
+	}
+	if kind != 49 || strings.Contains(body, "<type>6</type>") {
+		c.missing++
+	}
+	return nil
+}
+
+func (c *attachmentCapture) choose(candidates []*archive.Attachment, talkerHash string, kind int) *archive.Attachment {
+	var choices []*archive.Attachment
+	seen := map[string]bool{}
+	for _, item := range candidates {
+		if seen[item.ID] {
+			continue
+		}
+		seen[item.ID] = true
+		if kind == 3 && item.Kind != "image" {
+			continue
+		}
+		if kind == 43 && item.Kind != "video" {
+			continue
+		}
+		path := c.paths[item.ID]
+		if strings.HasPrefix(path, "attach/") && !strings.HasPrefix(path, "attach/"+talkerHash+"/") {
+			continue
+		}
+		choices = append(choices, item)
+	}
+	if len(choices) == 0 {
+		return nil
+	}
+	var local []*archive.Attachment
+	for _, item := range choices {
+		if strings.HasPrefix(c.paths[item.ID], "attach/"+talkerHash+"/") {
+			local = append(local, item)
+		}
+	}
+	if len(local) > 0 {
+		choices = local
+	}
+	sort.Slice(choices, func(i, j int) bool {
+		rank := func(item *archive.Attachment) int {
+			if strings.Contains(item.Name, "_h.dat") {
+				return 0
+			}
+			if strings.Contains(item.Name, "_t.dat") {
+				return 2
+			}
+			return 1
+		}
+		if rank(choices[i]) != rank(choices[j]) {
+			return rank(choices[i]) < rank(choices[j])
+		}
+		if choices[i].Name == choices[j].Name && choices[i].Time != choices[j].Time {
+			return choices[i].Time > choices[j].Time
+		}
+		return choices[i].ID < choices[j].ID
+	})
+	best := choices[0]
+	for _, other := range choices[1:] {
+		if other.SHA256 != best.SHA256 && !(kind == 3 && (other.RelativePath == best.RelativePath || strings.TrimSuffix(strings.TrimSuffix(best.Name, "_h.dat"), ".dat") == strings.TrimSuffix(strings.TrimSuffix(strings.TrimSuffix(other.Name, "_h.dat"), "_t.dat"), ".dat"))) {
+			return nil
+		}
+	}
+	return best
+}

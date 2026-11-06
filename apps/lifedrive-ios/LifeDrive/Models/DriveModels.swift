@@ -1,4 +1,5 @@
 import Foundation
+import os
 import UniformTypeIdentifiers
 
 /// One object in the drive, as `drive_list` and the mutation entries report it.
@@ -41,13 +42,28 @@ struct DriveObject: Identifiable, Hashable, Sendable, Codable {
     var isFolder: Bool { kind == "folder" }
     var previewKind: String {
         if isFolder { return "folder" }
+        let ext = (displayName as NSString).pathExtension
+        let key = kind + "\u{0}" + mediaType + "\u{0}" + ext
+        if let known = Self.previewKinds.withLock({ $0[key] }) { return known }
         // A generic node MIME type must not hide a recognized filename, such as DNG.
-        let types = [UTType(mimeType: mediaType), UTType(filenameExtension: (displayName as NSString).pathExtension)].compactMap { $0 }
-        if mediaType.hasPrefix("image/") || types.contains(where: { $0.conforms(to: .image) }) { return "image" }
-        if mediaType.hasPrefix("video/") || types.contains(where: { $0.conforms(to: .movie) }) { return "video" }
-        let inferred = driveKind(for: displayName)
-        return ["image", "video"].contains(inferred) ? inferred : kind
+        let types = [UTType(mimeType: mediaType), UTType(filenameExtension: ext)].compactMap { $0 }
+        let resolved: String
+        if mediaType.hasPrefix("image/") || types.contains(where: { $0.conforms(to: .image) }) { resolved = "image" }
+        else if mediaType.hasPrefix("video/") || types.contains(where: { $0.conforms(to: .movie) }) { resolved = "video" }
+        else {
+            let inferred = driveKind(for: displayName)
+            resolved = ["image", "video"].contains(inferred) ? inferred : kind
+        }
+        Self.previewKinds.withLock { $0[key] = resolved }
+        return resolved
     }
+    /// `UTType(mimeType:)` and `UTType(filenameExtension:)` are synchronous XPC
+    /// round trips to Launch Services. Views evaluate `previewKind` for every
+    /// file on every render, so the main thread waited on that service again and
+    /// again (profiled on cPhone: the UI froze with LePan at 0% CPU). The answer
+    /// depends only on kind, MIME type and extension -- the 13.7k-file backup
+    /// listing has 21 combinations -- so each is resolved once per launch.
+    private static let previewKinds = OSAllocatedUnfairLock(initialState: [String: String]())
 
     /// Accepted ingress establishes folders before the node commits the tree.
     var backupAncestorFolders: [DriveObject] {

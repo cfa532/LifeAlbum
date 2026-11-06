@@ -5,7 +5,6 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import org.json.JSONObject
-import java.io.ByteArrayOutputStream
 import java.security.KeyStore
 import java.time.OffsetDateTime
 import javax.crypto.Cipher
@@ -40,7 +39,14 @@ data class ChatSummary(val id: String, val name: String, val isRoom: Boolean, va
 }
 
 data class ChatMessage(val time: OffsetDateTime?, val fromMe: Boolean, val sender: String, val type: Int, val text: String,
-                       val senderId: String = "") {
+                       val senderId: String = "", val attachment: ChatAttachment? = null) {
+    fun bubbleText(inGroup:Boolean):String {
+        if(!inGroup || type!=1 || !text.contains('\n'))return display
+        val line=text.substringBefore('\n').trimEnd('\r')
+        if(!line.endsWith(":") || line.length>256)return display
+        val user=line.dropLast(1)
+        return if(user.startsWith("wxid_") || user==sender || hex(sha(user.toByteArray()))==senderId)text.substringAfter('\n') else display
+    }
     /** Message bodies the ingester keeps as raw XML (calls, locations, contact cards) are named rather than shown. */
     val display get() = when (type) {
         1 -> text
@@ -60,7 +66,9 @@ object ChatArchives {
     fun archives(app: ChatApp, objects: List<DriveObject>): List<ChatArchive> {
         val keys = mutableMapOf<String, DriveObject>(); val indexes = mutableMapOf<String, DriveObject>()
         for (item in objects) {
-            if (item.folder) continue
+            // Runs on every recomposition over the whole backup listing; split
+            // only the two names that can match (same as iOS).
+            if (item.folder || !(item.path.endsWith("/key.json") || item.path.endsWith("/index.json.enc"))) continue
             val parts = item.path.split('/')
             if (parts.size != 5 || parts[0].isNotEmpty() || parts[2] != app.folder) continue
             when (parts[4]) { "key.json" -> keys[item.parent] = item; "index.json.enc" -> indexes[item.parent] = item }
@@ -68,24 +76,53 @@ object ChatArchives {
         return indexes.mapNotNull { (path, index) -> keys[path]?.let { ChatArchive(path, it, index) } }.sortedBy { it.path }
     }
 
-    suspend fun read(client: DriveClient, item: DriveObject): ByteArray =
-        ByteArrayOutputStream().also { client.downloadTo(item, it) }.toByteArray()
+    suspend fun read(client: DriveClient, item: DriveObject): ByteArray = client.readCachedContents(item)
 
-    fun summaries(json: ByteArray, archive: ChatArchive): List<ChatSummary> {
+    suspend fun open(client:DriveClient,item:DriveObject,name:String,key:ByteArray,version:String?=null):ByteArray {
+        var current=item
+        repeat(3){attempt->
+            try{
+                val bytes=client.readCachedContents(current,version)
+                return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default){ChatCrypto.open(bytes,name,key)}
+            }
+            catch(e:kotlinx.coroutines.CancellationException){throw e}
+            catch(e:Exception){
+                client.discardCachedContents(current,version)
+                if(attempt==2)throw e
+                current=client.backupObject(item.path)?:throw e
+            }
+        }
+        error(L("This file is not in the backup yet."))
+    }
+
+    suspend fun loadSummaries(json:ByteArray,archive:ChatArchive,key:ByteArray,client:DriveClient):List<ChatSummary>{
+        val reference=JSONObject(json.toString(Charsets.UTF_8))
+        val file=reference.optString("avatars_file")
+        val images=if(file.isNotEmpty()){
+            check(file=="avatars.json"){L("Unsupported backup format")}
+            val item=client.backupObject(archive.path+"/"+file+".enc")?:error(L("This file is not in the backup yet."))
+            open(client,item,file,key,reference.optString("avatars_tag").takeIf{it.isNotEmpty()})
+        }else null
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default){summaries(json,archive,images)}
+    }
+
+    fun summaries(json: ByteArray, archive: ChatArchive,avatarData:ByteArray?=null): List<ChatSummary> {
         val index = JSONObject(json.toString(Charsets.UTF_8))
         val list = index.getJSONArray("conversations")
-        var budget = 8 * 1024 * 1024
+        val avatarIndex = avatarData?.let { JSONObject(it.toString(Charsets.UTF_8)).also { obj ->
+            check(obj.optInt("version") == 1) { L("Unsupported backup format") }
+        } } ?: index
         val avatars = buildMap<String, ByteArray> {
-            index.optJSONObject("avatars")?.let { images ->
+            avatarIndex.optJSONObject("avatars")?.let { images ->
                 for (id in images.keys()) decodeAvatar(images.optString(id))?.let { image ->
-                    if (image.size <= budget) { put(id, image); budget -= image.size }
+                    put(id, image)
                 }
             }
         }
         return (0 until list.length()).map { i ->
             val c = list.getJSONObject(i)
             val months = c.optJSONArray("months")?.let { m -> (0 until m.length()).map { m.getString(it) } }.orEmpty().sortedDescending()
-            val avatar = decodeAvatar(c.optString("avatar"))
+            val avatar = avatars[c.getString("id")]?:decodeAvatar(c.optString("avatar"))
             ChatSummary(c.getString("id"), c.getString("name"), c.optBoolean("is_room"), date(c.optString("last_time")),
                 c.optString("last_preview"), c.optInt("messages"), months, archive, avatar,
                 avatars[index.optString("owner_id")], avatars)
@@ -100,13 +137,44 @@ object ChatArchives {
         return (0 until list.length()).map { i ->
             val m = list.getJSONObject(i)
             ChatMessage(date(m.optString("time")), m.optBoolean("from_me"), m.optString("sender"), m.optInt("type", 1), m.optString("text"),
-                m.optString("sender_id"))
+                m.optString("sender_id"),m.optJSONObject("attachment")?.let(ChatAttachment::from)?.let{a->
+                    val title=m.optString("text").replace('\\','/').substringAfterLast('/')
+                    if(m.optInt("type")==49 && a.kind=="file" && title.substringAfterLast('.',"").isNotEmpty() && a.originalName.isEmpty())a.copy(name=title,originalName=title,originalExtension=title.substringAfterLast('.').lowercase()) else a
+                })
         }
     }
 
     private fun date(text: String) = runCatching { OffsetDateTime.parse(text) }.getOrNull()
-    private fun decodeAvatar(encoded: String): ByteArray? = if (encoded.length in 1..174764)
-        runCatching { Base64.decode(encoded, Base64.NO_WRAP) }.getOrNull()?.takeIf { it.size <= 131072 } else null
+    private fun decodeAvatar(encoded: String): ByteArray? = if (encoded.isNotEmpty())
+        runCatching { Base64.decode(encoded, Base64.NO_WRAP) }.getOrNull() else null
+}
+
+data class ChatAttachmentPart(val file:String,val offset:Long,val size:Int)
+data class ChatAttachment(val id:String,val name:String,val kind:String,val format:String,val size:Long,val sha256:String,
+                          val parts:List<ChatAttachmentPart>,val conversationId:String,val conversations:List<String>,val time:String,
+                          val preview:ChatAttachment?=null,val originalName:String="",val originalExtension:String="",val mimeType:String="") {
+    val userFile get()=if(format=="wechat-dat")preview else this
+    val userName get()=userFile?.displayName?:L("[Photo]")
+    val isImage get()=format.lowercase() in listOf("jpg","jpeg","png","gif","webp","heic")
+    val displayName get()=originalName.ifEmpty{name}
+    val fileExtension get()=originalExtension.ifEmpty{if(format=="wechat-dat")"dat" else displayName.substringAfterLast('.',"").ifEmpty{format}}.lowercase().filter{it in 'a'..'z'||it in '0'..'9'}
+    val fileName get()=displayName.replace('\\','/').substringAfterLast('/').let{base->if(fileExtension.isEmpty())base else base.substringBeforeLast('.',base)+"."+fileExtension}
+    val contentMime get()=mimeType.takeUnless{it.isEmpty()||it=="application/octet-stream"}?:when(fileExtension){
+        "ppt"->"application/vnd.ms-powerpoint"
+        "pptx"->"application/vnd.openxmlformats-officedocument.presentationml.presentation"
+        "doc"->"application/msword"
+        "docx"->"application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        "xls"->"application/vnd.ms-excel"
+        "xlsx"->"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        else->mime(fileName)
+    }
+    companion object {
+        fun from(json:JSONObject):ChatAttachment = ChatAttachment(json.getString("id"),json.getString("name"),json.getString("kind"),
+            json.getString("format"),json.getLong("size"),json.getString("sha256"),json.rows("parts").map {
+                ChatAttachmentPart(it.getString("file"),it.getLong("offset"),it.getInt("size"))
+            },json.optString("conversation_id"),json.optJSONArray("conversation_ids")?.let { a->(0 until a.length()).map{a.getString(it)} }.orEmpty(),
+            json.optString("time"),json.optJSONObject("preview")?.let(::from),json.optString("original_name"),json.optString("original_extension"),json.optString("mime_type"))
+    }
 }
 
 /** Plaintext control and status are readable before unlocking chat archives. */
@@ -118,6 +186,12 @@ object ChatBackup {
     }
     fun rememberEnabled(context: Context, identity: Credential, enabled: Boolean) {
         preferences(context, identity).edit().putBoolean("WeChat", enabled).apply()
+    }
+    fun cachedSummary(context:Context,identity:Credential):JSONObject? = runCatching {
+        preferences(context,identity).getString("WeChat-status",null)?.let(::JSONObject)
+    }.getOrNull()
+    fun rememberSummary(context:Context,identity:Credential,status:JSONObject) {
+        preferences(context,identity).edit().putString("WeChat-status",status.toString()).apply()
     }
     suspend fun json(client: DriveClient, name: String): JSONObject? {
         val item = client.backupObject("/WeChat/$name.json") ?: return null
@@ -202,4 +276,15 @@ class ChatKeyStore(context: Context) {
         prefs.edit().putString(salt, Base64.encodeToString(cipher.iv + cipher.doFinal(key), Base64.NO_WRAP)).apply()
     }
     @Synchronized fun forget() { prefs.edit().clear().commit() }
+    fun sealPage(bytes:ByteArray,aad:ByteArray):ByteArray {
+        val cipher=Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE,wrapping());cipher.updateAAD(aad)
+        return cipher.iv+cipher.doFinal(bytes)
+    }
+    fun openPage(bytes:ByteArray,aad:ByteArray):ByteArray {
+        check(bytes.size>=28)
+        val cipher=Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE,wrapping(),GCMParameterSpec(128,bytes.copyOfRange(0,12)));cipher.updateAAD(aad)
+        return cipher.doFinal(bytes.copyOfRange(12,bytes.size))
+    }
 }

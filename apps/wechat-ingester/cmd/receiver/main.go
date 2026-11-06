@@ -171,8 +171,10 @@ func run() error {
 		if err != nil {
 			return transport.Result{}, err
 		}
-		if err = chatarchive.WriteStatus(client, manifest.App, chatarchive.Status{Computer: manifest.Computer, Account: manifest.Account, Conversations: manifest.Conversations, Messages: manifest.Messages}); err != nil {
-			return transport.Result{}, fmt.Errorf("archive stored but backup status could not be saved: %w", err)
+		if !manifest.Partial {
+			if err = chatarchive.WriteStatus(client, manifest.App, chatarchive.Status{Computer: manifest.Computer, Account: manifest.Account, Conversations: manifest.Conversations, Messages: manifest.Messages}); err != nil {
+				return transport.Result{}, fmt.Errorf("archive stored but backup status could not be saved: %w", err)
+			}
 		}
 		return transport.Result{Conversations: manifest.Conversations, Messages: manifest.Messages, Uploaded: result.Uploaded, Unchanged: result.Unchanged}, nil
 	}
@@ -182,7 +184,21 @@ func run() error {
 		c, _, err := chatarchive.ReadControl(client, "WeChat")
 		return c.Backup, err
 	}
-	server := &http.Server{Addr: cfg.Addr, Handler: transport.Handler(secret, cfg.Tmp, 10<<30, nil, chat, control), ReadHeaderTimeout: 15 * time.Second, IdleTimeout: 120 * time.Second}
+	planner := func(data []byte) ([]string, error) {
+		gate.Lock()
+		defer gate.Unlock()
+		var manifest chatarchive.Manifest
+		if err := json.Unmarshal(data, &manifest); err != nil {
+			return nil, err
+		}
+		return chatarchive.Plan(client, &manifest, strings.TrimSuffix(cfg.Device, ".json")+".uploaded.json")
+	}
+	fetcher := func(app, account, file string) ([]byte, error) {
+		gate.Lock()
+		defer gate.Unlock()
+		return chatarchive.ReadCiphertext(client, app, account, file)
+	}
+	server := &http.Server{Addr: cfg.Addr, Handler: transport.Handler(secret, cfg.Tmp, 10<<30, nil, chat, control, transport.Hooks{Plan: planner, Fetch: fetcher}), ReadHeaderTimeout: 15 * time.Second, IdleTimeout: 120 * time.Second}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	if *parent {

@@ -1,0 +1,174 @@
+import CryptoKit
+import Foundation
+import UIKit
+
+struct CachedChatAccount:Codable,Sendable {
+    let archive:ChatArchive
+    let keyFile:ChatCrypto.KeyFile
+    let keyTag:String
+    let rows:[ChatSummary]
+    let avatars:[String:Data]
+    let ownerAvatar:Data?
+
+    init(archive:ChatArchive,keyFile:ChatCrypto.KeyFile,key:SymmetricKey,chats:[ChatSummary]) {
+        self.archive=archive;self.keyFile=keyFile;keyTag=ChatPageCache.keyTag(key)
+        rows=chats;avatars=chats.first?.senderAvatars ?? [:];ownerAvatar=chats.first?.ownerAvatar
+    }
+    var key:SymmetricKey? {
+        guard let key=ChatKeyStore.load(salt:keyFile.salt),ChatPageCache.keyTag(key)==keyTag else{return nil}
+        return key
+    }
+    var chats:[ChatSummary] {
+        rows.map {row in var row=row;row.senderAvatars=avatars;row.ownerAvatar=ownerAvatar;return row}
+    }
+}
+
+struct CachedLockedChat:Codable,Sendable {
+    let archive:ChatArchive
+    let keyFile:ChatCrypto.KeyFile
+}
+
+struct CachedChatDisplay:Sendable {
+    var chats:[ChatSummary]=[]
+    var keys:[String:SymmetricKey]=[:]
+    var locked:[ChatArchive:ChatCrypto.KeyFile]=[:]
+}
+
+struct CachedChatList:Codable,Sendable {
+    let archives:[ChatArchive]
+    let accounts:[CachedChatAccount]
+    let locked:[CachedLockedChat]
+    var rowAvatars:[String:UIImage]=[:]
+    var display=CachedChatDisplay()
+    private enum CodingKeys:String,CodingKey {case archives,accounts,locked}
+    func preparedAvatars()->Self {
+        var prepared=self
+        var display=CachedChatDisplay()
+        for account in accounts {
+            if let key=account.key {
+                display.chats+=account.chats;display.keys[account.archive.path]=key
+            } else {display.locked[account.archive]=account.keyFile}
+        }
+        for account in locked {display.locked[account.archive]=account.keyFile}
+        prepared.display=display
+        // Keep the initial viewport ready without decoding every contact image.
+        let rows=display.chats.sorted{($0.lastTime ?? .distantPast) > ($1.lastTime ?? .distantPast)}
+        prepared.rowAvatars=Dictionary(uniqueKeysWithValues:rows.prefix(40).compactMap{chat in
+            chat.avatar.flatMap(ChatAvatarImages.image).map{(chat.uniqueID,$0)}
+        })
+        return prepared
+    }
+}
+
+struct CachedChatMessages:Codable,Sendable {
+    let messages:[ChatMessage]
+    let months:[String]
+    var position:Int?
+}
+
+struct ChatGalleryItem:Identifiable,Sendable {
+    let attachment:ChatAttachment
+    let archive:ChatArchive
+    var id:String {archive.path+"/"+attachment.id}
+}
+
+struct CachedGalleryAccount:Codable,Sendable {
+    let archive:ChatArchive
+    let attachments:[ChatAttachment]
+}
+struct CachedChatGallery:Codable,Sendable {
+    let accounts:[CachedGalleryAccount]
+    let items:[ChatGalleryItem]
+    private enum CodingKeys:String,CodingKey {case accounts}
+    init(accounts:[CachedGalleryAccount]) {
+        self.accounts=accounts
+        items=accounts.flatMap{account in account.attachments.map{ChatGalleryItem(attachment:$0,archive:account.archive)}}
+            .sorted{($0.attachment.time ?? "") > ($1.attachment.time ?? "")}
+    }
+    init(from decoder:Decoder) throws {
+        self.init(accounts:try decoder.container(keyedBy:CodingKeys.self).decode([CachedGalleryAccount].self,forKey:.accounts))
+    }
+}
+
+/// Parsed pages live in memory; disk snapshots are encrypted with a device-only
+/// Keychain key. Account/reset scope is authenticated, and keyed pages include
+/// the archive-key fingerprint. No chat text or avatar is written in plaintext.
+@MainActor
+final class ChatPageCache {
+    static let shared=ChatPageCache()
+    private final class Box:NSObject {let value:Any;init(_ value:Any){self.value=value}}
+    private let memory:NSCache<NSString,Box> = {let cache=NSCache<NSString,Box>();cache.countLimit=48;return cache}()
+    private(set) var epoch:UInt64=0
+    private var revision:UInt64=0
+    nonisolated static let wrappingAccount="view-cache-wrapping-key-v1"
+
+    nonisolated static func keyTag(_ key:SymmetricKey)->String {
+        key.withUnsafeBytes{SHA256.hash(data:Data($0)).map{String(format:"%02x",$0)}.joined()}
+    }
+    static func scope(_ identity:DeviceIdentity?,generation:UInt64)->String {
+        (identity?.cacheIdentity ?? "unpaired")+".g\(generation)"
+    }
+    private func identifier(_ scope:String,_ name:String)->NSString {"\(epoch):\(scope):\(name)" as NSString}
+    func peek<T>(_ type:T.Type,scope:String,name:String)->T? {memory.object(forKey:identifier(scope,name))?.value as? T}
+
+    func load<T:Codable & Sendable>(_ type:T.Type,scope:String,name:String) async->T? {
+        if let value=peek(type,scope:scope,name:name){return value}
+        let expected=epoch
+        guard let value=await ChatPageFiles.shared.read(type,scope:scope,name:name,epoch:expected),
+              expected==epoch,!Task.isCancelled else{return nil}
+        memory.setObject(Box(value),forKey:identifier(scope,name));return value
+    }
+    func save<T:Codable & Sendable>(_ value:T,scope:String,name:String,epoch expected:UInt64) {
+        guard expected==epoch else{return}
+        memory.setObject(Box(value),forKey:identifier(scope,name))
+        revision &+= 1
+        let savedRevision=revision
+        Task {await ChatPageFiles.shared.write(value,scope:scope,name:name,epoch:expected,revision:savedRevision)}
+    }
+    func invalidate()->UInt64 {epoch &+= 1;memory.removeAllObjects();ChatAvatarImages.clear();return epoch}
+    func clearFiles(epoch:UInt64) async throws {try await ChatPageFiles.shared.clear(epoch:epoch)}
+}
+
+private actor ChatPageFiles {
+    static let shared=ChatPageFiles()
+    private var epoch:UInt64=0
+    private var revisions:[String:UInt64]=[:]
+    private let root=FileManager.default.urls(for:.cachesDirectory,in:.userDomainMask)[0].appendingPathComponent("lifedrive-chat-pages-v1",isDirectory:true)
+    private func aad(_ scope:String,_ name:String)->Data {Data("chat-pages-v1:\(scope):\(name)".utf8)}
+    private func file(_ scope:String,_ name:String)->URL {
+        let hash=SHA256.hash(data:aad(scope,name)).map{String(format:"%02x",$0)}.joined()
+        return root.appendingPathComponent(hash+".bin")
+    }
+    func read<T:Decodable & Sendable>(_ type:T.Type,scope:String,name:String,epoch expected:UInt64)->T? {
+        guard epoch==expected,let key=ChatKeyStore.load(salt:ChatPageCache.wrappingAccount) else{return nil}
+        let url=file(scope,name)
+        guard !CacheRetention.expired(url),let data=try? Data(contentsOf:url),
+              let box=try? AES.GCM.SealedBox(combined:data),
+              let plain=try? AES.GCM.open(box,using:key,authenticating:aad(scope,name)),
+              let value=try? JSONDecoder().decode(type,from:plain) else{return nil}
+        CacheRetention.touch(url)
+        if let list=value as? CachedChatList {return list.preparedAvatars() as? T}
+        return value
+    }
+    func write<T:Encodable & Sendable>(_ value:T,scope:String,name:String,epoch expected:UInt64,revision:UInt64) async {
+        guard epoch==expected else{return}
+        let url=file(scope,name)
+        guard revision >= (revisions[url.lastPathComponent] ?? 0) else{return}
+        revisions[url.lastPathComponent]=revision
+        do {
+            let key:SymmetricKey
+            if let saved=ChatKeyStore.load(salt:ChatPageCache.wrappingAccount){key=saved}
+            else {key=SymmetricKey(size:.bits256);ChatKeyStore.save(key,salt:ChatPageCache.wrappingAccount)}
+            let plain=try JSONEncoder().encode(value)
+            let data=try AES.GCM.seal(plain,using:key,authenticating:aad(scope,name)).combined!
+            try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
+            try data.write(to:url,options:[.atomic,.completeFileProtection])
+            await MediaCachePolicy.shared.wrote(Int64(data.count))
+        }catch { /* Disposable snapshots must never interrupt browsing. */ }
+    }
+    func clear(epoch:UInt64) throws {
+        self.epoch=epoch
+        revisions.removeAll()
+        if FileManager.default.fileExists(atPath:root.path){try FileManager.default.removeItem(at:root)}
+    }
+}

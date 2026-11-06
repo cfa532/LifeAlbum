@@ -1,9 +1,22 @@
 import CryptoKit
 import ImageIO
+import QuickLook
 import SwiftUI
 
 /// Every backed-up conversation of one chat app, most recent first.
-struct ChatListView: View {
+struct ChatListView:View {
+    let app:ChatApp
+    @EnvironmentObject private var model:AppModel
+    var body:some View {
+        let scope=ChatPageCache.scope(model.identity,generation:model.contentGeneration)
+        let cache=ChatPageCache.shared
+        ChatListPage(app:app,cacheScope:scope,cacheEpoch:cache.epoch,
+                     initial:cache.peek(CachedChatList.self,scope:scope,name:"list:"+app.rawValue))
+            .id(scope+":\(cache.epoch):"+app.rawValue)
+    }
+}
+
+private struct ChatListPage: View {
     let app: ChatApp
     @EnvironmentObject private var model: AppModel
     @State private var chats: [ChatSummary] = []
@@ -18,6 +31,29 @@ struct ChatListView: View {
     @State private var discovering = true
     @State private var discoveryFailure: String?
     @State private var discoveryRequest = UUID()
+    let cacheScope:String
+    let cacheEpoch:UInt64
+    @State private var cachedList:CachedChatList?
+    @State private var restored:Bool
+    @State private var opened:String?
+
+    init(app:ChatApp,cacheScope:String,cacheEpoch:UInt64,initial:CachedChatList?) {
+        self.app=app;self.cacheScope=cacheScope;self.cacheEpoch=cacheEpoch
+        _cachedList=State(initialValue:initial);_restored=State(initialValue:initial != nil)
+        let display=initial?.display ?? CachedChatDisplay()
+        _chats=State(initialValue:display.chats)
+        _keys=State(initialValue:display.keys)
+        _locked=State(initialValue:display.locked)
+        _loaded=State(initialValue:initial != nil)
+        _discoveredArchives=State(initialValue:initial?.archives)
+    }
+
+    private func apply(_ snapshot:CachedChatList) {
+        cachedList=snapshot
+        chats=snapshot.display.chats;keys=snapshot.display.keys;locked=snapshot.display.locked
+        discoveredArchives=snapshot.archives;loaded=true
+    }
+
 
     private var cachedArchives: [ChatArchive] { ChatArchives.archives(for: app, in: model.backupObjects) }
     private var archives: [ChatArchive] { discoveredArchives ?? cachedArchives }
@@ -38,11 +74,17 @@ struct ChatListView: View {
     }
 
     var body: some View {
-        List {
-            if let discoveryFailure { Text(discoveryFailure).foregroundStyle(.red) }
-            if let failure { Text(failure).foregroundStyle(.red) }
-            if !locked.isEmpty {
-                Section {
+        ChatListTable(rows: shown.filter { keys[$0.archive.path] != nil },
+                      cachedAvatars: cachedList?.rowAvatars ?? [:],
+                      resetToken: query,
+                      onSelect: { opened = $0.uniqueID },
+                      onRefresh: { await discover(); reload += 1 })
+        .ignoresSafeArea(.container, edges: .bottom)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if discoveryFailure != nil || failure != nil || !locked.isEmpty {
+                VStack(alignment: .leading, spacing: 10) {
+                    if let discoveryFailure { Text(discoveryFailure).foregroundStyle(.red) }
+                    if let failure { Text(failure).foregroundStyle(.red) }
                     ForEach(locked.keys.sorted { $0.path < $1.path }) { archive in
                         Button { unlocking = archive } label: {
                             Label {
@@ -53,17 +95,21 @@ struct ChatListView: View {
                             } icon: { Image(systemName: "lock.fill") }
                         }
                     }
-                } footer: {
-                    Text(L("Chats are encrypted on the computer with the password you chose there. This phone keeps the key in secure storage."))
+                    if !locked.isEmpty {
+                        Text(L("Chats are encrypted on the computer with the password you chose there. This phone keeps the key in secure storage."))
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
                 }
-            }
-            ForEach(shown, id: \.uniqueID) { chat in
-                if let key = keys[chat.archive.path] {
-                    NavigationLink { ChatView(chat: chat, key: key) } label: { ChatRow(chat: chat) }
-                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding()
+                .background(Color(uiColor: .secondarySystemBackground))
             }
         }
-        .listStyle(.plain)
+        .navigationDestination(item: $opened) { id in
+            if let chat = chats.first(where: { $0.uniqueID == id }), let key = keys[chat.archive.path] {
+                ChatView(chat: chat, key: key)
+            }
+        }
         .overlay {
             if loaded && !discovering && archives.isEmpty && failure == nil && discoveryFailure == nil {
                 ContentUnavailableView {
@@ -80,10 +126,24 @@ struct ChatListView: View {
         .searchable(text: $query, prompt: L("Search chats"))
         .navigationTitle(app.name)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                NavigationLink {
+                    ChatAttachmentsView(archives: archives.filter { keys[$0.path] != nil }, keys: keys)
+                } label: { Image(systemName: "paperclip") }
+                .accessibilityLabel(L("Attachments"))
+                .disabled(keys.isEmpty)
+            }
+        }
         .nodeOfflineBar()
-        .refreshable { await discover(); reload += 1 }
-        .task(id: discoveryKey) { await discover() }
-        .task(id: loadKey) { await load() }
+        .task {
+            if !restored {
+                if let snapshot=await ChatPageCache.shared.load(CachedChatList.self,scope:cacheScope,name:"list:"+app.rawValue) {apply(snapshot)}
+                guard !Task.isCancelled else{return};restored=true
+            }
+        }
+        .task(id: discoveryKey+":\(restored)") { if restored {await discover()} }
+        .task(id: loadKey+":\(restored)") { if restored {await load()} }
         .sheet(item: $unlocking) { archive in
             if let file = locked[archive] {
                 ChatPasswordSheet(label: archiveLabel(archive), file: file) { key in
@@ -118,33 +178,41 @@ struct ChatListView: View {
     }
 
     private func load() async {
-        failure = nil
-        if chats.isEmpty && locked.isEmpty { loaded = false }
-        var found: [ChatSummary] = [], foundKeys: [String: SymmetricKey] = [:], foundLocked: [ChatArchive: ChatCrypto.KeyFile] = [:]
+        guard let identity=model.identity else{return}
+        failure=nil
+        if chats.isEmpty && locked.isEmpty {loaded=false}
+        var accounts:[CachedChatAccount]=[],blocked:[CachedLockedChat]=[]
         for archive in archives {
-            guard let client = model.client(for: archive.index) else { continue }
+            guard let client=model.client(for:archive.index) else{continue}
             do {
-                let file = try ChatCrypto.keyFile(try await ChatArchives.read(archive.keyFile, with: client))
-                guard let key = ChatKeyStore.load(salt: file.salt) else {
-                    foundLocked[archive] = file
-                    continue
+                let file=try ChatCrypto.keyFile(try await ChatArchives.read(archive.keyFile,with:client))
+                guard let key=await Task.detached(priority:.userInitiated,operation:{ChatKeyStore.load(salt:file.salt)}).value else {
+                    blocked.append(CachedLockedChat(archive:archive,keyFile:file));continue
                 }
-                let index = try ChatCrypto.open(try await ChatArchives.read(archive.index, with: client), name: "index.json", key: key)
-                found += try await Task.detached(priority: .userInitiated) {
-                    try ChatArchives.summaries(from: index, archive: archive)
-                }.value
-                foundKeys[archive.path] = key
-            } catch {
-                guard !Task.isCancelled else { return }
-                failure = error.localizedDescription
+                let data=try await ChatArchives.open(archive.index,name:"index.json",key:key,with:client)
+                let rows=try await ChatArchives.loadSummaries(from:data,archive:archive,key:key,client:client)
+                accounts.append(CachedChatAccount(archive:archive,keyFile:file,key:key,chats:rows))
+            }catch {
+                guard !Task.isCancelled else{return}
+                failure=error.localizedDescription
+                // A failed refresh must not erase a previously usable account.
+                if let saved=cachedList?.accounts.first(where:{$0.archive.path==archive.path}),cachedList?.display.keys[archive.path] != nil {accounts.append(saved)}
+                else if let saved=cachedList?.locked.first(where:{$0.archive.path==archive.path}) {blocked.append(saved)}
             }
         }
-        guard !Task.isCancelled else { return }
-        chats = found
-        keys = foundKeys
-        locked = foundLocked
-        loaded = true
+        guard !Task.isCancelled,model.identity?.cacheIdentity==identity.cacheIdentity,
+              cacheScope==ChatPageCache.scope(model.identity,generation:model.contentGeneration),cacheEpoch==ChatPageCache.shared.epoch else{return}
+        let sourceArchives=archives
+        let snapshot=await Task.detached(priority:.userInitiated){[accounts,blocked] in
+            CachedChatList(archives:sourceArchives,accounts:accounts,locked:blocked).preparedAvatars()
+        }.value
+        guard !Task.isCancelled,cacheEpoch==ChatPageCache.shared.epoch else{return}
+        // Applying it must not replace a freshly discovered archive list.
+        let discovered=discoveredArchives
+        apply(snapshot);discoveredArchives=discovered
+        ChatPageCache.shared.save(snapshot,scope:cacheScope,name:"list:"+app.rawValue,epoch:cacheEpoch)
     }
+
 }
 
 private struct ChatPasswordSheet: View {
@@ -195,55 +263,63 @@ private struct ChatPasswordSheet: View {
     }
 }
 
-private struct ChatRow: View {
-    let chat: ChatSummary
-    @State private var avatar: UIImage?
-
-    var body: some View {
-        HStack(spacing: 12) {
-            ZStack {
-                Circle().fill(Color.accentColor.opacity(0.15))
-                if let avatar {
-                    Image(uiImage: avatar).resizable().scaledToFill()
-                } else if chat.isRoom {
-                    Image(systemName: "person.2.fill").foregroundStyle(Color.accentColor)
-                } else {
-                    Text(String(chat.name.prefix(1))).font(.headline).foregroundStyle(Color.accentColor)
-                }
-            }
-            .frame(width: 44, height: 44)
-            .clipShape(Circle())
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(chat.name).font(.body.weight(.semibold)).lineLimit(1)
-                    Spacer()
-                    if let time = chat.lastTime {
-                        Text(ChatDates.short(time)).font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-                Text(chat.lastPreview).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
-            }
-        }
-        .padding(.vertical, 2)
-        .task(id: chat.avatar) {
-            let data = chat.avatar
-            avatar = await Task.detached(priority: .utility) {
-                data.flatMap { ThumbnailStore.imagePreview(in: $0) }
-            }.value
-        }
+/// One conversation, opened at its newest month; earlier months load on demand.
+struct ChatView:View {
+    let chat:ChatSummary
+    let key:SymmetricKey
+    @EnvironmentObject private var model:AppModel
+    var body:some View {
+        let scope=ChatPageCache.scope(model.identity,generation:model.contentGeneration)
+        let name="messages:"+chat.archive.path+":"+chat.id+":"+ChatPageCache.keyTag(key)
+        let cache=ChatPageCache.shared
+        ChatMessagePage(chat:chat,key:key,cacheScope:scope,cacheName:name,cacheEpoch:cache.epoch,
+                        initial:cache.peek(CachedChatMessages.self,scope:scope,name:name))
+            .id(scope+":"+name+":\(cache.epoch)")
     }
 }
 
-/// One conversation, opened at its newest month; earlier months load on demand.
-struct ChatView: View {
+private struct ChatMessagePage: View {
     let chat: ChatSummary
     let key: SymmetricKey
     @EnvironmentObject private var model: AppModel
     @State private var messages: [ChatMessage] = []
-    @State private var loadedMonths = 0
+    @State private var loadedMonthNames:[String] = []
     @State private var loading = false
+    @State private var refreshTask:Task<Void,Never>?
+    @State private var earlierTask:Task<Void,Never>?
     @State private var failure: String?
+    @State private var avatarSource: ChatSummary?
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.scenePhase) private var scenePhase
+    let cacheScope:String
+    let cacheName:String
+    let cacheEpoch:UInt64
+    @State private var restored:Bool
+    @State private var scrollPosition:Int?
+    @State private var pullingNewer=false
+    @State private var pageVisible=false
+
+    init(chat:ChatSummary,key:SymmetricKey,cacheScope:String,cacheName:String,cacheEpoch:UInt64,initial:CachedChatMessages?) {
+        self.chat=chat;self.key=key;self.cacheScope=cacheScope;self.cacheName=cacheName;self.cacheEpoch=cacheEpoch
+        _messages=State(initialValue:initial?.messages ?? [])
+        _loadedMonthNames=State(initialValue:initial?.months ?? [])
+        _scrollPosition=State(initialValue:initial?.position)
+        _restored=State(initialValue:initial != nil)
+    }
+    private func remember() {
+        ChatPageCache.shared.save(CachedChatMessages(messages:messages,months:loadedMonthNames,position:scrollPosition),
+                                  scope:cacheScope,name:cacheName,epoch:cacheEpoch)
+    }
+
+
+    private var currentChat: ChatSummary { avatarSource ?? chat }
+    private var earlierMonth:String? {
+        let oldest=loadedMonthNames.min()
+        return currentChat.months.first {month in
+            !loadedMonthNames.contains(month) && (oldest.map{month < $0} ?? true)
+        }
+    }
+    private var hasEarlier:Bool {earlierMonth != nil}
 
     private var canvas: Color { colorScheme == .dark ? Color(white: 0.07) : Color(white: 0.93) }
 
@@ -252,7 +328,7 @@ struct ChatView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(spacing: 16) {
-                        if loadedMonths < chat.months.count {
+                        if hasEarlier {
                             Button(L("Load earlier messages")) { Task { await loadMonth() } }
                                 .disabled(loading)
                                 .padding(.vertical, 8)
@@ -264,74 +340,178 @@ struct ChatView: View {
                                     .font(.caption).foregroundStyle(.secondary)
                                     .frame(maxWidth: .infinity).padding(.vertical, 8)
                             }
-                            ChatBubble(message: message, showSender: chat.isRoom, avatar: chat.avatar(for: message),
+                            ChatBubble(message: message, showSender: chat.isRoom, avatar: (avatarSource ?? chat).avatar(for: message),
                                        fallbackName: message.sender.isEmpty ? chat.name : message.sender,
-                                       maxWidth: min(560, max(100, geometry.size.width - 112)))
+                                       maxWidth: min(560, max(100, geometry.size.width - 112)),chat:chat,key:key)
                                 .id(message.id)
                         }
                     }
+                    .scrollTargetLayout()
                     .padding(.horizontal, 12)
                     .padding(.vertical, 12)
+                    .background(ChatPullUpObserver(enabled:pageVisible){scroll in
+                        guard !pullingNewer else{return}
+                        pullingNewer=true
+                        Task {
+                            await refreshChat()
+                            if pageVisible,ChatPullUpObserver.atBottom(scroll),let last=messages.last {proxy.scrollTo(last.id,anchor:.bottom)}
+                            pullingNewer=false
+                        }
+                    })
                 }
+                .scrollBounceBehavior(.always)
+                .scrollPosition(id:$scrollPosition,anchor:.top)
                 .overlay { if loading && messages.isEmpty { ProgressView() } }
+                .overlay(alignment:.bottom){if pullingNewer{ProgressView().padding(12)}}
                 .task {
-                    guard loadedMonths == 0 else { return }
-                    await loadMonth()
-                    if let last = messages.last { proxy.scrollTo(last.id, anchor: .bottom) }
+                    if !restored {
+                        if let saved=await ChatPageCache.shared.load(CachedChatMessages.self,scope:cacheScope,name:cacheName) {
+                            messages=saved.messages;loadedMonthNames=saved.months;scrollPosition=saved.position
+                        }
+                        guard !Task.isCancelled else{return};restored=true
+                    }
+                    if let position=scrollPosition {proxy.scrollTo(position,anchor:.top)}
+                    else if let last=messages.last {proxy.scrollTo(last.id,anchor:.bottom)}
+                    if loadedMonthNames.isEmpty {
+                        await refreshChat()
+                        if let last=messages.last {proxy.scrollTo(last.id,anchor:.bottom)}
+                    }
+                }
+                .refreshable {
+                    await loadMonth(waitForRefresh:true)
                 }
             }
         }
         .background(canvas)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            Label(L("Read only"), systemImage: "lock.fill")
-                .font(.footnote).foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity).padding(.vertical, 12)
-                .background(Color(.secondarySystemBackground))
-                .overlay(alignment: .top) { Divider() }
-        }
         .navigationTitle(chat.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(canvas, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
+        .onAppear {pageVisible=true}
+        .onDisappear {pageVisible=false;refreshTask?.cancel();earlierTask?.cancel();if restored {remember()}}
+        .onChange(of:scenePhase){_,phase in if phase != .active,restored {remember()}}
+        .task(id: "\(scenePhase):\(restored)") {
+            guard scenePhase == .active,restored else { return }
+            while !Task.isCancelled {
+                await refreshChat()
+                do { try await Task.sleep(for:.seconds(30)) } catch { return }
+            }
+        }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
+                    NavigationLink(L("Attachments")) { ChatAttachmentsView(archives:[chat.archive],keys:[chat.archive.path:key],conversationID:chat.id) }
                     Button { UIPasteboard.general.string = chat.name } label: { Label(L("Copy"), systemImage: "doc.on.doc") }
                     Button(L("Load earlier messages")) { Task { await loadMonth() } }
-                        .disabled(loading || loadedMonths >= chat.months.count)
+                        .disabled(loading || !hasEarlier)
                 } label: { Image(systemName: "ellipsis").foregroundStyle(.primary) }
                 .accessibilityLabel(L("More actions for {0}", chat.name))
             }
         }
     }
 
-    private func loadMonth() async {
-        guard !loading, loadedMonths < chat.months.count else { return }
+    /// Revalidate both the month list and avatars before fetching newer messages.
+    private func refreshIndex() async throws {
+        guard let identity = model.identity else { return }
+        let client = DriveClient(identity: identity, backups: true)
+        guard let index = try await client.backupObject(at: chat.archive.path + "/index.json.enc") else {throw HouseholdError(L("This file is not in the backup yet."))}
+        guard index.contentID.isEmpty || index.contentID != (avatarSource ?? chat).archive.index.contentID else { return }
+        let archive = ChatArchive(path: chat.archive.path, keyFile: chat.archive.keyFile, index: index)
+        let data = try await ChatArchives.open(index,name:"index.json",key:key,with:client)
+        let id = chat.id
+        let updated = try await ChatArchives.loadSummaries(from:data,archive:archive,key:key,client:client).first { $0.id==id }
+        try Task.checkCancellation()
+        avatarSource = updated
+    }
+
+    private func refreshChat() async {
+        // Pull-to-refresh waits for an earlier-month read instead of silently
+        // returning while it is busy. Simultaneous refreshes share one operation.
+        if let refreshTask {await refreshTask.value;return}
+        let pendingEarlier=earlierTask
+        let task=Task {
+            if let pendingEarlier {await pendingEarlier.value}
+            guard !Task.isCancelled else{return}
+            await refreshContents()
+        }
+        refreshTask=task
+        await task.value
+        refreshTask=nil
+    }
+
+    private func refreshContents() async {
+        guard !loading, let identity=model.identity, !currentChat.months.isEmpty else{return}
+        let generation=model.contentGeneration
+        loading=true
+        defer{loading=false}
+        do {
+            try await refreshIndex()
+            let client=DriveClient(identity:identity,backups:true)
+            // Keep the oldest loaded month even when a new month appears.
+            let oldest=loadedMonthNames.min() ?? currentChat.months.first ?? ""
+            let months=currentChat.months.filter{$0 >= oldest}
+            var refreshed:[ChatMessage]=[]
+            for month in months {
+                let name=ChatArchives.monthName(currentChat,month:month)
+                guard let object=try await client.backupObject(at:chat.archive.path+"/"+name+".enc") else{throw HouseholdError(L("This file is not in the backup yet."))}
+                let data=try await ChatArchives.open(object,name:name,key:key,with:client)
+                let base=(Int(month.replacingOccurrences(of:"-",with:"")) ?? 0)*1_000_000
+                let rows=try await Task.detached(priority:.userInitiated){try ChatArchives.messages(from:data,startingAt:base)}.value
+                refreshed=rows+refreshed
+            }
+            try Task.checkCancellation()
+            guard model.identity?.cacheIdentity==identity.cacheIdentity,model.contentGeneration==generation else{return}
+            messages=refreshed;loadedMonthNames=months;failure=nil;remember()
+        } catch is CancellationError {} catch {failure=error.localizedDescription}
+    }
+
+    private func loadMonth(waitForRefresh:Bool=false) async {
+        if let earlierTask {await earlierTask.value;return}
+        let pendingRefresh=refreshTask
+        guard waitForRefresh || pendingRefresh==nil else{return}
+        let task=Task{
+            if let pendingRefresh {await pendingRefresh.value}
+            guard !Task.isCancelled else{return}
+            await loadEarlierMonth()
+        }
+        earlierTask=task
+        await task.value
+        earlierTask=nil
+    }
+
+    private func loadEarlierMonth() async {
+        guard !loading else { return }
         loading = true
         defer { loading = false }
         failure = nil
-        let name = ChatArchives.monthName(chat, month: chat.months[loadedMonths])
-        let path = chat.archive.path + "/" + name + ".enc"
         do {
             guard let identity = model.identity else { return }
+            let generation=model.contentGeneration
+            try await refreshIndex()
+            guard let month=earlierMonth else{return}
+            let name=ChatArchives.monthName(currentChat,month:month)
+            let path=chat.archive.path+"/"+name+".enc"
             let client = DriveClient(identity: identity, backups: true)
             guard let object = try await client.backupObject(at: path) else {
                 throw HouseholdError(L("This month of the chat is not in the backup listing. Pull to refresh Synced devices."))
             }
-            let data = try ChatCrypto.open(try await ChatArchives.read(object, with: client), name: name, key: key)
+            let data = try await ChatArchives.open(object,name:name,key:key,with:client)
             // Earlier months go above; ids stay unique and ascending.
-            let base = (messages.first?.id ?? 0) - 1_000_000
+            let base = (Int(month.replacingOccurrences(of:"-",with:"")) ?? 0)*1_000_000
             let earlier = try await Task.detached(priority: .userInitiated) {
                 try ChatArchives.messages(from: data, startingAt: base)
             }.value
             try Task.checkCancellation()
+            guard model.identity?.cacheIdentity==identity.cacheIdentity,model.contentGeneration==generation else{return}
             messages = earlier + messages
-            loadedMonths += 1
-        } catch {
+            loadedMonthNames.append(month)
+            remember()
+        } catch is CancellationError {} catch {
             failure = error.localizedDescription
         }
     }
 }
+
 
 private struct ChatBubble: View {
     let message: ChatMessage
@@ -339,6 +519,8 @@ private struct ChatBubble: View {
     let avatar: Data?
     let fallbackName: String
     let maxWidth: CGFloat
+    let chat: ChatSummary
+    let key: SymmetricKey
     @Environment(\.colorScheme) private var colorScheme
 
     private var fill: Color {
@@ -358,15 +540,28 @@ private struct ChatBubble: View {
                     if showSender && !message.fromMe && !message.sender.isEmpty {
                         Text(message.sender).font(.caption).foregroundStyle(.secondary)
                     }
-                    Text(message.displayText)
+                    Group {
+                        if let attachment=message.attachment {
+                            ChatAttachmentBubble(attachment:attachment,archive:chat.archive,key:key)
+                        } else {
+                            VStack(alignment:.leading,spacing:4) {
+                                Text(message.bubbleText(inGroup:showSender)).textSelection(.enabled)
+                                if [3,34,43,47].contains(message.type) || (message.type==49 && message.subType==6) {
+                                    Text(L("Attachment unavailable for this message")).font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                    }
                         .font(.body).foregroundStyle(message.fromMe ? Color.black : Color.primary)
-                        .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
-                        .padding(.horizontal, 12).padding(.vertical, 10)
-                        .background(fill, in: RoundedRectangle(cornerRadius: 5))
+                        .padding(.horizontal, message.attachment == nil ? 12 : 0)
+                        .padding(.vertical, message.attachment == nil ? 10 : 0)
+                        .background(message.attachment == nil ? fill : .clear, in: RoundedRectangle(cornerRadius: 5))
                         .overlay(alignment: message.fromMe ? .topTrailing : .topLeading) {
-                            ChatBubbleTail(outgoing: message.fromMe).fill(fill).frame(width: 6, height: 12)
-                                .offset(x: message.fromMe ? 6 : -6, y: 14)
+                            if message.attachment == nil {
+                                ChatBubbleTail(outgoing: message.fromMe).fill(fill).frame(width: 6, height: 12)
+                                    .offset(x: message.fromMe ? 6 : -6, y: 14)
+                            }
                         }
                 }
                 .frame(maxWidth: maxWidth, alignment: message.fromMe ? .trailing : .leading)
@@ -374,6 +569,251 @@ private struct ChatBubble: View {
                 if !message.fromMe { Spacer(minLength: 0) }
             }
         }
+    }
+}
+
+
+private struct ChatAttachmentsView:View {
+    let archives:[ChatArchive]
+    let keys:[String:SymmetricKey]
+    var conversationID:String?=nil
+    @EnvironmentObject private var model:AppModel
+    var body:some View {
+        let scope=ChatPageCache.scope(model.identity,generation:model.contentGeneration)
+        let name="gallery:"+archives.map{$0.path+":"+(keys[$0.path].map(ChatPageCache.keyTag) ?? "locked")}.sorted().joined(separator:"|")
+        let cache=ChatPageCache.shared
+        ChatAttachmentsPage(archives:archives,keys:keys,conversationID:conversationID,cacheScope:scope,cacheName:name,cacheEpoch:cache.epoch,
+                            initial:cache.peek(CachedChatGallery.self,scope:scope,name:name))
+            .id(scope+":"+name+":"+(conversationID ?? "all")+":\(cache.epoch)")
+    }
+}
+
+private struct ChatAttachmentsPage: View {
+    let archives: [ChatArchive]
+    let keys: [String:SymmetricKey]
+    var conversationID: String? = nil
+    @EnvironmentObject private var model: AppModel
+    @State private var items: [ChatGalleryItem] = []
+    @State private var loading=true
+    @State private var failure: String?
+    @State private var query=""
+    @State private var selected: ChatGalleryItem?
+    let cacheScope:String
+    let cacheName:String
+    let cacheEpoch:UInt64
+    @State private var cachedGallery:CachedChatGallery?
+    @State private var restored:Bool
+
+    init(archives:[ChatArchive],keys:[String:SymmetricKey],conversationID:String?,cacheScope:String,cacheName:String,cacheEpoch:UInt64,initial:CachedChatGallery?) {
+        self.archives=archives;self.keys=keys;self.conversationID=conversationID
+        self.cacheScope=cacheScope;self.cacheName=cacheName;self.cacheEpoch=cacheEpoch
+        _items=State(initialValue:initial?.items ?? []);_loading=State(initialValue:initial==nil)
+        _cachedGallery=State(initialValue:initial);_restored=State(initialValue:initial != nil)
+    }
+
+    private var shown:[ChatGalleryItem] {
+        items.filter { item in
+            (conversationID==nil || item.attachment.conversation_id==conversationID || item.attachment.conversation_ids?.contains(conversationID ?? "")==true) &&
+            (query.isEmpty || item.attachment.userName.localizedCaseInsensitiveContains(query))
+        }
+    }
+    var body: some View {
+        List {
+            if let failure { Text(failure).foregroundStyle(.red) }
+            ForEach(shown) { item in
+                Button { selected=item } label: {
+                    HStack(spacing:12) {
+                        Image(systemName:item.attachment.kind=="image" ? "photo" : item.attachment.kind=="video" ? "video" : item.attachment.kind=="audio" ? "waveform" : "doc")
+                            .font(.title2).frame(width:32)
+                        VStack(alignment:.leading,spacing:3) {
+                            Text(item.attachment.userName).foregroundStyle(.primary).lineLimit(2)
+                            Text(item.attachment.userDetails).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+        }
+        .overlay {
+            if loading && items.isEmpty { ProgressView() }
+            else if !loading && shown.isEmpty && failure==nil { ContentUnavailableView(L("No attachments in this backup yet"),systemImage:"paperclip") }
+        }
+        .navigationTitle(L("Attachments")).navigationBarTitleDisplayMode(.inline)
+        .searchable(text:$query,prompt:L("Search"))
+        .task {
+            if !restored {
+                if let saved=await ChatPageCache.shared.load(CachedChatGallery.self,scope:cacheScope,name:cacheName) {cachedGallery=saved;items=saved.items;loading=false}
+                guard !Task.isCancelled else{return};restored=true
+            }
+            await load()
+        }.refreshable { if restored {await load()} }
+        .sheet(item:$selected) { item in if let key=keys[item.archive.path] { ChatAttachmentViewer(attachment:item.attachment,archive:item.archive,key:key) } }
+    }
+    private func load() async {
+        guard let identity=model.identity else{return}
+        loading=true;defer{loading=false};failure=nil
+        var found:[CachedGalleryAccount]=[]
+        for archive in archives {
+            guard let key=keys[archive.path] else{continue}
+            do {
+                let client=DriveClient(identity:identity,backups:true)
+                guard let object=try await client.backupObject(at:archive.path+"/attachments.json.enc") else {
+                    if let previous=cachedGallery?.accounts.first(where:{$0.archive.path==archive.path}) {found.append(previous)}
+                    continue
+                }
+                let data=try await ChatArchives.open(object,name:"attachments.json",key:key,with:client)
+                let catalog=try await Task.detached(priority:.userInitiated){ try JSONDecoder().decode(ChatAttachmentCatalog.self,from:data) }.value
+                guard catalog.version==1 else{throw HouseholdError(L("Unsupported backup format"))}
+                found.append(CachedGalleryAccount(archive:archive,attachments:catalog.attachments.filter{$0.kind != "preview"}))
+            } catch is CancellationError{return}
+            catch {
+                failure=error.localizedDescription
+                if let previous=cachedGallery?.accounts.first(where:{$0.archive.path==archive.path}) {found.append(previous)}
+            }
+        }
+        guard !Task.isCancelled,model.identity?.cacheIdentity==identity.cacheIdentity,
+              cacheScope==ChatPageCache.scope(model.identity,generation:model.contentGeneration),cacheEpoch==ChatPageCache.shared.epoch else{return}
+        let snapshot=await Task.detached(priority:.userInitiated){CachedChatGallery(accounts:found)}.value
+        guard !Task.isCancelled,cacheEpoch==ChatPageCache.shared.epoch else{return}
+        cachedGallery=snapshot;items=snapshot.items
+        ChatPageCache.shared.save(snapshot,scope:cacheScope,name:cacheName,epoch:cacheEpoch)
+    }
+}
+
+private struct ChatAttachmentBubble: View {
+    let attachment: ChatAttachment
+    let archive: ChatArchive
+    let key: SymmetricKey
+    @EnvironmentObject private var model: AppModel
+    @State private var image: UIImage?
+    @State private var loading=false
+    @State private var failure=false
+    @State private var show=false
+    var body: some View {
+        Button { show=true } label: {
+            if let image { Image(uiImage:image).resizable().scaledToFit().frame(maxWidth:220,maxHeight:260).clipShape(RoundedRectangle(cornerRadius:3)) }
+            else {
+                HStack(spacing:10) {
+                    if loading { ProgressView() }
+                    else { Image(systemName:attachment.kind=="image" ? "photo" : attachment.kind=="video" ? "play.rectangle" : attachment.kind=="audio" ? "waveform" : "doc").font(.title2) }
+                    VStack(alignment:.leading,spacing:3) {
+                        Text(attachment.userName).lineLimit(2)
+                        Text(failure ? L("Retry") : attachment.userDetails).font(.caption).foregroundStyle(.secondary)
+                    }
+                }.frame(maxWidth:220,alignment:.leading)
+            }
+        }
+        .buttonStyle(.plain).accessibilityLabel(attachment.userName)
+        .task(id:attachment.sha256+":"+(attachment.preview?.sha256 ?? "")) {
+            let displayed=attachment.preview ?? attachment
+            guard displayed.isImage,let identity=model.identity else{return}
+            loading=true;defer{loading=false}
+            do {
+                let client=DriveClient(identity:identity,backups:true)
+                let file=try await ChatAttachmentFiles.shared.file(displayed,archive:archive,key:key,client:client)
+                let decoded=await Task.detached(priority:.utility){try? Data(contentsOf:file)}.value
+                let preview=await Task.detached(priority:.utility){decoded.flatMap{ThumbnailStore.imagePreview(in:$0)}}.value
+                guard !Task.isCancelled,identity.cacheIdentity==model.identity?.cacheIdentity else{return}
+                image=preview
+            } catch is CancellationError {} catch {failure=true}
+        }
+        .sheet(isPresented:$show){ChatAttachmentViewer(attachment:attachment,archive:archive,key:key)}
+    }
+}
+
+private struct ChatAttachmentViewer: View {
+    let attachment: ChatAttachment
+    let archive: ChatArchive
+    let key: SymmetricKey
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var url:URL?
+    @State private var failure:String?
+    @State private var reload=0
+    @State private var received:Int64=0
+    @State private var sharing=false
+    @State private var lease:MediaCacheLease?
+    private var shown:ChatAttachment {attachment.userFile ?? attachment}
+    var body: some View {
+        NavigationStack {
+            Group {
+                if let url {
+                    if shown.format != "wechat-dat",QLPreviewController.canPreview(url as NSURL) {
+                        ChatAttachmentQuickLook(url:url).id(url)
+                    } else {
+                        VStack(spacing:16){
+                            Image(systemName:"doc").font(.largeTitle)
+                            Text(shown.displayName).multilineTextAlignment(.center)
+                            Text(shown.contentType.localizedDescription ?? shown.fileExtension.uppercased()).font(.caption).foregroundStyle(.secondary)
+                            Text(L("This file type does not have a preview.")).foregroundStyle(.secondary)
+                            Button(L("Open in another app")){sharing=true}
+                        }.padding()
+                    }
+                }
+                else if let failure {
+                    VStack(spacing:16){Text(failure);Button(L("Retry")){reload+=1}}.padding()
+                } else {
+                    VStack(spacing:12){
+                        ProgressView(value:Double(received),total:Double(max(1,shown.size)))
+                        Text(L("Downloading…"))
+                        Text(ByteCountFormatter.string(fromByteCount:received,countStyle:.file)+" / "+ByteCountFormatter.string(fromByteCount:shown.size,countStyle:.file)).font(.caption).foregroundStyle(.secondary)
+                    }.padding(32)
+                }
+            }
+            .navigationTitle(attachment.userName).navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement:.cancellationAction){Button(L("Close")){dismiss()}}
+                ToolbarItemGroup(placement:.topBarTrailing){
+                    if url != nil {Button{sharing=true}label:{Image(systemName:"square.and.arrow.up")}.accessibilityLabel(L("Share"))}
+                }
+            }
+            .sheet(isPresented:$sharing){if let url{ChatAttachmentShareSheet(url:url,name:shown.fileName,type:shown.contentType.identifier)}}
+            .task(id:shown.id+":"+shown.sha256+":"+shown.fileName+":\(reload)") {
+                guard let identity=model.identity else{return}
+                url=nil;failure=nil;received=0;lease=nil
+                guard attachment.userFile != nil else{failure=L("Attachment unavailable for this message");return}
+                do {
+                    let client=DriveClient(identity:identity,backups:true)
+                    let file=try await ChatAttachmentFiles.shared.file(shown,archive:archive,key:key,client:client,progress:{ done,_ in Task{@MainActor in received=done} })
+                    guard !Task.isCancelled,identity.cacheIdentity==model.identity?.cacheIdentity else{return}
+                    lease=await ChatAttachmentFiles.shared.leaseForFile(file)
+                    url=file
+                } catch is CancellationError {if !Task.isCancelled{failure=L("Loading was interrupted. Try again.")}} catch {failure=error.localizedDescription}
+            }
+        }
+    }
+}
+
+private struct ChatAttachmentShareSheet:UIViewControllerRepresentable {
+    let url:URL
+    let name:String
+    let type:String
+    func makeUIViewController(context:Context)->UIActivityViewController {
+        UIActivityViewController(activityItems:[Item(url:url,name:name,type:type)],applicationActivities:nil)
+    }
+    func updateUIViewController(_ controller:UIActivityViewController,context:Context){}
+    final class Item:NSObject,UIActivityItemSource {
+        let url:URL;let name:String;let type:String
+        init(url:URL,name:String,type:String){self.url=url;self.name=name;self.type=type}
+        func activityViewControllerPlaceholderItem(_ controller:UIActivityViewController)->Any{url}
+        func activityViewController(_ controller:UIActivityViewController,itemForActivityType activityType:UIActivity.ActivityType?)->Any?{url}
+        func activityViewController(_ controller:UIActivityViewController,dataTypeIdentifierForActivityType activityType:UIActivity.ActivityType?)->String{type}
+        func activityViewController(_ controller:UIActivityViewController,subjectForActivityType activityType:UIActivity.ActivityType?)->String{name}
+    }
+}
+
+private struct ChatAttachmentQuickLook:UIViewControllerRepresentable {
+    let url:URL
+    func makeCoordinator()->Coordinator{Coordinator(url)}
+    func makeUIViewController(context:Context)->QLPreviewController{let view=QLPreviewController();view.dataSource=context.coordinator;return view}
+    func updateUIViewController(_ controller:QLPreviewController,context:Context){
+        guard context.coordinator.url != url else{return}
+        context.coordinator.url=url;controller.reloadData()
+    }
+    final class Coordinator:NSObject,QLPreviewControllerDataSource {
+        var url:URL
+        init(_ url:URL){self.url=url}
+        func numberOfPreviewItems(in controller:QLPreviewController)->Int{1}
+        func previewController(_ controller:QLPreviewController,previewItemAt index:Int)->QLPreviewItem{url as NSURL}
     }
 }
 
@@ -396,6 +836,11 @@ private struct ChatAvatar: View {
     let fromMe: Bool
     @State private var image: UIImage?
 
+    init(data: Data?, name: String, fromMe: Bool) {
+        self.data = data; self.name = name; self.fromMe = fromMe
+        _image = State(initialValue: data.flatMap(ChatAvatarImages.cached))
+    }
+
     var body: some View {
         ZStack {
             Color(.systemGray4)
@@ -406,8 +851,9 @@ private struct ChatAvatar: View {
         .frame(width: 40, height: 40).clipShape(RoundedRectangle(cornerRadius: 4))
         .accessibilityHidden(true)
         .task(id: data) {
-            image = nil
             let data = data
+            image = data.flatMap(ChatAvatarImages.cached)
+            if image != nil { return }
             let decoded = await Task.detached(priority: .utility) { data.flatMap(ChatAvatarImages.image) }.value
             guard !Task.isCancelled else { return }
             image = decoded
@@ -415,27 +861,6 @@ private struct ChatAvatar: View {
     }
 }
 
-/// Share small decoded images across repeated messages without retaining full-size bitmaps.
-private enum ChatAvatarImages {
-    static let cache: NSCache<NSData, UIImage> = {
-        let cache = NSCache<NSData, UIImage>()
-        cache.totalCostLimit = 8 * 1024 * 1024
-        return cache
-    }()
-    static func image(_ data: Data) -> UIImage? {
-        if let image = cache.object(forKey: data as NSData) { return image }
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-              let pixels = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                kCGImageSourceCreateThumbnailFromImageAlways: true,
-                kCGImageSourceCreateThumbnailWithTransform: true,
-                kCGImageSourceThumbnailMaxPixelSize: 160,
-                kCGImageSourceShouldCacheImmediately: true,
-              ] as CFDictionary) else { return nil }
-        let image = UIImage(cgImage: pixels)
-        cache.setObject(image, forKey: data as NSData, cost: pixels.bytesPerRow * pixels.height)
-        return image
-    }
-}
 
 enum ChatDates {
     /// Today: the time; this year: day and month; otherwise the full date.

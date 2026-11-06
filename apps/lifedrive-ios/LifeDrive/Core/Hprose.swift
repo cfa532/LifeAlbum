@@ -315,6 +315,16 @@ struct HproseReader {
         var text = ""
         var units = 0
         while units < declared {
+            // Sealed file replies are mostly long ASCII/base64 runs. Decode
+            // those together instead of allocating a String for every byte;
+            // each ASCII byte is exactly one UTF-16 code unit on the wire.
+            let start = offset
+            while units < declared, offset < bytes.count, bytes[offset] < 0x80 {
+                offset += 1
+                units += 1
+            }
+            if offset > start { text += String(decoding: bytes[start..<offset], as: UTF8.self) }
+            if units == declared { break }
             let character = try readUTF8Character()
             text += character
             units += character.utf16.count

@@ -1,15 +1,98 @@
 package transport
 
 import (
+	"bytes"
 	"crypto/subtle"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"time"
 )
+
+func FetchCiphertext(endpoint, token, app, account, file string, expected int64) ([]byte, error) {
+	q := url.Values{"app": {app}, "account": {account}, "file": {file}}
+	address := strings.TrimSuffix(strings.TrimRight(endpoint, "/"), "/chat-ingest") + "/chat-fetch?" + q.Encode()
+	req, err := http.NewRequest(http.MethodGet, address, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	response, err := (&http.Client{Timeout: 10 * time.Minute}).Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("archive read-back returned HTTP %d", response.StatusCode)
+	}
+	data, err := io.ReadAll(io.LimitReader(response.Body, expected+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) != expected {
+		return nil, fmt.Errorf("archive read-back size mismatch: expected %d bytes, received %d", expected, len(data))
+	}
+	return data, nil
+}
+
+// maxPlanBytes bounds a /chat-plan manifest and its reply. Both list every
+// archive file (~170 bytes each), so this admits ~390k packs and chat months.
+const maxPlanBytes = 64 << 20
+
+func PlanBundle(endpoint, token string, manifest []byte) ([]string, error) {
+	var err error
+	for attempt := 0; attempt < 4; attempt++ {
+		var needed []string
+		needed, err = planBundleOnce(endpoint, token, manifest)
+		if err == nil || !strings.Contains(err.Error(), "catalog_cursor_changed") {
+			return needed, err
+		}
+	}
+	return nil, err
+}
+
+func planBundleOnce(endpoint, token string, manifest []byte) ([]string, error) {
+	url := strings.TrimSuffix(strings.TrimRight(endpoint, "/"), "/chat-ingest") + "/chat-plan"
+	req, err := http.NewRequest(http.MethodPost, url, bytes.NewReader(manifest))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := (&http.Client{Timeout: time.Minute}).Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, fmt.Errorf("the node WeChat receiver needs an attachment-capable update")
+	}
+	if resp.StatusCode != http.StatusOK {
+		var failure struct {
+			Error string `json:"error"`
+		}
+		if json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&failure) == nil && failure.Error != "" {
+			return nil, fmt.Errorf("chat plan returned HTTP %d: %s", resp.StatusCode, failure.Error)
+		}
+		return nil, fmt.Errorf("chat plan returned HTTP %d", resp.StatusCode)
+	}
+	var plan struct {
+		OK      bool     `json:"ok"`
+		Version int      `json:"version"`
+		Needed  []string `json:"needed"`
+	}
+	if err = json.NewDecoder(io.LimitReader(resp.Body, maxPlanBytes)).Decode(&plan); err != nil {
+		return nil, err
+	}
+	if !plan.OK || plan.Version != 1 {
+		return nil, fmt.Errorf("unsupported chat plan")
+	}
+	return plan.Needed, nil
+}
 
 // Result is the JSON the node returns after ingesting a bundle.
 type Result struct {
@@ -119,7 +202,14 @@ type Control struct {
 // /chat-ingest for encrypted chat archives the same way. control, when set,
 // answers GET /chat-ingest's companion /chat-control with the on/off intent.
 // Handler can also serve encrypted archives without the legacy raw-database endpoint.
-func Handler(token, tmpRoot string, maxBytes int64, ingest, chat Ingestor, control func() (bool, error)) http.Handler {
+type Planner func([]byte) ([]string, error)
+type Fetcher func(string, string, string) ([]byte, error)
+type Hooks struct {
+	Plan  Planner
+	Fetch Fetcher
+}
+
+func Handler(token, tmpRoot string, maxBytes int64, ingest, chat Ingestor, control func() (bool, error), hooks ...Hooks) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -130,6 +220,50 @@ func Handler(token, tmpRoot string, maxBytes int64, ingest, chat Ingestor, contr
 	}
 	if chat != nil {
 		mux.HandleFunc("/chat-ingest", bundleHandler(token, tmpRoot, maxBytes, chat))
+	}
+	if len(hooks) > 0 && hooks[0].Plan != nil {
+		mux.HandleFunc("/chat-plan", func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodPost {
+				httpErr(w, http.StatusMethodNotAllowed, "POST only")
+				return
+			}
+			if !authOK(r, token) {
+				httpErr(w, http.StatusUnauthorized, "bad token")
+				return
+			}
+			b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxPlanBytes))
+			if err != nil {
+				httpErr(w, http.StatusBadRequest, "invalid manifest")
+				return
+			}
+			needed, err := hooks[0].Plan(b)
+			if err != nil {
+				httpErr(w, http.StatusInternalServerError, err.Error())
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "version": 1, "needed": needed})
+		})
+	}
+	if len(hooks) > 0 && hooks[0].Fetch != nil {
+		mux.HandleFunc("/chat-fetch", func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodGet {
+				httpErr(w, http.StatusMethodNotAllowed, "GET only")
+				return
+			}
+			if !authOK(r, token) {
+				httpErr(w, http.StatusUnauthorized, "bad token")
+				return
+			}
+			q := r.URL.Query()
+			data, err := hooks[0].Fetch(q.Get("app"), q.Get("account"), q.Get("file"))
+			if err != nil {
+				httpErr(w, http.StatusBadRequest, "archive file could not be read")
+				return
+			}
+			w.Header().Set("Content-Type", "application/octet-stream")
+			w.Header().Set("Content-Length", fmt.Sprint(len(data)))
+			w.Write(data)
+		})
 	}
 	if control != nil {
 		mux.HandleFunc("/chat-control", func(w http.ResponseWriter, r *http.Request) {
@@ -153,8 +287,8 @@ func Handler(token, tmpRoot string, maxBytes int64, ingest, chat Ingestor, contr
 	return mux
 }
 
-func Serve(addr, token, tmpRoot string, maxBytes int64, ingest, chat Ingestor, control func() (bool, error)) error {
-	srv := &http.Server{Addr: addr, Handler: Handler(token, tmpRoot, maxBytes, ingest, chat, control), IdleTimeout: 120 * time.Second, ReadHeaderTimeout: 15 * time.Second}
+func Serve(addr, token, tmpRoot string, maxBytes int64, ingest, chat Ingestor, control func() (bool, error), hooks ...Hooks) error {
+	srv := &http.Server{Addr: addr, Handler: Handler(token, tmpRoot, maxBytes, ingest, chat, control, hooks...), IdleTimeout: 120 * time.Second, ReadHeaderTimeout: 15 * time.Second}
 	return srv.ListenAndServe()
 }
 

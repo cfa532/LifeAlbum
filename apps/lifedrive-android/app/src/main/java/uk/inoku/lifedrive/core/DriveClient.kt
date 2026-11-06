@@ -138,7 +138,8 @@ class DriveClient(private val context: Context, val identity: Credential, val ar
         for (index in pagedObjects("drive_search", mapOf("query" to "index.json.enc"))) {
             val parts = index.path.split('/')
             if (parts.size != 5 || parts[2] != app.folder || index.name != "index.json.enc") continue
-            backupObject(index.parent + "/key.json")?.let { files += listOf(index, it) }
+            val current=backupObject(index.path)?:continue
+            backupObject(index.parent + "/key.json")?.let { files += listOf(current, it) }
         }
         return ChatArchives.archives(app, files)
     }
@@ -212,6 +213,42 @@ class DriveClient(private val context: Context, val identity: Credential, val ar
         catch (e: Exception) { target.delete(); throw e }
     }
     private fun directContent(item: DriveObject) = !item.network && identity.transport == "leither" && validContentID(item.cid)
+
+    /** Encrypted chat indexes and months reuse the immutable local file, including
+     * across app launches. The first fetch is a single HTTP transfer. */
+    suspend fun readCachedContents(item: DriveObject, version: String? = null): ByteArray = withContext(Dispatchers.IO) {
+        check(item.size in 0..Int.MAX_VALUE.toLong()) { L("Invalid file range.") }
+        val cacheGeneration = MediaLocalFiles.generation
+        val cacheItem = if (version == null) item else DriveObject(JSONObject(item.raw.toString()).put("content_id", "chat-tag:$version"), item.area)
+        val cacheable = item.cid.isNotEmpty() || version != null
+        MediaLocalFiles.lock(identity, cacheItem).withLock {
+            check(IdentityStore(context).load()?.scope == identity.scope) { L("This file belongs to another identity.") }
+            if (household.contentGeneration != ContentReset.generation(context, identity)) throw ContentResetException()
+            val file = MediaLocalFiles.file(context, identity, cacheItem)
+            if (cacheable && file.isFile && file.length() == item.size && !CacheRetention.expired(file)) {
+                CacheRetention.touch(file)
+                return@withLock file.readBytes()
+            }
+            file.parentFile?.mkdirs()
+            val temporary = File(file.parentFile, ".chat-${java.util.UUID.randomUUID()}")
+            try {
+                download(item, temporary)
+                currentCoroutineContext().ensureActive()
+                check(IdentityStore(context).load()?.scope == identity.scope) { L("This file belongs to another identity.") }
+                if (household.contentGeneration != ContentReset.generation(context, identity)) throw ContentResetException()
+                if (cacheGeneration != MediaLocalFiles.generation) throw kotlinx.coroutines.CancellationException("Cache cleared")
+                if (!cacheable) return@withLock temporary.readBytes()
+                check(temporary.length() == item.size && temporary.renameTo(file)) { L("Incomplete file range") }
+                CacheRetention.touch(file)
+                MediaLocalFiles.prune(context, identity, file)
+                file.readBytes()
+            } finally { temporary.delete() }
+        }
+    }
+    suspend fun discardCachedContents(item:DriveObject,version:String?=null)=withContext(Dispatchers.IO){
+        val cacheItem=if(version==null)item else DriveObject(JSONObject(item.raw.toString()).put("content_id","chat-tag:$version"),item.area)
+        MediaLocalFiles.lock(identity,cacheItem).withLock{MediaLocalFiles.file(context,identity,cacheItem).delete()}
+    }
     private suspend fun contentUrl(item: DriveObject) =
         Uri.parse(household.resolver.current()).buildUpon().appendPath("ipfs").appendPath(item.cid).build().toString()
     private suspend fun downloadWhole(item: DriveObject, target: File, progress: suspend (Long, Long) -> Unit) = coroutineScope {

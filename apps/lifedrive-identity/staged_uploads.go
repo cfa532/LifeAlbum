@@ -416,12 +416,33 @@ func (s *service) stagedRead(uid, area, op string, values map[string]string) (ma
 	if err != nil {
 		return nil, false, nil
 	}
-	for id, a := range s.uploads {
-		if !a.Local || !a.Accepted || a.Complete || a.UserID != uid || a.Area != area || a.Target != path {
+	// A CID-bound read must keep the catalog version it requested. Pending
+	// replacements must never be served under a previous version's CID.
+	if values["content_id"] != "" || values["committed_only"] == "true" {
+		return nil, false, nil
+	}
+	selected := ""
+	var latest upload
+	var latestModified int64
+	for id, candidate := range s.uploads {
+		if !candidate.Local || !candidate.Accepted || candidate.Failed != "" || candidate.UserID != uid || candidate.Area != area || candidate.Target != path {
 			continue
 		}
+		if owner := s.state.Users[uid]; owner == nil || candidate.ContentGeneration != owner.ContentGeneration {
+			continue
+		}
+		modified := int64(0)
+		if info, e := os.Stat(s.runtime.stagedPath(id)); e == nil {
+			modified = info.ModTime().UnixNano()
+		}
+		if selected == "" || candidate.AcceptedAt > latest.AcceptedAt || (candidate.AcceptedAt == latest.AcceptedAt && (modified > latestModified || (modified == latestModified && id > selected))) {
+			selected, latest, latestModified = id, candidate, modified
+		}
+	}
+	if selected != "" && !latest.Complete {
+		id, a := selected, latest
 		if op == "file_get_info" {
-			return map[string]any{"path": path, "object_id": path, "plaintext_size": a.Size, "media_type": a.MediaType, "supports_ranges": true}, true, nil
+			return map[string]any{"path": path, "object_id": path, "plaintext_size": a.Size, "media_type": a.MediaType, "supports_ranges": true, "storage_state": stagedState(a)}, true, nil
 		}
 		start := parseInt64(values["start"], 0)
 		count := parseInt64(values["count"], maxReadChunk)

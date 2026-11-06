@@ -6,6 +6,14 @@ struct LifeDriveApp: App {
     @StateObject private var model = AppModel.shared
     @Environment(\.scenePhase) private var scenePhase
 
+    private var checkingBackup: Bool {
+#if DEBUG
+        ProcessInfo.processInfo.arguments.contains { $0.hasPrefix("--wechat-backup-check-") || $0 == "--heic-preview-checks" }
+#else
+        false
+#endif
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView()
@@ -27,12 +35,12 @@ struct LifeDriveApp: App {
                     if phase == .active { model.setForegroundActive(true) }
                     else if phase == .background { model.setForegroundActive(false) }
                     model.autoSync.setActive(phase == .active)
-                    UIApplication.shared.isIdleTimerDisabled = phase == .active && model.autoSync.isRunning
+                    UIApplication.shared.isIdleTimerDisabled = phase == .active && (model.autoSync.isRunning || checkingBackup)
                 }
                 .onReceive(model.autoSync.$isRunning) { running in
                     // Keep a foreground backup from cancelling itself through
                     // auto-lock. A granted background job also survives manual locking.
-                    UIApplication.shared.isIdleTimerDisabled = scenePhase == .active && running
+                    UIApplication.shared.isIdleTimerDisabled = scenePhase == .active && (running || checkingBackup)
                 }
         }
     }

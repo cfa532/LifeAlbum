@@ -82,11 +82,12 @@ class AppModel(val context: Context) {
     fun clearCache() {
         if (clearingCache) return
         clearingCache = true
+        ChatPageCache.invalidate()
         work {
             try {
                 val cleared = withContext(Dispatchers.IO) {
                     // Evaluate every store even if one removal fails.
-                    listOf(CoverCache.clear(context), TextPeek.clear(context), MediaLocalFiles.clear(context), NetworkContentCache.clear(context)).all { it }
+                    listOf(CoverCache.clear(context), TextPeek.clear(context), MediaLocalFiles.clear(context), NetworkContentCache.clear(context), ChatPageCache.clearFiles(context)).all { it }
                 }
                 NetworkMedia.clearUnavailable()
                 check(cleared) { L("Some cached files could not be removed. Try again.") }
@@ -413,6 +414,8 @@ class AppModel(val context: Context) {
     }
     suspend fun forget() {
         removeThisDeviceFromNode()
+        ChatPageCache.invalidate()
+        withContext(Dispatchers.IO){ChatPageCache.clearFiles(context)}
         ChatKeyStore(context).forget()
         discardPreview()
         generation++; revision++

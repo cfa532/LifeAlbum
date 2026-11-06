@@ -73,6 +73,7 @@ final class AppModel: ObservableObject {
     func clearCache() {
         guard !clearingCache else { return }
         clearingCache = true
+        let chatCacheEpoch=ChatPageCache.shared.invalidate()
         Task {
             defer { clearingCache = false }
             var succeeded = true
@@ -82,6 +83,7 @@ final class AppModel: ObservableObject {
             do { try await TextPeek.shared.clear() } catch { succeeded = false }
             do { try await FileCache.shared.clear() } catch { succeeded = false }
             do { try await DownloadedContentCache.shared.clear() } catch { succeeded = false }
+            do { try await ChatPageCache.shared.clearFiles(epoch:chatCacheEpoch) } catch { succeeded = false }
             mediaGeneration += 1
             URLCache.shared.removeAllCachedResponses()
             if succeeded { showToast(L("Cache cleared.")) }
@@ -303,7 +305,7 @@ final class AppModel: ObservableObject {
             if ProcessInfo.processInfo.arguments.contains("--heic-preview-checks") {
                 await PreviewChecks.run(identity: stored, heicOnly: true)
             }
-            for mode in ["off", "on", "verify"] where ProcessInfo.processInfo.arguments.contains("--wechat-backup-check-" + mode) {
+            for mode in ["off", "on", "verify", "attachments", "documents"] where ProcessInfo.processInfo.arguments.contains("--wechat-backup-check-" + mode) {
                 await WeChatBackupCheck.run(identity: stored, mode: mode)
             }
         }
@@ -585,6 +587,8 @@ final class AppModel: ObservableObject {
         }
         if removeAccessFirst { await removeThisDeviceFromNode() }
         await autoSync.forget()
+        let chatCacheEpoch=ChatPageCache.shared.invalidate()
+        try? await ChatPageCache.shared.clearFiles(epoch:chatCacheEpoch)
         ChatKeyStore.forget()
         uploadWorker?.cancel()
         uploadBackground.finish(success: false)

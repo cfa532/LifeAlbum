@@ -10,9 +10,17 @@ Enabling this feature creates this English guide and an edition in the app's lan
 
 ## What is backed up
 
-The Mac captures chat text present in the selected WeChat desktop account and encrypts it with your chat backup password before upload. The node stores the encrypted archive. Each phone needs the password once per archive and retains its derived key securely. Encrypted attachment capture is still in development; a photo, video or voice message may appear only as a label.
+The Mac captures chat text, photos, videos, documents, and cached voice recordings available in the selected desktop account. It encrypts them with your chat backup password before uploading; the node receives no database keys, image key, or backup password. Each phone unlocks the archive once and securely retains its derived key.
 
-Locally cached contact and group avatars are backed up inside the encrypted chat index and shown in the conversation list after unlocking. An unavailable avatar uses a placeholder; the helper does not fetch avatar URLs from the internet.
+Recent chat months and their required attachments sync first, followed by older months. Already backed-up history remains visible during updates. Tap an attachment in a chat, or use the paperclip to browse the complete attachment gallery after backfill finishes. Missing originals must first be downloaded in WeChat on the Mac. SILK voice files are preserved for export; in-app playback is not yet available.
+
+Photos open and share as regular decoded images. There is no separate original-file download; raw WeChat containers stay in the backup. Documents keep their original filename and file type so the phone can offer a suitable app.
+
+Previously opened chat lists, messages, and attachment galleries are cached and shown again before background refresh. Conversations keep their loaded history and scroll position. Cached pages are stored encrypted and restored after an app restart. Clearing the cache or signing out removes these local copies; the backup on the node remains.
+
+In a chat, pull down at the top to load one earlier month. Pull up at the bottom to fetch newer backed-up messages. The button at the top also loads earlier messages. Normal app updates retain the encrypted chat cache; restarting rebuilds only the in-memory cache.
+
+Original `.dat` image files are preserved. Viewable decoded previews require the separate image key saved privately on the Mac. Cached owner, contact, group, and sender avatars are encrypted separately and reused across chat updates. Each avatar is compressed to at most 200 KB, with no count or combined-size limit.
 
 Windows capture still needs development and testing. These computer instructions apply to macOS. History that exists only on your phone must first be made available on the computer using WeChat's own migration tools.
 
@@ -77,7 +85,7 @@ Leave this connection open. The local HTTP endpoint travels inside SSH; do not s
 4. Open WeChat, choose Enter the chat backup password and tap Unlock after entering the password chosen on the Mac.
 5. Open a conversation. Use Load earlier messages for older months. Search chats filters conversation names and latest previews, not every message in the archive.
 
-The phone switch enables future captures; it does not itself start a capture on the computer. The phone's photo/file Sync now buttons do not run the WeChat helper.
+The configured Mac agent checks the switch every minute, starts a capture after observing it enabled, and then captures hourly while enabled. The phone's photo/file Sync now buttons do not run the WeChat helper.
 
 ## Enable hourly captures
 
@@ -93,7 +101,7 @@ launchctl bootstrap "gui/$(id -u)" \
   "$HOME/Library/LaunchAgents/com.inoku.wci-chat-push.plist"
 ```
 
-Install it once. The Mac must be logged in, awake and connected to the node. The agent runs when loaded and about hourly; a sleeping Mac cannot keep an exact hourly schedule. Capture output is saved in `~/Library/Logs/wci-chat-push.log`.
+Install it once. The Mac must be logged in, awake and connected to the node. The agent checks the switch every minute and captures on enable, then about hourly; a sleeping Mac cannot keep an exact hourly schedule. Capture output is saved in `~/Library/Logs/wci-chat-push.log`.
 
 ## Daily operation and troubleshooting
 

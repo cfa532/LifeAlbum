@@ -76,15 +76,18 @@ private struct WeChatBackupSection: View {
     @EnvironmentObject private var model: AppModel
     @State private var enabled: Bool?
     @State private var enabledScope = ""
-    @State private var loaded = false
     @State private var saving = false
-    @State private var lastBackup: Date?
-    @State private var computer = ""
+    @State private var controlRevision = 0
+    @State private var summary:ChatBackupSummary?
+    @State private var summaryScope = ""
     @State private var failure: String?
 
     private var cacheScope: String { (model.identity?.cacheIdentity ?? "unpaired") + ".g\(model.contentGeneration)" }
     private var confirmedEnabled: Bool? {
         (enabledScope == cacheScope ? enabled : nil) ?? ChatBackupCache.enabled(scope: cacheScope, app: "WeChat")
+    }
+    private var confirmedSummary:ChatBackupSummary? {
+        (summaryScope == cacheScope ? summary : nil) ?? ChatBackupCache.summary(scope:cacheScope,app:"WeChat")
     }
 
     private var revision: String {
@@ -104,18 +107,24 @@ private struct WeChatBackupSection: View {
                         if saving { ProgressView().controlSize(.small) }
                     }
                 }
-                .disabled(!loaded || saving || model.identity?.household == nil)
+                // A confirmed cached setting is usable immediately. A background
+                // read must not fade the switch on every visit to Synced.
+                .disabled(saving || model.identity?.household == nil)
             } else {
                 HStack {
                     Text(L("Back up WeChat")); Spacer()
                     if failure == nil { ProgressView().controlSize(.small) }
                 }
             }
-            if let lastBackup {
-                LabeledContent(L("Last backup")) { Text(lastBackup, format: .dateTime) }
-                if !computer.isEmpty { LabeledContent(L("Computer"), value: computer) }
+            if let confirmedSummary {
+                if let lastBackup=confirmedSummary.lastBackup {
+                    LabeledContent(L("Last backup")) { Text(lastBackup, format: .dateTime) }
+                    if !confirmedSummary.computer.isEmpty { LabeledContent(L("Computer"), value: confirmedSummary.computer) }
+                } else {
+                    Text(L("No WeChat backup yet.")).foregroundStyle(.secondary)
+                }
             } else {
-                Text(L("No WeChat backup yet.")).foregroundStyle(.secondary)
+                Text(L("Loading…")).foregroundStyle(.secondary)
             }
             if let failure { Text(failure).font(.footnote).foregroundStyle(.red) }
         } header: { Text(L("Chat backup")) } footer: {
@@ -128,7 +137,7 @@ private struct WeChatBackupSection: View {
         guard let identity = model.identity, identity.household != nil, !saving else { return }
         let client = DriveClient(identity: identity, backups: true)
         let scope = cacheScope
-        loaded = false
+        let requestedControlRevision = controlRevision
         do {
             let value: Bool
             if let data = try await client.chatBackupJSON(app: "WeChat", name: "control") {
@@ -137,24 +146,28 @@ private struct WeChatBackupSection: View {
                 value = control.backup
             } else { value = false }
             try Task.checkCancellation()
-            guard scope == cacheScope, !saving else { return }
+            guard scope == cacheScope, !saving,requestedControlRevision == controlRevision else { return }
             enabled = value
             enabledScope = scope
             ChatBackupCache.save(value, scope: scope, app: "WeChat")
-            loaded = true
+            let latest:ChatBackupSummary
             if let data = try await client.chatBackupJSON(app: "WeChat", name: "status") {
                 let status = try JSONDecoder().decode(Status.self, from: data)
                 guard status.version == 1 else { throw HouseholdError(L("This chat backup uses a format this app does not support. Update LePan.")) }
-                lastBackup = ISO8601DateFormatter().date(from: status.last_backup)
-                computer = status.computer ?? ""
-            } else { lastBackup = nil; computer = "" }
+                latest=ChatBackupSummary(lastBackup:ISO8601DateFormatter().date(from: status.last_backup),computer:status.computer ?? "")
+            } else { latest=ChatBackupSummary(lastBackup:nil,computer:"") }
+            try Task.checkCancellation()
+            guard scope == cacheScope,!saving,requestedControlRevision == controlRevision else{return}
+            summary=latest;summaryScope=scope
+            ChatBackupCache.save(latest,scope:scope,app:"WeChat")
             failure = nil
         } catch is CancellationError { }
-        catch { failure = error.localizedDescription }
+        catch { if scope == cacheScope,!saving,requestedControlRevision == controlRevision {failure = error.localizedDescription} }
     }
 
     private func save(_ value: Bool) {
         guard let identity = model.identity, !saving else { return }
+        controlRevision += 1
         saving = true
         let scope = cacheScope
         Task {

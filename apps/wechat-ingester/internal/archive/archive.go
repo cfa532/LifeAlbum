@@ -93,15 +93,44 @@ type MediaEntry struct {
 
 // ManifestMessage is one message as serialized into a conversation manifest.
 type ManifestMessage struct {
-	Seq      int64       `json:"seq"`
-	Time     time.Time   `json:"time"`
-	FromMe   bool        `json:"from_me"`
-	Sender   string      `json:"sender,omitempty"`
-	SenderID string      `json:"sender_id,omitempty"`
-	Type     int         `json:"type"`
-	SubType  int         `json:"sub_type,omitempty"`
-	Text     string      `json:"text,omitempty"`
-	Media    *MediaEntry `json:"media,omitempty"`
+	Seq        int64       `json:"seq"`
+	Time       time.Time   `json:"time"`
+	FromMe     bool        `json:"from_me"`
+	Sender     string      `json:"sender,omitempty"`
+	SenderID   string      `json:"sender_id,omitempty"`
+	Type       int         `json:"type"`
+	SubType    int         `json:"sub_type,omitempty"`
+	Text       string      `json:"text,omitempty"`
+	Media      *MediaEntry `json:"media,omitempty"`
+	Attachment *Attachment `json:"attachment,omitempty"`
+}
+
+// Attachment metadata lives only inside the encrypted chat catalog/months.
+// Packs amortize upload cost while each original retains its own checksum.
+type AttachmentPart struct {
+	File   string `json:"file"`
+	Offset int64  `json:"offset"`
+	Size   int    `json:"size"`
+}
+
+type Attachment struct {
+	ID                string            `json:"id"`
+	Name              string            `json:"name"`
+	Kind              string            `json:"kind"`
+	Format            string            `json:"format"`
+	OriginalName      string            `json:"original_name,omitempty"`
+	OriginalExtension string            `json:"original_extension,omitempty"`
+	MIMEType          string            `json:"mime_type,omitempty"`
+	Size              int64             `json:"size"`
+	SHA256            string            `json:"sha256"`
+	MD5               string            `json:"md5,omitempty"`
+	Parts             []*AttachmentPart `json:"parts"`
+	ConversationID    string            `json:"conversation_id,omitempty"`
+	ConversationIDs   []string          `json:"conversation_ids,omitempty"`
+	Time              string            `json:"time,omitempty"`
+	PreviewID         string            `json:"preview_id,omitempty"`
+	Preview           *Attachment       `json:"preview,omitempty"`
+	RelativePath      string            `json:"relative_path,omitempty"`
 }
 
 // AvatarIndex is carried into the encrypted index, never uploaded as plaintext.

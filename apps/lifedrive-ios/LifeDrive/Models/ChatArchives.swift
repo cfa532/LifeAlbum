@@ -1,6 +1,7 @@
 import CommonCrypto
 import CryptoKit
 import Foundation
+import UniformTypeIdentifiers
 
 /// A chat app whose history can be backed up from a computer into the backup
 /// area. The raw value is the persisted folder name, never a localized label.
@@ -21,6 +22,11 @@ enum ChatApp: String, CaseIterable, Identifiable {
 }
 
 /// Confirmed shared intent only; an unavailable node never overwrites it.
+struct ChatBackupSummary:Codable {
+    let lastBackup:Date?
+    let computer:String
+}
+
 enum ChatBackupCache {
     static func enabled(scope: String, app: String) -> Bool? {
         UserDefaults.standard.object(forKey: "lifedrive.chat-control.\(scope).\(app)") as? Bool
@@ -28,11 +34,19 @@ enum ChatBackupCache {
     static func save(_ enabled: Bool, scope: String, app: String) {
         UserDefaults.standard.set(enabled, forKey: "lifedrive.chat-control.\(scope).\(app)")
     }
+    static func summary(scope:String,app:String)->ChatBackupSummary? {
+        guard let data=UserDefaults.standard.data(forKey:"lifedrive.chat-status.\(scope).\(app)") else{return nil}
+        return try? JSONDecoder().decode(ChatBackupSummary.self,from:data)
+    }
+    static func save(_ summary:ChatBackupSummary,scope:String,app:String) {
+        guard let data=try? JSONEncoder().encode(summary) else{return}
+        UserDefaults.standard.set(data,forKey:"lifedrive.chat-status.\(scope).\(app)")
+    }
 }
 
 /// One backed-up account of a chat app: `/<device>/<App>/<account>/`
 /// (docs/LIFEDRIVE_WECHAT_INGESTER.md §8a).
-struct ChatArchive: Identifiable, Hashable {
+struct ChatArchive: Identifiable, Hashable, Codable, Sendable {
     let path: String
     let keyFile: DriveObject
     let index: DriveObject
@@ -40,7 +54,7 @@ struct ChatArchive: Identifiable, Hashable {
 }
 
 /// One conversation as listed in an archive's index.
-struct ChatSummary: Identifiable, Hashable {
+struct ChatSummary: Identifiable, Hashable, Codable, Sendable {
     let id: String
     let name: String
     let isRoom: Bool
@@ -59,10 +73,15 @@ struct ChatSummary: Identifiable, Hashable {
         return senderAvatars[message.senderID] ?? (isRoom ? nil : avatar)
     }
 
+    // A page snapshot stores the shared avatar table once per archive.
+    private enum CodingKeys:String,CodingKey {
+        case id,name,isRoom,lastTime,lastPreview,messageCount,months,archive,avatar
+    }
+
     var uniqueID: String { archive.path + "/" + id }
 }
 
-struct ChatMessage: Identifiable, Hashable {
+struct ChatMessage: Identifiable, Hashable, Codable, Sendable {
     let id: Int
     let time: Date?
     let fromMe: Bool
@@ -71,6 +90,17 @@ struct ChatMessage: Identifiable, Hashable {
     let subType: Int
     let text: String
     var senderID: String = ""
+    var attachment: ChatAttachment? = nil
+
+    func bubbleText(inGroup:Bool) -> String {
+        guard inGroup,type==1,let newline=text.firstIndex(of:"\n") else{return displayText}
+        let line=String(text[..<newline]).trimmingCharacters(in:.whitespacesAndNewlines)
+        guard line.hasSuffix(":"),line.count<=256 else{return displayText}
+        let user=String(line.dropLast())
+        let id=SHA256.hash(data:Data(user.utf8)).map{String(format:"%02x",$0)}.joined()
+        guard user.hasPrefix("wxid_") || user==sender || id==senderID else{return displayText}
+        return String(text[text.index(after:newline)...])
+    }
 
     /// What the bubble shows. Message bodies the ingester keeps as raw XML
     /// (calls, locations, contact cards) are named rather than shown.
@@ -94,7 +124,10 @@ enum ChatArchives {
     /// Every `/<device>/<App>/<account>/` that has both key.json and index.json.enc.
     static func archives(for app: ChatApp, in objects: [DriveObject]) -> [ChatArchive] {
         var keys: [String: DriveObject] = [:], indexes: [String: DriveObject] = [:]
-        for object in objects where !object.isFolder {
+        // Views evaluate this on every render over the whole backup listing
+        // (13.7k photos on cPhone). Splitting every path took ~140 ms per
+        // pass and stalled the chat list; only these two names can match.
+        for object in objects where !object.isFolder && (object.path.hasSuffix("/key.json") || object.path.hasSuffix("/index.json.enc")) {
             let parts = object.path.split(separator: "/", omittingEmptySubsequences: false)
             guard parts.count == 5, parts[0].isEmpty, parts[2] == app.rawValue else { continue }
             switch parts[4] {
@@ -108,30 +141,72 @@ enum ChatArchives {
         }.sorted { $0.path < $1.path }
     }
 
-    static func read(_ object: DriveObject, with client: DriveClient) async throws -> Data {
-        var data = Data()
-        while Int64(data.count) < object.size {
-            let count = min(object.size - Int64(data.count), 1 << 20)
-            let part = try await client.readRange(object.readPath, offset: Int64(data.count), count: count, contentID: object.contentID)
-            guard !part.isEmpty else { throw HouseholdError(L("The node could not read this file range.")) }
-            data.append(part)
+    private static func cacheKey(_ object:DriveObject,version:String?) -> DownloadedContentCache.Key {
+        let original = DownloadedContentCache.Key.file(object)
+        return DownloadedContentCache.Key(scope: original.scope, drive: original.drive, path: original.path,
+            version: version.map { "chat-tag:" + $0 } ?? original.version, size: original.size, name: original.name)
+    }
+
+    /// A capture can replace metadata between its size lookup and its range
+    /// reads. Retry a fresh version and discard a failed cache entry; never
+    /// present unauthenticated bytes as a successful archive read.
+    static func open(_ object:DriveObject,name:String,key:SymmetricKey,with client:DriveClient,version:String?=nil) async throws -> Data {
+        var current=object
+        for attempt in 0..<3 {
+            let generation=await DownloadedContentCache.shared.generation
+            do { return try ChatCrypto.open(try await read(current,with:client,version:version),name:name,key:key) }
+            catch is CancellationError {throw CancellationError()}
+            catch {
+                await DownloadedContentCache.shared.discard(cacheKey(current,version:version),generation:generation)
+                guard attempt<2,let refreshed=try await client.backupObject(at:object.path) else {throw error}
+                current=refreshed
+            }
         }
+        throw CancellationError()
+    }
+
+    static func read(_ object: DriveObject, with client: DriveClient, version: String? = nil) async throws -> Data {
+        guard object.size >= 0, object.size <= Int64(Int.max) else { throw HouseholdError(L("Invalid file range.")) }
+        let cache = DownloadedContentCache.shared
+        let key = cacheKey(object,version:version)
+        let cacheable = !object.contentID.isEmpty || version != nil
+        let lease = await cache.lease(key)
+        defer { withExtendedLifetime(lease) {} }
+        if cacheable, object.size > 0, let cached = await cache.read(key, offset: 0, count: Int(object.size)), Int64(cached.count) == object.size {
+            return cached
+        }
+        let generation = await cache.generation
+        let data = try await client.readContents(object)
+        try Task.checkCancellation()
+        guard key.scope == HouseholdStore.cacheKey("media") else { throw CancellationError() }
+        if cacheable { await cache.write(data, key: key, offset: 0, generation: generation) }
         return data
     }
 
-    static func summaries(from data: Data, archive: ChatArchive) throws -> [ChatSummary] {
-        let index = try JSONDecoder().decode(IndexFile.self, from: data)
-        var budget = 8 * 1024 * 1024
-        let avatars = (index.avatars ?? [:]).filter { _, data in
-            guard data.count <= 131072, data.count <= budget else { return false }
-            budget -= data.count
-            return true
+    static func loadSummaries(from data:Data,archive:ChatArchive,key:SymmetricKey,client:DriveClient) async throws->[ChatSummary] {
+        struct Reference:Decodable{let avatars_file:String?;let avatars_tag:String?}
+        let reference=try JSONDecoder().decode(Reference.self,from:data)
+        var avatarData:Data?
+        if let file=reference.avatars_file {
+            guard file=="avatars.json",let object=try await client.backupObject(at:archive.path+"/"+file+".enc") else{throw HouseholdError(L("This file is not in the backup yet."))}
+            avatarData=try await open(object,name:file,key:key,with:client,version:reference.avatars_tag)
         }
+        let images=avatarData
+        return try await Task.detached(priority:.userInitiated){try summaries(from:data,archive:archive,avatarData:images)}.value
+    }
+
+    static func summaries(from data: Data, archive: ChatArchive,avatarData:Data?=nil) throws -> [ChatSummary] {
+        let index = try JSONDecoder().decode(IndexFile.self, from: data)
+        struct Images:Decodable{let version:Int;let avatars:[String:Data]}
+        let external=try avatarData.map{try JSONDecoder().decode(Images.self,from:$0)}
+        if let external, external.version != 1 { throw HouseholdError(L("Unsupported backup format")) }
+        let avatars = external?.avatars ?? index.avatars ?? [:]
+        let dates = DateParser()
         return index.conversations.map {
-            ChatSummary(id: $0.id, name: $0.name, isRoom: $0.is_room ?? false, lastTime: date($0.last_time),
+            ChatSummary(id: $0.id, name: $0.name, isRoom: $0.is_room ?? false, lastTime: dates.date($0.last_time),
                         lastPreview: $0.last_preview ?? "", messageCount: $0.messages ?? 0,
                         months: ($0.months ?? []).sorted(by: >), archive: archive,
-                        avatar: $0.avatar.flatMap { $0.count <= 131072 ? $0 : nil },
+                        avatar: avatars[$0.id] ?? $0.avatar,
                         ownerAvatar: index.owner_id.flatMap { avatars[$0] }, senderAvatars: avatars)
         }
     }
@@ -143,18 +218,26 @@ enum ChatArchives {
     }
 
     static func messages(from data: Data, startingAt base: Int) throws -> [ChatMessage] {
-        try JSONDecoder().decode(MonthFile.self, from: data).messages.enumerated().map { offset, row in
-            ChatMessage(id: base + offset, time: date(row.time), fromMe: row.from_me ?? false, sender: row.sender ?? "",
-                        type: row.type ?? 1, subType: row.sub_type ?? 0, text: row.text ?? "", senderID: row.sender_id ?? "")
+        let dates = DateParser()
+        return try JSONDecoder().decode(MonthFile.self, from: data).messages.enumerated().map { offset, row in
+            if row.type==49,let attachment=row.attachment,attachment.kind=="file",let title=row.text,
+               !(title as NSString).pathExtension.isEmpty,attachment.original_name==nil {
+                attachment.name=(title.replacingOccurrences(of:"\\",with:"/") as NSString).lastPathComponent
+            }
+            return ChatMessage(id: base + offset, time: dates.date(row.time), fromMe: row.from_me ?? false, sender: row.sender ?? "",
+                        type: row.type ?? 1, subType: row.sub_type ?? 0, text: row.text ?? "", senderID: row.sender_id ?? "", attachment: row.attachment)
         }
     }
 
     /// Go writes RFC 3339 with or without fractional seconds.
-    private static func date(_ text: String?) -> Date? {
-        guard let text else { return nil }
+    private struct DateParser {
         let precise = ISO8601DateFormatter()
-        precise.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return precise.date(from: text) ?? ISO8601DateFormatter().date(from: text)
+        let normal = ISO8601DateFormatter()
+        init() { precise.formatOptions = [.withInternetDateTime, .withFractionalSeconds] }
+        func date(_ text: String?) -> Date? {
+            guard let text else { return nil }
+            return normal.date(from: text) ?? precise.date(from: text)
+        }
     }
 
     private struct IndexFile: Decodable {
@@ -183,7 +266,162 @@ enum ChatArchives {
             let type: Int?
             let sub_type: Int?
             let text: String?
+            let attachment: ChatAttachment?
         }
+    }
+}
+
+struct ChatAttachmentPart: Codable, Hashable, Sendable {
+    let file: String
+    let offset: Int64
+    let size: Int
+}
+
+final class ChatAttachment: Codable, Hashable, @unchecked Sendable, Identifiable {
+    let id: String
+    var name: String
+    let kind: String
+    let format: String
+    let original_name:String?
+    let original_extension:String?
+    let mime_type:String?
+    let size: Int64
+    let sha256: String
+    let parts: [ChatAttachmentPart]
+    let conversation_id: String?
+    let conversation_ids: [String]?
+    let time: String?
+    let preview: ChatAttachment?
+    /// Decoded photos are the normal user-facing files. Raw WeChat containers
+    /// stay in the backup and never enter the viewer or share sheet.
+    var userFile:ChatAttachment? {format=="wechat-dat" ? preview : self}
+    var userName:String {userFile?.displayName ?? L("[Photo]")}
+    var userDetails:String {
+        guard let file=userFile else{return L("Attachment unavailable for this message")}
+        return file.fileExtension.uppercased()+" · "+ByteCountFormatter.string(fromByteCount:file.size,countStyle:.file)
+    }
+    var isImage: Bool { ["jpg", "jpeg", "png", "gif", "webp", "heic"].contains(format.lowercased()) }
+    var fileExtension:String {
+        let value=original_extension ?? (format=="wechat-dat" ? "dat" : (displayName as NSString).pathExtension.isEmpty ? format : (displayName as NSString).pathExtension)
+        return value.lowercased().filter{$0.isASCII && ($0.isLetter || $0.isNumber)}
+    }
+    var displayName:String {original_name.flatMap{$0.isEmpty ? nil : $0} ?? name}
+    var fileName:String {
+        let base=(displayName.replacingOccurrences(of:"\\",with:"/") as NSString).lastPathComponent
+        let safe=base.isEmpty || base=="." || base==".." ? "attachment" : base
+        guard !fileExtension.isEmpty else{return safe}
+        return (safe as NSString).deletingPathExtension+"."+fileExtension
+    }
+    var contentType:UTType {
+        if format=="wechat-dat" {return .data}
+        if let mime_type,mime_type != "application/octet-stream",let type=UTType(mimeType:mime_type){return type}
+        return UTType(filenameExtension:fileExtension) ?? .data
+    }
+    static func == (lhs: ChatAttachment, rhs: ChatAttachment) -> Bool { lhs.id == rhs.id && lhs.sha256 == rhs.sha256 }
+    func hash(into hasher: inout Hasher) { hasher.combine(id); hasher.combine(sha256) }
+}
+
+struct ChatAttachmentCatalog: Codable, Sendable {
+    let version: Int
+    let attachments: [ChatAttachment]
+}
+
+/// The same packs serve many files. Coalesce concurrent reads and keep a small
+/// memory cache; only encrypted packs and protected, checksum-verified restores
+/// enter the existing disposable content cache.
+actor ChatAttachmentFiles {
+    static let shared = ChatAttachmentFiles()
+    private let packs: NSCache<NSString, NSData> = {
+        let cache = NSCache<NSString, NSData>(); cache.totalCostLimit = 64 * 1024 * 1024; return cache
+    }()
+    private var reading: [String: Task<Data, Error>] = [:]
+    private var restoring: [String: Task<URL, Error>] = [:]
+
+    func file(_ item: ChatAttachment, archive: ChatArchive, key: SymmetricKey, client: DriveClient, progress:(@Sendable(Int64,Int64)->Void)?=nil) async throws -> URL {
+        let cache = DownloadedContentCache.shared
+        let cacheKey = DownloadedContentCache.Key(scope: HouseholdStore.cacheKey("media"), drive: "chat",
+            path: archive.path + "/" + item.id, version: item.sha256, size: item.size, name: item.name)
+        let generation = await cache.generation
+        let fingerprint = key.withUnsafeBytes { SHA256.hash(data: Data($0)).map { String(format: "%02x", $0) }.joined() }
+        let token = cacheKey.scope + ":\(generation):" + archive.path + ":" + fingerprint + ":" + item.id + ":" + item.sha256
+        if let task = restoring[token] {let file=try await task.value;progress?(item.size,item.size);return try namedFile(file,item:item)}
+        if let file = await cache.verifiedFile(cacheKey, checksum: item.sha256) {progress?(item.size,item.size);return try namedFile(file,item:item)}
+        let task = Task<URL, Error> {
+            guard item.size >= 0 else { throw HouseholdError(L("Invalid file range.")) }
+            let lease = await cache.lease(cacheKey)
+            defer { withExtendedLifetime(lease) {} }
+            var hash = SHA256(), offset: Int64 = 0
+            progress?(0,item.size)
+            do {
+                for part in item.parts {
+                    try Task.checkCancellation()
+                    guard part.offset >= 0, part.size > 0,
+                          part.file.hasPrefix("media/"), part.file.hasSuffix(".bin"),
+                          part.file.count == 74,
+                          part.file.dropFirst(6).dropLast(4).allSatisfy({ "0123456789abcdef".contains($0) }) else {
+                        throw HouseholdError(L("Invalid file range."))
+                    }
+                    let body = try await self.pack(part.file, archive: archive, key: key, client: client, scope: token)
+                    guard part.offset <= Int64(body.count), Int64(part.size) <= Int64(body.count) - part.offset,
+                          offset <= item.size, Int64(part.size) <= item.size - offset else { throw HouseholdError(L("Invalid file range.")) }
+                    let bytes = body.subdata(in: Int(part.offset)..<Int(part.offset) + part.size)
+                    hash.update(data: bytes)
+                    guard cacheKey.scope == HouseholdStore.cacheKey("media"),await cache.generation==generation else { throw CancellationError() }
+                    await cache.write(bytes, key: cacheKey, offset: offset, generation: generation)
+                    offset += Int64(bytes.count)
+                    progress?(offset,item.size)
+                }
+                if item.size == 0 { await cache.write(Data(), key: cacheKey, offset: 0, generation: generation) }
+                guard offset == item.size, hash.finalize().map({ String(format: "%02x", $0) }).joined() == item.sha256 else {
+                    throw HouseholdError(L("This attachment could not be verified. Download it again."))
+                }
+                let verified=try await cache.markVerified(cacheKey, checksum: item.sha256, generation: generation)
+                return verified
+            } catch { await cache.discard(cacheKey,generation:generation); throw error }
+        }
+        restoring[token] = task
+        do { let file = try await task.value; restoring[token] = nil; return try namedFile(file,item:item) }
+        catch { restoring[token] = nil; throw error }
+    }
+
+    /// Preserve the document's name and extension for Quick Look and other
+    /// apps. The alias shares the protected, checksum-verified cache entry.
+    private func namedFile(_ payload:URL,item:ChatAttachment) throws -> URL {
+        var name=item.fileName
+        if name.isEmpty || name=="." || name==".." {name="attachment"}
+        if (name as NSString).pathExtension.isEmpty, !item.format.isEmpty,
+           item.format.allSatisfy({$0.isASCII && ($0.isLetter || $0.isNumber)}) {name += "."+item.format}
+        let directory=payload.deletingLastPathComponent().appendingPathComponent("original",isDirectory:true)
+        try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true,attributes:[.protectionKey:FileProtectionType.complete])
+        let url=directory.appendingPathComponent(name)
+        if !FileManager.default.fileExists(atPath:url.path) {
+            do {try FileManager.default.linkItem(at:payload,to:url)}
+            catch {try FileManager.default.copyItem(at:payload,to:url)}
+        }
+        return url
+    }
+
+    func leaseForFile(_ file:URL) async -> MediaCacheLease {
+        let parent=file.deletingLastPathComponent()
+        return await MediaCachePolicy.shared.lease(parent.lastPathComponent=="original" ? parent.deletingLastPathComponent() : parent)
+    }
+
+    private func pack(_ name: String, archive: ChatArchive, key: SymmetricKey, client: DriveClient, scope: String) async throws -> Data {
+        // The scope excludes the individual file so neighboring attachments
+        // reuse their shared pack, while identity/key/cache resets stay isolated.
+        let sharedScope = scope.components(separatedBy: ":").dropLast(2).joined(separator: ":")
+        let token = sharedScope + ":" + name
+        if let body = packs.object(forKey: token as NSString) { return body as Data }
+        if let task = reading[token] { return try await task.value }
+        let task = Task<Data, Error> {
+            guard let object = try await client.backupObject(at: archive.path + "/" + name + ".enc") else {
+                throw HouseholdError(L("This file is not in the backup yet."))
+            }
+            return try await ChatArchives.open(object,name:name,key:key,with:client,version:name)
+        }
+        reading[token] = task
+        do { let body = try await task.value; reading[token] = nil; packs.setObject(body as NSData, forKey: token as NSString, cost: body.count); return body }
+        catch { reading[token] = nil; throw error }
     }
 }
 
@@ -193,7 +431,7 @@ enum ChatCrypto {
     private static let magic = Data("LPC1".utf8)
     private static let checkText = Data("lepan chat archive".utf8)
 
-    struct KeyFile: Decodable {
+    struct KeyFile: Codable, Sendable {
         let version: Int
         let kdf: String
         let iterations: Int

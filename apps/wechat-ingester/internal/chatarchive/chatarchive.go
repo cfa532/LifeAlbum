@@ -150,13 +150,17 @@ func tag(key []byte, name string, plain []byte) string {
 
 // Manifest is written beside the archive files (plaintext, not uploaded).
 type Manifest struct {
-	Version       int    `json:"version"`
-	App           string `json:"app"`
-	Account       string `json:"account"`
-	Computer      string `json:"computer,omitempty"` // the capturing computer's hostname, for status.json
-	Conversations int    `json:"conversations"`
-	Messages      int    `json:"messages"`
-	Files         []File `json:"files"`
+	Version         int    `json:"version"`
+	App             string `json:"app"`
+	Account         string `json:"account"`
+	Computer        string `json:"computer,omitempty"` // the capturing computer's hostname, for status.json
+	Conversations   int    `json:"conversations"`
+	Messages        int    `json:"messages"`
+	Files           []File `json:"files"`
+	Delta           bool   `json:"delta,omitempty"`
+	Attachments     int    `json:"attachments,omitempty"`
+	AttachmentBytes int64  `json:"attachment_bytes,omitempty"`
+	Partial         bool   `json:"partial,omitempty"`
 }
 
 type File struct {
@@ -182,13 +186,14 @@ type indexEntry struct {
 }
 
 type monthMessage struct {
-	Time     string `json:"time"`
-	FromMe   bool   `json:"from_me"`
-	Sender   string `json:"sender,omitempty"`
-	SenderID string `json:"sender_id,omitempty"`
-	Type     int    `json:"type"`
-	SubType  int    `json:"sub_type,omitempty"`
-	Text     string `json:"text,omitempty"`
+	Time       string              `json:"time"`
+	FromMe     bool                `json:"from_me"`
+	Sender     string              `json:"sender,omitempty"`
+	SenderID   string              `json:"sender_id,omitempty"`
+	Type       int                 `json:"type"`
+	SubType    int                 `json:"sub_type,omitempty"`
+	Text       string              `json:"text,omitempty"`
+	Attachment *archive.Attachment `json:"attachment,omitempty"`
 }
 
 // Build encrypts the conversation manifests under archiveRoot (as written by
@@ -240,7 +245,7 @@ func Build(archiveRoot, outDir, app, owner, computer string, key, keyFile []byte
 		for _, msg := range c.Messages {
 			month := msg.Time.Local().Format("2006-01")
 			months[month] = append(months[month], monthMessage{Time: msg.Time.Format(time.RFC3339), FromMe: msg.FromMe,
-				Sender: msg.Sender, SenderID: msg.SenderID, Type: msg.Type, SubType: msg.SubType, Text: msg.Text})
+				Sender: msg.Sender, SenderID: msg.SenderID, Type: msg.Type, SubType: msg.SubType, Text: msg.Text, Attachment: msg.Attachment})
 		}
 		names := make([]string, 0, len(months))
 		for month, msgs := range months {
@@ -260,11 +265,23 @@ func Build(archiveRoot, outDir, app, owner, computer string, key, keyFile []byte
 		m.Conversations++
 		m.Messages += len(c.Messages)
 	}
-	indexFile := map[string]any{"version": 1, "app": app, "account": m.Account,
-		"updated_at": time.Now().Format(time.RFC3339), "conversations": index}
+	indexFile := map[string]any{"version": 1, "app": app, "account": m.Account, "conversations": index}
 	if len(avatars) > 0 {
+		avatarFile, err := json.Marshal(map[string]any{"version": 1, "avatars": avatars[0].Images})
+		if err != nil {
+			return nil, err
+		}
+		if err = write("avatars.json", avatarFile, true); err != nil {
+			return nil, err
+		}
+		// Chat metadata changes frequently. Avatar bytes have their own stable
+		// encrypted object and are transferred only when an image changes.
+		for i := range index {
+			index[i].Avatar = nil
+		}
 		indexFile["owner_id"] = avatars[0].OwnerID
-		indexFile["avatars"] = avatars[0].Images
+		indexFile["avatars_file"] = "avatars.json"
+		indexFile["avatars_tag"] = tag(key, "avatars.json", avatarFile)
 	}
 	plain, err := json.Marshal(indexFile)
 	if err != nil {
@@ -295,7 +312,7 @@ func preview(m archive.ManifestMessage) string {
 
 var (
 	accountRE = regexp.MustCompile(`^[0-9a-f]{16}$`)
-	fileRE    = regexp.MustCompile(`^(key\.json|index\.json\.enc|chats/[0-9a-f]{64}/[0-9]{4}-[0-9]{2}\.json\.enc)$`)
+	fileRE    = regexp.MustCompile(`^(key\.json|index\.json\.enc|avatars\.json\.enc|attachments\.json\.enc|media/[0-9a-f]{64}\.bin\.enc|chats/[0-9a-f]{64}/[0-9]{4}-[0-9]{2}\.json\.enc)$`)
 	tagRE     = regexp.MustCompile(`^[0-9a-f]{64}$`)
 )
 
@@ -310,16 +327,27 @@ func ReadManifest(dir string) (*Manifest, error) {
 	if err := json.Unmarshal(b, &m); err != nil {
 		return nil, err
 	}
-	if m.Version != 1 || (m.App != "WeChat" && m.App != "LINE") || !accountRE.MatchString(m.Account) {
-		return nil, errors.New("chatarchive: unsupported manifest")
+	if err := ValidateManifest(&m); err != nil {
+		return nil, err
 	}
 	for _, f := range m.Files {
-		if !fileRE.MatchString(f.Path) || !tagRE.MatchString(f.Tag) {
-			return nil, fmt.Errorf("chatarchive: unexpected file %q in manifest", f.Path)
-		}
-		if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(f.Path))); err != nil {
+		if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(f.Path))); err != nil && !(m.Delta && os.IsNotExist(err)) {
 			return nil, fmt.Errorf("chatarchive: %s missing from bundle", f.Path)
 		}
 	}
 	return &m, nil
+}
+
+func ValidateManifest(m *Manifest) error {
+	if m.Version != 1 || (m.App != "WeChat" && m.App != "LINE") || !accountRE.MatchString(m.Account) {
+		return errors.New("chatarchive: unsupported manifest")
+	}
+	seen := map[string]bool{}
+	for _, f := range m.Files {
+		if !fileRE.MatchString(f.Path) || !tagRE.MatchString(f.Tag) || seen[f.Path] {
+			return fmt.Errorf("chatarchive: unexpected or duplicate file %q in manifest", f.Path)
+		}
+		seen[f.Path] = true
+	}
+	return nil
 }

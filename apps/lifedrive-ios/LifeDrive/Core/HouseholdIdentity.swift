@@ -297,6 +297,24 @@ actor HouseholdClient {
         return data
     }
 
+    /// Immutable chat payloads need one transfer, rather than a new HTTP range
+    /// for every megabyte of an index containing thousands of avatars.
+    func fileContents(_ path: String, size: Int64, area: String, contentID: String) async throws -> Data {
+        guard size >= 0 else { throw HouseholdError(L("Invalid file range.")) }
+        if size == 0 { return Data() }
+        guard credential.transportMode == "leither", DriveClient.validSharedCID(contentID) else {
+            return try await fileRange(path, start: 0, count: size, area: area, contentID: contentID)
+        }
+        guard let url = try await fileURL(path, area: area, contentID: contentID) else { throw URLError(.cannotFindHost) }
+        let (data, response) = try await NodeConnection.shared.request(node: credential.nodeID, readOnly: true) {
+            try await Self.reads.data(for: URLRequest(url: url))
+        }
+        guard (response as? HTTPURLResponse)?.statusCode == 200, Int64(data.count) == size else {
+            throw HouseholdError(L("The node returned an incomplete or different file range."))
+        }
+        return data
+    }
+
     private static func value(_ raw: Any) -> HproseValue {
         if let v = raw as? String { return .string(v) }
         if let v = raw as? NSNumber {

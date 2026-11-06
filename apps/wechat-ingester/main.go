@@ -18,8 +18,11 @@
 package main
 
 import (
+	"archive/tar"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -75,6 +78,10 @@ func main() {
 		err = cmdEnroll(os.Args[2:])
 	case "chat-push":
 		err = cmdChatPush(os.Args[2:])
+	case "chat-verify":
+		err = cmdChatVerify(os.Args[2:])
+	case "chat-send":
+		err = cmdChatSend(os.Args[2:])
 	case "deobfuscate", "deobf":
 		err = cmdDeobfuscate(os.Args[2:])
 	case "-h", "--help", "help":
@@ -91,6 +98,127 @@ func main() {
 	}
 }
 
+func cmdChatVerify(args []string) error {
+	fs := newFlags("chat-verify")
+	snapshot := fs.String("snapshot", "", "completed encrypted snapshot directory")
+	month := fs.String("month", "", "verify a completed YYYY-MM history checkpoint instead of the whole archive")
+	owner := fs.String("owner", "", "account owner")
+	stateDir := fs.String("state", filepath.Join(defaultStateDir(), "chat"), "computer archive state")
+	passwordFile := fs.String("password-file", "", "chat-backup password file")
+	endpoint := fs.String("endpoint", "", "receiver chat-ingest URL")
+	tokenFile := fs.String("token-file", "", "private receiver-token file")
+	readbackStream := fs.Bool("readback-stream", false, "operator-only encrypted read-back tar on stdin; missing files are fetched from the receiver")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *snapshot == "" || *owner == "" || *passwordFile == "" || *endpoint == "" || *tokenFile == "" {
+		return fmt.Errorf("chat-verify: snapshot, owner, password-file, endpoint, token-file are required")
+	}
+	if *month != "" {
+		if *readbackStream {
+			return fmt.Errorf("streaming verification requires the complete snapshot")
+		}
+		phases, e := chatarchive.HistoryPhases(*snapshot)
+		if e != nil {
+			return e
+		}
+		found := false
+		for _, phase := range phases {
+			if filepath.Base(phase) == *month {
+				*snapshot = phase
+				found = true
+				break
+			}
+		}
+		if !found {
+			return fmt.Errorf("no such history checkpoint")
+		}
+	}
+	b, err := os.ReadFile(filepath.Join(*snapshot, "manifest.json"))
+	if err != nil {
+		return err
+	}
+	var manifest chatarchive.Manifest
+	if err = json.Unmarshal(b, &manifest); err != nil {
+		return err
+	}
+	pw, err := os.ReadFile(*passwordFile)
+	if err != nil {
+		return err
+	}
+	accountState := filepath.Join(*stateDir, chatarchive.AccountFolder(manifest.App, *owner))
+	if manifest.Account != chatarchive.AccountFolder(manifest.App, *owner) {
+		return fmt.Errorf("snapshot belongs to a different account")
+	}
+	if _, err = os.Stat(filepath.Join(accountState, "key.json")); err != nil {
+		return err
+	}
+	key, _, err := chatarchive.LoadOrCreateKey(filepath.Join(accountState, "key.json"), strings.TrimRight(strings.SplitN(string(pw), "\n", 2)[0], "\r"))
+	if err != nil {
+		return err
+	}
+	mediaArchive, err := chatarchive.OpenMediaArchive(filepath.Join(accountState, "attachments"), key)
+	if err != nil {
+		return err
+	}
+	defer mediaArchive.Close()
+	token, err := os.ReadFile(*tokenFile)
+	if err != nil {
+		return err
+	}
+	var reader *tar.Reader
+	var pending *tar.Header
+	streamEnded := false
+	if *readbackStream {
+		reader = tar.NewReader(os.Stdin)
+	}
+	verified, err := mediaArchive.Verify(*snapshot, &manifest, func(file string, size int64) ([]byte, error) {
+		if reader != nil {
+			if pending == nil && !streamEnded {
+				pending, err = reader.Next()
+				if err == io.EOF {
+					streamEnded = true
+					pending = nil
+				} else if err != nil {
+					return nil, err
+				}
+			}
+			if pending != nil && pending.Name == file {
+				if pending.Typeflag != tar.TypeReg || pending.Size != size {
+					return nil, fmt.Errorf("node stream size/type mismatch for %s", file)
+				}
+				data, e := io.ReadAll(io.LimitReader(reader, size+1))
+				if e != nil {
+					return nil, e
+				}
+				pending = nil
+				if int64(len(data)) != size {
+					return nil, fmt.Errorf("incomplete node stream for %s", file)
+				}
+				return data, nil
+			}
+		}
+		data, e := transport.FetchCiphertext(*endpoint, strings.TrimSpace(string(token)), manifest.App, manifest.Account, file, size)
+		if e != nil {
+			return nil, fmt.Errorf("read-back %s: %w", file, e)
+		}
+		return data, nil
+	})
+	if err != nil {
+		return err
+	}
+	if reader != nil {
+		if pending != nil {
+			return fmt.Errorf("unexpected or out-of-order file in node read-back stream")
+		}
+		if _, e := reader.Next(); e != io.EOF {
+			return fmt.Errorf("unexpected trailing data in node read-back stream")
+		}
+	}
+	fmt.Printf("read back and SHA-256 verified %d attachments (%d bytes) from %d encrypted packs\n", verified.Attachments, verified.Bytes, verified.Packs)
+	return nil
+}
+
 func usage() {
 	fmt.Fprint(os.Stderr, `wechat-ingester — local WeChat chat archiver
 
@@ -99,13 +227,15 @@ usage:
   wechat-ingester ingest      [-container DIR] [-account WXID] [-archive DIR] [-state DIR] [-batch N] [-chatlog BIN]
   wechat-ingester status      [-archive DIR] [-state DIR] [-account WXID]
   wechat-ingester inspect     -key HEX [-container DIR] [-account WXID]
-  wechat-ingester decrypt     -key HEX -db PATH -out PATH
+  wechat-ingester decrypt     -keys config.json -db PATH -out PATH
   wechat-ingester wxgf        -in FILE(.wxgf|.dat) -out OUT.jpg [-ffmpeg BIN] [-aeskey K -xor HEX]
   wechat-ingester hydrate     -msgdir DIR [-top N] [-all]
   wechat-ingester push        -keys config.json -dbdir DIR -msgdir DIR -owner WXID -endpoint URL -token T [-imageaes K -imagexor N] [-suffix HASH] [-out bundle.tgz]
   wechat-ingester serve       -token T -archive DIR [-addr 127.0.0.1:8787] [-leither BIN -node ID] [-ffmpeg BIN] [-tmp DIR] [-maxbytes N] [-dryrun] [-device device.json]
   wechat-ingester enroll      -invitation FILE -device device.json [-label NAME] [-identity http://127.0.0.1:4811]   (node)
-  wechat-ingester chat-push   -keys config.json -dbdir DIR -owner WXID -password-file FILE -endpoint URL -token T [-state DIR] [-out DIR] [-force]   (computer)
+  wechat-ingester chat-push   -keys config.json -dbdir DIR -owner WXID -password-file FILE [-endpoint URL -token T] [-state DIR] [-out DIR] [-image-key-file FILE] [-force]   (computer)
+  wechat-ingester chat-send   -snapshot DIR -endpoint URL -token-file FILE   (resume an encrypted upload)
+  wechat-ingester chat-verify -snapshot DIR -owner WXID -password-file FILE -state DIR -endpoint URL -token-file FILE   (read back and verify all attachments)
   wechat-ingester deobfuscate SRC(.dat|dir) OUTDIR
 
 chat-push extracts and encrypts the chats on this computer with your chat-backup
@@ -240,17 +370,41 @@ func cmdInspect(args []string) error {
 func cmdDecrypt(args []string) error {
 	fs := newFlags("decrypt")
 	keyHex := fs.String("key", "", "raw SQLCipher key (64 hex chars)")
+	keysPath := fs.String("keys", "", "saved salt-to-key map (keeps key material off command arguments)")
 	dbPath := fs.String("db", "", "encrypted .db to decrypt")
 	out := fs.String("out", "", "output plaintext .db path")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	k, err := parseKey(*keyHex)
-	if err != nil {
-		return err
-	}
 	if *dbPath == "" || *out == "" {
 		return fmt.Errorf("decrypt: -db and -out are required")
+	}
+	var k []byte
+	var err error
+	if *keysPath != "" {
+		keys, e := wechat.LoadKeyMap(*keysPath)
+		if e != nil {
+			return e
+		}
+		f, e := os.Open(*dbPath)
+		if e != nil {
+			return e
+		}
+		salt := make([]byte, 16)
+		n, e := f.Read(salt)
+		f.Close()
+		if e != nil || n != 16 {
+			return fmt.Errorf("decrypt: cannot read database salt")
+		}
+		k = keys[hex.EncodeToString(salt)]
+		if len(k) != 32 {
+			return fmt.Errorf("decrypt: no saved key for this database")
+		}
+	} else {
+		k, err = parseKey(*keyHex)
+		if err != nil {
+			return err
+		}
 	}
 	if err := db.DecryptToFile(*dbPath, *out, k); err != nil {
 		return err
@@ -594,6 +748,7 @@ func cmdServe(args []string) error {
 	fs := newFlags("serve")
 	addr := fs.String("addr", "127.0.0.1:8787", "listen address (TLS terminated by the tunnel in front)")
 	token := fs.String("token", "", "shared ingest token (required)")
+	tokenFile := fs.String("token-file", "", "owner-only file holding the ingest token")
 	archiveRoot := fs.String("archive", DefaultConfig().ArchiveRoot, "archive output directory")
 	leitherBin := fs.String("leither", "", "path to the Leither binary (enables LePan upload)")
 	nodeID := fs.String("node", "", "node id for share links (else getvar hostid)")
@@ -604,6 +759,13 @@ func cmdServe(args []string) error {
 	devicePath := fs.String("device", "", "enrolled device file (from enroll); enables /chat-ingest into the backup area")
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	if *token == "" && *tokenFile != "" {
+		b, e := os.ReadFile(*tokenFile)
+		if e != nil {
+			return e
+		}
+		*token = strings.TrimSpace(string(b))
 	}
 	if *token == "" {
 		return fmt.Errorf("serve: -token is required")
@@ -646,6 +808,8 @@ func cmdServe(args []string) error {
 
 	var chat transport.Ingestor
 	var control func() (bool, error)
+	var planner transport.Planner
+	var fetcher transport.Fetcher
 	if *devicePath != "" {
 		device, err := lifedrive.LoadDevice(*devicePath)
 		if err != nil {
@@ -655,6 +819,20 @@ func cmdServe(args []string) error {
 		var chatMu sync.Mutex
 		// Which files were last uploaded, so unchanged ones are skipped.
 		tagsPath := strings.TrimSuffix(*devicePath, ".json") + ".uploaded.json"
+		planner = func(data []byte) ([]string, error) {
+			chatMu.Lock()
+			defer chatMu.Unlock()
+			var manifest chatarchive.Manifest
+			if err := json.Unmarshal(data, &manifest); err != nil {
+				return nil, err
+			}
+			return chatarchive.Plan(client, &manifest, tagsPath)
+		}
+		fetcher = func(app, account, file string) ([]byte, error) {
+			chatMu.Lock()
+			defer chatMu.Unlock()
+			return chatarchive.ReadCiphertext(client, app, account, file)
+		}
 		chat = func(u *transport.Unpacked) (transport.Result, error) {
 			chatMu.Lock()
 			defer chatMu.Unlock()
@@ -668,11 +846,13 @@ func cmdServe(args []string) error {
 				return transport.Result{}, err
 			}
 			// Record the last backup so a phone shows it before unlocking.
-			if serr := chatarchive.WriteStatus(client, m.App, chatarchive.Status{
-				Computer: m.Computer, Account: m.Account,
-				Conversations: m.Conversations, Messages: m.Messages,
-			}); serr != nil {
-				fmt.Fprintf(os.Stderr, "warning: chat status not updated: %v\n", serr)
+			if !m.Partial {
+				if serr := chatarchive.WriteStatus(client, m.App, chatarchive.Status{
+					Computer: m.Computer, Account: m.Account,
+					Conversations: m.Conversations, Messages: m.Messages,
+				}); serr != nil {
+					fmt.Fprintf(os.Stderr, "warning: chat status not updated: %v\n", serr)
+				}
 			}
 			return transport.Result{Conversations: m.Conversations, Messages: m.Messages, Uploaded: up.Uploaded, Unchanged: up.Unchanged}, nil
 		}
@@ -690,7 +870,7 @@ func cmdServe(args []string) error {
 
 	fmt.Printf("wechat-ingester serve on %s → archive %s (dryrun=%v, upload=%v)\n",
 		*addr, *archiveRoot, *dryrun, *leitherBin != "")
-	return transport.Serve(*addr, *token, *tmp, *maxBytes, ingest, chat, control)
+	return transport.Serve(*addr, *token, *tmp, *maxBytes, ingest, chat, control, transport.Hooks{Plan: planner, Fetch: fetcher})
 }
 
 func cmdEnroll(args []string) error {
@@ -728,16 +908,59 @@ func cmdChatPush(args []string) error {
 	dbdir := fs.String("dbdir", "", "db_storage directory")
 	owner := fs.String("owner", "", "account wxid (without the folder suffix)")
 	passwordFile := fs.String("password-file", "", "file holding the chat-backup password (first line)")
+	imageKeyFile := fs.String("image-key-file", "", "private JSON with the separately acquired image key and XOR key")
 	stateDir := fs.String("state", filepath.Join(defaultStateDir(), "chat"), "where this computer keeps each archive's key.json")
 	endpoint := fs.String("endpoint", "", "node chat ingest URL, e.g. http://127.0.0.1:18787/chat-ingest")
 	token := fs.String("token", "", "shared ingest token")
+	tokenFile := fs.String("token-file", "", "private file holding the shared ingest token")
 	out := fs.String("out", "", "keep the encrypted archive in this directory (default: temporary)")
 	force := fs.Bool("force", false, "back up even if the phone's switch is off")
+	scheduled := fs.Bool("scheduled", false, "poll the switch; capture on enable and at most hourly while enabled")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if *keysPath == "" || *dbdir == "" || *owner == "" || *passwordFile == "" {
 		return fmt.Errorf("chat-push: -keys, -dbdir, -owner and -password-file are required")
+	}
+	if *tokenFile != "" {
+		b, e := os.ReadFile(*tokenFile)
+		if e != nil {
+			return e
+		}
+		*token = strings.TrimSpace(string(b))
+	}
+	accountState := filepath.Join(*stateDir, chatarchive.AccountFolder("WeChat", *owner))
+	var schedule struct {
+		Enabled   bool  `json:"enabled"`
+		Completed int64 `json:"completed"`
+		Attempted int64 `json:"attempted,omitempty"`
+	}
+	schedulePath := filepath.Join(accountState, "schedule.json")
+	if *scheduled {
+		if *endpoint == "" {
+			return fmt.Errorf("scheduled capture needs an endpoint")
+		}
+		if b, e := os.ReadFile(schedulePath); e == nil {
+			if e = json.Unmarshal(b, &schedule); e != nil {
+				return e
+			}
+		} else if !os.IsNotExist(e) {
+			return e
+		}
+	}
+	saveSchedule := func(enabled bool, completed int64) error {
+		if !*scheduled {
+			return nil
+		}
+		schedule.Enabled, schedule.Completed = enabled, completed
+		b, e := json.Marshal(schedule)
+		if e != nil {
+			return e
+		}
+		if e = os.MkdirAll(accountState, 0700); e != nil {
+			return e
+		}
+		return os.WriteFile(schedulePath, b, 0600)
 	}
 	// Honor the phone's "Back up WeChat" switch before doing any work. The
 	// hourly agent runs this unconditionally; the switch lives on the node.
@@ -751,7 +974,23 @@ func cmdChatPush(args []string) error {
 		}
 		if !ctrl.Backup {
 			fmt.Println("Back up WeChat is off; nothing to do.")
+			return saveSchedule(false, schedule.Completed)
+		}
+		if *scheduled && schedule.Enabled && time.Now().Unix()-schedule.Completed < 3600 {
+			fmt.Println("Back up WeChat is on; waiting for the next hourly capture.")
 			return nil
+		}
+		// A failed capture must not rerun the full extraction every minute.
+		// Retry it after a pause; an off-then-on switch still captures at once.
+		if *scheduled && schedule.Enabled && time.Now().Unix()-schedule.Attempted < 600 {
+			fmt.Println("Back up WeChat is on; the last capture failed, retrying in a few minutes.")
+			return nil
+		}
+		if *scheduled {
+			schedule.Attempted = time.Now().Unix()
+			if err := saveSchedule(true, schedule.Completed); err != nil {
+				return err
+			}
 		}
 	}
 	pw, err := os.ReadFile(*passwordFile)
@@ -768,13 +1007,33 @@ func cmdChatPush(args []string) error {
 		return err
 	}
 	defer os.RemoveAll(work)
-	// Text only: no msg/ directory, so no media is read or uploaded.
-	sum, err := wechat.Extract(*dbdir, "", keys, *owner, filepath.Join(work, "plain"), buildBackend("", ""), nil, wechat.ImageKey{}, "")
+	const app = "WeChat"
+	key, keyFile, err := chatarchive.LoadOrCreateKey(filepath.Join(accountState, "key.json"), password)
 	if err != nil {
 		return err
 	}
-	const app = "WeChat"
-	key, keyFile, err := chatarchive.LoadOrCreateKey(filepath.Join(*stateDir, chatarchive.AccountFolder(app, *owner), "key.json"), password)
+	var imageKey wechat.ImageKey
+	if *imageKeyFile == "" {
+		candidate := filepath.Join(accountState, "image-key.json")
+		if _, e := os.Stat(candidate); e == nil {
+			*imageKeyFile = candidate
+		} else if !os.IsNotExist(e) {
+			return e
+		}
+	}
+	if *imageKeyFile != "" {
+		imageKey, err = wechat.LoadImageKey(*imageKeyFile)
+		if err != nil {
+			return err
+		}
+	}
+	mediaArchive, err := chatarchive.OpenMediaArchive(filepath.Join(accountState, "attachments"), key)
+	if err != nil {
+		return err
+	}
+	defer mediaArchive.Close()
+	fmt.Println("capturing local attachments and voice data; originals stay encrypted in the backup")
+	sum, err := wechat.Extract(*dbdir, "", keys, *owner, filepath.Join(work, "plain"), buildBackend("", ""), nil, imageKey, "ffmpeg", mediaArchive)
 	if err != nil {
 		return err
 	}
@@ -787,33 +1046,245 @@ func cmdChatPush(args []string) error {
 	if err != nil {
 		return err
 	}
+	if err = mediaArchive.Stage(dir, m); err != nil {
+		return err
+	}
+	if err = chatarchive.BuildHistory(dir, m, key); err != nil {
+		return err
+	}
+	m.Delta = *endpoint != ""
+	manifestJSON, err := json.MarshalIndent(m, "", " ")
+	if err != nil {
+		return err
+	}
+	if err = os.WriteFile(filepath.Join(dir, "manifest.json"), manifestJSON, 0600); err != nil {
+		return err
+	}
 	fmt.Printf("encrypted %d conversations, %d messages into %d files (extracted %d)\n", m.Conversations, m.Messages, len(m.Files), sum.Messages)
 	fmt.Printf("included %d locally cached owner/contact/group/sender avatars\n", sum.Avatars)
+	fmt.Printf("preserved %d attachments (%d bytes); %d media messages have no resolved local attachment\n", m.Attachments, m.AttachmentBytes, sum.MissingAttachments)
 	if *endpoint == "" {
 		return nil
 	}
 	if *token == "" {
 		return fmt.Errorf("chat-push: -token is required to send to -endpoint")
 	}
-	bundle := filepath.Join(work, "chat.tgz")
-	f, err := os.Create(bundle)
+	check := func() error {
+		if *force {
+			return nil
+		}
+		control, e := transport.GetControl(*endpoint, *token)
+		if e != nil {
+			return e
+		}
+		if !control.Backup {
+			return fmt.Errorf("Back up WeChat is off; upload paused and can resume")
+		}
+		return nil
+	}
+	if err = sendChatSnapshot(dir, m, *endpoint, *token, filepath.Join(work, "chat.tgz"), check); err != nil {
+		return err
+	}
+	return saveSchedule(true, time.Now().Unix())
+}
+
+func sendChatSnapshot(dir string, m *chatarchive.Manifest, endpoint, token, bundle string, checks ...func() error) error {
+	if err := chatarchive.ValidateManifest(m); err != nil {
+		return err
+	}
+	if m.Partial {
+		return fmt.Errorf("chat-send needs a complete snapshot manifest")
+	}
+	phases, err := chatarchive.HistoryPhases(dir)
 	if err != nil {
 		return err
 	}
-	if err := transport.WriteDirBundle(f, dir); err != nil {
-		f.Close()
+	if len(phases) > 0 {
+		b, e := json.Marshal(m)
+		if e != nil {
+			return e
+		}
+		needed, e := transport.PlanBundle(endpoint, token, b)
+		if e != nil {
+			return e
+		}
+		firstBackup := false
+		remaining := map[string]bool{}
+		for _, name := range needed {
+			remaining[name] = true
+			if name == "key.json" {
+				firstBackup = true
+			}
+		}
+		if len(needed) > 0 {
+			for _, phase := range phases {
+				checkpoint, e := chatarchive.ReadManifest(phase)
+				if e != nil {
+					return e
+				}
+				if checkpoint.App != m.App || checkpoint.Account != m.Account {
+					return fmt.Errorf("history checkpoint belongs to a different archive")
+				}
+				changed := false
+				for _, f := range checkpoint.Files {
+					if f.Path != "index.json.enc" && remaining[f.Path] {
+						changed = true
+						break
+					}
+				}
+				if !changed {
+					continue
+				}
+				// Preserve older months already visible on an existing archive.
+				if !firstBackup {
+					checkpoint.Partial = true
+					var files []chatarchive.File
+					for _, f := range checkpoint.Files {
+						if f.Path != "index.json.enc" {
+							files = append(files, f)
+						}
+					}
+					checkpoint.Files = files
+				}
+				fmt.Printf("syncing chat history: %s (newest first)\n", filepath.Base(phase))
+				if e = sendChatSnapshotStage(phase, checkpoint, endpoint, token, bundle, checks...); e != nil {
+					return e
+				}
+				for _, f := range checkpoint.Files {
+					if f.Path != "index.json.enc" {
+						delete(remaining, f.Path)
+					}
+				}
+			}
+		}
+	}
+	return sendChatSnapshotStage(dir, m, endpoint, token, bundle, checks...)
+}
+
+func sendChatSnapshotStage(dir string, m *chatarchive.Manifest, endpoint, token, bundle string, checks ...func() error) error {
+	if err := chatarchive.ValidateManifest(m); err != nil {
 		return err
 	}
-	f.Close()
-	res, err := transport.Push(*endpoint, *token, bundle)
+	wire := *m
+	wire.Delta = true
+	m = &wire
+	manifestJSON, err := json.Marshal(m)
 	if err != nil {
 		return err
 	}
-	if !res.OK {
-		return fmt.Errorf("node chat ingest failed: %s", res.Error)
+	needed, err := transport.PlanBundle(endpoint, token, manifestJSON)
+	if err != nil {
+		return err
 	}
-	fmt.Printf("stored in backup area: %d files uploaded, %d unchanged\n", res.Uploaded, res.Unchanged)
+	allowed := map[string]bool{}
+	for _, file := range m.Files {
+		allowed[file.Path] = true
+	}
+	seen := map[string]bool{}
+	for _, name := range needed {
+		if !allowed[name] || seen[name] {
+			return fmt.Errorf("receiver requested an unexpected or duplicate file")
+		}
+		seen[name] = true
+	}
+	fmt.Printf("receiver needs %d files; %d unchanged files will not be retransmitted\n", len(needed), len(m.Files)-len(needed))
+
+	byPath := map[string]chatarchive.File{}
+	for _, file := range m.Files {
+		byPath[file.Path] = file
+	}
+	send := func(manifest *chatarchive.Manifest, files []string) error {
+		for _, check := range checks {
+			if e := check(); e != nil {
+				return e
+			}
+		}
+		b, e := json.Marshal(manifest)
+		if e != nil {
+			return e
+		}
+		f, e := os.Create(bundle)
+		if e != nil {
+			return e
+		}
+		e = transport.WriteSelectedChatBundle(f, dir, files, b)
+		closeErr := f.Close()
+		if e != nil {
+			return e
+		}
+		if closeErr != nil {
+			return closeErr
+		}
+		result, e := transport.Push(endpoint, token, bundle)
+		if e != nil {
+			return e
+		}
+		if !result.OK {
+			return fmt.Errorf("node chat ingest failed: %s", result.Error)
+		}
+		fmt.Printf("stored in backup area: %d files uploaded, %d unchanged\n", result.Uploaded, result.Unchanged)
+		return nil
+	}
+	var packs, metadata []string
+	for _, name := range needed {
+		if strings.HasPrefix(name, "media/") {
+			packs = append(packs, name)
+		} else {
+			metadata = append(metadata, name)
+		}
+	}
+	// Publish and commit bounded pack batches first. The final snapshot then
+	// checks every referenced pack before publishing any new conversation index.
+	for start := 0; start < len(packs); start += 32 {
+		batch := packs[start:min(start+32, len(packs))]
+		partial := *m
+		partial.Partial = true
+		partial.Files = nil
+		partial.Attachments = 0
+		partial.AttachmentBytes = 0
+		for _, name := range batch {
+			partial.Files = append(partial.Files, byPath[name])
+		}
+		if err = send(&partial, batch); err != nil {
+			return err
+		}
+		fmt.Printf("attachment packs stored on node: %d of %d\n", start+len(batch), len(packs))
+	}
+	if err = send(m, metadata); err != nil {
+		return err
+	}
 	return nil
+}
+
+func cmdChatSend(args []string) error {
+	fs := newFlags("chat-send")
+	snapshot := fs.String("snapshot", "", "encrypted snapshot directory")
+	endpoint := fs.String("endpoint", "", "node receiver endpoint")
+	tokenFile := fs.String("token-file", "", "private receiver-token file")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *snapshot == "" || *endpoint == "" || *tokenFile == "" {
+		return fmt.Errorf("chat-send: snapshot, endpoint and token-file are required")
+	}
+	b, err := os.ReadFile(filepath.Join(*snapshot, "manifest.json"))
+	if err != nil {
+		return err
+	}
+	var manifest chatarchive.Manifest
+	if err = json.Unmarshal(b, &manifest); err != nil {
+		return err
+	}
+	token, err := os.ReadFile(*tokenFile)
+	if err != nil {
+		return err
+	}
+	work, err := os.MkdirTemp("", "wci-send-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(work)
+	return sendChatSnapshot(*snapshot, &manifest, *endpoint, strings.TrimSpace(string(token)), filepath.Join(work, "chat.tgz"))
 }
 
 func countFiles(dir string) int {

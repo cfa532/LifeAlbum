@@ -252,8 +252,8 @@ actor DriveClient {
         for index in indexes where index.displayName == "index.json.enc" {
             let parts = index.path.split(separator: "/")
             guard parts.count == 4, parts[1] == app else { continue }
-            if let key = try await backupObject(at: index.parentPath + "/key.json") {
-                files += [index, key]
+            if let current = try await backupObject(at:index.path), let key = try await backupObject(at: index.parentPath + "/key.json") {
+                files += [current, key]
             }
         }
         return files
@@ -372,6 +372,20 @@ actor DriveClient {
         let result = try await run("file_read", ["path": path, "start": String(offset), "count": String(min(count, 524_288))])
         guard case .bytes(let bytes) = result["bytes"] else { throw HouseholdError(L("The node could not read this file range.")) }
         return bytes
+    }
+
+    func readContents(_ object: DriveObject) async throws -> Data {
+        if let household {
+            return try await household.fileContents(object.readPath, size: object.size, area: storageArea, contentID: object.contentID)
+        }
+        var data = Data()
+        while Int64(data.count) < object.size {
+            try Task.checkCancellation()
+            let part = try await readRange(object.readPath, offset: Int64(data.count), count: min(1 << 20, object.size - Int64(data.count)), contentID: object.contentID)
+            guard !part.isEmpty else { throw HouseholdError(L("The node could not read this file range.")) }
+            data.append(part)
+        }
+        return data
     }
 
     /// Bounded preview ranges use the listed CID directly. Pending ingress and

@@ -272,9 +272,9 @@ baked into this design:
 6. **Cloud-node tier** with the client-side-encryption design from §5 —
    remaining.
 7. **Encrypted chat archive in the user's backup area** — **implemented for
-   chat text**: `chat-push` extracts and encrypts on the computer, and
+   chats and locally cached attachments**: `chat-push` extracts and encrypts on the computer, and
    `/chat-ingest` stores only the encrypted archive. Native apps read it.
-   Encrypted attachment capture remains pending. The older `push` / `/ingest`
+   Originals and decoded previews use encrypted media packs. The older `push` / `/ingest`
    path still sends raw DBs and keys to the trusted node (§4a).
 
 ## 8a. Chat archive format read by the apps
@@ -287,6 +287,9 @@ shared, trashed and pinned like any other backup:
 ```text
 /<device folder>/<App>/<account>/key.json
 /<device folder>/<App>/<account>/index.json.enc
+/<device folder>/<App>/<account>/avatars.json.enc
+/<device folder>/<App>/<account>/attachments.json.enc
+/<device folder>/<App>/<account>/media/<HMAC>.bin.enc
 /<device folder>/<App>/<account>/chats/<conversation id>/<YYYY-MM>.json.enc
 ```
 
@@ -319,8 +322,10 @@ Decrypted `index.json`:
 {
   "version": 1,
   "app": "WeChat",
-  "account": "wxid_…",
-  "updated_at": "2026-11-02T19:10:47+08:00",
+  "account": "<16 hex characters>",
+  "owner_id": "<hashed sender ID>",
+  "avatars_file": "avatars.json",
+  "avatars_tag": "<keyed content tag>",
   "conversations": [
     {"id": "<hex>", "name": "Display name", "is_room": false,
      "last_time": "2026-11-02T18:55:00+08:00", "last_preview": "text",
@@ -338,25 +343,30 @@ Each conversation may include `avatar`, the base64 bytes of its locally cached
 contact or group image. This optional field stays inside encrypted `index.json.enc`;
 the node never receives public avatar links or plaintext avatar objects. The Mac
 reads `head_image/head_image.db` with saved database keys, with a local account
-cache fallback. JPEG/PNG avatars are limited to 128 KiB and 1024 pixels per edge,
-with an 8 MiB image-byte budget per capture. Missing avatars preserve chat text
+cache fallback. Valid locally cached JPEG/PNG avatars are included with no count
+or total image-byte limit. Each avatar is at most 200 kB (200,000 bytes): smaller
+originals stay intact; larger images are compressed and downsampled as needed,
+preserving PNG transparency. Oversized images are not simply skipped. Missing avatars preserve chat text
 and show the app's existing placeholder. Older indexes remain readable.
 
 The encrypted index may also include `owner_id` and an `avatars` dictionary,
 keyed by SHA-256 of the local sender username. Month messages carry the matching
 optional `sender_id`; `sender` remains the display name. This lets the viewer
 show the owner's image on outgoing messages and each participant's image in
-group chats. The same 8 MiB budget covers all images, prioritizing the owner and
-conversation icons. No new plaintext receiver paths are introduced. Older
+group chats. No new plaintext receiver paths are introduced. Older
 archives use the contact avatar for direct chats and placeholders where a
 sender image is unavailable.
 
 The iOS and Android conversation viewers use a grey canvas, square avatars,
 white incoming bubbles and green outgoing bubbles. Centered timestamps appear
 at the first message, a date change, or a gap of at least five minutes. Group
-sender names appear above incoming bubbles. A read-only footer identifies this
-as a backup viewer; the menu supports copying the conversation name and loading
+sender names appear above incoming bubbles. The viewer has no composer or bottom
+status footer; the menu supports copying the conversation name and loading
 earlier messages. Both appearances support dark mode and system text sizes.
+Conversation entry and foreground activation revalidate the encrypted avatar
+index independently of the chat list, retaining decrypted images while offline.
+Missing images are placeholders for data absent from the local capture, rather
+than pending requests to WeChat's servers.
 
 The native clients retain only confirmed shared switch values, scoped to the
 enrollment and content generation, then revalidate on entry. An unknown value
@@ -481,3 +491,64 @@ development and testing.
   own-cert path (option 3)
 - Superseded: `LIFEDRIVE_WECHAT_SYNC.md` (the earlier iOS Files-provider attempt,
   closed 2026-09-10)
+
+## Encrypted attachments and history order (4 November 2026)
+
+`chat-push` now archives all available account `msg/` originals and media DB
+voice payloads on the computer. The attachment journal retains prior captures
+even if WeChat later removes its local copy. Names, checksums, message links,
+and part offsets live inside encrypted metadata. Originals, including `.dat`,
+are retained; compatible decoded photo previews are separate encrypted items.
+
+Media is packed into immutable 8 MiB AES-GCM objects, named by keyed content
+tags, with part references and whole-original SHA-256 checksums. There is no
+attachment-size cap: large files span packs. The node plans against stored
+receipts and live backup objects, receives resumable bounded batches, and must
+have every referenced pack before accepting its conversation metadata. Catalog
+errors stop upload rather than being treated as an empty archive.
+
+The local encrypted `.history/YYYY-MM` checkpoints are uploaded newest month
+first. A new archive publishes an index containing only completed months;
+updates retain the previously visible index while replacing recent month files
+first. Each month waits for its required original and preview packs. The full
+catalog, unlinked originals, and final index follow the historical backfill.
+`history-plan.json` and checkpoint directories are local transport material,
+not files uploaded into the backup area.
+
+Avatars are in `avatars.json.enc`, referenced by `avatars_file` and
+`avatars_tag` in the encrypted index. Each avatar is at most 200,000 bytes with
+no count or combined-size limit. Old embedded-avatar archives remain readable.
+Native readers persist encrypted objects by content version, coalesce media
+pack reads, reconstruct attachments locally, and check the complete SHA-256
+before preview/export. The archive password and image keys never reach the node.
+
+`chat-verify` reads all remote packs and reconstructs every catalog attachment
+for checksum verification without writing plaintext restores. Durable ingress
+acceptance is distinct from background IPFS/catalog publication. A successful
+HTTP upload alone does not establish a complete published backup.
+
+The Mac scheduled invocation polls the switch every 60 seconds and captures
+on observed enable, then hourly while enabled. A failed scheduled capture is
+retried after 10 minutes rather than every poll. Upload batches recheck the
+switch. Manual capture remains immediate. **Windows runtime development and
+end-to-end testing are still required**; cross-compilation is insufficient.
+
+A message's optional `attachment` contains `id`, `name`, `kind`, `format`,
+`size`, `sha256`, and `parts` (`file`, `offset`, `size`). Large originals span
+multiple packs; `preview` is a separate attachment with the same structure.
+The encrypted gallery retains originals even when no message link is resolved.
+
+For an operator's full read-back, `chat-verify -readback-stream` accepts a tar
+stream of ciphertext retrieved from that node over authenticated SSH. Order is
+`attachments.json.enc`, other metadata sorted by path, then media packs sorted
+by path. Missing objects are fetched through the enrolled receiver. Every
+metadata tag, pack tag, reconstructed size and complete SHA-256 still verifies
+on the Mac; no decryption key goes to the node and no plaintext restore is
+written. This avoids storing another full ciphertext archive just to verify it.
+
+Native chat readers re-resolve the saved index and refresh already-open month
+files, so an in-progress backfill does not pin an older text-only view. Group
+message rendering removes WeChat's serialized sender-ID line and keeps the
+display name above the bubble. Per-application RPC queues avoid Leither's
+concurrent invocation rejection; only its explicit pre-execution busy reply is
+retried, without replaying uncertain mutations.

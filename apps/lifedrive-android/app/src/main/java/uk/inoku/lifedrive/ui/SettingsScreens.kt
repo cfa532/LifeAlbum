@@ -708,32 +708,38 @@ private fun syncedSourceName(source: String): String = when (source) {
     val controlScope = "${identity.scope}:${model.contentGeneration}"
     val scope = rememberCoroutineScope()
     var enabled by remember(controlScope) { mutableStateOf(ChatBackup.cachedEnabled(model.context, identity)) }
-    var loaded by remember(controlScope) { mutableStateOf(false) }
     var saving by remember(controlScope) { mutableStateOf(false) }
-    var backupTime by remember(model.identity?.scope) { mutableStateOf("") }
-    var computer by remember(model.identity?.scope) { mutableStateOf("") }
-    var failure by remember(model.identity?.scope) { mutableStateOf<String?>(null) }
+    var controlRevision by remember(controlScope) { mutableIntStateOf(0) }
+    var summary by remember(controlScope) { mutableStateOf(ChatBackup.cachedSummary(model.context,identity)) }
+    val backupTime=summary?.optString("last_backup")?.let {value->runCatching {
+        java.time.OffsetDateTime.parse(value).atZoneSameInstant(java.time.ZoneId.systemDefault())
+            .format(java.time.format.DateTimeFormatter.ofLocalizedDateTime(java.time.format.FormatStyle.SHORT))
+    }.getOrDefault("")}.orEmpty()
+    val computer=summary?.optString("computer").orEmpty()
+    var failure by remember(controlScope) { mutableStateOf<String?>(null) }
     val revision = model.backups.filter { it.parent == "/WeChat" }.joinToString("|") { it.path + ":" + it.cid }
     LaunchedEffect(controlScope, revision) {
         if (model.identity?.transport == "legacy" || saving) return@LaunchedEffect
-        loaded = false
+        val requestedControlRevision=controlRevision
+        fun current()=model.identity?.scope==identity.scope && controlScope=="${identity.scope}:${model.contentGeneration}" && requestedControlRevision==controlRevision && !saving
         try {
             val client = model.client("backups")
-            enabled = ChatBackup.json(client, "control")?.getBoolean("backup") ?: false
+            val value = ChatBackup.json(client, "control")?.getBoolean("backup") ?: false
+            currentCoroutineContext().ensureActive()
+            if(!current())return@LaunchedEffect
+            enabled=value
             ChatBackup.rememberEnabled(model.context, identity, enabled == true)
-            loaded = true
-            val status = ChatBackup.json(client, "status")
-            backupTime = status?.getString("last_backup")?.let {
-                java.time.OffsetDateTime.parse(it).atZoneSameInstant(java.time.ZoneId.systemDefault())
-                    .format(java.time.format.DateTimeFormatter.ofLocalizedDateTime(java.time.format.FormatStyle.SHORT))
-            }.orEmpty()
-            computer = status?.optString("computer").orEmpty()
+            val status = ChatBackup.json(client, "status")?:org.json.JSONObject().put("version",1)
+            currentCoroutineContext().ensureActive()
+            if(!current())return@LaunchedEffect
+            summary=status
+            ChatBackup.rememberSummary(model.context,identity,status)
             failure = null
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-        catch (e: Exception) { failure = e.message }
+        catch (e: Exception) { if(current())failure = e.message }
     }
     InsetSection(L("Chat backup"), L("Your configured computer backs up WeChat hourly while this switch is on. Keep the computer connected to your node. Chats are encrypted with your chat backup password.")) {
-        SyncedNavigationRow(L("WeChat"), Icons.Outlined.Forum, detail = backupTime.ifEmpty { L("No WeChat backup yet.") }, action = { open(ChatApp.WeChat) })
+        SyncedNavigationRow(L("WeChat"), Icons.Outlined.Forum, detail = backupTime.ifEmpty { if(summary==null)L("Loading…") else L("No WeChat backup yet.") }, action = { open(ChatApp.WeChat) })
         InsetDivider()
         // Keep navigation available even when the control endpoint is unavailable.
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -744,11 +750,13 @@ private fun syncedSourceName(source: String): String = when (source) {
                     CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                 }
             }
-            if (enabled != null) Switch(checked = enabled == true, enabled = loaded && !saving, onCheckedChange = { value ->
+            if (enabled != null) Switch(checked = enabled == true, enabled = !saving, onCheckedChange = { value ->
+                controlRevision++
                 saving = true
                 scope.launch {
                     try {
                         ChatBackup.set(model.client("backups"), value, model.context.cacheDir)
+                        if(model.identity?.scope!=identity.scope || controlScope!="${identity.scope}:${model.contentGeneration}")return@launch
                         enabled = value; failure = null
                         ChatBackup.rememberEnabled(model.context, identity, value)
                     } catch (e: kotlinx.coroutines.CancellationException) { throw e }

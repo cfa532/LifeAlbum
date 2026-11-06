@@ -2,9 +2,13 @@ package chatarchive
 
 import (
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -14,12 +18,117 @@ import (
 	"wechat-ingester/internal/lifedrive"
 )
 
+// ReadCiphertext reads through the enrolled device's expiring ticket. It never
+// needs the archive password or exposes paths outside this account's archive.
+func ReadCiphertext(c *lifedrive.Client, app, account, file string) ([]byte, error) {
+	if (app != "WeChat" && app != "LINE") || !accountRE.MatchString(account) || !fileRE.MatchString(file) {
+		return nil, fmt.Errorf("invalid archive file")
+	}
+	if err := c.Open(); err != nil {
+		return nil, err
+	}
+	target := path.Join(c.Device.SyncRoot, app, account, file)
+	info, err := c.Backup("file_get_info", map[string]string{"path": target}, nil)
+	if err != nil {
+		return nil, err
+	}
+	cid, _ := info["content_id"].(string)
+	size, _ := info["plaintext_size"].(float64)
+	if size < 0 {
+		return nil, fmt.Errorf("invalid archive file size")
+	}
+	// Accepted ingress is durable and readable before background catalog/IPFS
+	// publication supplies a CID. Verify those bytes too; never silently omit
+	// them from a resumed plan or mistake acceptance for finished publication.
+	if cid == "" {
+		data := make([]byte, 0, int64(size))
+		for int64(len(data)) < int64(size) {
+			amount := min(int64(524288), int64(size)-int64(len(data)))
+			reply, e := c.Backup("file_read", map[string]string{"path": target, "start": fmt.Sprint(len(data)), "count": fmt.Sprint(amount)}, nil)
+			if e != nil {
+				return nil, e
+			}
+			encoded, ok := reply["bytes"].(string)
+			if !ok {
+				return nil, fmt.Errorf("invalid staged archive read")
+			}
+			part, e := base64.StdEncoding.DecodeString(encoded)
+			if e != nil || int64(len(part)) != amount {
+				return nil, fmt.Errorf("incomplete staged archive read")
+			}
+			data = append(data, part...)
+		}
+		return data, nil
+	}
+	ticket, err := c.Backup("file.ticket", map[string]string{"path": target, "content_id": cid}, nil)
+	if err != nil {
+		return nil, err
+	}
+	token, _ := ticket["ticket"].(string)
+	if token == "" {
+		return nil, fmt.Errorf("archive read ticket unavailable")
+	}
+	response, err := (&http.Client{Timeout: 10 * time.Minute}).Get(strings.TrimRight(c.Device.Endpoint, "/") + "/v1/file?ticket=" + url.QueryEscape(token))
+	if err != nil {
+		return nil, err
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("archive read returned HTTP %d", response.StatusCode)
+	}
+	data, err := io.ReadAll(io.LimitReader(response.Body, int64(size)+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) != int64(size) {
+		return nil, fmt.Errorf("archive read is incomplete")
+	}
+	return data, nil
+}
+
 // UploadResult counts what one Upload did.
 type UploadResult struct {
 	Uploaded, Unchanged int
 }
 
 const chunkSize = 2 << 20 // inside the identity service's 6 MiB request limit after base64
+
+// Plan checks the live catalog as well as remembered plaintext tags. A catalog
+// failure must stop planning; it must never be mistaken for an empty backup.
+func Plan(c *lifedrive.Client, m *Manifest, tagsPath string) ([]string, error) {
+	if err := ValidateManifest(m); err != nil {
+		return nil, err
+	}
+	if err := c.Open(); err != nil {
+		return nil, err
+	}
+	root := path.Join(c.Device.SyncRoot, m.App, m.Account)
+	existing, err := listCIDs(c, root)
+	if err != nil {
+		return nil, err
+	}
+	tags := map[string]string{}
+	if b, e := os.ReadFile(tagsPath); e == nil {
+		_ = json.Unmarshal(b, &tags)
+	} else if !os.IsNotExist(e) {
+		return nil, e
+	}
+	var needed []string
+	for _, f := range m.Files {
+		target := path.Join(root, f.Path)
+		_, present := existing[target]
+		if !present && tags[target] == f.Tag {
+			_, present, err = acceptedObject(c, target)
+			if err != nil {
+				return nil, err
+			}
+		}
+		if !present || tags[target] != f.Tag {
+			needed = append(needed, f.Path)
+		}
+	}
+	return needed, nil
+}
 
 // Upload places a received archive (dir, validated by ReadManifest) in the
 // device user's backup area at <sync root>/<app>/<account>/. Files whose tag
@@ -39,17 +148,33 @@ func Upload(c *lifedrive.Client, dir string, m *Manifest, tagsPath string) (Uplo
 	if b, err := os.ReadFile(tagsPath); err == nil {
 		_ = json.Unmarshal(b, &tags)
 	}
-	// The index goes last: a phone that reads it then finds every month it names.
-	files := append([]File{}, m.Files...)
-	for i, f := range files {
+	// Every pack is present before any month/catalog that references it. The
+	// conversation index is published last, including when a delta omits packs.
+	var files []File
+	for _, f := range m.Files {
+		if strings.HasPrefix(f.Path, "media/") {
+			files = append(files, f)
+		}
+	}
+	for _, f := range m.Files {
+		if !strings.HasPrefix(f.Path, "media/") && f.Path != "index.json.enc" {
+			files = append(files, f)
+		}
+	}
+	for _, f := range m.Files {
 		if f.Path == "index.json.enc" {
-			files = append(append(files[:i:i], files[i+1:]...), f)
-			break
+			files = append(files, f)
 		}
 	}
 	for _, f := range files {
 		target := path.Join(root, f.Path)
 		cid, present := existing[target]
+		if !present && tags[target] == f.Tag {
+			cid, present, err = acceptedObject(c, target)
+			if err != nil {
+				return res, err
+			}
+		}
 		if present && tags[target] == f.Tag {
 			res.Unchanged++
 			continue
@@ -76,11 +201,45 @@ func Upload(c *lifedrive.Client, dir string, m *Manifest, tagsPath string) (Uplo
 	return res, nil
 }
 
+// Exact-path reads also see durable accepted ingress whose new parent folders
+// have not reached the recursively listed catalog yet.
+func acceptedObject(c *lifedrive.Client, target string) (string, bool, error) {
+	row, err := c.Backup("file_get_info", map[string]string{"path": target}, nil)
+	if err != nil {
+		if strings.HasSuffix(err.Error(), ": lifedrive.file.not_found") {
+			return "", false, nil
+		}
+		return "", false, err
+	}
+	if row["path"] != target || row["kind"] == "folder" {
+		return "", false, fmt.Errorf("node did not confirm the accepted archive path")
+	}
+	if row["storage_state"] == "failed" {
+		return "", false, fmt.Errorf("node reports a failed attachment save")
+	}
+	cid, _ := row["content_id"].(string)
+	return cid, true, nil
+}
+
 func listCIDs(c *lifedrive.Client, root string) (map[string]string, error) {
+	var err error
+	for attempt := 0; attempt < 4; attempt++ {
+		var result map[string]string
+		result, err = listCIDsOnce(c, root)
+		if err == nil || !strings.Contains(err.Error(), "catalog_cursor_changed") {
+			return result, err
+		}
+		// Background publication can invalidate a paging cursor. Discard the
+		// entire partial listing and retry; never combine different revisions.
+	}
+	return nil, err
+}
+
+func listCIDsOnce(c *lifedrive.Client, root string) (map[string]string, error) {
 	out := map[string]string{}
 	cursor := ""
 	for {
-		res, err := c.Backup("drive_list", map[string]string{"path": root, "cursor": cursor}, nil)
+		res, err := c.Backup("drive_list", map[string]string{"path": root, "cursor": cursor, "limit": "10000"}, nil)
 		if err != nil {
 			// A first backup has no folder yet. Other failures must stop the
 			// upload: treating an unreadable catalog as empty loses overwrite guards.

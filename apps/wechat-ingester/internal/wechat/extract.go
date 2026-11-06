@@ -70,12 +70,15 @@ type ImageKey struct {
 
 // Summary reports what an extraction produced.
 type Summary struct {
-	Conversations int
-	Messages      int
-	Avatars       int                 // contact/group avatars included in the encrypted chat index
-	AvatarIndex   archive.AvatarIndex `json:"-"`
-	MediaStored   int                 // files decoded + stored
-	MediaWxgf     int                 // stored as wxgf (preview only until converted)
+	Conversations      int
+	Messages           int
+	Avatars            int                 // contact/group avatars included in the encrypted chat index
+	AvatarIndex        archive.AvatarIndex `json:"-"`
+	MediaStored        int                 // files decoded + stored
+	MediaWxgf          int                 // stored as wxgf (preview only until converted)
+	Attachments        int
+	AttachmentBytes    int64
+	MissingAttachments int
 }
 
 // LoadKeyMap reads wxkey's config.json (salt-hex -> key-hex) into salt->key.
@@ -144,7 +147,7 @@ func isMessageShard(base string) bool {
 // conversation enumerates its downloaded media from disk (decoding image .dat
 // with img) into the manifest's media gallery. owner is the account wxid for
 // self-message detection. since holds per-conversation high-water sort_seq.
-func Extract(dbDir, msgDir string, keys map[string][]byte, owner, archiveRoot string, lep lepan.Backend, since map[string]int64, img ImageKey, ffmpegBin string) (*Summary, error) {
+func Extract(dbDir, msgDir string, keys map[string][]byte, owner, archiveRoot string, lep lepan.Backend, since map[string]int64, img ImageKey, ffmpegBin string, attachmentStores ...AttachmentStore) (*Summary, error) {
 	if since == nil {
 		since = map[string]int64{}
 	}
@@ -166,6 +169,14 @@ func Extract(dbDir, msgDir string, keys map[string][]byte, owner, archiveRoot st
 	for u := range contacts {
 		hash2user[md5hex(u)] = u
 	}
+	var capture *attachmentCapture
+	if len(attachmentStores) > 0 && attachmentStores[0] != nil {
+		capture, err = newAttachmentCapture(dbDir, work, keys, hash2user, attachmentStores[0], img, ffmpegBin)
+		if err != nil {
+			return nil, err
+		}
+	}
+	messageAttachments := map[string]map[int64]*archive.Attachment{}
 
 	arc, err := archive.Open(archiveRoot)
 	if err != nil {
@@ -196,9 +207,13 @@ func Extract(dbDir, msgDir string, keys map[string][]byte, owner, archiveRoot st
 		for _, t := range tables {
 			tn, _ := t["name"].(string)
 			suffix := strings.TrimPrefix(tn, "Msg_")
+			extra := ""
+			if capture != nil {
+				extra = ",server_id,hex(packed_info_data) AS packed"
+			}
 			rows, err := db.Query(dst, fmt.Sprintf(
 				`SELECT sort_seq, create_time, status, local_type, real_sender_id, `+
-					`hex(message_content) AS mc, WCDB_CT_message_content AS flag FROM "%s"`, tn))
+					`hex(message_content) AS mc, WCDB_CT_message_content AS flag%s FROM "%s"`, extra, tn))
 			if err != nil {
 				return nil, err
 			}
@@ -217,6 +232,10 @@ func Extract(dbDir, msgDir string, keys map[string][]byte, owner, archiveRoot st
 				sid := toInt(r["real_sender_id"])
 				fromMe := sid == 0 || n2[sid] == owner
 				text := ""
+				body := ""
+				if capture != nil {
+					body = decodeContent(r["mc"], int(toInt(r["flag"])))
+				}
 				if !mediaType[lt] {
 					text = decodeContent(r["mc"], int(toInt(r["flag"])))
 				} else if lt == appMsgType {
@@ -232,6 +251,15 @@ func Extract(dbDir, msgDir string, keys map[string][]byte, owner, archiveRoot st
 					}
 				}
 				ct := toInt(r["create_time"])
+				if capture != nil {
+					packed, _ := hex.DecodeString(str(r["packed"]))
+					if item := capture.resolve(lt, body, packed, suffix, hash2user[suffix], toInt(r["server_id"])); item != nil {
+						if messageAttachments[suffix] == nil {
+							messageAttachments[suffix] = map[int64]*archive.Attachment{}
+						}
+						messageAttachments[suffix][seq] = item
+					}
+				}
 				perConv[suffix] = append(perConv[suffix], model.Message{
 					Seq:        seq,
 					Timestamp:  time.Unix(ct/msgTimeDiv(ct), 0),
@@ -247,7 +275,7 @@ func Extract(dbDir, msgDir string, keys map[string][]byte, owner, archiveRoot st
 		}
 	}
 
-	// Prioritize the owner and conversation icons before group participants.
+	// Read the owner, conversation icons and distinct message participants.
 	users := []string{owner}
 	seen := map[string]bool{owner: true}
 	var talkers, senders []string
@@ -270,11 +298,25 @@ func Extract(dbDir, msgDir string, keys map[string][]byte, owner, archiveRoot st
 		}
 	}
 	avatars := loadAvatars(dbDir, cdst, work, keys, users)
+	if capture != nil {
+		if err = capture.store.Finish(); err != nil {
+			return nil, err
+		}
+	}
 	sum := &Summary{Avatars: len(avatars), AvatarIndex: archive.AvatarIndex{
 		OwnerID: archive.SenderID(owner), Images: make(map[string][]byte, len(avatars)),
 	}}
 	for user, image := range avatars {
 		sum.AvatarIndex.Images[archive.SenderID(user)] = image
+	}
+	if capture != nil {
+		for _, item := range capture.store.Catalog() {
+			if item.Kind != "preview" {
+				sum.Attachments++
+				sum.AttachmentBytes += item.Size
+			}
+		}
+		sum.MissingAttachments = capture.missing
 	}
 	for suffix, msgs := range perConv {
 		talker := hash2user[suffix]
@@ -293,6 +335,9 @@ func Extract(dbDir, msgDir string, keys map[string][]byte, owner, archiveRoot st
 		sort.Slice(msgs, func(i, j int) bool { return msgs[i].Seq < msgs[j].Seq })
 		for _, m := range msgs {
 			conv.Append(m, nil) // media lives in the conversation gallery, not per-message
+			if capture != nil {
+				conv.Messages[len(conv.Messages)-1].Attachment = messageAttachments[suffix][m.Seq]
+			}
 			sum.Messages++
 		}
 		if msgDir != "" { // no msg/ directory: text only (chat-push)

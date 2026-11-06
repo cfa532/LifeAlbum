@@ -106,6 +106,27 @@ actor DownloadedContentCache {
             Task { await MediaCachePolicy.shared.wrote(Int64(data.count)) }
         } catch {}
     }
+
+    func verifiedFile(_ key: Key, checksum: String) -> URL? {
+        guard let record = record(key),
+              key.size == 0 || (record.spans.count == 1 && record.spans[0].start == 0 && record.spans[0].end == key.size),
+              (try? String(contentsOf: directory(key).appendingPathComponent("verified.sha256"), encoding: .utf8)) == checksum,
+              FileManager.default.fileExists(atPath: payload(key).path) else { return nil }
+        touch(key)
+        return payload(key)
+    }
+
+    func markVerified(_ key: Key, checksum: String, generation expected: UInt64) throws -> URL {
+        guard generation == expected else { throw CancellationError() }
+        try Data(checksum.utf8).write(to: directory(key).appendingPathComponent("verified.sha256"), options: [.atomic, .completeFileProtection])
+        guard let url = verifiedFile(key, checksum: checksum) else { throw HouseholdError(L("Incomplete file range.")) }
+        return url
+    }
+
+    func discard(_ key: Key, generation expected: UInt64) {
+        guard generation == expected else { return }
+        try? FileManager.default.removeItem(at: directory(key))
+    }
     /// Shared by Files image prefixes and video poster range requests.
     func fileRange(_ object: DriveObject, client: DriveClient, offset: Int64, count: Int) async throws -> Data {
         let key = Key.file(object), expected = generation

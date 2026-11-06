@@ -112,6 +112,55 @@ func WriteDirBundle(w io.Writer, dir string) error {
 	return gz.Close()
 }
 
+// The manifest still names every required file. Omitted payloads are accepted
+// only if the receiver independently finds the matching tag in its live catalog.
+func WriteSelectedChatBundle(w io.Writer, dir string, selected []string, manifest ...[]byte) error {
+	// Ciphertext does not compress. Keep the wire container compatible without
+	// burning CPU attempting to deflate gigabytes of already encrypted media.
+	gz, err := gzip.NewWriterLevel(w, gzip.NoCompression)
+	if err != nil {
+		return err
+	}
+	tw := tar.NewWriter(gz)
+	names := selected
+	if len(manifest) > 0 {
+		if err := writeTarBytes(tw, ChatRoot+"/manifest.json", manifest[0]); err != nil {
+			return err
+		}
+	} else {
+		names = append([]string{"manifest.json"}, selected...)
+	}
+	for _, name := range names {
+		if !filepath.IsLocal(name) || filepath.ToSlash(filepath.Clean(name)) != name {
+			return fmt.Errorf("invalid selected file path")
+		}
+		path := filepath.Join(dir, filepath.FromSlash(name))
+		info, err := os.Lstat(path)
+		if err != nil {
+			return err
+		}
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("bundle input is not a regular file")
+		}
+		f, err := os.Open(path)
+		if err != nil {
+			return err
+		}
+		err = tw.WriteHeader(&tar.Header{Name: ChatRoot + "/" + name, Mode: 0600, Size: info.Size(), Typeflag: tar.TypeReg})
+		if err == nil {
+			_, err = io.Copy(tw, f)
+		}
+		f.Close()
+		if err != nil {
+			return err
+		}
+	}
+	if err := tw.Close(); err != nil {
+		return err
+	}
+	return gz.Close()
+}
+
 // addTree writes every regular file under dir into the tar under prefix,
 // preserving relative structure. A missing dir is skipped (not an error): a
 // capture may have no media, or a DB subdir may be laid out differently.

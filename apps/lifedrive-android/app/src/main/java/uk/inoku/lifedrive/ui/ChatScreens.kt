@@ -18,8 +18,15 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
@@ -35,10 +42,29 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.viewinterop.AndroidView
+import android.content.Intent
+import android.content.ClipData
+import android.net.Uri
+import android.widget.VideoView
+import android.widget.MediaController
+import androidx.core.content.FileProvider
+import java.io.File
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import uk.inoku.lifedrive.core.*
 import java.time.LocalDate
 import java.time.Duration
@@ -49,27 +75,48 @@ import java.time.format.FormatStyle
 
 /** Every backed-up conversation of one chat app, most recent first. */
 @Composable fun ChatListScreen(model: AppModel, app: ChatApp, back: () -> Unit) {
-    val account = "${model.identity?.scope}:${model.contentGeneration}:${app.folder}"
+    val pageScope="${model.identity?.scope}:${model.contentGeneration}"
+    val pageName="list:"+app.folder
+    val cacheEpoch=ChatPageCache.epoch
+    val account="$pageScope:$cacheEpoch:${app.folder}"
+    val store=remember(account){ChatKeyStore(model.context)}
+    val initial=remember(account){ChatPageCache.peek<CachedChatList>(pageScope,pageName)}
+    val initialAccounts=remember(account){initial?.unlocked(store).orEmpty()}
+    var cachedList by remember(account){mutableStateOf(initial)}
+    var restored by remember(account){mutableStateOf(initial!=null)}
     val cachedArchives = ChatArchives.archives(app, model.backups)
-    var discoveredArchives by remember(account) { mutableStateOf<List<ChatArchive>?>(null) }
+    var discoveredArchives by remember(account) { mutableStateOf<List<ChatArchive>?>(initial?.archives) }
     var discovering by remember(account) { mutableStateOf(true) }
     var discoveryFailure by remember(account) { mutableStateOf<String?>(null) }
     val archives = discoveredArchives ?: cachedArchives
     // Reload when an archive is added, removed or replaced.
     val loadKey = archives.joinToString("|") { it.path + ":" + it.index.cid + ":" + it.keyFile.cid }
-    var chats by remember(account) { mutableStateOf<List<ChatSummary>>(emptyList()) }
-    var keys by remember(account) { mutableStateOf<Map<String, ByteArray>>(emptyMap()) }
-    var locked by remember(account) { mutableStateOf<List<Pair<ChatArchive, ChatCrypto.KeyFile>>>(emptyList()) }
+    var chats by remember(account) { mutableStateOf(initialAccounts.flatMap{it.chats}) }
+    var keys by remember(account) { mutableStateOf(initialAccounts.mapNotNull{entry->entry.key(store)?.let{entry.archive.path to it}}.toMap()) }
+    var locked by remember(account) { mutableStateOf(initial?.lockedAccounts(store).orEmpty().map{it.archive to it.keyFile}) }
     var unlocking by remember(account) { mutableStateOf<Pair<ChatArchive, ChatCrypto.KeyFile>?>(null) }
-    var loaded by remember(account) { mutableStateOf(false) }
+    var loaded by remember(account) { mutableStateOf(initial!=null) }
     var failure by remember(account) { mutableStateOf<String?>(null) }
     var query by remember(account) { mutableStateOf("") }
     var reload by remember(account) { mutableIntStateOf(0) }
     var open by remember(account) { mutableStateOf<ChatSummary?>(null) }
-    val store = remember(account) { ChatKeyStore(model.context) }
+    var attachments by remember(account) { mutableStateOf(false) }
+    fun apply(snapshot:CachedChatList){
+        cachedList=snapshot;discoveredArchives=snapshot.archives
+        val accounts=snapshot.unlocked(store)
+        chats=accounts.flatMap{it.chats};keys=accounts.mapNotNull{entry->entry.key(store)?.let{entry.archive.path to it}}.toMap()
+        locked=snapshot.lockedAccounts(store).map{it.archive to it.keyFile};loaded=true
+    }
+    LaunchedEffect(account){
+        if(!restored){
+            ChatPageCache.load(model.context,pageScope,pageName,ChatPageCache.lists)?.let{apply(it)}
+            currentCoroutineContext().ensureActive();restored=true
+        }
+    }
 
     val cachedKey = cachedArchives.joinToString("|") { it.path + ":" + it.index.cid }
-    LaunchedEffect(account, cachedKey, reload) {
+    LaunchedEffect(account, cachedKey, reload,restored) {
+        if(!restored)return@LaunchedEffect
         discovering = true
         try {
             discoveredArchives = model.client("backups").chatArchives(app)
@@ -79,37 +126,48 @@ import java.time.format.FormatStyle
         finally { discovering = false }
     }
 
-    LaunchedEffect(account, loadKey, reload) {
-        failure = null
-        if (chats.isEmpty() && locked.isEmpty()) loaded = false
-        val found = mutableListOf<ChatSummary>(); val foundKeys = mutableMapOf<String, ByteArray>()
-        val foundLocked = mutableListOf<Pair<ChatArchive, ChatCrypto.KeyFile>>()
-        val client = runCatching { model.client("backups") }.getOrNull()
-        if (client != null) for (archive in archives) {
+    LaunchedEffect(account,loadKey,reload,restored){
+        if(!restored)return@LaunchedEffect
+        failure=null
+        if(chats.isEmpty()&&locked.isEmpty())loaded=false
+        val accounts=mutableListOf<CachedChatAccount>();val blocked=mutableListOf<CachedLockedChat>()
+        val client=runCatching{model.client("backups")}.getOrNull()?:return@LaunchedEffect
+        for(archive in archives){
             try {
-                val file = ChatCrypto.keyFile(ChatArchives.read(client, archive.keyFile))
-                val key = store.load(file.salt)
-                if (key == null) { foundLocked += archive to file; continue }
-                val index = ChatCrypto.open(ChatArchives.read(client, archive.index), "index.json", key)
-                found += withContext(Dispatchers.Default) { ChatArchives.summaries(index, archive) }
-                foundKeys[archive.path] = key
-            } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { failure = e.message ?: e.toString() }
+                val file=ChatCrypto.keyFile(ChatArchives.read(client,archive.keyFile))
+                val key=store.load(file.salt)
+                if(key==null){blocked+=CachedLockedChat(archive,file);continue}
+                val data=ChatArchives.open(client,archive.index,"index.json",key)
+                val rows=ChatArchives.loadSummaries(data,archive,key,client)
+                accounts+=CachedChatAccount(archive,file,hex(sha(key)),rows)
+            }catch(e:CancellationException){throw e}
+            catch(e:Exception){
+                failure=e.message?:e.toString()
+                cachedList?.accounts?.firstOrNull{it.archive.path==archive.path&&it.key(store)!=null}?.let{accounts+=it}
+                    ?:cachedList?.locked?.firstOrNull{it.archive.path==archive.path}?.let{blocked+=it}
+            }
         }
-        chats = found; keys = foundKeys; locked = foundLocked; loaded = true
+        currentCoroutineContext().ensureActive()
+        if(pageScope!="${model.identity?.scope}:${model.contentGeneration}"||cacheEpoch!=ChatPageCache.epoch)return@LaunchedEffect
+        val snapshot=withContext(Dispatchers.Default){CachedChatList(archives,accounts,blocked).preparedAvatars()}
+        currentCoroutineContext().ensureActive()
+        if(cacheEpoch!=ChatPageCache.epoch)return@LaunchedEffect
+        val discovered=discoveredArchives;apply(snapshot);discoveredArchives=discovered
+        ChatPageCache.save(model.context,pageScope,pageName,snapshot,ChatPageCache.lists,cacheEpoch)
     }
 
     open?.let { chat ->
         val key = keys[chat.archive.path]
         if (key != null) { ChatScreen(model, chat, key) { open = null }; return }
     }
+    if(attachments){ChatAttachmentsScreen(model,archives,keys,null){attachments=false};return}
     BackHandler(onBack = back)
     val term = query.trim()
     val shown = chats.sortedByDescending { it.lastTime }.filter {
         term.isEmpty() || it.name.contains(term, ignoreCase = true) || it.lastPreview.contains(term, ignoreCase = true)
     }
     Column {
-        PageBar(app.label, back)
+        PageBar(app.label, back,actions={IconButton(onClick={attachments=true},enabled=keys.isNotEmpty()){Icon(Icons.Outlined.AttachFile,L("Attachments"))}})
         OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             placeholder = { Text(L("Search chats")) }, leadingIcon = { Icon(Icons.Outlined.Search, null) }, singleLine = true)
         failure?.let { Note(it, error = true) }
@@ -129,7 +187,7 @@ import java.time.format.FormatStyle
                     item { Note(L("Chats are encrypted on the computer with the password you chose there. This phone keeps the key in secure storage.")) }
                 }
                 if (term.isNotEmpty() && shown.isEmpty()) item { EmptyState(L("No results"), L("No chats match “{0}”.", term), Icons.Outlined.Search) }
-                items(shown, key = { it.archive.path + "/" + it.id }) { chat -> ChatRow(chat) { open = chat } }
+                items(shown, key = { it.archive.path + "/" + it.id }) { chat -> ChatRow(chat,cachedList?.rowAvatars?.get(chat.archive.path+"/"+chat.id)) { open = chat } }
             }
         }
     }
@@ -140,20 +198,12 @@ import java.time.format.FormatStyle
     }
 }
 
-@Composable private fun ChatRow(chat: ChatSummary, open: () -> Unit) {
-    val avatar by produceState<Bitmap?>(null, chat.avatar) {
-        value = withContext(Dispatchers.Default) {
-            chat.avatar?.let { bytes ->
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) null else {
-                    var sample = 1
-                    while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 176) sample *= 2
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
-                }
-            }
-        }
+@Composable private fun ChatRow(chat: ChatSummary,cachedAvatar:Bitmap?, open: () -> Unit) {
+    val ready=remember(chat.avatar,cachedAvatar){cachedAvatar?:chat.avatar?.let(ChatAvatarImages::cached)}
+    val decoded by produceState<Bitmap?>(ready,chat.avatar,cachedAvatar){
+        value=ready?:withContext(Dispatchers.Default){chat.avatar?.let(ChatAvatarImages::image)}
     }
+    val avatar=ready?:decoded
     Row(Modifier.fillMaxWidth().clickable(onClick = open).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Box(Modifier.size(44.dp).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f), CircleShape), contentAlignment = Alignment.Center) {
@@ -201,82 +251,210 @@ import java.time.format.FormatStyle
 }
 
 /** One conversation, opened at its newest month; earlier months load on demand. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable private fun ChatScreen(model: AppModel, chat: ChatSummary, key: ByteArray, back: () -> Unit) {
     BackHandler(onBack = back)
-    var messages by remember { mutableStateOf<List<ChatMessage>>(emptyList()) }
-    var loadedMonths by remember { mutableIntStateOf(0) }
+    val pageScope="${model.identity?.scope}:${model.contentGeneration}"
+    val pageName="messages:${chat.archive.path}:${chat.id}:${hex(sha(key))}"
+    val cacheEpoch=ChatPageCache.epoch
+    val pageID="$pageScope:$pageName:$cacheEpoch"
+    val initial=remember(pageID){ChatPageCache.peek<CachedChatMessages>(pageScope,pageName)}
+    var restored by remember(pageID){mutableStateOf(initial!=null)}
+    var messages by remember(pageID){mutableStateOf(initial?.messages.orEmpty())}
+    var loadedMonthNames by remember(pageID){mutableStateOf(initial?.months.orEmpty())}
+    val messageReads=remember { Mutex() }
+    var refreshing by remember { mutableStateOf(false) }
+    var loadingHistoryByPull by remember(pageID){mutableStateOf(false)}
+    var loadingNewerByPull by remember(pageID){mutableStateOf(false)}
+    var refreshCompletion by remember(pageID){mutableStateOf<CompletableDeferred<Unit>?>(null)}
     var loading by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<String?>(null) }
-    val list = rememberLazyListState()
+    val list = rememberLazyListState(initial?.position?:0,initial?.offset?:0)
+    var avatarSource by remember(chat.id, chat.archive.path) { mutableStateOf(chat) }
+    val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     val dark = isSystemInDarkTheme()
     val canvas = if (dark) Color(0xFF111111) else Color(0xFFEDEDED)
     var menu by remember { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
-    suspend fun loadMonth() {
-        if (loading || loadedMonths >= chat.months.size) return
-        loading = true; failure = null
+    var attachments by remember{mutableStateOf(false)}
+    var positionedInitial by remember(pageID){mutableStateOf(initial?.messages?.isNotEmpty()==true)}
+    fun rememberMessages(){
+        ChatPageCache.save(model.context,pageScope,pageName,CachedChatMessages(messages,loadedMonthNames,list.firstVisibleItemIndex,list.firstVisibleItemScrollOffset),ChatPageCache.messages,cacheEpoch)
+    }
+    LaunchedEffect(pageID){
+        if(!restored){
+            val saved=ChatPageCache.load(model.context,pageScope,pageName,ChatPageCache.messages)
+            if(saved!=null){
+                positionedInitial=saved.messages.isNotEmpty();messages=saved.messages;loadedMonthNames=saved.months
+                list.scrollToItem(saved.position,saved.offset)
+            }
+            currentCoroutineContext().ensureActive();restored=true
+        }
+    }
+    DisposableEffect(pageID){onDispose{if(restored)rememberMessages()}}
+    fun earlierMonth():String? {
+        val oldest=loadedMonthNames.minOrNull()
+        return avatarSource.months.firstOrNull{it !in loadedMonthNames && (oldest==null || it<oldest)}
+    }
+    suspend fun refreshIndex() {
+        val client=model.client("backups")
+        val index=client.backupObject(chat.archive.path+"/index.json.enc")?:error(L("This file is not in the backup yet."))
+        if(index.cid.isNotEmpty() && index.cid==avatarSource.archive.index.cid)return
+        val archive=chat.archive.copy(index=index)
+        val data=ChatArchives.open(client,index,"index.json",key)
+        val updated=ChatArchives.loadSummaries(data,archive,key,client).firstOrNull{it.id==chat.id}
+        currentCoroutineContext().ensureActive()
+        if(updated!=null)avatarSource=updated
+    }
+    suspend fun loadMonth() = messageReads.withLock {
+        val identity=model.identity?.scope
+        val generation=model.contentGeneration
+        loading=true;failure=null
         try {
-            val name = ChatArchives.monthName(chat, chat.months[loadedMonths])
-            val client = model.client("backups")
-            val item = client.backupObject(chat.archive.path + "/" + name + ".enc")
-                ?: error(L("This month of the chat is not in the backup listing. Pull to refresh Synced devices."))
-            val data = ChatCrypto.open(ChatArchives.read(client, item), name, key)
-            val earlier = withContext(Dispatchers.Default) { ChatArchives.messages(data) }
-            val visibleIndex = list.firstVisibleItemIndex
-            val visibleOffset = list.firstVisibleItemScrollOffset
-            val keepingPosition = messages.isNotEmpty()
-            messages = earlier + messages
-            loadedMonths++
-            if (keepingPosition) list.scrollToItem(visibleIndex + earlier.size, visibleOffset)
-        } catch (e: CancellationException) { throw e }
-        catch (e: Exception) { failure = e.message ?: e.toString() }
-        finally { loading = false }
+            refreshIndex()
+            val month=earlierMonth()?:return@withLock
+            val name=ChatArchives.monthName(avatarSource,month)
+            val client=model.client("backups")
+            val item=client.backupObject(chat.archive.path+"/"+name+".enc")
+                ?:error(L("This month of the chat is not in the backup listing. Pull to refresh Synced devices."))
+            val data=ChatArchives.open(client,item,name,key)
+            val earlier=withContext(Dispatchers.Default){ChatArchives.messages(data)}
+            currentCoroutineContext().ensureActive()
+            if(model.identity?.scope!=identity || model.contentGeneration!=generation)return@withLock
+            val visibleIndex=list.firstVisibleItemIndex
+            val visibleOffset=list.firstVisibleItemScrollOffset
+            val keepingPosition=messages.isNotEmpty()
+            messages=earlier+messages
+            loadedMonthNames=loadedMonthNames+month
+            if(keepingPosition)list.scrollToItem(visibleIndex+earlier.size,visibleOffset)
+            rememberMessages()
+        }catch(e:CancellationException){throw e}
+        catch(e:Exception){failure=e.message?:e.toString()}
+        finally{loading=false}
     }
-    LaunchedEffect(chat) {
-        loadMonth()
-        if (messages.isNotEmpty()) list.scrollToItem(messages.size)
+    suspend fun refreshChat() {
+        refreshCompletion?.let{it.await();return}
+        val completion=CompletableDeferred<Unit>();refreshCompletion=completion
+        refreshing=true
+        try {
+            // A pull waits for an earlier-month read rather than being dropped.
+            messageReads.withLock {
+                val identity=model.identity?.scope
+                val generation=model.contentGeneration
+                loading=true
+                try {
+                    refreshIndex()
+                    val oldest=loadedMonthNames.minOrNull()?:avatarSource.months.firstOrNull().orEmpty()
+                    val months=avatarSource.months.filter{it>=oldest}
+                    val client=model.client("backups")
+                    var refreshed=emptyList<ChatMessage>()
+                    for(month in months){
+                        val name=ChatArchives.monthName(avatarSource,month)
+                        val item=client.backupObject(chat.archive.path+"/"+name+".enc")?:error(L("This file is not in the backup yet."))
+                        val data=ChatArchives.open(client,item,name,key)
+                        refreshed=withContext(Dispatchers.Default){ChatArchives.messages(data)}+refreshed
+                    }
+                    currentCoroutineContext().ensureActive()
+                    if(model.identity?.scope!=identity || model.contentGeneration!=generation)return@withLock
+                    messages=refreshed;loadedMonthNames=months;failure=null;rememberMessages()
+                }catch(e:CancellationException){throw e}
+                catch(e:Exception){failure=e.message?:e.toString()}
+                finally{loading=false}
+            }
+        }finally{refreshing=false;completion.complete(Unit);if(refreshCompletion===completion)refreshCompletion=null}
     }
+    val pullNewer=rememberUpdatedState<()->Unit>({
+        if(!loadingNewerByPull && !loadingHistoryByPull)scope.launch {
+            loadingNewerByPull=true
+            try{refreshChat();if(!list.canScrollForward && messages.isNotEmpty())list.scrollToItem(messages.size)}finally{loadingNewerByPull=false}
+        }
+    })
+    val pullThreshold=with(LocalDensity.current){60.dp.toPx()}
+    val bottomPull=remember(list,pullThreshold){object:NestedScrollConnection {
+        var distance=0f
+        override fun onPreScroll(available:Offset,source:NestedScrollSource):Offset {
+            if(source==NestedScrollSource.UserInput && available.y>0)distance=0f
+            return Offset.Zero
+        }
+        override fun onPostScroll(consumed:Offset,available:Offset,source:NestedScrollSource):Offset {
+            if(source==NestedScrollSource.UserInput && !list.canScrollForward && available.y<0)distance-=available.y
+            return Offset.Zero
+        }
+        override suspend fun onPreFling(available:Velocity):Velocity {
+            if(distance>=pullThreshold)pullNewer.value()
+            distance=0f
+            return Velocity.Zero
+        }
+    }}
+    LaunchedEffect(pageID,restored) {
+        if(!restored)return@LaunchedEffect
+        while(true){
+            kotlinx.coroutines.delay(30_000)
+            if(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))refreshChat()
+        }
+    }
+    LaunchedEffect(pageID,restored) {
+        if(restored)refreshChat()
+    }
+    LaunchedEffect(messages.size){
+        if(!positionedInitial && messages.isNotEmpty()){
+            list.scrollToItem(messages.size);positionedInitial=true
+        }
+    }
+    DisposableEffect(lifecycleOwner,pageID,restored) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (restored && event == Lifecycle.Event.ON_RESUME) scope.launch { refreshChat() }
+            if (restored && event == Lifecycle.Event.ON_PAUSE) rememberMessages()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    if(attachments){ChatAttachmentsScreen(model,listOf(chat.archive),mapOf(chat.archive.path to key),chat.id){attachments=false};return}
     Column(Modifier.fillMaxSize().background(canvas)) {
         PageBar(chat.name, back, container = canvas, actions = {
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreHoriz, L("More actions for {0}", chat.name)) }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(text={Text(L("Refresh"))},enabled=!loading,onClick={menu=false;scope.launch{refreshChat()}})
+                    DropdownMenuItem(text={Text(L("Attachments"))},onClick={menu=false;attachments=true})
                     DropdownMenuItem(text = { Text(L("Copy")) }, onClick = { clipboard.setText(AnnotatedString(chat.name)); menu = false })
-                    DropdownMenuItem(text = { Text(L("Load earlier messages")) }, enabled = !loading && loadedMonths < chat.months.size,
+                    DropdownMenuItem(text = { Text(L("Load earlier messages")) }, enabled = !loading && (earlierMonth()!=null),
                         onClick = { menu = false; scope.launch { loadMonth() } })
                 }
             }
         })
         failure?.let { Note(it, error = true) }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, contentPadding = PaddingValues(12.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            item {
-                if (loading) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
-                } else if (loadedMonths < chat.months.size) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    TextButton(onClick = { scope.launch { loadMonth() } }, enabled = !loading) { Text(L("Load earlier messages")) }
+        PullToRefreshBox(isRefreshing=loadingHistoryByPull,onRefresh={
+            if(!loadingHistoryByPull)scope.launch{
+                loadingHistoryByPull=true
+                try{loadMonth()}finally{loadingHistoryByPull=false}
+            }
+        },modifier=Modifier.weight(1f).fillMaxWidth().nestedScroll(bottomPull)){
+            LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(12.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                item {
+                    if (loading && !loadingNewerByPull && !loadingHistoryByPull) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+                    } else if ((earlierMonth()!=null)) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        TextButton(onClick = { scope.launch { loadMonth() } }, enabled = !loading) { Text(L("Load earlier messages")) }
+                    }
+                }
+                itemsIndexed(messages) { index, message ->
+                    if (message.time != null && ChatDates.needsTimestamp(message.time, messages.getOrNull(index - 1)?.time)) {
+                        Text(ChatDates.separator(message.time), Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    }
+                    ChatBubble(message, avatarSource,model,key)
                 }
             }
-            itemsIndexed(messages) { index, message ->
-                if (message.time != null && ChatDates.needsTimestamp(message.time, messages.getOrNull(index - 1)?.time)) {
-                    Text(ChatDates.separator(message.time), Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                }
-                ChatBubble(message, chat)
-            }
-        }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-        Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow).padding(vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Outlined.Lock, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(L("Read only"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if(loadingNewerByPull)CircularProgressIndicator(Modifier.align(Alignment.BottomCenter).padding(12.dp).size(24.dp),strokeWidth=2.dp)
         }
     }
 }
 
-@Composable private fun ChatBubble(message: ChatMessage, chat: ChatSummary) {
+@Composable private fun ChatBubble(message: ChatMessage, chat: ChatSummary,model:AppModel,key:ByteArray) {
     if (message.type == 10000) {
         Text(message.text, Modifier.fillMaxWidth().padding(horizontal = 40.dp), style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
@@ -299,11 +477,13 @@ import java.time.format.FormatStyle
                 if (chat.isRoom && !message.fromMe && message.sender.isNotEmpty()) {
                     Text(message.sender, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Box {
-                    SelectionContainer {
-                        Text(message.display, Modifier.background(fill, RoundedCornerShape(5.dp)).padding(horizontal = 12.dp, vertical = 10.dp),
-                            color = if (message.fromMe) Color.Black else MaterialTheme.colorScheme.onSurface,
-                            style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, lineHeight = 24.sp))
+                if(message.attachment!=null){
+                    ChatAttachmentBubble(model,message.attachment,chat.archive,key)
+                } else Box {
+                    Column(Modifier.background(fill,RoundedCornerShape(5.dp)).padding(horizontal=12.dp,vertical=10.dp)) {
+                        SelectionContainer {Text(message.bubbleText(chat.isRoom),color=if(message.fromMe)Color.Black else MaterialTheme.colorScheme.onSurface,
+                            style=MaterialTheme.typography.bodyLarge.copy(fontSize=17.sp,lineHeight=24.sp))}
+                        if(message.type in listOf(3,34,43,47)){Text(L("Attachment unavailable for this message"),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)}
                     }
                     Box(Modifier.align(if (message.fromMe) Alignment.TopEnd else Alignment.TopStart)
                         .offset(x = if (message.fromMe) 6.dp else (-6).dp, y = 14.dp).size(6.dp, 12.dp).background(fill, tail))
@@ -315,7 +495,7 @@ import java.time.format.FormatStyle
 }
 
 @Composable private fun ChatAvatar(data: ByteArray?, name: String, fromMe: Boolean) {
-    val image by produceState<Bitmap?>(null, data) {
+    val image by produceState<Bitmap?>(data?.let(ChatAvatarImages::cached), data) {
         value = withContext(Dispatchers.Default) { data?.let(ChatAvatarImages::image) }
     }
     Box(Modifier.size(40.dp).clip(RoundedCornerShape(4.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest),
@@ -326,20 +506,191 @@ import java.time.format.FormatStyle
     }
 }
 
-private object ChatAvatarImages {
-    private val cache = object : android.util.LruCache<String, Bitmap>(8 * 1024 * 1024) {
-        override fun sizeOf(key: String, value: Bitmap) = value.byteCount
+
+@Composable private fun ChatAttachmentsScreen(model:AppModel,archives:List<ChatArchive>,keys:Map<String,ByteArray>,conversation:String?,back:()->Unit){
+    BackHandler(onBack=back)
+    val pageScope="${model.identity?.scope}:${model.contentGeneration}"
+    val pageName="gallery:"+archives.map{it.path+":"+(keys[it.path]?.let{key->hex(sha(key))}?:"locked")}.sorted().joinToString("|")
+    val cacheEpoch=ChatPageCache.epoch
+    val pageID="$pageScope:$pageName:$cacheEpoch"
+    val initial=remember(pageID){ChatPageCache.peek<CachedChatGallery>(pageScope,pageName)}
+    var cachedGallery by remember(pageID){mutableStateOf(initial)}
+    var restored by remember(pageID){mutableStateOf(initial!=null)}
+    var items by remember(pageID){mutableStateOf(initial?.items.orEmpty())}
+    var loading by remember(pageID){mutableStateOf(initial==null)}
+    var failure by remember{mutableStateOf<String?>(null)}
+    var query by remember{mutableStateOf("")}
+    var selected by remember{mutableStateOf<ChatGalleryItem?>(null)}
+    LaunchedEffect(pageID,archives.map{it.path+it.index.cid}){
+        if(!restored){
+            val saved=ChatPageCache.load(model.context,pageScope,pageName,ChatPageCache.gallery)
+            if(saved!=null){cachedGallery=saved;items=saved.items;loading=false}
+            currentCoroutineContext().ensureActive();restored=true
+        }
+        loading=true;failure=null
+        try {
+            val found=mutableListOf<CachedGalleryAccount>()
+            for(archive in archives){
+                val key=keys[archive.path]?:continue
+                try {
+                    val client=model.client("backups")
+                    val objectFile=client.backupObject(archive.path+"/attachments.json.enc")
+                    if(objectFile==null){
+                        cachedGallery?.accounts?.firstOrNull{it.archive.path==archive.path}?.let{found+=it}
+                        continue
+                    }
+                    val bytes=ChatArchives.open(client,objectFile,"attachments.json",key)
+                    found+=withContext(Dispatchers.Default){
+                        val catalog=org.json.JSONObject(bytes.toString(Charsets.UTF_8))
+                        check(catalog.optInt("version")==1){L("Unsupported backup format")}
+                        CachedGalleryAccount(archive,catalog.rows("attachments").map(ChatAttachment::from).filter{it.kind!="preview"})
+                    }
+                }catch(e:CancellationException){throw e}
+                catch(e:Exception){
+                    failure=e.message
+                    cachedGallery?.accounts?.firstOrNull{it.archive.path==archive.path}?.let{found+=it}
+                }
+            }
+            val snapshot=withContext(Dispatchers.Default){CachedChatGallery(found)}
+            currentCoroutineContext().ensureActive()
+            if(pageScope!="${model.identity?.scope}:${model.contentGeneration}"||cacheEpoch!=ChatPageCache.epoch)return@LaunchedEffect
+            cachedGallery=snapshot;items=snapshot.items
+            ChatPageCache.save(model.context,pageScope,pageName,snapshot,ChatPageCache.gallery,cacheEpoch)
+        }finally{loading=false}
     }
-    fun image(bytes: ByteArray): Bitmap? {
-        val id = java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
-        cache.get(id)?.let { return it }
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-        var sample = 1
-        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 160) sample *= 2
-        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
-            ?.also { cache.put(id, it) }
+
+    val shown=remember(items,query,conversation){items.filter{item->
+        (conversation==null || item.attachment.conversationId==conversation || conversation in item.attachment.conversations)&&
+        (query.isBlank()||item.attachment.userName.contains(query,true))
+    }}
+    Column(Modifier.fillMaxSize()){
+        PageBar(L("Attachments"),back)
+        OutlinedTextField(query,{query=it},Modifier.fillMaxWidth().padding(12.dp),singleLine=true,placeholder={Text(L("Search"))})
+        failure?.let{Note(it,error=true)}
+        if(loading && items.isEmpty())Box(Modifier.fillMaxWidth().padding(32.dp),contentAlignment=Alignment.Center){CircularProgressIndicator()}
+        else if(shown.isEmpty())EmptyState(L("No attachments in this backup yet"),"",Icons.Outlined.AttachFile)
+        else LazyColumn(Modifier.weight(1f)){
+            items(shown,key={it.id}){item->
+                ListItem(headlineContent={Text(item.attachment.userName,maxLines=2,overflow=TextOverflow.Ellipsis)},
+                    supportingContent={Text(attachmentDetails(model.context,item.attachment))},
+                    leadingContent={Icon(when(item.attachment.kind){"image"->Icons.Outlined.Photo;"video"->Icons.Outlined.VideoFile;"audio"->Icons.Outlined.GraphicEq;else->Icons.Outlined.Description},null)},
+                    modifier=Modifier.clickable{selected=item})
+            }
+        }
+    }
+    selected?.let{item->keys[item.archive.path]?.let{key->ChatAttachmentViewer(model,item.attachment,item.archive,key){selected=null}}}
+}
+
+private fun attachmentDetails(context:android.content.Context,attachment:ChatAttachment):String {
+    val file=attachment.userFile?:return L("Attachment unavailable for this message")
+    return file.fileExtension.uppercase()+" · "+android.text.format.Formatter.formatShortFileSize(context,file.size)
+}
+
+private fun chatAttachmentBitmap(file:File,pixels:Int):Bitmap? {
+    val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true};BitmapFactory.decodeFile(file.path,bounds)
+    if(bounds.outWidth<=0 || bounds.outHeight<=0)return null
+    var sample=1;while(maxOf(bounds.outWidth,bounds.outHeight)/sample>pixels)sample*=2
+    return BitmapFactory.decodeFile(file.path,BitmapFactory.Options().apply{inSampleSize=sample})
+}
+
+@Composable private fun ChatAttachmentBubble(model:AppModel,attachment:ChatAttachment,archive:ChatArchive,key:ByteArray){
+    var image by remember(attachment.id,attachment.preview?.sha256){mutableStateOf<Bitmap?>(null)}
+    var loading by remember{mutableStateOf(false)}
+    var failure by remember{mutableStateOf(false)}
+    var open by remember{mutableStateOf(false)}
+    LaunchedEffect(attachment.sha256,attachment.preview?.sha256){
+        val shown=attachment.preview?:attachment;val identity=model.identity
+        if(shown.isImage && identity!=null){
+            loading=true
+            try{
+                val file=ChatAttachmentFiles.file(model.context,identity,shown,archive,key)
+                val decoded=withContext(Dispatchers.Default){chatAttachmentBitmap(file,1024)}
+                if(model.identity?.scope==identity.scope)image=decoded
+            }catch(e:CancellationException){throw e}catch(_:Exception){failure=true}finally{loading=false}
+        }
+    }
+    Box(Modifier.widthIn(max=220.dp).clickable{open=true}){
+        if(image!=null)Image(image!!.asImageBitmap(),attachment.userName,Modifier.widthIn(max=220.dp).heightIn(max=260.dp).clip(RoundedCornerShape(3.dp)),contentScale=ContentScale.Fit)
+        else Row(horizontalArrangement=Arrangement.spacedBy(10.dp),verticalAlignment=Alignment.CenterVertically){
+            if(loading)CircularProgressIndicator(Modifier.size(24.dp),strokeWidth=2.dp)
+            else Icon(when(attachment.kind){"image"->Icons.Outlined.Photo;"video"->Icons.Outlined.PlayCircle;"audio"->Icons.Outlined.GraphicEq;else->Icons.Outlined.Description},null)
+            Column{
+                Text(attachment.userName,maxLines=2,overflow=TextOverflow.Ellipsis)
+                Text(if(failure)L("Retry") else attachmentDetails(model.context,attachment),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+    if(open)ChatAttachmentViewer(model,attachment,archive,key){open=false}
+}
+
+@Composable private fun ChatAttachmentViewer(model:AppModel,attachment:ChatAttachment,archive:ChatArchive,key:ByteArray,dismiss:()->Unit){
+    val context=LocalContext.current
+    var file by remember{mutableStateOf<File?>(null)}
+    var bitmap by remember{mutableStateOf<Bitmap?>(null)}
+    var failure by remember{mutableStateOf<String?>(null)}
+    var retry by remember{mutableIntStateOf(0)}
+    var received by remember{mutableLongStateOf(0)}
+    val shown=attachment.userFile?:attachment
+    val scope=rememberCoroutineScope()
+    fun external(share:Boolean){
+        val source=file?:return
+        scope.launch{
+            try{
+                val exported=withContext(Dispatchers.IO){
+                    File(context.cacheDir,"exports/chat-${hex(sha((model.identity?.scope.orEmpty()+attachment.sha256).toByteArray()))}/${source.name}").also{target->
+                        target.parentFile?.mkdirs();source.copyTo(target,overwrite=true)
+                    }
+                }
+                val uri=FileProvider.getUriForFile(context,context.packageName+".exports",exported)
+                val intent=if(share)Intent(Intent.ACTION_SEND).apply{type=shown.contentMime;putExtra(Intent.EXTRA_STREAM,uri)}
+                    else Intent(Intent.ACTION_VIEW).apply{setDataAndType(uri,shown.contentMime)}
+                intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                intent.clipData=ClipData.newRawUri(source.name,uri)
+                context.startActivity(if(share)Intent.createChooser(intent,L("Share")) else intent)
+            }catch(_:Exception){failure=L("No app can open this file. Save or share it instead.")}
+        }
+    }
+    LaunchedEffect(shown.id,shown.sha256,shown.fileName,retry){
+        file=null;bitmap=null;failure=null;received=0
+        val identity=model.identity?:return@LaunchedEffect
+        if(attachment.userFile==null){failure=L("Attachment unavailable for this message");return@LaunchedEffect}
+        try{
+            val restored=ChatAttachmentFiles.file(context,identity,shown,archive,key){done,_->scope.launch{received=done}}
+            val image=if(shown.isImage)withContext(Dispatchers.Default){chatAttachmentBitmap(restored,4096)}else null
+            if(model.identity?.scope==identity.scope){file=restored;bitmap=image}
+        }catch(e:CancellationException){if((kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]?.isActive != false))failure=L("Loading was interrupted. Try again.");throw e}catch(e:Exception){failure=e.message}
+    }
+    Dialog(onDismissRequest=dismiss,properties=DialogProperties(usePlatformDefaultWidth=false)){
+        Surface(Modifier.fillMaxSize()){
+            Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()){
+                PageBar(attachment.userName,dismiss,actions={
+                    if(file!=null){IconButton(onClick={external(true)}){Icon(Icons.Outlined.Share,L("Share"))}}
+                })
+                when{
+                    failure!=null->Column(Modifier.padding(24.dp)){Text(failure!!);TextButton(onClick={retry++}){Text(L("Retry"))}}
+                    file==null->Column(Modifier.weight(1f).fillMaxWidth().padding(32.dp),verticalArrangement=Arrangement.Center,horizontalAlignment=Alignment.CenterHorizontally){
+                        LinearProgressIndicator(progress={if(shown.size==0L)0f else (received.toDouble()/shown.size).toFloat()})
+                        Text(L("Downloading…"))
+                        Text(android.text.format.Formatter.formatShortFileSize(context,received)+" / "+android.text.format.Formatter.formatShortFileSize(context,shown.size))
+                    }
+                    bitmap!=null->Image(bitmap!!.asImageBitmap(),attachment.userName,Modifier.weight(1f).fillMaxWidth(),contentScale=ContentScale.Fit)
+                    shown.kind=="video"->{
+                        var video:VideoView? by remember{mutableStateOf(null)}
+                        AndroidView(factory={ctx->VideoView(ctx).also{view->
+                            video=view;view.setMediaController(MediaController(ctx).also{it.setAnchorView(view)})
+                            view.setVideoURI(Uri.fromFile(file));view.setOnPreparedListener{view.start()}
+                        }},modifier=Modifier.weight(1f).fillMaxWidth())
+                        DisposableEffect(Unit){onDispose{video?.stopPlayback()}}
+                    }
+                    else->Column(Modifier.padding(24.dp),verticalArrangement=Arrangement.spacedBy(16.dp)){
+                        Icon(Icons.Outlined.Description,null,Modifier.size(48.dp));Text(shown.displayName)
+                        Text(shown.fileExtension.uppercase()+" · "+android.text.format.Formatter.formatShortFileSize(context,attachment.size))
+                        Button(onClick={external(false)}){Text(L("Open"))}
+                        OutlinedButton(onClick={external(true)}){Text(L("Share"))}
+                    }
+                }
+            }
+        }
     }
 }
 

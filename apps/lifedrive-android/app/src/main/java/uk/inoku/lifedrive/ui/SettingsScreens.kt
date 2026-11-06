@@ -35,6 +35,9 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.core.content.ContextCompat
 import androidx.documentfile.provider.DocumentFile
 import kotlinx.coroutines.*
@@ -730,7 +733,7 @@ private fun syncedSourceName(source: String): String = when (source) {
             enabled=value
             ChatBackup.rememberEnabled(model.context, identity, enabled == true)
             val status = ChatBackup.json(client, "status")?:org.json.JSONObject().put("version",1)
-            status.put("accounts",ChatArchives.accountLabels(model.context,client,model.backups))
+            status.put("accounts",ChatArchives.accountLabels(model.context,client))
             currentCoroutineContext().ensureActive()
             if(!current())return@LaunchedEffect
             summary=status
@@ -741,13 +744,22 @@ private fun syncedSourceName(source: String): String = when (source) {
     }
     val accounts=summary?.optJSONArray("accounts")?.let{list->(0 until list.length()).map{list.getJSONObject(it)}}.orEmpty()
     InsetSection(L("Chat backup"), L("Your configured computer backs up WeChat hourly while this switch is on. Keep the computer connected to your node. Chats are encrypted with your chat backup password.")) {
-        SyncedNavigationRow(L("WeChat"), Icons.Outlined.Forum, detail = backupTime.ifEmpty { if(summary==null)L("Loading…") else L("No WeChat backup yet.") }, action = { open(ChatApp.WeChat) })
-        for(account in accounts){
-            val name=account.optString("name");val id=account.optString("wechat_id")
-            InsetDivider()
-            Column(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=10.dp)){
-                Text(name.ifEmpty{id})
-                if(name.isNotEmpty())Text(L("WeChat ID: {0}",id),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+        val detail=backupTime.ifEmpty { if(summary==null)L("Loading…") else L("No WeChat backup yet.") }
+        // Each unlocked account is named by its own name (else its WeChat ID)
+        // and avatar; the generic WeChat row remains until one is known. As iOS.
+        if(accounts.isEmpty())SyncedNavigationRow(L("WeChat"), Icons.Outlined.Forum, detail = detail, action = { open(ChatApp.WeChat) })
+        accounts.forEachIndexed{i,account->
+            if(i>0)InsetDivider()
+            val avatar=remember(account.optString("avatar")){ChatArchives.decodeAvatar(account.optString("avatar"))?.let(ChatAvatarImages::image)}
+            Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).clickable { open(ChatApp.WeChat) }.padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                if(avatar!=null)Image(avatar.asImageBitmap(),null,Modifier.size(28.dp).clip(RoundedCornerShape(6.dp)),contentScale=ContentScale.Crop)
+                else Icon(Icons.Outlined.Forum, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(account.optString("name").ifEmpty{account.optString("wechat_id")}, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.outline)
             }
         }
         InsetDivider()

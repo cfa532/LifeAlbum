@@ -97,8 +97,18 @@ private struct WeChatBackupSection: View {
 
     var body: some View {
         Section {
-            NavigationLink { ChatListView(app: .wechat) } label: {
-                Label(L("WeChat"), systemImage: "bubble.left.and.bubble.right")
+            // Each unlocked account is named by its own name and avatar; the
+            // generic WeChat row remains until one is known.
+            let accounts = confirmedSummary?.accounts ?? []
+            if accounts.isEmpty {
+                NavigationLink { ChatListView(app: .wechat) } label: {
+                    Label(L("WeChat"), systemImage: "bubble.left.and.bubble.right")
+                }
+            }
+            ForEach(accounts, id: \.path) { account in
+                NavigationLink { ChatListView(app: .wechat) } label: {
+                    Label { Text(account.title) } icon: { WeChatAccountAvatar(data: account.avatar) }
+                }
             }
             if let confirmedEnabled {
                 Toggle(isOn: Binding(get: { confirmedEnabled }, set: save)) {
@@ -117,14 +127,6 @@ private struct WeChatBackupSection: View {
                 }
             }
             if let confirmedSummary {
-                ForEach(confirmedSummary.accounts ?? [], id: \.path) { account in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(account.name.isEmpty ? account.wechatID : account.name)
-                        if !account.name.isEmpty {
-                            Text(L("WeChat ID: {0}", account.wechatID)).font(.caption).foregroundStyle(.secondary)
-                        }
-                    }.textSelection(.enabled)
-                }
                 if let lastBackup=confirmedSummary.lastBackup {
                     LabeledContent(L("Last backup")) { Text(lastBackup, format: .dateTime) }
                     if !confirmedSummary.computer.isEmpty { LabeledContent(L("Computer"), value: confirmedSummary.computer) }
@@ -177,8 +179,12 @@ private struct WeChatBackupSection: View {
     /// Unlocked archives only: a locked one has no readable index, and the
     /// account names are not kept anywhere in plaintext.
     private func accountLabels() async throws -> [ChatAccountLabel] {
+        guard let identity = model.identity else { return [] }
+        // Ask the node, as the chat list does: the cached backup listing does
+        // not include the chat archives.
+        let objects = try await DriveClient(identity: identity, backups: true).chatArchiveObjects(app: "WeChat")
         var labels:[ChatAccountLabel]=[]
-        for archive in ChatArchives.archives(for: .wechat, in: model.backupObjects) {
+        for archive in ChatArchives.archives(for: .wechat, in: objects) {
             guard let client=model.client(for:archive.index) else{continue}
             let file=try ChatCrypto.keyFile(try await ChatArchives.read(archive.keyFile,with:client))
             guard let key=await Task.detached(priority:.userInitiated,operation:{ChatKeyStore.load(salt:file.salt)}).value else{continue}
@@ -208,6 +214,19 @@ private struct WeChatBackupSection: View {
 
     private struct Control: Decodable { let version: Int; let backup: Bool }
     private struct Status: Decodable { let version: Int; let last_backup: String; let computer: String? }
+}
+
+/// A WeChat account's own avatar in place of the generic chat icon.
+private struct WeChatAccountAvatar: View {
+    let data: Data?
+    var body: some View {
+        if let image = data.flatMap(ChatAvatarImages.image) {
+            Image(uiImage: image).resizable().scaledToFill()
+                .frame(width: 28, height: 28).clipShape(RoundedRectangle(cornerRadius: 6))
+        } else {
+            Image(systemName: "bubble.left.and.bubble.right")
+        }
+    }
 }
 
 private struct SyncAppBackupsView: View {

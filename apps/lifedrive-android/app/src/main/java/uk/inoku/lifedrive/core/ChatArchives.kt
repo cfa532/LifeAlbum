@@ -112,15 +112,18 @@ object ChatArchives {
      * encrypted index names its account; locked archives and archives written
      * before the index carried a name are left out. Same as iOS.
      */
-    suspend fun accountLabels(context:Context,client:DriveClient,objects:List<DriveObject>):JSONArray {
+    suspend fun accountLabels(context:Context,client:DriveClient):JSONArray {
         val store=ChatKeyStore(context);val labels=JSONArray()
-        for(archive in archives(ChatApp.WeChat,objects)){
+        // Ask the node, as the chat list does: the cached backup listing does
+        // not include the chat archives.
+        for(archive in client.chatArchives(ChatApp.WeChat)){
             val file=ChatCrypto.keyFile(read(client,archive.keyFile))
             val key=store.load(file.salt)?:continue
             val index=JSONObject(open(client,archive.index,"index.json",key).toString(Charsets.UTF_8))
             val id=index.optString("owner_wechat_id")
             if(id.isEmpty())continue
-            labels.put(JSONObject().put("path",archive.path).put("name",index.optString("owner_name")).put("wechat_id",id))
+            labels.put(JSONObject().put("path",archive.path).put("name",index.optString("owner_name")).put("wechat_id",id)
+                .put("avatar",index.optString("owner_avatar")))
         }
         return labels
     }
@@ -164,7 +167,7 @@ object ChatArchives {
     }
 
     private fun date(text: String) = runCatching { OffsetDateTime.parse(text) }.getOrNull()
-    private fun decodeAvatar(encoded: String): ByteArray? = if (encoded.isNotEmpty())
+    fun decodeAvatar(encoded: String): ByteArray? = if (encoded.isNotEmpty())
         runCatching { Base64.decode(encoded, Base64.NO_WRAP) }.getOrNull() else null
 }
 

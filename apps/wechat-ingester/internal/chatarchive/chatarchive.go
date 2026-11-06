@@ -282,6 +282,9 @@ func Build(archiveRoot, outDir, app, owner, computer string, key, keyFile []byte
 		indexFile["owner_id"] = avatars[0].OwnerID
 		indexFile["owner_name"] = avatars[0].OwnerName
 		indexFile["owner_wechat_id"] = avatars[0].OwnerWeChatID
+		// The account's own small image travels with its name, so a phone can
+		// label the backup without fetching every contact's avatar.
+		indexFile["owner_avatar"] = avatars[0].Images[avatars[0].OwnerID]
 		indexFile["avatars_file"] = "avatars.json"
 		indexFile["avatars_tag"] = tag(key, "avatars.json", avatarFile)
 	}

@@ -34,6 +34,9 @@ struct ChatAccountLabel:Codable,Hashable {
     let path:String
     let name:String
     let wechatID:String
+    var avatar:Data?=nil
+    /// The account's name, else its WeChat ID.
+    var title:String {name.isEmpty ? wechatID : name}
 }
 
 enum ChatBackupCache {
@@ -252,10 +255,10 @@ enum ChatArchives {
     /// The account an archive belongs to, as its encrypted index names it.
     /// Archives written before the index carried it return nil.
     static func accountLabel(from data:Data,archive:ChatArchive) throws -> ChatAccountLabel? {
-        struct Owner:Decodable{let owner_name:String?;let owner_wechat_id:String?}
+        struct Owner:Decodable{let owner_name:String?;let owner_wechat_id:String?;let owner_avatar:Data?}
         let owner=try JSONDecoder().decode(Owner.self,from:data)
         guard let id=owner.owner_wechat_id,!id.isEmpty else{return nil}
-        return ChatAccountLabel(path:archive.path,name:owner.owner_name ?? "",wechatID:id)
+        return ChatAccountLabel(path:archive.path,name:owner.owner_name ?? "",wechatID:id,avatar:owner.owner_avatar)
     }
 
     private struct IndexFile: Decodable {

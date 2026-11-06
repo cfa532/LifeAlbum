@@ -25,6 +25,15 @@ enum ChatApp: String, CaseIterable, Identifiable {
 struct ChatBackupSummary:Codable {
     let lastBackup:Date?
     let computer:String
+    /// One person can back up several WeChat accounts. Names come from each
+    /// archive's encrypted index, so only unlocked accounts are listed.
+    var accounts:[ChatAccountLabel]?=nil
+}
+
+struct ChatAccountLabel:Codable,Hashable {
+    let path:String
+    let name:String
+    let wechatID:String
 }
 
 enum ChatBackupCache {
@@ -238,6 +247,15 @@ enum ChatArchives {
             guard let text else { return nil }
             return normal.date(from: text) ?? precise.date(from: text)
         }
+    }
+
+    /// The account an archive belongs to, as its encrypted index names it.
+    /// Archives written before the index carried it return nil.
+    static func accountLabel(from data:Data,archive:ChatArchive) throws -> ChatAccountLabel? {
+        struct Owner:Decodable{let owner_name:String?;let owner_wechat_id:String?}
+        let owner=try JSONDecoder().decode(Owner.self,from:data)
+        guard let id=owner.owner_wechat_id,!id.isEmpty else{return nil}
+        return ChatAccountLabel(path:archive.path,name:owner.owner_name ?? "",wechatID:id)
     }
 
     private struct IndexFile: Decodable {

@@ -166,6 +166,8 @@ func Upload(c *lifedrive.Client, dir string, m *Manifest, tagsPath string) (Uplo
 			files = append(files, f)
 		}
 	}
+	type sent struct{ target, tag, replaced string }
+	var uploaded []sent
 	for _, f := range files {
 		target := path.Join(root, f.Path)
 		cid, present := existing[target]
@@ -186,10 +188,7 @@ func Upload(c *lifedrive.Client, dir string, m *Manifest, tagsPath string) (Uplo
 		if err := uploadFile(c, target, data, cid); err != nil {
 			return res, fmt.Errorf("upload %s: %w", f.Path, err)
 		}
-		tags[target] = f.Tag
-		if err := saveTags(tagsPath, tags); err != nil {
-			return res, err
-		}
+		uploaded = append(uploaded, sent{target, f.Tag, cid})
 		res.Uploaded++
 	}
 	if res.Uploaded > 0 {
@@ -198,7 +197,50 @@ func Upload(c *lifedrive.Client, dir string, m *Manifest, tagsPath string) (Uplo
 			return res, err
 		}
 	}
+	// The node accepts an upload before it commits it, and commits a
+	// replacement only if the catalog still holds the version it replaces.
+	// Returning before the commit let the next run replace the same file
+	// against the old version: the node rejected it as a conflict, silently,
+	// and the index stayed days old on every phone. A file counts as stored,
+	// and its tag is recorded, only once the node holds the new version.
+	for _, u := range uploaded {
+		if err := waitCommitted(c, u.target, u.replaced); err != nil {
+			return res, err
+		}
+		tags[u.target] = u.tag
+		if err := saveTags(tagsPath, tags); err != nil {
+			return res, err
+		}
+	}
 	return res, nil
+}
+
+// waitCommitted returns once target is committed with a version other than
+// replaced. The node reports a rejected replacement only by keeping the old
+// committed version, so that is reported as a failure here.
+func waitCommitted(c *lifedrive.Client, target, replaced string) error {
+	deadline := time.Now().Add(15 * time.Minute)
+	for {
+		row, err := c.Backup("file_get_info", map[string]string{"path": target}, nil)
+		if err != nil && !strings.HasSuffix(err.Error(), ": lifedrive.file.not_found") {
+			return fmt.Errorf("confirm %s: %w", path.Base(target), err)
+		}
+		switch state, _ := row["storage_state"].(string); {
+		case err != nil:
+			return fmt.Errorf("node did not store %s", path.Base(target))
+		case state == "failed":
+			return fmt.Errorf("node reports a failed save of %s", path.Base(target))
+		case state == "committed":
+			if cid, _ := row["content_id"].(string); cid == "" || cid == replaced {
+				return fmt.Errorf("node kept the previous version of %s; its replacement was rejected", path.Base(target))
+			}
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("node has not committed %s after 15 minutes", path.Base(target))
+		}
+		time.Sleep(time.Second)
+	}
 }
 
 // Exact-path reads also see durable accepted ingress whose new parent folders

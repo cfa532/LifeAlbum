@@ -5,6 +5,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import org.json.JSONObject
+import org.json.JSONArray
 import java.security.KeyStore
 import java.time.OffsetDateTime
 import javax.crypto.Cipher
@@ -104,6 +105,24 @@ object ChatArchives {
             open(client,item,file,key,reference.optString("avatars_tag").takeIf{it.isNotEmpty()})
         }else null
         return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default){summaries(json,archive,images)}
+    }
+
+    /**
+     * One person can back up several WeChat accounts. Each unlocked archive's
+     * encrypted index names its account; locked archives and archives written
+     * before the index carried a name are left out. Same as iOS.
+     */
+    suspend fun accountLabels(context:Context,client:DriveClient,objects:List<DriveObject>):JSONArray {
+        val store=ChatKeyStore(context);val labels=JSONArray()
+        for(archive in archives(ChatApp.WeChat,objects)){
+            val file=ChatCrypto.keyFile(read(client,archive.keyFile))
+            val key=store.load(file.salt)?:continue
+            val index=JSONObject(open(client,archive.index,"index.json",key).toString(Charsets.UTF_8))
+            val id=index.optString("owner_wechat_id")
+            if(id.isEmpty())continue
+            labels.put(JSONObject().put("path",archive.path).put("name",index.optString("owner_name")).put("wechat_id",id))
+        }
+        return labels
     }
 
     fun summaries(json: ByteArray, archive: ChatArchive,avatarData:ByteArray?=null): List<ChatSummary> {

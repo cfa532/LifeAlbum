@@ -609,9 +609,17 @@ private fun chatAttachmentBitmap(file:File,pixels:Int):Bitmap? {
             }catch(e:CancellationException){throw e}catch(_:Exception){failure=true}finally{loading=false}
         }
     }
-    Box(Modifier.widthIn(max=220.dp).clickable{open=true}){
-        if(image!=null)Image(image!!.asImageBitmap(),attachment.userName,Modifier.widthIn(max=220.dp).heightIn(max=260.dp).clip(RoundedCornerShape(3.dp)),contentScale=ContentScale.Fit)
-        else Row(horizontalArrangement=Arrangement.spacedBy(10.dp),verticalAlignment=Alignment.CenterVertically){
+    // Photos take a fixed box before they decode: the catalog has no
+    // dimensions, and a bubble that grew on load pushed the rows around.
+    if((attachment.preview?:attachment).isImage)Box(Modifier.size(180.dp).clip(RoundedCornerShape(3.dp)).background(MaterialTheme.colorScheme.surfaceVariant).clickable{open=true},contentAlignment=Alignment.Center){
+        when{
+            image!=null->Image(image!!.asImageBitmap(),attachment.userName,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
+            loading->CircularProgressIndicator(Modifier.size(24.dp),strokeWidth=2.dp)
+            else->Icon(if(failure)Icons.Outlined.Refresh else Icons.Outlined.Photo,attachment.userName,tint=MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+    else Box(Modifier.widthIn(max=220.dp).clickable{open=true}){
+        Row(horizontalArrangement=Arrangement.spacedBy(10.dp),verticalAlignment=Alignment.CenterVertically){
             if(loading)CircularProgressIndicator(Modifier.size(24.dp),strokeWidth=2.dp)
             else Icon(when(attachment.kind){"image"->Icons.Outlined.Photo;"video"->Icons.Outlined.PlayCircle;"audio"->Icons.Outlined.GraphicEq;else->Icons.Outlined.Description},null)
             Column{

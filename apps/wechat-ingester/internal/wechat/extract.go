@@ -37,8 +37,9 @@ const appMsgType = 49
 
 // appMsgTitle returns an appmsg's readable text: <title> (reply text, link
 // title, file name), else <des> (notes, subtype 24), else <textannouncement>
-// (group announcements, subtype 87). Group-chat content is prefixed with
-// "<sender>:\n" before the XML.
+// (group announcements, subtype 87). A shared link (appmsg type 5) also
+// carries its <url> on the last line, so the apps can show where it points.
+// Group-chat content is prefixed with "<sender>:\n" before the XML.
 func appMsgTitle(content string) string {
 	i := strings.Index(content, "<")
 	if i < 0 {
@@ -46,20 +47,30 @@ func appMsgTitle(content string) string {
 	}
 	var m struct {
 		AppMsg struct {
+			Type         int    `xml:"type"`
 			Title        string `xml:"title"`
 			Des          string `xml:"des"`
+			URL          string `xml:"url"`
 			Announcement string `xml:"textannouncement"`
 		} `xml:"appmsg"`
 	}
 	if err := xml.Unmarshal([]byte(content[i:]), &m); err != nil {
 		return ""
 	}
+	text := ""
 	for _, s := range []string{m.AppMsg.Title, m.AppMsg.Des, m.AppMsg.Announcement} {
 		if s = strings.TrimSpace(s); s != "" {
-			return s
+			text = s
+			break
 		}
 	}
-	return ""
+	if url := strings.TrimSpace(m.AppMsg.URL); m.AppMsg.Type == 5 && url != "" && url != text {
+		if text == "" {
+			return url
+		}
+		return text + "\n" + url
+	}
+	return text
 }
 
 // ImageKey is the per-account image .dat key material from `wxkey image-key`.
@@ -304,8 +315,12 @@ func Extract(dbDir, msgDir string, keys map[string][]byte, owner, archiveRoot st
 		}
 	}
 	sum := &Summary{Avatars: len(avatars), AvatarIndex: archive.AvatarIndex{
-		OwnerID: archive.SenderID(owner), Images: make(map[string][]byte, len(avatars)),
+		OwnerID: archive.SenderID(owner), OwnerName: contacts[owner].nick, OwnerWeChatID: owner,
+		Images: make(map[string][]byte, len(avatars)),
 	}}
+	if alias := contacts[owner].alias; alias != "" {
+		sum.AvatarIndex.OwnerWeChatID = alias
+	}
 	for user, image := range avatars {
 		sum.AvatarIndex.Images[archive.SenderID(user)] = image
 	}

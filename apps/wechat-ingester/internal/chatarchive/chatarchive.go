@@ -280,6 +280,8 @@ func Build(archiveRoot, outDir, app, owner, computer string, key, keyFile []byte
 			index[i].Avatar = nil
 		}
 		indexFile["owner_id"] = avatars[0].OwnerID
+		indexFile["owner_name"] = avatars[0].OwnerName
+		indexFile["owner_wechat_id"] = avatars[0].OwnerWeChatID
 		indexFile["avatars_file"] = "avatars.json"
 		indexFile["avatars_tag"] = tag(key, "avatars.json", avatarFile)
 	}

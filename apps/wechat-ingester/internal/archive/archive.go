@@ -134,9 +134,13 @@ type Attachment struct {
 }
 
 // AvatarIndex is carried into the encrypted index, never uploaded as plaintext.
+// It also names the account, so a person with several WeChat accounts can
+// tell their backups apart.
 type AvatarIndex struct {
-	OwnerID string
-	Images  map[string][]byte
+	OwnerID       string
+	OwnerName     string // the account's own nickname
+	OwnerWeChatID string // the WeChat ID the account shows: its alias, else its wxid
+	Images        map[string][]byte
 }
 
 func SenderID(username string) string {

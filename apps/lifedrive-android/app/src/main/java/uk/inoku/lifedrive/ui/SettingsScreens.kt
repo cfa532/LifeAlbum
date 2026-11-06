@@ -730,6 +730,7 @@ private fun syncedSourceName(source: String): String = when (source) {
             enabled=value
             ChatBackup.rememberEnabled(model.context, identity, enabled == true)
             val status = ChatBackup.json(client, "status")?:org.json.JSONObject().put("version",1)
+            status.put("accounts",ChatArchives.accountLabels(model.context,client,model.backups))
             currentCoroutineContext().ensureActive()
             if(!current())return@LaunchedEffect
             summary=status
@@ -738,8 +739,17 @@ private fun syncedSourceName(source: String): String = when (source) {
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
         catch (e: Exception) { if(current())failure = e.message }
     }
+    val accounts=summary?.optJSONArray("accounts")?.let{list->(0 until list.length()).map{list.getJSONObject(it)}}.orEmpty()
     InsetSection(L("Chat backup"), L("Your configured computer backs up WeChat hourly while this switch is on. Keep the computer connected to your node. Chats are encrypted with your chat backup password.")) {
         SyncedNavigationRow(L("WeChat"), Icons.Outlined.Forum, detail = backupTime.ifEmpty { if(summary==null)L("Loading…") else L("No WeChat backup yet.") }, action = { open(ChatApp.WeChat) })
+        for(account in accounts){
+            val name=account.optString("name");val id=account.optString("wechat_id")
+            InsetDivider()
+            Column(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=10.dp)){
+                Text(name.ifEmpty{id})
+                if(name.isNotEmpty())Text(L("WeChat ID: {0}",id),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
         InsetDivider()
         // Keep navigation available even when the control endpoint is unavailable.
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {

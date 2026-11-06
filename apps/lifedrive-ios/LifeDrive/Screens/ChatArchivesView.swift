@@ -123,7 +123,7 @@ private struct ChatListPage: View {
                 ProgressView()
             }
         }
-        .searchable(text: $query, prompt: L("Search chats"))
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: L("Search chats"))
         .navigationTitle(app.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -690,7 +690,17 @@ private struct ChatAttachmentBubble: View {
     @State private var show=false
     var body: some View {
         Button { show=true } label: {
-            if let image { Image(uiImage:image).resizable().scaledToFit().frame(maxWidth:220,maxHeight:260).clipShape(RoundedRectangle(cornerRadius:3)) }
+            // Photos take a fixed box before they decode: the catalog has no
+            // dimensions, and a bubble that grew on load pushed the rows around.
+            if (attachment.preview ?? attachment).isImage {
+                Color(.secondarySystemFill).frame(width:180,height:180)
+                    .overlay {
+                        if let image { Image(uiImage:image).resizable().scaledToFill() }
+                        else if loading { ProgressView() }
+                        else { Image(systemName:failure ? "arrow.clockwise" : "photo").font(.title2).foregroundStyle(.secondary) }
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius:3))
+            }
             else {
                 HStack(spacing:10) {
                     if loading { ProgressView() }

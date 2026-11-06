@@ -117,6 +117,14 @@ private struct WeChatBackupSection: View {
                 }
             }
             if let confirmedSummary {
+                ForEach(confirmedSummary.accounts ?? [], id: \.path) { account in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(account.name.isEmpty ? account.wechatID : account.name)
+                        if !account.name.isEmpty {
+                            Text(L("WeChat ID: {0}", account.wechatID)).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }.textSelection(.enabled)
+                }
                 if let lastBackup=confirmedSummary.lastBackup {
                     LabeledContent(L("Last backup")) { Text(lastBackup, format: .dateTime) }
                     if !confirmedSummary.computer.isEmpty { LabeledContent(L("Computer"), value: confirmedSummary.computer) }
@@ -150,12 +158,13 @@ private struct WeChatBackupSection: View {
             enabled = value
             enabledScope = scope
             ChatBackupCache.save(value, scope: scope, app: "WeChat")
-            let latest:ChatBackupSummary
+            var latest:ChatBackupSummary
             if let data = try await client.chatBackupJSON(app: "WeChat", name: "status") {
                 let status = try JSONDecoder().decode(Status.self, from: data)
                 guard status.version == 1 else { throw HouseholdError(L("This chat backup uses a format this app does not support. Update LePan.")) }
                 latest=ChatBackupSummary(lastBackup:ISO8601DateFormatter().date(from: status.last_backup),computer:status.computer ?? "")
             } else { latest=ChatBackupSummary(lastBackup:nil,computer:"") }
+            latest.accounts=try await accountLabels()
             try Task.checkCancellation()
             guard scope == cacheScope,!saving,requestedControlRevision == controlRevision else{return}
             summary=latest;summaryScope=scope
@@ -163,6 +172,20 @@ private struct WeChatBackupSection: View {
             failure = nil
         } catch is CancellationError { }
         catch { if scope == cacheScope,!saving,requestedControlRevision == controlRevision {failure = error.localizedDescription} }
+    }
+
+    /// Unlocked archives only: a locked one has no readable index, and the
+    /// account names are not kept anywhere in plaintext.
+    private func accountLabels() async throws -> [ChatAccountLabel] {
+        var labels:[ChatAccountLabel]=[]
+        for archive in ChatArchives.archives(for: .wechat, in: model.backupObjects) {
+            guard let client=model.client(for:archive.index) else{continue}
+            let file=try ChatCrypto.keyFile(try await ChatArchives.read(archive.keyFile,with:client))
+            guard let key=await Task.detached(priority:.userInitiated,operation:{ChatKeyStore.load(salt:file.salt)}).value else{continue}
+            let data=try await ChatArchives.open(archive.index,name:"index.json",key:key,with:client)
+            if let label=try ChatArchives.accountLabel(from:data,archive:archive) { labels.append(label) }
+        }
+        return labels
     }
 
     private func save(_ value: Bool) {

@@ -503,7 +503,12 @@ private struct ChatMessagePage: View {
             }.value
             try Task.checkCancellation()
             guard model.identity?.cacheIdentity==identity.cacheIdentity,model.contentGeneration==generation else{return}
+            // Keep the message the reader was at in place; the earlier month
+            // sits above it to scroll up into (as on Android). Prepending at
+            // the top of the scroll view otherwise showed the new month's start.
+            let reading = messages.first?.id
             messages = earlier + messages
+            if let reading { scrollPosition = reading }
             loadedMonthNames.append(month)
             remember()
         } catch is CancellationError {} catch {

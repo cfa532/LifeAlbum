@@ -61,6 +61,7 @@ struct NetworkDrivesView: View {
     @State private var viewerShare: NetworkShareTarget?
     @State private var viewerCopy: NetworkShareTarget?
     @StateObject private var previews = NetworkPreviewStore()
+    @State private var warmedWindow = ""
     @State private var sharing: NetworkShareTarget?
     @State private var copying: NetworkShareTarget?
     @State private var preview: URL?
@@ -242,6 +243,33 @@ struct NetworkDrivesView: View {
 
     }
 
+    /// Ask once for the covers of the visible window plus one screen further
+    /// in the scroll direction, in display order. The window id travels to the
+    /// node as the page id, so the node makes these before the folder's warmed
+    /// listing and drops the previous window's unfinished covers.
+    private func warmCovers(_ first: Int, _ count: Int, _ direction: Int, drive: NetworkDrive) {
+        let entries = sortedEntries
+        // The listing may have shrunk between the scroll and this ask.
+        guard count > 0, first >= 0, first < entries.count else { return }
+        let id = "\(drive.id)|\(path)|\(first)|\(count)|\(direction < 0 ? "up" : "down")"
+        guard id != warmedWindow else { return }
+        warmedWindow = id
+        var indexes = Array(first..<min(entries.count, first + count))
+        if direction < 0 {
+            indexes.append(contentsOf: max(0, first - count)..<first)
+        } else {
+            let lower = first + count, upper = min(entries.count, first + 2 * count)
+            indexes.append(contentsOf: lower..<max(lower, upper))
+        }
+        let sources = indexes.compactMap { entries.indices.contains($0) ? mediaSource(entries[$0], drive: drive) : nil }
+            // Video posters decode frames and read many megabytes; warming them
+            // four-wide saturates the share and starves the folder's own
+            // listing. They are made when their tile is actually visible.
+            .filter { $0.entry.isImage }
+        guard !sources.isEmpty else { return }
+        Task { await previews.warm(sources, window: id) }
+    }
+
     @ViewBuilder
     private func folderContents(_ drive: NetworkDrive) -> some View {
         if entries.isEmpty && hasListing && !busy && error.isEmpty {
@@ -249,6 +277,9 @@ struct NetworkDrivesView: View {
         } else {
             FileBrowserCollection(entries: sortedEntries.map(FileBrowserEntry.network), grid: gridView,
                                   reveal: viewerReveal, refresh: { await load() },
+                                  window: { first, count, direction in
+                                      warmCovers(first, count, direction, drive: drive)
+                                  },
                                   rowState: { _ in AnyHashable(busy) }) { item in
                 if case .network(let entry) = item {
                     entryButton(entry, drive: drive, grid: gridView)

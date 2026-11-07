@@ -184,6 +184,8 @@ func (s *service) networkOperation(u *user, d *device, r request) (any, error) {
 			}
 			return nil, err
 		}
+		// The pooled SMB session carries credentials the state no longer names.
+		s.smb.evict(smbPoolKey(*n))
 		s.runtime.thumbnails().forget(networkThumbnailPrefix(u.ID, n.ID))
 		return map[string]any{"removed": true}, s.save()
 	}
@@ -237,14 +239,14 @@ func (s *service) networkOperation(u *user, d *device, r request) (any, error) {
 		return s.networkPreview(n, password, v["path"], v["version"]), nil
 	}
 	if r.Op == "network.previews" {
-		return s.networkPreviews(n, password, v)
+		return s.networkPreviews(n, password, "device\x00"+d.ID, v)
 	}
 	if s.networkBusy >= 8 {
 		return nil, errors.New("Network drives are busy. Try again shortly.")
 	}
 	s.networkBusy++
 	s.mu.Unlock()
-	result, err := networkSMB(n, password, r.Op, remote, v)
+	result, err := s.networkSMB(n, password, r.Op, remote, v)
 	s.mu.Lock()
 	s.networkBusy--
 	if s.fatal || u.State != "active" || !active(d) {
@@ -295,22 +297,44 @@ func (s *service) networkOperation(u *user, d *device, r request) (any, error) {
 		s.runtime.thumbnails().forget(networkThumbnailPrefix(u.ID, n.ID))
 		return nil, errors.New("Network drive was disconnected.")
 	}
+	if r.Op == "network.browse" {
+		if answer, ok := result.(map[string]any); ok {
+			if entries, ok := answer["entries"].([]map[string]any); ok {
+				// Covers for the whole page start now, in listing order; see
+				// warmNetworkPreviews. Off the lock: it only queues.
+				go s.warmNetworkPreviews(n, password, entries)
+			}
+		}
+	}
 	return result, nil
 }
-func networkSMB(n networkDrive, password, op, remote string, v map[string]string) (any, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
-	defer cancel()
-	session, closeSession, err := connectNetworkSMB(ctx, n, password)
-	if err != nil {
-		return nil, err
+
+// One foreground SMB operation on a pooled session; see network_smb_pool.go.
+// A reused session the server has since closed (NAS restart, idle disconnect)
+// is dropped and tried once on a fresh connection. A session this call just
+// established reports its error as-is: retrying cannot change it.
+func (s *service) networkSMB(n networkDrive, password, op, remote string, v map[string]string) (any, error) {
+	reading := op == "network.read"
+	markForegroundSMB(reading)
+	for attempt := 0; ; attempt++ {
+		ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+		entry, fresh, err := s.smb.acquire(ctx, n, password)
+		if err != nil {
+			cancel()
+			return nil, err
+		}
+		result, opErr := networkSMBOperation(entry.share.WithContext(ctx), op, remote, v)
+		cancel()
+		s.smb.release(entry)
+		markForegroundSMB(reading)
+		if opErr == nil || fresh || attempt > 0 {
+			return result, opErr
+		}
+		s.smb.evictEntry(entry)
 	}
-	defer closeSession()
-	share, err := session.Mount(n.Share)
-	if err != nil {
-		return nil, errors.New("Cannot open this share. Check its name and permissions.")
-	}
-	share = share.WithContext(ctx)
-	defer share.Umount()
+}
+
+func networkSMBOperation(share *smb2.Share, op, remote string, v map[string]string) (any, error) {
 	if op == "network.add" {
 		remote = "."
 	}
@@ -419,8 +443,10 @@ func networkVersion(info os.FileInfo) string {
 	return fmt.Sprintf("%d:%d", info.Size(), info.ModTime().UnixNano())
 }
 
-// One bounded SMB session; every caller owns its cleanup.
-func connectNetworkSMB(ctx context.Context, n networkDrive, password string) (*smb2.Session, func(), error) {
+// dialNetworkSMB resolves, dials and signs in without binding the session to
+// the caller's deadline, so the connection can outlive one operation. The
+// caller owns the returned session and connection on success.
+func dialNetworkSMB(ctx context.Context, n networkDrive, password string) (*smb2.Session, net.Conn, error) {
 	addresses, err := net.DefaultResolver.LookupIPAddr(ctx, n.Host)
 	if err != nil {
 		return nil, nil, errors.New("The node cannot resolve this server. Check its name or use a LAN IP address.")
@@ -441,8 +467,6 @@ func connectNetworkSMB(ctx context.Context, n networkDrive, password string) (*s
 	if conn == nil {
 		return nil, nil, errors.New("The node cannot reach this LAN server on SMB port 445.")
 	}
-	deadline, _ := ctx.Deadline()
-	_ = conn.SetDeadline(deadline)
 	initiator := &smb2.NTLMInitiator{User: n.Username, Password: password, Domain: n.Domain}
 	if n.Guest {
 		// SMB guest sessions cannot be signed. Only an explicit guest selection
@@ -458,6 +482,17 @@ func connectNetworkSMB(ctx context.Context, n networkDrive, password string) (*s
 		}
 		return nil, nil, errors.New("SMB sign-in failed. Check the username, password and domain.")
 	}
+	return session, conn, nil
+}
+
+// One bounded SMB session; every caller owns its cleanup.
+func connectNetworkSMB(ctx context.Context, n networkDrive, password string) (*smb2.Session, func(), error) {
+	session, conn, err := dialNetworkSMB(ctx, n, password)
+	if err != nil {
+		return nil, nil, err
+	}
+	deadline, _ := ctx.Deadline()
+	_ = conn.SetDeadline(deadline)
 	session = session.WithContext(ctx)
 	return session, func() { _ = session.Logoff(); _ = conn.Close() }, nil
 }

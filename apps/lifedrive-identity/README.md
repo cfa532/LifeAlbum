@@ -241,14 +241,51 @@ same shape for a share's files. Formats FFmpeg cannot decode (such as HEIC) answ
 `unsupported`/`unavailable`, and the phone then uses its own decoder. A shared
 drive's thumbnail is keyed by connection, path and file version, survives restarts,
 needs no SMB session once stored, and is discarded when the connection is removed.
+Foreground SMB operations (`network.read`, `network.browse`, `network.stat` and the
+public live-share equivalents) share one mounted session per drive
+(`network_smb_pool.go`): each request opens its own file handle and version-checks
+it, but no longer pays a full SMB dial, sign-in and mount per 4 MiB chunk. A session
+the server closed (NAS restart, idle disconnect) fails once and is retried on a fresh
+connection; removal of a connection evicts its sessions, and idle sessions are closed
+after two minutes. Up to `networkSMBPerDrive` sessions are kept per drive: an idle one
+is handed out first, so parallel reads and the cover workers each keep their own
+connection's credits, and a worker's next cover reuses the session its last one warmed
+instead of signing in again. Cover workers also yield to foreground SMB work: any
+operation holds them for a second, and a read of file bytes holds them for three —
+a fullscreen original arrives as a sequence of chunks whose gaps are shorter than
+that, so one cover cannot slot between chunks and halve the stream on a share that
+serializes reads. Opening a folder or streaming an original fullscreen is therefore
+never queued behind the folder's cover generation.
+The tus download stream keeps its dedicated session per ticket.
+Cover jobs run on three lanes, drained in this order. The screen lane holds a client's
+explicit `network.previews` batch — the only order the node can trust, since clients page
+and sort their own way — up to 128 items (`thumbnailBatchMax`), re-answered after one
+second while pending so covers appear one by one as they finish. A paged client names its
+page with `page_id` (folder, sort, page number); a changed page drops that requester's
+previous page's queued covers. The warm lane holds a `warm=1` batch: the viewport or page
+after the one on screen, sent by the native apps' scroll windows and the web's next page.
+Warm jobs are never dropped — dropping them on every scroll step is why an earlier window
+design prefetched almost nothing. The listing lane holds `network.browse`'s own warm of
+the folder's photos in listing order, behind everything a client named: listing order
+matches no client's sort, so it is a slow guess of last resort for clients that ask for
+nothing ahead. One answer carries at most 8 MiB of ready covers (`thumbnailReplyBudget`);
+the rest of a batch answers pending and one retry picks them up. Video posters stay on
+request: a warmed folder of clips would otherwise hold the cover workers for minutes.
+Two cover workers (`networkCoverWorkers`) drain the lanes -- measured on gen8, one worker
+ran RAW jobs in 1.1 s, four in 2.8 s each and six in 4.5 s each while fullscreen reads
+slowed alongside: the share serializes reads, so extra workers crowd the foreground
+without adding throughput. Cover starts are paced to one every half second
+(`coverStartPace`), and clients re-ask pending covers after one second, so covers appear
+as a steady stream rather than several together every few seconds.
 Shared-drive file reads (`network.read`) carry up to `maxNetworkRead` bytes (4 MiB), announced to
 clients as `max_read` in `network.list` and `network.browse`; change the constant here to tune it,
 no app release needed. Every request from a phone passes through Leither's interpreter one at a
 time, so covers are asked for in batches of up to eight: `thumbnails` for personal files, and `network.previews`
 for a share. Cached network covers return without an SMB connection; missing covers return
-`pending` and enter a bounded background queue. One network worker owns each generation session,
-separate from foreground reads and the personal-file thumbnail worker, so generation never
-holds the application's interpreter invocation. Connection removal is rechecked before saving.
+`pending` and enter a bounded background queue. Four network cover workers draw pooled
+per-drive sessions (foreground reads never wait for them), separate
+from foreground reads and the personal-file thumbnail worker, so generation never holds
+the application's interpreter invocation. Connection removal is rechecked before saving.
 Each batch answer is in the order asked, and one file that fails never fails the rest; a node without these
 operations is asked one file at a time with `video_poster` and `network.preview`.
 A camera JPEG's own embedded preview is used when it is small enough, so only the first 64 KiB
@@ -427,9 +464,13 @@ cannot read version 2. Legacy containers stay intact.
 `measure_catalog_test.go` (build tag `measure`) holds the live Leither probes
 behind these choices; they use a throwaway identity and scratch MiMeis.
 
-Every signed request fsyncs the nonce journal, about 50 ms on an ordinary
-disk, so the upload journal is rewritten only when it has actually changed and
-clients hold one file ticket per file rather than one per range. Measured on
+Every signed mutation fsyncs the nonce journal ahead of its side effect, about 50 ms
+on an ordinary disk, so the upload journal is rewritten only when it has actually
+changed and clients hold one file ticket per file rather than one per range.
+Read-only requests (media chunks, listings, previews) coalesce that write to at most
+one fsync per 5 seconds with a trailing flush (`saveReadState`): a replay after a
+crash inside that window re-reads still-authorized, idempotent bytes, the same
+class of exposure `upload_write` nonces already accept in memory. Measured on
 minipc: reads from the loopback gateway cost 3-6 ms per 512 KB at any offset,
 while the ticketed path through the application entry carried about 2.4 MB/s.
 

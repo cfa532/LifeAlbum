@@ -25,7 +25,9 @@ sealed interface NodeThumbnail {
 fun parseNodeThumbnail(reply: JSONObject, contentID: String? = null): NodeThumbnail {
     when (reply.optString("status")) {
         "ready" -> {}
-        "pending" -> return NodeThumbnail.Pending(reply.optInt("retry_after", 3).coerceIn(3, 300))
+        // The node paces cover completion, so a pending re-ask after one second
+        // renders each cover as it finishes instead of in clumps.
+        "pending" -> return NodeThumbnail.Pending(reply.optInt("retry_after", 1).coerceIn(1, 300))
         else -> return NodeThumbnail.Unavailable
     }
     check(contentID == null || reply.optString("content_id") == contentID) { L("This file’s contents have changed.") }
@@ -50,10 +52,21 @@ object ThumbnailBatcher {
         val single: suspend (DriveObject) -> NodeThumbnail,
         val checksContentID: Boolean
     ) { val waiting = mutableListOf<Waiting>() }
-    private const val MAXIMUM = 8
+    private const val MAXIMUM = 128
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val open = mutableMapOf<String, Open>()
     @Volatile private var legacy = false
+
+    /** One ask, together and in this list's order, for covers of files not on screen yet: the
+     * visible window first, then one screen further in the scroll direction. It travels as a
+     * warm ask, so the node makes these behind the covers on screen and never drops them when
+     * the window moves. Pending answers are ignored; tiles that scroll into view ask again. */
+    suspend fun warm(client: DriveClient, items: List<DriveObject>) {
+        if (items.isEmpty()) return
+        try {
+            client.household.call("network.previews", mapOf("id" to items.first().driveID, "items" to json(items), "warm" to "1"))
+        } catch (_: Exception) {}
+    }
 
     suspend fun request(client: DriveClient, item: DriveObject): NodeThumbnail {
         return request("${client.identity.scope}:${item.area}", item, !item.network,

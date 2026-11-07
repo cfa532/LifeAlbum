@@ -82,6 +82,13 @@ type service struct {
 	driveDownloads        map[string]*driveDownload // Files and Backups ZIPs; see drive_downloads.go
 	networkDiscoveryBusy  bool
 	networkDiscoveryCache *networkDiscoveryResult
+	// One mounted SMB session per drive, shared by foreground reads, listings
+	// and public live-share reads; see network_smb_pool.go.
+	smb networkSMBPool
+	// Read requests persist nonce consumption and session renewal at most once
+	// per readStateSaveInterval; see saveReadState. Guarded by mu.
+	readStateSaved   time.Time
+	readStatePending bool
 }
 type request struct {
 	Op        string            `json:"op"`
@@ -358,6 +365,7 @@ func start(path string, issue bool, reviewName string, recoveryUser ...string) e
 	go s.tusWatcher()
 	go s.expireShares()
 	go s.sweepLinkUploads()
+	go s.smbSweep()
 	mux := http.NewServeMux()
 	if cfg.Transport == "leither" {
 		mux.Handle("/ws3/", s.householdRPC())
@@ -406,6 +414,66 @@ func reply(w http.ResponseWriter, status int, value any) {
 func failure(w http.ResponseWriter, err error) {
 	reply(w, 400, map[string]any{"success": false, "error": map[string]string{"code": err.Error()}})
 }
+
+// Requests whose only effect is what they return to the caller. Their nonce
+// consumption and incidental bookkeeping (last-seen, browser-session renewal)
+// still dirty state.json, but nothing outside the process observes them, so
+// the write can be coalesced instead of fsynced ahead of every chunk of a
+// fullscreen media download.
+func volatileReadRequest(op string) bool {
+	switch op {
+	case "network.list", "network.browse", "network.read", "network.preview", "network.previews",
+		"file_read", "file_get_info", "file.ticket", "access_check",
+		"drive_list", "drive_search", "trash_list", "thumbnails", "video_poster",
+		"identity.get", "profile_get", "content.state", "storage_get",
+		"upload_status", "share_list", "pending_list", "devices.list", "household.members":
+		return true
+	}
+	return false
+}
+
+const readStateSaveInterval = 5 * time.Second
+
+// saveReadState writes read-request state at most once per interval. Within
+// the interval the changes stay in memory and a trailing flush persists them,
+// so a crash can only re-expose what the interval already accepted for
+// upload_write chunks: a read replayed once more, still authorized and
+// idempotent. Mutations keep their fsync-ahead-of-side-effect write.
+func (s *service) saveReadState() error {
+	now := time.Now()
+	if now.Sub(s.readStateSaved) >= readStateSaveInterval {
+		s.readStateSaved = now
+		s.readStatePending = false
+		return s.save()
+	}
+	if !s.readStatePending {
+		s.readStatePending = true
+		time.AfterFunc(readStateSaveInterval, s.flushReadState)
+	}
+	return nil
+}
+
+func (s *service) flushReadState() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.fatal || !s.readStatePending {
+		return
+	}
+	s.readStateSaved = time.Now()
+	s.readStatePending = false
+	if err := s.save(); err != nil {
+		s.fatal = true
+		log.Printf("read-state flush failed: %v", err)
+	}
+}
+
+// Closes pooled SMB sessions that have been idle; see network_smb_pool.go.
+func (s *service) smbSweep() {
+	for now := range time.Tick(networkSMBSweepEvery) {
+		s.smb.sweep(now)
+	}
+}
+
 func (s *service) handle(w http.ResponseWriter, r *http.Request) {
 	if r.Method != "POST" {
 		w.WriteHeader(405)
@@ -501,7 +569,15 @@ func (s *service) handle(w http.ResponseWriter, r *http.Request) {
 	// Keep the nonce until after this particular signed request expires.
 	nonces[nonceKey] = validUntil + 30
 	if req.Op != "upload_write" {
-		if err = s.save(); err != nil {
+		if volatileReadRequest(req.Op) {
+			// A read's only side effect is bytes returned to the caller, so its
+			// nonce needs no fsync before the reply; see saveReadState.
+			if err = s.saveReadState(); err != nil {
+				s.fatal = true
+				failure(w, errors.New("identity storage unavailable"))
+				return
+			}
+		} else if err = s.save(); err != nil {
 			s.fatal = true
 			failure(w, errors.New("identity storage unavailable"))
 			return

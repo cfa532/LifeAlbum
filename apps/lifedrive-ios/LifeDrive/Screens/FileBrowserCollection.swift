@@ -39,6 +39,9 @@ struct FileBrowserCollection<Row: View>: UIViewControllerRepresentable {
     var reveal: FileBrowserReveal? = nil
     var refresh: (() async -> Void)? = nil
     var visibility: ((FileBrowserEntry, Bool) -> Void)? = nil
+    /// The visible rows and the scroll direction, reported when the settled
+    /// window changes. Lets a browser warm one screen further along.
+    var window: ((Int, Int, Int) -> Void)? = nil
     var swipe: ((FileBrowserEntry) -> UISwipeActionsConfiguration?)? = nil
     var rowState: (FileBrowserEntry) -> AnyHashable = { _ in 0 }
     @ViewBuilder let row: (FileBrowserEntry) -> Row
@@ -50,6 +53,7 @@ struct FileBrowserCollection<Row: View>: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: FileBrowserCollectionController, context: Context) {
         controller.refresh = refresh
         controller.visibility = visibility
+        controller.window = window
         controller.swipe = swipe
         controller.rowState = rowState
         controller.rowConfiguration = { entry, visibility in
@@ -99,6 +103,7 @@ private final class FileBrowserCell: UICollectionViewListCell {
 final class FileBrowserCollectionController: UICollectionViewController {
     var refresh: (() async -> Void)?
     var visibility: ((FileBrowserEntry, Bool) -> Void)?
+    var window: ((Int, Int, Int) -> Void)?
     var swipe: ((FileBrowserEntry) -> UISwipeActionsConfiguration?)?
     var rowState: ((FileBrowserEntry) -> AnyHashable)?
     var rowConfiguration: ((FileBrowserEntry, FileBrowserCellVisibility) -> UIContentConfiguration)?
@@ -201,6 +206,7 @@ final class FileBrowserCollectionController: UICollectionViewController {
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+        reportWindow()
         guard let reveal = pendingReveal, collectionView.bounds.height > 0,
               let path = source.indexPath(for: reveal.id) else { return }
         pendingReveal = nil
@@ -208,6 +214,25 @@ final class FileBrowserCollectionController: UICollectionViewController {
         if !collectionView.indexPathsForVisibleItems.contains(path) {
             collectionView.scrollToItem(at: path, at: .centeredVertically, animated: false)
         }
+    }
+
+    override func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        reportWindow()
+    }
+
+    /// The settled visible window, and which way it last moved. Reported only
+    /// when the window changes, so a browser can warm one screen further in
+    /// the scroll direction without asking on every scroll frame.
+    private var windowFirst = -1
+    private var windowCount = 0
+    private func reportWindow() {
+        guard window != nil else { return }
+        let rows = collectionView.indexPathsForVisibleItems.map(\.row).sorted()
+        guard let first = rows.first, let last = rows.last, last >= first, first != windowFirst || last - first + 1 != windowCount else { return }
+        let direction = first >= windowFirst ? 1 : -1
+        windowFirst = first
+        windowCount = last - first + 1
+        window?(first, windowCount, direction)
     }
 
     @objc private func refreshListing() {

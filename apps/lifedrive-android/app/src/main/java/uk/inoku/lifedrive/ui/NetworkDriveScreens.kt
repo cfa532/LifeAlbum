@@ -113,6 +113,51 @@ import uk.inoku.lifedrive.core.*
         val shown = if (model.grid) gridState.layoutInfo.visibleItemsInfo.any { it.index == index } else listState.layoutInfo.visibleItemsInfo.any { it.index == index }
         if (!shown) { if (model.grid) gridState.animateScrollToItem(index) else listState.animateScrollToItem(index) }
     }
+    // Covers for the visible window plus one screen further in the scroll direction, in
+    // display order and named as a window: the node makes these before the folder's warmed
+    // listing, and a later window replaces the previous one's unfinished covers.
+    val warmScope = rememberCoroutineScope()
+    var warmedWindow by remember { mutableStateOf("") }
+    val currentEntries by rememberUpdatedState(visible)
+    val currentIdentity by rememberUpdatedState(model.identity)
+    fun warmWindowAt(first: Int, count: Int, direction: Int) {
+        val entries = currentEntries
+        if (count <= 0 || entries.isEmpty()) return
+        val id = "${drive.id}|${browser.path}|$first|$count|${if (direction < 0) "up" else "down"}"
+        if (id == warmedWindow) return
+        warmedWindow = id
+        val indexes = (first until minOf(entries.size, first + count)).toMutableList()
+        if (direction < 0) indexes += maxOf(0, first - count) until first
+        else indexes += first + count until minOf(entries.size, first + 2 * count)
+        // Video posters decode frames and read many megabytes; warming them four-wide
+        // saturates the share and starves the folder's own listing. They are made
+        // when their tile is actually visible.
+        val windowed = indexes.mapNotNull(entries::getOrNull)
+            .filter { Covers.kind(it) && !it.mime.startsWith("video/") && !it.mime.startsWith("audio/") }
+        val identity = currentIdentity ?: return
+        if (windowed.isNotEmpty()) warmScope.launch {
+            ThumbnailBatcher.warm(DriveClient(model.context, identity, area), windowed)
+        }
+    }
+    LaunchedEffect(model.grid) {
+        var previous = -1
+        snapshotFlow {
+            if (model.grid) {
+                val shown = gridState.layoutInfo.visibleItemsInfo
+                if (shown.isEmpty()) null else shown.first().index to shown.last().index
+            } else {
+                val shown = listState.layoutInfo.visibleItemsInfo
+                if (shown.isEmpty()) null else shown.first().index to shown.last().index
+            }
+        }.collect { window ->
+            if (window == null) return@collect
+            val (first, last) = window
+            val direction = if (first >= previous) 1 else -1
+            val changed = previous != first
+            previous = first
+            if (changed) warmWindowAt(first, last - first + 1, direction)
+        }
+    }
     // The top-left Back moves up one folder and leaves the drive from its root.
     fun goBack() { if (browser.path != "/") browser.navigate(parentOf(browser.path)) else { model.closeNetworkBrowser(drive.id); back() } }
     BackHandler(true) { goBack() }

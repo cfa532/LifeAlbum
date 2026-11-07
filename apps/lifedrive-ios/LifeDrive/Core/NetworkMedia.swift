@@ -56,6 +56,21 @@ final class NetworkMediaSource: Identifiable {
     }
     var cacheKey: String { [scope, drive.id, entry.path, entry.version].joined(separator: "\u{0}") }
     func discardBufferedReads() { cacheLease = nil }
+    /// The sendable ask for one window of covers. Its group carries the window
+    /// id so these asks never share a batch with a visible cell's, and the ask
+    /// travels as `warm=1`: the node makes these behind the covers on screen,
+    /// and never drops them when the window moves.
+    func warmSource(window id: String) -> ThumbnailSource? {
+        guard let client else { return nil }
+        let driveID = drive.id
+        return ThumbnailSource(group: "network-warm|\(scope)|\(driveID)|\(id)", checksContentID: false,
+            send: { items in
+                try await client.householdCall("network.previews", ["id": driveID, "items": ThumbnailBatcher.json(items), "warm": "1"])["thumbnails"]?.listValue ?? []
+            },
+            single: { item in
+                try NodeThumbnail.parse(try await client.householdCall("network.preview", ["id": driveID, "path": item.path, "version": item.contentID]))
+            })
+    }
     /// The node's thumbnail for this file: the same batched request a personal file uses.
     func nodeThumbnail() async throws -> NodeThumbnail {
         try Task.checkCancellation()
@@ -191,6 +206,33 @@ final class NetworkPreviewStore: ObservableObject {
         return image
     }
     func clear() { generation += 1; images.removeAllObjects(); unavailable = []; accessed = [:]; originals = []; revision += 1 }
+    /// One ask, together and in this array's order, for covers of files not
+    /// all on screen yet — the visible window first, then one screen further
+    /// in the scroll direction. Ready answers are cached, so a cell scrolling
+    /// in shows at once; pending ones are not polled here, because the cell
+    /// asks again itself and the node is already making them.
+    func warm(_ sources: [NetworkMediaSource], window id: String) async {
+        guard !sources.isEmpty, let source = sources.first?.warmSource(window: id) else { return }
+        let asked = sources.map { (key: $0.cacheKey, item: ThumbnailItem(path: $0.entry.path, contentID: $0.entry.version)) }
+        let expected = generation
+        let answers = await withTaskGroup(of: (String, Data?).self) { group in
+            for entry in asked {
+                group.addTask {
+                    guard case .ready(let data)? = try? await ThumbnailBatcher.shared.request(source, entry.item) else { return (entry.key, nil) }
+                    return (entry.key, data)
+                }
+            }
+            var collected: [(String, Data?)] = []
+            for await answer in group { collected.append(answer) }
+            return collected
+        }
+        guard expected == generation, !Task.isCancelled else { return }
+        for (key, data) in answers {
+            guard let data, let image = ThumbnailStore.imagePreview(in: data) else { continue }
+            images.setObject(image, forKey: key as NSString, cost: Int(image.size.width * image.size.height * 4))
+            accessed[key] = Date()
+        }
+    }
     func rememberOriginal(_ image: UIImage, for source: NetworkMediaSource) async {
         let expectedGeneration = generation
         let cacheGeneration = await DownloadedContentCache.shared.generation

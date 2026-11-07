@@ -198,7 +198,7 @@ func (s *service) networkShareLocked(v map[string]string) (map[string]any, error
 		return s.networkPreview(connection, password, full, v["version"]), nil
 	}
 	if v["op"] == "previews" {
-		answer, err := s.networkPreviews(connection, password, fields)
+		answer, err := s.networkPreviews(connection, password, "viewer\x00"+v["viewer"], fields)
 		if err != nil {
 			return nil, err
 		}
@@ -214,7 +214,7 @@ func (s *service) networkShareLocked(v map[string]string) (map[string]any, error
 	if operation == "download" {
 		operation = "stat"
 	}
-	result, readErr := networkSMB(connection, password, "network."+operation, remote, fields)
+	result, readErr := s.networkSMB(connection, password, "network."+operation, remote, fields)
 	s.mu.Lock()
 	s.networkBusy--
 	s.networkShareBusy--

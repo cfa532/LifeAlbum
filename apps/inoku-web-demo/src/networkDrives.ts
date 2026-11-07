@@ -41,15 +41,33 @@ export async function browseNetwork(drive: NetworkDrive, path: string, includeHi
   return result.entries.filter(entry => entry.name !== "." && entry.name !== ".." && (includeHidden || !entry.name.startsWith("."))).map(entry => ({ ...entry, size: Number(entry.size) || 0 }));
 }
 
-// The node's thumbnail for a photo or video: asked together with the other covers on screen.
-export function networkThumbnail(drive: NetworkDrive, entry: NetworkEntry): Promise<NodeThumbnail> {
+// The node's thumbnail for a photo or video: the page's covers ask together, in
+// display order. `pageID` names the page being shown, so the node drops the
+// previous page's unfinished covers when this one replaces it.
+export function networkThumbnail(drive: NetworkDrive, entry: NetworkEntry, pageID = ""): Promise<NodeThumbnail> {
   const items = (list: { path: string; contentID: string }[]) => JSON.stringify(list.map(item => ({ path: item.path, content_id: item.contentID, version: item.contentID })));
+  const values = (list: { path: string; contentID: string }[]) => pageID
+    ? { id: drive.id, items: items(list), page_id: pageID }
+    : { id: drive.id, items: items(list) };
   return requestThumbnail(`network:${drive.id}`, { path: entry.path, contentID: entry.version },
-    async list => (await householdCall<{ thumbnails?: never[] }>("network.previews", { id: drive.id, items: items(list) })).thumbnails ?? [],
+    async list => (await householdCall<{ thumbnails?: never[] }>("network.previews", values(list))).thumbnails ?? [],
     async item => {
       const row = await householdCall<Record<string, never>>("network.preview", { id: drive.id, path: item.path, version: item.contentID });
       return parseNodeThumbnail(row);
     });
+}
+
+// Start the covers of the page after the one on screen, once, without waiting:
+// the node queues them behind this page's covers, so they are made by the time
+// the reader turns the page. The answer is ignored; the page's own ask serves
+// whatever is finished.
+export async function warmNetworkPage(drive: NetworkDrive, entries: NetworkEntry[]) {
+  const items = entries.filter(entry => !entry.folder && entry.size > 0).slice(0, 100);
+  if (items.length === 0) return;
+  try {
+    await householdCall("network.previews", { id: drive.id, warm: "1",
+      items: JSON.stringify(items.map(entry => ({ path: entry.path, content_id: entry.version, version: entry.version }))) });
+  } catch { /* warming is opportunistic */ }
 }
 
 // Requests are served one at a time by the node, so more than two in flight only queues.

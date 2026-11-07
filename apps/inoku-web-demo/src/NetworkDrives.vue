@@ -2,12 +2,12 @@
 // Read-only browsing of the SMB drives linked to this household. The node is the SMB client, so
 // this works from any network the browser can reach the node from. Linking, renaming and removing
 // a drive is done in a native app; the node refuses a browser those requests.
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { ArrowDownWideNarrow, ArrowUpNarrowWide, ChevronRight, Download, Grid2X2, HardDrive, LayoutList, Play, RefreshCw, SlidersHorizontal, X, Check, Ellipsis, ArrowLeft, ArrowRight, Copy, Link2 } from "lucide-vue-next";
 import { t, language } from "./i18n";
 import { browserImageBlob } from "./imagePreview";
 import { fileBadge, fileIcon, fileKind, fileVisualClass, formatSize, type Kind } from "./fileVisuals";
-import { canShareNetworkFiles, canStreamNetworkMedia, browseNetwork, listNetworkDrives, modifiedAt, originalDate, networkThumbnail, networkFileMime, readNetworkFile, type NetworkDrive, type NetworkEntry } from "./networkDrives";
+import { canShareNetworkFiles, canStreamNetworkMedia, browseNetwork, listNetworkDrives, modifiedAt, originalDate, networkThumbnail, networkFileMime, readNetworkFile, warmNetworkPage, type NetworkDrive, type NetworkEntry } from "./networkDrives";
 import { ZipBuilder, ZipTooLarge } from "./zipArchive";
 import FileGridCard from "./FileGridCard.vue";
 import FilePagination from "./FilePagination.vue";
@@ -144,21 +144,49 @@ async function loadFolder() {
     if ((failure as Error).message === "Network drive not found.") { drive.value = null; void loadDrives(); }
   } finally { if (mine === run) loading.value = false; }
 }
-// Covers for the page on screen only: each one costs the node a read of the original the first time.
+// Covers for the page on screen, asked together in display order and named as
+// one page, so the node makes exactly this page first and drops the previous
+// page's unfinished covers. Pending covers re-ask at the node's pace, so they
+// appear one by one as they finish instead of one late batch. The page after
+// this one warms behind it, ready by the time the reader turns.
+let thumbnailRun = 0;
 async function loadThumbnails(mine: number) {
   const current = drive.value;
-  const wanted = paged.value.filter(entry => !entry.folder && ["image", "video"].includes(kindOf(entry)) && !thumbs.value[entry.path] && entry.size > 0);
-  await Promise.all(wanted.map(async entry => {
-    try {
-      const cover = await networkThumbnail(current!, entry);
-      if (mine === run && cover.status === "ready") thumbs.value = { ...thumbs.value, [entry.path]: kept.get(keyOf(entry))?.url ?? cover.url };
-    } catch { /* the file icon stays */ }
-  }));
+  if (!current) return;
+  const attempt = ++thumbnailRun;
+  const pageID = `${path.value}|${sortBy.value}|${ascending.value}|${pageSize.value}|${page.value}`;
+  void warmNetworkPage(current, sorted.value.slice(page.value * pageSize.value, (page.value + 1) * pageSize.value));
+  for (let round = 0; round < 30; round++) {
+    if (mine !== run || attempt !== thumbnailRun) return;
+    const wanted = paged.value.filter(entry => !entry.folder && ["image", "video"].includes(kindOf(entry)) && !thumbs.value[entry.path] && entry.size > 0);
+    if (wanted.length === 0) return;
+    const answers = await Promise.all(wanted.map(entry => networkThumbnail(current, entry, pageID)
+      .then(cover => ({ entry, cover }), () => ({ entry, cover: undefined }))));
+    if (mine !== run || attempt !== thumbnailRun) return;
+    let waiting = 0, retryAfter = 1;
+    for (const { entry, cover } of answers) {
+      if (cover?.status === "ready") thumbs.value = { ...thumbs.value, [entry.path]: kept.get(keyOf(entry))?.url ?? cover.url };
+      else if (cover?.status === "pending") { waiting++; retryAfter = Math.max(retryAfter, Math.min(300, cover.retryAfter)); }
+    }
+    if (waiting === 0) return;
+    await new Promise(resolve => setTimeout(resolve, retryAfter * 1000));
+  }
 }
 function openDrive(next: NetworkDrive) { drive.value = next; path.value = "/"; thumbs.value = {}; void loadFolder(); }
 function navigate(next: string) { path.value = next; void loadFolder(); }
 watch([pageSize,sortBy,ascending],()=>{page.value=1});
 watch([page, pageSize, sortBy, ascending], () => { void loadThumbnails(run); });
+// Covers are generated in display order from the top of the page, so a new
+// page starts where they start: the browser keeps the scroll position without
+// this, and the reader lands mid-page while the node works above the fold.
+const browserHeading = ref<HTMLElement | null>(null);
+async function changePage(next: number) {
+  page.value = next;
+  await nextTick();
+  browserHeading.value?.scrollIntoView({ block: "start" });
+  browserHeading.value?.focus({ preventScroll: true });
+}
+function changePageSize(size: number) { pageSize.value = size; void changePage(1); }
 
 const mimeOf=networkFileMime;
 // Non-streamable formats still use a bounded whole-file preview. MP4 playback reads ranges.
@@ -263,7 +291,7 @@ onBeforeUnmount(() => { if(entryClickTimer)clearTimeout(entryClickTimer);documen
     </template>
 
     <template v-else>
-      <div class="browser-heading compact-browser-heading">
+      <div ref="browserHeading" class="browser-heading compact-browser-heading" tabindex="-1">
         <div class="breadcrumbs">
           <button class="network-crumb" :title="drive.name" :aria-current="segments.length?undefined:'page'" :disabled="batchBusy||!!busy" @click="navigate('/')">{{ drive.name }}</button>
           <template v-for="(segment,index) in segments" :key="segment.path">
@@ -291,7 +319,7 @@ onBeforeUnmount(() => { if(entryClickTimer)clearTimeout(entryClickTimer);documen
       </div>
       <div v-if="selecting" class="selection-toolbar"><strong>{{t("{0} selected",selectedEntries.length)}}</strong><button class="text-button" :disabled="batchBusy" @click="selectPage">{{pageSelected?t("Deselect page"):t("Select page")}}</button><span></span><button :disabled="!selectedEntries.length||batchBusy||!!busy" @click="downloadSelected"><Download :size="16"/>{{batchBusy?t("Downloading…"):t("Download")}}</button><button :disabled="!selectedEntries.length||batchBusy" @click="copyNetworkSelection()"><Copy :size="16"/>{{t("Copy")}}</button></div>
       <p v-if="error" class="capacity-error" role="alert">{{ error }}</p>
-      <FilePagination v-if="entries.length > 25" :page="page" :page-size="pageSize" :total="entries.length" @page="page = $event" @page-size="pageSize = $event; page = 1" />
+      <FilePagination v-if="entries.length > 25" :page="page" :page-size="pageSize" :total="entries.length" @page="changePage" @page-size="changePageSize" />
       <div v-if="loading && !entries.length" class="empty-state roomy-empty" role="status"><RefreshCw :size="25" class="preview-spinner" /><p>{{ t("Loading this folder…") }}</p></div>
       <div v-else-if="!entries.length && !error" class="empty-state"><h3>{{ t("This folder is empty") }}</h3></div>
       <div v-else-if="viewMode === 'grid'" class="file-grid">
@@ -322,7 +350,7 @@ onBeforeUnmount(() => { if(entryClickTimer)clearTimeout(entryClickTimer);documen
           <div v-if="!selecting&&menuPath===entry.path" class="item-action-menu" role="menu" @dblclick.stop @click.stop="menuPath=null"><button :disabled="batchBusy||!!busy" @click="download(entry)"><Download :size="16"/>{{t("Download")}}</button><button @click="copyNetworkSelection([entry])"><Copy :size="16"/>{{t("Copy")}}</button><button :disabled="!canShareNetworkFiles()" @click="drive&&emit('share',drive,entry)"><Link2 :size="16"/>{{t("Share")}}</button></div>
         </div>
       </div>
-      <FilePagination v-if="entries.length > 25" :page="page" :page-size="pageSize" :total="entries.length" @page="page = $event" @page-size="pageSize = $event; page = 1" />
+      <FilePagination v-if="entries.length > 25" :page="page" :page-size="pageSize" :total="entries.length" @page="changePage" @page-size="changePageSize" />
     </template>
 
     <div v-if="preview" class="modal-backdrop preview-backdrop" @click.self="closePreview">

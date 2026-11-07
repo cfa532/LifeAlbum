@@ -75,6 +75,10 @@ type posterJob struct {
 	key, cid, format string
 	size             int64
 	image            bool
+	// A named page's jobs carry its epoch; the worker drops them if that page
+	// was replaced while they waited. Empty epoch key never goes stale.
+	epochKey string
+	epoch    uint64
 	// read overrides the cache's content reader, for sources that are not IPFS.
 	read func(start, count int64) ([]byte, error)
 	// Network jobs acquire their SMB session only in the worker, outside RunMApp.
@@ -102,24 +106,89 @@ type posterCache struct {
 	mu           sync.Mutex
 	root, ffmpeg string
 	jobs         chan posterJob
-	networkJobs  chan posterJob
+	// Network covers a client named for what it shows go first; the warm lane
+	// holds what a client asked for one viewport or page ahead; the listing
+	// lane holds the server's own folder-order prefetch, behind both.
+	requested chan posterJob
+	warmed    chan posterJob
+	listing   chan posterJob
 	// Zero means queued/running; a future time backs off failed generation.
 	active map[string]time.Time
-	read   func(cid string, start, count int64) ([]byte, error)
+	// The newest page each requester asked for, so an outdated page's queued
+	// covers are dropped instead of delaying the page now on screen.
+	pages map[string]*coverPage
+	read  func(cid string, start, count int64) ([]byte, error)
+}
+
+type coverPage struct {
+	id    string
+	epoch uint64
+}
+
+// bumpCoverPage records the page a requester is looking at. A changed page
+// invalidates the queued covers of the previous one; re-asks of the same page
+// (retries while its covers are pending) keep it.
+func (p *posterCache) bumpCoverPage(key, pageID string) uint64 {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	page := p.pages[key]
+	if page == nil {
+		page = &coverPage{}
+		p.pages[key] = page
+	}
+	if page.id != pageID {
+		page.id, page.epoch = pageID, page.epoch+1
+	}
+	return page.epoch
 }
 
 // thumbnails is the one cache every source shares. Its directory keeps the name
 // it had when it held only video posters, so existing posters stay valid.
+// The network lanes are deep because one request can warm a whole page of
+// covers; the personal-file queue only ever holds what a client named.
 func (rt *runtime) thumbnails() *posterCache {
 	rt.postersOnce.Do(func() {
 		ffmpeg, _ := exec.LookPath("ffmpeg")
 		p := &posterCache{root: filepath.Join(rt.cfg.StateDir, "video-posters-v1"), ffmpeg: ffmpeg,
-			jobs: make(chan posterJob, 32), networkJobs: make(chan posterJob, 32), active: map[string]time.Time{}, read: rt.readContent}
+			jobs: make(chan posterJob, 32), requested: make(chan posterJob, 256), warmed: make(chan posterJob, 256),
+			listing: make(chan posterJob, 256), active: map[string]time.Time{}, pages: map[string]*coverPage{}, read: rt.readContent}
 		rt.posters = p
 		go p.work(p.jobs)
-		go p.work(p.networkJobs)
+		for i := 0; i < networkCoverWorkers; i++ {
+			go p.workNetwork()
+		}
 	})
 	return rt.posters
+}
+
+// Cover workers draining the network lanes. A RAW cover costs the node a
+// second or three of mostly serialized share access: measured on gen8, one
+// worker ran jobs in 1.1 s, four in 2.8 s each and six in 4.5 s each, with
+// fullscreen reads slowing alongside -- the share, not the node's CPU, is the
+// limit, and extra workers only crowd the foreground. Two keep a cover
+// decoding while another reads, without that crowd.
+const networkCoverWorkers = 2
+
+// One cover starts about every half-second, so one finishes about every
+// half-second: a steady stream reads as smooth progress, where several
+// finishing together every few seconds reads as a page stuck, then jumping.
+const coverStartPace = 500 * time.Millisecond
+
+var (
+	coverPaceMu sync.Mutex
+	coverNextAt time.Time
+)
+
+// paceCoverStart queues this worker for the next half-second slot.
+func paceCoverStart() {
+	coverPaceMu.Lock()
+	defer coverPaceMu.Unlock()
+	if wait := time.Until(coverNextAt); wait > 0 {
+		time.Sleep(wait)
+		coverNextAt = coverNextAt.Add(coverStartPace)
+	} else {
+		coverNextAt = time.Now().Add(coverStartPace)
+	}
 }
 
 // cached returns a stored thumbnail and renews its place in the disk budget.
@@ -214,38 +283,91 @@ func validPoster(data []byte) bool {
 
 func (p *posterCache) work(jobs <-chan posterJob) {
 	for job := range jobs {
-		started := time.Now()
-		job, spent := p.timed(job)
-		var data []byte
-		var read int64
-		var err error
-		source := "ipfs"
-		if job.generate != nil {
-			source = "network"
-			data, read, err = job.generate()
-		} else {
-			data, read, err = p.generate(job)
-		}
-		if err == nil {
-			if job.save != nil {
-				err = job.save(data)
-			} else {
-				err = p.save(job.key, data)
+		p.run(job)
+	}
+}
+
+// A network worker takes covers in priority order: what a client named for
+// the screen it shows, then what it asked for one viewport ahead, then the
+// server's folder-order prefetch. A job whose page was replaced while it
+// waited is dropped: the requester has moved on, and that cover regenerates
+// the next time its page is shown.
+//
+// Covers yield to foreground SMB work. Any operation holds them for a second
+// (a folder open's covers start promptly); a read of file bytes holds them for
+// three, because a fullscreen original arrives as a sequence of chunks whose
+// gaps are shorter than that -- without the longer hold, one cover slots
+// between chunks and the stream runs at half speed on a share that serializes
+// reads.
+const (
+	coverYieldWindow = time.Second
+	coverStreamYield = 3 * time.Second
+)
+
+func (p *posterCache) workNetwork() {
+	for {
+		var job posterJob
+		// Try the screen lane first so it always outranks the others, then
+		// block on every lane: a job arriving in a higher lane must wake a
+		// waiting worker, not only one watching the lanes it fell behind.
+		select {
+		case job = <-p.requested:
+		default:
+			select {
+			case job = <-p.requested:
+			case job = <-p.warmed:
+			case job = <-p.listing:
 			}
 		}
 		p.mu.Lock()
-		if err == nil {
+		stale := job.epochKey != "" && (p.pages[job.epochKey] == nil || p.pages[job.epochKey].epoch != job.epoch)
+		if stale {
 			delete(p.active, job.key)
-		} else {
-			p.active[job.key] = time.Now().Add(5 * time.Minute)
 		}
 		p.mu.Unlock()
-		// No file names, credentials or decoder stderr in the service log.
-		if source == "network" {
-			log.Printf("thumbnail source=network ready=%t image=%t source_bytes=%d poster_bytes=%d ms=%d", err == nil, job.image, read, len(data), time.Since(started).Milliseconds())
-		} else {
-			log.Printf("thumbnail source=ipfs ready=%t image=%t source_bytes=%d poster_bytes=%d ms=%d read_ms=%d", err == nil, job.image, read, len(data), time.Since(started).Milliseconds(), time.Duration(spent.Load()).Milliseconds())
+		if stale {
+			continue
 		}
+		for foregroundSMBIdle() < coverYieldWindow || foregroundReadIdle() < coverStreamYield {
+			time.Sleep(200 * time.Millisecond)
+		}
+		paceCoverStart()
+		p.run(job)
+	}
+}
+
+func (p *posterCache) run(job posterJob) {
+	started := time.Now()
+	job, spent := p.timed(job)
+	var data []byte
+	var read int64
+	var err error
+	source := "ipfs"
+	if job.generate != nil {
+		source = "network"
+		data, read, err = job.generate()
+	} else {
+		data, read, err = p.generate(job)
+	}
+	if err == nil {
+		if job.save != nil {
+			err = job.save(data)
+		} else {
+			err = p.save(job.key, data)
+		}
+	}
+	p.mu.Lock()
+	if err == nil {
+		delete(p.active, job.key)
+	} else {
+		p.active[job.key] = time.Now().Add(5 * time.Minute)
+	}
+	p.mu.Unlock()
+	// No file names, credentials or decoder stderr in the service log.
+	if source == "network" {
+		log.Printf("thumbnail source=network ready=%t image=%t source_bytes=%d poster_bytes=%d ms=%d", err == nil, job.image, read, len(data), time.Since(started).Milliseconds())
+	} else {
+		log.Printf("thumbnail source=ipfs ready=%t image=%t source_bytes=%d poster_bytes=%d ms=%d read_ms=%d", err == nil, job.image, read, len(data), time.Since(started).Milliseconds(), time.Duration(spent.Load()).Milliseconds())
 	}
 }
 
@@ -525,8 +647,14 @@ func (p *posterCache) prune() {
 }
 
 // thumbnailBatchMax bounds one request. Every request from a phone passes through Leither's
-// interpreter one at a time, so a screenful of covers travels as one request, not one each.
-const thumbnailBatchMax = 8
+// interpreter one at a time, so a screenful — or, for a paged client, a whole page
+// in its own display order — travels as one request, not one per file.
+const thumbnailBatchMax = 128
+
+// thumbnailReplyBudget bounds the ready-cover bytes one answer carries, so the
+// household envelope's size limit holds even when every cover asked for is
+// already made. Past it the rest answer pending; one retry picks them up.
+const thumbnailReplyBudget = 8 << 20
 
 type thumbnailRequest struct {
 	Path      string `json:"path"`
@@ -550,6 +678,7 @@ func (rt *runtime) thumbnailBatch(u *user, area string, v map[string]string) (ma
 		return nil, err
 	}
 	results := make([]map[string]any, len(items))
+	sent := 0
 	for i, item := range items {
 		results[i] = map[string]any{"path": item.Path, "status": "unavailable", "retry_after": 300}
 		var o catalogObject
@@ -565,6 +694,13 @@ func (rt *runtime) thumbnailBatch(u *user, area string, v map[string]string) (ma
 		reply, err := rt.videoPoster(u, item.Path, o.CID, o.Size)
 		if err != nil {
 			continue
+		}
+		if bytes, ok := reply["bytes"].([]byte); ok {
+			if size := (len(bytes)+2)/3*4 + 64; sent+size > thumbnailReplyBudget {
+				reply = map[string]any{"status": "pending", "retry_after": 3}
+			} else {
+				sent += size
+			}
 		}
 		for key, value := range reply {
 			results[i][key] = value

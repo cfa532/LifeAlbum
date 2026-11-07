@@ -1,12 +1,15 @@
 // The node's thumbnail answer, one shape for personal files and shared drives. Every request
 // passes through the node's interpreter one at a time, so covers asked for within a few
-// milliseconds travel together as one request (up to eight), for one drive, in the order asked.
+// milliseconds travel together as one request, for one drive, in the order asked — a whole
+// paged screen at once, so the node generates exactly the page in the order shown.
 export type NodeThumbnail = { status: "ready"; url: string } | { status: "pending"; retryAfter: number } | { status: "unavailable" };
 export type ThumbnailItem = { path: string; contentID: string };
 type Row = { path?: string; status?: string; retry_after?: number | string; bytes?: string; media_type?: string; content_id?: string };
 
 export function parseNodeThumbnail(row: Row | undefined): NodeThumbnail {
-  if (row?.status === "pending") return { status: "pending", retryAfter: Math.min(300, Math.max(3, Number(row.retry_after) || 3)) };
+  // The node paces cover completion, so a pending re-ask after one second
+  // renders each cover as it finishes instead of in clumps.
+  if (row?.status === "pending") return { status: "pending", retryAfter: Math.min(300, Math.max(1, Number(row.retry_after) || 1)) };
   // The node sends the JPEG as base64; a data URL shows it with no further request.
   if (row?.status === "ready" && row.bytes) return { status: "ready", url: `data:${row.media_type || "image/jpeg"};base64,${row.bytes}` };
   return { status: "unavailable" };
@@ -14,7 +17,8 @@ export function parseNodeThumbnail(row: Row | undefined): NodeThumbnail {
 
 type Waiting = { item: ThumbnailItem; resolve: (value: NodeThumbnail) => void; reject: (reason: unknown) => void };
 type Group = { waiting: Waiting[]; send: (items: ThumbnailItem[]) => Promise<Row[]>; single: (item: ThumbnailItem) => Promise<NodeThumbnail> };
-const MAXIMUM = 8;
+// One page asks as one request; the node's own bound (128) is the ceiling.
+const MAXIMUM = 128;
 const open = new Map<string, Group>();
 let legacy = false;
 

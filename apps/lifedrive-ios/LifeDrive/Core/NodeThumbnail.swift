@@ -15,7 +15,9 @@ enum NodeThumbnail: Sendable {
     static func parse(_ reply: [String: HproseValue], contentID: String? = nil) throws -> NodeThumbnail {
         switch reply["status"]?.stringValue {
         case "ready": break
-        case "pending": return .pending(retryAfter: min(300, max(3, Double(reply["retry_after"]?.intValue ?? 3))))
+        // The node paces cover completion, so a pending re-ask after one second
+        // renders each cover as it finishes instead of in clumps.
+        case "pending": return .pending(retryAfter: min(300, max(1, Double(reply["retry_after"]?.intValue ?? 1))))
         default: return .unavailable
         }
         if let contentID, reply["content_id"]?.stringValue != contentID {
@@ -48,11 +50,11 @@ struct ThumbnailSource: Sendable {
 }
 
 /// Every request from the phone passes through the node's interpreter one at a time, so covers
-/// asked for within a few milliseconds travel together as one request (up to eight), for one
-/// drive or share, and come back in the order asked.
+/// asked for within a few milliseconds travel together as one request — a visible window plus
+/// one screen ahead — for one drive or share, and come back in the order asked.
 actor ThumbnailBatcher {
     static let shared = ThumbnailBatcher()
-    private static let maximum = 8
+    private static let maximum = 128
     private final class Batch: @unchecked Sendable {
         var items: [ThumbnailItem] = []
         var task: Task<[HproseValue], Error>?

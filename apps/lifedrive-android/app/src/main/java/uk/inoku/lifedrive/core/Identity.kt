@@ -100,7 +100,7 @@ class HouseholdClient(val credential: Credential, private val context: Context) 
     suspend fun call(op: String, values: Map<String, String> = emptyMap(), chunk: ByteArray? = null, binaryChunk: Boolean = false): JSONObject {
         return NodeConnection.request(credential.scope, NodeConnection.readOnly(op)) { callOnce(op, values, chunk, binaryChunk) }
     }
-    private suspend fun callOnce(op: String, values: Map<String, String>, chunk: ByteArray?, binaryChunk: Boolean): JSONObject {
+    private suspend fun callOnce(op: String, values: Map<String, String>, chunk: ByteArray?, binaryChunk: Boolean, refreshEndpoint: Boolean = true): JSONObject {
         currentCoroutineContext().ensureActive()
         // Yield before timestamping/signing: waiting afterward can expire the request.
         MediaReadPriority.awaitBackgroundTurn()
@@ -124,9 +124,19 @@ class HouseholdClient(val credential: Credential, private val context: Context) 
             try {
                 envelope.open(Http.run(origin, "household_request", mapOf("packet" to envelope.packet),
                     listOfNotNull(if (binary) chunk else null), onResponse = { NodeConnection.responded(credential.scope) }, priority = coverPriority(op, values)))
-            } catch (e: Exception) {
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
                 // A read-only retry must rediscover the node after leaving its LAN, not repeat the saved LAN address.
-                if (NodeConnection.connectionFailure(e)) resolver.retire(origin)
+                if (NodeConnection.connectionFailure(e)) { resolver.retire(origin); throw e }
+                // The node's IP changes over time, and this session keeps the address
+                // it resolved. Once the node has moved, whatever now has the old
+                // address answers, but not as this node. Retire the cached address
+                // and try once more through fresh discovery with a newly signed
+                // request; the node never received the failed one.
+                if (refreshEndpoint && staleEndpoint(e)) {
+                    resolver.retire(origin)
+                    return callOnce(op, values, chunk, binaryChunk, refreshEndpoint = false)
+                }
                 throw e
             }
         } else {
@@ -137,6 +147,16 @@ class HouseholdClient(val credential: Credential, private val context: Context) 
         currentCoroutineContext().ensureActive()
         ContentReset.accept(context, credential, contentGeneration, reply)
         return checked(reply)
+    }
+    /** Whether a failure means the request did not reach this node at its cached address,
+     * because the node's IP has changed: the answer refuses a packet sealed for this node,
+     * or does not come from its LifeDrive. Nothing was dispatched, so a retry at the node's
+     * refreshed address with a fresh signature is safe, even for a mutation. */
+    private fun staleEndpoint(error: Exception): Boolean {
+        if (error !is IllegalStateException) return false
+        val code = error.message.orEmpty()
+        return code == "invalid or expired request" || code == "lifedrive.remote.unavailable" ||
+            code.contains("household service:") || code.contains("is not available")
     }
     companion object {
         suspend fun pair(context: Context, text: String, displayName: String, label: String, waiting: suspend (String) -> Unit): Credential {

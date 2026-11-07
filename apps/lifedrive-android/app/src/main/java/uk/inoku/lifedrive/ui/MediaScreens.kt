@@ -104,10 +104,12 @@ val LocalCoverRank = compositionLocalOf<Int?> { null }
         if (!model.isForeground || model.mediaPreview != null) return@produceState
         // A tile flicked past is disposed before this ends, so it starts no download.
         delay(150)
-        // Asking again also picks up a video poster the node finishes later.
+        // Asking again also picks up a video poster the node finishes later. The
+        // node paces cover completion and answers with its own re-ask interval,
+        // which Covers.load honours; polling faster than that returns instantly.
         while (true) {
             Covers.load(model, item, prefetch = false, rank = rank)?.let { value = it; return@produceState }
-            delay(3000)
+            delay(1000)
         }
     }
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {

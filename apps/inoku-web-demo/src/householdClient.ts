@@ -4,7 +4,7 @@ import { configureNodeConnection, nodeRequest, NodeTransportError, nodeResponded
 import { sealHousehold } from "./householdTransport";
 import { ed25519 } from "@noble/curves/ed25519.js";
 import { sha256 } from "@noble/hashes/sha2.js";
-import { useNode, nodeUrl, LIFEDRIVE_APP_ID } from "./leitherRuntime";
+import { useNode, nodeUrl, refreshNode, LIFEDRIVE_APP_ID } from "./leitherRuntime";
 import { probeLeitherNode, runPublic } from "./leitherClient";
 import { nodeCallPriority } from "./nodeCallQueue";
 export type HouseholdBinding = { user_id: string; device_id: string; node_id: string; endpoint: string; drive_mid: string; identity_mid: string; display_name: string; label?: string; administrator: boolean; manage_devices: boolean };
@@ -185,7 +185,28 @@ function readOnlyNodeOperation(op: string) {
 export async function householdCall<T = Record<string, unknown>>(op: string, values: Record<string, string> = {}, chunk?: Uint8Array, binaryChunk = false, signal?: AbortSignal): Promise<T> {
   startNodeConnection();
   try { return await nodeRequest(readOnlyNodeOperation(op), () => householdCallOnce<T>(op,values,chunk,binaryChunk,signal)) }
-  catch(error){if(error instanceof ContentChanged && ["identity.get","content.state"].includes(op))return householdCallOnce<T>(op,values,chunk,binaryChunk,signal);throw error}
+  catch(error){
+    if(error instanceof ContentChanged && ["identity.get","content.state"].includes(op))return householdCallOnce<T>(op,values,chunk,binaryChunk,signal);
+    // The node's IP changes over time, and this session keeps the address it
+    // resolved when it started. Once the node has moved, requests to the old
+    // address fail: nothing answers, or whatever now has that address does not
+    // answer as this node. Refresh the node's address through discovery, as a
+    // fresh page load would, and try once more with a newly signed request.
+    // The node never received the failed request, so the retry is safe even
+    // for a write.
+    if(signal?.aborted || !staleEndpoint(error)) throw error;
+    try { await refreshNode(); } catch { throw error; }
+    return householdCallOnce<T>(op,values,chunk,binaryChunk,signal);
+  }
+}
+function staleEndpoint(error: unknown): boolean {
+  if (error instanceof NodeTransportError) return true;
+  const message = error instanceof Error ? error.message : String(error);
+  // Answers that mean the request did not reach this node's LifeDrive: the
+  // identity service refusing a packet not sealed for it, or the application
+  // entry or household service refusing the packet.
+  return message === "invalid or expired request" || message === "lifedrive.remote.unavailable" ||
+    message.includes("household service:");
 }
 async function householdCallOnce<T>(op:string,values:Record<string,string>,chunk?:Uint8Array,binaryChunk=false,signal?:AbortSignal):Promise<T> {
   signal?.throwIfAborted();

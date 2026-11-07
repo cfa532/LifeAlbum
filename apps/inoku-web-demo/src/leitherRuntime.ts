@@ -124,6 +124,7 @@ const BOOTSTRAP_NODE_URL = runtimeNode || (import.meta.env.DEV ? DEVELOPMENT_NOD
 // nginx vhost per household and put a node's address in DNS. public_username is
 // a display name again. See docs/LIFEDRIVE_NODE_ID_GATEWAY.md.
 let resolvedNodeUrl = BOOTSTRAP_NODE_URL;
+let resolvedNodeId = "";
 
 // Where a household's node actually is.
 //
@@ -348,17 +349,30 @@ async function findNode(nodeId: string): Promise<string> {
 const resolvingNodes = new Map<string, Promise<string>>();
 export async function useNode(nodeId: string): Promise<void> {
   if (isNodeAddress(window.location.hostname)) return;
-  if (!isNodeId(nodeId)) { resolvedNodeUrl = ""; return; }
+  if (!isNodeId(nodeId)) { resolvedNodeUrl = ""; resolvedNodeId = ""; return; }
   let pending = resolvingNodes.get(nodeId);
   if (!pending) {
     pending = findNode(nodeId).finally(() => resolvingNodes.delete(nodeId));
     resolvingNodes.set(nodeId, pending);
   }
+  resolvedNodeId = nodeId;
   resolvedNodeUrl = await pending;
 }
 
 export function nodeUrl(): string {
   return resolvedNodeUrl;
+}
+
+// The node's IP changes over time, and this browser keeps the address it
+// resolved for the whole session. When requests stop reaching the node there,
+// forget the remembered address and discover the node's current one, exactly
+// as a fresh page load would.
+export async function refreshNode(): Promise<void> {
+  if (isNodeAddress(window.location.hostname)) return;
+  if (!isNodeId(resolvedNodeId)) return;
+  localStorage.removeItem(remembered(resolvedNodeId));
+  resolvedNodeUrl = "";
+  await useNode(resolvedNodeId);
 }
 
 // A download the node's tus-server relays on its own port, on the host this page already reached the

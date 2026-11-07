@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -118,6 +119,7 @@ import uk.inoku.lifedrive.core.*
     // listing, and a later window replaces the previous one's unfinished covers.
     val warmScope = rememberCoroutineScope()
     var warmedWindow by remember { mutableStateOf("") }
+    var warmJob by remember { mutableStateOf<Job?>(null) }
     val currentEntries by rememberUpdatedState(visible)
     val currentIdentity by rememberUpdatedState(model.identity)
     fun warmWindowAt(first: Int, count: Int, direction: Int) {
@@ -135,7 +137,13 @@ import uk.inoku.lifedrive.core.*
         val windowed = indexes.mapNotNull(entries::getOrNull)
             .filter { Covers.kind(it) && !it.mime.startsWith("video/") && !it.mime.startsWith("audio/") }
         val identity = currentIdentity ?: return
-        if (windowed.isNotEmpty()) warmScope.launch {
+        warmJob?.cancel()
+        // Scrolling reports a new window with every row it passes. The node serves this
+        // phone's requests one at a time, so asking for each would queue the visible tiles'
+        // own cover re-asks behind a stream of windows already left. Only the window
+        // scrolling settles on is asked.
+        if (windowed.isNotEmpty()) warmJob = warmScope.launch {
+            delay(250)
             ThumbnailBatcher.warm(DriveClient(model.context, identity, area), windowed)
         }
     }
@@ -200,10 +208,12 @@ import uk.inoku.lifedrive.core.*
                 }
             } else if (browser.entries.isEmpty() && browser.hasListing && browser.error.isEmpty()) EmptyState(L("Nothing here yet"), "", Icons.Outlined.Inbox)
             else if (model.grid) FileBrowserGrid(gridState, Modifier.fillMaxSize()) {
-                items(visible, key = { it.id }) { item -> FileTile(model, item, true, false, { open(item) }) { choose(item, it) } }
+                itemsIndexed(visible, key = { _, it -> it.id }) { index, item ->
+                    CompositionLocalProvider(LocalCoverRank provides index) { FileTile(model, item, true, false, { open(item) }) { choose(item, it) } }
+                }
             } else LazyColumn(Modifier.fillMaxSize(), listState, contentPadding = PaddingValues(horizontal = 16.dp)) {
-                items(visible, key = { it.id }) { item ->
-                    FileTile(model, item, false, false, { open(item) }) { choose(item, it) }
+                itemsIndexed(visible, key = { _, it -> it.id }) { index, item ->
+                    CompositionLocalProvider(LocalCoverRank provides index) { FileTile(model, item, false, false, { open(item) }) { choose(item, it) } }
                     HorizontalDivider(Modifier.padding(start = 50.dp), 0.5.dp, MaterialTheme.colorScheme.outlineVariant)
                 }
             }

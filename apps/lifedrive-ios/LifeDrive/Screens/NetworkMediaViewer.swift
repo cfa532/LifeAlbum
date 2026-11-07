@@ -27,13 +27,14 @@ struct NetworkEntryThumbnail: View {
     var size: CGFloat = 38
     @State private var image: UIImage?
     @Environment(\.fileBrowserCellVisible) private var cellVisible
+    @Environment(\.fileBrowserCellRow) private var cellRow
     var body: some View {
         FileCoverArtwork(cover: image, kind: source.entry.folder ? "folder" : source.entry.isImage ? "image" : source.entry.isVideo ? "video" : source.entry.isAudio ? "audio" : source.entry.contentType.conforms(to: .pdf) ? "pdf" : "file", size: size)
         .accessibilityHidden(true)
         .task(id: "\(source.cacheKey):\(store.revision):\(cellVisible ?? true)") {
             guard cellVisible != false else { return }
             guard !source.entry.folder else { image = nil; return }
-            image = await store.preview(source)
+            image = await store.preview(source, rank: cellRow ?? Int.max)
         }
     }
 }

@@ -75,10 +75,6 @@ type posterJob struct {
 	key, cid, format string
 	size             int64
 	image            bool
-	// A named page's jobs carry its epoch; the worker drops them if that page
-	// was replaced while they waited. Empty epoch key never goes stale.
-	epochKey string
-	epoch    uint64
 	// read overrides the cache's content reader, for sources that are not IPFS.
 	read func(start, count int64) ([]byte, error)
 	// Network jobs acquire their SMB session only in the worker, outside RunMApp.
@@ -106,18 +102,27 @@ type posterCache struct {
 	mu           sync.Mutex
 	root, ffmpeg string
 	jobs         chan posterJob
-	// Network covers a client named for what it shows go first; the warm lane
-	// holds what a client asked for one viewport or page ahead; the listing
-	// lane holds the server's own folder-order prefetch, behind both.
-	requested chan posterJob
-	warmed    chan posterJob
-	listing   chan posterJob
-	// Zero means queued/running; a future time backs off failed generation.
+	// Queued network covers by key, each with every reason it is still
+	// wanted; see coverClaim. A worker takes the most urgent one when it
+	// starts a cover, not when it was asked for. networkWake rouses an idle
+	// worker; coverSeq orders asks.
+	network     map[string]*coverClaim
+	networkWake chan struct{}
+	coverSeq    uint64
+	// When each device last asked for screen covers; see coverScreenTTL.
+	screenAsked map[string]time.Time
+	// Zero means queued/running (network covers: running); a future time
+	// backs off failed generation.
 	active map[string]time.Time
-	// The newest page each requester asked for, so an outdated page's queued
-	// covers are dropped instead of delaying the page now on screen.
+	// The newest page or ahead window each requester asked for, so an
+	// outdated one's queued covers stop delaying the one now on screen.
 	pages map[string]*coverPage
 	read  func(cid string, start, count int64) ([]byte, error)
+	// The bytes the cover directory holds, counted once and then kept up to
+	// date by save, so a save need not list the directory; see save.
+	diskMu      sync.Mutex
+	diskBytes   int64
+	diskCounted bool
 }
 
 type coverPage struct {
@@ -142,16 +147,47 @@ func (p *posterCache) bumpCoverPage(key, pageID string) uint64 {
 	return page.epoch
 }
 
-// thumbnails is the one cache every source shares. Its directory keeps the name
-// it had when it held only video posters, so existing posters stay valid.
-// The network lanes are deep because one request can warm a whole page of
+// nextCoverEpoch starts a requester's new ahead window or folder listing. Every
+// warm ask names the whole window ahead of the screen as it is now, and every
+// folder open lists the whole folder, so each replaces the previous one
+// outright: covers only the old one named stop waiting, and covers both name
+// keep their place.
+func (p *posterCache) nextCoverEpoch(key string) uint64 {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	page := p.pages[key]
+	if page == nil {
+		page = &coverPage{}
+		p.pages[key] = page
+	}
+	page.epoch++
+	return page.epoch
+}
+
+// coverCacheDir is where node-made covers and video posters live: plain files
+// in the service user's local cache directory, not the state directory, which
+// can sit on a slow data disk -- on gen8 a FUSE NTFS disk, where listing the
+// 11,500 covers took 1.7 s and every cover read and write is a FUSE call.
+// Covers are disposable derivatives, so moving them only means each is made
+// again the first time it is shown. The node ID keeps two services on one
+// machine apart. A service with no user cache directory (a root unit without
+// HOME) keeps them beside its state, where they always were.
+func coverCacheDir(cfg config) string {
+	if base, err := os.UserCacheDir(); err == nil {
+		return filepath.Join(base, "lifedrive-identity", cfg.NodeID, "covers-v1")
+	}
+	return filepath.Join(cfg.StateDir, "video-posters-v1")
+}
+
+// thumbnails is the one cache every source shares.
+// The network queue is deep because one request can warm a whole page of
 // covers; the personal-file queue only ever holds what a client named.
 func (rt *runtime) thumbnails() *posterCache {
 	rt.postersOnce.Do(func() {
 		ffmpeg, _ := exec.LookPath("ffmpeg")
-		p := &posterCache{root: filepath.Join(rt.cfg.StateDir, "video-posters-v1"), ffmpeg: ffmpeg,
-			jobs: make(chan posterJob, 32), requested: make(chan posterJob, 256), warmed: make(chan posterJob, 256),
-			listing: make(chan posterJob, 256), active: map[string]time.Time{}, pages: map[string]*coverPage{}, read: rt.readContent}
+		p := &posterCache{root: coverCacheDir(rt.cfg), ffmpeg: ffmpeg,
+			jobs: make(chan posterJob, 32), network: map[string]*coverClaim{}, networkWake: make(chan struct{}, 1), screenAsked: map[string]time.Time{},
+			active: map[string]time.Time{}, pages: map[string]*coverPage{}, read: rt.readContent}
 		rt.posters = p
 		go p.work(p.jobs)
 		for i := 0; i < networkCoverWorkers; i++ {
@@ -287,12 +323,147 @@ func (p *posterCache) work(jobs <-chan posterJob) {
 	}
 }
 
-// A network worker takes covers in priority order: what a client named for
-// the screen it shows, then what it asked for one viewport ahead, then the
-// server's folder-order prefetch. A job whose page was replaced while it
-// waited is dropped: the requester has moved on, and that cover regenerates
-// the next time its page is shown.
-//
+// One queued network cover and every reason it is still wanted. A file can be
+// on screen, in the window ahead and in a folder listing at once, and the
+// strongest live reason decides when it is made: a later, more urgent ask
+// moves a cover forward instead of finding it already queued behind the
+// folder listing, and a reason that lapses stops holding the queue.
+type coverClaim struct {
+	job posterJob
+	// The screen wants it while a visible tile keeps re-asking (pending covers
+	// re-ask every second) and, for a paged client, while its page is shown.
+	screenAt    time.Time
+	screenSeq   uint64
+	screenAsker string
+	screenKey   string
+	screenEpoch uint64
+	// The window ahead wants it while the requester's newest window names it.
+	aheadKey   string
+	aheadEpoch uint64
+	aheadSeq   uint64
+	// The folder listing wants it until the requester opens another folder.
+	listKey   string
+	listEpoch uint64
+	listSeq   uint64
+}
+
+// One ask for a cover: why, which page, window or listing it belongs to, and
+// which device asked for the screen.
+type coverAsk struct {
+	lane  coverLane
+	key   string
+	epoch uint64
+	asker string
+}
+
+// A screen ask lapses once its asker has gone on asking for this long without
+// repeating it: the tile was scrolled past. The asker's own asks are the clock,
+// because how soon a phone can re-ask depends on its round trip, which has
+// been measured at 6-16 s while the node was busy; aging by wall time dropped
+// the screen's covers while the phone was still waiting for its answer. A screen ask not repeated for coverScreenMax lapses regardless,
+// so a device that went away stops holding the queue.
+const (
+	coverScreenTTL = 5 * time.Second
+	coverScreenMax = 2 * time.Minute
+)
+
+// Queued listing covers stop here, leaving the rest of the active bound to
+// what clients name.
+const coverListingMax = 256
+
+// wantNetworkCover records one ask for a queued cover. A screen re-ask keeps
+// the cover's place, so a page fills in display order; an ask in a newer ahead
+// window or listing takes that one's order. Holds p.mu.
+func (p *posterCache) wantNetworkCover(c *coverClaim, ask coverAsk, now time.Time) {
+	p.coverSeq++
+	switch ask.lane {
+	case laneScreen:
+		if !p.screenLive(c, now) {
+			c.screenSeq = p.coverSeq
+		}
+		c.screenAt, c.screenAsker, c.screenKey, c.screenEpoch = now, ask.asker, ask.key, ask.epoch
+		if ask.asker != "" {
+			p.screenAsked[ask.asker] = now
+		}
+	case laneAhead:
+		c.aheadKey, c.aheadEpoch, c.aheadSeq = ask.key, ask.epoch, p.coverSeq
+	default:
+		c.listKey, c.listEpoch, c.listSeq = ask.key, ask.epoch, p.coverSeq
+	}
+}
+
+func (p *posterCache) currentEpoch(key string, epoch uint64) bool {
+	if key == "" {
+		return true
+	}
+	page := p.pages[key]
+	return page != nil && page.epoch == epoch
+}
+
+func (p *posterCache) screenLive(c *coverClaim, now time.Time) bool {
+	if c.screenAt.IsZero() || now.Sub(c.screenAt) >= coverScreenMax || !p.currentEpoch(c.screenKey, c.screenEpoch) {
+		return false
+	}
+	latest := now
+	if c.screenAsker != "" {
+		latest = p.screenAsked[c.screenAsker]
+	}
+	return latest.Sub(c.screenAt) < coverScreenTTL
+}
+
+// coverRank is the claim's strongest live reason and its place in that lane;
+// ok is false when nothing wants the cover any more. Holds p.mu.
+func (p *posterCache) coverRank(c *coverClaim, now time.Time) (lane coverLane, seq uint64, ok bool) {
+	switch {
+	case p.screenLive(c, now):
+		return laneScreen, c.screenSeq, true
+	case c.aheadKey != "" && p.currentEpoch(c.aheadKey, c.aheadEpoch):
+		return laneAhead, c.aheadSeq, true
+	case c.listKey != "" && p.currentEpoch(c.listKey, c.listEpoch):
+		return laneListing, c.listSeq, true
+	}
+	return 0, 0, false
+}
+
+// pruneNetworkCovers drops covers nothing wants any more -- their tile
+// scrolled away, their page, window or folder was replaced -- so they are made
+// again only when something asks. Holds p.mu.
+func (p *posterCache) pruneNetworkCovers(now time.Time) {
+	for key, c := range p.network {
+		if _, _, ok := p.coverRank(c, now); !ok {
+			delete(p.network, key)
+		}
+	}
+}
+
+func (p *posterCache) wakeNetwork() {
+	select {
+	case p.networkWake <- struct{}{}:
+	default:
+	}
+}
+
+// nextNetworkCover removes and returns the most urgent queued cover: the
+// screen's, in the order first asked; then the newest ahead window's, in its
+// order; then the newest folder listing's. Holds p.mu.
+func (p *posterCache) nextNetworkCover(now time.Time) (posterJob, bool) {
+	p.pruneNetworkCovers(now)
+	var best *coverClaim
+	bestLane, bestSeq := laneListing+1, uint64(0)
+	for _, c := range p.network {
+		lane, seq, _ := p.coverRank(c, now)
+		if lane < bestLane || lane == bestLane && seq < bestSeq {
+			best, bestLane, bestSeq = c, lane, seq
+		}
+	}
+	if best == nil {
+		return posterJob{}, false
+	}
+	delete(p.network, best.job.key)
+	p.active[best.job.key] = time.Time{}
+	return best.job, true
+}
+
 // Covers yield to foreground SMB work. Any operation holds them for a second
 // (a folder open's covers start promptly); a read of file bytes holds them for
 // three, because a fullscreen original arrives as a sequence of chunks whose
@@ -304,35 +475,33 @@ const (
 	coverStreamYield = 3 * time.Second
 )
 
+// A network worker chooses its cover only once it may start one -- after the
+// foreground yield and the start pace -- so it makes what is most urgent now,
+// not what was most urgent when it began waiting.
 func (p *posterCache) workNetwork() {
 	for {
-		var job posterJob
-		// Try the screen lane first so it always outranks the others, then
-		// block on every lane: a job arriving in a higher lane must wake a
-		// waiting worker, not only one watching the lanes it fell behind.
-		select {
-		case job = <-p.requested:
-		default:
-			select {
-			case job = <-p.requested:
-			case job = <-p.warmed:
-			case job = <-p.listing:
-			}
-		}
 		p.mu.Lock()
-		stale := job.epochKey != "" && (p.pages[job.epochKey] == nil || p.pages[job.epochKey].epoch != job.epoch)
-		if stale {
-			delete(p.active, job.key)
-		}
+		waiting := len(p.network) > 0
 		p.mu.Unlock()
-		if stale {
+		if !waiting {
+			<-p.networkWake
 			continue
 		}
 		for foregroundSMBIdle() < coverYieldWindow || foregroundReadIdle() < coverStreamYield {
 			time.Sleep(200 * time.Millisecond)
 		}
 		paceCoverStart()
-		p.run(job)
+		p.mu.Lock()
+		job, ok := p.nextNetworkCover(time.Now())
+		more := len(p.network) > 0
+		p.mu.Unlock()
+		if more {
+			// The other worker may be asleep on the wake it missed.
+			p.wakeNetwork()
+		}
+		if ok {
+			p.run(job)
+		}
 	}
 }
 
@@ -615,11 +784,25 @@ func (p *posterCache) save(key string, data []byte) error {
 	if err := os.Rename(f.Name(), filepath.Join(p.root, key+".jpg")); err != nil {
 		return err
 	}
-	p.prune()
+	// Listing the directory to check the budget costs a stat per cover: on
+	// gen8's FUSE (NTFS) disk, 11,500 covers took 1.6-1.8 s. A network cover
+	// is saved under the service lock, so listing after every save held every
+	// household request for most of each second while covers were being
+	// made. The directory is listed once, then only when the running total
+	// passes the budget. A replaced or forgotten cover leaves the total high,
+	// which only makes the next listing (and its exact recount) come sooner.
+	p.diskMu.Lock()
+	defer p.diskMu.Unlock()
+	p.diskBytes += int64(len(data))
+	if !p.diskCounted || p.diskBytes > posterDiskBudget {
+		p.diskBytes, p.diskCounted = p.prune(), true
+	}
 	return nil
 }
 
-func (p *posterCache) prune() {
+// prune evicts the least recently used covers once the directory is over its
+// budget and returns the bytes it holds afterwards.
+func (p *posterCache) prune() int64 {
 	entries, _ := os.ReadDir(p.root)
 	var files []os.FileInfo
 	var total int64
@@ -633,7 +816,7 @@ func (p *posterCache) prune() {
 		}
 	}
 	if total <= posterDiskBudget {
-		return
+		return total
 	}
 	sort.Slice(files, func(i, j int) bool { return files[i].ModTime().Before(files[j].ModTime()) })
 	for _, file := range files {
@@ -644,6 +827,7 @@ func (p *posterCache) prune() {
 			total -= file.Size()
 		}
 	}
+	return total
 }
 
 // thumbnailBatchMax bounds one request. Every request from a phone passes through Leither's

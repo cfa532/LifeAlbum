@@ -41,6 +41,12 @@ private actor MAppCalls {
     }
 }
 
+/// A warm-ahead cover request (`warm=1`) waits behind the screen's own cover
+/// requests: it only prepares covers nobody is looking at yet.
+func coverPriority(_ operation: String, _ values: [String: String]) -> Int {
+    values["warm"] == "1" ? -2 : mediaRequestPriority(operation)
+}
+
 func mediaRequestPriority(_ operation: String) -> Int {
     if ["network.read", "file_read", "file.ticket", "file_ticket", "drive_download", "read", "download", "stat"].contains(operation) { return 1 }
     if ["network.preview", "network.previews", "video_poster", "thumbnails", "preview", "previews"].contains(operation) { return -1 }

@@ -24,12 +24,23 @@ private struct FileBrowserVisibilityKey: EnvironmentKey {
     static let defaultValue: Bool? = nil
 }
 
+private struct FileBrowserRowKey: EnvironmentKey {
+    static let defaultValue: Int? = nil
+}
+
 extension EnvironmentValues {
     /// UIKit supplies visibility for hosted cells. Other views use their
     /// existing SwiftUI scroll visibility callbacks.
     var fileBrowserCellVisible: Bool? {
         get { self[FileBrowserVisibilityKey.self] }
         set { self[FileBrowserVisibilityKey.self] = newValue }
+    }
+    /// The hosted cell's position in the list, for work that should follow
+    /// display order. SwiftUI starts the cells' tasks in no particular order
+    /// (measured: a screenful of covers was asked for bottom-up).
+    var fileBrowserCellRow: Int? {
+        get { self[FileBrowserRowKey.self] }
+        set { self[FileBrowserRowKey.self] = newValue }
     }
 }
 
@@ -75,6 +86,7 @@ struct FileBrowserCollection<Row: View>: UIViewControllerRepresentable {
 @MainActor
 final class FileBrowserCellVisibility: ObservableObject {
     @Published var visible = false
+    var row: Int?
 }
 
 private struct FileBrowserHostedRow<Row: View>: View {
@@ -83,6 +95,7 @@ private struct FileBrowserHostedRow<Row: View>: View {
 
     var body: some View {
         row.environment(\.fileBrowserCellVisible, visibility.visible)
+            .environment(\.fileBrowserCellRow, visibility.row)
     }
 }
 
@@ -188,6 +201,7 @@ final class FileBrowserCollectionController: UICollectionViewController {
     override func collectionView(_ collectionView: UICollectionView, willDisplay cell: UICollectionViewCell, forItemAt indexPath: IndexPath) {
         guard let cell = cell as? FileBrowserCell, let id = source.itemIdentifier(for: indexPath) else { return }
         configure(cell, id: id)
+        cell.visibility.row = indexPath.row
         cell.visibility.visible = true
         if let entry = cell.entry { visibility?(entry, true) }
     }

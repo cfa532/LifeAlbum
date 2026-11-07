@@ -56,23 +56,18 @@ final class NetworkMediaSource: Identifiable {
     }
     var cacheKey: String { [scope, drive.id, entry.path, entry.version].joined(separator: "\u{0}") }
     func discardBufferedReads() { cacheLease = nil }
-    /// The sendable ask for one window of covers. Its group carries the window
-    /// id so these asks never share a batch with a visible cell's, and the ask
-    /// travels as `warm=1`: the node makes these behind the covers on screen,
-    /// and never drops them when the window moves.
-    func warmSource(window id: String) -> ThumbnailSource? {
-        guard let client else { return nil }
-        let driveID = drive.id
-        return ThumbnailSource(group: "network-warm|\(scope)|\(driveID)|\(id)", checksContentID: false,
-            send: { items in
-                try await client.householdCall("network.previews", ["id": driveID, "items": ThumbnailBatcher.json(items), "warm": "1"])["thumbnails"]?.listValue ?? []
-            },
-            single: { item in
-                try NodeThumbnail.parse(try await client.householdCall("network.preview", ["id": driveID, "path": item.path, "version": item.contentID]))
-            })
+    /// Ask the node, once and in this order, to make covers for a window of
+    /// files around and ahead of the screen. It travels as `warm=1`: the node
+    /// makes these behind the covers on screen, and each ask replaces this
+    /// phone's previous window. The answer carries no covers; a cell scrolling
+    /// in asks for its own, and finds it made.
+    func warmCovers(_ items: [ThumbnailItem]) async {
+        guard let client, !items.isEmpty else { return }
+        _ = try? await client.householdCall("network.previews", ["id": drive.id, "items": ThumbnailBatcher.json(items), "warm": "1"])
     }
     /// The node's thumbnail for this file: the same batched request a personal file uses.
-    func nodeThumbnail() async throws -> NodeThumbnail {
+    /// `rank` is the file's display position; a batch asks the node in that order.
+    func nodeThumbnail(rank: Int = Int.max) async throws -> NodeThumbnail {
         try Task.checkCancellation()
         if let publicThumbnail { return try await publicThumbnail() }
         guard !scope.isEmpty, model?.identity?.cacheIdentity == scope else { throw CancellationError() }
@@ -85,8 +80,10 @@ final class NetworkMediaSource: Identifiable {
             single: { item in
                 try NodeThumbnail.parse(try await client.householdCall("network.preview", ["id": drive.id, "path": item.path, "version": item.contentID]))
             })
-        let result = try await ThumbnailBatcher.shared.request(source, ThumbnailItem(path: entry.path, contentID: entry.version))
-        try Task.checkCancellation()
+        let result = try await ThumbnailBatcher.shared.request(source, ThumbnailItem(path: entry.path, contentID: entry.version, rank: rank))
+        // A cover that has arrived is kept even if the cell that asked has
+        // gone: its round trip through Leither can outlast the cell, and the
+        // cell that replaces it would otherwise ask again from the start.
         guard model?.identity?.cacheIdentity == scope else { throw CancellationError() }
         return result
     }
@@ -206,33 +203,6 @@ final class NetworkPreviewStore: ObservableObject {
         return image
     }
     func clear() { generation += 1; images.removeAllObjects(); unavailable = []; accessed = [:]; originals = []; revision += 1 }
-    /// One ask, together and in this array's order, for covers of files not
-    /// all on screen yet — the visible window first, then one screen further
-    /// in the scroll direction. Ready answers are cached, so a cell scrolling
-    /// in shows at once; pending ones are not polled here, because the cell
-    /// asks again itself and the node is already making them.
-    func warm(_ sources: [NetworkMediaSource], window id: String) async {
-        guard !sources.isEmpty, let source = sources.first?.warmSource(window: id) else { return }
-        let asked = sources.map { (key: $0.cacheKey, item: ThumbnailItem(path: $0.entry.path, contentID: $0.entry.version)) }
-        let expected = generation
-        let answers = await withTaskGroup(of: (String, Data?).self) { group in
-            for entry in asked {
-                group.addTask {
-                    guard case .ready(let data)? = try? await ThumbnailBatcher.shared.request(source, entry.item) else { return (entry.key, nil) }
-                    return (entry.key, data)
-                }
-            }
-            var collected: [(String, Data?)] = []
-            for await answer in group { collected.append(answer) }
-            return collected
-        }
-        guard expected == generation, !Task.isCancelled else { return }
-        for (key, data) in answers {
-            guard let data, let image = ThumbnailStore.imagePreview(in: data) else { continue }
-            images.setObject(image, forKey: key as NSString, cost: Int(image.size.width * image.size.height * 4))
-            accessed[key] = Date()
-        }
-    }
     func rememberOriginal(_ image: UIImage, for source: NetworkMediaSource) async {
         let expectedGeneration = generation
         let cacheGeneration = await DownloadedContentCache.shared.generation
@@ -244,7 +214,7 @@ final class NetworkPreviewStore: ObservableObject {
             await DownloadedContentCache.shared.savePreview(data, key: source.contentKey, generation: cacheGeneration)
         }
     }
-    func preview(_ source: NetworkMediaSource) async -> UIImage? {
+    func preview(_ source: NetworkMediaSource, rank: Int = Int.max) async -> UIImage? {
         guard !source.entry.folder, source.entry.isImage || source.entry.isVideo else { return nil }
         let expectedGeneration = generation
         if source.entry.isImage, !originals.contains(source.cacheKey) {
@@ -281,21 +251,22 @@ final class NetworkPreviewStore: ObservableObject {
                 // cell is visible instead of downloading the RAW original as a fallback.
                 var waiting = true
                 while waiting {
-                    switch try await source.nodeThumbnail() {
+                    switch try await source.nodeThumbnail(rank: rank) {
                     case .ready(let data):
                         result = ThumbnailStore.imagePreview(in: data)
                         waiting = false
                     case .pending(let delay):
                         try await Task.sleep(for: .seconds(delay))
+                        // A cell this one replaced may have received it meanwhile.
+                        if let image = cached(source) { return image }
                     case .unavailable:
                         waiting = false
                     }
-                    try Task.checkCancellation()
                     guard expectedGeneration == self.generation else { return nil }
                 }
             }
-            // No original-file reads for list or grid covers.
-            try Task.checkCancellation()
+            // No original-file reads for list or grid covers. A cancelled cell stops
+            // asking (the sleep above throws), but an answer it already has is cached.
             guard expectedGeneration == self.generation else { return nil }
             if let result {
                 if originals.contains(source.cacheKey) { return cached(source) }

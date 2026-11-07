@@ -238,8 +238,9 @@ func resetDriveContent(configPath, expectedNode, mode string, recordOnly bool) e
 			}
 		}
 	}
-	for _, name := range []string{"incoming", "video-posters-v1"} {
-		path := filepath.Join(cfg.StateDir, name)
+	// Covers are derived from the drives' content, so they go too: the current
+	// cache directory and the one beside the state that older releases used.
+	for _, path := range []string{filepath.Join(cfg.StateDir, "incoming"), filepath.Join(cfg.StateDir, "video-posters-v1"), coverCacheDir(cfg)} {
 		if info, err := os.Lstat(path); err == nil && info.Mode()&os.ModeSymlink != 0 {
 			return errors.New("refusing symlink content directory")
 		} else if err != nil && !errors.Is(err, os.ErrNotExist) {

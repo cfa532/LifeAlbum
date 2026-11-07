@@ -257,21 +257,31 @@ that, so one cover cannot slot between chunks and halve the stream on a share th
 serializes reads. Opening a folder or streaming an original fullscreen is therefore
 never queued behind the folder's cover generation.
 The tus download stream keeps its dedicated session per ticket.
-Cover jobs run on three lanes, drained in this order. The screen lane holds a client's
-explicit `network.previews` batch — the only order the node can trust, since clients page
-and sort their own way — up to 128 items (`thumbnailBatchMax`), re-answered after one
-second while pending so covers appear one by one as they finish. A paged client names its
-page with `page_id` (folder, sort, page number); a changed page drops that requester's
-previous page's queued covers. The warm lane holds a `warm=1` batch: the viewport or page
-after the one on screen, sent by the native apps' scroll windows and the web's next page.
-Warm jobs are never dropped — dropping them on every scroll step is why an earlier window
-design prefetched almost nothing. The listing lane holds `network.browse`'s own warm of
-the folder's photos in listing order, behind everything a client named: listing order
-matches no client's sort, so it is a slow guess of last resort for clients that ask for
-nothing ahead. One answer carries at most 8 MiB of ready covers (`thumbnailReplyBudget`);
+Each queued cover records every reason it is still wanted, and a worker picks the most
+urgent live one only when it may start a cover (`nextNetworkCover`). A later, more urgent
+ask moves a cover already queued forward; it never just finds it queued behind the folder
+listing, which is what kept a screen waiting in listing order in 0.7.89. The screen reason
+comes from a client's explicit `network.previews` batch — the only order the node can
+trust, since clients page and sort their own way — up to 128 items (`thumbnailBatchMax`),
+re-answered after one second while pending so covers appear one by one as they finish. It
+holds while the tile keeps re-asking and, for a client that names its page with `page_id`
+(folder, sort, page number), while that page is shown. A screen ask lapses once the same
+device has gone on asking for 5 s without repeating it (`coverScreenTTL`), so covers for
+tiles flicked past stop holding the queue; the device's own asks are the clock, because a
+phone's re-ask waits on its round trip, measured at 6-16 s while the node was busy, and
+wall-time aging dropped the screen's covers while the phone was still waiting.
+Any screen ask lapses after two minutes unrepeated (`coverScreenMax`). Screen covers are made in the order first
+asked. The ahead reason comes from a `warm=1` batch: the viewport or page after the one
+on screen, sent by the native apps once scrolling settles and by the web for its next
+page. Each warm batch replaces the requester's previous window; covers both windows name
+keep their place, so the node works ahead of where the reader is, not where they were.
+The listing reason is `network.browse`'s own warm of the folder's photos in listing
+order, at most 256 queued (`coverListingMax`), behind everything a client named; a
+device's next folder open, on any drive, withdraws its previous listing: listing
+order matches no client's sort, so it is a slow guess of last resort. One answer carries at most 8 MiB of ready covers (`thumbnailReplyBudget`);
 the rest of a batch answers pending and one retry picks them up. Video posters stay on
 request: a warmed folder of clips would otherwise hold the cover workers for minutes.
-Two cover workers (`networkCoverWorkers`) drain the lanes -- measured on gen8, one worker
+Two cover workers (`networkCoverWorkers`) drain the queue -- measured on gen8, one worker
 ran RAW jobs in 1.1 s, four in 2.8 s each and six in 4.5 s each while fullscreen reads
 slowed alongside: the share serializes reads, so extra workers crowd the foreground
 without adding throughput. Cover starts are paced to one every half second
@@ -328,8 +338,14 @@ reads per job, 5 seconds per native read, and a 320-pixel JPEG of at most 128 Ki
 Failed jobs back off for five minutes. The phone receives only the JPEG and
 keeps a local copy; no video download or playback is needed for a poster.
 
-Posters are disposable derivatives under `<state_dir>/video-posters-v1`, keyed
-by drive MID and video CID, with private directory/file permissions. This cache
+Posters and shared-drive covers are disposable derivatives: plain JPEG files under
+the service user's cache directory (`$XDG_CACHE_HOME` or `~/.cache`, then
+`lifedrive-identity/<node_id>/covers-v1`), keyed by drive MID and video CID, with
+private directory/file permissions. They stay off the state directory, which can sit
+on a slow data disk (gen8's is FUSE NTFS); a service with no home directory keeps
+them in `<state_dir>/video-posters-v1` as older releases did. A content reset removes
+both locations. The cache counts its bytes as it saves and lists its directory only
+once per start and when the count passes the budget. This cache
 survives service restarts and prunes oldest entries above 256 MiB. It is local to
 the node, not a new MiMei revision or a user-visible drive folder. Copying a drive
 to another node regenerates its posters there. Missing FFmpeg, unsupported codecs

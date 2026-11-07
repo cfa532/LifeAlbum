@@ -62,6 +62,7 @@ struct NetworkDrivesView: View {
     @State private var viewerCopy: NetworkShareTarget?
     @StateObject private var previews = NetworkPreviewStore()
     @State private var warmedWindow = ""
+    @State private var warmTask: Task<Void, Never>?
     @State private var sharing: NetworkShareTarget?
     @State private var copying: NetworkShareTarget?
     @State private var preview: URL?
@@ -244,9 +245,9 @@ struct NetworkDrivesView: View {
     }
 
     /// Ask once for the covers of the visible window plus one screen further
-    /// in the scroll direction, in display order. The window id travels to the
-    /// node as the page id, so the node makes these before the folder's warmed
-    /// listing and drops the previous window's unfinished covers.
+    /// in the scroll direction, in display order. The node makes these before
+    /// the folder's warmed listing, and each ask replaces the previous
+    /// window's unfinished ones.
     private func warmCovers(_ first: Int, _ count: Int, _ direction: Int, drive: NetworkDrive) {
         let entries = sortedEntries
         // The listing may have shrunk between the scroll and this ask.
@@ -266,8 +267,18 @@ struct NetworkDrivesView: View {
             // four-wide saturates the share and starves the folder's own
             // listing. They are made when their tile is actually visible.
             .filter { $0.entry.isImage }
-        guard !sources.isEmpty else { return }
-        Task { await previews.warm(sources, window: id) }
+        warmTask?.cancel()
+        guard let source = sources.first else { return }
+        let items = sources.map { ThumbnailItem(path: $0.entry.path, contentID: $0.entry.version) }
+        // Scrolling reports a new window with every row it passes. The node
+        // serves this phone's requests one at a time, so asking for each would
+        // queue the visible cells' own cover re-asks behind a stream of
+        // windows already left. Only the window scrolling settles on is asked.
+        warmTask = Task {
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled else { return }
+            await source.warmCovers(items)
+        }
     }
 
     @ViewBuilder

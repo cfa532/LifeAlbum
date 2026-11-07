@@ -19,8 +19,9 @@ type coverState struct {
 	retryAfter int
 }
 
-// Which queue a cover job takes: the screen a client is showing, the viewport
-// or page after it, or the server's own folder-order prefetch.
+// Why a cover is asked for, most urgent first: the screen a client is
+// showing, the viewport or page after it, or the server's own folder-order
+// prefetch. See coverClaim.
 type coverLane int
 
 const (
@@ -29,24 +30,24 @@ const (
 	laneListing
 )
 
-// The queue and re-ask pace for one lane: screen covers re-ask after a second
-// so they appear one by one as they finish; nothing waits on the warmer lanes.
-func (s *service) lane(lane coverLane) (chan posterJob, int) {
-	thumbs := s.runtime.thumbnails()
+// The re-ask pace for one lane: screen covers re-ask after a second, so they
+// appear one by one as they finish and the re-ask keeps them wanted; nothing
+// waits on the warmer lanes.
+func coverRetryPace(lane coverLane) int {
 	switch lane {
 	case laneAhead:
-		return thumbs.warmed, 5
+		return 5
 	case laneListing:
-		return thumbs.listing, 10
+		return 10
 	default:
-		return thumbs.requested, 1
+		return 1
 	}
 }
 
 // dispatch holds s.mu. Cached covers and queue replies perform no SMB I/O, so
 // a missing thumbnail cannot occupy Leither's sole application invocation.
-func (s *service) networkPreview(n networkDrive, password, filePath, version string) map[string]any {
-	return coverRow(s.queueNetworkCover(n, password, filePath, version, "", 0, laneScreen))
+func (s *service) networkPreview(n networkDrive, password, requester, filePath, version string) map[string]any {
+	return coverRow(s.queueNetworkCover(n, password, filePath, version, coverAsk{lane: laneScreen, asker: requester}))
 }
 
 func coverRow(state coverState) map[string]any {
@@ -64,11 +65,12 @@ func coverRow(state coverState) map[string]any {
 	}
 }
 
-// queueNetworkCover reports one file's cover state and starts generation when
-// it is neither cached, queued, running, nor backing off after a failure.
-func (s *service) queueNetworkCover(n networkDrive, password, filePath, version, epochKey string, epoch uint64, lane coverLane) coverState {
+// queueNetworkCover reports one file's cover state. A cover already queued
+// records this ask, which can move it forward; one neither cached, queued,
+// running nor backing off after a failure is queued.
+func (s *service) queueNetworkCover(n networkDrive, password, filePath, version string, ask coverAsk) coverState {
 	thumbs := s.runtime.thumbnails()
-	queue, retryPace := s.lane(lane)
+	retryPace := coverRetryPace(ask.lane)
 	key := networkThumbnailKey(n.UserID, n.ID, filePath, version)
 	if data, ok := thumbs.cached(key); ok {
 		return coverState{status: "ready", data: data}
@@ -80,6 +82,11 @@ func (s *service) queueNetworkCover(n networkDrive, password, filePath, version,
 	}
 	thumbs.mu.Lock()
 	defer thumbs.mu.Unlock()
+	now := time.Now()
+	if claim := thumbs.network[key]; claim != nil {
+		thumbs.wantNetworkCover(claim, ask, now)
+		return coverState{status: "pending", retryAfter: retryPace}
+	}
 	if retry, exists := thumbs.active[key]; exists {
 		if retry.IsZero() {
 			return coverState{status: "pending", retryAfter: retryPace}
@@ -94,10 +101,15 @@ func (s *service) queueNetworkCover(n networkDrive, password, filePath, version,
 			delete(thumbs.active, old)
 		}
 	}
-	if len(thumbs.active) >= 1024 {
+	if ask.lane == laneListing && len(thumbs.network) >= coverListingMax {
+		if thumbs.pruneNetworkCovers(now); len(thumbs.network) >= coverListingMax {
+			return coverState{status: "pending", retryAfter: retryPace}
+		}
+	}
+	if len(thumbs.active)+len(thumbs.network) >= 1024 {
 		return coverState{status: "unavailable", retryAfter: 60}
 	}
-	job := posterJob{key: key, format: format, image: image, epochKey: epochKey, epoch: epoch,
+	job := posterJob{key: key, format: format, image: image,
 		generate: func() ([]byte, int64, error) {
 			return s.generateNetworkThumbnail(thumbs, n, password, remote, version, format, image)
 		},
@@ -114,13 +126,11 @@ func (s *service) queueNetworkCover(n networkDrive, password, filePath, version,
 			return thumbs.save(key, data)
 		},
 	}
-	select {
-	case queue <- job:
-		thumbs.active[key] = time.Time{}
-		return coverState{status: "pending", retryAfter: retryPace}
-	default:
-		return coverState{status: "pending", retryAfter: 10}
-	}
+	claim := &coverClaim{job: job}
+	thumbs.wantNetworkCover(claim, ask, now)
+	thumbs.network[key] = claim
+	thumbs.wakeNetwork()
+	return coverState{status: "pending", retryAfter: retryPace}
 }
 
 // warmNetworkPreviews queues covers for a whole folder listing, in listing
@@ -130,7 +140,11 @@ func (s *service) queueNetworkCover(n networkDrive, password, filePath, version,
 // posters decode frames and would hold the workers for minutes on a folder of
 // clips. Nothing here performs SMB I/O or holds s.mu; the queue's bound and
 // the workers pace it, and every job rechecks the connection before saving.
-func (s *service) warmNetworkPreviews(n networkDrive, password string, entries []map[string]any) {
+func (s *service) warmNetworkPreviews(n networkDrive, password, requester string, entries []map[string]any) {
+	// A device looks at one folder at a time: opening this one withdraws the
+	// covers still queued for the folder it listed before, on any drive.
+	key := requester + "\x00listing"
+	ask := coverAsk{lane: laneListing, key: key, epoch: s.runtime.thumbnails().nextCoverEpoch(key)}
 	for _, row := range entries {
 		name, ok := row["name"].(string)
 		if !ok || row["folder"] == true {
@@ -143,7 +157,7 @@ func (s *service) warmNetworkPreviews(n networkDrive, password string, entries [
 		if path == "" || version == "" {
 			continue
 		}
-		s.queueNetworkCover(n, password, path, version, "", 0, laneListing)
+		s.queueNetworkCover(n, password, path, version, ask)
 	}
 }
 
@@ -205,9 +219,10 @@ func networkCoverOnShare(thumbs *posterCache, share *smb2.Share, remote, version
 // client sends its whole current page in its own display order and names the
 // page, so the node makes exactly that page first and drops the previous
 // page's unfinished covers when the page changes. A warm request (`warm=1`)
-// carries the viewport or page after the one on screen: it takes the warm
-// lane behind the screen's own covers and is never epoch-dropped, so an
-// ahead-of-screen window survives the scrolling that named it.
+// carries the viewport or page after the one on screen: it ranks behind the
+// screen's own covers, and each one replaces the requester's previous ahead
+// window, so after a fast scroll the node works ahead of where the reader is,
+// not where they were.
 func (s *service) networkPreviews(n networkDrive, password, requester string, v map[string]string) (map[string]any, error) {
 	items, err := parseThumbnailRequests(v["items"])
 	if err != nil {
@@ -217,16 +232,19 @@ func (s *service) networkPreviews(n networkDrive, password, requester string, v 
 	if v["warm"] == "1" {
 		lane = laneAhead
 	}
-	_, retryPace := s.lane(lane)
-	epochKey, epoch := "", uint64(0)
-	if pageID := v["page_id"]; pageID != "" && requester != "" && lane == laneScreen {
-		epochKey = n.ID + "\x00" + requester
-		epoch = s.runtime.thumbnails().bumpCoverPage(epochKey, pageID)
+	retryPace := coverRetryPace(lane)
+	ask := coverAsk{lane: lane, asker: requester}
+	if lane == laneAhead {
+		ask.key = n.ID + "\x00" + requester + "\x00ahead"
+		ask.epoch = s.runtime.thumbnails().nextCoverEpoch(ask.key)
+	} else if pageID := v["page_id"]; pageID != "" && requester != "" {
+		ask.key = n.ID + "\x00" + requester
+		ask.epoch = s.runtime.thumbnails().bumpCoverPage(ask.key, pageID)
 	}
 	rows := make([]map[string]any, 0, len(items))
 	sent := 0
 	for _, item := range items {
-		state := s.queueNetworkCover(n, password, item.Path, item.Version, epochKey, epoch, lane)
+		state := s.queueNetworkCover(n, password, item.Path, item.Version, ask)
 		if state.status == "ready" {
 			if lane == laneAhead {
 				// Nobody waits on a warm answer; sending made covers back would

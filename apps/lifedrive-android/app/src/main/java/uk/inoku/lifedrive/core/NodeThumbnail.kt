@@ -3,6 +3,8 @@ package uk.inoku.lifedrive.core
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Base64
@@ -43,10 +45,13 @@ fun decodeNodeThumbnail(bytes: ByteArray): Bitmap? = decodeSampled(COVER_MAX_EDG
  * passes through the node's interpreter one at a time, so covers asked for within a few
  * milliseconds travel together as one request, for one drive or share, and come back in order.
  */
-suspend fun DriveClient.nodeThumbnail(item: DriveObject): NodeThumbnail = ThumbnailBatcher.request(this, item)
+/** `rank` is the file's display position; a batch asks the node in that order. */
+suspend fun DriveClient.nodeThumbnail(item: DriveObject, rank: Int = Int.MAX_VALUE): NodeThumbnail = ThumbnailBatcher.request(this, item, rank)
 
 object ThumbnailBatcher {
-    private class Waiting(val item: DriveObject, val answer: CompletableDeferred<NodeThumbnail>)
+    // rank: display position. A batch is sent in this order, whatever order its tiles asked
+    // in, because the node makes covers in the order asked.
+    private class Waiting(val item: DriveObject, val answer: CompletableDeferred<NodeThumbnail>, val rank: Int = Int.MAX_VALUE)
     private class Open(
         val send: suspend (List<DriveObject>) -> List<JSONObject>,
         val single: suspend (DriveObject) -> NodeThumbnail,
@@ -55,6 +60,13 @@ object ThumbnailBatcher {
     private const val MAXIMUM = 128
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val open = mutableMapOf<String, Open>()
+    // One request per drive or share is in flight at a time. Each one costs about 0.3 s through
+    // Leither however few covers it carries, and tiles ask a few milliseconds apart, so closing
+    // every batch after its 40 ms window sent a screenful as a string of three-cover requests
+    // queued one behind another. A batch whose window closes while another is in flight keeps
+    // collecting until that answer is back (Mutex is fair, so batches go in order).
+    private val turns = mutableMapOf<String, Mutex>()
+    private fun turn(group: String) = synchronized(open) { turns.getOrPut(group) { Mutex() } }
     @Volatile private var legacy = false
 
     /** One ask, together and in this list's order, for covers of files not on screen yet: the
@@ -68,8 +80,8 @@ object ThumbnailBatcher {
         } catch (_: Exception) {}
     }
 
-    suspend fun request(client: DriveClient, item: DriveObject): NodeThumbnail {
-        return request("${client.identity.scope}:${item.area}", item, !item.network,
+    suspend fun request(client: DriveClient, item: DriveObject, rank: Int = Int.MAX_VALUE): NodeThumbnail {
+        return request("${client.identity.scope}:${item.area}", item, !item.network, rank,
             send = { list ->
                 if (item.network) client.household.call("network.previews", mapOf("id" to item.driveID, "items" to json(list))).rows("thumbnails")
                 else client.call("thumbnails", mapOf("items" to json(list))).rows("thumbnails")
@@ -77,13 +89,13 @@ object ThumbnailBatcher {
     }
 
     suspend fun request(share: SharedMedia, item: DriveObject): NodeThumbnail =
-        request("public:${share.id}", item, false,
+        request("public:${share.id}", item, false, Int.MAX_VALUE,
             send = { share.call("previews", mapOf("items" to json(it))).rows("thumbnails") },
             single = { parseNodeThumbnail(share.call("preview", mapOf("path" to it.path, "version" to it.cid))) })
 
     private fun json(items: List<DriveObject>) = JSONArray(items.map { obj("path" to it.path, "content_id" to it.cid, "version" to it.cid) }).toString()
 
-    private suspend fun request(group: String, item: DriveObject, checksContentID: Boolean,
+    private suspend fun request(group: String, item: DriveObject, checksContentID: Boolean, rank: Int,
                                 send: suspend (List<DriveObject>) -> List<JSONObject>,
                                 single: suspend (DriveObject) -> NodeThumbnail): NodeThumbnail {
         if (legacy) return single(item)
@@ -91,21 +103,27 @@ object ThumbnailBatcher {
         var batch: Open? = null
         synchronized(open) {
             val current = open.getOrPut(group) { Open(send, single, checksContentID).also { created -> scope.launch { delay(40); flush(group, created) } } }
-            current.waiting += Waiting(item, answer)
+            current.waiting += Waiting(item, answer, rank)
             // A full batch goes now; a request after it starts the next one.
             if (current.waiting.size >= MAXIMUM) { open.remove(group); batch = current }
         }
-        batch?.let { scope.launch { transmit(it) } }
+        batch?.let { full -> scope.launch { turn(group).withLock { transmit(full) } } }
         return answer.await()
     }
 
     private suspend fun flush(group: String, batch: Open) {
-        synchronized(open) { if (open[group] === batch) open.remove(group) else return }
-        transmit(batch)
+        // A batch that filled up was already sent on its own.
+        if (synchronized(open) { open[group] !== batch }) return
+        turn(group).withLock {
+            synchronized(open) { if (open[group] === batch) open.remove(group) else return }
+            transmit(batch)
+        }
     }
 
     private suspend fun transmit(batch: Open) {
-        val waiting = synchronized(open) { batch.waiting.toList() }
+        // Display order (sortedBy is stable, so equal ranks keep asking order); rows come back
+        // in the order sent and are paired with this same list.
+        val waiting = synchronized(open) { batch.waiting.sortedBy { it.rank } }
         try {
             val rows = batch.send(waiting.map { it.item })
             waiting.forEachIndexed { index, entry ->

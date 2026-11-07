@@ -236,7 +236,7 @@ func (s *service) networkOperation(u *user, d *device, r request) (any, error) {
 		return nil, err
 	}
 	if r.Op == "network.preview" {
-		return s.networkPreview(n, password, v["path"], v["version"]), nil
+		return s.networkPreview(n, password, "device\x00"+d.ID, v["path"], v["version"]), nil
 	}
 	if r.Op == "network.previews" {
 		return s.networkPreviews(n, password, "device\x00"+d.ID, v)
@@ -302,7 +302,7 @@ func (s *service) networkOperation(u *user, d *device, r request) (any, error) {
 			if entries, ok := answer["entries"].([]map[string]any); ok {
 				// Covers for the whole page start now, in listing order; see
 				// warmNetworkPreviews. Off the lock: it only queues.
-				go s.warmNetworkPreviews(n, password, entries)
+				go s.warmNetworkPreviews(n, password, "device\x00"+d.ID, entries)
 			}
 		}
 	}

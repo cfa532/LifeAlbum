@@ -37,6 +37,9 @@ enum NodeThumbnail: Sendable {
 struct ThumbnailItem: Sendable {
     let path: String
     let contentID: String
+    /// Display position: a batch is sent in this order, whatever order its
+    /// cells asked in, because the node makes covers in the order asked.
+    var rank = Int.max
 }
 
 /// How to ask the node for covers of one drive or share, shared by personal files and shared
@@ -52,6 +55,12 @@ struct ThumbnailSource: Sendable {
 /// Every request from the phone passes through the node's interpreter one at a time, so covers
 /// asked for within a few milliseconds travel together as one request — a visible window plus
 /// one screen ahead — for one drive or share, and come back in the order asked.
+///
+/// One request per drive or share is in flight at a time. Each one costs about 0.3 s through
+/// Leither however few covers it carries, and cells ask a few milliseconds apart, so closing
+/// every batch after its 40 ms window sent a screenful as a string of three-cover requests
+/// queued one behind another. A batch whose window closes while another is in flight keeps
+/// collecting until that answer is back, so the rest of the screen travels as one request.
 actor ThumbnailBatcher {
     static let shared = ThumbnailBatcher()
     private static let maximum = 128
@@ -60,6 +69,8 @@ actor ThumbnailBatcher {
         var task: Task<[HproseValue], Error>?
     }
     private var open: [String: Batch] = [:]
+    private var sending: Set<String> = []
+    private var turns: [String: [CheckedContinuation<Void, Never>]] = [:]
     private var legacy = false
 
     func request(_ source: ThumbnailSource, _ item: ThumbnailItem) async throws -> NodeThumbnail {
@@ -71,8 +82,17 @@ actor ThumbnailBatcher {
             open[source.group] = created
             created.task = Task { [group = source.group] in
                 try await Task.sleep(for: .milliseconds(40))
+                await self.takeTurn(group)
+                defer { self.endTurn(group) }
                 self.close(group, created)
-                return try await source.send(created.items)
+                // Display order, not the order the cells happened to ask in; the
+                // stable sort keeps asking order among items of equal rank.
+                let ordered = created.items.enumerated().sorted { ($0.element.rank, $0.offset) < ($1.element.rank, $1.offset) }.map(\.element)
+                let rows = try await source.send(ordered)
+                // Answers come back in the order sent; give each one back by path.
+                var byPath: [String: HproseValue] = [:]
+                for (item, row) in zip(ordered, rows) where byPath[item.path] == nil { byPath[item.path] = row }
+                return created.items.map { byPath[$0.path] ?? .null }
             }
             batch = created
         }
@@ -92,6 +112,20 @@ actor ThumbnailBatcher {
     }
 
     private func close(_ group: String, _ batch: Batch) { if open[group] === batch { open[group] = nil } }
+
+    /// Waits until no batch for this group is in flight, then marks this one as sending.
+    private func takeTurn(_ group: String) async {
+        if sending.insert(group).inserted { return }
+        await withCheckedContinuation { turns[group, default: []].append($0) }
+    }
+
+    /// Hands the group to the next waiting batch, in the order they waited.
+    private func endTurn(_ group: String) {
+        guard var waiting = turns[group], !waiting.isEmpty else { sending.remove(group); return }
+        let next = waiting.removeFirst()
+        turns[group] = waiting.isEmpty ? nil : waiting
+        next.resume()
+    }
 
     static func json(_ items: [ThumbnailItem]) -> String {
         let rows = items.map { ["path": $0.path, "content_id": $0.contentID, "version": $0.contentID] }

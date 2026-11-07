@@ -111,6 +111,11 @@ object Hprose {
 
 class HttpStatusException(val status: Int) : IllegalStateException(L("The node returned HTTP {0}.", status))
 
+/** A warm-ahead cover request (`warm=1`) waits behind the screen's own cover requests: it
+ * only prepares covers nobody is looking at yet. */
+fun coverPriority(operation: String, values: Map<String, String>): Int =
+    if (values["warm"] == "1") -2 else mediaRequestPriority(operation)
+
 fun mediaRequestPriority(operation: String): Int = when (operation) {
     "network.read", "file_read", "file.ticket", "file_ticket", "drive_download", "read", "download", "stat" -> 1
     "network.preview", "network.previews", "video_poster", "thumbnails", "preview", "previews" -> -1

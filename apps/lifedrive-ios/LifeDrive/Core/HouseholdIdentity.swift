@@ -212,7 +212,7 @@ actor HouseholdClient {
                 // into the system's background request queue.
                 let envelope = try await HproseClient(endpoint: node, timeout: 60, reachabilityNodeID: credential.nodeID,
                     backupTransfer: transfer).runMApp("household_request", request: ["packet": sealed.packet],
-                                  arguments: sendsBinary ? [HproseValue.bytes(chunk!)] : [], priority: backgroundDownload ? 0 : mediaRequestPriority(op))
+                                  arguments: sendsBinary ? [HproseValue.bytes(chunk!)] : [], priority: backgroundDownload ? 0 : coverPriority(op, values))
                 let result = try sealed.open(envelope)
                 try await ContentReset.accept(result, credential: credential, sent: contentGeneration)
                 guard result["success"] as? Bool == true, let data = result["data"] as? [String: Any] else {

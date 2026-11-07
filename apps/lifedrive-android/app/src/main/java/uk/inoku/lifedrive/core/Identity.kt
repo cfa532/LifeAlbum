@@ -123,7 +123,7 @@ class HouseholdClient(val credential: Credential, private val context: Context) 
             val origin = resolver.current()
             try {
                 envelope.open(Http.run(origin, "household_request", mapOf("packet" to envelope.packet),
-                    listOfNotNull(if (binary) chunk else null), onResponse = { NodeConnection.responded(credential.scope) }, priority = mediaRequestPriority(op)))
+                    listOfNotNull(if (binary) chunk else null), onResponse = { NodeConnection.responded(credential.scope) }, priority = coverPriority(op, values)))
             } catch (e: Exception) {
                 // A read-only retry must rediscover the node after leaving its LAN, not repeat the saved LAN address.
                 if (NodeConnection.connectionFailure(e)) resolver.retire(origin)

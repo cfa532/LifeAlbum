@@ -75,7 +75,13 @@ import java.util.Base64
 import kotlin.math.roundToInt
 import kotlin.math.abs
 
+/** A list or grid item's display position, so its cover is asked for in display order: tiles
+ * start their cover requests in no particular order. Lists that do not provide it ask in the
+ * order their tiles happen to ask. */
+val LocalCoverRank = compositionLocalOf<Int?> { null }
+
 @Composable fun FileCover(model: AppModel, item: DriveObject, fallback: ImageVector, modifier: Modifier, textPreview: Boolean = false) {
+    val rank = LocalCoverRank.current ?: Int.MAX_VALUE
     if (textPreview && TextPeek.reads(item)) {
         val snippet by produceState<String?>(null, item.id, item.cid, model.identity?.scope, model.mediaPreview != null) {
             if (model.mediaPreview != null) return@produceState
@@ -100,7 +106,7 @@ import kotlin.math.abs
         delay(150)
         // Asking again also picks up a video poster the node finishes later.
         while (true) {
-            Covers.load(model, item, prefetch = false)?.let { value = it; return@produceState }
+            Covers.load(model, item, prefetch = false, rank = rank)?.let { value = it; return@produceState }
             delay(3000)
         }
     }
@@ -115,6 +121,10 @@ import kotlin.math.abs
 /** List and grid covers use local derivatives or the node's preview, never remote originals. */
 object Covers {
     private val lock = Any()
+    // A cover's round trip through Leither can outlast the tile that asked for it. The
+    // fetch runs here, so an answer that arrives after the tile is gone is still cached,
+    // and the tile that replaces it finds it instead of asking again from the start.
+    private val fetches = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val loading = mutableSetOf<String>()
     private val retries = mutableMapOf<String, Long>()
 
@@ -138,7 +148,7 @@ object Covers {
         CoverCache.load(model.context, held.scope, item).takeIf { model.identity?.scope == held.scope }
     }
 
-    suspend fun load(model: AppModel, item: DriveObject, prefetch: Boolean): Bitmap? {
+    suspend fun load(model: AppModel, item: DriveObject, prefetch: Boolean, rank: Int = Int.MAX_VALUE): Bitmap? {
         if (!kind(item)) return null
         val held = model.identity ?: return null
         val cacheGeneration = CoverCache.generation
@@ -149,9 +159,12 @@ object Covers {
             if (key in loading || (retries[key] ?: 0L) > System.currentTimeMillis()) return null
             loading += key
         }
+        return fetches.async { fetch(model, held, item, key, cacheGeneration, rank) }.await()
+    }
+
+    private suspend fun fetch(model: AppModel, held: Credential, item: DriveObject, key: String, cacheGeneration: Long, rank: Int): Bitmap? {
         try {
-            val thumbnail = DriveClient(model.context, held, item.area).nodeThumbnail(item)
-            currentCoroutineContext().ensureActive()
+            val thumbnail = DriveClient(model.context, held, item.area).nodeThumbnail(item, rank)
             if (model.identity?.scope != held.scope || cacheGeneration != CoverCache.generation) return null
             val cover = when (thumbnail) {
                 is NodeThumbnail.Ready -> withContext(Dispatchers.IO) { decodeNodeThumbnail(thumbnail.bytes) }

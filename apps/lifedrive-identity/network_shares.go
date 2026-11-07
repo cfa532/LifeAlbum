@@ -195,7 +195,7 @@ func (s *service) networkShareLocked(v map[string]string) (map[string]any, error
 	// Access and every visitor-relative path were checked above. Reply from the
 	// cache/queue without holding the application invocation through SMB decoding.
 	if v["op"] == "preview" {
-		return s.networkPreview(connection, password, full, v["version"]), nil
+		return s.networkPreview(connection, password, "viewer\x00"+v["viewer"], full, v["version"]), nil
 	}
 	if v["op"] == "previews" {
 		answer, err := s.networkPreviews(connection, password, "viewer\x00"+v["viewer"], fields)

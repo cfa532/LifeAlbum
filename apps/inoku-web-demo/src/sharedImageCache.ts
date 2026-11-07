@@ -48,7 +48,11 @@ export function useSharedImages<E extends { name: string; path: string }>(
         if (bytes <= 192 * 1024 * 1024 && held.size <= 64) break;
         if (old === pinned || old === cacheKey) continue;
         URL.revokeObjectURL(value.url); bytes -= value.size; held.delete(old);
-        if (next[value.id] === value.url) delete next[value.id];
+        if (next[value.id] === value.url) {
+          const cover = held.get(JSON.stringify([value.id, false]));
+          if (cover) next[value.id] = cover.url;
+          else delete next[value.id];
+        }
       }
       urls.value = next;
       job.resolve(url);
@@ -69,7 +73,8 @@ export function useSharedImages<E extends { name: string; path: string }>(
   function get(entry: E, full = false, signal?: AbortSignal): Promise<string> {
     if (signal?.aborted || controller.signal.aborted) return Promise.reject(new DOMException("Preview cancelled", "AbortError"));
     const id = requestKey(entry, full);
-    const cachedKey = held.has(id) || full ? id : requestKey(entry, true);
+    const originalKey = requestKey(entry, true);
+    const cachedKey = !full && held.has(originalKey) ? originalKey : id;
     const existing = held.get(cachedKey);
     if (full) {
       pinned = id;

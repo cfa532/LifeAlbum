@@ -312,19 +312,22 @@ private struct ChatMessagePage: View {
     let cacheName:String
     let cacheEpoch:UInt64
     @State private var restored:Bool
-    @State private var scrollPosition:Int?
+    @State private var readingPosition = ChatReadingPosition()
     @State private var pullingNewer=false
     @State private var pageVisible=false
+    @State private var selectedAttachment: ChatAttachment?
+    @State private var refreshedCover: ChatCoverRefresh?
 
     init(chat:ChatSummary,key:SymmetricKey,cacheScope:String,cacheName:String,cacheEpoch:UInt64,initial:CachedChatMessages?) {
         self.chat=chat;self.key=key;self.cacheScope=cacheScope;self.cacheName=cacheName;self.cacheEpoch=cacheEpoch
-        _messages=State(initialValue:(initial?.messages ?? []).filter{ChatDeletions.allows(chat.archive.path,chat.id,$0.time)})
+        let cutoff = ChatDeletions.cached(chat.archive.path)[chat.id] ?? 0
+        _messages = State(initialValue: Self.visibleMessages(initial?.messages ?? [], after: cutoff))
         _loadedMonthNames=State(initialValue:initial?.months ?? [])
-        _scrollPosition=State(initialValue:initial?.position)
+        _readingPosition = State(initialValue: ChatReadingPosition(id: initial?.position))
         _restored=State(initialValue:initial != nil)
     }
     private func remember() {
-        ChatPageCache.shared.save(CachedChatMessages(messages:messages,months:loadedMonthNames,position:scrollPosition),
+        ChatPageCache.shared.save(CachedChatMessages(messages:messages,months:loadedMonthNames,position:readingPosition.id),
                                   scope:cacheScope,name:cacheName,epoch:cacheEpoch)
     }
 
@@ -341,63 +344,48 @@ private struct ChatMessagePage: View {
     private var canvas: Color { colorScheme == .dark ? Color(white: 0.07) : Color(white: 0.93) }
 
     var body: some View {
-        GeometryReader { geometry in
-            ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(spacing: 16) {
-                        if hasEarlier {
-                            Button(L("Load earlier messages")) { Task { await loadMonth() } }
-                                .disabled(loading)
-                                .padding(.vertical, 8)
-                        }
-                        if let failure { Text(failure).foregroundStyle(.red).padding() }
-                        ForEach(Array(messages.enumerated()), id: \.element.id) { index, message in
-                            if let time = message.time, ChatDates.needsTimestamp(time, after: index == 0 ? nil : messages[index - 1].time) {
-                                Text(ChatDates.separator(time))
-                                    .font(.caption).foregroundStyle(.secondary)
-                                    .frame(maxWidth: .infinity).padding(.vertical, 8)
-                            }
-                            ChatBubble(message: message, showSender: chat.isRoom, avatar: (avatarSource ?? chat).avatar(for: message),
-                                       fallbackName: message.sender.isEmpty ? chat.name : message.sender,
-                                       maxWidth: min(560, max(100, geometry.size.width - 112)),chat:chat,key:key)
-                                .id(message.id)
-                        }
-                    }
-                    .scrollTargetLayout()
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 12)
-                    .background(ChatPullUpObserver(enabled:pageVisible){scroll in
-                        guard !pullingNewer else{return}
-                        pullingNewer=true
-                        Task {
-                            await refreshChat()
-                            if pageVisible,ChatPullUpObserver.atBottom(scroll),let last=messages.last {proxy.scrollTo(last.id,anchor:.bottom)}
-                            pullingNewer=false
-                        }
-                    })
-                }
-                .scrollBounceBehavior(.always)
-                .scrollPosition(id:$scrollPosition,anchor:.top)
-                .overlay { if loading && messages.isEmpty { ProgressView() } }
-                .overlay(alignment:.bottom){if pullingNewer{ProgressView().padding(12)}}
-                .task {
-                    if !restored {
-                        if let saved=await ChatPageCache.shared.load(CachedChatMessages.self,scope:cacheScope,name:cacheName) {
-                            messages=saved.messages.filter{ChatDeletions.allows(chat.archive.path,chat.id,$0.time)};loadedMonthNames=saved.months;scrollPosition=saved.position
-                        }
-                        guard !Task.isCancelled else{return};restored=true
-                    }
-                    if let position=scrollPosition {proxy.scrollTo(position,anchor:.top)}
-                    else if let last=messages.last {proxy.scrollTo(last.id,anchor:.bottom)}
-                    if loadedMonthNames.isEmpty {
-                        await refreshChat()
-                        if let last=messages.last {proxy.scrollTo(last.id,anchor:.bottom)}
-                    }
-                }
-                .refreshable {
-                    await loadMonth(waitForRefresh:true)
-                }
+        ChatMessageTable(
+            messages: messages,
+            chat: currentChat,
+            key: key,
+            model: model,
+            readingPosition: readingPosition,
+            canLoadEarlier: hasEarlier,
+            loading: loading,
+            refreshedCover: refreshedCover,
+            onAttachment: { selectedAttachment = $0 },
+            onEarlier: { await loadMonth(waitForRefresh: true) },
+            onNewer: {
+                guard pageVisible, !pullingNewer else { return }
+                pullingNewer = true
+                defer { pullingNewer = false }
+                await refreshChat()
             }
+        )
+        .overlay { if loading && messages.isEmpty { ProgressView() } }
+        .overlay(alignment: .top) {
+            if let failure { Text(failure).foregroundStyle(.red).padding(8).background(canvas) }
+        }
+        .overlay(alignment: .bottom) {
+            if pullingNewer { ProgressView().padding(12) }
+        }
+        .sheet(item: $selectedAttachment) { attachment in
+            ChatAttachmentViewer(attachment: attachment, archive: chat.archive, key: key)
+                .onDisappear { refreshedCover = ChatCoverRefresh(id: attachment.id) }
+        }
+        .task {
+            if !restored {
+                let saved = await ChatPageCache.shared.load(CachedChatMessages.self, scope: cacheScope, name: cacheName)
+                guard !Task.isCancelled else { return }
+                if let saved {
+                    let cutoff = ChatDeletions.cached(chat.archive.path)[chat.id] ?? 0
+                    readingPosition.id = saved.position
+                    messages = Self.visibleMessages(saved.messages, after: cutoff)
+                    loadedMonthNames = saved.months
+                }
+                restored = true
+            }
+            if loadedMonthNames.isEmpty { await refreshChat() }
         }
         .background(canvas)
         .navigationTitle(chat.name)
@@ -427,20 +415,28 @@ private struct ChatMessagePage: View {
         }
     }
 
+    private static func visibleMessages(_ rows: [ChatMessage], after cutoff: Int64) -> [ChatMessage] {
+        guard cutoff > 0 else { return rows }
+        return rows.filter { ($0.time?.timeIntervalSince1970 ?? 0) > Double(cutoff) }
+    }
+
     /// Revalidate both the month list and avatars before fetching newer messages.
-    private func refreshIndex() async throws {
-        guard let identity = model.identity else { return }
+    private func refreshIndex() async throws -> Int64 {
+        guard let identity = model.identity else { throw CancellationError() }
         let client = DriveClient(identity: identity, backups: true)
-        _ = try await ChatDeletions.read(chat.archive.path,client:client)
-        messages=messages.filter{ChatDeletions.allows(chat.archive.path,chat.id,$0.time)}
+        let cutoffs = try await ChatDeletions.read(chat.archive.path, client: client)
+        let cutoff = cutoffs[chat.id] ?? ChatDeletions.cached(chat.archive.path)[chat.id] ?? 0
+        let visible = Self.visibleMessages(messages, after: cutoff)
+        if messages != visible { messages = visible }
         guard let index = try await client.backupObject(at: chat.archive.path + "/index.json.enc") else {throw HouseholdError(L("This file is not in the backup yet."))}
-        guard index.contentID.isEmpty || index.contentID != (avatarSource ?? chat).archive.index.contentID else { return }
+        guard index.contentID.isEmpty || index.contentID != (avatarSource ?? chat).archive.index.contentID else { return cutoff }
         let archive = ChatArchive(path: chat.archive.path, keyFile: chat.archive.keyFile, index: index)
         let data = try await ChatArchives.open(index,name:"index.json",key:key,with:client)
         let id = chat.id
         let updated = try await ChatArchives.loadSummaries(from:data,archive:archive,key:key,client:client).first { $0.id==id }
         try Task.checkCancellation()
         avatarSource = updated
+        return cutoff
     }
 
     private func refreshChat() async {
@@ -464,7 +460,7 @@ private struct ChatMessagePage: View {
         loading=true
         defer{loading=false}
         do {
-            try await refreshIndex()
+            let cutoff = try await refreshIndex()
             let client=DriveClient(identity:identity,backups:true)
             // Keep the oldest loaded month even when a new month appears.
             let oldest=loadedMonthNames.min() ?? currentChat.months.first ?? ""
@@ -476,11 +472,14 @@ private struct ChatMessagePage: View {
                 let data=try await ChatArchives.open(object,name:name,key:key,with:client)
                 let base=(Int(month.replacingOccurrences(of:"-",with:"")) ?? 0)*1_000_000
                 let rows=try await Task.detached(priority:.userInitiated){try ChatArchives.messages(from:data,startingAt:base)}.value
-                refreshed=rows.filter{ChatDeletions.allows(chat.archive.path,chat.id,$0.time)}+refreshed
+                refreshed = Self.visibleMessages(rows, after: cutoff) + refreshed
             }
             try Task.checkCancellation()
             guard model.identity?.cacheIdentity==identity.cacheIdentity,model.contentGeneration==generation else{return}
-            messages=refreshed;loadedMonthNames=months;failure=nil;remember()
+            if messages != refreshed { messages = refreshed }
+            if loadedMonthNames != months { loadedMonthNames = months }
+            failure = nil
+            remember()
         } catch is CancellationError {} catch {failure=error.localizedDescription}
     }
 
@@ -506,7 +505,7 @@ private struct ChatMessagePage: View {
         do {
             guard let identity = model.identity else { return }
             let generation=model.contentGeneration
-            try await refreshIndex()
+            let cutoff = try await refreshIndex()
             guard let month=earlierMonth else{return}
             let name=ChatArchives.monthName(currentChat,month:month)
             let path=chat.archive.path+"/"+name+".enc"
@@ -522,12 +521,7 @@ private struct ChatMessagePage: View {
             }.value
             try Task.checkCancellation()
             guard model.identity?.cacheIdentity==identity.cacheIdentity,model.contentGeneration==generation else{return}
-            // Keep the message the reader was at in place; the earlier month
-            // sits above it to scroll up into (as on Android). Prepending at
-            // the top of the scroll view otherwise showed the new month's start.
-            let reading = messages.first?.id
-            messages = earlier.filter{ChatDeletions.allows(chat.archive.path,chat.id,$0.time)} + messages
-            if let reading { scrollPosition = reading }
+            messages = Self.visibleMessages(earlier, after: cutoff) + messages
             loadedMonthNames.append(month)
             remember()
         } catch is CancellationError {} catch {
@@ -537,6 +531,233 @@ private struct ChatMessagePage: View {
 }
 
 
+/// Updated by the table without invalidating the SwiftUI page as it scrolls.
+private final class ChatReadingPosition {
+    var id: Int?
+    init(id: Int? = nil) { self.id = id }
+}
+
+private struct ChatCoverRefresh: Equatable {
+    let id: String
+    let revision = UUID()
+}
+
+private struct ChatMessageTable: UIViewControllerRepresentable {
+    let messages: [ChatMessage]
+    let chat: ChatSummary
+    let key: SymmetricKey
+    let model: AppModel
+    let readingPosition: ChatReadingPosition
+    let canLoadEarlier: Bool
+    let loading: Bool
+    let refreshedCover: ChatCoverRefresh?
+    let onAttachment: (ChatAttachment) -> Void
+    let onEarlier: () async -> Void
+    let onNewer: () async -> Void
+
+    func makeUIViewController(context: Context) -> ChatMessageTableController {
+        ChatMessageTableController(style: .plain)
+    }
+
+    func updateUIViewController(_ controller: ChatMessageTableController, context: Context) {
+        controller.update(self)
+    }
+}
+
+private final class ChatMessageTableController: UITableViewController {
+    private enum ScrollAnchor {
+        case message(Int, CGFloat)
+        case bottom
+    }
+
+    private var content: ChatMessageTable?
+    private var pendingAnchor: ScrollAnchor?
+    private var heights: [Int: CGFloat] = [:]
+    private var pullStart: CGPoint?
+    private let earlierButton = UIButton(type: .system)
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        tableView.register(UITableViewCell.self, forCellReuseIdentifier: "message")
+        tableView.separatorStyle = .none
+        tableView.allowsSelection = false
+        tableView.backgroundColor = .clear
+        tableView.alwaysBounceVertical = true
+        tableView.rowHeight = UITableView.automaticDimension
+        tableView.estimatedRowHeight = 84
+        tableView.panGestureRecognizer.addTarget(self, action: #selector(panChanged(_:)))
+        earlierButton.setTitle(L("Load earlier messages"), for: .normal)
+        earlierButton.frame.size.height = 48
+        earlierButton.addTarget(self, action: #selector(loadEarlier), for: .touchUpInside)
+        let refresh = UIRefreshControl()
+        refresh.addTarget(self, action: #selector(loadEarlier), for: .valueChanged)
+        refreshControl = refresh
+    }
+
+    func update(_ next: ChatMessageTable) {
+        loadViewIfNeeded()
+        let previous = content
+        let oldMessages = previous?.messages ?? []
+        let changed = oldMessages != next.messages ||
+            previous?.chat.archive.index.contentID != next.chat.archive.index.contentID
+        let headerChanged = (tableView.tableHeaderView != nil) != next.canLoadEarlier
+        earlierButton.isEnabled = !next.loading
+        guard changed || headerChanged else {
+            content = next
+            if let refresh = next.refreshedCover, refresh != previous?.refreshedCover {
+                for path in tableView.indexPathsForVisibleRows ?? []
+                    where next.messages[path.row].attachment?.id == refresh.id {
+                    if let cell = tableView.cellForRow(at: path) { configure(cell, at: path) }
+                }
+            }
+            return
+        }
+        let anchor = visibleAnchor()
+        let atBottom = isAtBottom
+        content = next
+        if headerChanged { tableView.tableHeaderView = next.canLoadEarlier ? earlierButton : nil }
+        if next.messages.isEmpty {
+            pendingAnchor = nil
+        } else if oldMessages.isEmpty {
+            pendingAnchor = next.readingPosition.id.map { .message($0, 0) } ?? .bottom
+        } else if atBottom, oldMessages.last?.id != next.messages.last?.id {
+            pendingAnchor = .bottom
+        } else if let anchor {
+            pendingAnchor = .message(anchor.id, anchor.offset)
+        }
+        if changed {
+            // Message IDs are ordinal within a month. Discard a height if a
+            // refreshed month put different text or media in that position.
+            if !heights.isEmpty {
+                let previousRows = Dictionary(oldMessages.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+                let newRows = Dictionary(next.messages.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+                heights = heights.filter { id, _ in newRows[id] != nil && previousRows[id] == newRows[id] }
+            }
+            tableView.reloadData()
+        }
+        view.setNeedsLayout()
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        guard tableView.bounds.height > 0, let pendingAnchor, let messages = content?.messages,
+              !messages.isEmpty else { return }
+        self.pendingAnchor = nil
+        tableView.layoutIfNeeded()
+        switch pendingAnchor {
+        case .bottom:
+            tableView.scrollToRow(at: IndexPath(row: messages.count - 1, section: 0), at: .bottom, animated: false)
+        case .message(let id, let offset):
+            let row = messages.firstIndex { $0.id == id } ?? messages.firstIndex { $0.id > id } ?? messages.count - 1
+            let path = IndexPath(row: row, section: 0)
+            tableView.scrollToRow(at: path, at: .top, animated: false)
+            tableView.layoutIfNeeded()
+            let target = tableView.rectForRow(at: path).minY - tableView.adjustedContentInset.top - offset
+            let y = min(bottomOffset, max(-tableView.adjustedContentInset.top, target))
+            tableView.setContentOffset(CGPoint(x: tableView.contentOffset.x, y: y), animated: false)
+        }
+        rememberPosition()
+    }
+
+    private var bottomOffset: CGFloat {
+        max(-tableView.adjustedContentInset.top,
+            tableView.contentSize.height - tableView.bounds.height + tableView.adjustedContentInset.bottom)
+    }
+
+    private var isAtBottom: Bool { tableView.contentOffset.y >= bottomOffset - 24 }
+
+    private func visibleAnchor() -> (id: Int, offset: CGFloat)? {
+        guard let messages = content?.messages, let first = tableView.indexPathsForVisibleRows?.min(),
+              messages.indices.contains(first.row) else { return nil }
+        let top = tableView.contentOffset.y + tableView.adjustedContentInset.top
+        return (messages[first.row].id, tableView.rectForRow(at: first).minY - top)
+    }
+
+    private func rememberPosition() {
+        guard pendingAnchor == nil, let content, let first = tableView.indexPathsForVisibleRows?.min(),
+              content.messages.indices.contains(first.row) else { return }
+        content.readingPosition.id = content.messages[first.row].id
+    }
+
+    override func scrollViewDidScroll(_ scrollView: UIScrollView) { rememberPosition() }
+
+    @objc private func loadEarlier() {
+        guard let content else { return }
+        Task {
+            await content.onEarlier()
+            refreshControl?.endRefreshing()
+        }
+    }
+
+    @objc private func panChanged(_ pan: UIPanGestureRecognizer) {
+        switch pan.state {
+        case .began:
+            pullStart = isAtBottom ? pan.location(in: tableView.window) : nil
+        case .ended:
+            defer { pullStart = nil }
+            guard let start = pullStart, let content else { return }
+            let end = pan.location(in: tableView.window)
+            let dy = end.y - start.y
+            if dy < -60, -dy > abs(end.x - start.x) { Task { await content.onNewer() } }
+        case .cancelled, .failed: pullStart = nil
+        default: break
+        }
+    }
+
+    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
+        content?.messages.count ?? 0
+    }
+
+    override func tableView(_ tableView: UITableView, estimatedHeightForRowAt indexPath: IndexPath) -> CGFloat {
+        guard let message = content?.messages[indexPath.row] else { return 84 }
+        return heights[message.id] ?? (message.attachment == nil ? 84 : 200)
+    }
+
+    override func tableView(_ tableView: UITableView, didEndDisplaying cell: UITableViewCell, forRowAt indexPath: IndexPath) {
+        cell.contentConfiguration = nil
+    }
+
+    override func tableView(_ tableView: UITableView, willDisplay cell: UITableViewCell, forRowAt indexPath: IndexPath) {
+        if let message = content?.messages[indexPath.row] { heights[message.id] = cell.bounds.height }
+    }
+
+    override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let cell = tableView.dequeueReusableCell(withIdentifier: "message", for: indexPath)
+        configure(cell, at: indexPath)
+        return cell
+    }
+
+    private func configure(_ cell: UITableViewCell, at indexPath: IndexPath) {
+        guard let content else { return }
+        let message = content.messages[indexPath.row]
+        let previousTime = indexPath.row > 0 ? content.messages[indexPath.row - 1].time : nil
+        let chat = content.chat, key = content.key, model = content.model
+        let onAttachment = content.onAttachment
+        let coverRevision = content.refreshedCover.flatMap { $0.id == message.attachment?.id ? $0.revision : nil }
+        let avatar = chat.avatar(for: message)
+        let width = min(560, max(100, tableView.bounds.width - 112))
+        cell.backgroundColor = .clear
+        cell.contentConfiguration = UIHostingConfiguration {
+            VStack(spacing: 16) {
+                if let time = message.time, ChatDates.needsTimestamp(time, after: previousTime) {
+                    Text(ChatDates.separator(time))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                }
+                ChatBubble(message: message, showSender: chat.isRoom, avatar: avatar,
+                           fallbackName: message.sender.isEmpty ? chat.name : message.sender,
+                           maxWidth: width, chat: chat, key: key, coverRevision: coverRevision, onAttachment: onAttachment)
+            }
+            .environmentObject(model)
+            .id(message.id)
+        }
+        .margins(.horizontal, 12)
+        .margins(.vertical, 8)
+    }
+}
+
 private struct ChatBubble: View {
     let message: ChatMessage
     let showSender: Bool
@@ -545,6 +766,8 @@ private struct ChatBubble: View {
     let maxWidth: CGFloat
     let chat: ChatSummary
     let key: SymmetricKey
+    let coverRevision: UUID?
+    let onAttachment: (ChatAttachment) -> Void
     @Environment(\.colorScheme) private var colorScheme
 
     private var fill: Color {
@@ -566,7 +789,8 @@ private struct ChatBubble: View {
                     }
                     Group {
                         if let attachment=message.attachment {
-                            ChatAttachmentBubble(attachment:attachment,archive:chat.archive,key:key)
+                            ChatAttachmentBubble(attachment: attachment, archive: chat.archive, key: key,
+                                                 revision: coverRevision, onOpen: onAttachment)
                         } else {
                             VStack(alignment:.leading,spacing:4) {
                                 Text(message.bubbleText(inGroup:showSender)).textSelection(.enabled)
@@ -709,13 +933,14 @@ private struct ChatAttachmentBubble: View {
     let attachment: ChatAttachment
     let archive: ChatArchive
     let key: SymmetricKey
+    let revision: UUID?
+    let onOpen: (ChatAttachment) -> Void
     @EnvironmentObject private var model: AppModel
     @State private var image: UIImage?
     @State private var loading=false
     @State private var failure=false
-    @State private var show=false
     var body: some View {
-        Button { show=true } label: {
+        Button { onOpen(attachment) } label: {
             // Photos take a fixed box before they decode: the catalog has no
             // dimensions, and a bubble that grew on load pushed the rows around.
             if (attachment.preview ?? attachment).isImage {
@@ -739,20 +964,16 @@ private struct ChatAttachmentBubble: View {
             }
         }
         .buttonStyle(.plain).accessibilityLabel(attachment.userName)
-        .task(id:attachment.sha256+":"+(attachment.preview?.sha256 ?? "")) {
-            let displayed=attachment.preview ?? attachment
-            guard displayed.isImage,let identity=model.identity else{return}
+        .task(id: "\(attachment.sha256):\(attachment.preview?.sha256 ?? ""):\(revision?.uuidString ?? "")") {
+            guard (attachment.preview ?? attachment).isImage, let identity = model.identity else { return }
             loading=true;defer{loading=false}
             do {
                 let client=DriveClient(identity:identity,backups:true)
-                let file=try await ChatAttachmentFiles.shared.file(displayed,archive:archive,key:key,client:client)
-                let decoded=await Task.detached(priority:.utility){try? Data(contentsOf:file)}.value
-                let preview=await Task.detached(priority:.utility){decoded.flatMap{ThumbnailStore.imagePreview(in:$0)}}.value
-                guard !Task.isCancelled,identity.cacheIdentity==model.identity?.cacheIdentity else{return}
-                image=preview
+                let preview = try await ChatAttachmentFiles.shared.cover(attachment, archive: archive, key: key, client: client)
+                guard !Task.isCancelled, identity.cacheIdentity == model.identity?.cacheIdentity else { return }
+                image = preview
             } catch is CancellationError {} catch {failure=true}
         }
-        .sheet(isPresented:$show){ChatAttachmentViewer(attachment:attachment,archive:archive,key:key)}
     }
 }
 
@@ -788,11 +1009,9 @@ private struct ChatAttachmentViewer: View {
                 else if let failure {
                     VStack(spacing:16){Text(failure);Button(L("Retry")){reload+=1}}.padding()
                 } else {
-                    VStack(spacing:12){
-                        ProgressView(value:Double(received),total:Double(max(1,shown.size)))
-                        Text(L("Downloading…"))
-                        Text(ByteCountFormatter.string(fromByteCount:received,countStyle:.file)+" / "+ByteCountFormatter.string(fromByteCount:shown.size,countStyle:.file)).font(.caption).foregroundStyle(.secondary)
-                    }.padding(32)
+                    Color.clear.overlay(alignment: .bottom) {
+                        MediaPreparationProgress(progress: shown.size > 0 ? Double(received) / Double(shown.size) : nil)
+                    }
                 }
             }
             .navigationTitle(attachment.userName).navigationBarTitleDisplayMode(.inline)

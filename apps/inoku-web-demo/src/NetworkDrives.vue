@@ -149,7 +149,7 @@ async function loadThumbnails(mine: number) {
   await Promise.all(wanted.map(async entry => {
     try {
       const cover = await networkThumbnail(current!, entry);
-      if (mine === run && cover.status === "ready") thumbs.value = { ...thumbs.value, [entry.path]: cover.url };
+      if (mine === run && cover.status === "ready") thumbs.value = { ...thumbs.value, [entry.path]: kept.get(keyOf(entry))?.url ?? cover.url };
     } catch { /* the file icon stays */ }
   }));
 }
@@ -173,6 +173,7 @@ function keep(key: string, blob: Blob, url: string) {
   kept.set(key, { blob, url }); keptBytes += blob.size;
   for (const [oldest, value] of kept) {
     if (keptBytes <= KEEP_BYTES || oldest === key) break;
+    for(const [path,url] of Object.entries(thumbs.value))if(url===value.url)delete thumbs.value[path];
     URL.revokeObjectURL(value.url); keptBytes -= value.blob.size; kept.delete(oldest);
   }
   return true;
@@ -207,10 +208,10 @@ async function open(entry: NetworkEntry, wholeFile = false) {
     if(current())current()!.progress=1;
     if(!current())return;
     const blob = kind === "image" ? await browserImageBlob(original,entry.name) : original;
-    const shown = current();
     const url = kind === "image" ? await imageDisplayUrl(blob, abort.signal) : URL.createObjectURL(blob.slice(0, blob.size, mimeOf(entry.name)));
+    const shown = current();
     if (!shown) { URL.revokeObjectURL(url); return; }
-    keep(key, blob, url);
+    if(keep(key, blob, url)&&kind==="image")thumbs.value={...thumbs.value,[entry.path]:url};
     shown.url = url;
   } catch (failure) { const shown = current(); if (shown && !abort.signal.aborted) shown.failure = t((failure as Error).message); }
   finally { const shown=current();if(shown)delete shown.progress; }
@@ -337,7 +338,7 @@ onBeforeUnmount(() => { if(entryClickTimer)clearTimeout(entryClickTimer);documen
           <div v-if="preview.failure" class="preview-placeholder"><h3>{{ preview.entry.name }}</h3><p>{{ preview.failure }}</p></div>
           <NetworkMediaPlayer v-else-if="preview.streaming && drive" :key="keyOf(preview.entry)" :drive="drive" :entry="preview.entry" :poster="thumbs[preview.entry.path]" :audio="preview.kind === 'audio'" @failure="streamFailed" />
           <img v-else-if="!preview.url && thumbs[preview.entry.path]" class="preview-image" :src="thumbs[preview.entry.path]" :alt="preview.entry.name" />
-          <div v-else-if="!preview.url&&!preview.streaming&&['image','video','audio','pdf'].includes(preview.kind)" class="preview-placeholder"><RefreshCw class="preview-spinner" :size="32"/><strong>{{t("Opening preview…")}}</strong></div>
+          <div v-else-if="!preview.url&&!preview.streaming&&['image','video','audio','pdf'].includes(preview.kind)" class="preview-placeholder"></div>
           <img v-else-if="preview.kind === 'image'" class="preview-image" :src="preview.url" :alt="preview.entry.name" />
           <video v-else-if="preview.kind === 'video'" class="preview-video" :src="preview.url" controls autoplay></video>
           <div v-else-if="preview.kind === 'audio'" class="preview-audio"><h3>{{ preview.entry.name }}</h3><audio :src="preview.url" controls autoplay></audio></div>

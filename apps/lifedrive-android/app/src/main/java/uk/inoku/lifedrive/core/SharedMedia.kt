@@ -107,7 +107,17 @@ class SharedMedia(val context: Context, val origin: String, val token: String, p
         }
     }
     fun cover(item: DriveObject): Bitmap? = covers.get(item.path + item.cid)
-    fun keepCover(item: DriveObject, bitmap: Bitmap) { covers.put(item.path + item.cid, bitmap) }
+    private val originalCovers = mutableSetOf<String>()
+    private val coverChanges = MutableStateFlow(0L)
+    val coverRevision: StateFlow<Long> = coverChanges
+    fun completedOriginal(item: DriveObject): File? = fileFor(item).takeIf { it.isFile && it.length() == item.size }
+    @Synchronized fun originalCover(item: DriveObject): Bitmap? = if (item.path + item.cid in originalCovers) cover(item) else null
+    @Synchronized fun keepCover(item: DriveObject, bitmap: Bitmap, original: Boolean = false) {
+        val key = item.path + item.cid
+        if (!original && key in originalCovers) return
+        covers.put(key, bitmap)
+        if (original) { originalCovers += key; coverChanges.value++ }
+    }
     private val progress = java.util.concurrent.ConcurrentHashMap<String, MutableStateFlow<Float?>>()
     fun downloadProgress(item: DriveObject): StateFlow<Float?> = progress.getOrPut(item.id) { MutableStateFlow(null) }
     suspend fun original(item: DriveObject): File {

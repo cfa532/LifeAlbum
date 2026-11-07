@@ -389,14 +389,42 @@ func (c *attachmentCapture) resolve(kind int, body string, packed []byte, talker
 	return nil
 }
 
+func imageVariant(path string) (family string, rank int) {
+	switch {
+	case strings.HasSuffix(path, "_h.dat"):
+		return strings.TrimSuffix(path, "_h.dat"), 0
+	case strings.HasSuffix(path, "_t.dat"):
+		return strings.TrimSuffix(path, "_t.dat"), 2
+	case strings.HasSuffix(path, ".dat"):
+		return strings.TrimSuffix(path, ".dat"), 1
+	default:
+		return path, 1
+	}
+}
+
+// A message can refer to the thumbnail's own hash. Resolve that exact
+// match first, then check for a decodable original in the same directory.
+func (c *attachmentCapture) bestImageVariant(item *archive.Attachment, relative string) *archive.Attachment {
+	if item.Format != "wechat-dat" || !strings.HasPrefix(relative, "attach/") || !strings.HasSuffix(relative, ".dat") {
+		return item
+	}
+	family, rank := imageVariant(relative)
+	for index, suffix := range []string{"_h.dat", ".dat", "_t.dat"} {
+		// Keep a displayable match if the higher-quality variants cannot be decoded.
+		if index > rank && item.Preview != nil {
+			break
+		}
+		if sibling := c.store.Existing("file/" + family + suffix); sibling != nil && sibling.Preview != nil {
+			return sibling
+		}
+	}
+	return item
+}
+
 func (c *attachmentCapture) choose(candidates []*archive.Attachment, talkerHash string, kind int) *archive.Attachment {
 	var choices []*archive.Attachment
 	seen := map[string]bool{}
 	for _, item := range candidates {
-		if seen[item.ID] {
-			continue
-		}
-		seen[item.ID] = true
 		if kind == 3 && item.Kind != "image" {
 			continue
 		}
@@ -407,6 +435,13 @@ func (c *attachmentCapture) choose(candidates []*archive.Attachment, talkerHash 
 		if strings.HasPrefix(path, "attach/") && !strings.HasPrefix(path, "attach/"+talkerHash+"/") {
 			continue
 		}
+		if kind == 3 {
+			item = c.bestImageVariant(item, path)
+		}
+		if seen[item.ID] {
+			continue
+		}
+		seen[item.ID] = true
 		choices = append(choices, item)
 	}
 	if len(choices) == 0 {
@@ -422,17 +457,10 @@ func (c *attachmentCapture) choose(candidates []*archive.Attachment, talkerHash 
 		choices = local
 	}
 	sort.Slice(choices, func(i, j int) bool {
-		rank := func(item *archive.Attachment) int {
-			if strings.Contains(item.Name, "_h.dat") {
-				return 0
-			}
-			if strings.Contains(item.Name, "_t.dat") {
-				return 2
-			}
-			return 1
-		}
-		if rank(choices[i]) != rank(choices[j]) {
-			return rank(choices[i]) < rank(choices[j])
+		_, leftRank := imageVariant(choices[i].Name)
+		_, rightRank := imageVariant(choices[j].Name)
+		if leftRank != rightRank {
+			return leftRank < rightRank
 		}
 		if choices[i].Name == choices[j].Name && choices[i].Time != choices[j].Time {
 			return choices[i].Time > choices[j].Time
@@ -440,8 +468,10 @@ func (c *attachmentCapture) choose(candidates []*archive.Attachment, talkerHash 
 		return choices[i].ID < choices[j].ID
 	})
 	best := choices[0]
+	bestFamily, _ := imageVariant(c.paths[best.ID])
 	for _, other := range choices[1:] {
-		if other.SHA256 != best.SHA256 && !(kind == 3 && (other.RelativePath == best.RelativePath || strings.TrimSuffix(strings.TrimSuffix(best.Name, "_h.dat"), ".dat") == strings.TrimSuffix(strings.TrimSuffix(strings.TrimSuffix(other.Name, "_h.dat"), "_t.dat"), ".dat"))) {
+		family, _ := imageVariant(c.paths[other.ID])
+		if other.SHA256 != best.SHA256 && !(kind == 3 && bestFamily != "" && family == bestFamily) {
 			return nil
 		}
 	}

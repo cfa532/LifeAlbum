@@ -25,12 +25,14 @@ object CoverCache {
     @Synchronized fun clear(context: Context): Boolean {
         generation++
         memory.evictAll()
+        originals.clear()
         return File(context.filesDir, "covers").let { !it.exists() || it.deleteRecursively() }
     }
 
     private val memory = object : LruCache<String, Bitmap>(16 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
     }
+    private val originals = mutableSetOf<String>()
     private fun key(scope: String, item: DriveObject) = "$scope:${hex(sha("${item.area}:${item.readPath}:${item.cid}".toByteArray()))}"
     // Keep the bounded thumbnail store alongside the saved listing. Android may
     // aggressively evict cacheDir between launches on a nearly full device.
@@ -56,9 +58,15 @@ object CoverCache {
         }.getOrNull()
     }
 
-    @Synchronized fun save(context: Context, scope: String, item: DriveObject, image: Bitmap, expectedGeneration: Long = generation) {
+    @Synchronized fun loadOriginal(context: Context, scope: String, item: DriveObject): Bitmap? =
+        if (key(scope, item) in originals) load(context, scope, item) else null
+
+    @Synchronized fun save(context: Context, scope: String, item: DriveObject, image: Bitmap, expectedGeneration: Long = generation, original: Boolean = false) {
         if (item.cid.isEmpty() || expectedGeneration != generation) return
-        memory.put(key(scope, item), image)
+        val key = key(scope, item)
+        if (!original && key in originals && load(context, scope, item) != null) return
+        if (original) originals += key
+        memory.put(key, image)
         if (item.network) {
             runCatching {
                 val bytes = ByteArrayOutputStream().also { check(image.compress(Bitmap.CompressFormat.JPEG, 80, it)) }.toByteArray()
@@ -83,8 +91,9 @@ object CoverCache {
         }
     }
 
-    fun forget(context: Context, scope: String) {
+    @Synchronized fun forget(context: Context, scope: String) {
         memory.snapshot().keys.filter { it.startsWith("$scope:") }.forEach(memory::remove)
+        originals.removeAll { it.startsWith("$scope:") }
         directory(context, scope).deleteRecursively()
     }
 }

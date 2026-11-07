@@ -170,7 +170,9 @@ actor NetworkImageDecoder {
 /// background cells cannot occupy all of the node's SMB connections.
 @MainActor
 final class NetworkPreviewStore: ObservableObject {
+    @Published private(set) var revision = 0
     private let images = NSCache<NSString, UIImage>()
+    private var originals: Set<String> = []
     private var unavailable: Set<String> = []
     private var generation = 0
     private var accessed: [String: Date] = [:]
@@ -188,10 +190,31 @@ final class NetworkPreviewStore: ObservableObject {
         }
         return image
     }
-    func clear() { generation += 1; images.removeAllObjects(); unavailable = []; accessed = [:] }
+    func clear() { generation += 1; images.removeAllObjects(); unavailable = []; accessed = [:]; originals = []; revision += 1 }
+    func rememberOriginal(_ image: UIImage, for source: NetworkMediaSource) async {
+        let expectedGeneration = generation
+        let cacheGeneration = await DownloadedContentCache.shared.generation
+        let cover = await image.byPreparingThumbnail(ofSize: CGSize(width: 480, height: 480)) ?? image
+        guard generation == expectedGeneration, !Task.isCancelled else { return }
+        images.setObject(cover, forKey: source.cacheKey as NSString, cost: Int(cover.size.width * cover.size.height * 4))
+        originals.insert(source.cacheKey); unavailable.remove(source.cacheKey); accessed[source.cacheKey] = Date(); revision += 1
+        if let data = cover.jpegData(compressionQuality: 0.8) {
+            await DownloadedContentCache.shared.savePreview(data, key: source.contentKey, generation: cacheGeneration)
+        }
+    }
     func preview(_ source: NetworkMediaSource) async -> UIImage? {
         guard !source.entry.folder, source.entry.isImage || source.entry.isVideo else { return nil }
         let expectedGeneration = generation
+        if source.entry.isImage, !originals.contains(source.cacheKey) {
+            let cache = DownloadedContentCache.shared
+            let lease = await cache.lease(source.contentKey)
+            defer { withExtendedLifetime(lease) {} }
+            if let file = await cache.completedFile(source.contentKey),
+               let image = await ThumbnailStore.preview(at: file, kind: "image"), expectedGeneration == generation {
+                await rememberOriginal(image, for: source)
+                return cached(source)
+            }
+        }
         if let image = cached(source) { return image }
         if unavailable.contains(source.cacheKey) { return nil }
         guard !Task.isCancelled else { return nil }
@@ -233,6 +256,7 @@ final class NetworkPreviewStore: ObservableObject {
             try Task.checkCancellation()
             guard expectedGeneration == self.generation else { return nil }
             if let result {
+                if originals.contains(source.cacheKey) { return cached(source) }
                 accessed[source.cacheKey] = Date()
                 images.setObject(result, forKey: source.cacheKey as NSString, cost: Int(result.size.width * result.size.height * 4))
                 if let data = result.jpegData(compressionQuality: 0.8) {

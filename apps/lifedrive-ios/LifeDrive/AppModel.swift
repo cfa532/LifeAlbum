@@ -446,7 +446,7 @@ final class AppModel: ObservableObject {
     }
 
     func previewThumbnail(for object: DriveObject, prefetch: Bool = false) async -> UIImage? {
-        if let cached = await ThumbnailStore.shared.readyCover(for: object) { return cached }
+        if let cached = await ThumbnailStore.shared.cachedPreview(for: object) { return cached }
         if let assetID = autoSync.localPhotoIdentifier(for: object),
            let image = await ThumbnailStore.shared.photoLibraryThumbnail(for: object, assetID: assetID) { return image }
         let local = await FileCache.shared.completedCopy(of: object)

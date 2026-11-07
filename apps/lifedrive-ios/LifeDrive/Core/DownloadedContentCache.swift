@@ -48,6 +48,15 @@ actor DownloadedContentCache {
               record.spans.allSatisfy({ $0.start >= 0 && $0.end > $0.start && $0.end <= key.size }) else { return nil }
         return record
     }
+    /// Only fully recorded bytes may be used to derive a local image preview.
+    func completedFile(_ key: Key) -> URL? {
+        guard key.size > 0, let record = record(key),
+              record.spans.contains(where: { $0.start == 0 && $0.end == key.size }),
+              let size = try? payload(key).resourceValues(forKeys: [.fileSizeKey]).fileSize,
+              Int64(size) == key.size else { return nil }
+        touch(key)
+        return payload(key)
+    }
     func read(_ key: Key, offset: Int64, count: Int) -> Data? {
         guard offset >= 0, count > 0, let record = record(key),
               let span = record.spans.first(where: { $0.start <= offset && offset < $0.end }),

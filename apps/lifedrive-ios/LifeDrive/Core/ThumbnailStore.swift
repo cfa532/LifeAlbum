@@ -13,6 +13,7 @@ actor ThumbnailStore {
     private var loading: Set<String> = []
     private var retries: [String: Date] = [:]
     private var transfersActive = false
+    private var originalCovers: Set<String> = []
     private struct LocalJob: Sendable {
         let generation: Int
         let key: String
@@ -62,7 +63,9 @@ actor ThumbnailStore {
         startLocalWorker()
     }
 
-    private func save(_ image: UIImage, key: String) {
+    private func save(_ image: UIImage, key: String, original: Bool = false) {
+        if !original && originalCovers.contains(key) { return }
+        if original { originalCovers.insert(key) }
         retries[key] = nil
         cache.setObject(image, forKey: key as NSString)
         if let data = image.jpegData(compressionQuality: 0.8) {
@@ -76,6 +79,7 @@ actor ThumbnailStore {
         generation += 1
         cache.removeAllObjects()
         retries.removeAll()
+        originalCovers.removeAll()
         if FileManager.default.fileExists(atPath: diskRoot.path) {
             try FileManager.default.removeItem(at: diskRoot)
         }
@@ -122,16 +126,24 @@ actor ThumbnailStore {
     /// Reuse the fullscreen image without another file read or download.
     /// Finish the small derivative even if its page is dismissed in the meantime.
     func savePhotoPreview(for object: DriveObject, from image: UIImage) async {
-        guard object.previewKind == "image", readyCover(for: object) == nil else { return }
+        guard object.previewKind == "image" else { return }
         let key = cacheKey(for: object)
         let expectedGeneration = generation
         let expectedScope = HouseholdStore.cacheKey("media")
-        let size = CGSize(width: Self.pixelSize, height: Self.pixelSize)
+        let size = CGSize(width: 480, height: 480)
         let prepared = await image.byPreparingThumbnail(ofSize: size)
         let thumbnail = prepared ?? Self.rasterThumbnail(image, size: size)
         guard expectedGeneration == generation,
               expectedScope == HouseholdStore.cacheKey("media") else { return }
-        save(thumbnail, key: key)
+        save(thumbnail, key: key, original: true)
+    }
+
+    /// Prefer a completed local original without starting a network request.
+    func cachedPreview(for object: DriveObject) async -> UIImage? {
+        if object.previewKind == "image", let local = await FileCache.shared.completedCopy(of: object) {
+            return await thumbnail(for: object, at: local)
+        }
+        return readyCover(for: object)
     }
 
     private nonisolated static func rasterThumbnail(_ image: UIImage, size: CGSize) -> UIImage {
@@ -159,9 +171,10 @@ actor ThumbnailStore {
     /// An unsupported or failed preview keeps the file icon; it never downloads an original.
     func thumbnail(for object: DriveObject, at url: URL?, client: DriveClient? = nil, prefetch: Bool = false) async -> UIImage? {
         let expectedGeneration = generation
-        if let cached = readyCover(for: object) { return cached }
         guard ["image", "video"].contains(object.previewKind), !Task.isCancelled else { return nil }
         let key = cacheKey(for: object)
+        let original = object.previewKind == "image" && url?.isFileURL == true
+        if let cached = readyCover(for: object), !original || originalCovers.contains(key) { return cached }
         if localKeys.contains(key) { return nil }
         guard !loading.contains(key), url?.isFileURL == true || (retries[key] ?? .distantPast) <= Date() else { return nil }
         if prefetch && transfersActive { return nil }
@@ -189,8 +202,8 @@ actor ThumbnailStore {
         }
         guard expectedGeneration == generation, !Task.isCancelled else { return nil }
         guard let image else { retries[key] = Date().addingTimeInterval(60); return nil }
-        save(image, key: key)
-        return image
+        save(image, key: key, original: original)
+        return readyCover(for: object) ?? image
     }
 
     /// A prefix may contain a complete EXIF preview, but decoding the prefix

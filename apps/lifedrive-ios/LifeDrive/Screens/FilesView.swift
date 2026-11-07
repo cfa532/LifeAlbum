@@ -2501,17 +2501,18 @@ struct FileCover: View {
         // bytes have just arrived is asked for its cover again instead of
         // keeping the film icon until the app is next launched.
         .onPreviewVisibilityChange { isVisible = $0 }
-        .task(id: "\(object.storageKey):\(object.readPath):\(model.mediaGeneration):\(changing):\(scenePhase):\(isVisible)") {
+        .task(id: "\(object.storageKey):\(object.readPath):\(model.mediaGeneration):\(model.mediaViewerPresented):\(changing):\(scenePhase):\(isVisible)") {
             if loadedKey != object.storageKey {
                 cover = nil
                 peek = nil
                 loadedKey = object.storageKey
             }
-            guard canHaveCover || canPeek, cover == nil, peek == nil else { return }
-            if canHaveCover, let cached = await ThumbnailStore.shared.readyCover(for: object) {
+            guard canHaveCover || canPeek else { return }
+            if canHaveCover, let cached = await ThumbnailStore.shared.cachedPreview(for: object) {
                 cover = cached
                 return
             }
+            guard cover == nil, peek == nil else { return }
             // A pending rename/trash entry may not yet exist on the node.
             // Retry when it settles instead of caching a premature read error.
             guard !changing, scenePhase == .active, isVisible else { return }

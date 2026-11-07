@@ -1,6 +1,8 @@
 import CommonCrypto
 import CryptoKit
 import Foundation
+import ImageIO
+import UIKit
 import UniformTypeIdentifiers
 
 /// A chat app whose history can be backed up from a computer into the backup
@@ -360,11 +362,64 @@ actor ChatAttachmentFiles {
     }()
     private var reading: [String: Task<Data, Error>] = [:]
     private var restoring: [String: Task<URL, Error>] = [:]
+    private let covers: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.totalCostLimit = 24 * 1024 * 1024
+        return cache
+    }()
+
+    private func cacheKey(_ item: ChatAttachment, archive: ChatArchive) -> DownloadedContentCache.Key {
+        DownloadedContentCache.Key(scope: HouseholdStore.cacheKey("media"), drive: "chat",
+            path: archive.path + "/" + item.id, version: item.sha256, size: item.size, name: item.name)
+    }
+
+    func cover(_ item: ChatAttachment, archive: ChatArchive, key: SymmetricKey, client: DriveClient) async throws -> UIImage? {
+        let cache = DownloadedContentCache.shared
+        let generation = await cache.generation
+        if let original = item.userFile, original.isImage,
+           let image = try await coverFile(original, archive: archive, key: key, client: client, generation: generation, download: false) {
+            return image
+        }
+        guard let preview = item.preview, preview.isImage else { return nil }
+        return try await coverFile(preview, archive: archive, key: key, client: client, generation: generation, download: true)
+    }
+
+    private func coverFile(_ item: ChatAttachment, archive: ChatArchive, key: SymmetricKey, client: DriveClient,
+                           generation: UInt64, download: Bool) async throws -> UIImage? {
+        let cache = DownloadedContentCache.shared
+        let entry = cacheKey(item, archive: archive)
+        let id = "\(entry.scope):\(generation):\(entry.path):\(entry.version)" as NSString
+        try Task.checkCancellation()
+        if let image = covers.object(forKey: id) { return image }
+        let lease = await cache.lease(entry)
+        defer { withExtendedLifetime(lease) {} }
+        let url: URL
+        if let local = await cache.verifiedFile(entry, checksum: item.sha256) {
+            url = local
+        } else {
+            guard download else { return nil }
+            // Rows briefly visible during a fling need no transfer.
+            try await Task.sleep(for: .milliseconds(150))
+            url = try await file(item, archive: archive, key: key, client: client)
+        }
+        try Task.checkCancellation()
+        guard entry.scope == HouseholdStore.cacheKey("media"), await cache.generation == generation else { return nil }
+        if let image = covers.object(forKey: id) { return image }
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
+              let pixels = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: 540,
+                kCGImageSourceShouldCacheImmediately: true
+              ] as CFDictionary) else { return nil }
+        let image = UIImage(cgImage: pixels)
+        covers.setObject(image, forKey: id, cost: pixels.bytesPerRow * pixels.height)
+        return image
+    }
 
     func file(_ item: ChatAttachment, archive: ChatArchive, key: SymmetricKey, client: DriveClient, progress:(@Sendable(Int64,Int64)->Void)?=nil) async throws -> URL {
         let cache = DownloadedContentCache.shared
-        let cacheKey = DownloadedContentCache.Key(scope: HouseholdStore.cacheKey("media"), drive: "chat",
-            path: archive.path + "/" + item.id, version: item.sha256, size: item.size, name: item.name)
+        let cacheKey = cacheKey(item, archive: archive)
         let generation = await cache.generation
         let fingerprint = key.withUnsafeBytes { SHA256.hash(data: Data($0)).map { String(format: "%02x", $0) }.joined() }
         let token = cacheKey.scope + ":\(generation):" + archive.path + ":" + fingerprint + ":" + item.id + ":" + item.sha256

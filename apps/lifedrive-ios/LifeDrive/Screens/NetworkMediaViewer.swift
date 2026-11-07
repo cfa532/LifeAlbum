@@ -6,13 +6,9 @@ struct MediaPreparationProgress: View {
     let progress: Double?
     private var rendering: Bool { (progress ?? 0) >= 1 }
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(L(rendering ? "Rendering…" : "Downloading…"))
-                .font(.caption).padding(.horizontal, 12)
-            ProgressView(value: rendering ? nil : progress).progressViewStyle(.linear).tint(.white)
-        }
-        .foregroundStyle(.white).padding(.top, 8).background(.black.opacity(0.5))
-        .allowsHitTesting(false)
+        ProgressView(value: rendering ? nil : progress).progressViewStyle(.linear).tint(.white)
+            .accessibilityLabel(L(rendering ? "Rendering…" : "Downloading…"))
+            .allowsHitTesting(false)
     }
 }
 
@@ -24,10 +20,9 @@ struct NetworkEntryThumbnail: View {
     var body: some View {
         FileCoverArtwork(cover: image, kind: source.entry.folder ? "folder" : source.entry.isImage ? "image" : source.entry.isVideo ? "video" : source.entry.isAudio ? "audio" : source.entry.contentType.conforms(to: .pdf) ? "pdf" : "file", size: size)
         .accessibilityHidden(true)
-        .task(id: source.cacheKey) {
+        .task(id: "\(source.cacheKey):\(store.revision)") {
             guard !source.entry.folder else { image = nil; return }
-            image = store.cached(source)
-            if image == nil { image = await store.preview(source) }
+            image = await store.preview(source)
         }
     }
 }
@@ -41,7 +36,7 @@ struct NetworkMediaPage: View {
     @State private var cover: UIImage?
     var body: some View {
         Group {
-            if source.entry.isImage { NetworkProgressivePhoto(source: source, cover: cover, active: active) }
+            if source.entry.isImage { NetworkProgressivePhoto(source: source, store: store, cover: cover, active: active) }
             else { NetworkStreamingVideo(source: source, cover: cover, active: active) }
         }
         .task(id: source.cacheKey) { cover = store.cached(source) }
@@ -52,6 +47,7 @@ struct NetworkMediaPage: View {
 
 private struct NetworkProgressivePhoto: View {
     let source: NetworkMediaSource
+    let store: NetworkPreviewStore
     let cover: UIImage?
     let active: Bool
     @State private var image: UIImage?
@@ -65,9 +61,6 @@ private struct NetworkProgressivePhoto: View {
             ZoomableImage(image: image ?? cover)
                 .ignoresSafeArea()
                 .accessibilityLabel(source.entry.name)
-            if active && loading && image == nil && cover == nil {
-                ProgressView().controlSize(.large).tint(.white).allowsHitTesting(false)
-            }
             VStack {
                 Spacer()
                 if active && loading { MediaPreparationProgress(progress: progress) }
@@ -98,8 +91,10 @@ private struct NetworkProgressivePhoto: View {
                     }
                     if let next { image = next }
                 }
-                if image == nil { throw HouseholdError(L("This picture could not be loaded from your node.")) }
+                guard let image else { throw HouseholdError(L("This picture could not be loaded from your node.")) }
                 complete = true
+                loading = false
+                await store.rememberOriginal(image, for: source)
             } catch is CancellationError {} catch { self.error = L(error.localizedDescription) }
         }
     }
@@ -120,7 +115,6 @@ private struct NetworkStreamingVideo: View {
             if !playing, let cover {
                 Image(uiImage: cover).resizable().scaledToFit().allowsHitTesting(false)
             }
-            if active && loading { ProgressView().tint(.white).controlSize(.large).allowsHitTesting(false) }
             if !error.isEmpty { Text(error).foregroundStyle(.white).multilineTextAlignment(.center).padding().background(.black.opacity(0.8)) }
         }
         .overlay(alignment: .bottom) {

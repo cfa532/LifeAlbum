@@ -90,9 +90,16 @@ import java.io.File
 }
 
 @Composable private fun SharedCover(share: SharedMedia, entry: DriveObject, modifier: Modifier) {
-    val image by produceState<Bitmap?>(share.cover(entry), share.id, entry.id) {
+    val revision by share.coverRevision.collectAsState()
+    val image by produceState<Bitmap?>(share.cover(entry), share.id, entry.id, revision) {
         if (entry.folder || !(entry.mime.startsWith("image/") || entry.mime.startsWith("video/"))) return@produceState
-        if (value != null) return@produceState
+        share.originalCover(entry)?.let { value = it; return@produceState }
+        if (entry.mime.startsWith("image/")) {
+            withContext(Dispatchers.IO) { share.completedOriginal(entry)?.let(::decodedCover) }?.let {
+                value = it; share.keepCover(entry, it, original = true); return@produceState
+            }
+        }
+        share.cover(entry)?.let { value = it; return@produceState }
         try {
             value = withContext(Dispatchers.IO) {
                 var image: Bitmap? = null
@@ -126,7 +133,12 @@ import java.io.File
     LaunchedEffect(share, entry.id, active) {
         if (!active || streaming || prepared != null) return@LaunchedEffect
         preparing=true
-        try { prepared = withContext(Dispatchers.IO) { val file = share.original(entry); file to if (entry.mime.startsWith("image/")) decodeGalleryImage(file) else null } }
+        try { prepared = withContext(Dispatchers.IO) {
+            val file = share.original(entry)
+            val image = if (entry.mime.startsWith("image/")) decodeGalleryImage(file) else null
+            if (image != null) share.keepCover(entry, coverFromImage(image), original = true)
+            file to image
+        } }
         catch (e: CancellationException) { throw e } catch (e: Exception) { failure = e.message }
         finally { preparing=false }
     }
@@ -134,7 +146,7 @@ import java.io.File
         if (failure != null) Text(failure.orEmpty(), color = Color.White, modifier = Modifier.padding(24.dp))
         else if (streaming && active) AndroidView(factory = { SharedNativePlayer(it, share, entry, failure = { message -> failure = message }, preparation = { streamPreparing = it }) }, modifier = Modifier.fillMaxSize(), onRelease = { it.close() })
         else if (prepared == null && cover != null) Image(cover.asImageBitmap(),entry.name,Modifier.fillMaxSize(),contentScale=ContentScale.Fit)
-        else if (prepared == null) CircularProgressIndicator(color = Color.White)
+        else if (prepared == null) Unit
         else if (prepared?.second != null) ZoomableImage(entry, prepared!!.second!!, me.saket.telephoto.zoomable.rememberZoomableState(), {})
         else if (entry.mime == "application/pdf") PDFPreview(prepared!!.first)
         else Text(L("This file type does not have a preview."), color = Color.White)

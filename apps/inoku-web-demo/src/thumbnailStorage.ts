@@ -20,7 +20,8 @@ export async function savedThumbnail(key: string): Promise<Blob | null> {
     } finally { db.close(); }
   } catch { return null; } // Storage restrictions must never prevent previews.
 }
-export async function keepThumbnail(key: string, url: string): Promise<void> {
+export async function keepThumbnail(key: string, url: string): Promise<Blob | null> {
+  let thumbnail: Blob | null = null;
   try {
     const image = new Image();
     image.crossOrigin = "anonymous";
@@ -32,10 +33,11 @@ export async function keepThumbnail(key: string, url: string): Promise<void> {
     canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
     canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
     const context = canvas.getContext("2d");
-    if (!context) return;
+    if (!context) return null;
     context.drawImage(image, 0, 0, canvas.width, canvas.height);
     const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, "image/webp", 0.8));
-    if (!blob || blob.size > 512 * 1024) return;
+    if (!blob || blob.size > 512 * 1024) return null;
+    thumbnail = blob;
     const db = await database();
     try {
       await new Promise<void>((resolve, reject) => {
@@ -53,4 +55,5 @@ export async function keepThumbnail(key: string, url: string): Promise<void> {
       });
     } finally { db.close(); }
   } catch { /* A full cache or an unsupported image leaves the live cover intact. */ }
+  return thumbnail;
 }

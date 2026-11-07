@@ -53,6 +53,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -93,7 +94,7 @@ import kotlin.math.abs
     val bitmap by produceState<Bitmap?>(null, item.id, item.cid, model.identity?.scope, model.isForeground, model.mediaPreview != null) {
         if (!Covers.kind(item)) return@produceState
         val held = model.identity ?: return@produceState
-        withContext(Dispatchers.IO) { CoverCache.load(model.context, held.scope, item) }?.let { value = it; return@produceState }
+        Covers.cached(model, held, item)?.let { value = it; return@produceState }
         if (!model.isForeground || model.mediaPreview != null) return@produceState
         // A tile flicked past is disposed before this ends, so it starts no download.
         delay(150)
@@ -119,21 +120,29 @@ object Covers {
 
     fun kind(item: DriveObject) = !item.folder && (item.mime.startsWith("image/") || item.mime.startsWith("video/"))
 
+    suspend fun cached(model: AppModel, held: Credential, item: DriveObject): Bitmap? = withContext(Dispatchers.IO) {
+        val generation = CoverCache.generation
+        CoverCache.loadOriginal(model.context, held.scope, item)?.let {
+            return@withContext it.takeIf { model.identity?.scope == held.scope }
+        }
+        if (item.mime.startsWith("image/")) {
+            val original = model.localCopyFile(held, item)
+            if (original.isFile && original.length() == item.size) {
+                decodedCover(original)?.let {
+                    if (model.identity?.scope != held.scope) return@withContext null
+                    CoverCache.save(model.context, held.scope, item, it, expectedGeneration = generation, original = true)
+                    return@withContext it
+                }
+            }
+        }
+        CoverCache.load(model.context, held.scope, item).takeIf { model.identity?.scope == held.scope }
+    }
+
     suspend fun load(model: AppModel, item: DriveObject, prefetch: Boolean): Bitmap? {
         if (!kind(item)) return null
         val held = model.identity ?: return null
         val cacheGeneration = CoverCache.generation
-        withContext(Dispatchers.IO) { CoverCache.load(model.context, held.scope, item) }?.let { return it }
-        // A copy already on the phone costs no network transfer.
-        if (item.mime.startsWith("image/")) {
-            val local = withContext(Dispatchers.IO) {
-                model.localCopyFile(held, item).takeIf { it.isFile && it.length() == item.size }?.let(::decodedCover)
-            }
-            if (local != null && model.identity?.scope == held.scope) {
-                withContext(Dispatchers.IO) { CoverCache.save(model.context, held.scope, item, local, expectedGeneration = cacheGeneration) }
-                return local
-            }
-        }
+        cached(model, held, item)?.let { return it }
         if (prefetch && model.uploadsRunning) return null
         val key = "${held.scope}:${item.area}:${item.readPath}:${item.cid}"
         synchronized(lock) {
@@ -156,7 +165,10 @@ object Covers {
                 }
             }
             if (cover != null && model.identity?.scope == held.scope) {
-                withContext(Dispatchers.IO) { CoverCache.save(model.context, held.scope, item, cover, expectedGeneration = cacheGeneration) }
+                return withContext(Dispatchers.IO) {
+                    CoverCache.save(model.context, held.scope, item, cover, expectedGeneration = cacheGeneration)
+                    CoverCache.loadOriginal(model.context, held.scope, item) ?: cover
+                }
             }
             return cover
         } catch (e: CancellationException) { throw e }
@@ -213,11 +225,17 @@ internal fun decodedCover(file: File): Bitmap? {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(file.path, bounds)
     val image = BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply {
-        inSampleSize = maxOf(1, maxOf(bounds.outWidth, bounds.outHeight) / 240)
+        inSampleSize = maxOf(1, maxOf(bounds.outWidth, bounds.outHeight) / COVER_MAX_EDGE)
     }) ?: return embeddedFileImage(file)
     val orientation = runCatching { android.media.ExifInterface(file.path)
         .getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1) }.getOrDefault(1)
     return oriented(image, orientation)
+}
+
+internal fun coverFromImage(image: Bitmap): Bitmap {
+    val scale = minOf(1f, COVER_MAX_EDGE.toFloat() / maxOf(image.width, image.height))
+    return Bitmap.createScaledBitmap(image, (image.width * scale).roundToInt().coerceAtLeast(1),
+        (image.height * scale).roundToInt().coerceAtLeast(1), true)
 }
 
 /**
@@ -486,13 +504,6 @@ private fun Modifier.swipeDownToDismiss(enabled: () -> Boolean, onDrag: (Offset)
     }
 }
 
-/** Fixed bounds keep the indicator centered while the window changes shape. */
-@Composable private fun PreviewLoading() {
-    Box(Modifier.fillMaxSize().clipToBounds(), contentAlignment = Alignment.Center) {
-        CircularProgressIndicator(Modifier.requiredSize(36.dp), color = Color.White, strokeWidth = 3.dp)
-    }
-}
-
 @Composable private fun PreviewContent(model: AppModel, item: DriveObject, prefetcher: GalleryPreloader, active: Boolean, zoom: me.saket.telephoto.zoomable.ZoomableState,
                                       onLoaded: () -> Unit,
                                       onLongClick: (Offset) -> Unit) {
@@ -506,8 +517,7 @@ private fun Modifier.swipeDownToDismiss(enabled: () -> Boolean, onDrag: (Offset)
     var error by remember(item.id, item.cid) { mutableStateOf<String?>(null) }
     val streaming = item.mime.startsWith("video/") || item.mime.startsWith("audio/")
     // A photo's or video's cover, when this phone already has one, shows at once
-    // while the file itself loads; only without a cover is there a spinner. A
-    // failure with the cover showing keeps it and says so in a toast.
+    // while the file itself loads. A failure keeps that cover and shows a toast.
     var cover by remember(item.id, item.cid) { mutableStateOf<Bitmap?>(null) }
     var coverChecked by remember(item.id, item.cid) { mutableStateOf(!Covers.kind(item)) }
     val context = LocalContext.current
@@ -556,7 +566,7 @@ private fun Modifier.swipeDownToDismiss(enabled: () -> Boolean, onDrag: (Offset)
                 }
             }
             file == null && cover != null -> ZoomableImage(item, cover!!, zoom, onLongClick)
-            file == null -> if (active) PreviewLoading()
+            file == null -> Unit
             item.mime.startsWith("image/") -> {
                 val bitmap = prepared.bitmap
                 LaunchedEffect(active, bitmap) {
@@ -589,9 +599,8 @@ private fun Modifier.swipeDownToDismiss(enabled: () -> Boolean, onDrag: (Offset)
 
 /** A real byte count while downloading, then an activity bar while rendering. */
 @Composable internal fun MediaPreparationProgress(progress: Float, modifier: Modifier = Modifier) {
-    Column(modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.5f))) {
-        Text(L(if (progress >= 1f) "Rendering…" else "Downloading…"), color = Color.White,
-            style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+    val label = L(if (progress >= 1f) "Rendering…" else "Downloading…")
+    Box(modifier.fillMaxWidth().semantics { contentDescription = label }) {
         if (progress >= 1f) LinearProgressIndicator(modifier = Modifier.fillMaxWidth().height(3.dp), color = Color.White, trackColor = Color.White.copy(alpha = 0.2f))
         else LinearProgressIndicator(progress = { progress.coerceIn(0f,1f) }, modifier = Modifier.fillMaxWidth().height(3.dp), color = Color.White, trackColor = Color.White.copy(alpha = 0.2f))
     }
@@ -671,12 +680,8 @@ private class GalleryPreloader(private val model: AppModel, private val scope: C
                         if (model.identity?.scope != held.scope) throw CancellationException("Identity changed")
                         // Reuse the oriented image already decoded for fullscreen
                         // so Files has its cover before the gallery closes.
-                        if (bitmap != null && CoverCache.load(model.context, held.scope, item) == null) {
-                            val scale = minOf(1f, 240f / maxOf(bitmap.width, bitmap.height))
-                            val cover = Bitmap.createScaledBitmap(bitmap,
-                                (bitmap.width * scale).roundToInt().coerceAtLeast(1),
-                                (bitmap.height * scale).roundToInt().coerceAtLeast(1), true)
-                            CoverCache.save(model.context, held.scope, item, cover, expectedGeneration = coverGeneration)
+                        if (bitmap != null) {
+                            CoverCache.save(model.context, held.scope, item, coverFromImage(bitmap), expectedGeneration = coverGeneration, original = true)
                         }
                         PreparedMedia(file, bitmap)
                     }

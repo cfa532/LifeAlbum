@@ -359,11 +359,48 @@ function releasePreviewUrl(){if(previewUrl.value){releaseObjectUrl(previewUrl.va
 function releaseBackupPreviewUrl(){releaseObjectUrl(backupPreviewUrl.value);backupPreviewUrl.value=""}
 function stopPreviewWork(){previewRun.value++;previewRead?.abort();previewRead=undefined;mediaPreparing.value=false;mediaProgress.value=null}
 // Only display URLs are converted; downloads and synced originals keep their bytes.
+const completedImages = new Map<string, Blob>();
+let completedImageBytes = 0;
+function clearCompletedImages(){completedImages.clear();completedImageBytes=0}
+function rememberCompletedImage(object:RemoteObject,area:StorageArea,blob:Blob){
+  const key=thumbnailKey(object,area),old=completedImages.get(key);
+  if(old)completedImageBytes-=old.size;
+  completedImages.delete(key);
+  if(blob.size<=192*1024*1024){completedImages.set(key,blob);completedImageBytes+=blob.size}
+  for(const [oldKey,value] of completedImages){
+    if(completedImageBytes<=192*1024*1024&&completedImages.size<=64)break;
+    completedImages.delete(oldKey);completedImageBytes-=value.size;
+  }
+  // Keep only a small derivative for cards, generated from the completed image.
+  // Give this task its own URL so closing fullscreen cannot cancel it.
+  const url=URL.createObjectURL(blob);
+  void keepThumbnail(key,url).then(cover=>{
+    if(!cover||key!==thumbnailKey(object,area))return;
+    if(area==="backups"){
+      releaseObjectUrl(syncedThumbs.value[object.path]??"");syncedThumbs.value[object.path]=URL.createObjectURL(cover);
+    }else for(const item of items.value){
+      const remote=item.remoteId?remoteObjects.value[item.remoteId]:undefined;
+      if(!remote||thumbnailKey(remote,area)!==key)continue;
+      releaseObjectUrl(thumbnailUrls.value[item.id]??"");thumbnailUrls.value[item.id]=URL.createObjectURL(cover);thumbnailSources[item.id]=thumbnailSource(item);
+    }
+  }).finally(()=>URL.revokeObjectURL(url));
+}
 async function displayContentUrl(object:RemoteObject,area:StorageArea="files",requireRanges=false,signal?:AbortSignal,progress?:DownloadProgress){
+  if(remoteMediaKind(object)==="image"){
+    const key=thumbnailKey(object,area),cached=completedImages.get(key);
+    if(cached){completedImages.delete(key);completedImages.set(key,cached);progress?.(object.plaintext_size,object.plaintext_size);return URL.createObjectURL(cached)}
+  }
   if(!progress&&!needsImageConversion(object.display_name,object.media_type))return fileContentUrl(object,area,requireRanges);
   const blob=await readFromLeither(object,area,signal,progress);
   signal?.throwIfAborted();
-  return URL.createObjectURL(await browserImageBlob(blob,object.display_name));
+  const display=await browserImageBlob(blob,object.display_name);
+  signal?.throwIfAborted();
+  if(remoteMediaKind(object)==="image"){
+    const url=await imageDisplayUrl(display,signal);
+    rememberCompletedImage(object,area,display);
+    return url;
+  }
+  return URL.createObjectURL(display);
 }
 function beginMediaPreparation(current:()=>boolean):DownloadProgress{
   mediaPreparing.value=true;mediaProgress.value=0;previewRead=new AbortController();
@@ -406,7 +443,10 @@ async function refreshThumbnails(){
       try{
         const cover=await fileThumbnail(remoteObjects.value[item.remoteId!]);
         if(run!==thumbnailRun)return;
-        if(cover.status==="ready"){releaseObjectUrl(thumbnailUrls.value[item.id]??"");thumbnailUrls.value[item.id]=cover.url;void keepThumbnail(keys.get(item.id)!,cover.url)}
+        if(cover.status==="ready"){
+          if(completedImages.has(keys.get(item.id)!)){releaseObjectUrl(cover.url);return}
+          releaseObjectUrl(thumbnailUrls.value[item.id]??"");thumbnailUrls.value[item.id]=cover.url;void keepThumbnail(keys.get(item.id)!,cover.url)
+        }
         else if(cover.status==="pending"){still.push(item);delay=Math.max(delay,cover.retryAfter)}
       }catch{/* the file icon stays; browsing never reads the original */}
     }));
@@ -417,13 +457,6 @@ async function refreshThumbnails(){
 
 }
 function releaseObjectUrl(url:string){if(url.startsWith("blob:"))URL.revokeObjectURL(url)}
-// Resolves once the browser holds the whole picture, so swapping it in for the
-// cover never shows a half-drawn image.
-async function loadImage(url:string){
-  try {
-    await new Promise<void>((resolve,reject)=>{const image=new Image();image.onload=()=>resolve();image.onerror=()=>reject(new Error("image"));image.src=url});
-  }catch(error){if(/^https?:/.test(url))await checkNode();throw error}
-}
 function mediaUnavailable(event:Event){
   const media=event.currentTarget as HTMLMediaElement;
   if(media.dataset.previewRun!==String(previewRun.value))return;
@@ -449,7 +482,6 @@ async function openPreview(item:Item,direction=1){
         const progress=item.kind==="image"?beginMediaPreparation(current):undefined;
         const url=await displayContentUrl(remote,"files",item.kind==="video",previewRead?.signal,progress);
         if(!current()){releaseObjectUrl(url);return}
-        try{if(item.kind==="image")await loadImage(url)}catch(error){releaseObjectUrl(url);throw error}
         if(current()){previewUrl.value=url}else releaseObjectUrl(url)
       }catch(error){
         if(!current())return;
@@ -706,7 +738,7 @@ function reconcileContentReset(){
   stopPreviewWork();
   const known=new Set(recovered.value.map(item=>item.id));
   for(const item of items.value)if(item.blobId&&!known.has(item.id))recovered.value.push({...item,remoteId:undefined,parentId:null,trashedAt:null,trashPath:undefined,protected:false,detail:t("Saved in this browser before the drive changed")});
-  items.value=[];shares.value=[];remoteObjects.value={};sharedLinks.value=[];pendingDeliveries.value=[];
+  clearCompletedImages();items.value=[];shares.value=[];remoteObjects.value={};sharedLinks.value=[];pendingDeliveries.value=[];
   folderListingRun++;searchListingRun++;folderChoicesRun++;trashListingRun++;syncedRun++;contentSearchRun++;thumbnailRun++;
   syncedWeChatEnabled.value=false;weChatControlRun++;weChatControlPending=null;syncedFolders.value=[];backupTrash.value=[];syncedObjects.value=[];syncedPath.value="";for(const url of Object.values(syncedThumbs.value))releaseObjectUrl(url);syncedThumbs.value={};
   folderId.value=null;selected.value=null;modal.value=null;modalItemId.value=null;backupPreview.value=null;clearSelection();releasePreviewUrl();
@@ -1634,7 +1666,10 @@ async function loadSyncedThumbnails(run:number,objects=syncedObjects.value){
       try{
         const cover=await fileThumbnail(object,"backups");
         if(run!==syncedRun)return;
-        if(cover.status==="ready")syncedThumbs.value[object.path]=cover.url;
+        if(cover.status==="ready"){
+          if(completedImages.has(thumbnailKey(object,"backups"))){releaseObjectUrl(cover.url);return}
+          syncedThumbs.value[object.path]=cover.url;
+        }
         else if(cover.status==="pending"){still.push(object);delay=Math.max(delay,cover.retryAfter)}
       }catch{/* the file icon stays; browsing never reads the original */}
     }));
@@ -1656,7 +1691,6 @@ async function openBackupObject(object:RemoteObject,direction=1){
     const progress=remoteMediaKind(object)==="image"?beginMediaPreparation(current):undefined;
     const url=await displayContentUrl(object,"backups",remoteMediaKind(object)==="video",previewRead?.signal,progress);
     if(!current()){releaseObjectUrl(url);return}
-    try{if(remoteMediaKind(object)==="image")await loadImage(url)}catch(error){releaseObjectUrl(url);throw error}
     if(current()){backupPreviewUrl.value=url}else releaseObjectUrl(url)
   }catch{if(!current())return;videoLoading.value=false;previewError.value=backupPoster(object)?t("The full picture could not be loaded from LifeDrive."):t("This backup could not be opened.")}
   finally{if(current())mediaPreparing.value=false}
@@ -1864,7 +1898,7 @@ onMounted(()=>{
   addEventListener("keydown",keydown);addEventListener("hashchange",openSharedItem);addEventListener("beforeunload",warnBeforeUnload);document.addEventListener("visibilitychange",retryPendingCancellations);retryPendingCancellations();
   void openSharedItem();
   if(!shareVisit.value){void loadInstalledVersion();void loadOfficialVersion();void bootstrapOwner()}
-});onBeforeUnmount(()=>{stopPreviewWork();releaseBackupPreviewUrl();stopNodeConnection();removeEventListener("lifedrive-node-recovered",nodeRecovered);removeEventListener("lifedrive-content-reset",contentResetEvent);thumbnailRun++;contentSearchRun++;stopPairing();removeEventListener("keydown",keydown);removeEventListener("hashchange",openSharedItem);removeEventListener("beforeunload",warnBeforeUnload);document.removeEventListener("visibilitychange",retryPendingCancellations);if(toastTimer)clearTimeout(toastTimer);if(itemClickTimer)clearTimeout(itemClickTimer);releasePreviewUrl();for(const url of [...Object.values(thumbnailUrls.value),...Object.values(syncedThumbs.value)])releaseObjectUrl(url)});
+});onBeforeUnmount(()=>{clearCompletedImages();stopPreviewWork();releaseBackupPreviewUrl();stopNodeConnection();removeEventListener("lifedrive-node-recovered",nodeRecovered);removeEventListener("lifedrive-content-reset",contentResetEvent);thumbnailRun++;contentSearchRun++;stopPairing();removeEventListener("keydown",keydown);removeEventListener("hashchange",openSharedItem);removeEventListener("beforeunload",warnBeforeUnload);document.removeEventListener("visibilitychange",retryPendingCancellations);if(toastTimer)clearTimeout(toastTimer);if(itemClickTimer)clearTimeout(itemClickTimer);releasePreviewUrl();for(const url of [...Object.values(thumbnailUrls.value),...Object.values(syncedThumbs.value)])releaseObjectUrl(url)});
 
 // The lazily loaded views (src/views) draw with this app's state. Refs are unwrapped by the view's
 // setup, so a template reads and writes them as it did here; plain `let` bindings go through accessors.

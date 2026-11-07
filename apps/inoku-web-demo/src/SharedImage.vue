@@ -26,8 +26,8 @@ onMounted(async () => {
   <img v-if="source" :src="source" :alt="name"/>
   <div v-else class="shared-image-status" :role="error ? 'alert' : 'status'">
     <p v-if="error">{{t("This file could not be opened from LifeDrive.")}}</p>
-    <p v-else><RefreshCw class="preview-spinner" :size="24"/> {{t("Opening preview…")}}</p>
-    <a :href="url" download target="_blank" rel="noopener">{{t("Download")}}</a>
+    <p v-else-if="progress === undefined"><RefreshCw class="preview-spinner" :size="24"/> {{t("Opening preview…")}}</p>
+    <a v-if="progress === undefined" :href="url" download target="_blank" rel="noopener">{{t("Download")}}</a>
   </div>
   <MediaDownloadProgress v-if="progress !== undefined" :value="progress"/>
 </template>

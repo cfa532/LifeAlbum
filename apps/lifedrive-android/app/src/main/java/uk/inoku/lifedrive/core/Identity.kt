@@ -129,11 +129,11 @@ class HouseholdClient(val credential: Credential, private val context: Context) 
                 // A read-only retry must rediscover the node after leaving its LAN, not repeat the saved LAN address.
                 if (NodeConnection.connectionFailure(e)) { resolver.retire(origin); throw e }
                 // The node's IP changes over time, and this session keeps the address
-                // it resolved. Once the node has moved, whatever now has the old
-                // address answers, but not as this node. Retire the cached address
-                // and try once more through fresh discovery with a newly signed
-                // request; the node never received the failed one.
-                if (refreshEndpoint && staleEndpoint(e)) {
+                // it resolved. Once the node has moved, something else can answer at
+                // the old address. Retire it and send the request once more, newly
+                // signed, to the node's rediscovered address: it never reached the
+                // node. Any other failure is reported as-is.
+                if (refreshEndpoint && answersAsAnotherNode(origin)) {
                     resolver.retire(origin)
                     return callOnce(op, values, chunk, binaryChunk, refreshEndpoint = false)
                 }
@@ -148,16 +148,17 @@ class HouseholdClient(val credential: Credential, private val context: Context) 
         ContentReset.accept(context, credential, contentGeneration, reply)
         return checked(reply)
     }
-    /** Whether a failure means the request did not reach this node at its cached address,
-     * because the node's IP has changed: the answer refuses a packet sealed for this node,
-     * or does not come from its LifeDrive. Nothing was dispatched, so a retry at the node's
-     * refreshed address with a fresh signature is safe, even for a mutation. */
-    private fun staleEndpoint(error: Exception): Boolean {
-        if (error !is IllegalStateException) return false
-        val code = error.message.orEmpty()
-        return code == "invalid or expired request" || code == "lifedrive.remote.unavailable" ||
-            code.contains("household service:") || code.contains("is not available")
-    }
+    /** Whether the address a request failed at now answers as some other machine: the
+     * node's IP has changed and something else has the old one. Asked of Leither itself
+     * (`hostid`), not judged from the failure: the node's own LifeDrive can fail after
+     * carrying a request out (a timeout between Leither and the identity service, a
+     * restart), and resending that would repeat it. Only a different answer proves the
+     * request never reached this node; no answer at all proves nothing. */
+    private suspend fun answersAsAnotherNode(origin: String): Boolean = try {
+        Http.rpc(origin, "GetVar", listOf("", "hostid"), 6000)?.toString() != credential.node
+    } catch (e: CancellationException) { throw e }
+    // An HTTP status or an RPC error is an answer; an I/O failure is not.
+    catch (e: Exception) { e !is java.io.IOException && !NodeConnection.connectionFailure(e) }
     companion object {
         suspend fun pair(context: Context, text: String, displayName: String, label: String, waiting: suspend (String) -> Unit): Credential {
             val ownerName = displayName.trim()

@@ -138,32 +138,25 @@ actor HouseholdClient {
         }
     }
 
-    /// Whether a failure means the request did not reach this node at its
-    /// cached address, because the node's IP has changed: the answer refuses
-    /// a packet sealed for this node, or does not come from its LifeDrive.
-    /// Nothing was dispatched, so retrying at the node's refreshed address is
-    /// safe, even for a mutation. Transport failures are handled separately
-    /// (nothing answered at all) and offline ones say the phone itself cannot
-    /// send.
-    private static func staleEndpoint(_ error: Error) -> Bool {
-        if error is CancellationError { return false }
-        switch error as? HproseError {
-        case .offline, .transport, nil: break
-        case .malformedResponse, .remote: return true
-        }
-        if error is LifeDriveError {
-            // The application entry refused to run, or the household service
-            // refused the sealed packet: what answered is not this node's
-            // LifeDrive.
+    /// Whether the address a request failed at now answers as some other
+    /// machine: the node's IP has changed and something else has the old one.
+    /// Asked of Leither itself (`hostid`), not judged from the failure: the
+    /// node's own LifeDrive can fail after carrying a request out (a timeout
+    /// between Leither and the identity service, a restart), and resending
+    /// that would repeat it. Only a different answer proves the request never
+    /// reached this node; no answer at all proves nothing, and this node
+    /// answering means the failure is the node's own.
+    private func answersAsAnotherNode(_ node: URL) async -> Bool {
+        do {
+            let reply = try await HproseClient(endpoint: node, timeout: 6).invoke("GetVar", [.string(""), .string("hostid")])
+            return reply.stringValue != credential.nodeID
+        } catch HproseError.malformedResponse {
             return true
+        } catch HproseError.remote(_) {
+            return true
+        } catch {
+            return false
         }
-        if let error = error as? HouseholdError {
-            // The identity service answers this first for a packet not sealed
-            // for it; with the phone's clock sound, the request did not reach
-            // this node.
-            return error.message == "invalid or expired request"
-        }
-        return false
     }
 
     /// Only a Leither transport can be asked; a household reached directly over
@@ -195,7 +188,7 @@ actor HouseholdClient {
         }
     }
 
-    private func callOnce(_ op: String, _ values: [String: String], chunk: Data?, binaryChunk: Bool) async throws -> [String: HproseValue] {
+    private func callOnce(_ op: String, _ values: [String: String], chunk: Data?, binaryChunk: Bool, refreshEndpoint: Bool = true) async throws -> [String: HproseValue] {
 
         guard credential.userID.isEmpty || contentGeneration == ContentReset.generation(credential) else { throw CancellationError() }
         var values = values
@@ -230,9 +223,10 @@ actor HouseholdClient {
                 try Task.checkCancellation()
                 throw HouseholdError(L("Your node could not be reached."), isConnectionFailure: true)
             }
-            // Built per attempt, so a retry through a rediscovered endpoint
-            // carries a fresh nonce and timestamp instead of replaying the first.
-            func send(_ node: URL) async throws -> [String: HproseValue] {
+            // A reply that opens with this device's key came from this node,
+            // so whatever it says is the node's own answer.
+            var opened = false
+            do {
                 guard let serverKey = credential.transportKey else { throw HouseholdError(L("Missing node transport key.")) }
                 let sealed = try HouseholdEnvelope(node: credential.nodeID, serverKey: serverKey, proof: [
                     "body": String(decoding: bytes, as: UTF8.self), "device_key": encodeBase64URL(key.publicKey.rawRepresentation),
@@ -244,6 +238,7 @@ actor HouseholdClient {
                     backupTransfer: transfer).runMApp("household_request", request: ["packet": sealed.packet],
                                   arguments: sendsBinary ? [HproseValue.bytes(chunk!)] : [], priority: backgroundDownload ? 0 : coverPriority(op, values))
                 let result = try sealed.open(envelope)
+                opened = true
                 try await ContentReset.accept(result, credential: credential, sent: contentGeneration)
                 guard result["success"] as? Bool == true, let data = result["data"] as? [String: Any] else {
                     throw HouseholdError((result["error"] as? [String: Any])?["code"] as? String ?? L("The node refused this request."))
@@ -251,9 +246,6 @@ actor HouseholdClient {
                 var decoded = data.mapValues(Self.value)
                 if let encoded = data["bytes"] as? String, let bytes = Data(base64Encoded: encoded) { decoded["bytes"] = .bytes(bytes) }
                 return decoded
-            }
-            do {
-                return try await send(node)
             } catch is CancellationError {
                 throw CancellationError()
             } catch HproseError.transport(let message) {
@@ -263,20 +255,17 @@ actor HouseholdClient {
                 throw HouseholdError(message, isConnectionFailure: true)
             } catch {
                 // The node's IP changes over time, and this session keeps the
-                // address it resolved. Once the node has moved, whatever now has
-                // the old address answers, but not as this node. A transport
-                // failure already retires the cached address; this answer must
-                // too, or the session stays on an address nothing will replace.
-                // One retry at the node's refreshed address, then the failure
-                // is reported as-is.
-                guard Self.staleEndpoint(error) else { throw error }
+                // address it resolved. Once the node has moved, something else
+                // can answer at the old address. A transport failure already
+                // retires the cached address; an answer from another machine
+                // must too, or the session stays on an address nothing will
+                // replace. That request never reached the node, so it is sent
+                // once more, rebuilt with a new nonce and time, to the node's
+                // rediscovered address. Any other failure is reported as-is.
+                guard refreshEndpoint, !opened, await answersAsAnotherNode(node) else { throw error }
                 await resolver.retire(node)
                 try Task.checkCancellation()
-                if let fresh = await resolver.current() {
-                    return try await send(fresh)
-                }
-                try Task.checkCancellation()
-                throw HouseholdError(L("Your node could not be reached."), isConnectionFailure: true)
+                return try await callOnce(op, values, chunk: chunk, binaryChunk: binaryChunk, refreshEndpoint: false)
             }
         }
         guard let url = URL(string: credential.endpoint + "/v1/request"), url.scheme == "https" else { throw HouseholdError(L("A secure node address is required.")) }

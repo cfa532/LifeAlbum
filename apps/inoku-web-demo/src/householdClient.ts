@@ -4,7 +4,7 @@ import { configureNodeConnection, nodeRequest, NodeTransportError, nodeResponded
 import { sealHousehold } from "./householdTransport";
 import { ed25519 } from "@noble/curves/ed25519.js";
 import { sha256 } from "@noble/hashes/sha2.js";
-import { useNode, nodeUrl, refreshNode, LIFEDRIVE_APP_ID } from "./leitherRuntime";
+import { useNode, nodeUrl, refreshNode, whoAnswersAtNode, LIFEDRIVE_APP_ID } from "./leitherRuntime";
 import { probeLeitherNode, runPublic } from "./leitherClient";
 import { nodeCallPriority } from "./nodeCallQueue";
 export type HouseholdBinding = { user_id: string; device_id: string; node_id: string; endpoint: string; drive_mid: string; identity_mid: string; display_name: string; label?: string; administrator: boolean; manage_devices: boolean };
@@ -185,30 +185,9 @@ function readOnlyNodeOperation(op: string) {
 export async function householdCall<T = Record<string, unknown>>(op: string, values: Record<string, string> = {}, chunk?: Uint8Array, binaryChunk = false, signal?: AbortSignal): Promise<T> {
   startNodeConnection();
   try { return await nodeRequest(readOnlyNodeOperation(op), () => householdCallOnce<T>(op,values,chunk,binaryChunk,signal)) }
-  catch(error){
-    if(error instanceof ContentChanged && ["identity.get","content.state"].includes(op))return householdCallOnce<T>(op,values,chunk,binaryChunk,signal);
-    // The node's IP changes over time, and this session keeps the address it
-    // resolved when it started. Once the node has moved, requests to the old
-    // address fail: nothing answers, or whatever now has that address does not
-    // answer as this node. Refresh the node's address through discovery, as a
-    // fresh page load would, and try once more with a newly signed request.
-    // The node never received the failed request, so the retry is safe even
-    // for a write.
-    if(signal?.aborted || !staleEndpoint(error)) throw error;
-    try { await refreshNode(); } catch { throw error; }
-    return householdCallOnce<T>(op,values,chunk,binaryChunk,signal);
-  }
+  catch(error){if(error instanceof ContentChanged && ["identity.get","content.state"].includes(op))return householdCallOnce<T>(op,values,chunk,binaryChunk,signal);throw error}
 }
-function staleEndpoint(error: unknown): boolean {
-  if (error instanceof NodeTransportError) return true;
-  const message = error instanceof Error ? error.message : String(error);
-  // Answers that mean the request did not reach this node's LifeDrive: the
-  // identity service refusing a packet not sealed for it, or the application
-  // entry or household service refusing the packet.
-  return message === "invalid or expired request" || message === "lifedrive.remote.unavailable" ||
-    message.includes("household service:");
-}
-async function householdCallOnce<T>(op:string,values:Record<string,string>,chunk?:Uint8Array,binaryChunk=false,signal?:AbortSignal):Promise<T> {
+async function householdCallOnce<T>(op:string,values:Record<string,string>,chunk?:Uint8Array,binaryChunk=false,signal?:AbortSignal,refreshEndpoint=true):Promise<T> {
   signal?.throwIfAborted();
   const current = saved;
   if (!current) throw new Error(t("Pair this browser from your mobile app first."));
@@ -234,8 +213,33 @@ async function householdCallOnce<T>(op:string,values:Record<string,string>,chunk
   if (current.invitation.transport === "leither") {
     await useNode(current.invitation.node_id);
     const sealed = sealHousehold(current.invitation.node_id,current.invitation.transport_key??"",{body:raw,device_key:current.publicKey,signature:base64url(signature)});
-    const result=sealed.open(await runPublic<{nonce:string;data:string}>("household_request", {packet:sealed.packet}, body.chunk_sha256&&chunk?[chunk]:[], signal, nodeCallPriority(op)));
-    return acceptResponse<T>(current, result, sent);
+    let reply: {nonce:string;data:string};
+    try { reply = await runPublic<{nonce:string;data:string}>("household_request", {packet:sealed.packet}, body.chunk_sha256&&chunk?[chunk]:[], signal, nodeCallPriority(op)); }
+    catch (error) {
+      // The node's IP changes over time, and this session keeps the address it
+      // resolved when it started. Once the node has moved, nothing answers at the
+      // old address, or something else does. Which one is asked of the address,
+      // not judged from the failure: the node's own LifeDrive can fail after
+      // carrying a request out, and resending that would repeat it.
+      if (signal?.aborted || !refreshEndpoint) throw error;
+      const answering = await whoAnswersAtNode();
+      if (answering === "node") throw error;
+      if (error instanceof NodeTransportError) {
+        // Nothing answered, so the node may have the request: refresh the
+        // address, as the phones retire theirs, but leave any retry to
+        // nodeRequest, which repeats reads only.
+        await refreshNode().catch(() => undefined);
+        throw error;
+      }
+      // Another machine answered: the request never reached this node, so it
+      // goes once more, newly signed, to the node's rediscovered address.
+      if (answering !== "other") throw error;
+      await refreshNode();
+      return householdCallOnce<T>(op, values, chunk, binaryChunk, signal, false);
+    }
+    // A reply that opens with this device's key came from this node, so its
+    // refusals are the node's own.
+    return acceptResponse<T>(current, sealed.open(reply), sent);
   }
   let response: Response;
   try { response = await fetch(`${endpoint.origin}/v1/request`, { method: "POST", credentials: "omit", redirect: "error", cache: "no-store",

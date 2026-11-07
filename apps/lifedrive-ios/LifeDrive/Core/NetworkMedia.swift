@@ -155,18 +155,23 @@ actor NetworkImageDecoder {
             kCGImageSourceShouldCacheImmediately: true]
         if !final, bytes.count <= 1024 * 1024,
            let embedded = ThumbnailStore.embeddedImage(in: bytes) { return embedded }
+        // ImageIO does not decode every camera's RAW (some Sony ARW variants
+        // arrive complete but undecodable). The container carries the camera's
+        // own rendered JPEG -- the same preview the node's covers are made
+        // from -- so the photo still shows. It returns only an embedded JPEG
+        // that decodes completely.
+        // A final image ImageIO cannot read completely is never drawn from
+        // what it did read: a truncated or damaged file would show as a partial
+        // picture, and rememberOriginal would keep that as the file's cover.
+        if final && CGImageSourceGetStatusAtIndex(source, 0) != .statusComplete {
+            return EmbeddedImagePreview.containerPreview(in: bytes, pixels: pixels)
+        }
         // Partial scans are transient fullscreen frames only, never list covers.
         if !final && !progressive { return nil }
         if let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) {
             return UIImage(cgImage: image)
         }
-        if final {
-            // ImageIO does not decode every camera's RAW (some Sony ARW variants
-            // arrive complete but undecodable). The container carries the
-            // camera's own rendered JPEG — the same preview the node's covers
-            // are made from — so the photo still shows.
-            return EmbeddedImagePreview.containerPreview(in: bytes, pixels: pixels)
-        }
+        if final { return EmbeddedImagePreview.containerPreview(in: bytes, pixels: pixels) }
         return nil
     }
 

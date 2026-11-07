@@ -363,10 +363,27 @@ export function nodeUrl(): string {
   return resolvedNodeUrl;
 }
 
+// Who answers at the node's resolved address: this node, some other machine
+// (the node's IP has changed and something else now has the old one), or
+// nothing, which proves neither. Asks the LifeDrive health entry, which names
+// the node it runs on.
+export async function whoAnswersAtNode(within = 6000): Promise<"node" | "other" | "none"> {
+  if (isNodeAddress(window.location.hostname) || !resolvedNodeUrl || !isNodeId(resolvedNodeId)) return "none";
+  const url = `${resolvedNodeUrl}/entry?aid=${encodeURIComponent(LIFEDRIVE_APP_ID)}` +
+    `&ver=${encodeURIComponent(LIFEDRIVE_APP_VERSION)}&entry=health`;
+  let answer: Response;
+  try { answer = await fetch(url, { signal: AbortSignal.timeout(within) }); } catch { return "none"; }
+  let payload: { data?: { node_id?: unknown } } | null;
+  try { payload = await answer.json(); } catch { return "other"; }
+  const answered = payload?.data?.node_id;
+  if (typeof answered !== "string" || answered === "") return answer.ok ? "none" : "other";
+  return answered === resolvedNodeId ? "node" : "other";
+}
+
 // The node's IP changes over time, and this browser keeps the address it
-// resolved for the whole session. When requests stop reaching the node there,
-// forget the remembered address and discover the node's current one, exactly
-// as a fresh page load would.
+// resolved for the whole session. When something else answers there, forget
+// the remembered address and discover the node's current one, exactly as a
+// fresh page load would.
 export async function refreshNode(): Promise<void> {
   if (isNodeAddress(window.location.hostname)) return;
   if (!isNodeId(resolvedNodeId)) return;

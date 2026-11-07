@@ -529,10 +529,17 @@ final class HouseholdFileProtocol: URLProtocol, @unchecked Sendable {
                 try Task.checkCancellation()
                 client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
                 if request.httpMethod != "HEAD", end >= start {
-                    try Task.checkCancellation()
                     let contentID = parts.queryItems?.first(where: { $0.name == "content_id" })?.value ?? ""
-                    let bytes = try await broker.fileRange(path, start: start, count: end-start+1, area: area, contentID: contentID)
-                    try Task.checkCancellation(); client?.urlProtocol(self, didLoad: bytes)
+                    var offset = start
+                    // Forward signed reads as they arrive so the download can report progress.
+                    while offset <= end {
+                        try Task.checkCancellation()
+                        let count = min(524_288, end - offset + 1)
+                        let bytes = try await broker.fileRange(path, start: offset, count: count, area: area, contentID: contentID)
+                        try Task.checkCancellation()
+                        client?.urlProtocol(self, didLoad: bytes)
+                        offset += count
+                    }
                 }
                 client?.urlProtocolDidFinishLoading(self)
             } catch is CancellationError { } catch { client?.urlProtocol(self, didFailWithError: error) }

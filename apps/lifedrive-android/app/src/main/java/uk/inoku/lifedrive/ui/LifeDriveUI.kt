@@ -778,7 +778,7 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
             if (model.grid) {
                 val state = gridState
                 NeighborCovers(model, visible) { state.layoutInfo.visibleItemsInfo.map { it.index - homeDrives.size }.filter { it >= 0 } }
-                LazyVerticalGrid(GridCells.Adaptive(96.dp), Modifier.weight(1f), state, contentPadding = PaddingValues(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                FileBrowserGrid(state, Modifier.weight(1f)) {
                 items(homeDrives, key = { "network-drive-${it.id}" }) { drive ->
                     NetworkDriveTile(drive, true, model.identity?.manager == true, !selecting && !connectionActions.working, { openDriveID = drive.id },
                         { connectionActions.rename(drive) }, { connectionActions.remove(drive) })

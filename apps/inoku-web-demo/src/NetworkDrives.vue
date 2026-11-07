@@ -9,8 +9,10 @@ import { browserImageBlob } from "./imagePreview";
 import { fileBadge, fileIcon, fileKind, fileVisualClass, formatSize, type Kind } from "./fileVisuals";
 import { canShareNetworkFiles, canStreamNetworkMedia, browseNetwork, listNetworkDrives, modifiedAt, originalDate, networkThumbnail, networkFileMime, readNetworkFile, type NetworkDrive, type NetworkEntry } from "./networkDrives";
 import { ZipBuilder, ZipTooLarge } from "./zipArchive";
+import FileGridCard from "./FileGridCard.vue";
 import FilePagination from "./FilePagination.vue";
 import NetworkMediaPlayer from "./NetworkMediaPlayer.vue";
+import VideoLoadingSpinner from "./VideoLoadingSpinner.vue";
 import MediaDownloadProgress from "./MediaDownloadProgress.vue";
 import { imageDisplayUrl } from "./mediaDownload";
 
@@ -25,7 +27,7 @@ const thumbs = ref<Record<string, string>>({});
 const viewMode = ref<"grid" | "list">("grid");
 const sortBy = ref("Recently modified"), ascending = ref(false);
 const page = ref(1), pageSize = ref(50);
-const preview = ref<{ entry: NetworkEntry; kind: Kind; url: string; failure: string; streaming: boolean; progress?: number | null } | null>(null);
+const preview = ref<{ entry: NetworkEntry; kind: Kind; url: string; failure: string; streaming: boolean; videoWaiting?: boolean; progress?: number | null } | null>(null);
 const busy = ref("");
 // The download in progress, so its status line can offer Cancel. A folder is zipped here a file at a time.
 const downloadTask = ref<AbortController | null>(null);
@@ -197,7 +199,7 @@ async function open(entry: NetworkEntry, wholeFile = false) {
   const streaming = !wholeFile && (kind === "video" || kind === "audio") && canStreamNetworkMedia(entry.name);
   const held = kept.get(key);
   if (held) { kept.delete(key); kept.set(key, held); }
-  preview.value = { entry, kind, streaming, url: held?.url ?? "", failure: !streaming && entry.size > previewLimit(kind) ? t("This file is too large to open in the browser. Download it instead.") : "" };
+  preview.value = { entry, kind, streaming, videoWaiting: kind === "video", url: held?.url ?? "", failure: !streaming && entry.size > previewLimit(kind) ? t("This file is too large to open in the browser. Download it instead.") : "" };
   // Keep the cover visible, with byte progress followed by a rendering indicator.
   if (streaming || held || preview.value.failure || !["image","video","audio","pdf"].includes(kind)) return;
   try {
@@ -293,17 +295,15 @@ onBeforeUnmount(() => { if(entryClickTimer)clearTimeout(entryClickTimer);documen
       <div v-if="loading && !entries.length" class="empty-state roomy-empty" role="status"><RefreshCw :size="25" class="preview-spinner" /><p>{{ t("Loading this folder…") }}</p></div>
       <div v-else-if="!entries.length && !error" class="empty-state"><h3>{{ t("This folder is empty") }}</h3></div>
       <div v-else-if="viewMode === 'grid'" class="file-grid">
-        <article v-for="entry in paged" :key="entry.path" class="file-card" :class="{selected:selectedPaths.has(entry.path),selecting}" tabindex="0" :aria-selected="selecting?selectedPaths.has(entry.path):undefined" @click="clickEntry(entry)" @dblclick.stop="doubleClickEntry(entry)" @keydown.enter="activate(entry)" @contextmenu.prevent.stop="!selecting&&!batchBusy&&(menuPath=entry.path)">
-          <div class="thumbnail" :class="fileVisualClass(entry.name, kindOf(entry))" :data-file-badge="fileBadge(entry.name, kindOf(entry))">
-            <button v-if="selecting" class="selection-check" :class="{checked:selectedPaths.has(entry.path)}" :disabled="batchBusy" :aria-label="t(selectedPaths.has(entry.path)?'Deselect':'Select')+' '+entry.name" @click.stop="toggleSelection(entry)"><Check v-if="selectedPaths.has(entry.path)" :size="15"/></button>
-            <button v-else class="card-menu visible" @dblclick.stop :aria-label="t('More actions for {0}',entry.name)" @click.stop="menuPath=menuPath===entry.path?null:entry.path"><Ellipsis :size="18"/></button>
-            <img v-if="thumbs[entry.path]" class="content-thumbnail" :src="thumbs[entry.path]" :alt="entry.name" />
-            <component :is="fileIcon(entry.name, kindOf(entry))" v-else :size="48" />
-            <span v-if="kindOf(entry) === 'video' || kindOf(entry) === 'audio'" class="media-cover-play"><Play :size="21" fill="currentColor" /></span>
-          </div>
-          <div v-if="!selecting&&menuPath===entry.path" class="item-action-menu card-action-menu" role="menu" @dblclick.stop @click.stop="menuPath=null"><button :disabled="batchBusy||!!busy" @click="download(entry)"><Download :size="16"/>{{t("Download")}}</button><button @click="copyNetworkSelection([entry])"><Copy :size="16"/>{{t("Copy")}}</button><button :disabled="!canShareNetworkFiles()" @click="drive&&emit('share',drive,entry)"><Link2 :size="16"/>{{t("Share")}}</button></div>
-          <div class="file-card-copy"><strong>{{ entry.name }}</strong><span>{{ entry.folder ? t("Folder") : formatSize(entry.size) }}</span></div>
-        </article>
+        <FileGridCard v-for="entry in paged" :key="entry.path"
+          :name="entry.name" :kind="kindOf(entry)" :thumbnail="thumbs[entry.path]"
+          :detail="entry.folder ? t('Folder') : formatSize(entry.size)"
+          :selecting="selecting" :selected="selectedPaths.has(entry.path)" :selection-disabled="batchBusy"
+          @click="clickEntry(entry)" @dblclick.stop="doubleClickEntry(entry)" @keydown.enter="activate(entry)"
+          @contextmenu.prevent.stop="!selecting&&!batchBusy&&(menuPath=entry.path)"
+          @select="toggleSelection(entry)" @menu="menuPath=menuPath===entry.path?null:entry.path">
+              <template #menu><div v-if="!selecting&&menuPath===entry.path" class="item-action-menu card-action-menu" role="menu" @dblclick.stop @click.stop="menuPath=null"><button :disabled="batchBusy||!!busy" @click="download(entry)"><Download :size="16"/>{{t("Download")}}</button><button @click="copyNetworkSelection([entry])"><Copy :size="16"/>{{t("Copy")}}</button><button :disabled="!canShareNetworkFiles()" @click="drive&&emit('share',drive,entry)"><Link2 :size="16"/>{{t("Share")}}</button></div></template>
+            </FileGridCard>
       </div>
       <div v-else class="file-list">
         <div class="file-list-head"><span>{{ t("Name") }}</span><span>{{ t("Modified") }}</span><span>{{ t("Size") }}</span><span></span></div>
@@ -340,11 +340,14 @@ onBeforeUnmount(() => { if(entryClickTimer)clearTimeout(entryClickTimer);documen
           <img v-else-if="!preview.url && thumbs[preview.entry.path]" class="preview-image" :src="thumbs[preview.entry.path]" :alt="preview.entry.name" />
           <div v-else-if="!preview.url&&!preview.streaming&&['image','video','audio','pdf'].includes(preview.kind)" class="preview-placeholder"></div>
           <img v-else-if="preview.kind === 'image'" class="preview-image" :src="preview.url" :alt="preview.entry.name" />
-          <video v-else-if="preview.kind === 'video'" class="preview-video" :src="preview.url" controls autoplay></video>
+          <video v-else-if="preview.kind === 'video'" :key="keyOf(preview.entry)" class="preview-video" :src="preview.url" controls autoplay playsinline
+            @waiting="preview.videoWaiting=true" @canplay="preview.videoWaiting=false" @playing="preview.videoWaiting=false"
+            @error="preview.videoWaiting=false;preview.failure=t('This video could not be loaded from LifeDrive.')"></video>
           <div v-else-if="preview.kind === 'audio'" class="preview-audio"><h3>{{ preview.entry.name }}</h3><audio :src="preview.url" controls autoplay></audio></div>
           <iframe v-else-if="preview.kind==='pdf'" class="preview-pdf" :src="preview.url" :title="preview.entry.name"></iframe>
           <div v-else class="preview-placeholder"><component :is="fileIcon(preview.entry.name,preview.kind)" :size="84"/><h3>{{preview.entry.name}}</h3><p>{{t("This file type does not have a browser preview. You can download it to open it in another app.")}}</p><button class="preview-download" :disabled="!!busy||batchBusy" @click="download(preview.entry)"><Download :size="18"/>{{t("Download file")}}</button></div>
-          <MediaDownloadProgress v-if="preview.progress !== undefined" :value="preview.progress"/>
+          <VideoLoadingSpinner v-if="!preview.streaming && preview.kind==='video' && preview.videoWaiting && !preview.failure"/>
+          <MediaDownloadProgress v-if="preview.kind!=='video' && preview.progress !== undefined" :value="preview.progress"/>
           <button v-if="previewEntries.length>1" class="preview-nav preview-previous" :aria-label="t('Previous file')" @click="navigatePreview(-1)"><ArrowLeft :size="24"/></button>
           <button v-if="previewEntries.length>1" class="preview-nav preview-next" :aria-label="t('Next file')" @click="navigatePreview(1)"><ArrowRight :size="24"/></button>
         </div>

@@ -154,8 +154,7 @@ import uk.inoku.lifedrive.core.*
                     CircularProgressIndicator(); Text(L("Connecting…"), style = MaterialTheme.typography.bodyMedium)
                 }
             } else if (browser.entries.isEmpty() && browser.hasListing && browser.error.isEmpty()) EmptyState(L("Nothing here yet"), "", Icons.Outlined.Inbox)
-            else if (model.grid) LazyVerticalGrid(GridCells.Adaptive(96.dp), Modifier.fillMaxSize(), gridState, contentPadding = PaddingValues(16.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            else if (model.grid) FileBrowserGrid(gridState, Modifier.fillMaxSize()) {
                 items(visible, key = { it.id }) { item -> FileTile(model, item, true, false, { open(item) }) { choose(item, it) } }
             } else LazyColumn(Modifier.fillMaxSize(), listState, contentPadding = PaddingValues(horizontal = 16.dp)) {
                 items(visible, key = { it.id }) { item ->

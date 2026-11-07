@@ -4412,6 +4412,7 @@ button:disabled {
 .preview-video-loading {
   position: absolute;
   inset: 0;
+  z-index: 6;
   display: grid;
   place-items: center;
   pointer-events: none;

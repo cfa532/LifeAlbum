@@ -66,8 +66,7 @@ struct FilesView: View {
     @State private var reading: MarkdownDocument?
     @State private var viewing: MediaGallerySession?
     @State private var viewerSelectionID: String?
-    @State private var viewerReturnID: String?
-    @State private var visibleItemIDs: Set<String> = []
+    @State private var viewerReveal: FileBrowserReveal?
     @State private var viewerAction: (() -> Void)?
     @State private var searchText = ""
     @State private var searchDraft = ""
@@ -137,11 +136,6 @@ struct FilesView: View {
                 // first row about fifty points under a toolbar that stays put.
                 .navigationBarTitleDisplayMode(.inline)
                 .nodeOfflineBar()
-                .refreshable {
-                    if area.isFiles { await model.refresh() }
-                    else { await model.refreshBackups() }
-                    await loadNetworkDrives()
-                }
                 .toolbar { toolbar }
                 .safeAreaInset(edge: .top, spacing: 0) {
                     if isSearching { searchSummary }
@@ -152,10 +146,6 @@ struct FilesView: View {
                 }
                 .onChange(of: searchQuery) { _, _ in endSelection() }
                 .onChange(of: ordered.map(\.id)) { _, ids in chosen.formIntersection(ids) }
-                .onChange(of: viewerSelectionID) { _, id in
-                    guard viewing != nil, let id, ordered.contains(where: { $0.id == id }) else { return }
-                    viewerReturnID = id
-                }
                 .task(id: contentSearchRequest) { await searchFileContents(contentSearchRequest) }
                 .onChange(of: prefetchRequest, initial: true) { [weak model] _, request in
                     previewPrefetch.update(objects: request.objects, identity: request.identity,
@@ -189,10 +179,8 @@ struct FilesView: View {
         } else if items.isEmpty && homeNetworkDrives.isEmpty {
             ContentUnavailableView(L("Nothing here yet"), systemImage: "tray",
                                    description: Text(area.isFiles ? L("Add files with the button above.") : L("No backed-up files are listed in this folder.")))
-        } else if gridView {
-            grid(items)
         } else {
-            list(items)
+            browser(items)
         }
     }
 
@@ -325,7 +313,7 @@ struct FilesView: View {
             .fullScreenCover(item: $viewing, onDismiss: {
                 model.mediaArrived()
                 if let id = viewerSelectionID, items.contains(where: { $0.id == id }) {
-                    viewerReturnID = id
+                    viewerReveal = FileBrowserReveal(id: id)
                 }
                 viewerSelectionID = nil
                 let action = viewerAction
@@ -479,73 +467,63 @@ struct FilesView: View {
 
     // MARK: - The two ways to show a folder
 
-    private func grid(_ items: [DriveObject]) -> some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                // Every card reserves the same text rows, keeping lazy row-height
-                // estimates stable as different filename lengths enter the viewport.
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 14, alignment: .top)], spacing: 16) {
-                    ForEach(homeNetworkDrives) { drive in
-                        networkDriveLink(drive, grid: true)
-                    }
-                    ForEach(items) { object in
-                        card(for: object)
-                            .id(object.id)
-                            .onPreviewVisibilityChange { visible in
-                                previewPrefetch.setVisible(object.id, visible)
-                                if visible { visibleItemIDs.insert(object.id) }
-                                else { visibleItemIDs.remove(object.id) }
-                            }
-                            .onDisappear {
-                                previewPrefetch.setVisible(object.id, false)
-                                visibleItemIDs.remove(object.id)
-                            }
-                    }
-                }
-                .padding(.horizontal, 16)
-                .padding(.bottom, 24)
-            }
-            .scrollDismissesKeyboard(.interactively)
-            .onChange(of: viewerReturnID) { _, id in
-                guard let id, items.contains(where: { $0.id == id }) else { return }
-                if !visibleItemIDs.contains(id) {
-                    withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo(id, anchor: .center) }
-                }
-                viewerReturnID = nil
-            }
-        }
+    private struct CellState: Hashable {
+        let selecting: Bool
+        var selected = false
+        var busy = false
+        var location: String?
+        var canManage = false
+        var active = true
     }
 
-    private func list(_ items: [DriveObject]) -> some View {
-        ScrollViewReader { proxy in
-            List {
-                ForEach(homeNetworkDrives) { drive in
-                    networkDriveLink(drive, grid: false)
-                }
-                ForEach(items) { object in
-                    row(for: object)
-                        .id(object.id)
-                        .onPreviewVisibilityChange { visible in
-                            previewPrefetch.setVisible(object.id, visible)
-                            if visible { visibleItemIDs.insert(object.id) }
-                            else { visibleItemIDs.remove(object.id) }
-                        }
-                        .onDisappear {
-                            previewPrefetch.setVisible(object.id, false)
-                            visibleItemIDs.remove(object.id)
-                        }
+    private func browser(_ items: [DriveObject]) -> some View {
+        let entries = homeNetworkDrives.map(FileBrowserEntry.connection) + items.map(FileBrowserEntry.file)
+        return FileBrowserCollection(entries: entries, grid: gridView, reveal: viewerReveal, refresh: {
+            if area.isFiles { await model.refresh() }
+            else { await model.refreshBackups() }
+            await loadNetworkDrives()
+        }, visibility: { entry, visible in
+            if case .file(let object) = entry { previewPrefetch.setVisible(object.id, visible) }
+        }, swipe: { entry in
+            guard case .file(let object) = entry, !selecting, !itemIsBusy(object) else { return nil }
+            let action = UIContextualAction(style: .destructive, title: L("Delete")) { _, _, done in
+                Task { await model.trash(object) }
+                done(true)
+            }
+            action.image = UIImage(systemName: "trash")
+            return UISwipeActionsConfiguration(actions: [action])
+        }, rowState: { entry in
+            switch entry {
+            case .file(let object):
+                AnyHashable(CellState(selecting: selecting, selected: chosen.contains(object.id),
+                                      busy: itemIsBusy(object), location: isSearching ? searchLocation(for: object) : nil,
+                                      active: scenePhase == .active))
+            case .connection:
+                AnyHashable(CellState(selecting: selecting, busy: networkActions.working,
+                                      canManage: model.identity?.household?.manager == true))
+            case .network:
+                AnyHashable(0)
+            }
+        }) { entry in
+            Group {
+                switch entry {
+                case .file(let object):
+                    if gridView { card(for: object) }
+                    else { row(for: object) }
+                case .connection(let drive):
+                    networkDriveLink(drive, grid: gridView)
+                case .network:
+                    EmptyView()
                 }
             }
-            .listStyle(.plain)
-            .scrollDismissesKeyboard(.interactively)
-            .onChange(of: viewerReturnID) { _, id in
-                guard let id, items.contains(where: { $0.id == id }) else { return }
-                if !visibleItemIDs.contains(id) {
-                    withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo(id, anchor: .center) }
-                }
-                viewerReturnID = nil
-            }
+            .environmentObject(model)
+            .environment(\.scenePhase, scenePhase)
         }
+        .id(gridView)
+    }
+
+    private func itemIsBusy(_ object: DriveObject) -> Bool {
+        model.isChangingFile(object.path, area: area) || openingFile == object.path
     }
 
     private func loadNetworkDrives() async {
@@ -623,17 +601,13 @@ struct FilesView: View {
     }
 
     private func cardControl(for object: DriveObject) -> some View {
-        let busy = model.isChangingFile(object.path, area: area) || openingFile == object.path
+        let busy = itemIsBusy(object)
         // Keep the label's identity, including its loaded thumbnail, while opening.
         return itemControl(for: object, grid: true)
             .allowsHitTesting(!selecting && !busy)
             .overlay(alignment: .bottomTrailing) {
                 if busy { ProgressView().controlSize(.small) }
             }
-    }
-
-    private func cardLabel(for object: DriveObject) -> some View {
-        FileItemLabel(object: object, grid: true, location: isSearching ? searchLocation(for: object) : nil)
     }
 
     @ViewBuilder
@@ -645,12 +619,9 @@ struct FilesView: View {
     }
 
     private func rowControl(for object: DriveObject) -> some View {
-        let busy = model.isChangingFile(object.path, area: area) || openingFile == object.path
+        let busy = itemIsBusy(object)
         return itemControl(for: object, grid: false)
             .allowsHitTesting(!selecting && !busy)
-            .swipeActions(edge: .trailing) {
-                if !selecting && !busy { rowSwipeActions(for: object) }
-            }
             .overlay(alignment: .trailing) {
                 if busy { ProgressView().controlSize(.small) }
             }
@@ -659,13 +630,7 @@ struct FilesView: View {
     /// The label can refresh its thumbnail without replacing the native
     /// control that owns the current touch and long-press menu interaction.
     private func itemControl(for object: DriveObject, grid: Bool) -> some View {
-        HStack(spacing: 12) {
-            FileItemLabel(object: object, grid: grid, location: isSearching ? searchLocation(for: object) : nil)
-            if !grid && object.isFolder {
-                Image(systemName: "chevron.right")
-                    .font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
-            }
-        }
+        FileItemLabel(object: object, grid: grid, location: isSearching ? searchLocation(for: object) : nil)
         .frame(maxWidth: .infinity)
         .contentShape(Rectangle())
         .allowsHitTesting(false)
@@ -677,17 +642,6 @@ struct FilesView: View {
                 if object.isFolder { openingFolder = object }
                 else { open(object) }
             }
-        }
-    }
-
-    private func rowLabel(for object: DriveObject) -> some View {
-        FileItemLabel(object: object, grid: false, location: isSearching ? searchLocation(for: object) : nil)
-    }
-
-    @ViewBuilder
-    private func rowSwipeActions(for object: DriveObject) -> some View {
-        Button(role: .destructive) { Task { await model.trash(object) } } label: {
-            Label(L("Delete"), systemImage: "trash")
         }
     }
 
@@ -1799,19 +1753,19 @@ private struct ImageScreen: View {
             let file: URL
             do {
                 if let cached = await FileCache.shared.completedCopy(of: object) {
-                    file = cached; downloadProgress = 1
+                    file = cached
                 } else {
                     let fallback = await ThumbnailStore.shared.readyCover(for: object)
                     try Task.checkCancellation()
                     cover = fallback
                     guard active else { return }
                     file = try await model.cachedCopy(of: object, progress: { received, total in
-                        guard preparationID == requestID, active else { return }
-                        downloadProgress = total > 0 ? max(downloadProgress ?? 0, min(1, Double(received) / Double(total))) : nil
+                        guard preparationID == requestID, active, !Task.isCancelled else { return }
+                        downloadProgress = total > 0 ? min(1, Double(received) / Double(total)) : nil
                     })
-                    downloadProgress = 1
                 }
                 try Task.checkCancellation()
+                downloadProgress = 1
             } catch {
                 if active && !Task.isCancelled {
                     model.showToast(fallbackCover == nil ? L("This picture could not be loaded from your node.")
@@ -1982,14 +1936,10 @@ private struct VideoPlayerScreen: View {
                 // The cover is a still of the film, not progress: the spinner
                 // sits above it so loading is visible either way.
                 if active && buffering && !failed {
-                    ProgressView().controlSize(.large).tint(.white)
+                    VideoLoadingSpinner()
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .allowsHitTesting(false)
                 }
             }
-        }
-        .overlay(alignment: .bottom) {
-            if active && buffering && !failed { MediaPreparationProgress(progress: 1) }
         }
         .task(id: active) {
             guard active else { return }
@@ -2037,8 +1987,7 @@ private struct VideoPlayerScreen: View {
                     playing = true
                     buffering = false
                 } else {
-                    // Waiting for bytes, not paused by the viewer.
-                    buffering = player.timeControlStatus == .waitingToPlayAtSpecifiedRate
+                    buffering = item.status == .unknown || player.timeControlStatus == .waitingToPlayAtSpecifiedRate
                 }
             }
         }
@@ -2436,34 +2385,12 @@ private struct FileItemLabel: View {
     var location: String?
 
     var body: some View {
-        if grid {
-            VStack(spacing: 6) {
-                FileCover(object: object, size: 104)
-                Text(object.displayName).font(.caption).lineLimit(2, reservesSpace: true)
-                    .multilineTextAlignment(.center).frame(maxWidth: .infinity)
-                if let location {
-                    Text(location).font(.caption2).foregroundStyle(.secondary)
-                        .lineLimit(2, reservesSpace: true).truncationMode(.middle).multilineTextAlignment(.center)
-                }
-            }
-            .frame(maxWidth: .infinity)
-            .contentShape(Rectangle())
-        } else {
-            HStack(spacing: 12) {
-                FileCover(object: object, size: 38)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(object.displayName).lineLimit(1)
-                    if !object.isFolder { Text(size).font(.caption).foregroundStyle(.secondary) }
-                    if let location {
-                        Text(location).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-                    }
-                }
-                Spacer()
-            }.contentShape(Rectangle())
+        FileBrowserLabel(name: object.displayName,
+                         detail: object.isFolder ? nil : ByteCountFormatter.string(fromByteCount: object.size, countStyle: .file),
+                         location: location, isFolder: object.isFolder, grid: grid) { size in
+            FileCover(object: object, size: size)
         }
     }
-
-    private var size: String { ByteCountFormatter.string(fromByteCount: object.size, countStyle: .file) }
 }
 
 /// The picture of a file, or the icon standing in for one.
@@ -2478,6 +2405,7 @@ struct FileCover: View {
 
     @EnvironmentObject private var model: AppModel
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.fileBrowserCellVisible) private var cellVisible
     @State private var cover: UIImage?
     @State private var loadedKey: String?
     @State private var isVisible = false
@@ -2486,6 +2414,7 @@ struct FileCover: View {
     /// smudge, and the icon says more.
     @State private var peek: String?
 
+    private var visibleForLoading: Bool { cellVisible ?? isVisible }
     private var canHaveCover: Bool { object.previewKind == "image" || object.previewKind == "video" }
     private var canPeek: Bool { !object.isBackup && size > 60 && TextPeek.reads(object) }
     private var changing: Bool {
@@ -2501,13 +2430,13 @@ struct FileCover: View {
         // bytes have just arrived is asked for its cover again instead of
         // keeping the film icon until the app is next launched.
         .onPreviewVisibilityChange { isVisible = $0 }
-        .task(id: "\(object.storageKey):\(object.readPath):\(model.mediaGeneration):\(model.mediaViewerPresented):\(changing):\(scenePhase):\(isVisible)") {
+        .task(id: "\(object.storageKey):\(object.readPath):\(model.mediaGeneration):\(model.mediaViewerPresented):\(changing):\(scenePhase):\(visibleForLoading)") {
             if loadedKey != object.storageKey {
                 cover = nil
                 peek = nil
                 loadedKey = object.storageKey
             }
-            guard canHaveCover || canPeek else { return }
+            guard cellVisible != false, canHaveCover || canPeek else { return }
             if canHaveCover, let cached = await ThumbnailStore.shared.cachedPreview(for: object) {
                 cover = cached
                 return
@@ -2515,7 +2444,7 @@ struct FileCover: View {
             guard cover == nil, peek == nil else { return }
             // A pending rename/trash entry may not yet exist on the node.
             // Retry when it settles instead of caching a premature read error.
-            guard !changing, scenePhase == .active, isVisible else { return }
+            guard !changing, scenePhase == .active, visibleForLoading else { return }
             // Do not start uncached work for cards flashed past during a flick.
             do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
             if canHaveCover {

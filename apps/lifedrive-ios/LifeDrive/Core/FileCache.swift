@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// Files kept on disk after they have been read once.
 ///
@@ -40,10 +41,13 @@ actor FileCache {
         }
         try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(),
                                                 withIntermediateDirectories: true)
-        if let progress { await progress(0, object.size) }
-        let observer = progress.map { FileDownloadObserver(size: object.size, progress: $0) }
         let (downloaded, response) = try await NodeConnection.shared.request(node: nodeID, readOnly: true) {
-            try await HouseholdStore.transport(for: remote).download(for: URLRequest(url: remote, cachePolicy: .reloadIgnoringLocalCacheData), delegate: observer)
+            let request = URLRequest(url: remote, cachePolicy: .reloadIgnoringLocalCacheData)
+            let session = HouseholdStore.transport(for: remote)
+            if let progress {
+                return try await Self.download(request, using: session, size: object.size, progress: progress)
+            }
+            return try await session.download(for: request)
         }
         defer { try? FileManager.default.removeItem(at: downloaded) }
         try Task.checkCancellation()
@@ -57,6 +61,48 @@ actor FileCache {
         touch(destination)
         prune(bytes: object.size)
         return destination
+    }
+
+    /// Read the live byte counts from the same task that writes the file.
+    private static func download(_ request: URLRequest, using session: URLSession, size: Int64,
+                                 progress: @escaping @MainActor @Sendable (Int64, Int64) -> Void) async throws -> (URL, URLResponse) {
+        let active = OSAllocatedUnfairLock<URLSessionDownloadTask?>(initialState: nil)
+        await progress(0, size)
+        let updates = Task {
+            var lastReceived: Int64 = 0
+            while !Task.isCancelled {
+                if let task = active.withLock({ $0 }) {
+                    let received = task.countOfBytesReceived
+                    if received > lastReceived {
+                        lastReceived = received
+                        await progress(received, size > 0 ? size : task.countOfBytesExpectedToReceive)
+                    }
+                }
+                try await Task.sleep(for: .milliseconds(80))
+            }
+        }
+        defer { updates.cancel() }
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                let task = session.downloadTask(with: request) { location, response, error in
+                    do {
+                        if let error { throw error }
+                        guard let location, let response else { throw URLError(.badServerResponse) }
+                        // URLSession removes its temporary file when this callback returns.
+                        let saved = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+                        try FileManager.default.moveItem(at: location, to: saved)
+                        continuation.resume(returning: (saved, response))
+                    } catch {
+                        continuation.resume(throwing: error)
+                    }
+                }
+                active.withLock { $0 = task }
+                if Task.isCancelled { task.cancel() }
+                task.resume()
+            }
+        } onCancel: {
+            active.withLock { $0 }?.cancel()
+        }
     }
 
     /// Downloads for Photos and Files have a separate lifetime from this cache:
@@ -216,25 +262,4 @@ actor FileCache {
             at: root, includingPropertiesForKeys: nil, options: .skipsHiddenFiles) else { return 0 }
         return entries.reduce(0) { $0 + directorySize($1) }
     }
-}
-
-/// Observe the existing download task without replacing its session or TLS policy.
-private final class FileDownloadObserver: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
-    private let size: Int64
-    private let progress: @MainActor @Sendable (Int64, Int64) -> Void
-    private let lock = NSLock()
-    private var lastUpdate: TimeInterval = 0
-    init(size: Int64, progress: @escaping @MainActor @Sendable (Int64, Int64) -> Void) {
-        self.size = size; self.progress = progress
-    }
-    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64,
-                    totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
-        let total = size > 0 ? size : totalBytesExpectedToWrite
-        let now = Date.timeIntervalSinceReferenceDate
-        lock.lock()
-        if now - lastUpdate < 0.08 && (total <= 0 || totalBytesWritten < total) { lock.unlock(); return }
-        lastUpdate = now; lock.unlock()
-        Task { @MainActor [progress] in progress(totalBytesWritten, total) }
-    }
-    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {}
 }

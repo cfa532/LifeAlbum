@@ -1015,6 +1015,8 @@ private struct ChatAttachmentViewer: View {
                 }
                 else if let failure {
                     VStack(spacing:16){Text(failure);Button(L("Retry")){reload+=1}}.padding()
+                } else if shown.kind == "video" {
+                    Color.clear.overlay { VideoLoadingSpinner(color: .primary) }
                 } else {
                     Color.clear.overlay(alignment: .bottom) {
                         MediaPreparationProgress(progress: shown.size > 0 ? Double(received) / Double(shown.size) : nil)

@@ -563,6 +563,7 @@ private fun Modifier.swipeDownToDismiss(enabled: () -> Boolean, onDrag: (Offset)
             } else {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     cover?.let { Image(it.asImageBitmap(), item.name, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+                    if (active && item.mime.startsWith("video/")) VideoLoadingSpinner()
                 }
             }
             file == null && cover != null -> ZoomableImage(item, cover!!, zoom, onLongClick)
@@ -604,6 +605,11 @@ private fun Modifier.swipeDownToDismiss(enabled: () -> Boolean, onDrag: (Offset)
         if (progress >= 1f) LinearProgressIndicator(modifier = Modifier.fillMaxWidth().height(3.dp), color = Color.White, trackColor = Color.White.copy(alpha = 0.2f))
         else LinearProgressIndicator(progress = { progress.coerceIn(0f,1f) }, modifier = Modifier.fillMaxWidth().height(3.dp), color = Color.White, trackColor = Color.White.copy(alpha = 0.2f))
     }
+}
+
+@Composable internal fun VideoLoadingSpinner(color: Color = Color.White) {
+    val label = L("Loading video")
+    CircularProgressIndicator(Modifier.size(36.dp).semantics { contentDescription = label }, color = color)
 }
 
 private data class PreparedMedia(val file: File, val bitmap: Bitmap?)
@@ -811,9 +817,11 @@ internal fun decodeGalleryImage(file: File): Bitmap? {
         })
         val p = player
         if (visible && p != null && duration > 0) {
-            IconButton(onClick = { if (playing) p.pause() else p.start(); playing = !playing; touched++ },
-                Modifier.align(Alignment.Center).size(72.dp).background(Color.Black.copy(alpha = 0.45f), CircleShape)) {
-                Icon(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (playing) L("Pause") else L("Play"), Modifier.size(44.dp), tint = Color.White)
+            if (!preparing || !item.mime.startsWith("video/")) {
+                IconButton(onClick = { if (playing) p.pause() else p.start(); playing = !playing; touched++ },
+                    Modifier.align(Alignment.Center).size(72.dp).background(Color.Black.copy(alpha = 0.45f), CircleShape)) {
+                    Icon(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (playing) L("Pause") else L("Play"), Modifier.size(44.dp), tint = Color.White)
+                }
             }
             Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color.Black.copy(alpha = 0.45f)).navigationBarsPadding().padding(horizontal = 16.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically) {
@@ -824,7 +832,7 @@ internal fun decodeGalleryImage(file: File): Bitmap? {
                 Text(clock(duration), color = Color.White, style = MaterialTheme.typography.labelMedium)
             }
         }
-        if(preparing) MediaPreparationProgress(1f, Modifier.align(Alignment.BottomCenter))
+        if (preparing && !item.mime.startsWith("video/")) MediaPreparationProgress(1f, Modifier.align(Alignment.BottomCenter))
     }
 }
 private fun clock(ms: Int) = (ms / 1000).let { if (it >= 3600) "%d:%02d:%02d".format(it / 3600, it / 60 % 60, it % 60) else "%d:%02d".format(it / 60, it % 60) }
@@ -910,7 +918,12 @@ private class StreamPlayer(context: Context, model: AppModel, item: DriveObject,
                         player.prepareAsync()
                     }
                 }
-                catch (e: Exception) { failure(e.message ?: L("Playback could not start")) }
+                catch (e: Exception) {
+                    preparing = false
+                    wantsPlayback = false
+                    updateSpinner()
+                    failure(e.message ?: L("Playback could not start"))
+                }
             }
             override fun onSurfaceTextureSizeChanged(texture: SurfaceTexture, width: Int, height: Int) { }
             override fun onSurfaceTextureUpdated(texture: SurfaceTexture) { }

@@ -1,6 +1,15 @@
 import AVKit
 import SwiftUI
 
+struct VideoLoadingSpinner: View {
+    var color: Color = .white
+    var body: some View {
+        ProgressView().controlSize(.large).tint(color)
+            .accessibilityLabel(L("Loading video"))
+            .allowsHitTesting(false)
+    }
+}
+
 /// Byte progress becomes an activity indicator while the complete image decodes.
 struct MediaPreparationProgress: View {
     let progress: Double?
@@ -17,10 +26,12 @@ struct NetworkEntryThumbnail: View {
     @ObservedObject var store: NetworkPreviewStore
     var size: CGFloat = 38
     @State private var image: UIImage?
+    @Environment(\.fileBrowserCellVisible) private var cellVisible
     var body: some View {
         FileCoverArtwork(cover: image, kind: source.entry.folder ? "folder" : source.entry.isImage ? "image" : source.entry.isVideo ? "video" : source.entry.isAudio ? "audio" : source.entry.contentType.conforms(to: .pdf) ? "pdf" : "file", size: size)
         .accessibilityHidden(true)
-        .task(id: "\(source.cacheKey):\(store.revision)") {
+        .task(id: "\(source.cacheKey):\(store.revision):\(cellVisible ?? true)") {
+            guard cellVisible != false else { return }
             guard !source.entry.folder else { image = nil; return }
             image = await store.preview(source)
         }
@@ -117,8 +128,11 @@ private struct NetworkStreamingVideo: View {
             }
             if !error.isEmpty { Text(error).foregroundStyle(.white).multilineTextAlignment(.center).padding().background(.black.opacity(0.8)) }
         }
+        .overlay {
+            if source.entry.isVideo && active && loading && error.isEmpty { VideoLoadingSpinner() }
+        }
         .overlay(alignment: .bottom) {
-            if active && loading && error.isEmpty { MediaPreparationProgress(progress: 1) }
+            if source.entry.isAudio && active && loading && error.isEmpty { MediaPreparationProgress(progress: 1) }
         }
         .task(id: active) {
             guard active else { return }
@@ -154,7 +168,7 @@ private struct NetworkStreamingVideo: View {
                     return
                 }
                 if current.timeControlStatus == .playing { playing = true }
-                loading = current.timeControlStatus == .waitingToPlayAtSpecifiedRate
+                loading = item.status == .unknown || current.timeControlStatus == .waitingToPlayAtSpecifiedRate
             }
         }
         .onChange(of: active) { _, active in if !active { player?.pause() } }

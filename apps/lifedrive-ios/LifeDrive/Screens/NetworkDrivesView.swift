@@ -56,7 +56,7 @@ struct NetworkDrivesView: View {
     @State private var progress = ""
     @State private var media: MediaGallerySession?
     @State private var viewerSelectionID: String?
-    @State private var viewerReturnID: String?
+    @State private var viewerReveal: FileBrowserReveal?
     @State private var viewerDownload: NetworkMediaSource?
     @State private var viewerShare: NetworkShareTarget?
     @State private var viewerCopy: NetworkShareTarget?
@@ -198,10 +198,10 @@ struct NetworkDrivesView: View {
         }
         .onChange(of: model.identity?.cacheIdentity) { _, _ in
             refreshTask?.cancel(); refreshID = UUID(); refreshing = false; hasListing = false
-            operation?.cancel(); drives = []; entries = []; selected = nil; canManage = false; preview = nil; media = nil; viewerDownload = nil; viewerShare = nil; viewerCopy = nil; sharing = nil; copying = nil; viewerSelectionID = nil; viewerReturnID = nil; previews.clear(); cleanTemporary()
+            operation?.cancel(); drives = []; entries = []; selected = nil; canManage = false; preview = nil; media = nil; viewerDownload = nil; viewerShare = nil; viewerCopy = nil; sharing = nil; copying = nil; viewerSelectionID = nil; viewerReveal = nil; previews.clear(); cleanTemporary()
         }
         .fullScreenCover(item: $media, onDismiss: {
-            viewerReturnID = viewerSelectionID
+            viewerReveal = viewerSelectionID.map { FileBrowserReveal(id: $0) }
             viewerSelectionID = nil
             if let target = viewerCopy {
                 viewerCopy = nil
@@ -244,27 +244,19 @@ struct NetworkDrivesView: View {
 
     @ViewBuilder
     private func folderContents(_ drive: NetworkDrive) -> some View {
-        ScrollViewReader { scroll in
-            Group {
-                if entries.isEmpty && hasListing && !busy && error.isEmpty {
-                    ContentUnavailableView(L("Nothing here yet"), systemImage: "tray")
-                } else if gridView {
-                    ScrollView {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 14, alignment: .top)], spacing: 16) {
-                            ForEach(sortedEntries) { entry in entryButton(entry, drive: drive, grid: true).id(entry.id) }
-                        }
-                        .padding(.horizontal, 16).padding(.bottom, 24)
-                    }
-                } else {
-                    List(sortedEntries) { entry in entryButton(entry, drive: drive, grid: false).id(entry.id) }
-                        .listStyle(.plain)
+        if entries.isEmpty && hasListing && !busy && error.isEmpty {
+            ContentUnavailableView(L("Nothing here yet"), systemImage: "tray")
+        } else {
+            FileBrowserCollection(entries: sortedEntries.map(FileBrowserEntry.network), grid: gridView,
+                                  reveal: viewerReveal, refresh: { await load() },
+                                  rowState: { _ in AnyHashable(busy) }) { item in
+                if case .network(let entry) = item {
+                    entryButton(entry, drive: drive, grid: gridView)
+                        .disabled(busy)
+                        .allowsHitTesting(!busy)
                 }
             }
-            .onChange(of: viewerReturnID) { _, id in
-                guard let id, entries.contains(where: { $0.id == id }) else { return }
-                scroll.scrollTo(id, anchor: .center)
-                viewerReturnID = nil
-            }
+            .id(gridView)
         }
     }
 
@@ -288,41 +280,18 @@ struct NetworkDrivesView: View {
     }
 
     private func entryButton(_ entry: NetworkEntry, drive: NetworkDrive, grid: Bool) -> some View {
-        Button {
-            if entry.folder { navigate(to: entry.path) }
-            else if entry.isImage || entry.isVideo || entry.isAudio {
-                guard let initial = mediaSource(entry, drive: drive) else { return }
-                let sources = sortedEntries.filter { !$0.folder && ($0.isImage || $0.isVideo || $0.isAudio) }
-                    .compactMap { mediaSource($0, drive: drive) }
-                media = MediaGallerySession(initial: initial, items: sources, previews: previews)
-            }
-            else { perform { await download(entry, from: drive) } }
-        } label: {
-            if grid {
-                VStack(spacing: 6) {
-                    entryCover(entry, drive: drive, size: 104)
-                    Text(entry.name).font(.caption).lineLimit(2, reservesSpace: true)
-                        .multilineTextAlignment(.center).frame(maxWidth: .infinity)
-                }
-                .frame(maxWidth: .infinity).contentShape(Rectangle())
-            } else {
-                HStack(spacing: 12) {
-                    entryCover(entry, drive: drive, size: 38)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(entry.name).lineLimit(1)
-                        if !entry.folder { Text(ByteCountFormatter.string(fromByteCount: entry.size, countStyle: .file)).font(.caption).foregroundStyle(.secondary) }
-                    }
-                    Spacer()
-                    if entry.folder { Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary) }
-                }
-                .frame(maxWidth: .infinity).contentShape(Rectangle())
-            }
+        FileBrowserLabel(name: entry.name,
+                         detail: entry.folder ? nil : ByteCountFormatter.string(fromByteCount: entry.size, countStyle: .file),
+                         isFolder: entry.folder, grid: grid) { size in
+            entryCover(entry, drive: drive, size: size)
         }
-        .buttonStyle(.plain)
+        .frame(maxWidth: .infinity)
+        .contentShape(Rectangle())
         .allowsHitTesting(false)
         .overlay {
             FileItemPressSurface(itemID: drive.id + ":" + entry.id, name: entry.name,
-                                 isFolder: entry.folder, actions: entryActions(entry, drive: drive)) {
+                                 isFolder: entry.folder, actions: busy ? [] : entryActions(entry, drive: drive)) {
+                guard !busy else { return }
                 if entry.folder { navigate(to: entry.path) }
                 else if let initial = mediaSource(entry, drive: drive) {
                     let sources = sortedEntries.compactMap { mediaSource($0, drive: drive) }

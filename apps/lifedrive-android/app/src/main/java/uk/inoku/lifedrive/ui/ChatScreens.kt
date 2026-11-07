@@ -49,6 +49,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.viewinterop.AndroidView
 import android.content.Intent
 import android.content.ClipData
+import android.media.MediaPlayer
 import android.net.Uri
 import android.widget.VideoView
 import android.widget.MediaController
@@ -702,6 +703,10 @@ private fun chatAttachmentBitmap(file:File,pixels:Int):Bitmap? {
                 })
                 when{
                     failure!=null->Column(Modifier.padding(24.dp)){Text(failure!!);TextButton(onClick={retry++}){Text(L("Retry"))}}
+                    file == null && shown.kind == "video" ->
+                        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            VideoLoadingSpinner(MaterialTheme.colorScheme.primary)
+                        }
                     file==null->Column(Modifier.weight(1f).fillMaxWidth().padding(32.dp),verticalArrangement=Arrangement.Center,horizontalAlignment=Alignment.CenterHorizontally){
                         LinearProgressIndicator(progress={if(shown.size==0L)0f else (received.toDouble()/shown.size).toFloat()})
                         Text(L("Downloading…"))
@@ -709,12 +714,35 @@ private fun chatAttachmentBitmap(file:File,pixels:Int):Bitmap? {
                     }
                     bitmap!=null->Image(bitmap!!.asImageBitmap(),attachment.userName,Modifier.weight(1f).fillMaxWidth(),contentScale=ContentScale.Fit)
                     shown.kind=="video"->{
-                        var video:VideoView? by remember{mutableStateOf(null)}
-                        AndroidView(factory={ctx->VideoView(ctx).also{view->
-                            video=view;view.setMediaController(MediaController(ctx).also{it.setAnchorView(view)})
-                            view.setVideoURI(Uri.fromFile(file));view.setOnPreparedListener{view.start()}
-                        }},modifier=Modifier.weight(1f).fillMaxWidth())
-                        DisposableEffect(Unit){onDispose{video?.stopPlayback()}}
+                        var waiting by remember { mutableStateOf(true) }
+                        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            AndroidView(
+                                factory = { context ->
+                                    VideoView(context).apply {
+                                        setMediaController(MediaController(context).also { it.setAnchorView(this) })
+                                        setOnPreparedListener {
+                                            waiting = false
+                                            start()
+                                        }
+                                        setOnInfoListener { _, event, _ ->
+                                            when (event) {
+                                                MediaPlayer.MEDIA_INFO_BUFFERING_START -> waiting = true
+                                                MediaPlayer.MEDIA_INFO_BUFFERING_END -> waiting = false
+                                            }
+                                            false
+                                        }
+                                        setOnErrorListener { _, _, _ ->
+                                            failure = L("This media could not be played.")
+                                            true
+                                        }
+                                        setVideoURI(Uri.fromFile(file))
+                                    }
+                                },
+                                modifier = Modifier.fillMaxSize(),
+                                onRelease = { it.stopPlayback() }
+                            )
+                            if (waiting) VideoLoadingSpinner(MaterialTheme.colorScheme.primary)
+                        }
                     }
                     else->Column(Modifier.padding(24.dp),verticalArrangement=Arrangement.spacedBy(16.dp)){
                         Icon(Icons.Outlined.Description,null,Modifier.size(48.dp));Text(shown.displayName)

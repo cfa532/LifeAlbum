@@ -117,6 +117,10 @@ func (s *service) stagedUpload(u *user, d *device, area string, r request) (any,
 			return nil, errors.New("device access revoked")
 		}
 		target := joinPath(parent, name)
+		chatVersion := parseInt64(r.Values["chat_revision"], 0)
+		if archive := archiveForUpload(area, target); archive != "" && chatVersion != chatRevision(u, archive) {
+			return nil, errors.New("chat history was deleted; refresh the backup before uploading again")
+		}
 		token := r.Values["upload_token"]
 		if len(token) > 256 {
 			return nil, errors.New("invalid upload token")
@@ -165,7 +169,7 @@ func (s *service) stagedUpload(u *user, d *device, area string, r request) (any,
 		if err != nil {
 			return nil, err
 		}
-		a := upload{UploadToken: token, ContentGeneration: u.ContentGeneration, UserID: u.ID, DeviceID: d.ID, Area: area, Target: target, TargetParentID: parentID, ExpectedCID: r.Values["expected_content_id"], Size: size, Local: true, Expires: now() + uploadIdleSeconds(area)}
+		a := upload{ChatRevision: chatVersion, UploadToken: token, ContentGeneration: u.ContentGeneration, UserID: u.ID, DeviceID: d.ID, Area: area, Target: target, TargetParentID: parentID, ExpectedCID: r.Values["expected_content_id"], Size: size, Local: true, Expires: now() + uploadIdleSeconds(area)}
 		s.uploads[id] = a
 		if err := s.saveUploads(); err != nil {
 			return nil, err
@@ -185,6 +189,9 @@ func (s *service) stagedUpload(u *user, d *device, area string, r request) (any,
 	}
 	if !ok || !a.Local || a.UserID != u.ID || a.DeviceID != d.ID || a.Area != area || (!a.Accepted && a.Expires < now()) {
 		return nil, errors.New("upload expired or belongs to another device")
+	}
+	if r.Op != "upload_abort" && !currentChatUpload(u, a) {
+		return nil, errors.New("chat history was deleted; refresh the backup before uploading again")
 	}
 	switch r.Op {
 	case "upload_write":
@@ -428,7 +435,7 @@ func (s *service) stagedRead(uid, area, op string, values map[string]string) (ma
 		if !candidate.Local || !candidate.Accepted || candidate.Failed != "" || candidate.UserID != uid || candidate.Area != area || candidate.Target != path {
 			continue
 		}
-		if owner := s.state.Users[uid]; owner == nil || candidate.ContentGeneration != owner.ContentGeneration {
+		if owner := s.state.Users[uid]; owner == nil || candidate.ContentGeneration != owner.ContentGeneration || !currentChatUpload(owner, candidate) {
 			continue
 		}
 		modified := int64(0)

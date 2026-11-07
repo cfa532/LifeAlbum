@@ -37,12 +37,13 @@ type mediaJournal struct {
 // computer. Source cleanup never drops an already-captured attachment. A plan
 // against the receiver's actual catalog skips packs it already holds.
 type MediaArchive struct {
-	root    string
-	key     []byte
-	journal mediaJournal
-	buffer  bytes.Buffer
-	pending []*archive.AttachmentPart
-	unlock  func() error
+	DeletionCutoffs map[string]int64
+	root            string
+	key             []byte
+	journal         mediaJournal
+	buffer          bytes.Buffer
+	pending         []*archive.AttachmentPart
+	unlock          func() error
 }
 
 func OpenMediaArchive(root string, key []byte) (*MediaArchive, error) {
@@ -102,6 +103,7 @@ func (m *MediaArchive) AddFile(source, path, name, kind, format, conversation st
 	}
 	if old, ok := m.journal.Sources[source]; ok && old.Size == info.Size() && old.Modified == info.ModTime().UnixNano() {
 		if item := m.journal.Items[old.ID]; item != nil {
+			linkConversation(item, conversation)
 			return item, nil
 		}
 	}
@@ -129,6 +131,7 @@ func (m *MediaArchive) AddBytes(source string, data []byte, name, kind, format, 
 	digest := sha256.Sum256(data)
 	checksum := hex.EncodeToString(digest[:])
 	if old := m.Existing(source); old != nil && old.SHA256 == checksum {
+		linkConversation(old, conversation)
 		return old, nil
 	}
 	item, err := m.add(source, bytes.NewReader(data), name, kind, format, conversation, when)
@@ -136,6 +139,25 @@ func (m *MediaArchive) AddBytes(source string, data []byte, name, kind, format, 
 		m.journal.Sources[source] = mediaSource{Size: int64(len(data)), ID: item.ID}
 	}
 	return item, err
+}
+
+func linkConversation(item *archive.Attachment, id string) {
+	if id == "" {
+		return
+	}
+	if item.ConversationID == "" {
+		item.ConversationID = id
+		return
+	}
+	if item.ConversationID == id {
+		return
+	}
+	for _, known := range item.ConversationIDs {
+		if known == id {
+			return
+		}
+	}
+	item.ConversationIDs = append(item.ConversationIDs, id)
 }
 
 func (m *MediaArchive) add(source string, reader io.Reader, name, kind, format, conversation string, when time.Time) (*archive.Attachment, error) {
@@ -241,12 +263,15 @@ func (m *MediaArchive) Catalog() []*archive.Attachment {
 
 // AddToManifest hard-links ciphertext into a staging bundle; originals, image
 // keys, and the plaintext source journal never leave this computer.
-func (m *MediaArchive) AddToManifest(out string, manifest *Manifest) error {
+func (m *MediaArchive) AddToManifest(out string, manifest *Manifest, only ...map[string]bool) error {
 	if err := os.MkdirAll(filepath.Join(out, "media"), 0700); err != nil {
 		return err
 	}
 	names := make([]string, 0, len(m.journal.Packs))
 	for name := range m.journal.Packs {
+		if len(only) > 0 && !only[0][name] {
+			continue
+		}
 		names = append(names, name)
 	}
 	sort.Strings(names)
@@ -285,6 +310,15 @@ func (m *MediaArchive) Stage(out string, manifest *Manifest) error {
 		return err
 	}
 	items := m.Catalog()
+	if len(manifest.DeletionCutoffs) > 0 {
+		kept := items[:0]
+		for _, item := range items {
+			if attachmentAllowed(item, manifest.DeletionCutoffs) {
+				kept = append(kept, item)
+			}
+		}
+		items = kept
+	}
 	plain, err := json.Marshal(map[string]any{"version": 1, "attachments": items})
 	if err != nil {
 		return err
@@ -303,5 +337,23 @@ func (m *MediaArchive) Stage(out string, manifest *Manifest) error {
 			manifest.AttachmentBytes += item.Size
 		}
 	}
-	return m.AddToManifest(out, manifest)
+	used := map[string]bool{}
+	var add func(*archive.Attachment)
+	add = func(item *archive.Attachment) {
+		if item == nil {
+			return
+		}
+		for _, part := range item.Parts {
+			used[part.File] = true
+		}
+		add(item.Preview)
+	}
+	for _, item := range items {
+		add(item)
+	}
+	return m.AddToManifest(out, manifest, used)
+}
+
+func (m *MediaArchive) AllowsChatMessage(id string, when time.Time) bool {
+	return m.DeletionCutoffs[id] == 0 || when.Unix() > m.DeletionCutoffs[id]
 }

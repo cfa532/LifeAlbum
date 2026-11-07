@@ -198,7 +198,12 @@ func run() error {
 		defer gate.Unlock()
 		return chatarchive.ReadCiphertext(client, app, account, file)
 	}
-	server := &http.Server{Addr: cfg.Addr, Handler: transport.Handler(secret, cfg.Tmp, 10<<30, nil, chat, control, transport.Hooks{Plan: planner, Fetch: fetcher}), ReadHeaderTimeout: 15 * time.Second, IdleTimeout: 120 * time.Second}
+	deletions := func(app, account string) (any, error) {
+		gate.Lock()
+		defer gate.Unlock()
+		return chatarchive.ReadDeletions(client, app, account)
+	}
+	server := &http.Server{Addr: cfg.Addr, Handler: transport.Handler(secret, cfg.Tmp, 10<<30, nil, chat, control, transport.Hooks{Plan: planner, Fetch: fetcher, Deletions: deletions}), ReadHeaderTimeout: 15 * time.Second, IdleTimeout: 120 * time.Second}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	if *parent {

@@ -71,9 +71,10 @@ func (d *Device) key() (ed25519.PrivateKey, error) {
 
 // Client sends signed requests as one device.
 type Client struct {
-	Device     *Device
-	generation string // content_generation, learned from content.state
-	http       *http.Client
+	ChatRevision int64 // capture's deletion revision, checked again when staged bytes commit
+	Device       *Device
+	generation   string // content_generation, learned from content.state
+	http         *http.Client
 }
 
 func NewClient(d *Device) *Client {

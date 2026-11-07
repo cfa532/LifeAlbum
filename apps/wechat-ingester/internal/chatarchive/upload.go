@@ -2,6 +2,7 @@ package chatarchive
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -102,9 +103,15 @@ func Plan(c *lifedrive.Client, m *Manifest, tagsPath string) ([]string, error) {
 	if err := c.Open(); err != nil {
 		return nil, err
 	}
+	if err := checkDeletions(c, m); err != nil {
+		return nil, err
+	}
 	root := path.Join(c.Device.SyncRoot, m.App, m.Account)
 	existing, err := listCIDs(c, root)
 	if err != nil {
+		return nil, err
+	}
+	if err = checkArchiveKey(c, m, existing); err != nil {
 		return nil, err
 	}
 	tags := map[string]string{}
@@ -139,9 +146,28 @@ func Upload(c *lifedrive.Client, dir string, m *Manifest, tagsPath string) (Uplo
 	if err := c.Open(); err != nil {
 		return res, err
 	}
+	if err := checkDeletions(c, m); err != nil {
+		return res, err
+	}
 	root := path.Join(c.Device.SyncRoot, m.App, m.Account)
 	existing, err := listCIDs(c, root)
 	if err != nil {
+		return res, err
+	}
+	if m.KeyFingerprint == "" {
+		for _, f := range m.Files {
+			if f.Path == "key.json" {
+				data, e := os.ReadFile(filepath.Join(dir, "key.json"))
+				if e != nil {
+					return res, e
+				}
+				sum := sha256.Sum256(data)
+				m.KeyFingerprint = hex.EncodeToString(sum[:])
+				break
+			}
+		}
+	}
+	if err = checkArchiveKey(c, m, existing); err != nil {
 		return res, err
 	}
 	tags := map[string]string{}
@@ -314,7 +340,7 @@ func uploadFile(c *lifedrive.Client, target string, data []byte, expected string
 	}
 	size := fmt.Sprint(len(data))
 	begun, err := c.Backup("upload_begin", map[string]string{"parent_path": path.Dir(target), "name": path.Base(target),
-		"size": size, "upload_token": hex.EncodeToString(token), "expected_content_id": expected, "node_staging": "1"}, nil)
+		"size": size, "upload_token": hex.EncodeToString(token), "expected_content_id": expected, "node_staging": "1", "chat_revision": fmt.Sprint(c.ChatRevision)}, nil)
 	if err != nil {
 		return err
 	}

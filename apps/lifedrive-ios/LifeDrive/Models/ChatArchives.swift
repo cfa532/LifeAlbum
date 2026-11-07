@@ -204,7 +204,9 @@ enum ChatArchives {
             avatarData=try await open(object,name:file,key:key,with:client,version:reference.avatars_tag)
         }
         let images=avatarData
-        return try await Task.detached(priority:.userInitiated){try summaries(from:data,archive:archive,avatarData:images)}.value
+        let cutoffs=try await ChatDeletions.read(archive.path,client:client)
+        let rows=try await Task.detached(priority:.userInitiated){try summaries(from:data,archive:archive,avatarData:images)}.value
+        return rows.filter {row in let cutoff=cutoffs[row.id] ?? 0;return cutoff==0 || (row.lastTime?.timeIntervalSince1970 ?? 0)>Double(cutoff)}
     }
 
     static func summaries(from data: Data, archive: ChatArchive,avatarData:Data?=nil) throws -> [ChatSummary] {
@@ -311,6 +313,7 @@ final class ChatAttachment: Codable, Hashable, @unchecked Sendable, Identifiable
     let parts: [ChatAttachmentPart]
     let conversation_id: String?
     let conversation_ids: [String]?
+	let conversation_times: [String:Int64]?
     let time: String?
     let preview: ChatAttachment?
     /// Decoded photos are the normal user-facing files. Raw WeChat containers
@@ -525,4 +528,45 @@ enum ChatKeyStore {
     }
 
     static func forget() { SecItemDelete([kSecClass: kSecClassGenericPassword, kSecAttrService: service] as CFDictionary) }
+}
+
+/// Account-wide deletion times; message keys and plaintext never leave the phone.
+enum ChatDeletions {
+    private static func key(_ archive:String)->String {HouseholdStore.cacheKey("chat-deletions:"+archive)}
+    static func cached(_ archive:String)->[String:Int64] {
+        (UserDefaults.standard.dictionary(forKey:key(archive)) ?? [:]).compactMapValues {($0 as? NSNumber)?.int64Value}
+    }
+    static func allows(_ archive:String,_ id:String,_ time:Date?)->Bool {
+        let cutoff=cached(archive)[id] ?? 0
+        return cutoff==0 || (time?.timeIntervalSince1970 ?? 0)>Double(cutoff)
+    }
+    static func read(_ archive:String,client:DriveClient) async throws->[String:Int64] {
+        guard archive.split(separator:"/").dropFirst().first=="WeChat" else{return [:]}
+        let scope=key(archive)
+        do {
+            let result=try await client.householdCall("chat.deletions",["archive":archive,"storage_area":"backups"])
+            guard scope==key(archive) else{throw CancellationError()}
+            let cutoffs=(result["cutoffs"]?.mapValue ?? [:]).compactMapValues{$0.intValue}
+            UserDefaults.standard.set(cutoffs,forKey:scope)
+            return cutoffs
+        }catch {
+            if error.localizedDescription.contains("not available in household mode"){return [:]}
+            throw error
+        }
+    }
+    static func delete(_ chat:ChatSummary,client:DriveClient) async throws {
+        let scope=key(chat.archive.path)
+        let result=try await client.householdCall("chat.delete",["archive":chat.archive.path,"chat_id":chat.id,"storage_area":"backups","operation_id":UUID().uuidString])
+        guard scope==key(chat.archive.path),let cutoff=result["cutoff"]?.intValue else{throw CancellationError()}
+        var values=cached(chat.archive.path);values[chat.id]=max(values[chat.id] ?? 0,cutoff)
+        UserDefaults.standard.set(values,forKey:scope)
+    }
+    static func allows(_ attachment:ChatAttachment,archive:String,conversation:String?=nil)->Bool {
+        let cutoffs=cached(archive)
+        let ids=conversation.map{[$0]} ?? ([attachment.conversation_id ?? ""]+(attachment.conversation_ids ?? []))
+        return ids.filter{!$0.isEmpty}.isEmpty || ids.contains {id in
+            let cutoff=cutoffs[id] ?? 0
+            return cutoff==0 || Double(attachment.conversation_times?[id] ?? 0)>Double(cutoff)
+        }
+    }
 }

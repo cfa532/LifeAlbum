@@ -304,10 +304,12 @@
 "Decrease limit by 1 GB" = "Decrease limit by 1 GB";
 "Delete" = "Delete";
 "Delete Connection" = "Delete Connection";
+"Delete backed-up chat?" = "Delete backed-up chat?";
 "Delete connection?" = "Delete connection?";
 "Delete for good" = "Delete for good";
 "Delete forever" = "Delete forever";
 "Delete permanently" = "Delete permanently";
+"Delete the existing backup of “{0}”? It will be removed from all devices of this LePan account. Future backups will include only new messages. The original chat in WeChat is unchanged." = "Delete the existing backup of “{0}”? It will be removed from all devices of this LePan account. Future backups will include only new messages. The original chat in WeChat is unchanged.";
 "Delete this backup folder?" = "Delete this backup folder?";
 "Delete your data" = "Delete your data";
 "Delete {0} item{1}" = "Delete {0} item{1}";
@@ -1058,7 +1060,7 @@
 "Sharing" = "Share & receive";
 "Show LifeDrive in Apple Files" = "Show LePan in Apple Files";
 "Show LifeDrive in Files" = "Show LePan in Files";
-"Show WeChat in Synced and add setup guides to Files. Backup stays off until you enable it in Synced." = "Show WeChat in Synced and add setup guides to Files. Backup stays off until you enable it in Synced.";
+"Show WeChat in Synced and add setup guides to Files. Backup stays off until you enable it in Synced." = "Show WeChat in Synced and add setup guides to Files. Use Synced to control backup for all devices of this LePan account.";
 "Show a new browser code." = "Show a new browser code.";
 "Show a new code" = "Show a new code";
 "Show the code" = "Show the code";

@@ -1,5 +1,55 @@
 # wechat-ingester
 
+## Guided Mac installation
+
+Open the signed **WeChat Backup.app**. It installs itself at the stable user
+Applications path, then asks for the WeChat app/account, a backup name, access
+file if needed, backup password, and LePan connection. It discovers WeChat and
+WeChat2 separately from their bundle identifiers and uses their separate data
+containers. Reusing an existing connection supports two WeChat accounts for the
+same LePan user without another receiver or phone enrollment.
+
+Each profile has private configuration, keys, encryption state, and a separate
+capture launch agent under `~/.config/lepan-wechat/profiles/<id>/`. A shared
+connection has one tunnel, not one competing tunnel per profile. Existing Mac
+shell configuration is imported as literal data, never executed. Importing the
+original account preserves its password and state; an active legacy capture is
+not interrupted. Setup may be completed with the new profile paused. Neither
+setup nor Resume turns on the account-wide phone switch. Native visibility is
+local to each phone and does not reset that shared setting.
+
+The user still grants macOS access, prepares/imports the local WeChat keys, and
+establishes SSH host trust and sign-in. Setup does not change SIP or acquire keys.
+New-node automatic receiver configuration currently supports running Linux nodes
+with the bundled receiver and an existing SSH connection. It discovers the node
+from its process and validates the invitation's node/user before reuse. It
+does not replace a standalone receiver, another user's enrollment, or restart
+Leither. An existing standalone receiver is reused through the Mac's existing
+connection. Windows setup remains unsupported.
+
+`wci setup` opens the same dialogs. The installed agents call
+`wci backup --profile <id> --scheduled`; `wci chat-push` remains compatible.
+For packaging, build the binary, assemble with `scripts/package-macos-wci.sh`,
+and use the same Developer ID as the installed app. `--unsigned` assembles an
+artifact for the owner to sign; the installer refuses an unverified signature.
+
+## Deleting backed-up chats
+
+Deleting a conversation from either native app records an account/archive
+cutoff on the identity service and purges its existing message objects from the
+live catalog. It never edits the WeChat source. Both phones use that cutoff for
+chat lists, cached messages and attachment galleries. A later capture excludes
+messages at or before the cutoff; new messages can bring the conversation back.
+
+The receiver's authenticated `/chat-deletions` endpoint supplies capture
+cutoffs. Manifests and staged uploads carry the deletion revision; the node
+rejects stale captures at admission and commit, including already-accepted
+ingress. Install the matching identity, receiver and Mac builds when deploying
+this feature. The node stores only opaque chat identifiers/times, not keys or
+chat text. Encrypted media packs may be shared by other conversations; deleting
+a chat does not remove shared attachments still referenced elsewhere or
+promise secure erasure of immutable historical content.
+
 A repeatable, local ingester that turns a WeChat **desktop** install into a
 durable, portable archive — conversations as text with their media attached —
 and preserves media **before WeChat's own cleanup deletes it**. It is a

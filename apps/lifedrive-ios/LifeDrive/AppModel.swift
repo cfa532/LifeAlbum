@@ -363,9 +363,8 @@ final class AppModel: ObservableObject {
         guard let expected = identity, expected.household != nil, let files = client else {
             throw HouseholdError(L("Not connected"))
         }
-        // Both enabling the feature and hiding it leave capture paused.
-        try await DriveClient(identity: expected, backups: true).setChatBackup(false, app: "WeChat")
-        ChatBackupCache.save(false, scope: expected.cacheIdentity + ".g\(contentGeneration)", app: "WeChat")
+        // Visibility belongs to this phone. Never change the shared capture switch
+        // merely because another device wants to view the same user's archives.
         if visible {
             let objects = try await files.list(requireComplete: true)
             // Any existing language edition, even moved into a folder, suppresses creation.

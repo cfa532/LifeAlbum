@@ -104,7 +104,8 @@ object ChatArchives {
             val item=client.backupObject(archive.path+"/"+file+".enc")?:error(L("This file is not in the backup yet."))
             open(client,item,file,key,reference.optString("avatars_tag").takeIf{it.isNotEmpty()})
         }else null
-        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default){summaries(json,archive,images)}
+        val cutoffs=ChatDeletions.read(client,client.context,archive.path)
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default){summaries(json,archive,images)}.filter{row->val cutoff=cutoffs[row.id]?:0;cutoff==0L||(row.lastTime?.toEpochSecond()?:0)>cutoff}
     }
 
     /**
@@ -174,7 +175,7 @@ object ChatArchives {
 data class ChatAttachmentPart(val file:String,val offset:Long,val size:Int)
 data class ChatAttachment(val id:String,val name:String,val kind:String,val format:String,val size:Long,val sha256:String,
                           val parts:List<ChatAttachmentPart>,val conversationId:String,val conversations:List<String>,val time:String,
-                          val preview:ChatAttachment?=null,val originalName:String="",val originalExtension:String="",val mimeType:String="") {
+                          val preview:ChatAttachment?=null,val originalName:String="",val originalExtension:String="",val mimeType:String="",val conversationTimes:Map<String,Long> = emptyMap()) {
     val userFile get()=if(format=="wechat-dat")preview else this
     val userName get()=userFile?.displayName?:L("[Photo]")
     val isImage get()=format.lowercase() in listOf("jpg","jpeg","png","gif","webp","heic")
@@ -195,7 +196,7 @@ data class ChatAttachment(val id:String,val name:String,val kind:String,val form
             json.getString("format"),json.getLong("size"),json.getString("sha256"),json.rows("parts").map {
                 ChatAttachmentPart(it.getString("file"),it.getLong("offset"),it.getInt("size"))
             },json.optString("conversation_id"),json.optJSONArray("conversation_ids")?.let { a->(0 until a.length()).map{a.getString(it)} }.orEmpty(),
-            json.optString("time"),json.optJSONObject("preview")?.let(::from),json.optString("original_name"),json.optString("original_extension"),json.optString("mime_type"))
+            json.optString("time"),json.optJSONObject("preview")?.let(::from),json.optString("original_name"),json.optString("original_extension"),json.optString("mime_type"),json.optJSONObject("conversation_times")?.let{times->times.keys().asSequence().associateWith{times.optLong(it)}}.orEmpty())
     }
 }
 
@@ -308,5 +309,40 @@ class ChatKeyStore(context: Context) {
         val cipher=Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE,wrapping(),GCMParameterSpec(128,bytes.copyOfRange(0,12)));cipher.updateAAD(aad)
         return cipher.doFinal(bytes.copyOfRange(12,bytes.size))
+    }
+}
+
+/** Deletion times belong to the LePan user/archive, not to the viewing phone. */
+object ChatDeletions {
+    private val memory=java.util.concurrent.ConcurrentHashMap<String,Map<String,Long>>()
+    private fun scope(identity:Credential,context:Context)="chat-deletions-${identity.scope}-g${ContentReset.generation(context,identity)}"
+    private fun cacheKey(identity:Credential,context:Context,archive:String)=scope(identity,context)+":"+archive
+    fun cached(identity:Credential,context:Context,archive:String):Map<String,Long> = memory.getOrPut(cacheKey(identity,context,archive)) {
+        val value=JSONObject(context.getSharedPreferences(scope(identity,context),Context.MODE_PRIVATE).getString(archive,"{}")?:"{}")
+        value.keys().asSequence().associateWith{value.optLong(it)}
+    }
+    private fun save(client:DriveClient,context:Context,archive:String,values:Map<String,Long>){
+        check(context.getSharedPreferences(scope(client.identity,context),Context.MODE_PRIVATE).edit().putString(archive,JSONObject(values).toString()).commit())
+        memory[cacheKey(client.identity,context,archive)]=values
+    }
+    suspend fun read(client:DriveClient,context:Context,archive:String):Map<String,Long>{
+        if(archive.split('/').getOrNull(2)!="WeChat")return emptyMap()
+        val result=try{client.call("chat.deletions",mapOf("archive" to archive))}
+        catch(e:kotlinx.coroutines.CancellationException){throw e}
+        catch(e:Exception){if(e.message.orEmpty().contains("not available in household mode"))return emptyMap();throw e}
+        val rows=result.optJSONObject("cutoffs")?:JSONObject()
+        val values=rows.keys().asSequence().associateWith{rows.optLong(it)};save(client,context,archive,values);return values
+    }
+    suspend fun delete(client:DriveClient,context:Context,chat:ChatSummary){
+        val result=client.call("chat.delete",mapOf("archive" to chat.archive.path,"chat_id" to chat.id,"operation_id" to java.util.UUID.randomUUID().toString()))
+        val cutoff=result.getLong("cutoff");val values=cached(client.identity,context,chat.archive.path).toMutableMap()
+        values[chat.id]=maxOf(values[chat.id]?:0,cutoff);save(client,context,chat.archive.path,values)
+    }
+    fun allows(identity:Credential,context:Context,archive:String,id:String,time:OffsetDateTime?):Boolean{
+        val cutoff=cached(identity,context,archive)[id]?:0;return cutoff==0L||(time?.toEpochSecond()?:0)>cutoff
+    }
+    fun allows(identity:Credential,context:Context,archive:String,item:ChatAttachment,conversation:String?=null):Boolean{
+        val cutoffs=cached(identity,context,archive);val ids=conversation?.let{listOf(it)}?:((listOf(item.conversationId)+item.conversations).filter{it.isNotEmpty()})
+        return ids.isEmpty()||ids.any{id->val cutoff=cutoffs[id]?:0;cutoff==0L||(item.conversationTimes[id]?:0)>cutoff}
     }
 }

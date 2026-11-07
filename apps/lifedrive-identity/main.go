@@ -97,6 +97,7 @@ type request struct {
 	ChunkSHA256 string `json:"chunk_sha256,omitempty"`
 }
 type upload struct {
+	ChatRevision int64 `json:"chat_revision,omitempty"`
 	// Network imports use the same private ingress and IPFS/catalog commit path
 	// as uploads. These fields bind each bounded read to its original source.
 	NetworkDriveID, NetworkSourcePath, NetworkSourceVersion, NetworkConnection string
@@ -1139,7 +1140,7 @@ func contentMutation(op string) bool {
 
 func serialDriveOperation(op string) bool {
 	switch op {
-	case "ipfs_pin", "backup_copy_to_files", "folder_create", "object_move", "object_copy", "object_trash", "trash_restore", "object_purge",
+	case "chat.delete", "ipfs_pin", "backup_copy_to_files", "folder_create", "object_move", "object_copy", "object_trash", "trash_restore", "object_purge",
 		"upload_begin", "upload_write", "upload_complete", "upload_abort":
 		return true
 	}
@@ -1178,6 +1179,8 @@ func (s *service) entry(u *user, d *device, r request) (any, error) {
 		return nil, err
 	}
 	switch {
+	case r.Op == "chat.delete" || r.Op == "chat.deletions":
+		return s.chatDeletion(u, d, r)
 	case r.Op == "pending_list" || r.Op == "pending_accept" || r.Op == "pending_reject":
 		return s.pendingEntry(u, d, r)
 	case r.Op == "share_create" || r.Op == "share_list" || r.Op == "share_revoke":

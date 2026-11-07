@@ -304,10 +304,12 @@
 "Decrease limit by 1 GB" = "上限を1 GB減らす";
 "Delete" = "削除";
 "Delete Connection" = "接続を削除";
+"Delete backed-up chat?" = "バックアップしたチャットを削除しますか？";
 "Delete connection?" = "接続を削除しますか？";
 "Delete for good" = "完全に削除";
 "Delete forever" = "完全に削除";
 "Delete permanently" = "完全に削除";
+"Delete the existing backup of “{0}”? It will be removed from all devices of this LePan account. Future backups will include only new messages. The original chat in WeChat is unchanged." = "「{0}」の既存のバックアップを削除しますか？このLePanアカウントの全端末から削除され、以後は新しいメッセージだけをバックアップします。WeChat内の元のチャットは変わりません。";
 "Delete this backup folder?" = "このバックアップフォルダを削除しますか？";
 "Delete your data" = "データの削除";
 "Delete {0} item{1}" = "{0}件を削除";
@@ -1058,7 +1060,7 @@
 "Sharing" = "共有と受け取り";
 "Show LifeDrive in Apple Files" = "AppleのファイルにLePanを表示";
 "Show LifeDrive in Files" = "ファイルにLePanを表示";
-"Show WeChat in Synced and add setup guides to Files. Backup stays off until you enable it in Synced." = "同期済みにWeChatを表示し、設定ガイドをファイルに追加します。同期済みで有効にするまでバックアップはオフのままです。";
+"Show WeChat in Synced and add setup guides to Files. Backup stays off until you enable it in Synced." = "同期済みにWeChatを表示し、設定ガイドをファイルに追加します。バックアップは同期済みから操作し、このLePanアカウントの全端末で設定を共有します。";
 "Show a new browser code." = "新しいブラウザコードを表示してください。";
 "Show a new code" = "新しいコードを表示";
 "Show the code" = "コードを表示";

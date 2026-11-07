@@ -1057,7 +1057,7 @@
   "Sharing": "共有と受け取り",
   "Show LifeDrive in Apple Files": "AppleのファイルにLeDriveを表示",
   "Show LifeDrive in Files": "ファイルにLeDriveを表示",
-  "Show WeChat in Synced and add setup guides to Files. Backup stays off until you enable it in Synced.": "同期済みにWeChatを表示し、設定ガイドをファイルに追加します。同期済みで有効にするまでバックアップはオフのままです。",
+  "Show WeChat in Synced and add setup guides to Files. Backup stays off until you enable it in Synced.": "同期済みにWeChatを表示し、設定ガイドをファイルに追加します。バックアップは同期済みから操作し、このLeDriveアカウントの全端末で設定を共有します。",
   "Show a new browser code.": "新しいブラウザコードを表示してください。",
   "Show a new code": "新しいコードを表示",
   "Show the code": "コードを表示",
@@ -1616,5 +1616,7 @@
   "“{0}” is asking to use your drive. Approve only if it shows the match code {1}.": "「{0}」がドライブへのアクセスを要求しています。確認コード {1} が表示されている場合のみ承認してください。",
   "“{0}” wants to join. Confirm it with match code {1}.": "「{0}」が参加を求めています。確認コード {1} で確認してください。",
   "← → to browse · Esc to close": "← → で移動 · Escで閉じる",
-  "Rendering…": "描画中…"
+  "Rendering…": "描画中…",
+  "Delete backed-up chat?": "バックアップしたチャットを削除しますか？",
+  "Delete the existing backup of “{0}”? It will be removed from all devices of this LePan account. Future backups will include only new messages. The original chat in WeChat is unchanged.": "「{0}」の既存のバックアップを削除しますか？このLeDriveアカウントの全端末から削除され、以後は新しいメッセージだけをバックアップします。WeChat内の元のチャットは変わりません。"
 }

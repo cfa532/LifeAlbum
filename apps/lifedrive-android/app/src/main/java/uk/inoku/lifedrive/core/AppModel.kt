@@ -353,10 +353,9 @@ class AppModel(val context: Context) {
     }
     suspend fun setWeChatVisible(visible: Boolean) {
         val expected = identity ?: error(L("Not connected"))
-        val files = client(); val backupsClient = client("backups")
+        val files = client()
         withContext(Dispatchers.IO) {
-            ChatBackup.set(backupsClient, false, context.cacheDir)
-            ChatBackup.rememberEnabled(context, expected, false)
+            // Showing or hiding this account's backups on one phone must not pause the other phone's backups.
             if (visible) {
                 val objects = files.list()
                 if (objects.none { !it.folder && it.name in WeChatGuide.names }) {

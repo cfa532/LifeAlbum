@@ -127,6 +127,7 @@ type Attachment struct {
 	Parts             []*AttachmentPart `json:"parts"`
 	ConversationID    string            `json:"conversation_id,omitempty"`
 	ConversationIDs   []string          `json:"conversation_ids,omitempty"`
+	ConversationTimes map[string]int64  `json:"conversation_times,omitempty"`
 	Time              string            `json:"time,omitempty"`
 	PreviewID         string            `json:"preview_id,omitempty"`
 	Preview           *Attachment       `json:"preview,omitempty"`

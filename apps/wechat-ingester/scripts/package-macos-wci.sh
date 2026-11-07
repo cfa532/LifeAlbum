@@ -2,7 +2,7 @@
 # Build in a fresh staging path; install only after the bundle verifies.
 set -euo pipefail
 if [[ $# != 3 || "$(uname -s)" != Darwin ]]; then
-    echo "Usage (macOS): $0 <built-wci-binary> <output.app> <Developer-ID-Application-identity>" >&2
+    echo "Usage (macOS): $0 <built-wci-binary> <output.app> <Developer-ID-Application-identity|--unsigned>" >&2
     exit 1
 fi
 binary="$1"
@@ -40,12 +40,17 @@ cat > "$bundle/Contents/Info.plist" <<'PLIST'
     <key>CFBundleExecutable</key><string>wci</string>
     <key>CFBundleIconFile</key><string>WeChatBackup.icns</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>1.0</string>
-    <key>CFBundleVersion</key><string>1</string>
+    <key>CFBundleShortVersionString</key><string>1.1</string>
+    <key>CFBundleVersion</key><string>2</string>
+    <key>LSMultipleInstancesProhibited</key><true/>
     <key>LSBackgroundOnly</key><true/>
 </dict></plist>
 PLIST
 plutil -lint "$bundle/Contents/Info.plist"
+if [[ "$identity" == --unsigned ]]; then
+    echo "App assembled for owner signing. Sign with the existing Developer ID before installation."
+    exit 0
+fi
 codesign --force --sign "$identity" --options runtime --timestamp "$bundle"
 codesign --verify --strict --verbose=2 "$bundle"
 codesign -d -r- "$bundle"

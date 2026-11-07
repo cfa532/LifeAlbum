@@ -36,6 +36,8 @@ private struct ChatListPage: View {
     @State private var cachedList:CachedChatList?
     @State private var restored:Bool
     @State private var opened:String?
+    @State private var pendingDelete:ChatSummary?
+    @State private var deleting=false
 
     init(app:ChatApp,cacheScope:String,cacheEpoch:UInt64,initial:CachedChatList?) {
         self.app=app;self.cacheScope=cacheScope;self.cacheEpoch=cacheEpoch
@@ -67,7 +69,7 @@ private struct ChatListPage: View {
     }
 
     private var shown: [ChatSummary] {
-        let sorted = chats.sorted { ($0.lastTime ?? .distantPast) > ($1.lastTime ?? .distantPast) }
+        let sorted = chats.filter{ChatDeletions.allows($0.archive.path,$0.id,$0.lastTime)}.sorted { ($0.lastTime ?? .distantPast) > ($1.lastTime ?? .distantPast) }
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !term.isEmpty else { return sorted }
         return sorted.filter { $0.name.localizedCaseInsensitiveContains(term) || $0.lastPreview.localizedCaseInsensitiveContains(term) }
@@ -78,7 +80,8 @@ private struct ChatListPage: View {
                       cachedAvatars: cachedList?.rowAvatars ?? [:],
                       resetToken: query,
                       onSelect: { opened = $0.uniqueID },
-                      onRefresh: { await discover(); reload += 1 })
+                      onRefresh: { await discover(); reload += 1 },
+                      onDelete: app == .wechat ? {if !deleting {pendingDelete=$0}} : nil)
         .ignoresSafeArea(.container, edges: .bottom)
         .safeAreaInset(edge: .top, spacing: 0) {
             if discoveryFailure != nil || failure != nil || !locked.isEmpty {
@@ -136,6 +139,10 @@ private struct ChatListPage: View {
             }
         }
         .nodeOfflineBar()
+        .alert(L("Delete backed-up chat?"),isPresented:Binding(get:{pendingDelete != nil},set:{if !$0 && !deleting {pendingDelete=nil}}),presenting:pendingDelete){chat in
+            Button(L("Delete"),role:.destructive){Task{await deleteChat(chat)}}.disabled(deleting)
+            Button(L("Cancel"),role:.cancel){pendingDelete=nil}.disabled(deleting)
+        }message:{chat in Text(L("Delete the existing backup of “{0}”? It will be removed from all devices of this LePan account. Future backups will include only new messages. The original chat in WeChat is unchanged.",chat.name))}
         .task {
             if !restored {
                 if let snapshot=await ChatPageCache.shared.load(CachedChatList.self,scope:cacheScope,name:"list:"+app.rawValue) {apply(snapshot)}
@@ -158,6 +165,16 @@ private struct ChatListPage: View {
     private func archiveLabel(_ archive: ChatArchive) -> String {
         let parts = archive.path.split(separator: "/")
         return parts.first.map(String.init) ?? archive.path
+    }
+
+    private func deleteChat(_ chat:ChatSummary) async {
+        guard !deleting,let client=model.client(for:chat.archive.index),let identity=model.identity?.cacheIdentity else{return}
+        deleting=true;defer{deleting=false;pendingDelete=nil}
+        do {
+            try await ChatDeletions.delete(chat,client:client)
+            guard identity==model.identity?.cacheIdentity else{return}
+            chats.removeAll{$0.uniqueID==chat.uniqueID};reload += 1
+        }catch{failure=error.localizedDescription}
     }
 
     private func discover() async {
@@ -301,7 +318,7 @@ private struct ChatMessagePage: View {
 
     init(chat:ChatSummary,key:SymmetricKey,cacheScope:String,cacheName:String,cacheEpoch:UInt64,initial:CachedChatMessages?) {
         self.chat=chat;self.key=key;self.cacheScope=cacheScope;self.cacheName=cacheName;self.cacheEpoch=cacheEpoch
-        _messages=State(initialValue:initial?.messages ?? [])
+        _messages=State(initialValue:(initial?.messages ?? []).filter{ChatDeletions.allows(chat.archive.path,chat.id,$0.time)})
         _loadedMonthNames=State(initialValue:initial?.months ?? [])
         _scrollPosition=State(initialValue:initial?.position)
         _restored=State(initialValue:initial != nil)
@@ -366,7 +383,7 @@ private struct ChatMessagePage: View {
                 .task {
                     if !restored {
                         if let saved=await ChatPageCache.shared.load(CachedChatMessages.self,scope:cacheScope,name:cacheName) {
-                            messages=saved.messages;loadedMonthNames=saved.months;scrollPosition=saved.position
+                            messages=saved.messages.filter{ChatDeletions.allows(chat.archive.path,chat.id,$0.time)};loadedMonthNames=saved.months;scrollPosition=saved.position
                         }
                         guard !Task.isCancelled else{return};restored=true
                     }
@@ -414,6 +431,8 @@ private struct ChatMessagePage: View {
     private func refreshIndex() async throws {
         guard let identity = model.identity else { return }
         let client = DriveClient(identity: identity, backups: true)
+        _ = try await ChatDeletions.read(chat.archive.path,client:client)
+        messages=messages.filter{ChatDeletions.allows(chat.archive.path,chat.id,$0.time)}
         guard let index = try await client.backupObject(at: chat.archive.path + "/index.json.enc") else {throw HouseholdError(L("This file is not in the backup yet."))}
         guard index.contentID.isEmpty || index.contentID != (avatarSource ?? chat).archive.index.contentID else { return }
         let archive = ChatArchive(path: chat.archive.path, keyFile: chat.archive.keyFile, index: index)
@@ -457,7 +476,7 @@ private struct ChatMessagePage: View {
                 let data=try await ChatArchives.open(object,name:name,key:key,with:client)
                 let base=(Int(month.replacingOccurrences(of:"-",with:"")) ?? 0)*1_000_000
                 let rows=try await Task.detached(priority:.userInitiated){try ChatArchives.messages(from:data,startingAt:base)}.value
-                refreshed=rows+refreshed
+                refreshed=rows.filter{ChatDeletions.allows(chat.archive.path,chat.id,$0.time)}+refreshed
             }
             try Task.checkCancellation()
             guard model.identity?.cacheIdentity==identity.cacheIdentity,model.contentGeneration==generation else{return}
@@ -507,7 +526,7 @@ private struct ChatMessagePage: View {
             // sits above it to scroll up into (as on Android). Prepending at
             // the top of the scroll view otherwise showed the new month's start.
             let reading = messages.first?.id
-            messages = earlier + messages
+            messages = earlier.filter{ChatDeletions.allows(chat.archive.path,chat.id,$0.time)} + messages
             if let reading { scrollPosition = reading }
             loadedMonthNames.append(month)
             remember()
@@ -618,6 +637,7 @@ private struct ChatAttachmentsPage: View {
 
     private var shown:[ChatGalleryItem] {
         items.filter { item in
+            ChatDeletions.allows(item.attachment,archive:item.archive.path,conversation:conversationID) &&
             (conversationID==nil || item.attachment.conversation_id==conversationID || item.attachment.conversation_ids?.contains(conversationID ?? "")==true) &&
             (query.isEmpty || item.attachment.userName.localizedCaseInsensitiveContains(query))
         }
@@ -666,6 +686,7 @@ private struct ChatAttachmentsPage: View {
                     continue
                 }
                 let data=try await ChatArchives.open(object,name:"attachments.json",key:key,with:client)
+                _ = try await ChatDeletions.read(archive.path,client:client)
                 let catalog=try await Task.detached(priority:.userInitiated){ try JSONDecoder().decode(ChatAttachmentCatalog.self,from:data) }.value
                 guard catalog.version==1 else{throw HouseholdError(L("Unsupported backup format"))}
                 found.append(CachedGalleryAccount(archive:archive,attachments:catalog.attachments.filter{$0.kind != "preview"}))

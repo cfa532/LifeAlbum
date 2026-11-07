@@ -75,7 +75,11 @@ func newAttachmentCapture(dbDir, work string, keys map[string][]byte, talkers ma
 		conversation := ""
 		parts := strings.Split(rel, "/")
 		if len(parts) > 2 && parts[0] == "attach" {
-			conversation = archive.SenderID(talkers[parts[1]])
+			talker := talkers[parts[1]]
+			if talker == "" {
+				talker = parts[1]
+			}
+			conversation = archive.SenderID(talker)
 		}
 		format := strings.ToLower(strings.TrimPrefix(filepath.Ext(path), "."))
 		kind := "file"

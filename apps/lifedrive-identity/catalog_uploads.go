@@ -31,6 +31,14 @@ func (s *service) finishCatalogUpload(u *user, id string) (map[string]any, error
 	if a.Failed != "" {
 		return nil, errors.New(a.Failed)
 	}
+	if !currentChatUpload(u, a) {
+		a.Failed = "chat history was deleted; refresh the backup before uploading again"
+		s.uploads[id] = a
+		if err := s.saveUploads(); err != nil {
+			return nil, err
+		}
+		return nil, errors.New(a.Failed)
+	}
 	if s.fatal || u.State != "active" || !active(u.Devices[a.DeviceID]) {
 		return nil, errors.New("upload device revoked")
 	}

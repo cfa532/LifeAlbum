@@ -1058,7 +1058,7 @@
     "Sharing": "Share & receive",
     "Show LifeDrive in Apple Files": "Show LePan in Apple Files",
     "Show LifeDrive in Files": "Show LePan in Files",
-    "Show WeChat in Synced and add setup guides to Files. Backup stays off until you enable it in Synced.": "Show WeChat in Synced and add setup guides to Files. Backup stays off until you enable it in Synced.",
+    "Show WeChat in Synced and add setup guides to Files. Backup stays off until you enable it in Synced.": "Show WeChat in Synced and add setup guides to Files. Use Synced to control backup for all devices of this LePan account.",
     "Show a new browser code.": "Show a new browser code.",
     "Show a new code": "Show a new code",
     "Show the code": "Show the code",
@@ -1617,7 +1617,9 @@
     "“{0}” is asking to use your drive. Approve only if it shows the match code {1}.": "“{0}” is asking to use your drive. Approve only if it shows the match code {1}.",
     "“{0}” wants to join. Confirm it with match code {1}.": "“{0}” wants to join. Confirm it with match code {1}.",
     "← → to browse · Esc to close": "← → to browse · Esc to close",
-    "Rendering…": "Rendering…"
+    "Rendering…": "Rendering…",
+    "Delete backed-up chat?": "Delete backed-up chat?",
+    "Delete the existing backup of “{0}”? It will be removed from all devices of this LePan account. Future backups will include only new messages. The original chat in WeChat is unchanged.": "Delete the existing backup of “{0}”? It will be removed from all devices of this LePan account. Future backups will include only new messages. The original chat in WeChat is unchanged."
   },
   "zh-Hans": {
     " Upload runs when LifeDrive opens.": "打开乐盘后开始上传。",
@@ -2678,7 +2680,7 @@
     "Sharing": "分享与接收",
     "Show LifeDrive in Apple Files": "在 Apple“文件”中显示乐盘",
     "Show LifeDrive in Files": "在“文件”中显示乐盘",
-    "Show WeChat in Synced and add setup guides to Files. Backup stays off until you enable it in Synced.": "在已同步页面显示微信，并将设置指南添加到文件。备份将保持关闭，直到你在已同步页面开启。",
+    "Show WeChat in Synced and add setup guides to Files. Backup stays off until you enable it in Synced.": "在已同步页面显示微信，并将设置指南添加到文件。在已同步页面控制此乐盘账户所有设备共用的备份开关。",
     "Show a new browser code.": "请显示新的浏览器配对码。",
     "Show a new code": "显示新配对码",
     "Show the code": "显示配对码",
@@ -3237,7 +3239,9 @@
     "“{0}” is asking to use your drive. Approve only if it shows the match code {1}.": "“{0}”请求使用你的网盘。仅在它显示核对码 {1} 时批准。",
     "“{0}” wants to join. Confirm it with match code {1}.": "“{0}”请求加入。请用核对码 {1} 确认。",
     "← → to browse · Esc to close": "← → 浏览 · Esc 关闭",
-    "Rendering…": "正在渲染…"
+    "Rendering…": "正在渲染…",
+    "Delete backed-up chat?": "删除已备份的聊天？",
+    "Delete the existing backup of “{0}”? It will be removed from all devices of this LePan account. Future backups will include only new messages. The original chat in WeChat is unchanged.": "删除“{0}”已有的聊天备份？此乐盘账户的所有设备都将移除这些记录。之后只备份新消息，微信中的原聊天不受影响。"
   },
   "zh-Hant": {
     " Upload runs when LifeDrive opens.": "開啟樂盤後開始上傳。",
@@ -4298,7 +4302,7 @@
     "Sharing": "分享與接收",
     "Show LifeDrive in Apple Files": "在 Apple「檔案」中顯示樂盤",
     "Show LifeDrive in Files": "在「檔案」中顯示樂盤",
-    "Show WeChat in Synced and add setup guides to Files. Backup stays off until you enable it in Synced.": "在已同步頁面顯示微信，並將設定指南新增至檔案。備份會保持關閉，直到你在已同步頁面開啟。",
+    "Show WeChat in Synced and add setup guides to Files. Backup stays off until you enable it in Synced.": "在已同步頁面顯示微信，並將設定指南新增至檔案。在已同步頁面控制此樂盤帳戶所有裝置共用的備份開關。",
     "Show a new browser code.": "請顯示新的瀏覽器配對碼。",
     "Show a new code": "顯示新配對碼",
     "Show the code": "顯示配對碼",
@@ -4857,7 +4861,9 @@
     "“{0}” is asking to use your drive. Approve only if it shows the match code {1}.": "「{0}」請求使用你的雲端硬碟。僅在它顯示核對碼 {1} 時核准。",
     "“{0}” wants to join. Confirm it with match code {1}.": "「{0}」請求加入。請用核對碼 {1} 確認。",
     "← → to browse · Esc to close": "← → 瀏覽 · Esc 關閉",
-    "Rendering…": "正在繪製…"
+    "Rendering…": "正在繪製…",
+    "Delete backed-up chat?": "刪除已備份的聊天？",
+    "Delete the existing backup of “{0}”? It will be removed from all devices of this LePan account. Future backups will include only new messages. The original chat in WeChat is unchanged.": "刪除「{0}」已有的聊天備份？此樂盤帳戶的所有裝置都將移除這些記錄。之後只備份新訊息，微信中的原聊天不受影響。"
   },
   "ja": {
     " Upload runs when LifeDrive opens.": "LePanを開くとアップロードが始まります。",
@@ -5918,7 +5924,7 @@
     "Sharing": "共有と受け取り",
     "Show LifeDrive in Apple Files": "AppleのファイルにLePanを表示",
     "Show LifeDrive in Files": "ファイルにLePanを表示",
-    "Show WeChat in Synced and add setup guides to Files. Backup stays off until you enable it in Synced.": "同期済みにWeChatを表示し、設定ガイドをファイルに追加します。同期済みで有効にするまでバックアップはオフのままです。",
+    "Show WeChat in Synced and add setup guides to Files. Backup stays off until you enable it in Synced.": "同期済みにWeChatを表示し、設定ガイドをファイルに追加します。バックアップは同期済みから操作し、このLePanアカウントの全端末で設定を共有します。",
     "Show a new browser code.": "新しいブラウザコードを表示してください。",
     "Show a new code": "新しいコードを表示",
     "Show the code": "コードを表示",
@@ -6477,6 +6483,8 @@
     "“{0}” is asking to use your drive. Approve only if it shows the match code {1}.": "「{0}」がドライブへのアクセスを要求しています。確認コード {1} が表示されている場合のみ承認してください。",
     "“{0}” wants to join. Confirm it with match code {1}.": "「{0}」が参加を求めています。確認コード {1} で確認してください。",
     "← → to browse · Esc to close": "← → で移動 · Escで閉じる",
-    "Rendering…": "描画中…"
+    "Rendering…": "描画中…",
+    "Delete backed-up chat?": "バックアップしたチャットを削除しますか？",
+    "Delete the existing backup of “{0}”? It will be removed from all devices of this LePan account. Future backups will include only new messages. The original chat in WeChat is unchanged.": "「{0}」の既存のバックアップを削除しますか？このLePanアカウントの全端末から削除され、以後は新しいメッセージだけをバックアップします。WeChat内の元のチャットは変わりません。"
   }
 }

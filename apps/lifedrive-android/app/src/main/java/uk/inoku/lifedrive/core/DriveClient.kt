@@ -95,7 +95,7 @@ fun validContentID(cid: String): Boolean {
 
 class ListingChangedException : IllegalStateException(L("Files are still changing. Pull to refresh again shortly."))
 
-class DriveClient(private val context: Context, val identity: Credential, val area: String = "files") {
+class DriveClient(internal val context: Context, val identity: Credential, val area: String = "files") {
     private val objectVersions = java.util.concurrent.ConcurrentHashMap<String, Map<String, String>>()
     val household = HouseholdClient(identity, context)
     suspend fun call(op: String, values: Map<String, String> = emptyMap(), chunk: ByteArray? = null, binaryChunk: Boolean = false): JSONObject {

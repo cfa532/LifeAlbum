@@ -81,7 +81,8 @@ remains in the private ingester.
 Settings → Auto sync now has a WeChat toggle, initially off for each phone's
 account scope. Off hides WeChat from Synced. Enabling it:
 
-1. Leaves the shared Back up WeChat setting off.
+1. Preserves the user's shared Back up WeChat setting. Showing archives on a
+   second phone does not pause backups already enabled by the first phone.
 2. Searches the complete Files listing for any supported WeChat guide filename,
    including guides moved into subfolders.
 3. If any edition exists, leaves all guides unchanged. It does not fill in a
@@ -91,14 +92,21 @@ account scope. Off hides WeChat from Synced. Enabling it:
    users receive one English file.
 5. Shows WeChat in Synced, where the user can enable Back up WeChat after setup.
 
-Turning the settings toggle off pauses the shared backup switch and hides the
-entry. Guides and existing archives are retained. The settings choice is
-local to that phone/account; the actual capture switch remains shared through
-the backup area.
+Turning the settings toggle off hides the entry only on that phone. Guides,
+archives and the shared capture setting are retained. Pause capture explicitly
+with Back up WeChat in Synced; that setting applies to the same LePan user's
+configured computers, whichever phone changed it.
 
 Matching guide content is bundled in iOS and Android. The known filenames are
 `WeChat Backup Guide.md`, `微信备份使用指南.md`, `微信備份使用說明.md`, and
 `WeChat バックアップガイド.md`.
+
+These Files guides cover the user's actions: open the signed Mac app, add a
+profile for WeChat or WeChat2, connect LePan, enable backup when ready, and read
+or delete backed-up chats. The app manages private configuration and schedules;
+see `apps/wechat-ingester/README.md` for prerequisites and platform limits.
+Server recovery commands remain here and in `LEPAN_WECHAT_BACKUP_USER_MANUAL.md`.
+Updating bundled text does not overwrite a guide already saved in Files.
 
 ## Remaining platform work
 

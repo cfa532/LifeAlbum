@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -100,6 +101,9 @@ import java.time.format.FormatStyle
     var query by remember(account) { mutableStateOf("") }
     var reload by remember(account) { mutableIntStateOf(0) }
     var open by remember(account) { mutableStateOf<ChatSummary?>(null) }
+    var pendingDelete by remember(account){mutableStateOf<ChatSummary?>(null)}
+    var deleting by remember(account){mutableStateOf(false)}
+    val deleteScope=rememberCoroutineScope()
     var attachments by remember(account) { mutableStateOf(false) }
     fun apply(snapshot:CachedChatList){
         cachedList=snapshot;discoveredArchives=snapshot.archives
@@ -163,7 +167,7 @@ import java.time.format.FormatStyle
     if(attachments){ChatAttachmentsScreen(model,archives,keys,null){attachments=false};return}
     BackHandler(onBack = back)
     val term = query.trim()
-    val shown = chats.sortedByDescending { it.lastTime }.filter {
+    val shown = chats.filter{row->model.identity?.let{ChatDeletions.allows(it,model.context,row.archive.path,row.id,row.lastTime)}?:false}.sortedByDescending { it.lastTime }.filter {
         term.isEmpty() || it.name.contains(term, ignoreCase = true) || it.lastPreview.contains(term, ignoreCase = true)
     }
     Column {
@@ -187,9 +191,23 @@ import java.time.format.FormatStyle
                     item { Note(L("Chats are encrypted on the computer with the password you chose there. This phone keeps the key in secure storage.")) }
                 }
                 if (term.isNotEmpty() && shown.isEmpty()) item { EmptyState(L("No results"), L("No chats match “{0}”.", term), Icons.Outlined.Search) }
-                items(shown, key = { it.archive.path + "/" + it.id }) { chat -> ChatRow(chat,cachedList?.rowAvatars?.get(chat.archive.path+"/"+chat.id)) { open = chat } }
+                items(shown, key = { it.archive.path + "/" + it.id }) { chat -> ChatRow(chat,cachedList?.rowAvatars?.get(chat.archive.path+"/"+chat.id),onDelete=if(app==ChatApp.WeChat)({if(!deleting)pendingDelete=chat})else null) { open = chat } }
             }
         }
+    }
+    pendingDelete?.let{chat->
+        AlertDialog(onDismissRequest={if(!deleting)pendingDelete=null},title={Text(L("Delete backed-up chat?"))},
+            text={Text(L("Delete the existing backup of “{0}”? It will be removed from all devices of this LePan account. Future backups will include only new messages. The original chat in WeChat is unchanged.",chat.name))},
+            confirmButton={TextButton(enabled=!deleting,onClick={
+                deleting=true
+                deleteScope.launch{
+                    val identity=model.identity?.scope
+                    try{withContext(Dispatchers.IO){ChatDeletions.delete(model.client("backups"),model.context,chat)}
+                        if(model.identity?.scope==identity){chats=chats.filterNot{it.archive.path==chat.archive.path&&it.id==chat.id};reload++}
+                    }catch(e:CancellationException){throw e}catch(e:Exception){failure=e.message}
+                    finally{deleting=false;pendingDelete=null}
+                }
+            }){Text(L("Delete"))}},dismissButton={TextButton(enabled=!deleting,onClick={pendingDelete=null}){Text(L("Cancel"))}})
     }
     unlocking?.let { (archive, file) ->
         ChatPasswordDialog(archive.path.split('/').getOrNull(1).orEmpty(), file, dismiss = { unlocking = null }) { key ->
@@ -198,13 +216,14 @@ import java.time.format.FormatStyle
     }
 }
 
-@Composable private fun ChatRow(chat: ChatSummary,cachedAvatar:Bitmap?, open: () -> Unit) {
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable private fun ChatRow(chat: ChatSummary,cachedAvatar:Bitmap?,onDelete:(()->Unit)?=null, open: () -> Unit) {
     val ready=remember(chat.avatar,cachedAvatar){cachedAvatar?:chat.avatar?.let(ChatAvatarImages::cached)}
     val decoded by produceState<Bitmap?>(ready,chat.avatar,cachedAvatar){
         value=ready?:withContext(Dispatchers.Default){chat.avatar?.let(ChatAvatarImages::image)}
     }
     val avatar=ready?:decoded
-    Row(Modifier.fillMaxWidth().clickable(onClick = open).padding(horizontal = 16.dp, vertical = 10.dp),
+    Row(Modifier.fillMaxWidth().combinedClickable(onClick = open,onLongClick=onDelete).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Box(Modifier.size(44.dp).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f), CircleShape), contentAlignment = Alignment.Center) {
             if (avatar != null) Image(avatar!!.asImageBitmap(), null, Modifier.fillMaxSize().clip(CircleShape), contentScale = ContentScale.Crop)
@@ -260,7 +279,7 @@ import java.time.format.FormatStyle
     val pageID="$pageScope:$pageName:$cacheEpoch"
     val initial=remember(pageID){ChatPageCache.peek<CachedChatMessages>(pageScope,pageName)}
     var restored by remember(pageID){mutableStateOf(initial!=null)}
-    var messages by remember(pageID){mutableStateOf(initial?.messages.orEmpty())}
+    var messages by remember(pageID){mutableStateOf(initial?.messages.orEmpty().filter{model.identity?.let{id->ChatDeletions.allows(id,model.context,chat.archive.path,chat.id,it.time)}?:false})}
     var loadedMonthNames by remember(pageID){mutableStateOf(initial?.months.orEmpty())}
     val messageReads=remember { Mutex() }
     var refreshing by remember { mutableStateOf(false) }
@@ -286,7 +305,7 @@ import java.time.format.FormatStyle
         if(!restored){
             val saved=ChatPageCache.load(model.context,pageScope,pageName,ChatPageCache.messages)
             if(saved!=null){
-                positionedInitial=saved.messages.isNotEmpty();messages=saved.messages;loadedMonthNames=saved.months
+                positionedInitial=saved.messages.isNotEmpty();messages=saved.messages.filter{model.identity?.let{id->ChatDeletions.allows(id,model.context,chat.archive.path,chat.id,it.time)}?:false};loadedMonthNames=saved.months
                 list.scrollToItem(saved.position,saved.offset)
             }
             currentCoroutineContext().ensureActive();restored=true
@@ -299,6 +318,8 @@ import java.time.format.FormatStyle
     }
     suspend fun refreshIndex() {
         val client=model.client("backups")
+        ChatDeletions.read(client,model.context,chat.archive.path)
+        messages=messages.filter{ChatDeletions.allows(client.identity,model.context,chat.archive.path,chat.id,it.time)}
         val index=client.backupObject(chat.archive.path+"/index.json.enc")?:error(L("This file is not in the backup yet."))
         if(index.cid.isNotEmpty() && index.cid==avatarSource.archive.index.cid)return
         val archive=chat.archive.copy(index=index)
@@ -325,7 +346,7 @@ import java.time.format.FormatStyle
             val visibleIndex=list.firstVisibleItemIndex
             val visibleOffset=list.firstVisibleItemScrollOffset
             val keepingPosition=messages.isNotEmpty()
-            messages=earlier+messages
+            messages=earlier.filter{ChatDeletions.allows(client.identity,model.context,chat.archive.path,chat.id,it.time)}+messages
             loadedMonthNames=loadedMonthNames+month
             if(keepingPosition)list.scrollToItem(visibleIndex+earlier.size,visibleOffset)
             rememberMessages()
@@ -357,7 +378,7 @@ import java.time.format.FormatStyle
                     }
                     currentCoroutineContext().ensureActive()
                     if(model.identity?.scope!=identity || model.contentGeneration!=generation)return@withLock
-                    messages=refreshed;loadedMonthNames=months;failure=null;rememberMessages()
+                    messages=refreshed.filter{ChatDeletions.allows(client.identity,model.context,chat.archive.path,chat.id,it.time)};loadedMonthNames=months;failure=null;rememberMessages()
                 }catch(e:CancellationException){throw e}
                 catch(e:Exception){failure=e.message?:e.toString()}
                 finally{loading=false}
@@ -539,6 +560,7 @@ import java.time.format.FormatStyle
                         cachedGallery?.accounts?.firstOrNull{it.archive.path==archive.path}?.let{found+=it}
                         continue
                     }
+                    ChatDeletions.read(client,model.context,archive.path)
                     val bytes=ChatArchives.open(client,objectFile,"attachments.json",key)
                     found+=withContext(Dispatchers.Default){
                         val catalog=org.json.JSONObject(bytes.toString(Charsets.UTF_8))
@@ -559,10 +581,11 @@ import java.time.format.FormatStyle
         }finally{loading=false}
     }
 
-    val shown=remember(items,query,conversation){items.filter{item->
+    val shown=items.filter{item->
+        (model.identity?.let{ChatDeletions.allows(it,model.context,item.archive.path,item.attachment,conversation)}?:false)&&
         (conversation==null || item.attachment.conversationId==conversation || conversation in item.attachment.conversations)&&
         (query.isBlank()||item.attachment.userName.contains(query,true))
-    }}
+    }
     Column(Modifier.fillMaxSize()){
         PageBar(L("Attachments"),back)
         OutlinedTextField(query,{query=it},Modifier.fillMaxWidth().padding(12.dp),singleLine=true,placeholder={Text(L("Search"))})

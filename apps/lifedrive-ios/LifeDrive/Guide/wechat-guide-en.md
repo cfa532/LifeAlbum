@@ -1,115 +1,61 @@
-# WeChat backup setup and operation
+# WeChat Backup Guide
 
-## Enable the feature on your phone
+Back up the WeChat history on your Mac and read it in LePan on your phone. Chats and available photos, videos, documents, and voice recordings are encrypted before they leave your Mac.
 
-1. Open LePan → Settings → Auto sync and turn on WeChat.
-2. WeChat now appears under Synced → Chat backup. Its Back up WeChat switch remains off.
-3. Complete the node and Mac setup below before turning on that second switch.
+You need a Mac with WeChat, a LePan account, and a phone already connected to LePan. Windows backup is not ready yet.
 
-Enabling this feature creates this English guide and an edition in the app's language when available. If any WeChat guide already exists in Files, no guides are created or replaced. Turning the settings toggle off hides WeChat from Synced and pauses capture; existing archives and guides remain.
+## 1. Get your WeChat history ready
 
-## What is backed up
+1. Open WeChat on your Mac and sign in to the account you want to back up.
+2. Check that the chats you want are available there. History stored only on your phone must first be transferred using WeChat's own tools.
+3. Download any photos, videos, or documents you want to keep in WeChat on the Mac.
 
-The Mac captures chat text, photos, videos, documents, and cached voice recordings available in the selected desktop account. It encrypts them with your chat backup password before uploading; the node receives no database keys, image key, or backup password. Each phone unlocks the archive once and securely retains its derived key.
+LePan can back up only the history and attachments available on this Mac.
 
-Recent chat months and their required attachments sync first, followed by older months. Already backed-up history remains visible during updates. Tap an attachment in a chat, or use the paperclip to browse the complete attachment gallery after backfill finishes. Missing originals must first be downloaded in WeChat on the Mac. SILK voice files are preserved for export; in-app playback is not yet available.
+## 2. Install and set up the Mac
 
-Photos open and share as regular decoded images. There is no separate original-file download; raw WeChat containers stay in the backup. Documents keep their original filename and file type so the phone can offer a suitable app.
+1. Open the signed **WeChat Backup** app and choose **Install** if asked.
+2. Choose **Add a backup account**, select **WeChat** or **WeChat2**, then choose the account shown in that app. Name the backup so you can recognize it.
+3. If asked, allow WeChat Backup to access the selected WeChat app in **System Settings → Privacy & Security → Files & Folders**. Reopen setup afterward.
+4. Setup looks for the saved access file for this account. If it asks you to choose one, select the account's key file prepared with the local WeChat key helper. First-time key preparation is still a separate step; the installer does not change Mac security settings.
+5. Choose a **chat backup password** and save it in your password manager. An imported backup keeps its original password and history. An image-key file is optional and enables previews of encrypted WeChat photos.
+6. Choose your existing LePan connection. For a new node connection, enter its SSH connection name or address, choose a device invitation exported from **LePan → Settings → My devices**, and approve the matching code on your phone. Setup handles the receiver and automatic connection.
+7. Choose **Enable automatic backup** when ready, or **Keep this backup paused** to finish later. The installer never changes the phone's backup switch.
 
-Previously opened chat lists, messages, and attachment galleries are cached and shown again before background refresh. Conversations keep their loaded history and scroll position. Cached pages are stored encrypted and restored after an app restart. Clearing the cache or signing out removes these local copies; the backup on the node remains.
+For two WeChat accounts, open WeChat Backup again and repeat **Add a backup account** for the other app. Reuse the same LePan connection. Each has its own history, password and schedule; both phones signed into that LePan account can read both archives. No separate receiving service is needed for the second account.
 
-In a chat, pull down at the top to load one earlier month. Pull up at the bottom to fetch newer backed-up messages. The button at the top also loads earlier messages. Normal app updates retain the encrypted chat cache; restarting rebuilds only the in-memory cache.
+Open WeChat Backup at any time to pause or resume one profile, start a backup, or update its access file. Other profiles are left alone.
 
-Original `.dat` image files are preserved. Viewable decoded previews require the separate image key saved privately on the Mac. Cached owner, contact, group, and sender avatars are encrypted separately and reused across chat updates. Each avatar is compressed to at most 200 KB, with no count or combined-size limit.
+## 3. Start backing up
 
-Windows capture still needs development and testing. These computer instructions apply to macOS. History that exists only on your phone must first be made available on the computer using WeChat's own migration tools.
+1. In LePan, open **Settings → Auto sync** and turn on **WeChat**, if it is not already on.
+2. Open **Synced → Chat backup** and turn on **Back up WeChat**.
+3. Leave your Mac awake, logged in, and connected to LePan. With automatic backup configured, it checks the switch about once a minute and starts the backup.
+4. Pull down to refresh **Synced**. Check that **Last backup** updates and **Computer** shows the expected Mac.
 
-## Prepare the LifeDrive node
+The first backup can take a while. Recent chats are backed up first; older history follows. Later backups run about hourly while the switch stays on and the Mac is available.
 
-1. Install or upgrade LifeDrive to a release containing the bundled encrypted chat receiver. A separate WeChat receiver installation is no longer required. The Mac capture helper remains a separate installation.
-2. On the phone, open Settings → My devices, add a device and transfer its invitation privately to the node administrator.
-3. On the node, run the following command as the LifeDrive service user. Replace the two directory placeholders with this node's installed identity directory and the `state_dir` from its private identity configuration. Choose the receiver filename matching the node platform; Linux AMD64 is shown here.
+## 4. Read your backup
 
-```sh
-RECEIVER="<LifeDrive identity directory>/lifedrive-wechat-receiver-linux-amd64"
-STATE_DIR="<identity configuration state_dir>"
-"$RECEIVER" -configure -config "$STATE_DIR/wechat-receiver.json" \
-  -invitation "/private/path/invitation.json"
-```
+1. In **Synced**, open **WeChat**.
+2. Choose **Enter the chat backup password**, enter the password you set on the Mac, and tap **Unlock**.
+3. Open a conversation. Use **Load earlier messages** to read older history. Tap an attachment to open it.
 
-4. Compare the verification code on the node and phone, then approve WeChat backup on the phone. The command creates a private device file, token file and receiver configuration. LifeDrive starts the receiver automatically within about five seconds.
-5. The administrator privately supplies the connection token and node SSH address to the Mac user. Keep the token file private; do not paste its contents into chat or source code. An old standalone `wci-serve.service` must be stopped once when migrating to the bundled receiver so it releases port 8787. Do not restart Leither.
+Both phones can view all archives in the same LePan account. Each archive uses the password chosen for that backup profile. Voice recordings are saved for export; some formats cannot play inside LePan yet.
 
-The token file is normally `wechat-token` beside `wechat-receiver.json`. For an existing receiver, the administrator can configure the bundled receiver with `-device <existing device.json> -token-file <existing token file>` instead of `-invitation`, preserving its archive and enrollment.
+## Everyday use
 
-## Prepare the Mac
+- **Pause backup:** turn off **Back up WeChat** in Synced. A backup already running may finish. Saved chats remain available.
+- **Resume backup:** turn the same switch on again and keep your Mac awake and connected.
+- **Hide WeChat:** turn off WeChat in **Settings → Auto sync**. This hides it on this phone; backups and other phones are unchanged.
+- **After restarting the Mac:** log in and let the configured connection and backup tasks resume.
 
-1. Install the signed `WeChat Backup.app` in `~/Applications/` and the separate `wci-chat-push.sh` wrapper in `~/.local/bin/`. The helper remains a separate Mac installation. Ensure `sqlite3` is available.
-2. Choose the intended WeChat account and obtain its database keys locally using the external key helper. Key acquisition is not included in LifeDrive; the current macOS helper requires its own setup and a SIP change. Keep database keys on the Mac.
+## If something is missing
 
-Before starting a backup, open System Settings → Privacy & Security → Files & Folders → WeChat Backup and allow access to WeChat. This permission is separate from SIP and must be granted by you. Routine backups read saved keys; a database-file “operation not permitted” error does not mean SIP must be disabled. If this permission will not stay on after a helper update, ask the installer administrator to use a consistently Developer ID-signed `WeChat Backup.app` bundle, reopen System Settings and renew the WeChat permission.
+- **Last backup is old:** check that the Mac is awake, logged in, connected to LePan, and has permission to read WeChat. If it still does not update, ask the person who set up the Mac to check the helper.
+- **A chat or attachment is missing:** check it in WeChat on the Mac, download it there if needed, and let the next backup finish.
+- **The password is rejected:** use the original chat backup password, not your WeChat login password.
 
-3. Save the chat backup password on the first line of `~/.wci-chat-password`. Keep it in your password manager too. This is separate from your WeChat password and the connection token.
-4. In a private editor, create `~/.wci-chat.env` with the following settings. Replace the example account, full database path and token. The owner is the actual WeChat ID without the account folder suffix.
+## Delete a backed-up conversation
 
-```sh
-WCI_OWNER='wxid_example'
-WCI_DBDIR='/Users/yourname/Library/Containers/com.tencent.xinWeChat/Data/Documents/xwechat_files/wxid_example_abcd/db_storage'
-WCI_TOKEN='<shared token from the node>'
-WCI_KEYS="$HOME/.config/wxcli/config.json"
-WCI_PASSWORD_FILE="$HOME/.wci-chat-password"
-WCI_STATE="$HOME/.lifealbum-wechat/chat"
-WCI_ENDPOINT='http://127.0.0.1:18787/chat-ingest'
-```
-
-5. Set both private files to permission mode 600. Preserve `~/.lifealbum-wechat/chat`; it holds the existing archive's encryption parameters. Changing the password file does not reset an existing archive's password.
-6. Establish the encrypted connection to your node, replacing its SSH user and address:
-
-```sh
-ssh -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=60 \
-  -L 18787:127.0.0.1:8787 <user>@<node-address>
-```
-
-Leave this connection open. The local HTTP endpoint travels inside SSH; do not substitute a remote plain HTTP address. The companion `com.inoku.wci-tunnel.plist` can manage reconnection once configured with your node's address and existing SSH key.
-
-## Make your first backup
-
-1. On the phone, open Synced → Chat backup and turn on Back up WeChat.
-2. On the Mac, with the node connection available, run:
-
-```sh
-"$HOME/.local/bin/wci-chat-push.sh"
-```
-
-3. Wait for the command to finish. On the phone, pull to refresh Synced and check Last backup and Computer.
-4. Open WeChat, choose Enter the chat backup password and tap Unlock after entering the password chosen on the Mac.
-5. Open a conversation. Use Load earlier messages for older months. Search chats filters conversation names and latest previews, not every message in the archive.
-
-The configured Mac agent checks the switch every minute, starts a capture after observing it enabled, and then captures hourly while enabled. The phone's photo/file Sync now buttons do not run the WeChat helper.
-
-## Enable hourly captures
-
-After a successful first backup, install the supplied launch agent from the directory containing `com.inoku.wci-chat-push.plist`:
-
-```sh
-mkdir -p "$HOME/Library/LaunchAgents" "$HOME/Library/Logs"
-umask 077
-touch "$HOME/Library/Logs/wci-chat-push.log"
-sed "s|__HOME__|$HOME|g" com.inoku.wci-chat-push.plist \
-  > "$HOME/Library/LaunchAgents/com.inoku.wci-chat-push.plist"
-launchctl bootstrap "gui/$(id -u)" \
-  "$HOME/Library/LaunchAgents/com.inoku.wci-chat-push.plist"
-```
-
-Install it once. The Mac must be logged in, awake and connected to the node. The agent checks the switch every minute and captures on enable, then about hourly; a sleeping Mac cannot keep an exact hourly schedule. Capture output is saved in `~/Library/Logs/wci-chat-push.log`.
-
-## Daily operation and troubleshooting
-
-- To back up now, keep Back up WeChat on and run the Mac wrapper manually.
-- To pause, turn off Back up WeChat in Synced. An already running capture can finish. Turning off WeChat in Auto sync settings also hides its entry and pauses capture.
-- To show WeChat again, enable it in Auto sync settings. Capture stays off until you turn on Back up WeChat in Synced again. Existing guides are preserved.
-- After a restart, log in to the Mac and restore the tunnel, or let the configured tunnel agent reconnect. The node receiver follows the LifeDrive service automatically.
-- If the backup time is old, check the computer's connection and run the wrapper to see the error. A connection failure must not be mistaken for backup being off.
-- For a wrong-token error, check that the private Mac and node token values match. For database errors, check the selected account, paths and keys. For a password error, use the password originally chosen for that archive.
-- Last backup records a successful ingest, including one with no new messages. It does not certify that the computer has every message from your phone. Refresh again if publication has not yet finished.
-- Keep the archive password and state folder. A new phone must unlock the archive again. Removing receiver access in My devices does not delete backups already stored.
+On iPhone, swipe left on the chat in the backup list and tap **Delete**. On Android, press and hold it. Confirm the deletion. It removes the existing backed-up history for that chat across this LePan account; the original in WeChat stays intact. If new messages arrive, the next backup brings the chat back with only those new messages.

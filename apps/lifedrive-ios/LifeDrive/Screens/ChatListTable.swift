@@ -17,6 +17,7 @@ struct ChatListTable: UIViewControllerRepresentable {
     let resetToken: String
     let onSelect: (ChatSummary) -> Void
     let onRefresh: () async -> Void
+    var onDelete: ((ChatSummary) -> Void)? = nil
 
     func makeUIViewController(context: Context) -> ChatListTableController {
         let controller = ChatListTableController()
@@ -27,6 +28,7 @@ struct ChatListTable: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: ChatListTableController, context: Context) {
         controller.onSelect = onSelect
         controller.onRefresh = onRefresh
+        controller.onDelete = onDelete
         controller.update(rows: rows, avatars: cachedAvatars, resetToken: resetToken)
     }
 }
@@ -37,6 +39,7 @@ final class ChatListTableController: UITableViewController {
 
     var onSelect: ((ChatSummary) -> Void)?
     var onRefresh: (() async -> Void)?
+    var onDelete: ((ChatSummary) -> Void)?
     private var rows: [ChatSummary] = []
     private var avatars: [String: UIImage] = [:]
     private var renderKeys: [RenderKey] = []
@@ -115,6 +118,13 @@ final class ChatListTableController: UITableViewController {
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
         onSelect?(rows[indexPath.row])
+    }
+
+    override func tableView(_ tableView:UITableView,trailingSwipeActionsConfigurationForRowAt indexPath:IndexPath)->UISwipeActionsConfiguration? {
+        guard let onDelete,indexPath.row<rows.count else{return nil}
+        let chat=rows[indexPath.row]
+        let action=UIContextualAction(style:.destructive,title:L("Delete")){_,_,done in onDelete(chat);done(false)}
+        let configuration=UISwipeActionsConfiguration(actions:[action]);configuration.performsFirstActionWithFullSwipe=false;return configuration
     }
 }
 

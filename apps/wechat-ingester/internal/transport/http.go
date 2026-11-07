@@ -205,8 +205,9 @@ type Control struct {
 type Planner func([]byte) ([]string, error)
 type Fetcher func(string, string, string) ([]byte, error)
 type Hooks struct {
-	Plan  Planner
-	Fetch Fetcher
+	Plan      Planner
+	Fetch     Fetcher
+	Deletions func(string, string) (any, error)
 }
 
 func Handler(token, tmpRoot string, maxBytes int64, ingest, chat Ingestor, control func() (bool, error), hooks ...Hooks) http.Handler {
@@ -215,6 +216,24 @@ func Handler(token, tmpRoot string, maxBytes int64, ingest, chat Ingestor, contr
 		w.Header().Set("Content-Type", "application/json")
 		io.WriteString(w, `{"ok":true}`)
 	})
+	if len(hooks) > 0 && hooks[0].Deletions != nil {
+		mux.HandleFunc("/chat-deletions", func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodGet {
+				httpErr(w, 405, "GET only")
+				return
+			}
+			if !authOK(r, token) {
+				httpErr(w, 401, "bad token")
+				return
+			}
+			result, err := hooks[0].Deletions(r.URL.Query().Get("app"), r.URL.Query().Get("account"))
+			if err != nil {
+				httpErr(w, 400, "chat deletion policy could not be read")
+				return
+			}
+			writeJSON(w, 200, result)
+		})
+	}
 	if ingest != nil {
 		mux.HandleFunc("/ingest", bundleHandler(token, tmpRoot, maxBytes, ingest))
 	}

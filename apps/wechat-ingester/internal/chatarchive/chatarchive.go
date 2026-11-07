@@ -150,17 +150,20 @@ func tag(key []byte, name string, plain []byte) string {
 
 // Manifest is written beside the archive files (plaintext, not uploaded).
 type Manifest struct {
-	Version         int    `json:"version"`
-	App             string `json:"app"`
-	Account         string `json:"account"`
-	Computer        string `json:"computer,omitempty"` // the capturing computer's hostname, for status.json
-	Conversations   int    `json:"conversations"`
-	Messages        int    `json:"messages"`
-	Files           []File `json:"files"`
-	Delta           bool   `json:"delta,omitempty"`
-	Attachments     int    `json:"attachments,omitempty"`
-	AttachmentBytes int64  `json:"attachment_bytes,omitempty"`
-	Partial         bool   `json:"partial,omitempty"`
+	KeyFingerprint   string           `json:"key_fingerprint,omitempty"`
+	DeletionRevision int64            `json:"deletion_revision,omitempty"`
+	DeletionCutoffs  map[string]int64 `json:"-"`
+	Version          int              `json:"version"`
+	App              string           `json:"app"`
+	Account          string           `json:"account"`
+	Computer         string           `json:"computer,omitempty"` // the capturing computer's hostname, for status.json
+	Conversations    int              `json:"conversations"`
+	Messages         int              `json:"messages"`
+	Files            []File           `json:"files"`
+	Delta            bool             `json:"delta,omitempty"`
+	Attachments      int              `json:"attachments,omitempty"`
+	AttachmentBytes  int64            `json:"attachment_bytes,omitempty"`
+	Partial          bool             `json:"partial,omitempty"`
 }
 
 type File struct {
@@ -205,6 +208,8 @@ func Build(archiveRoot, outDir, app, owner, computer string, key, keyFile []byte
 	}
 	sort.Strings(paths)
 	m := &Manifest{Version: 1, App: app, Account: AccountFolder(app, owner), Computer: computer}
+	fingerprint := sha256.Sum256(keyFile)
+	m.KeyFingerprint = hex.EncodeToString(fingerprint[:])
 	write := func(name string, plain []byte, encrypt bool) error {
 		rel, data := name, plain
 		if encrypt {

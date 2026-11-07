@@ -1057,7 +1057,7 @@
   "Sharing": "Share & receive",
   "Show LifeDrive in Apple Files": "Show LeDrive in Apple Files",
   "Show LifeDrive in Files": "Show LeDrive in Files",
-  "Show WeChat in Synced and add setup guides to Files. Backup stays off until you enable it in Synced.": "Show WeChat in Synced and add setup guides to Files. Backup stays off until you enable it in Synced.",
+  "Show WeChat in Synced and add setup guides to Files. Backup stays off until you enable it in Synced.": "Show WeChat in Synced and add setup guides to Files. Use Synced to control backup for all devices of this LeDrive account.",
   "Show a new browser code.": "Show a new browser code.",
   "Show a new code": "Show a new code",
   "Show the code": "Show the code",
@@ -1616,5 +1616,7 @@
   "“{0}” is asking to use your drive. Approve only if it shows the match code {1}.": "“{0}” is asking to use your drive. Approve only if it shows the match code {1}.",
   "“{0}” wants to join. Confirm it with match code {1}.": "“{0}” wants to join. Confirm it with match code {1}.",
   "← → to browse · Esc to close": "← → to browse · Esc to close",
-  "Rendering…": "Rendering…"
+  "Rendering…": "Rendering…",
+  "Delete backed-up chat?": "Delete backed-up chat?",
+  "Delete the existing backup of “{0}”? It will be removed from all devices of this LePan account. Future backups will include only new messages. The original chat in WeChat is unchanged.": "Delete the existing backup of “{0}”? It will be removed from all devices of this LeDrive account. Future backups will include only new messages. The original chat in WeChat is unchanged."
 }

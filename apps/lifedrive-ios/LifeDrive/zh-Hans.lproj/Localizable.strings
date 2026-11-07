@@ -304,10 +304,12 @@
 "Decrease limit by 1 GB" = "将上限减少 1 GB";
 "Delete" = "删除";
 "Delete Connection" = "删除连接";
+"Delete backed-up chat?" = "删除已备份的聊天？";
 "Delete connection?" = "删除连接？";
 "Delete for good" = "永久删除";
 "Delete forever" = "永久删除";
 "Delete permanently" = "永久删除";
+"Delete the existing backup of “{0}”? It will be removed from all devices of this LePan account. Future backups will include only new messages. The original chat in WeChat is unchanged." = "删除“{0}”已有的聊天备份？此乐盘账户的所有设备都将移除这些记录。之后只备份新消息，微信中的原聊天不受影响。";
 "Delete this backup folder?" = "删除此备份文件夹？";
 "Delete your data" = "删除你的数据";
 "Delete {0} item{1}" = "删除 {0} 个项目";
@@ -1058,7 +1060,7 @@
 "Sharing" = "分享与接收";
 "Show LifeDrive in Apple Files" = "在 Apple“文件”中显示乐盘";
 "Show LifeDrive in Files" = "在“文件”中显示乐盘";
-"Show WeChat in Synced and add setup guides to Files. Backup stays off until you enable it in Synced." = "在已同步页面显示微信，并将设置指南添加到文件。备份将保持关闭，直到你在已同步页面开启。";
+"Show WeChat in Synced and add setup guides to Files. Backup stays off until you enable it in Synced." = "在已同步页面显示微信，并将设置指南添加到文件。在已同步页面控制此乐盘账户所有设备共用的备份开关。";
 "Show a new browser code." = "请显示新的浏览器配对码。";
 "Show a new code" = "显示新配对码";
 "Show the code" = "显示配对码";

@@ -36,15 +36,16 @@ type device struct {
 	BackupVersions []string `json:"backup_versions,omitempty"`
 }
 type user struct {
-	Review            bool   `json:"review,omitempty"`
-	CatalogMID        string `json:"catalog_mid,omitempty"`
-	CatalogArea       string `json:"-"`
-	ContentGeneration uint64 `json:"content_generation,omitempty"`
-	ContentResetMode  string `json:"content_reset_mode,omitempty"`
-	ContentResetAt    int64  `json:"content_reset_at,omitempty"`
-	ID                string `json:"user_id"`
-	Name              string `json:"display_name"`
-	Bio               string `json:"bio"`
+	ChatDeletions     map[string]*chatDeletionPolicy `json:"chat_deletions,omitempty"`
+	Review            bool                           `json:"review,omitempty"`
+	CatalogMID        string                         `json:"catalog_mid,omitempty"`
+	CatalogArea       string                         `json:"-"`
+	ContentGeneration uint64                         `json:"content_generation,omitempty"`
+	ContentResetMode  string                         `json:"content_reset_mode,omitempty"`
+	ContentResetAt    int64                          `json:"content_reset_at,omitempty"`
+	ID                string                         `json:"user_id"`
+	Name              string                         `json:"display_name"`
+	Bio               string                         `json:"bio"`
 	// The profile picture: an IPFS CID pinned on this node, and its image type.
 	AvatarCID       string `json:"avatar_cid,omitempty"`
 	AvatarMediaType string `json:"avatar_media_type,omitempty"`

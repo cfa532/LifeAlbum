@@ -45,11 +45,22 @@ import (
 
 func main() {
 	if len(os.Args) < 2 {
+		if bundledSetup() {
+			if err := cmdSetup(nil); err != nil {
+				fmt.Fprintln(os.Stderr, "Setup:", err)
+				os.Exit(1)
+			}
+			return
+		}
 		usage()
 		os.Exit(2)
 	}
 	var err error
 	switch os.Args[1] {
+	case "setup":
+		err = cmdSetup(os.Args[2:])
+	case "backup":
+		err = cmdProfileBackup(os.Args[2:])
 	case "scan":
 		err = cmdScan(os.Args[2:])
 	case "ingest":
@@ -223,6 +234,8 @@ func usage() {
 	fmt.Fprint(os.Stderr, `wechat-ingester — local WeChat chat archiver
 
 usage:
+  wechat-ingester setup       (guided Mac installation and independent backup profiles)
+  wechat-ingester backup      --profile NAME [--scheduled]
   wechat-ingester scan        [-container DIR] [-account WXID]
   wechat-ingester ingest      [-container DIR] [-account WXID] [-archive DIR] [-state DIR] [-batch N] [-chatlog BIN]
   wechat-ingester status      [-archive DIR] [-state DIR] [-account WXID]
@@ -810,6 +823,7 @@ func cmdServe(args []string) error {
 	var control func() (bool, error)
 	var planner transport.Planner
 	var fetcher transport.Fetcher
+	var deletions func(string, string) (any, error)
 	if *devicePath != "" {
 		device, err := lifedrive.LoadDevice(*devicePath)
 		if err != nil {
@@ -817,6 +831,11 @@ func cmdServe(args []string) error {
 		}
 		client := lifedrive.NewClient(device)
 		var chatMu sync.Mutex
+		deletions = func(app, account string) (any, error) {
+			chatMu.Lock()
+			defer chatMu.Unlock()
+			return chatarchive.ReadDeletions(client, app, account)
+		}
 		// Which files were last uploaded, so unchanged ones are skipped.
 		tagsPath := strings.TrimSuffix(*devicePath, ".json") + ".uploaded.json"
 		planner = func(data []byte) ([]string, error) {
@@ -870,7 +889,7 @@ func cmdServe(args []string) error {
 
 	fmt.Printf("wechat-ingester serve on %s → archive %s (dryrun=%v, upload=%v)\n",
 		*addr, *archiveRoot, *dryrun, *leitherBin != "")
-	return transport.Serve(*addr, *token, *tmp, *maxBytes, ingest, chat, control, transport.Hooks{Plan: planner, Fetch: fetcher})
+	return transport.Serve(*addr, *token, *tmp, *maxBytes, ingest, chat, control, transport.Hooks{Plan: planner, Fetch: fetcher, Deletions: deletions})
 }
 
 func cmdEnroll(args []string) error {
@@ -993,6 +1012,14 @@ func cmdChatPush(args []string) error {
 			}
 		}
 	}
+	deletionPolicy := chatarchive.Deletions{}
+	if *endpoint != "" {
+		var err error
+		deletionPolicy, err = chatarchive.FetchDeletions(*endpoint, *token, "WeChat", chatarchive.AccountFolder("WeChat", *owner))
+		if err != nil {
+			return err
+		}
+	}
 	pw, err := os.ReadFile(*passwordFile)
 	if err != nil {
 		return err
@@ -1032,9 +1059,13 @@ func cmdChatPush(args []string) error {
 		return err
 	}
 	defer mediaArchive.Close()
+	mediaArchive.DeletionCutoffs = deletionPolicy.Cutoffs
 	fmt.Println("capturing local attachments and voice data; originals stay encrypted in the backup")
 	sum, err := wechat.Extract(*dbdir, "", keys, *owner, filepath.Join(work, "plain"), buildBackend("", ""), nil, imageKey, "ffmpeg", mediaArchive)
 	if err != nil {
+		return err
+	}
+	if err = chatarchive.ApplyCutoffs(filepath.Join(work, "plain"), deletionPolicy); err != nil {
 		return err
 	}
 	dir := *out
@@ -1046,6 +1077,7 @@ func cmdChatPush(args []string) error {
 	if err != nil {
 		return err
 	}
+	m.DeletionRevision, m.DeletionCutoffs = deletionPolicy.Revision, deletionPolicy.Cutoffs
 	if err = mediaArchive.Stage(dir, m); err != nil {
 		return err
 	}

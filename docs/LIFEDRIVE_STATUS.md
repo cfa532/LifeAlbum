@@ -1,5 +1,14 @@
 # LifeDrive implementation and staging status
 
+## Shared-drive media performance — 2026-11-07
+
+LePan **0.7.89** is published as `@inoku/lepan`; npm `latest` pointed to it at
+verification. It pools per-drive SMB sessions, runs shared-drive cover
+generation in paced screen/ahead/listing lanes, holds covers off during
+foreground reads, and ships the matching iOS/Android/web preview clients.
+Both minipc and gen8 run the release identity binary; the full evidence is in
+the [November 7 deployment record](LEPAN_DEPLOYMENT_2026-11-07.md).
+
 ## Pairing and installer release — 2026-10-07
 
 LePan **0.7.69** is published as `@inoku/lepan`; npm `latest` pointed to it at

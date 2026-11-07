@@ -280,9 +280,10 @@ as a steady stream rather than several together every few seconds.
 Shared-drive file reads (`network.read`) carry up to `maxNetworkRead` bytes (4 MiB), announced to
 clients as `max_read` in `network.list` and `network.browse`; change the constant here to tune it,
 no app release needed. Every request from a phone passes through Leither's interpreter one at a
-time, so covers are asked for in batches of up to eight: `thumbnails` for personal files, and `network.previews`
-for a share. Cached network covers return without an SMB connection; missing covers return
-`pending` and enter a bounded background queue. Four network cover workers draw pooled
+time, so covers asked for within a few milliseconds travel together as one request — up to 128
+(`thumbnailBatchMax`) — for one drive, in the order asked: `thumbnails` for personal files, and
+`network.previews` for a share. Cached network covers return without an SMB connection; missing covers return
+`pending` and enter a bounded background queue. Two network cover workers draw pooled
 per-drive sessions (foreground reads never wait for them), separate
 from foreground reads and the personal-file thumbnail worker, so generation never holds
 the application's interpreter invocation. Connection removal is rechecked before saving.

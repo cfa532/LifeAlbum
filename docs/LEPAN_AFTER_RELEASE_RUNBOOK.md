@@ -82,7 +82,9 @@ For gen8's public fallback, resolve `gen8.leither.uk` again and use port 220 wit
 `HostKeyAlias='[gen8.leither.uk]:220'`; do not rely on an old public IP.
 
 Non-interactive SSH may omit nvm from `PATH`. Use the node's installed Node.js
-version, for example `PATH=$HOME/.nvm/versions/node/<version>/bin:$PATH`.
+version, for example `PATH=$HOME/.nvm/versions/node/<version>/bin:$PATH`
+(observed on gen8, November 7, 2026: `v26.12.1`; without it `npx` is not found
+and the installer exits 127 before doing anything).
 Never print node configuration, device identities, publisher keys or sessions
 to discover these paths.
 

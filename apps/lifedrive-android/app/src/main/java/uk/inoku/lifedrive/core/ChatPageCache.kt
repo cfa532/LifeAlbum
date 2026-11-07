@@ -135,7 +135,11 @@ object ChatPageCache {
         .put("size",value.size).put("sha256",value.sha256).put("conversation_id",value.conversationId).put("conversation_ids",JSONArray(value.conversations))
         .put("time",value.time).put("original_name",value.originalName).put("original_extension",value.originalExtension).put("mime_type",value.mimeType)
         .put("parts",JSONArray(value.parts.map{JSONObject().put("file",it.file).put("offset",it.offset).put("size",it.size)}))
-        .also{objectValue->value.preview?.let{objectValue.put("preview",attachment(it))}}
+        .put("relative_path", value.relativePath)
+        .also { objectValue ->
+            value.preview?.let { objectValue.put("preview", attachment(it)) }
+            value.thumbnail?.let { objectValue.put("thumbnail", attachment(it)) }
+        }
     val messages=object:ChatPageCodec<CachedChatMessages> {
         override fun encode(value:CachedChatMessages)=JSONObject().put("months",JSONArray(value.months)).put("position",value.position).put("offset",value.offset)
             .put("messages",JSONArray(value.messages.map{row->JSONObject().put("time",row.time?.toString()).put("from_me",row.fromMe).put("sender",row.sender)

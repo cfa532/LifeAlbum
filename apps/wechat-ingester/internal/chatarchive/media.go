@@ -347,6 +347,7 @@ func (m *MediaArchive) Stage(out string, manifest *Manifest) error {
 			used[part.File] = true
 		}
 		add(item.Preview)
+		add(item.Thumbnail)
 	}
 	for _, item := range items {
 		add(item)

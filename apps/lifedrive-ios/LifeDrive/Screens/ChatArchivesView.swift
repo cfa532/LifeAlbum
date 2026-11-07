@@ -371,7 +371,9 @@ private struct ChatMessagePage: View {
         }
         .sheet(item: $selectedAttachment) { attachment in
             ChatAttachmentViewer(attachment: attachment, archive: chat.archive, key: key)
-                .onDisappear { refreshedCover = ChatCoverRefresh(id: attachment.id) }
+                .onDisappear {
+                    if !chat.archive.isWeChat { refreshedCover = ChatCoverRefresh(id: attachment.id) }
+                }
         }
         .task {
             if !restored {
@@ -946,7 +948,10 @@ private struct ChatAttachmentBubble: View {
             if (attachment.preview ?? attachment).isImage {
                 Color(.secondarySystemFill).frame(width:180,height:180)
                     .overlay {
-                        if let image { Image(uiImage:image).resizable().scaledToFill() }
+                        if let image {
+                            Image(uiImage: image).resizable()
+                                .aspectRatio(contentMode: archive.isWeChat ? .fit : .fill)
+                        }
                         else if loading { ProgressView() }
                         else { Image(systemName:failure ? "arrow.clockwise" : "photo").font(.title2).foregroundStyle(.secondary) }
                     }
@@ -964,8 +969,10 @@ private struct ChatAttachmentBubble: View {
             }
         }
         .buttonStyle(.plain).accessibilityLabel(attachment.userName)
-        .task(id: "\(attachment.sha256):\(attachment.preview?.sha256 ?? ""):\(revision?.uuidString ?? "")") {
-            guard (attachment.preview ?? attachment).isImage, let identity = model.identity else { return }
+        .task(id: "\(attachment.sha256):\(attachment.preview?.sha256 ?? ""):\(attachment.weChatThumbnail?.sha256 ?? ""):\(revision?.uuidString ?? "")") {
+            if archive.isWeChat && attachment.weChatThumbnail == nil { image = nil; return }
+            guard (attachment.preview ?? attachment).isImage || attachment.weChatThumbnail?.isImage == true,
+                  let identity = model.identity else { return }
             loading=true;defer{loading=false}
             do {
                 let client=DriveClient(identity:identity,backups:true)

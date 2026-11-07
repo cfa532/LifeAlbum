@@ -105,6 +105,7 @@ func (m *MediaArchive) Verify(snapshot string, manifest *Manifest, fetch func(st
 				expectedBytes += a.Size
 			}
 			add(a.Preview)
+			add(a.Thumbnail)
 		}
 		for name, file := range files {
 			if !strings.HasPrefix(name, "chats/") {

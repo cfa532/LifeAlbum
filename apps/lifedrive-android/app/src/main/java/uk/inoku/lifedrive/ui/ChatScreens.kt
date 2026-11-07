@@ -617,26 +617,29 @@ private fun chatAttachmentBitmap(file:File,pixels:Int):Bitmap? {
 }
 
 @Composable private fun ChatAttachmentBubble(model:AppModel,attachment:ChatAttachment,archive:ChatArchive,key:ByteArray){
-    var image by remember(attachment.id,attachment.preview?.sha256){mutableStateOf<Bitmap?>(null)}
+    val shown = if (archive.isWeChat) attachment.weChatThumbnail else attachment.preview ?: attachment
+    var image by remember(attachment.id, shown?.sha256){mutableStateOf<Bitmap?>(null)}
     var loading by remember{mutableStateOf(false)}
     var failure by remember{mutableStateOf(false)}
     var open by remember{mutableStateOf(false)}
-    LaunchedEffect(attachment.sha256,attachment.preview?.sha256){
-        val shown=attachment.preview?:attachment;val identity=model.identity
-        if(shown.isImage && identity!=null){
+    LaunchedEffect(attachment.sha256, shown?.sha256){
+        val identity=model.identity
+        if(shown?.isImage == true && identity!=null){
             loading=true
             try{
                 val file=ChatAttachmentFiles.file(model.context,identity,shown,archive,key)
-                val decoded=withContext(Dispatchers.Default){chatAttachmentBitmap(file,1024)}
+                val decoded = withContext(Dispatchers.Default) {
+                    if (archive.isWeChat) BitmapFactory.decodeFile(file.path) else chatAttachmentBitmap(file, 1024)
+                }
                 if(model.identity?.scope==identity.scope)image=decoded
             }catch(e:CancellationException){throw e}catch(_:Exception){failure=true}finally{loading=false}
         }
     }
     // Photos take a fixed box before they decode: the catalog has no
     // dimensions, and a bubble that grew on load pushed the rows around.
-    if((attachment.preview?:attachment).isImage)Box(Modifier.size(180.dp).clip(RoundedCornerShape(3.dp)).background(MaterialTheme.colorScheme.surfaceVariant).clickable{open=true},contentAlignment=Alignment.Center){
+    if((attachment.preview?:attachment).isImage || shown?.isImage == true)Box(Modifier.size(180.dp).clip(RoundedCornerShape(3.dp)).background(MaterialTheme.colorScheme.surfaceVariant).clickable{open=true},contentAlignment=Alignment.Center){
         when{
-            image!=null->Image(image!!.asImageBitmap(),attachment.userName,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
+            image!=null->Image(image!!.asImageBitmap(),attachment.userName,Modifier.fillMaxSize(),contentScale=if(archive.isWeChat) ContentScale.Fit else ContentScale.Crop)
             loading->CircularProgressIndicator(Modifier.size(24.dp),strokeWidth=2.dp)
             else->Icon(if(failure)Icons.Outlined.Refresh else Icons.Outlined.Photo,attachment.userName,tint=MaterialTheme.colorScheme.onSurfaceVariant)
         }

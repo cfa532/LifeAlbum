@@ -131,6 +131,7 @@ type Attachment struct {
 	Time              string            `json:"time,omitempty"`
 	PreviewID         string            `json:"preview_id,omitempty"`
 	Preview           *Attachment       `json:"preview,omitempty"`
+	Thumbnail         *Attachment       `json:"thumbnail,omitempty"`
 	RelativePath      string            `json:"relative_path,omitempty"`
 }
 

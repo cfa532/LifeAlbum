@@ -81,7 +81,10 @@ func BuildHistory(dir string, manifest *Manifest, key []byte) error {
 				}
 				required[name] = f
 			}
-			return add(a.Preview)
+			if err := add(a.Preview); err != nil {
+				return err
+			}
+			return add(a.Thumbnail)
 		}
 		for _, f := range months[month] {
 			data, e := os.ReadFile(filepath.Join(dir, filepath.FromSlash(f.Path)))

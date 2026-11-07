@@ -29,7 +29,9 @@ enum class ChatApp(val folder: String) {
 }
 
 /** `/<device>/<App>/<account>/` with its key.json and index.json.enc (docs/LIFEDRIVE_WECHAT_INGESTER.md §8a). */
-data class ChatArchive(val path: String, val keyFile: DriveObject, val index: DriveObject)
+data class ChatArchive(val path: String, val keyFile: DriveObject, val index: DriveObject) {
+    val isWeChat get() = path.trimStart('/').split('/').getOrNull(1) == "WeChat"
+}
 
 data class ChatSummary(val id: String, val name: String, val isRoom: Boolean, val lastTime: OffsetDateTime?,
                        val lastPreview: String, val messages: Int, val months: List<String>, val archive: ChatArchive,
@@ -175,7 +177,11 @@ object ChatArchives {
 data class ChatAttachmentPart(val file:String,val offset:Long,val size:Int)
 data class ChatAttachment(val id:String,val name:String,val kind:String,val format:String,val size:Long,val sha256:String,
                           val parts:List<ChatAttachmentPart>,val conversationId:String,val conversations:List<String>,val time:String,
-                          val preview:ChatAttachment?=null,val originalName:String="",val originalExtension:String="",val mimeType:String="",val conversationTimes:Map<String,Long> = emptyMap()) {
+                          val preview:ChatAttachment?=null,val originalName:String="",val originalExtension:String="",val mimeType:String="",val conversationTimes:Map<String,Long> = emptyMap(),
+                          val thumbnail: ChatAttachment? = null, val relativePath: String = "") {
+    val weChatThumbnail get() = thumbnail ?: preview.takeIf {
+        format == "wechat-dat" && relativePath.ifEmpty { name }.endsWith("_t.dat")
+    }
     val userFile get()=if(format=="wechat-dat")preview else this
     val userName get()=userFile?.displayName?:L("[Photo]")
     val isImage get()=format.lowercase() in listOf("jpg","jpeg","png","gif","webp","heic")
@@ -196,7 +202,8 @@ data class ChatAttachment(val id:String,val name:String,val kind:String,val form
             json.getString("format"),json.getLong("size"),json.getString("sha256"),json.rows("parts").map {
                 ChatAttachmentPart(it.getString("file"),it.getLong("offset"),it.getInt("size"))
             },json.optString("conversation_id"),json.optJSONArray("conversation_ids")?.let { a->(0 until a.length()).map{a.getString(it)} }.orEmpty(),
-            json.optString("time"),json.optJSONObject("preview")?.let(::from),json.optString("original_name"),json.optString("original_extension"),json.optString("mime_type"),json.optJSONObject("conversation_times")?.let{times->times.keys().asSequence().associateWith{times.optLong(it)}}.orEmpty())
+            json.optString("time"),json.optJSONObject("preview")?.let(::from),json.optString("original_name"),json.optString("original_extension"),json.optString("mime_type"),json.optJSONObject("conversation_times")?.let{times->times.keys().asSequence().associateWith{times.optLong(it)}}.orEmpty(),
+            json.optJSONObject("thumbnail")?.let(::from), json.optString("relative_path"))
     }
 }
 

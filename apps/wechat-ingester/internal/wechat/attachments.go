@@ -289,6 +289,15 @@ func (c *attachmentCapture) resolve(kind int, body string, packed []byte, talker
 			return
 		}
 		inferAttachmentType(resolved)
+		if kind == 3 && resolved.Format == "wechat-dat" {
+			relative := c.paths[resolved.ID]
+			family, rank := imageVariant(relative)
+			if rank != 2 && strings.HasPrefix(relative, "attach/") && strings.HasSuffix(relative, ".dat") {
+				if thumb := c.store.Existing("file/" + family + "_t.dat"); thumb != nil {
+					resolved.Thumbnail = thumb.Preview
+				}
+			}
+		}
 		if talker != "" {
 			id := archive.SenderID(talker)
 			if resolved.ConversationID == "" {

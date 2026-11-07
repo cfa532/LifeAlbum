@@ -65,6 +65,7 @@ struct ChatArchive: Identifiable, Hashable, Codable, Sendable {
     let keyFile: DriveObject
     let index: DriveObject
     var id: String { path }
+    var isWeChat: Bool { path.split(separator: "/").dropFirst().first == "WeChat" }
 }
 
 /// One conversation as listed in an archive's index.
@@ -318,6 +319,15 @@ final class ChatAttachment: Codable, Hashable, @unchecked Sendable, Identifiable
 	let conversation_times: [String:Int64]?
     let time: String?
     let preview: ChatAttachment?
+    let thumbnail: ChatAttachment?
+    let relative_path: String?
+    var weChatThumbnail: ChatAttachment? {
+        if let thumbnail { return thumbnail }
+        // Older archives used the decoded thumbnail as the main attachment
+        // when WeChat had saved only the small source image.
+        if format == "wechat-dat", (relative_path ?? name).hasSuffix("_t.dat") { return preview }
+        return nil
+    }
     /// Decoded photos are the normal user-facing files. Raw WeChat containers
     /// stay in the backup and never enter the viewer or share sheet.
     var userFile:ChatAttachment? {format=="wechat-dat" ? preview : self}
@@ -343,7 +353,9 @@ final class ChatAttachment: Codable, Hashable, @unchecked Sendable, Identifiable
         if let mime_type,mime_type != "application/octet-stream",let type=UTType(mimeType:mime_type){return type}
         return UTType(filenameExtension:fileExtension) ?? .data
     }
-    static func == (lhs: ChatAttachment, rhs: ChatAttachment) -> Bool { lhs.id == rhs.id && lhs.sha256 == rhs.sha256 }
+    static func == (lhs: ChatAttachment, rhs: ChatAttachment) -> Bool {
+        lhs.id == rhs.id && lhs.sha256 == rhs.sha256 && lhs.thumbnail?.sha256 == rhs.thumbnail?.sha256
+    }
     func hash(into hasher: inout Hasher) { hasher.combine(id); hasher.combine(sha256) }
 }
 
@@ -376,6 +388,11 @@ actor ChatAttachmentFiles {
     func cover(_ item: ChatAttachment, archive: ChatArchive, key: SymmetricKey, client: DriveClient) async throws -> UIImage? {
         let cache = DownloadedContentCache.shared
         let generation = await cache.generation
+        if archive.isWeChat {
+            guard let thumbnail = item.weChatThumbnail, thumbnail.isImage else { return nil }
+            return try await coverFile(thumbnail, archive: archive, key: key, client: client, generation: generation,
+                                       download: true, preserveSize: true)
+        }
         if let original = item.userFile, original.isImage,
            let image = try await coverFile(original, archive: archive, key: key, client: client, generation: generation, download: false) {
             return image
@@ -385,10 +402,10 @@ actor ChatAttachmentFiles {
     }
 
     private func coverFile(_ item: ChatAttachment, archive: ChatArchive, key: SymmetricKey, client: DriveClient,
-                           generation: UInt64, download: Bool) async throws -> UIImage? {
+                           generation: UInt64, download: Bool, preserveSize: Bool = false) async throws -> UIImage? {
         let cache = DownloadedContentCache.shared
         let entry = cacheKey(item, archive: archive)
-        let id = "\(entry.scope):\(generation):\(entry.path):\(entry.version)" as NSString
+        let id = "\(entry.scope):\(generation):\(entry.path):\(entry.version):\(preserveSize)" as NSString
         try Task.checkCancellation()
         if let image = covers.object(forKey: id) { return image }
         let lease = await cache.lease(entry)
@@ -405,6 +422,12 @@ actor ChatAttachmentFiles {
         try Task.checkCancellation()
         guard entry.scope == HouseholdStore.cacheKey("media"), await cache.generation == generation else { return nil }
         if let image = covers.object(forKey: id) { return image }
+        if preserveSize {
+            guard let decoded = UIImage(contentsOfFile: url.path) else { return nil }
+            let image = decoded.preparingForDisplay() ?? decoded
+            covers.setObject(image, forKey: id, cost: image.cgImage.map { $0.bytesPerRow * $0.height } ?? 0)
+            return image
+        }
         guard let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
               let pixels = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                 kCGImageSourceCreateThumbnailFromImageAlways: true,

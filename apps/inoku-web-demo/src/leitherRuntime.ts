@@ -125,6 +125,8 @@ const BOOTSTRAP_NODE_URL = runtimeNode || (import.meta.env.DEV ? DEVELOPMENT_NOD
 // a display name again. See docs/LIFEDRIVE_NODE_ID_GATEWAY.md.
 let resolvedNodeUrl = BOOTSTRAP_NODE_URL;
 let resolvedNodeId = "";
+// The node resolvedNodeUrl was found for; empty until a lookup has finished.
+let foundNodeId = "";
 
 // Where a household's node actually is.
 //
@@ -302,6 +304,14 @@ async function preferHouseholdRoute(reachable: string, nodeId: string): Promise<
   return reachable;
 }
 
+// The same preference for a remembered public address, without holding up the
+// requests already using it: a LAN route that answers takes over the ones after.
+async function preferHouseholdRouteLater(cached: string, nodeId: string): Promise<void> {
+  if (isHouseholdAddress(cached)) return;
+  const better = await preferHouseholdRoute(cached, nodeId).catch(() => cached);
+  if (better !== cached && foundNodeId === nodeId && resolvedNodeUrl === cached) resolvedNodeUrl = better;
+}
+
 const remembered = (nodeId: string) => `lifedrive.node.${nodeId}`;
 
 // An HTTPS page cannot reach a node at all: every address Leither advertises is
@@ -312,9 +322,13 @@ export const needsPlainHTTP = typeof window !== "undefined" && window.location.p
 
 async function findNode(nodeId: string): Promise<string> {
   if (needsPlainHTTP) return "";
+  // A remembered address is the node's until a request there fails; refreshNode()
+  // then forgets it. Checking it first cost a health call before the first request.
   const cached = localStorage.getItem(remembered(nodeId));
-  if (cached && await respondsAsNode(cached, nodeId)) return preferHouseholdRoute(cached, nodeId);
-  localStorage.removeItem(remembered(nodeId));
+  if (cached) {
+    void preferHouseholdRouteLater(cached, nodeId);
+    return cached;
+  }
 
   // Whatever the page's own bootstrap named, then the published entry hosts.
   // They are asked four at a time rather than in turn, so a seed that is down
@@ -349,7 +363,11 @@ async function findNode(nodeId: string): Promise<string> {
 const resolvingNodes = new Map<string, Promise<string>>();
 export async function useNode(nodeId: string): Promise<void> {
   if (isNodeAddress(window.location.hostname)) return;
-  if (!isNodeId(nodeId)) { resolvedNodeUrl = ""; resolvedNodeId = ""; return; }
+  if (!isNodeId(nodeId)) { resolvedNodeUrl = ""; resolvedNodeId = ""; foundNodeId = ""; return; }
+  // Every request calls this. Once the node is found, keep its address: looking
+  // it up again cost a health check and a node_ips call before each request.
+  // refreshNode() clears the address when the node stops answering there.
+  if (foundNodeId === nodeId && resolvedNodeUrl) return;
   let pending = resolvingNodes.get(nodeId);
   if (!pending) {
     pending = findNode(nodeId).finally(() => resolvingNodes.delete(nodeId));
@@ -357,6 +375,7 @@ export async function useNode(nodeId: string): Promise<void> {
   }
   resolvedNodeId = nodeId;
   resolvedNodeUrl = await pending;
+  foundNodeId = resolvedNodeUrl ? nodeId : "";
 }
 
 export function nodeUrl(): string {
@@ -408,8 +427,11 @@ export function startNodeDownload(url: string, name: string) {
 
 // Where another node is, without making it this browser's node. A link someone
 // shared resolves on the sender's node while this page keeps talking to its own.
-export function locateNode(nodeId: string): Promise<string> {
-  return isNodeId(nodeId) ? findNode(nodeId) : Promise.resolve("");
+// `fresh` forgets the remembered address first, once a request there has failed.
+export function locateNode(nodeId: string, fresh = false): Promise<string> {
+  if (!isNodeId(nodeId)) return Promise.resolve("");
+  if (fresh) localStorage.removeItem(remembered(nodeId));
+  return findNode(nodeId);
 }
 
 export const LEITHER_NODE_URL = BOOTSTRAP_NODE_URL;

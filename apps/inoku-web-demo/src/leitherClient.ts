@@ -69,6 +69,11 @@ type Envelope<T> = {
 export { LEITHER_NODE_URL, nodeUrl, useNode };
 
 let rpcClient: ReturnType<typeof hprose.Client.create> | null = null;
+let readRpcClient: ReturnType<typeof hprose.Client.create> | null = null;
+// A read gives up sooner: the remembered address is trusted until a request fails,
+// and a read that fails is retried once at the node's rediscovered address. Writes
+// and upload chunks keep the longer wait, since they are not repeated.
+const READ_TIMEOUT = 20000, WRITE_TIMEOUT = 45000;
 let uploadRpcClient: ReturnType<typeof hprose.Client.create> | null = null;
 
 // The node is not known until an identity is paired, and these clients are
@@ -109,15 +114,23 @@ function refreshClientsForNode() {
   if (current === clientNodeUrl) return;
   clientNodeUrl = current;
   rpcClient = null;
+  readRpcClient = null;
   uploadRpcClient = null;
 }
 
-function client() {
+function client(readOnly = false) {
   requireLeitherRuntime();
   refreshClientsForNode();
+  if (readOnly) {
+    if (!readRpcClient) {
+      readRpcClient = withoutCredentials(hprose.Client.create(`${nodeUrl()}/webapi/`, ["RunMApp"]));
+      readRpcClient.timeout = READ_TIMEOUT;
+    }
+    return readRpcClient;
+  }
   if (!rpcClient) {
     rpcClient = withoutCredentials(hprose.Client.create(`${nodeUrl()}/webapi/`, ["RunMApp"]));
-    rpcClient.timeout = 45000;
+    rpcClient.timeout = WRITE_TIMEOUT;
   }
   return rpcClient;
 }
@@ -134,7 +147,7 @@ function uploadClient() {
 
 // A dedicated transport per cancellable request keeps AbortController scoped
 // to this upload. hprose still owns serialization and response decoding.
-async function cancellableRPC<T>(entry: string, request: Record<string, unknown>, args: unknown[], signal: AbortSignal, timeout = 45000): Promise<T> {
+async function cancellableRPC<T>(entry: string, request: Record<string, unknown>, args: unknown[], signal: AbortSignal, timeout = WRITE_TIMEOUT): Promise<T> {
   signal.throwIfAborted();
   refuseCredentials();
   const url = `${nodeUrl()}/webapi/`;
@@ -219,7 +232,7 @@ export async function getNodeName(): Promise<string> {
 }
 
 export async function runPublic<T>(entry: string, values: Record<string, unknown> = {}, args: unknown[] = [], signal?: AbortSignal,
-  priority = nodeCallPriority(String(values.op ?? entry))): Promise<T> {
+  priority = nodeCallPriority(String(values.op ?? entry)), readOnly = false): Promise<T> {
   if (!nodeUrl()) throw new NodeTransportError(t("Node unavailable"));
   requireLeitherRuntime();
   const request = {
@@ -234,7 +247,7 @@ export async function runPublic<T>(entry: string, values: Record<string, unknown
   try {
     envelope = await withNodeCall(`${nodeUrl()}|${LIFEDRIVE_APP_ID}`, priority, signal, async () => {
       for (let attempt = 0; ; attempt++) {
-        try { return signal ? await cancellableRPC<Envelope<T>>(entry, request, args, signal) : (await client().RunMApp(entry, request, args)) as Envelope<T>; }
+        try { return signal ? await cancellableRPC<Envelope<T>>(entry, request, args, signal, readOnly ? READ_TIMEOUT : WRITE_TIMEOUT) : (await client(readOnly).RunMApp(entry, request, args)) as Envelope<T>; }
         catch (error) {
           signal?.throwIfAborted();
           // This explicit engine rejection occurs before the entry executes.
@@ -821,13 +834,20 @@ export async function pinSharedFile(cid: string, name: string) {
 // this browser's travels there. The node checks the password, expiry and viewer
 // limit before it names the file.
 export async function openShareOnNode(nodeId: string, token: string, password = "") {
-  const base = await locateNode(nodeId);
-  if (!base) throw new Error("lifedrive.share.node_unreachable");
   const query = new URLSearchParams({
     aid: LIFEDRIVE_APP_ID, ver: LIFEDRIVE_APP_VERSION, entry: "share_open", token,
     viewer: viewerToken(), password_hash: password ? sharePasswordDigest(token, password) : "",
   });
-  const response = await fetch(`${base}/entry?${query}`, { credentials: "omit" });
+  const open = async (fresh: boolean, signal?: AbortSignal) => {
+    const base = await locateNode(nodeId, fresh);
+    if (!base) throw new Error("lifedrive.share.node_unreachable");
+    return fetch(`${base}/entry?${query}`, { credentials: "omit", signal });
+  };
+  // The remembered address is the sender's node until nothing answers there;
+  // only then is the node found again.
+  let response: Response;
+  try { response = await open(false, AbortSignal.timeout(20000)); }
+  catch { response = await open(true); }
   const payload = await response.json() as Envelope<{ share: ShareRecordRemote; share_mid: string; name: string; content_id?: string }>;
   if (!response.ok || payload.success !== true || !payload.data) {
     throw new Error(payload?.error?.code || "lifedrive.remote.unavailable");

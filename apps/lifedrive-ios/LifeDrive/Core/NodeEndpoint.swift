@@ -7,7 +7,6 @@ actor NodeEndpoint {
     private var resolved: URL?
     private var resolving: Task<URL?, Never>?
     private var resolutionID: UUID?
-    private var lastDiscovery: TimeInterval = -60
     private var pathMonitor: NWPathMonitor?
     private var receivedInitialPath = false
     private var pathGeneration: UInt64 = 0
@@ -46,11 +45,9 @@ actor NodeEndpoint {
         guard !Task.isCancelled else { return nil }
         monitorNetworkChanges()
         let generation = pathGeneration
-        // Keep discovery off the per-range media path. A failed route can
-        // still retire immediately instead of waiting for the refresh interval.
-        let now = ProcessInfo.processInfo.systemUptime
-        if resolving == nil && (resolved == nil || now - lastDiscovery >= 60) {
-            lastDiscovery = now
+        // A known route is the node's until a request through it fails
+        // (retire) or the network changes; discovery runs only when there is none.
+        if resolving == nil && resolved == nil {
             let request = UUID()
             resolutionID = request
             resolving = Task {
@@ -82,7 +79,6 @@ actor NodeEndpoint {
         if let failed, let resolved, failed != resolved { return }
         // Let an already-running race replace the failed cached route.
         resolved = nil
-        lastDiscovery = -60
         UserDefaults.standard.removeObject(forKey: Self.cacheKey(nodeID))
     }
 

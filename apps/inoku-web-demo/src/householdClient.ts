@@ -214,7 +214,7 @@ async function householdCallOnce<T>(op:string,values:Record<string,string>,chunk
     await useNode(current.invitation.node_id);
     const sealed = sealHousehold(current.invitation.node_id,current.invitation.transport_key??"",{body:raw,device_key:current.publicKey,signature:base64url(signature)});
     let reply: {nonce:string;data:string};
-    try { reply = await runPublic<{nonce:string;data:string}>("household_request", {packet:sealed.packet}, body.chunk_sha256&&chunk?[chunk]:[], signal, nodeCallPriority(op)); }
+    try { reply = await runPublic<{nonce:string;data:string}>("household_request", {packet:sealed.packet}, body.chunk_sha256&&chunk?[chunk]:[], signal, nodeCallPriority(op), readOnlyNodeOperation(op)); }
     catch (error) {
       // The node's IP changes over time, and this session keeps the address it
       // resolved when it started. Once the node has moved, nothing answers at the

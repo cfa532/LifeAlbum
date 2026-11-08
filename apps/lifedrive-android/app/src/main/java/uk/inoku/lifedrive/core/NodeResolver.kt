@@ -14,15 +14,14 @@ class NodeResolver(context: Context, private val node: String, private val initi
         val seen = generation
         val cached = prefs.getString(node, null)
         val work = synchronized(jobs) {
-            // Range reads must not launch gateway discovery for every chunk.
-            val now = android.os.SystemClock.elapsedRealtime()
-            if (cached != null && now - (lastDiscovery[node] ?: -60_000L) < 60_000L) return cached
+            // A saved route is the node's until a request through it fails (retire)
+            // or the network changes; discovery runs only when there is none.
+            if (cached != null) return cached
             jobs[node]?.takeIf { it.isActive } ?: discovery.async {
                 // A discovery begun on the previous network must not supply a route.
                 discover()?.also { if (seen == generation) prefs.edit().putString(node, it).apply() }
-            }.also { jobs[node] = it; lastDiscovery[node] = now }
+            }.also { jobs[node] = it }
         }
-        cached?.let { return it }
         val found = try { work.await() } catch (e: CancellationException) {
             // A network change cancels the shared discovery, not this caller.
             currentCoroutineContext().ensureActive()
@@ -36,7 +35,7 @@ class NodeResolver(context: Context, private val node: String, private val initi
     fun retire(failed: String? = null) {
         val saved = prefs.getString(node, null)
         if (failed != null && saved != null && saved != failed) return
-        prefs.edit().remove(node).apply(); lastDiscovery.remove(node)
+        prefs.edit().remove(node).apply()
     }
     private suspend fun discover(): String? = supervisorScope {
         val results = Channel<String>(Channel.UNLIMITED)
@@ -82,7 +81,6 @@ class NodeResolver(context: Context, private val node: String, private val initi
     companion object {
         private val discovery = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         private val jobs = ConcurrentHashMap<String, Deferred<String?>>()
-        private val lastDiscovery = ConcurrentHashMap<String, Long>()
         @Volatile private var generation = 0L
         private var watching = false
 
@@ -93,7 +91,7 @@ class NodeResolver(context: Context, private val node: String, private val initi
             watching = true
             // The first callback describes the current network, not a transition.
             var initial = true
-            // Watching is an optimization: a refused registration leaves the 60-second route refresh and failure retirement.
+            // Watching is an optimization: a refused registration leaves failure retirement.
             runCatching {
                 manager.registerDefaultNetworkCallback(object : android.net.ConnectivityManager.NetworkCallback() {
                     override fun onAvailable(network: android.net.Network) {
@@ -106,7 +104,7 @@ class NodeResolver(context: Context, private val node: String, private val initi
         }
         private fun changed(context: Context) {
             generation++
-            synchronized(jobs) { jobs.values.forEach { it.cancel() }; jobs.clear(); lastDiscovery.clear() }
+            synchronized(jobs) { jobs.values.forEach { it.cancel() }; jobs.clear() }
             context.getSharedPreferences("node-routes", Context.MODE_PRIVATE).edit().clear().apply()
         }
         private fun isLocal(value: String): Boolean {

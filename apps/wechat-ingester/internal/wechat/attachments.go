@@ -283,7 +283,7 @@ func (c *attachmentCapture) captureVoices(dbDir, work string, keys map[string][]
 	return nil
 }
 
-func (c *attachmentCapture) resolve(kind int, body string, packed []byte, talkerHash, talker string, serverID int64) (resolved *archive.Attachment) {
+func (c *attachmentCapture) resolve(kind int, body string, packed []byte, talkerHash, talker string, serverID int64, conversation string, when int64) (resolved *archive.Attachment) {
 	defer func() {
 		if resolved == nil {
 			return
@@ -298,23 +298,26 @@ func (c *attachmentCapture) resolve(kind int, body string, packed []byte, talker
 				}
 			}
 		}
-		if talker != "" {
-			id := archive.SenderID(talker)
-			if resolved.ConversationID == "" {
-				resolved.ConversationID = id
-			} else if resolved.ConversationID != id {
-				known := false
-				for _, value := range resolved.ConversationIDs {
-					if value == id {
-						known = true
-						break
-					}
-				}
-				if !known {
-					resolved.ConversationIDs = append(resolved.ConversationIDs, id)
+		// Link the stored item, not the per-message file-name copy below:
+		// deletion cutoffs keep or drop an attachment's packs by these links.
+		if resolved.ConversationID == "" {
+			resolved.ConversationID = conversation
+		} else if resolved.ConversationID != conversation {
+			known := false
+			for _, value := range resolved.ConversationIDs {
+				if value == conversation {
+					known = true
+					break
 				}
 			}
+			if !known {
+				resolved.ConversationIDs = append(resolved.ConversationIDs, conversation)
+			}
 		}
+		if resolved.ConversationTimes == nil {
+			resolved.ConversationTimes = map[string]int64{}
+		}
+		resolved.ConversationTimes[conversation] = max(resolved.ConversationTimes[conversation], when)
 		if kind == 49 {
 			name, ext := fileAttachmentMetadata(body)
 			if name != "" && ext != "" {

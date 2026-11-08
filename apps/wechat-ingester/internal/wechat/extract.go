@@ -273,27 +273,7 @@ func Extract(dbDir, msgDir string, keys map[string][]byte, owner, archiveRoot st
 				}
 				if capture != nil {
 					packed, _ := hex.DecodeString(str(r["packed"]))
-					if item := capture.resolve(lt, body, packed, suffix, hash2user[suffix], toInt(r["server_id"])); item != nil {
-						if item.ConversationTimes == nil {
-							item.ConversationTimes = map[string]int64{}
-						}
-						id := archive.SenderID(talker)
-						if item.ConversationID == "" {
-							item.ConversationID = id
-						}
-						if item.ConversationID != id {
-							known := false
-							for _, other := range item.ConversationIDs {
-								if other == id {
-									known = true
-									break
-								}
-							}
-							if !known {
-								item.ConversationIDs = append(item.ConversationIDs, id)
-							}
-						}
-						item.ConversationTimes[id] = max(item.ConversationTimes[id], ct/msgTimeDiv(ct))
+					if item := capture.resolve(lt, body, packed, suffix, hash2user[suffix], toInt(r["server_id"]), archive.SenderID(talker), ct/msgTimeDiv(ct)); item != nil {
 						if messageAttachments[suffix] == nil {
 							messageAttachments[suffix] = map[int64]*archive.Attachment{}
 						}

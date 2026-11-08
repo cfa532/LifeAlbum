@@ -344,7 +344,7 @@ func (m *MediaArchive) Stage(out string, manifest *Manifest) error {
 			return
 		}
 		for _, part := range item.Parts {
-			used[part.File] = true
+			used[part.File+".enc"] = true // journal pack names are ciphertext paths
 		}
 		add(item.Preview)
 		add(item.Thumbnail)

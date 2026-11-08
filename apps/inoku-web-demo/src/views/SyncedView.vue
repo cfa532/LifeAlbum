@@ -9,7 +9,7 @@ import FileGridCard from "../FileGridCard.vue";
 import FilePagination from "../FilePagination.vue";
 import { Trash2, ArchiveRestore, RefreshCw, Ellipsis, ChevronRight, Grid2X2, LayoutList, Play, Download, Copy, Check, SlidersHorizontal, ArrowUpNarrowWide, ArrowDownWideNarrow } from "lucide-vue-next";
 export default {
-  components: { FilePagination, Trash2, ArchiveRestore, RefreshCw, Ellipsis, ChevronRight, Grid2X2, LayoutList, Play, Download, Copy, Check, SlidersHorizontal, ArrowUpNarrowWide, ArrowDownWideNarrow },
+  components: { FileGridCard, FilePagination, Trash2, ArchiveRestore, RefreshCw, Ellipsis, ChevronRight, Grid2X2, LayoutList, Play, Download, Copy, Check, SlidersHorizontal, ArrowUpNarrowWide, ArrowDownWideNarrow },
   setup(){
     const bindings=inject<Record<string, any>>("lifedrive-app")!,app=proxyRefs(bindings);
     const selecting=ref(false),selectedPaths=ref(new Set<string>()),batchBusy=ref(false);

@@ -28,6 +28,8 @@ type driveDownload struct {
 	streams          int    // guarded by service.mu
 	plan             *zipPlan
 	tree             catalogZipTree
+	// One file chosen on its own streams as itself, under its own name, not as a ZIP.
+	file *catalogZipFile
 }
 
 // s.mu is held, and released while the catalog is read.
@@ -45,7 +47,7 @@ func (s *service) issueDriveDownload(u *user, d *device, area string, v map[stri
 		return nil, err
 	}
 	s.mu.Unlock()
-	name, tree, plan, err := s.runtime.planDriveDownload(owner, paths)
+	name, tree, plan, file, err := s.runtime.planDriveDownload(owner, paths)
 	s.mu.Lock()
 	if err != nil {
 		return nil, err
@@ -77,8 +79,12 @@ func (s *service) issueDriveDownload(u *user, d *device, area string, v map[stri
 	}
 	ticket := randomID()
 	s.driveDownloads[digest(ticket)] = &driveDownload{userID: u.ID, deviceID: d.ID, name: name,
-		expires: now() + networkDownloadStartSeconds, plan: plan, tree: tree}
-	return map[string]any{"ticket": ticket, "name": name, "size": plan.total, "port": port}, nil
+		expires: now() + networkDownloadStartSeconds, plan: plan, tree: tree, file: file}
+	size := file.size()
+	if plan != nil {
+		size = plan.total
+	}
+	return map[string]any{"ticket": ticket, "name": name, "size": size, "port": port}, nil
 }
 
 // A request is allowed while the device that asked for the ticket is still enrolled.
@@ -130,6 +136,17 @@ func (s *service) driveDownloadHTTP(w http.ResponseWriter, r *http.Request, x *d
 		return
 	}
 	s.renewDriveDownload(x)
+	if f := x.file; f != nil {
+		// A file's CID names its bytes, so it is also the identity a resumed range is checked against.
+		serveDownload(w, r, downloadBody{name: x.name, kind: mediaTypeOf(x.name, "file"), total: f.info.size, etag: `"` + f.cid + `"`,
+			modified: f.info.modified, write: func(start, stop int64, hooks zipHooks) error {
+				return readSpan(ctx, *f, start, stop, hooks, func(chunk []byte, _ int64) error {
+					_, err := w.Write(chunk)
+					return err
+				})
+			}}, zipHooks{check: check, progress: func() { s.renewDriveDownload(x) }})
+		return
+	}
 	plan := x.plan
 	serveDownload(w, r, downloadBody{name: x.name, kind: "application/zip", total: plan.total, etag: plan.etag, modified: plan.modified,
 		write: func(start, stop int64, hooks zipHooks) error {
@@ -143,9 +160,11 @@ func (s *service) driveDownloadHTTP(w http.ResponseWriter, r *http.Request, x *d
 
 // planDriveDownload fixes the archive for paths, which must all sit in one folder. One folder is
 // archived under its own name; anything else is archived under the name of the folder it was chosen in.
-func (rt *runtime) planDriveDownload(u *user, paths []string) (string, catalogZipTree, *zipPlan, error) {
+// One file on its own is not archived: it is returned to be streamed as itself.
+func (rt *runtime) planDriveDownload(u *user, paths []string) (string, catalogZipTree, *zipPlan, *catalogZipFile, error) {
 	tree := catalogZipTree{rt: rt, nodes: map[string]*catalogZipNode{}}
 	var root, rootName string
+	var single *catalogZipFile
 	err := rt.readCatalog(u, func(ix *catalogIndex) error {
 		parent, seen := "", map[string]bool{}
 		var chosen []catalogObject
@@ -169,6 +188,10 @@ func (rt *runtime) planDriveDownload(u *user, paths []string) (string, catalogZi
 			}
 			chosen = append(chosen, o)
 		}
+		if len(chosen) == 1 && chosen[0].Kind != "folder" {
+			single = &catalogZipFile{rt: rt, cid: chosen[0].CID, info: catalogInfo(chosen[0])}
+			return nil
+		}
 		if len(chosen) == 1 && chosen[0].Kind == "folder" {
 			root, rootName = path.Join(parent, chosen[0].Name), chosen[0].Name
 			return tree.add(ix, root, chosen[0], 0)
@@ -188,13 +211,19 @@ func (rt *runtime) planDriveDownload(u *user, paths []string) (string, catalogZi
 		return nil
 	})
 	if err != nil {
-		return "", tree, nil, err
+		return "", tree, nil, nil, err
+	}
+	if single != nil {
+		if single.cid == "" {
+			return "", tree, nil, nil, errors.New("lifedrive.file.not_found")
+		}
+		return single.info.name, tree, nil, single, nil
 	}
 	plan, err := buildZipPlan(tree, root, rootName, nil)
 	if err != nil {
-		return "", tree, nil, err
+		return "", tree, nil, nil, err
 	}
-	return rootName + ".zip", tree, plan, nil
+	return rootName + ".zip", tree, plan, nil, nil
 }
 
 // The catalog rows under the chosen items, copied out of the index so the archive keeps the files it
@@ -281,6 +310,20 @@ func (f catalogZipFile) ReadAt(b []byte, off int64) (int, error) {
 
 func (f catalogZipFile) Stat() (os.FileInfo, error) { return f.info, nil }
 func (f catalogZipFile) Close() error               { return nil }
+
+// Each piece is an HTTP range request to Leither's IPFS gateway, which answers one stream at a few
+// MB/s and small requests slower still: on gen8 (2026-11-08) one 4 MiB request at a time gave
+// 4.5 MB/s, eight 2 MiB requests in flight 17.7 MB/s. The 512 KiB chunks of 128 KiB pieces sized for
+// SMB held a LAN download of a 70 GB folder to about 1 MB/s.
+func (f catalogZipFile) readGeometry() (chunk, piece int) { return 16 << 20, 2 << 20 }
+
+// size is nil-safe so a ZIP ticket, which has no single file, can ask too.
+func (f *catalogZipFile) size() int64 {
+	if f == nil {
+		return 0
+	}
+	return f.info.size
+}
 
 type catalogZipInfo struct {
 	name     string

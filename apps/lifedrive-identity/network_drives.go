@@ -400,14 +400,18 @@ func networkSMBOperation(share *smb2.Share, op, remote string, v map[string]stri
 // large range is split and the pieces share the connection's credits. A short result means
 // the end of the file, as with ReadAt.
 func readAtParallel(file io.ReaderAt, b []byte, off int64) (int, error) {
-	const piece = 128 * 1024
+	return readAtPieces(file, b, off, 128*1024, 8)
+}
+
+// readAtPieces is readAtParallel with the piece size and the number in flight given.
+func readAtPieces(file io.ReaderAt, b []byte, off int64, piece, inFlight int) (int, error) {
 	if len(b) <= piece {
 		return file.ReadAt(b, off)
 	}
 	pieces := (len(b) + piece - 1) / piece
 	counts := make([]int, pieces)
 	failures := make([]error, pieces)
-	slots := make(chan struct{}, 8)
+	slots := make(chan struct{}, inFlight)
 	var wg sync.WaitGroup
 	for i := 0; i < pieces; i++ {
 		lo, hi := i*piece, min(len(b), (i+1)*piece)

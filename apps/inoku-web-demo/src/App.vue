@@ -695,7 +695,7 @@ async function loadTrashListing(){
   }catch{notify(t("Could not refresh Trash. Showing any saved items."))}
 }
 async function loadNodeHealth(){
-  try{const health=await getLeitherHealth();installedServerVersion.value=health.server_version??"";nodeId.value=health.node_id??"";nodeZipDownloads.value=health.drive_downloads===1}catch{/* Folder listing reports connection failures. */}
+  try{const health=await getLeitherHealth();installedServerVersion.value=health.server_version??"";nodeId.value=health.node_id??"";nodeZipDownloads.value=health.drive_downloads===1;nodeFileDownloads.value=health.drive_file_downloads===1}catch{/* Folder listing reports connection failures. */}
   try{nodeName.value=await getNodeName()}catch{/* The technical details show the node ID until the name is known. */}
 }
 
@@ -1023,7 +1023,9 @@ function saveBlob(blob:Blob,name:string){
 // instead of one per file (each of which the browser may ask about). For a node without it, the
 // browser lists the tree and reads each file the way a single-file download does, then stores them
 // in one ZIP. The listing is paged to completion or fails, so an archive is never silently partial.
-const batchDownloadRunning=ref(false),nodeZipDownloads=ref(false);
+// A node with drive_file_downloads streams one file as itself through the same relay, so the
+// browser downloads it like a shared file: no time limit, nothing held in the page, and it resumes.
+const batchDownloadRunning=ref(false),nodeZipDownloads=ref(false),nodeFileDownloads=ref(false);
 async function downloadOnNode(chosen:Item[]){
   try{
     notify(t("Preparing {0}…",chosen.length===1?chosen[0]!.name:currentFolder.value?.name??t("Files")),60000);
@@ -1032,7 +1034,7 @@ async function downloadOnNode(chosen:Item[]){
     notify(t("{0} is downloading. Your browser shows its progress.",archive.name),6500);
     return true;
   }catch(error){
-    notify(error instanceof Error&&error.message.includes("too_large")?t("This folder is too large for one ZIP file. Download its subfolders separately."):t("The folder could not be downloaded. Try again."),6500);
+    notify(error instanceof Error&&error.message.includes("too_large")?t("This folder is too large for one ZIP file. Download its subfolders separately."):chosen.length===1&&chosen[0]!.kind!=="folder"?t("The file could not be read from LifeDrive."):t("The folder could not be downloaded. Try again."),6500);
     return false;
   }
 }
@@ -1099,6 +1101,7 @@ async function download(item:Item){
   const share=activeShareToken.value&&location.hash===`#share=${activeShareToken.value}`?shares.value.find(candidate=>candidate.token===activeShareToken.value&&candidate.itemId===item.id):undefined;
   if(share&&share.expiresAt<=Date.now()){notify(t("This share link has expired."));return false}
   if(share&&share.downloads>=share.maxDownloads){notify(t("This share link has reached its download limit."));return false}
+  if(!share&&item.remoteId&&nodeFileDownloads.value)return downloadOnNode([item]);
   const blob=await downloadBlob(item);if(!blob){notify(t("The file could not be read from LifeDrive."));return false}
   saveBlob(blob,item.name);
   if(share)share.downloads+=1;
@@ -1689,6 +1692,10 @@ async function downloadBackup(object:RemoteObject){
         signal.throwIfAborted();
       }
       saveBlob(zip.finish(),`${object.display_name}.zip`);
+    }else if(nodeFileDownloads.value){
+      const file=await driveDownloadUrl([object.path],"backups");
+      startNodeDownload(file.url,file.name);
+      notify(t("{0} is downloading. Your browser shows its progress.",file.name),6500);return true;
     }else saveBlob(await readFromLeither(object,"backups",signal),object.display_name);
     notify(`${object.display_name} downloaded.`);return true;
   }catch(error){notify(signal.aborted?t("Download cancelled."):error instanceof ZipTooLarge?t("This folder is too large for one ZIP file. Download its subfolders separately."):t("The backup could not be read from LifeDrive."));return false}

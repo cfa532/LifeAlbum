@@ -420,9 +420,16 @@ func stillSame(file zipFile, e *zipEntry) error {
 	return nil
 }
 
+// A file can name its own read sizes. Network-drive files keep 512 KiB chunks in 128 KiB SMB reads.
+type readGeometry interface{ readGeometry() (chunk, piece int) }
+
 // readSpan reads [from, to) of a file in chunks, handing each to use.
 func readSpan(ctx context.Context, file zipFile, from, to int64, hooks zipHooks, use func(chunk []byte, at int64) error) error {
-	buffer := make([]byte, zipDataChunk)
+	chunk, piece := zipDataChunk, 128*1024
+	if g, ok := file.(readGeometry); ok {
+		chunk, piece = g.readGeometry()
+	}
+	buffer := make([]byte, chunk)
 	for at := from; at < to; {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -431,7 +438,7 @@ func readSpan(ctx context.Context, file zipFile, from, to int64, hooks zipHooks,
 			return err
 		}
 		count := min(int64(len(buffer)), to-at)
-		n, err := readAtParallel(file, buffer[:count], at)
+		n, err := readAtPieces(file, buffer[:count], at, piece, 8)
 		if err != nil && !errors.Is(err, io.EOF) {
 			return err
 		}

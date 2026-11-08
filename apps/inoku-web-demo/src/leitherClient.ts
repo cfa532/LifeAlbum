@@ -346,7 +346,7 @@ export function shareContentUrl(shareMid: string, name: string) {
 }
 
 export async function getLeitherHealth() {
-  return run<{ service: string; status: string; storage_authority: string; server_version?: string; node_id?: string; drive_downloads?: number }>("health");
+  return run<{ service: string; status: string; storage_authority: string; server_version?: string; node_id?: string; drive_downloads?: number; drive_file_downloads?: number }>("health");
 }
 
 // A folder, or items chosen in one folder, as one ZIP the node streams (drive_downloads.go in the

@@ -1242,9 +1242,12 @@ func (s *service) entry(u *user, d *device, r request) (any, error) {
 		s.mu.Lock()
 		if result != nil {
 			result["storage_area"] = area
-			// Folder and selection ZIPs leave through the tus-server's relay (drive_downloads.go).
+			// Downloads leave through the tus-server's relay (drive_downloads.go): folder and selection
+			// ZIPs, and one file on its own streamed as itself. Separate flags: clients test the first
+			// for exactly 1.
 			if r.Op == "health" && s.tusPort.Load() != 0 {
 				result["drive_downloads"] = 1
+				result["drive_file_downloads"] = 1
 			}
 		}
 		return result, err

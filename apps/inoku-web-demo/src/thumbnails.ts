@@ -51,3 +51,27 @@ export function requestThumbnail(name: string, item: ThumbnailItem, send: Group[
     if (group.waiting.length >= MAXIMUM) { open.delete(name); void transmit(group); }
   });
 }
+
+// Asks the node for covers until each is ready or refused. The node makes them one
+// at a time, about a second each, and works only on covers still being asked for,
+// so a folder of a hundred photos needs a minute or two of asking at the delay it
+// names. Stops when the page that wanted them is gone, or when ten rounds in a row
+// bring nothing new (a node that has stopped making covers is not polled forever).
+export async function awaitCovers<T>(items: T[], ask: (item: T) => Promise<NodeThumbnail>,
+  ready: (item: T, url: string) => void, current: () => boolean): Promise<void> {
+  let waiting = items, idle = 0;
+  while (waiting.length && current() && idle < 10) {
+    const still: T[] = []; let delay = 3;
+    await Promise.all(waiting.map(async item => {
+      try {
+        const cover = await ask(item);
+        if (!current()) return;
+        if (cover.status === "ready") ready(item, cover.url);
+        else if (cover.status === "pending") { still.push(item); delay = Math.max(delay, cover.retryAfter); }
+      } catch { /* the file icon stays; browsing never reads the original */ }
+    }));
+    idle = still.length < waiting.length ? 0 : idle + 1;
+    waiting = still;
+    if (waiting.length && current()) await new Promise(resolve => window.setTimeout(resolve, Math.min(30, delay) * 1000));
+  }
+}

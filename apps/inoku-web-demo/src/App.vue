@@ -10,6 +10,7 @@ import {
   Presentation, ShieldCheck, SlidersHorizontal, Trash2, Upload, Wifi, X,
 } from "lucide-vue-next";
 import { savedThumbnail, keepThumbnail } from "./thumbnailStorage";
+import { awaitCovers } from "./thumbnails";
 import { deleteFileBlob, getFileBlob, LIFEDRIVE_APP_ID, loadDriveState, putFileBlob, saveDriveState } from "./driveStorage";
 import { forgetHousehold, isNodeId, linkedNodeId, needsPlainHTTP, nodeUrl, startNodeDownload } from "./leitherRuntime";
 import { browserImageBlob, needsImageConversion } from "./imagePreview";
@@ -436,26 +437,11 @@ async function refreshThumbnails(){
   // Restore saved covers before asking the node for missing ones. Photos and videos ask the
   // node first, together, as the phones do: one small reply per cover, made from the photo's
   // embedded preview where it has one (a RAW's too). The node answers "pending" while it
-  // makes one; ask again after the delay it names, a few rounds, while this page of covers
-  // is still the one shown.
-  let waiting=visible.filter(item=>!restored.has(item.id));
-  for(let round=0;round<4&&waiting.length;round++){
-    const still:Item[]=[];let delay=3;
-    await Promise.all(waiting.map(async item=>{
-      try{
-        const cover=await fileThumbnail(remoteObjects.value[item.remoteId!]);
-        if(run!==thumbnailRun)return;
-        if(cover.status==="ready"){
-          if(completedImages.has(keys.get(item.id)!)){releaseObjectUrl(cover.url);return}
-          releaseObjectUrl(thumbnailUrls.value[item.id]??"");thumbnailUrls.value[item.id]=cover.url;void keepThumbnail(keys.get(item.id)!,cover.url)
-        }
-        else if(cover.status==="pending"){still.push(item);delay=Math.max(delay,cover.retryAfter)}
-      }catch{/* the file icon stays; browsing never reads the original */}
-    }));
-    if(run!==thumbnailRun)return;
-    waiting=still;
-    if(waiting.length&&round<3)await new Promise(resolve=>window.setTimeout(resolve,Math.min(30,delay)*1000));
-  }
+  // makes one; keep asking at the delay it names while this page of covers is shown.
+  await awaitCovers(visible.filter(item=>!restored.has(item.id)),item=>fileThumbnail(remoteObjects.value[item.remoteId!]),(item,url)=>{
+    if(completedImages.has(keys.get(item.id)!)){releaseObjectUrl(url);return}
+    releaseObjectUrl(thumbnailUrls.value[item.id]??"");thumbnailUrls.value[item.id]=url;void keepThumbnail(keys.get(item.id)!,url)
+  },()=>run===thumbnailRun);
 
 }
 function releaseObjectUrl(url:string){if(url.startsWith("blob:"))URL.revokeObjectURL(url)}
@@ -1661,24 +1647,11 @@ async function openSynced(path:string,title=syncedTitle.value){
 }
 // Photos and videos use the same node-generated derivatives as Files.
 async function loadSyncedThumbnails(run:number,objects=syncedObjects.value){
-  let waiting=objects.filter(object=>!syncedThumbs.value[object.path]&&["image","video"].includes(remoteMediaKind(object)));
-  for(let round=0;round<4&&waiting.length;round++){
-    const still:RemoteObject[]=[];let delay=3;
-    await Promise.all(waiting.map(async object=>{
-      try{
-        const cover=await fileThumbnail(object,"backups");
-        if(run!==syncedRun)return;
-        if(cover.status==="ready"){
-          if(completedImages.has(thumbnailKey(object,"backups"))){releaseObjectUrl(cover.url);return}
-          syncedThumbs.value[object.path]=cover.url;
-        }
-        else if(cover.status==="pending"){still.push(object);delay=Math.max(delay,cover.retryAfter)}
-      }catch{/* the file icon stays; browsing never reads the original */}
-    }));
-    if(run!==syncedRun)return;
-    waiting=still;
-    if(waiting.length&&round<3)await new Promise(resolve=>window.setTimeout(resolve,Math.min(30,delay)*1000));
-  }
+  await awaitCovers(objects.filter(object=>!syncedThumbs.value[object.path]&&["image","video"].includes(remoteMediaKind(object))),
+    object=>fileThumbnail(object,"backups"),(object,url)=>{
+      if(completedImages.has(thumbnailKey(object,"backups"))){releaseObjectUrl(url);return}
+      syncedThumbs.value[object.path]=url;
+    },()=>run===syncedRun);
 }
 // A backup's cover, to show the moment its preview opens.
 function backupPoster(object:RemoteObject|null){return object&&["image","video"].includes(remoteMediaKind(object))?syncedThumbs.value[object.path]??"":""}

@@ -989,7 +989,13 @@ final class AppModel: ObservableObject {
         }
         let lastSavedPhotoBackup = autoSync.lastSavedPhotoBackup
         if automatically && hasBackupListing && backupListingComplete &&
-            (lastSavedPhotoBackup == nil || (listedPhotoBackup ?? "") == lastSavedPhotoBackup) { return }
+            (lastSavedPhotoBackup == nil || (listedPhotoBackup ?? "") == lastSavedPhotoBackup) {
+            // Only this phone's uploads make its saved listing stale, but the
+            // WeChat backup is written by another device: list again once its
+            // status file is on the node, so WeChat shows on every client.
+            guard !hasWeChatArchive, (try? await backupClient.backupObject(at: "/WeChat/status.json")) != nil,
+                  !Task.isCancelled, sameDevice(as: expected), backupListingRequestID == nil else { return }
+        }
         let requestID = UUID()
         backupListingRequestID = requestID
         defer {

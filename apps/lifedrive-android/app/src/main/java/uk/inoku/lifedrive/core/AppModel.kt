@@ -568,7 +568,11 @@ class AppModel(val context: Context) {
     fun refreshBackups(automatically: Boolean = false, force: Boolean = false) {
         if (identity == null) return
         val token = currentBackupCatalogToken()
-        if (!force && automatically && hasBackupListing && backupCatalogToken == token) return
+        // Only this phone's uploads make its saved listing stale, but the WeChat
+        // backup is written by another device: list again once its status file
+        // is on the node, so WeChat shows on every client.
+        val saved = !force && automatically && hasBackupListing && backupCatalogToken == token
+        if (saved && hasWeChatArchive) return
         if (backupRefreshJob?.isActive == true) {
             refreshBackupsAgain = true
             refreshBackupsAgainVisible = refreshBackupsAgainVisible || !automatically
@@ -578,6 +582,7 @@ class AppModel(val context: Context) {
         refreshingBackups = !automatically
         backupRefreshJob = scope.launch {
             try {
+                if (saved && withContext(Dispatchers.IO) { runCatching { c.backupObject("/WeChat/status.json") }.getOrNull() } == null) return@launch
                 val listed = withContext(Dispatchers.IO) { c.list() }
                 if (expected != generation || before != revision || pendingPaths.isNotEmpty()) return@launch
                 backups = listed; hasBackupListing = true; backupCatalogToken = token

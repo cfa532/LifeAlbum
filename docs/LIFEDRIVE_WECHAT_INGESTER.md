@@ -436,7 +436,11 @@ paths. The backup area is one per-user container and `sync_root` is only a label
 
 - Phone: writes `control.json` through its own device client when the switch is
   toggled; reads `status.json` to fill the status row (plaintext, so no password
-  is needed to show it).
+  is needed to show it). A phone shows WeChat once `status.json` is in its
+  backup listing. A saved listing is refreshed only by that phone's own uploads,
+  so while it lacks `status.json` an automatic refresh asks for that one file and
+  lists again when it exists, so WeChat also shows on a client that seldom
+  uploads.
 - Node `serve`: answers a token-guarded `GET /chat-control` with the current
   `backup` value (read from `control.json`), and writes `status.json` after a
   successful `/chat-ingest`. The capturing computer's hostname rides in the chat

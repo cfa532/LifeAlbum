@@ -388,11 +388,9 @@ deleting archives or guides.
 
 The settings choice belongs to the phone's account scope. The actual capture
 switch remains shared per app through the backup area as described below.
-The web Synced backup-folder browser reads that shared capture switch and hides
-retained WeChat archives while it is off (including when control is absent or
-unreadable). Internal top-level chat control folders are never device roots.
-The page rechecks control while open and retires an open WeChat folder if
-capture is turned off. This display rule does not delete stored archives.
+The web app does not show WeChat backups: its Synced page never lists or opens
+a device's `WeChat` folder, and internal top-level chat control folders are never
+device roots. This display rule does not delete stored archives.
 The standard LifeDrive installation now bundles a receiver-only executable
 managed by the identity service after explicit account enrollment. The Mac
 ingester remains a separate installation. See

@@ -14,7 +14,7 @@ import { awaitCovers } from "./thumbnails";
 import { deleteFileBlob, getFileBlob, LIFEDRIVE_APP_ID, loadDriveState, putFileBlob, saveDriveState } from "./driveStorage";
 import { forgetHousehold, isNodeId, linkedNodeId, needsPlainHTTP, nodeUrl, startNodeDownload } from "./leitherRuntime";
 import { browserImageBlob, needsImageConversion } from "./imagePreview";
-import { CancelledUpload, confirmUploadCancellation, type UploadCancellationTicket, type UploadCancellationResult, fetchNodeFile, copyBackupToFiles, copyOnLeither, createShareOnLeither, driveDownloadUrl, fileContentUrl, uploadOverLink, openShare as resolveShareToken, openShareOnNode, shareContentUrl, createFolderOnLeither, getLeitherHealth, getNodeName, getOwnerProfile, getStorageSettings, LEITHER_NODE_URL, listLeitherObjects, isWeChatBackupEnabled, searchLeither, listLeitherTrash, listSharesOnLeither, moveOnLeither, pinSharedFile, purgeOnLeither, readFromLeither, restoreOnLeither, revokeShareOnLeither, setOwnerProfile, setStorageMax, trashOnLeither, fileThumbnail, type RemoteObject, type ShareRecordRemote, type StorageArea, type StorageSettings, uploadProfileAvatar, uploadToLeither, randomId, listPendingDeliveries, acceptPendingDelivery, rejectPendingDelivery, type PendingDelivery } from "./leitherClient";
+import { CancelledUpload, confirmUploadCancellation, type UploadCancellationTicket, type UploadCancellationResult, fetchNodeFile, copyBackupToFiles, copyOnLeither, createShareOnLeither, driveDownloadUrl, fileContentUrl, uploadOverLink, openShare as resolveShareToken, openShareOnNode, shareContentUrl, createFolderOnLeither, getLeitherHealth, getNodeName, getOwnerProfile, getStorageSettings, LEITHER_NODE_URL, listLeitherObjects, searchLeither, listLeitherTrash, listSharesOnLeither, moveOnLeither, pinSharedFile, purgeOnLeither, readFromLeither, restoreOnLeither, revokeShareOnLeither, setOwnerProfile, setStorageMax, trashOnLeither, fileThumbnail, type RemoteObject, type ShareRecordRemote, type StorageArea, type StorageSettings, uploadProfileAvatar, uploadToLeither, randomId, listPendingDeliveries, acceptPendingDelivery, rejectPendingDelivery, type PendingDelivery } from "./leitherClient";
 import { beginBrowserPairing, finishBrowserPairing, forgetHouseholdDevice, householdBinding, householdCall, loadHousehold, HouseholdSessionEnded, householdGeneration, householdScope, ContentChanged, startNodeConnection, type HouseholdBinding } from "./householdClient";
 import { finishOpenTrace, traceStep } from "./openTrace";
 import { defaultBrowserName } from "./browserName";
@@ -105,9 +105,6 @@ let devicesRun=0;
 type SyncedArchive={path:string;deviceRoot:string;legacy:boolean;size:number;modifiedAt:string};
 const SYNC_DIRECTORIES:[string,string][]=[["Photos",t("Photos")],["Files",t("iOS Files")]];
 const syncedTab=ref<"apps"|"trash">("apps"),syncedFolders=ref<RemoteObject[]>([]),backupTrash=ref<RemoteObject[]>([]),syncedLoading=ref(false),syncedError=ref(""),syncedBusy=ref(false);
-const syncedWeChatEnabled=ref(false);
-let weChatControlRun=0;
-let weChatControlPending:{scope:string;generation:string;task:Promise<void>}|null=null;
 const syncedRoot=ref(""),syncedPath=ref(""),syncedTitle=ref(""),syncedObjects=ref<RemoteObject[]>([]),syncedListing=ref(false);
 // Covers for backup files, by path, drawn the way Files draws its own.
 const syncedThumbs=ref<Record<string,string>>({});
@@ -728,7 +725,7 @@ function reconcileContentReset(){
   for(const item of items.value)if(item.blobId&&!known.has(item.id))recovered.value.push({...item,remoteId:undefined,parentId:null,trashedAt:null,trashPath:undefined,protected:false,detail:t("Saved in this browser before the drive changed")});
   clearCompletedImages();items.value=[];shares.value=[];remoteObjects.value={};sharedLinks.value=[];pendingDeliveries.value=[];
   folderListingRun++;searchListingRun++;folderChoicesRun++;trashListingRun++;syncedRun++;contentSearchRun++;thumbnailRun++;
-  syncedWeChatEnabled.value=false;weChatControlRun++;weChatControlPending=null;syncedFolders.value=[];backupTrash.value=[];syncedObjects.value=[];syncedPath.value="";for(const url of Object.values(syncedThumbs.value))releaseObjectUrl(url);syncedThumbs.value={};
+  syncedFolders.value=[];backupTrash.value=[];syncedObjects.value=[];syncedPath.value="";for(const url of Object.values(syncedThumbs.value))releaseObjectUrl(url);syncedThumbs.value={};
   folderId.value=null;selected.value=null;modal.value=null;modalItemId.value=null;backupPreview.value=null;clearSelection();releasePreviewUrl();
   cacheScope=scope;cacheGeneration=generation;
   saveDriveState({version:4,contentScope:scope,contentGeneration:generation,recovered:recovered.value,items:[],transfers:transfers.value,shares:[],profiles:{}});
@@ -877,7 +874,7 @@ async function saveProfile(){
   }catch{profile.value=previousProfile;profileSaveError.value=t("Your profile could not be saved on the LifeDrive node.");if(modal.value===null)modal.value="profile";notify(t("Your profile could not be saved. Open your profile and try again."),6500)}
   finally{profileSaving.value=false;profileSavePending.value=false}
 }
-async function signOutOwner(){syncedWeChatEnabled.value=false;weChatControlRun++;weChatControlPending=null;fileClipboard.value=null;filesContextMenu.value=null;stopPairing();if(!demoMode)await forgetHouseholdDevice();forgetHousehold();pairLabel.value=defaultBrowserName();pairedBinding.value=null;devices.value=[];pendingDevices.value=[];members.value=[];sharedLinks.value=[];pendingDeliveries.value=[];ownerMid.value="";ownerSession.value=null;profile.value=null;storageSettings.value=null;storageLimitGb.value="";storageRestartRequired.value=false;authState.value="required";modal.value=null;selected.value=null;clearSelection();authError.value=""}
+async function signOutOwner(){fileClipboard.value=null;filesContextMenu.value=null;stopPairing();if(!demoMode)await forgetHouseholdDevice();forgetHousehold();pairLabel.value=defaultBrowserName();pairedBinding.value=null;devices.value=[];pendingDevices.value=[];members.value=[];sharedLinks.value=[];pendingDeliveries.value=[];ownerMid.value="";ownerSession.value=null;profile.value=null;storageSettings.value=null;storageLimitGb.value="";storageRestartRequired.value=false;authState.value="required";modal.value=null;selected.value=null;clearSelection();authError.value=""}
 const uploadControllers=shallowReactive(new Map<string,AbortController>());
 const checkingCancellations=new Set<string>();
 const pendingLinkCancellations=computed(()=>transfers.value.filter(transfer=>transfer.status==="cancelling"&&transfer.cancellation?.kind==="link"&&transfer.cancellation.token===activeShareToken.value&&!uploadControllers.has(transfer.id)));
@@ -1565,33 +1562,9 @@ function forgetDevice(row:DeviceRow){if(confirm(t("Forget {0}? It already has no
 // Grouped the way the phone groups them (SyncArchives.swift): every top-level
 // folder is a device's backup root, and each folder below one is an app's
 // archive; an earlier layout kept Photos and Files under the root's iOS folder.
+// WeChat backups are viewed only in the phone apps; the web never lists or opens them.
 function isWeChatArchivePath(path:string){return path.split("/").filter(Boolean)[1]==="WeChat"}
 function isChatControlPath(path:string){return ["WeChat","LINE"].includes(path.split("/").filter(Boolean)[0]??"")}
-async function refreshWeChatBackupVisibility(){
-  if(demoMode||authState.value!=="authenticated")return;
-  const scope=householdScope(),generation=householdGeneration();
-  if(weChatControlPending?.scope===scope&&weChatControlPending.generation===generation)return weChatControlPending.task;
-  const run=++weChatControlRun;
-  const task=(async()=>{
-    try{
-      const enabled=await isWeChatBackupEnabled();
-      if(run!==weChatControlRun||scope!==householdScope()||generation!==householdGeneration()||authState.value!=="authenticated")return;
-      syncedWeChatEnabled.value=enabled;
-      if(!enabled&&isWeChatArchivePath(syncedPath.value)){
-        // Pending folder reads also check their path, so retiring it prevents
-        // late results from reopening an archive after the switch is off.
-        syncedPath.value="";syncedRoot.value="";syncedObjects.value=[];syncedListing.value=false;
-        if(backupPreview.value&&isWeChatArchivePath(backupPreview.value.path)){
-          if(modal.value==="backupPreview")modal.value=null;
-          backupPreview.value=null;releaseBackupPreviewUrl();
-        }
-      }
-    }finally{if(run===weChatControlRun)weChatControlPending=null}
-  })();
-  weChatControlPending={scope,generation,task};
-  return task;
-}
-
 const syncedApps=computed(()=>{
   const folders=syncedFolders.value.filter(object=>object.kind==="folder");
   const parent=(path:string)=>remoteParentPath(path),base=(path:string)=>path.slice(path.lastIndexOf("/")+1);
@@ -1602,7 +1575,7 @@ const syncedApps=computed(()=>{
     const directory=base(folder.path),up=parent(folder.path);
     // What is inside it, from the node: bytes held and when the newest file was committed.
     const held={size:Number(folder.tree_size)||0,modifiedAt:folder.tree_modified_at||""};
-    if(deviceRoots.has(up)&&directory!=="iOS"&&(directory!=="WeChat"||syncedWeChatEnabled.value))grouped.set(directory,[...(grouped.get(directory)??[]),{path:folder.path,deviceRoot:up,legacy:false,...held}]);
+    if(deviceRoots.has(up)&&directory!=="iOS"&&directory!=="WeChat")grouped.set(directory,[...(grouped.get(directory)??[]),{path:folder.path,deviceRoot:up,legacy:false,...held}]);
     else if(builtIn.includes(directory)&&base(up)==="iOS"&&deviceRoots.has(parent(up)))grouped.set(directory,[...(grouped.get(directory)??[]),{path:folder.path,deviceRoot:parent(up),legacy:true,...held}]);
   }
   const rank=(directory:string)=>{const index=builtIn.indexOf(directory);return index<0?builtIn.length:index};
@@ -1619,7 +1592,7 @@ async function loadSynced(){
   if(demoMode||authState.value!=="authenticated")return;
   const run=++syncedRun;syncedLoading.value=true;syncedError.value="";
   try{
-    const [listing,trash]=await Promise.all([listLeitherObjects("/",{recursive:true,foldersOnly:true,area:"backups",folderTotals:true}),listLeitherTrash("backups"),refreshWeChatBackupVisibility()]);
+    const [listing,trash]=await Promise.all([listLeitherObjects("/",{recursive:true,foldersOnly:true,area:"backups",folderTotals:true}),listLeitherTrash("backups")]);
     if(run!==syncedRun)return;
     syncedFolders.value=listing.objects;backupTrash.value=trash;
     // A trashed item is read at its trash path, never whatever now holds its old name.
@@ -1630,13 +1603,7 @@ async function loadSynced(){
 }
 function openSyncedArchive(path:string,title:string){syncedRoot.value=path;void openSynced(path,title)}
 async function openSynced(path:string,title=syncedTitle.value){
-  if(isChatControlPath(path)){showSyncedApps();return}
-  if(isWeChatArchivePath(path)){
-    const browsingRun=syncedRun,scope=householdScope(),generation=householdGeneration();
-    await refreshWeChatBackupVisibility();
-    if(browsingRun!==syncedRun||scope!==householdScope()||generation!==householdGeneration())return;
-    if(!syncedWeChatEnabled.value){showSyncedApps();return}
-  }
+  if(isChatControlPath(path)||isWeChatArchivePath(path)){showSyncedApps();return}
   const run=++syncedRun;syncedPath.value=path;syncedTitle.value=title;syncedObjects.value=[];syncedListing.value=true;syncedError.value="";
   try{
     const listing=await listLeitherObjects(path,{area:"backups"});
@@ -1910,7 +1877,7 @@ provide("lifedrive-app", {
   setKindFilter, shareItems, shareCreating, shareExpiresAt, shareLink, shareLinkFor, shareMaxDownloads, sharePassword,
   sharePasswordEnabled, shareSettingsValid, shareTitle, sharesLoading, shortDate, showSyncedApps, signOutOwner,
   sortAscending, sortBy, storageBusy, storageError, storageLimitGb, storageRestartRequired, storageSaving,
-  storageSettings, storageUsagePercent, refreshWeChatBackupVisibility, syncedApps, syncedBusy, syncedDeviceName, syncedError, syncedFolders,
+  storageSettings, storageUsagePercent, syncedApps, syncedBusy, syncedDeviceName, syncedError, syncedFolders,
   syncedListing, syncedLoading, syncedObjects, syncedParent, syncedPath, syncedTab, syncedThumbs, syncedTitle, t,
   thumbnailUrls, toggleSharePassword, trashBackup, trashFromPreview, trashItems, updateManifest, upload,
   uploadRunning, usedBytes, videoLoading, viewMode,

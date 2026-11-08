@@ -366,16 +366,21 @@ export async function useNode(nodeId: string): Promise<void> {
   if (!isNodeId(nodeId)) { resolvedNodeUrl = ""; resolvedNodeId = ""; foundNodeId = ""; return; }
   // Every request calls this. Once the node is found, keep its address: looking
   // it up again cost a health check and a node_ips call before each request.
-  // refreshNode() clears the address when the node stops answering there.
+  // refreshNode() asks for a new lookup when the node stops answering there.
   if (foundNodeId === nodeId && resolvedNodeUrl) return;
   let pending = resolvingNodes.get(nodeId);
   if (!pending) {
     pending = findNode(nodeId).finally(() => resolvingNodes.delete(nodeId));
     resolvingNodes.set(nodeId, pending);
   }
+  // While the node is looked up again, its last address stays in place: requests
+  // started meanwhile wait for the lookup instead of finding no address, and if
+  // nothing better answers, the last address is still the node's.
+  const last = resolvedNodeId === nodeId ? resolvedNodeUrl : "";
   resolvedNodeId = nodeId;
-  resolvedNodeUrl = await pending;
-  foundNodeId = resolvedNodeUrl ? nodeId : "";
+  const found = await pending;
+  resolvedNodeUrl = found || last;
+  foundNodeId = found ? nodeId : "";
 }
 
 export function nodeUrl(): string {
@@ -407,7 +412,7 @@ export async function refreshNode(): Promise<void> {
   if (isNodeAddress(window.location.hostname)) return;
   if (!isNodeId(resolvedNodeId)) return;
   localStorage.removeItem(remembered(resolvedNodeId));
-  resolvedNodeUrl = "";
+  foundNodeId = "";
   await useNode(resolvedNodeId);
 }
 

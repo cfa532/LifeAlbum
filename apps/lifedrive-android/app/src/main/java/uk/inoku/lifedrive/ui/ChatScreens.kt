@@ -735,11 +735,15 @@ private fun chatAttachmentBitmap(file:File,pixels:Int):Bitmap? {
     }
     // Photos take a fixed box before they decode: the catalog has no
     // dimensions, and a bubble that grew on load pushed the rows around.
+    // A video with WeChat's cover takes the same box, with a play badge.
     if((attachment.preview?:attachment).isImage || shown?.isImage == true)Box(Modifier.size(180.dp).clip(RoundedCornerShape(3.dp)).background(MaterialTheme.colorScheme.surfaceVariant).clickable{open=true},contentAlignment=Alignment.Center){
         when{
             image!=null->Image(image!!.asImageBitmap(),attachment.userName,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
             loading->CircularProgressIndicator(Modifier.size(24.dp),strokeWidth=2.dp)
-            else->Icon(if(failure)Icons.Outlined.Refresh else Icons.Outlined.Photo,attachment.userName,tint=MaterialTheme.colorScheme.onSurfaceVariant)
+            else->Icon(if(failure)Icons.Outlined.Refresh else if(attachment.kind=="video")Icons.Outlined.PlayCircle else Icons.Outlined.Photo,attachment.userName,tint=MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if(attachment.kind=="video" && image!=null)Box(Modifier.size(48.dp).background(Color.Black.copy(alpha=0.35f),CircleShape),contentAlignment=Alignment.Center){
+            Icon(Icons.Outlined.PlayArrow,null,Modifier.size(32.dp),tint=Color.White)
         }
     }
     else Box(Modifier.widthIn(max=220.dp).clickable{open=true}){

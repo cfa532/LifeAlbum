@@ -298,6 +298,20 @@ func (c *attachmentCapture) resolve(kind int, body string, packed []byte, talker
 				}
 			}
 		}
+		// WeChat keeps a cover beside each downloaded video: <md5>.jpg, and
+		// a smaller <md5>_thumb.jpg. Bubbles show it as the video's preview.
+		if kind == 43 && resolved.Kind == "video" {
+			if relative := c.paths[resolved.ID]; strings.HasPrefix(relative, "video/") {
+				family, _ := videoVariant(relative)
+				base := strings.TrimSuffix(family, filepath.Ext(family))
+				for _, suffix := range []string{".jpg", "_thumb.jpg"} {
+					if cover := c.store.Existing("file/" + base + suffix); cover != nil && cover.Kind == "image" {
+						resolved.Thumbnail = cover
+						break
+					}
+				}
+			}
+		}
 		// Link the stored item, not the per-message file-name copy below:
 		// deletion cutoffs keep or drop an attachment's packs by these links.
 		if resolved.ConversationID == "" {
@@ -401,6 +415,17 @@ func (c *attachmentCapture) resolve(kind int, body string, packed []byte, talker
 	return nil
 }
 
+// WeChat keeps a video's original, <md5>_raw.mp4, beside the copy it plays,
+// <md5>.mp4. Both are the same video; the played copy is preferred.
+func videoVariant(path string) (family string, rank int) {
+	ext := filepath.Ext(path)
+	base := strings.TrimSuffix(path, ext)
+	if strings.HasSuffix(base, "_raw") {
+		return strings.TrimSuffix(base, "_raw") + ext, 1
+	}
+	return path, 0
+}
+
 func imageVariant(path string) (family string, rank int) {
 	switch {
 	case strings.HasSuffix(path, "_h.dat"):
@@ -469,6 +494,13 @@ func (c *attachmentCapture) choose(candidates []*archive.Attachment, talkerHash 
 		choices = local
 	}
 	sort.Slice(choices, func(i, j int) bool {
+		if kind == 43 {
+			_, leftRank := videoVariant(choices[i].Name)
+			_, rightRank := videoVariant(choices[j].Name)
+			if leftRank != rightRank {
+				return leftRank < rightRank
+			}
+		}
 		_, leftRank := imageVariant(choices[i].Name)
 		_, rightRank := imageVariant(choices[j].Name)
 		if leftRank != rightRank {
@@ -481,9 +513,12 @@ func (c *attachmentCapture) choose(candidates []*archive.Attachment, talkerHash 
 	})
 	best := choices[0]
 	bestFamily, _ := imageVariant(c.paths[best.ID])
+	bestVideo, _ := videoVariant(c.paths[best.ID])
 	for _, other := range choices[1:] {
 		family, _ := imageVariant(c.paths[other.ID])
-		if other.SHA256 != best.SHA256 && !(kind == 3 && bestFamily != "" && family == bestFamily) {
+		video, _ := videoVariant(c.paths[other.ID])
+		if other.SHA256 != best.SHA256 && !(kind == 3 && bestFamily != "" && family == bestFamily) &&
+			!(kind == 43 && bestVideo != "" && video == bestVideo) {
 			return nil
 		}
 	}

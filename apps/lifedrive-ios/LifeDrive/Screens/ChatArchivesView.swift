@@ -1083,14 +1083,21 @@ private struct ChatAttachmentBubble: View {
         Button { onOpen(attachment) } label: {
             // Photos take a fixed box before they decode: the catalog has no
             // dimensions, and a bubble that grew on load pushed the rows around.
-            if (attachment.preview ?? attachment).isImage {
+            // A video with WeChat's cover takes the same box, with a play badge.
+            if (attachment.preview ?? attachment).isImage || attachment.weChatThumbnail?.isImage == true {
                 Color(.secondarySystemFill).frame(width:180,height:180)
                     .overlay {
                         if let image {
                             Image(uiImage: image).resizable().scaledToFill()
                         }
                         else if loading { ProgressView() }
-                        else { Image(systemName:failure ? "arrow.clockwise" : "photo").font(.title2).foregroundStyle(.secondary) }
+                        else { Image(systemName:failure ? "arrow.clockwise" : attachment.kind=="video" ? "play.rectangle" : "photo").font(.title2).foregroundStyle(.secondary) }
+                    }
+                    .overlay {
+                        if attachment.kind=="video", image != nil {
+                            Image(systemName:"play.circle.fill").font(.system(size:44))
+                                .foregroundStyle(.white, .black.opacity(0.35))
+                        }
                     }
                     .clipShape(RoundedRectangle(cornerRadius:3))
             }

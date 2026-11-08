@@ -27,7 +27,7 @@ export default {
           <iframe v-else-if="modalItem?.kind==='pdf'&&previewUrl" class="preview-pdf" :src="previewUrl" :title="modalItem.name"></iframe>
           <pre v-else-if="previewText!==null" class="preview-text">{{previewText}}</pre>
           <div v-else class="preview-placeholder" :class="[modalItem?.accent,fileVisualClass(modalItem?.name??'',modalItem?.kind??'file',modalItem?.mimeType)]" :data-file-badge="fileBadge(modalItem?.name??'',modalItem?.kind??'file',modalItem?.mimeType)"><component :is="fileIcon(modalItem?.name??'',modalItem?.kind??'file',modalItem?.mimeType)" :size="84"/><h3>{{modalItem?.name}}</h3><p v-if="modalItem?.demo">{{ t("This sample shows how the preview opens. Its original file bytes are not stored in the demo.") }}</p><p v-else>{{ t("This file type does not have a browser preview. You can download it to open it in another app.") }}</p><button v-if="modalItem" class="preview-download" @click="download(modalItem)"><Download :size="18"/>{{ t("Download file") }}</button></div>
-          <VideoLoadingSpinner v-if="videoLoading&&modalItem?.kind==='video'&&!previewError"/>
+          <VideoLoadingSpinner v-if="videoLoading&&modalItem?.kind==='video'&&!previewUrl&&!previewError"/>
           <MediaDownloadProgress v-if="mediaPreparing" :value="mediaProgress"/>
           <button v-if="previewItems.length>1" class="preview-nav preview-previous" :aria-label="t(&quot;Previous file&quot;)" @click="navigatePreview(-1)"><ArrowLeft :size="24"/></button><button v-if="previewItems.length>1" class="preview-nav preview-next" :aria-label="t(&quot;Next file&quot;)" @click="navigatePreview(1)"><ArrowRight :size="24"/></button>
         </div>
@@ -43,7 +43,7 @@ export default {
           <div v-else-if="backupPreview&&remoteMediaKind(backupPreview)==='audio'" class="preview-audio"><span><FileAudio :size="54"/></span><h3>{{backupPreview.display_name}}</h3><audio :src="backupPreviewUrl" controls autoplay></audio></div>
           <iframe v-else-if="backupPreview&&remoteMediaKind(backupPreview)==='pdf'" class="preview-pdf" :src="backupPreviewUrl" :title="backupPreview.display_name"></iframe>
           <div v-else class="preview-placeholder"><h3>{{backupPreview?.display_name}}</h3><p>{{ t("This file type does not have a browser preview. You can download it to open it in another app.") }}</p></div>
-          <VideoLoadingSpinner v-if="videoLoading&&backupPreview&&remoteMediaKind(backupPreview)==='video'&&!previewError"/>
+          <VideoLoadingSpinner v-if="videoLoading&&backupPreview&&remoteMediaKind(backupPreview)==='video'&&!backupPreviewUrl&&!previewError"/>
           <MediaDownloadProgress v-if="mediaPreparing" :value="mediaProgress"/>
           <button v-if="backupPreviewItems.length>1" class="preview-nav preview-previous" :aria-label="t('Previous file')" @click="navigateBackupPreview(-1)"><ArrowLeft :size="24"/></button>
           <button v-if="backupPreviewItems.length>1" class="preview-nav preview-next" :aria-label="t('Next file')" @click="navigateBackupPreview(1)"><ArrowRight :size="24"/></button>

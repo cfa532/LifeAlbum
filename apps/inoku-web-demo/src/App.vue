@@ -1927,7 +1927,7 @@ provide("lifedrive-app", {
     <SharedImage v-else-if="sharedDirect==='image'&&sharedVisitor" :key="activeShareToken" :token="activeShareToken" :password="linkUploadPassword" :name="sharedVisitor.name" :url="sharedVisitor.url"/>
     <img v-else-if="sharedDirect==='image'" :src="sharedVisitor?.url" :alt="sharedVisitor?.name"/>
     <audio v-else :src="sharedVisitor?.url" controls autoplay @loadstart="directMediaLoading=true" @waiting="directMediaLoading=true" @canplay="directMediaLoading=false" @playing="directMediaLoading=false" @error="directMediaLoading=false"></audio>
-    <VideoLoadingSpinner v-if="sharedDirect==='video'&&directMediaLoading"/>
+    <VideoLoadingSpinner v-if="sharedDirect==='video'&&directMediaLoading&&!sharedVisitor?.url"/>
     <MediaDownloadProgress v-if="sharedDirect==='audio'&&directMediaLoading" :value="1"/>
   </div>
   <div v-else-if="shareVisit" class="owner-auth-shell">

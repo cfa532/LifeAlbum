@@ -3,8 +3,12 @@ import { t } from "./i18n";
 import { householdGeneration, householdScope } from "./householdClient";
 import { networkMediaSource, readNetworkRange, type NetworkDrive, type NetworkEntry } from "./networkDrives";
 
-const READ_BYTES = 1024 * 1024;
-const AHEAD_SECONDS = 30;
+// The node answers reads of up to 4 MiB, one request at a time per app, so each round trip should
+// carry as much as it can, and the next read should already be waiting when one finishes. A 90 s
+// target lets a slow stretch of reads pass without the player catching up (it stalled at 1 MiB
+// and 30 s ahead on a shared drive).
+const READ_BYTES = 4 * 1024 * 1024;
+const AHEAD_SECONDS = 90;
 const BEHIND_SECONDS = 20;
 const playbackError = () => new Error(t("This browser cannot play this media format. Download it instead."));
 
@@ -21,6 +25,8 @@ export function streamNetworkMedia(media: HTMLMediaElement, drive: NetworkDrive,
   const tracks: TrackBuffer[] = [];
   const url = URL.createObjectURL(source);
   let read: AbortController | undefined, wake: (() => void) | undefined;
+  // The read after the one in hand, started as soon as that one arrives.
+  let prefetch: { offset: number; controller: AbortController; part: Promise<Uint8Array<ArrayBuffer>> } | undefined;
   let fragmented = false;
   let ready = false, nextOffset = 0, seekTime: number | undefined, parserFailure: Error | undefined;
   let metadataBytes = 0;
@@ -30,9 +36,16 @@ export function streamNetworkMedia(media: HTMLMediaElement, drive: NetworkDrive,
     if (!readRange && (householdScope() !== scope || householdGeneration() !== generation)) throw new Error(t("The drive changed. Refresh it before retrying; local files are preserved."));
     if (parserFailure) throw parserFailure;
   };
+  function fetchAt(offset: number) {
+    const controller = new AbortController();
+    const part = readRange ? readRange(entry, offset, READ_BYTES, controller.signal) : readNetworkRange(drive, entry, offset, READ_BYTES, controller.signal);
+    part.catch(() => { /* a read nobody waits for anymore is dropped quietly */ });
+    return { offset, controller, part };
+  }
+  function cancelReads() { read?.abort(); prefetch?.controller.abort(); prefetch = undefined; }
   function dispose() {
     if (signal.aborted) return;
-    lifetime.abort(); read?.abort(); parser.stop(); wake?.();
+    lifetime.abort(); cancelReads(); parser.stop(); wake?.();
     for (const track of tracks) track.pending.length = 0;
     media.pause(); media.removeAttribute("src"); media.load();
     URL.revokeObjectURL(url);
@@ -154,11 +167,19 @@ export function streamNetworkMedia(media: HTMLMediaElement, drive: NetworkDrive,
         }
       }
       if (!Number.isSafeInteger(nextOffset) || nextOffset < 0 || nextOffset >= entry.size) throw playbackError();
-      read = new AbortController();
+      const current = prefetch?.offset === nextOffset ? prefetch : fetchAt(nextOffset);
+      if (prefetch && prefetch !== current) prefetch.controller.abort();
+      prefetch = undefined;
+      read = current.controller;
       let part: Uint8Array<ArrayBuffer>;
-      try { part = await (readRange ? readRange(entry,nextOffset,READ_BYTES,read.signal) : readNetworkRange(drive, entry, nextOffset, READ_BYTES, read.signal)); }
+      try { part = await current.part; }
       catch (error) { if (seekTime !== undefined && !signal.aborted) continue; throw error; }
       check();
+      // Once playing, the next bytes are usually the ones after these: ask for them now, so the
+      // node's one request slot is busy while this part is parsed and appended. A seek or a jump
+      // to another track's bytes drops it.
+      const after = nextOffset + part.byteLength;
+      if (ready && seekTime === undefined && after < entry.size) prefetch = fetchAt(after);
       if (seekTime !== undefined) continue;
       // Follow the parser's offset while finding moov, skipping a large mdat
       // when the MP4's index is at the end instead of downloading the video.
@@ -178,7 +199,7 @@ export function streamNetworkMedia(media: HTMLMediaElement, drive: NetworkDrive,
   }
   media.addEventListener("seeking", () => {
     if (!ready || tracks.every(item => ahead(item.source) > 0)) { wake?.(); return; }
-    seekTime = media.currentTime; read?.abort(); wake?.();
+    seekTime = media.currentTime; cancelReads(); wake?.();
   }, { signal });
   media.addEventListener("timeupdate", () => wake?.(), { signal });
   media.addEventListener("error", () => fail(playbackError()), { signal });

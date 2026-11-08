@@ -374,7 +374,7 @@ onBeforeUnmount(() => { if(entryClickTimer)clearTimeout(entryClickTimer);documen
           <div v-else-if="preview.kind === 'audio'" class="preview-audio"><h3>{{ preview.entry.name }}</h3><audio :src="preview.url" controls autoplay></audio></div>
           <iframe v-else-if="preview.kind==='pdf'" class="preview-pdf" :src="preview.url" :title="preview.entry.name"></iframe>
           <div v-else class="preview-placeholder"><component :is="fileIcon(preview.entry.name,preview.kind)" :size="84"/><h3>{{preview.entry.name}}</h3><p>{{t("This file type does not have a browser preview. You can download it to open it in another app.")}}</p><button class="preview-download" :disabled="!!busy||batchBusy" @click="download(preview.entry)"><Download :size="18"/>{{t("Download file")}}</button></div>
-          <VideoLoadingSpinner v-if="!preview.streaming && preview.kind==='video' && preview.videoWaiting && !preview.failure"/>
+          <VideoLoadingSpinner v-if="!preview.streaming && preview.kind==='video' && preview.videoWaiting && !preview.url && !preview.failure"/>
           <MediaDownloadProgress v-if="preview.kind!=='video' && preview.progress !== undefined" :value="preview.progress"/>
           <button v-if="previewEntries.length>1" class="preview-nav preview-previous" :aria-label="t('Previous file')" @click="navigatePreview(-1)"><ArrowLeft :size="24"/></button>
           <button v-if="previewEntries.length>1" class="preview-nav preview-next" :aria-label="t('Next file')" @click="navigatePreview(1)"><ArrowRight :size="24"/></button>

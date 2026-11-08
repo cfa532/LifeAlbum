@@ -504,7 +504,7 @@ export async function uploadToLeither(
   let chunkSize = binary
     ? Math.min(maxChunkSize, Math.max(minChunkSize, Math.floor(Number(begun.chunk_size) || 4 * 1024 * 1024)))
     : maxChunkSize;
-  let offset = 0;
+  let offset = 0, stalled = 0;
   onProgress?.(1);
   try {
     signal?.throwIfAborted();
@@ -513,10 +513,32 @@ export async function uploadToLeither(
       const bytes = new Uint8Array(await file.slice(offset, Math.min(file.size, offset + chunkSize)).arrayBuffer());
       signal?.throwIfAborted();
       const chunkStartedAt = performance.now();
-      const written = await run<{ next_offset: number }>("upload_write", { content_generation:generation,
-        upload_id: uploadId,
-        offset: String(offset),
-      }, [bytes], binary, signal);
+      let written: { next_offset: number };
+      try {
+        written = await run<{ next_offset: number }>("upload_write", { content_generation:generation,
+          upload_id: uploadId,
+          offset: String(offset),
+        }, [bytes], binary, signal);
+      } catch (error) {
+        // The node did not answer, so this chunk may or may not have arrived. The
+        // node knows how far the upload got: ask it, and go on from there in
+        // smaller chunks, rather than abandoning everything already sent.
+        if (!(error instanceof NodeTransportError) || signal?.aborted || ++stalled > 5) throw error;
+        await new Promise(resolve => setTimeout(resolve, 2000));
+        signal?.throwIfAborted();
+        try {
+          const status = await run<{ next_offset: number }>("upload_status", { content_generation:generation, upload_id: uploadId }, [], false, signal);
+          const resumeAt = Number(status.next_offset);
+          if (!Number.isSafeInteger(resumeAt) || resumeAt < 0 || resumeAt > file.size) throw new Error("lifedrive.upload.invalid_offset");
+          if (resumeAt > offset) stalled = 0;
+          offset = resumeAt;
+        } catch (statusError) {
+          if (!(statusError instanceof NodeTransportError)) throw statusError;
+        }
+        chunkSize = Math.max(binary ? minChunkSize : 64 * 1024, Math.floor(chunkSize / 2));
+        continue;
+      }
+      stalled = 0;
       const nextOffset = Number(written.next_offset);
       if (!Number.isSafeInteger(nextOffset) || nextOffset <= offset || nextOffset > file.size) {
         throw new Error("lifedrive.upload.invalid_offset");

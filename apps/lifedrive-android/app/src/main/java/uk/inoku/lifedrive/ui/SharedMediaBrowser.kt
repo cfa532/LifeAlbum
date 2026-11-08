@@ -71,7 +71,7 @@ import java.io.File
             val scope = rememberCoroutineScope()
             val current = media.getOrNull(pager.settledPage)
             LaunchedEffect(current?.id) { current?.let(share::pin) }
-            Column(Modifier.fillMaxSize().background(Color.Black)) {
+            Column(Modifier.fillMaxSize().dragDownToClose(close).background(Color.Black)) {
                 Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(current?.name.orEmpty(), Modifier.weight(1f), color = Color.White, maxLines = 1)
                     IconButton(onClick = close) { Icon(Icons.Outlined.Close, L("Close preview"), tint = Color.White) }

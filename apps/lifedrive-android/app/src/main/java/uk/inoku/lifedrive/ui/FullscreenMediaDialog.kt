@@ -1,6 +1,8 @@
 package uk.inoku.lifedrive.ui
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -8,6 +10,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalView
@@ -66,4 +70,22 @@ import kotlinx.coroutines.launch
             }
         }
     }
+}
+
+/** Swipe down to close a viewer that has no pager-level handling of its own (the Files
+ *  viewer has): the content follows the finger, leaves past the threshold, else springs back. */
+internal fun Modifier.dragDownToClose(close: () -> Unit): Modifier = composed {
+    var offset by remember { mutableFloatStateOf(0f) }
+    var height by remember { mutableFloatStateOf(0f) }
+    val scope = rememberCoroutineScope()
+    val closeLatest by rememberUpdatedState(close)
+    onSizeChanged { height = it.height.toFloat() }
+        .swipeDownToDismiss(enabled = { true }, onDrag = { offset = it.y }, onFinish = { exit ->
+            scope.launch {
+                animate(offset, if (exit) height else 0f,
+                    animationSpec = if (exit) tween(180) else spring(dampingRatio = 0.85f, stiffness = 500f)) { value, _ -> offset = value }
+                if (exit) closeLatest()
+            }
+        })
+        .graphicsLayer { translationY = offset }
 }

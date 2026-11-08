@@ -1618,5 +1618,9 @@
   "← → to browse · Esc to close": "← → 浏览 · Esc 关闭",
   "Rendering…": "正在渲染…",
   "Delete backed-up chat?": "删除已备份的聊天？",
-  "Delete the existing backup of “{0}”? It will be removed from all devices of this LePan account. Future backups will include only new messages. The original chat in WeChat is unchanged.": "删除“{0}”已有的聊天备份？此乐盘账户的所有设备都将移除这些记录。之后只备份新消息，微信中的原聊天不受影响。"
+  "Delete the existing backup of “{0}”? It will be removed from all devices of this LePan account. Future backups will include only new messages. The original chat in WeChat is unchanged.": "删除“{0}”已有的聊天备份？此乐盘账户的所有设备都将移除这些记录。之后只备份新消息，微信中的原聊天不受影响。",
+  "Me": "我",
+  "Search this chat": "搜索此聊天",
+  "No messages match “{0}”.": "没有与“{0}”匹配的消息。",
+  "Searching messages · {0} of {1} months checked": "正在搜索消息 · 已检查 {0} / {1} 个月"
 }

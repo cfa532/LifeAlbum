@@ -642,6 +642,7 @@
 "Maximum storage" = "ストレージ上限";
 "Maximum storage in gigabytes" = "ストレージ上限（GB）";
 "Maximum upload size in MB" = "アップロードサイズ上限（MB）";
+"Me" = "自分";
 "Member" = "メンバー";
 "Missing node transport key." = "ノードの通信キーがありません。";
 "Modified" = "更新日時";
@@ -694,6 +695,7 @@
 "No links yet. Open a file’s menu and choose Share." = "リンクはありません。ファイルのメニューから「共有」を選んでください。";
 "No matches in searched files" = "検索済みファイルに一致する結果がありません";
 "No matching files" = "一致するファイルがありません";
+"No messages match “{0}”." = "「{0}」に一致するメッセージはありません。";
 "No network drives linked yet." = "ネットワークドライブはまだ接続されていません。";
 "No readable files or folders were dropped." = "ドロップされた内容に読み取り可能なファイルやフォルダがありません。";
 "No request links. Use Request files to make one." = "受取リンクはありません。「ファイルをリクエスト」で作成できます。";
@@ -1008,12 +1010,14 @@
 "Search file contents" = "ファイルの内容を検索";
 "Search is limited to the items returned by the node." = "検索対象はノードが返した項目のみです。";
 "Search keywords" = "キーワードを検索";
+"Search this chat" = "このチャットを検索";
 "Search your drive" = "ドライブを検索";
 "Searches your node’s local network. Select a server or enter its address below." = "ノードのローカルネットワークを検索します。サーバーを選ぶか、下にアドレスを入力してください。";
 "Searching contents · {0} of {1} checked" = "内容を検索中 · {0} / {1}件を確認";
 "Searching file contents…" = "ファイル内容を検索中…";
 "Searching for network drives…" = "ネットワークドライブを検索中…";
 "Searching inside text files…" = "テキストファイル内を検索中…";
+"Searching messages · {0} of {1} months checked" = "メッセージを検索中 · {0} / {1}か月を確認";
 "See details" = "詳細を見る";
 "See how much space you are using and choose a storage limit." = "使用量を確認し、ストレージの上限を設定します。";
 "Select" = "選択";

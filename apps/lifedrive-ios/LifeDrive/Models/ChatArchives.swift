@@ -133,6 +133,36 @@ struct ChatMessage: Identifiable, Hashable, Codable, Sendable {
         default: return text.isEmpty ? L("[Message]") : text
         }
     }
+
+    /// The bubble text with its http(s) links tappable (Android: ChatLinks).
+    func linkedBubbleText(inGroup:Bool) -> AttributedString {
+        let text=bubbleText(inGroup:inGroup)
+        var result=AttributedString(text)
+        for range in ChatLinks.ranges(in:text) {
+            guard let url=URL(string:String(text[range])),let target=Range(range,in:result) else{continue}
+            result[target].link=url
+        }
+        return result
+    }
+}
+
+/// Explicit http(s) URLs in chat text. ASCII URL characters only, so CJK text
+/// or punctuation written right after a link is not part of it.
+enum ChatLinks {
+    private static let pattern=try! NSRegularExpression(pattern:"https?://[A-Za-z0-9\\-._~:/?#\\[\\]@!$&'()*+,;=%]+",options:.caseInsensitive)
+
+    static func ranges(in text:String) -> [Range<String.Index>] {
+        pattern.matches(in:text,range:NSRange(text.startIndex...,in:text)).compactMap { match in
+            guard var range=Range(match.range,in:text) else{return nil}
+            while let last=text[range].last {
+                let link=text[range]
+                if ".,;:!?'\"".contains(last) || (last==")" && link.filter{$0=="("}.count<link.filter{$0==")"}.count) {
+                    range=range.lowerBound..<text.index(before:range.upperBound)
+                } else {break}
+            }
+            return text[range].contains("://") && !text[range].hasSuffix("://") ? range : nil
+        }
+    }
 }
 
 enum ChatArchives {

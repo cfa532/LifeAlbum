@@ -642,6 +642,7 @@
 "Maximum storage" = "儲存上限";
 "Maximum storage in gigabytes" = "儲存上限（GB）";
 "Maximum upload size in MB" = "最大上傳大小（MB）";
+"Me" = "我";
 "Member" = "成員";
 "Missing node transport key." = "缺少節點傳輸金鑰。";
 "Modified" = "修改時間";
@@ -694,6 +695,7 @@
 "No links yet. Open a file’s menu and choose Share." = "還沒有連結。開啟檔案選單並選擇「分享」。";
 "No matches in searched files" = "已搜尋的檔案中沒有符合項目";
 "No matching files" = "沒有符合的檔案";
+"No messages match “{0}”." = "沒有與「{0}」相符的訊息。";
 "No network drives linked yet." = "尚未連結網路磁碟機。";
 "No readable files or folders were dropped." = "拖入的內容沒有可讀取的檔案或資料夾。";
 "No request links. Use Request files to make one." = "沒有收件連結。使用「請求檔案」建立一個。";
@@ -1008,12 +1010,14 @@
 "Search file contents" = "搜尋檔案內容";
 "Search is limited to the items returned by the node." = "搜尋僅限於節點傳回的項目。";
 "Search keywords" = "搜尋關鍵字";
+"Search this chat" = "搜尋此聊天";
 "Search your drive" = "搜尋你的雲端硬碟";
 "Searches your node’s local network. Select a server or enter its address below." = "搜尋節點所在的區域網路。請選擇伺服器，或在下方輸入位址。";
 "Searching contents · {0} of {1} checked" = "正在搜尋內容 · 已檢查 {0} / {1}";
 "Searching file contents…" = "正在搜尋檔案內容…";
 "Searching for network drives…" = "正在搜尋網路磁碟機…";
 "Searching inside text files…" = "正在搜尋文字檔案內容…";
+"Searching messages · {0} of {1} months checked" = "正在搜尋訊息 · 已檢查 {0} / {1} 個月";
 "See details" = "檢視詳細資訊";
 "See how much space you are using and choose a storage limit." = "檢視已用空間並設定儲存上限。";
 "Select" = "選取";

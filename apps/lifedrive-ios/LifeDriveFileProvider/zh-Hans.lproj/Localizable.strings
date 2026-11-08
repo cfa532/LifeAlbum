@@ -642,6 +642,7 @@
 "Maximum storage" = "存储上限";
 "Maximum storage in gigabytes" = "存储上限（GB）";
 "Maximum upload size in MB" = "最大上传大小（MB）";
+"Me" = "我";
 "Member" = "成员";
 "Missing node transport key." = "缺少节点传输密钥。";
 "Modified" = "修改时间";
@@ -694,6 +695,7 @@
 "No links yet. Open a file’s menu and choose Share." = "还没有链接。打开文件菜单并选择“分享”。";
 "No matches in searched files" = "已搜索的文件中没有匹配项";
 "No matching files" = "没有匹配的文件";
+"No messages match “{0}”." = "没有与“{0}”匹配的消息。";
 "No network drives linked yet." = "尚未连接网络驱动器。";
 "No readable files or folders were dropped." = "拖入的内容没有可读取的文件或文件夹。";
 "No request links. Use Request files to make one." = "没有收件链接。使用“请求文件”创建一个。";
@@ -1008,12 +1010,14 @@
 "Search file contents" = "搜索文件内容";
 "Search is limited to the items returned by the node." = "搜索仅限于节点返回的项目。";
 "Search keywords" = "搜索关键词";
+"Search this chat" = "搜索此聊天";
 "Search your drive" = "搜索你的网盘";
 "Searches your node’s local network. Select a server or enter its address below." = "搜索节点所在的局域网。请选择服务器，或在下方输入地址。";
 "Searching contents · {0} of {1} checked" = "正在搜索内容 · 已检查 {0} / {1}";
 "Searching file contents…" = "正在搜索文件内容…";
 "Searching for network drives…" = "正在搜索网络驱动器…";
 "Searching inside text files…" = "正在搜索文本文件内容…";
+"Searching messages · {0} of {1} months checked" = "正在搜索消息 · 已检查 {0} / {1} 个月";
 "See details" = "查看详情";
 "See how much space you are using and choose a storage limit." = "查看已用空间并设置存储上限。";
 "Select" = "选择";

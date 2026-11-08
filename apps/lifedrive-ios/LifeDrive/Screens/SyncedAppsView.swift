@@ -27,7 +27,7 @@ struct SyncedAppsView: View {
                     .padding(.vertical, 4)
                 }
             }
-            if model.weChatVisible { WeChatBackupSection() }
+            if model.weChatShown { WeChatBackupSection() }
             if !ChatArchives.archives(for: .line, in: model.backupObjects).isEmpty {
                 NavigationLink { ChatListView(app: .line) } label: {
                     Label(L("LINE"), systemImage: "bubble.left.and.bubble.right")
@@ -68,7 +68,7 @@ struct SyncedAppsView: View {
             }
         }
         // Pushed archive paths belong to this exact account/device scope.
-        .id(sync.scopeID.uuidString + (model.weChatVisible ? ".wechat" : ".hidden"))
+        .id(sync.scopeID.uuidString + (model.weChatShown ? ".wechat" : ".hidden"))
     }
 }
 

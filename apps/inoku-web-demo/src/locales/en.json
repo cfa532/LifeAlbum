@@ -1618,5 +1618,9 @@
   "← → to browse · Esc to close": "← → to browse · Esc to close",
   "Rendering…": "Rendering…",
   "Delete backed-up chat?": "Delete backed-up chat?",
-  "Delete the existing backup of “{0}”? It will be removed from all devices of this LePan account. Future backups will include only new messages. The original chat in WeChat is unchanged.": "Delete the existing backup of “{0}”? It will be removed from all devices of this LeDrive account. Future backups will include only new messages. The original chat in WeChat is unchanged."
+  "Delete the existing backup of “{0}”? It will be removed from all devices of this LePan account. Future backups will include only new messages. The original chat in WeChat is unchanged.": "Delete the existing backup of “{0}”? It will be removed from all devices of this LeDrive account. Future backups will include only new messages. The original chat in WeChat is unchanged.",
+  "Me": "Me",
+  "Search this chat": "Search this chat",
+  "No messages match “{0}”.": "No messages match “{0}”.",
+  "Searching messages · {0} of {1} months checked": "Searching messages · {0} of {1} months checked"
 }

@@ -1618,5 +1618,9 @@
   "← → to browse · Esc to close": "← → で移動 · Escで閉じる",
   "Rendering…": "描画中…",
   "Delete backed-up chat?": "バックアップしたチャットを削除しますか？",
-  "Delete the existing backup of “{0}”? It will be removed from all devices of this LePan account. Future backups will include only new messages. The original chat in WeChat is unchanged.": "「{0}」の既存のバックアップを削除しますか？このLeDriveアカウントの全端末から削除され、以後は新しいメッセージだけをバックアップします。WeChat内の元のチャットは変わりません。"
+  "Delete the existing backup of “{0}”? It will be removed from all devices of this LePan account. Future backups will include only new messages. The original chat in WeChat is unchanged.": "「{0}」の既存のバックアップを削除しますか？このLeDriveアカウントの全端末から削除され、以後は新しいメッセージだけをバックアップします。WeChat内の元のチャットは変わりません。",
+  "Me": "自分",
+  "Search this chat": "このチャットを検索",
+  "No messages match “{0}”.": "「{0}」に一致するメッセージはありません。",
+  "Searching messages · {0} of {1} months checked": "メッセージを検索中 · {0} / {1}か月を確認"
 }

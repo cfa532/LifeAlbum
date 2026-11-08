@@ -642,6 +642,7 @@
 "Maximum storage" = "Maximum storage";
 "Maximum storage in gigabytes" = "Maximum storage in gigabytes";
 "Maximum upload size in MB" = "Maximum upload size in MB";
+"Me" = "Me";
 "Member" = "Member";
 "Missing node transport key." = "Missing node transport key.";
 "Modified" = "Modified";
@@ -694,6 +695,7 @@
 "No links yet. Open a file’s menu and choose Share." = "No links yet. Open a file’s menu and choose Share.";
 "No matches in searched files" = "No matches in searched files";
 "No matching files" = "No matching files";
+"No messages match “{0}”." = "No messages match “{0}”.";
 "No network drives linked yet." = "No network drives linked yet.";
 "No readable files or folders were dropped." = "No readable files or folders were dropped.";
 "No request links. Use Request files to make one." = "No request links. Use Request files to make one.";
@@ -1008,12 +1010,14 @@
 "Search file contents" = "Search file contents";
 "Search is limited to the items returned by the node." = "Search is limited to the items returned by the node.";
 "Search keywords" = "Search keywords";
+"Search this chat" = "Search this chat";
 "Search your drive" = "Search your drive";
 "Searches your node’s local network. Select a server or enter its address below." = "Searches your node’s local network. Select a server or enter its address below.";
 "Searching contents · {0} of {1} checked" = "Searching contents · {0} of {1} checked";
 "Searching file contents…" = "Searching file contents…";
 "Searching for network drives…" = "Searching for network drives…";
 "Searching inside text files…" = "Searching inside text files…";
+"Searching messages · {0} of {1} months checked" = "Searching messages · {0} of {1} months checked";
 "See details" = "See details";
 "See how much space you are using and choose a storage limit." = "See how much space you are using and choose a storage limit.";
 "Select" = "Select";

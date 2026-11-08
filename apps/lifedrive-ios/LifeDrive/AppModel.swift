@@ -35,6 +35,12 @@ final class AppModel: ObservableObject {
     @Published private(set) var objects: [DriveObject] = []
     @Published private(set) var backupObjects: [DriveObject] = []
     @Published private(set) var weChatVisible = false
+    /// The user's WeChat backup shows on every client they pair; this phone's
+    /// switch only shows the setup (and adds the guides) before the first backup.
+    /// The ingester writes /WeChat/status.json after each backup; the archive
+    /// files themselves sit too deep for the capped backup listing.
+    var hasWeChatArchive: Bool { backupObjects.contains { !$0.isFolder && $0.path == "/WeChat/status.json" } }
+    var weChatShown: Bool { weChatVisible || hasWeChatArchive }
     @Published private(set) var backupTrash: [DriveObject] = []
     @Published private(set) var trashed: [DriveObject] = []
     @Published private(set) var shares: [ShareRecord] = []
@@ -358,7 +364,8 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Visibility is local to this enrollment; capture remains a separate shared switch.
+    /// The setup switch is local to this enrollment (an existing archive shows on
+    /// every enrollment); capture remains a separate shared switch.
     func setWeChatVisible(_ visible: Bool) async throws {
         guard let expected = identity, expected.household != nil, let files = client else {
             throw HouseholdError(L("Not connected"))

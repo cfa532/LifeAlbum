@@ -56,6 +56,12 @@ class AppModel(val context: Context) {
     val preferences = context.getSharedPreferences("display", Context.MODE_PRIVATE)
     var identity by mutableStateOf<Credential?>(null); private set
     var weChatVisible by mutableStateOf(false); private set
+    /** The user's WeChat backup shows on every client they pair; this phone's switch only
+     *  shows the setup (and adds the guides) before the first backup. The ingester writes
+     *  /WeChat/status.json after each backup; the archive files themselves sit too deep
+     *  for the capped backup listing. */
+    val hasWeChatArchive get() = backups.any { !it.folder && it.path == "/WeChat/status.json" }
+    val weChatShown get() = weChatVisible || hasWeChatArchive
     var objects by mutableStateOf<List<DriveObject>>(emptyList()); private set
     var backups by mutableStateOf<List<DriveObject>>(emptyList()); private set
     var trash by mutableStateOf<List<DriveObject>>(emptyList()); private set

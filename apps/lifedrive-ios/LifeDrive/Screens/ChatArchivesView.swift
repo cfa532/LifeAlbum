@@ -38,6 +38,8 @@ private struct ChatListPage: View {
     @State private var opened:String?
     @State private var pendingDelete:ChatSummary?
     @State private var deleting=false
+    @State private var searching=false
+    @FocusState private var searchFocused:Bool
 
     init(app:ChatApp,cacheScope:String,cacheEpoch:UInt64,initial:CachedChatList?) {
         self.app=app;self.cacheScope=cacheScope;self.cacheEpoch=cacheEpoch
@@ -84,6 +86,23 @@ private struct ChatListPage: View {
                       onDelete: app == .wechat ? {if !deleting {pendingDelete=$0}} : nil)
         .ignoresSafeArea(.container, edges: .bottom)
         .safeAreaInset(edge: .top, spacing: 0) {
+            if searching {
+                HStack(spacing: 12) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                        TextField(L("Search chats"), text: $query)
+                            .focused($searchFocused).submitLabel(.search).autocorrectionDisabled()
+                    }
+                    .padding(.horizontal, 10).padding(.vertical, 8)
+                    .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10))
+                    Button(L("Cancel")) { query = ""; searching = false }
+                }
+                .padding(.horizontal, 16).padding(.vertical, 8)
+                .background(Color(uiColor: .systemBackground))
+                .onAppear { searchFocused = true }
+            }
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
             if discoveryFailure != nil || failure != nil || !locked.isEmpty {
                 VStack(alignment: .leading, spacing: 10) {
                     if let discoveryFailure { Text(discoveryFailure).foregroundStyle(.red) }
@@ -126,16 +145,12 @@ private struct ChatListPage: View {
                 ProgressView()
             }
         }
-        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: L("Search chats"))
         .navigationTitle(app.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                NavigationLink {
-                    ChatAttachmentsView(archives: archives.filter { keys[$0.path] != nil }, keys: keys)
-                } label: { Image(systemName: "paperclip") }
-                .accessibilityLabel(L("Attachments"))
-                .disabled(keys.isEmpty)
+                Button { searching = true } label: { Image(systemName: "magnifyingglass") }
+                    .accessibilityLabel(L("Search chats"))
             }
         }
         .nodeOfflineBar()
@@ -317,6 +332,8 @@ private struct ChatMessagePage: View {
     @State private var pageVisible=false
     @State private var selectedAttachment: ChatAttachment?
     @State private var refreshedCover: ChatCoverRefresh?
+    @State private var searching = false
+    @State private var jump: ChatJump?
 
     init(chat:ChatSummary,key:SymmetricKey,cacheScope:String,cacheName:String,cacheEpoch:UInt64,initial:CachedChatMessages?) {
         self.chat=chat;self.key=key;self.cacheScope=cacheScope;self.cacheName=cacheName;self.cacheEpoch=cacheEpoch
@@ -353,6 +370,7 @@ private struct ChatMessagePage: View {
             canLoadEarlier: hasEarlier,
             loading: loading,
             refreshedCover: refreshedCover,
+            jump: jump,
             onAttachment: { selectedAttachment = $0 },
             onEarlier: { await loadMonth(waitForRefresh: true) },
             onNewer: {
@@ -368,6 +386,9 @@ private struct ChatMessagePage: View {
         }
         .overlay(alignment: .bottom) {
             if pullingNewer { ProgressView().padding(12) }
+        }
+        .sheet(isPresented: $searching) {
+            ChatSearchSheet(chat: currentChat, key: key) { hit in Task { await show(hit) } }
         }
         .sheet(item: $selectedAttachment) { attachment in
             ChatAttachmentViewer(attachment: attachment, archive: chat.archive, key: key)
@@ -407,6 +428,7 @@ private struct ChatMessagePage: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
+                    Button { searching = true } label: { Label(L("Search"), systemImage: "magnifyingglass") }
                     NavigationLink(L("Attachments")) { ChatAttachmentsView(archives:[chat.archive],keys:[chat.archive.path:key],conversationID:chat.id) }
                     Button { UIPasteboard.general.string = chat.name } label: { Label(L("Copy"), systemImage: "doc.on.doc") }
                     Button(L("Load earlier messages")) { Task { await loadMonth() } }
@@ -415,6 +437,20 @@ private struct ChatMessagePage: View {
                 .accessibilityLabel(L("More actions for {0}", chat.name))
             }
         }
+    }
+
+    /// Load the months between the oldest one shown and the result's, then scroll to it.
+    private func show(_ hit: ChatSearchHit) async {
+        if loadedMonthNames.isEmpty || (!loadedMonthNames.contains(hit.month) && hit.month > (loadedMonthNames.min() ?? "")) {
+            await refreshChat()
+        }
+        while let oldest = loadedMonthNames.min(), hit.month < oldest, earlierMonth != nil {
+            let count = loadedMonthNames.count
+            await loadMonth(waitForRefresh: true)
+            if loadedMonthNames.count == count { return }
+        }
+        guard messages.contains(where: { $0.id == hit.message.id }) else { return }
+        jump = ChatJump(id: hit.message.id)
     }
 
     private static func visibleMessages(_ rows: [ChatMessage], after cutoff: Int64) -> [ChatMessage] {
@@ -539,6 +575,103 @@ private final class ChatReadingPosition {
     init(id: Int? = nil) { self.id = id }
 }
 
+/// Scroll the table to one message; a new value repeats a jump to the same one.
+private struct ChatJump: Equatable {
+    let id: Int
+    let token = UUID()
+}
+
+private struct ChatSearchHit: Identifiable {
+    let message: ChatMessage
+    let month: String
+    var id: Int { message.id }
+}
+
+/// Searches one conversation. Its months are read newest first, once, when the
+/// first term is typed; later terms filter what has been read.
+private struct ChatSearchSheet: View {
+    let chat: ChatSummary
+    let key: SymmetricKey
+    let open: (ChatSearchHit) -> Void
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var query = ""
+    @State private var searched: [ChatSearchHit] = []
+    @State private var checked = 0
+    @State private var started = false
+    @State private var failure: String?
+
+    private var term: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var finished: Bool { checked >= chat.months.count || failure != nil }
+    private var hits: [ChatSearchHit] {
+        guard !term.isEmpty else { return [] }
+        return searched.filter { $0.message.bubbleText(inGroup: chat.isRoom).localizedCaseInsensitiveContains(term) }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if let failure { Text(failure).foregroundStyle(.red) }
+                if started && !finished {
+                    Label { Text(L("Searching messages · {0} of {1} months checked", checked, chat.months.count)) }
+                        icon: { ProgressView() }
+                        .foregroundStyle(.secondary)
+                }
+                ForEach(hits) { hit in
+                    Button { open(hit); dismiss() } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text(hit.message.fromMe ? L("Me") : hit.message.sender.isEmpty ? chat.name : hit.message.sender)
+                                    .font(.subheadline.weight(.semibold)).lineLimit(1)
+                                Spacer()
+                                if let time = hit.message.time {
+                                    Text(time.formatted(date: .abbreviated, time: .shortened)).font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                            Text(hit.message.bubbleText(inGroup: chat.isRoom)).lineLimit(3)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .overlay {
+                if !term.isEmpty && hits.isEmpty && finished && failure == nil {
+                    ContentUnavailableView(L("No results"), systemImage: "magnifyingglass", description: Text(L("No messages match “{0}”.", term)))
+                }
+            }
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: L("Search this chat"))
+            .navigationTitle(chat.name).navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(L("Cancel")) { dismiss() } } }
+            .onChange(of: term) { _, value in if !value.isEmpty { started = true } }
+            .task(id: started) { if started { await load() } }
+        }
+    }
+
+    private func load() async {
+        guard let identity = model.identity else { return }
+        let client = DriveClient(identity: identity, backups: true)
+        let cutoff = ChatDeletions.cached(chat.archive.path)[chat.id] ?? 0
+        do {
+            for month in chat.months {
+                let name = ChatArchives.monthName(chat, month: month)
+                guard let object = try await client.backupObject(at: chat.archive.path + "/" + name + ".enc") else {
+                    throw HouseholdError(L("This file is not in the backup yet."))
+                }
+                let data = try await ChatArchives.open(object, name: name, key: key, with: client)
+                // The same ids the chat page gives these messages, so a result can be found there.
+                let base = (Int(month.replacingOccurrences(of: "-", with: "")) ?? 0) * 1_000_000
+                let rows = try await Task.detached(priority: .userInitiated) { try ChatArchives.messages(from: data, startingAt: base) }.value
+                try Task.checkCancellation()
+                searched += rows.reversed()
+                    .filter { cutoff <= 0 || ($0.time?.timeIntervalSince1970 ?? 0) > Double(cutoff) }
+                    .map { ChatSearchHit(message: $0, month: month) }
+                checked += 1
+            }
+        } catch is CancellationError {} catch { failure = error.localizedDescription }
+    }
+}
+
 private struct ChatCoverRefresh: Equatable {
     let id: String
     let revision = UUID()
@@ -553,6 +686,7 @@ private struct ChatMessageTable: UIViewControllerRepresentable {
     let canLoadEarlier: Bool
     let loading: Bool
     let refreshedCover: ChatCoverRefresh?
+    let jump: ChatJump?
     let onAttachment: (ChatAttachment) -> Void
     let onEarlier: () async -> Void
     let onNewer: () async -> Void
@@ -603,8 +737,9 @@ private final class ChatMessageTableController: UITableViewController {
         let changed = oldMessages != next.messages ||
             previous?.chat.archive.index.contentID != next.chat.archive.index.contentID
         let headerChanged = (tableView.tableHeaderView != nil) != next.canLoadEarlier
+        let jumped = next.jump != nil && next.jump != previous?.jump
         earlierButton.isEnabled = !next.loading
-        guard changed || headerChanged else {
+        guard changed || headerChanged || jumped else {
             content = next
             if let refresh = next.refreshedCover, refresh != previous?.refreshedCover {
                 for path in tableView.indexPathsForVisibleRows ?? []
@@ -627,6 +762,8 @@ private final class ChatMessageTableController: UITableViewController {
         } else if let anchor {
             pendingAnchor = .message(anchor.id, anchor.offset)
         }
+        // A search result sits a little below the top, clear of the bar.
+        if jumped, let id = next.jump?.id { pendingAnchor = .message(id, 80) }
         if changed {
             // Message IDs are ordinal within a month. Discard a height if a
             // refreshed month put different text or media in that position.
@@ -795,7 +932,8 @@ private struct ChatBubble: View {
                                                  revision: coverRevision, onOpen: onAttachment)
                         } else {
                             VStack(alignment:.leading,spacing:4) {
-                                Text(message.bubbleText(inGroup:showSender)).textSelection(.enabled)
+                                Text(message.linkedBubbleText(inGroup:showSender)).textSelection(.enabled)
+                                    .tint(Color(red:0x57/255,green:0x6B/255,blue:0x95/255))
                                 if [3,34,43,47].contains(message.type) || (message.type==49 && message.subType==6) {
                                     Text(L("Attachment unavailable for this message")).font(.caption).foregroundStyle(.secondary)
                                 }
@@ -949,8 +1087,7 @@ private struct ChatAttachmentBubble: View {
                 Color(.secondarySystemFill).frame(width:180,height:180)
                     .overlay {
                         if let image {
-                            Image(uiImage: image).resizable()
-                                .aspectRatio(contentMode: archive.isWeChat ? .fit : .fill)
+                            Image(uiImage: image).resizable().scaledToFill()
                         }
                         else if loading { ProgressView() }
                         else { Image(systemName:failure ? "arrow.clockwise" : "photo").font(.title2).foregroundStyle(.secondary) }

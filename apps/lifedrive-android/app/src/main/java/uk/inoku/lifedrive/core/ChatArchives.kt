@@ -65,6 +65,20 @@ data class ChatMessage(val time: OffsetDateTime?, val fromMe: Boolean, val sende
     }
 }
 
+/** Explicit http(s) URLs in chat text (iOS: ChatLinks). ASCII URL characters only, so CJK text or punctuation written right after a link is not part of it. */
+object ChatLinks {
+    private val pattern=Regex("https?://[A-Za-z0-9\\-._~:/?#\\[\\]@!$&'()*+,;=%]+",RegexOption.IGNORE_CASE)
+    fun ranges(text:String):List<IntRange> = pattern.findAll(text).mapNotNull { match ->
+        var end=match.range.last
+        while(end>=match.range.first){
+            val link=text.substring(match.range.first,end+1);val last=text[end]
+            if(last in ".,;:!?'\"" || (last==')' && link.count{it=='('}<link.count{it==')'}))end-- else break
+        }
+        val link=text.substring(match.range.first,end+1)
+        if(link.contains("://") && !link.endsWith("://"))match.range.first..end else null
+    }.toList()
+}
+
 object ChatArchives {
     fun archives(app: ChatApp, objects: List<DriveObject>): List<ChatArchive> {
         val keys = mutableMapOf<String, DriveObject>(); val indexes = mutableMapOf<String, DriveObject>()
@@ -332,16 +346,18 @@ object ChatDeletions {
         check(context.getSharedPreferences(scope(client.identity,context),Context.MODE_PRIVATE).edit().putString(archive,JSONObject(values).toString()).commit())
         memory[cacheKey(client.identity,context,archive)]=values
     }
+    // Account-level calls, as on iOS: the reply names no storage area, so the
+    // backup client's storage-area check would reject it.
     suspend fun read(client:DriveClient,context:Context,archive:String):Map<String,Long>{
         if(archive.split('/').getOrNull(2)!="WeChat")return emptyMap()
-        val result=try{client.call("chat.deletions",mapOf("archive" to archive))}
+        val result=try{client.household.call("chat.deletions",mapOf("archive" to archive,"storage_area" to "backups"))}
         catch(e:kotlinx.coroutines.CancellationException){throw e}
         catch(e:Exception){if(e.message.orEmpty().contains("not available in household mode"))return emptyMap();throw e}
         val rows=result.optJSONObject("cutoffs")?:JSONObject()
         val values=rows.keys().asSequence().associateWith{rows.optLong(it)};save(client,context,archive,values);return values
     }
     suspend fun delete(client:DriveClient,context:Context,chat:ChatSummary){
-        val result=client.call("chat.delete",mapOf("archive" to chat.archive.path,"chat_id" to chat.id,"operation_id" to java.util.UUID.randomUUID().toString()))
+        val result=client.household.call("chat.delete",mapOf("archive" to chat.archive.path,"chat_id" to chat.id,"storage_area" to "backups","operation_id" to java.util.UUID.randomUUID().toString()))
         val cutoff=result.getLong("cutoff");val values=cached(client.identity,context,chat.archive.path).toMutableMap()
         values[chat.id]=maxOf(values[chat.id]?:0,cutoff);save(client,context,chat.archive.path,values)
     }

@@ -476,7 +476,7 @@ private fun Modifier.observeViewerTap(onTap: () -> Unit): Modifier = composed {
 }
 
 /** Claim only a single-finger downward drag; children keep zoom, paging and scrolling. */
-private fun Modifier.swipeDownToDismiss(enabled: () -> Boolean, onDrag: (Offset) -> Unit,
+internal fun Modifier.swipeDownToDismiss(enabled: () -> Boolean, onDrag: (Offset) -> Unit,
                                        onFinish: (Boolean) -> Unit): Modifier = composed {
     val isEnabled by rememberUpdatedState(enabled)
     val moved by rememberUpdatedState(onDrag)

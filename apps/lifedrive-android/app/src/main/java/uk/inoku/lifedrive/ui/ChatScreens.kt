@@ -30,6 +30,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -38,6 +40,10 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -105,7 +111,8 @@ import java.time.format.FormatStyle
     var pendingDelete by remember(account){mutableStateOf<ChatSummary?>(null)}
     var deleting by remember(account){mutableStateOf(false)}
     val deleteScope=rememberCoroutineScope()
-    var attachments by remember(account) { mutableStateOf(false) }
+    var searching by remember(account) { mutableStateOf(false) }
+    val searchFocus = remember { FocusRequester() }
     fun apply(snapshot:CachedChatList){
         cachedList=snapshot;discoveredArchives=snapshot.archives
         val accounts=snapshot.unlocked(store)
@@ -165,16 +172,19 @@ import java.time.format.FormatStyle
         val key = keys[chat.archive.path]
         if (key != null) { ChatScreen(model, chat, key) { open = null }; return }
     }
-    if(attachments){ChatAttachmentsScreen(model,archives,keys,null){attachments=false};return}
-    BackHandler(onBack = back)
+    BackHandler { if (searching) { query = ""; searching = false } else back() }
     val term = query.trim()
     val shown = chats.filter{row->model.identity?.let{ChatDeletions.allows(it,model.context,row.archive.path,row.id,row.lastTime)}?:false}.sortedByDescending { it.lastTime }.filter {
         term.isEmpty() || it.name.contains(term, ignoreCase = true) || it.lastPreview.contains(term, ignoreCase = true)
     }
     Column {
-        PageBar(app.label, back,actions={IconButton(onClick={attachments=true},enabled=keys.isNotEmpty()){Icon(Icons.Outlined.AttachFile,L("Attachments"))}})
-        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-            placeholder = { Text(L("Search chats")) }, leadingIcon = { Icon(Icons.Outlined.Search, null) }, singleLine = true)
+        PageBar(app.label, back,actions={IconButton(onClick={searching=true}){Icon(Icons.Outlined.Search,L("Search chats"))}})
+        if (searching) {
+            OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).focusRequester(searchFocus),
+                placeholder = { Text(L("Search chats")) }, leadingIcon = { Icon(Icons.Outlined.Search, null) }, singleLine = true,
+                trailingIcon = { IconButton(onClick = { query = ""; searching = false }) { Icon(Icons.Outlined.Close, L("Cancel")) } })
+            LaunchedEffect(Unit) { searchFocus.requestFocus() }
+        }
         failure?.let { Note(it, error = true) }
         discoveryFailure?.let { Note(it, error = true) }
         when {
@@ -298,6 +308,7 @@ import java.time.format.FormatStyle
     var menu by remember { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
     var attachments by remember{mutableStateOf(false)}
+    var searching by remember{mutableStateOf(false)}
     var positionedInitial by remember(pageID){mutableStateOf(initial?.messages?.isNotEmpty()==true)}
     fun rememberMessages(){
         ChatPageCache.save(model.context,pageScope,pageName,CachedChatMessages(messages,loadedMonthNames,list.firstVisibleItemIndex,list.firstVisibleItemScrollOffset),ChatPageCache.messages,cacheEpoch)
@@ -386,6 +397,21 @@ import java.time.format.FormatStyle
             }
         }finally{refreshing=false;completion.complete(Unit);if(refreshCompletion===completion)refreshCompletion=null}
     }
+    /** Load the months between the oldest one shown and the result's, then scroll to it. */
+    suspend fun show(hit: ChatSearchHit) {
+        if (loadedMonthNames.isEmpty() || (hit.month !in loadedMonthNames && hit.month > (loadedMonthNames.minOrNull() ?: ""))) refreshChat()
+        while (true) {
+            val oldest = loadedMonthNames.minOrNull() ?: break
+            if (hit.month >= oldest || earlierMonth() == null) break
+            val count = loadedMonthNames.size
+            loadMonth()
+            if (loadedMonthNames.size == count) return
+        }
+        val target = hit.message
+        val index = messages.indexOfFirst { it.time == target.time && it.fromMe == target.fromMe && it.sender == target.sender && it.type == target.type && it.text == target.text }
+        // List item 0 is the header, so this leaves the message before the result above it.
+        if (index >= 0) { positionedInitial = true; list.scrollToItem(index) }
+    }
     val pullNewer=rememberUpdatedState<()->Unit>({
         if(!loadingNewerByPull && !loadingHistoryByPull)scope.launch {
             loadingNewerByPull=true
@@ -432,12 +458,14 @@ import java.time.format.FormatStyle
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
+    if(searching){ChatSearchScreen(model,avatarSource,key,{searching=false}){hit->searching=false;scope.launch{show(hit)}};return}
     if(attachments){ChatAttachmentsScreen(model,listOf(chat.archive),mapOf(chat.archive.path to key),chat.id){attachments=false};return}
     Column(Modifier.fillMaxSize().background(canvas)) {
         PageBar(chat.name, back, container = canvas, actions = {
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreHoriz, L("More actions for {0}", chat.name)) }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(text={Text(L("Search"))},onClick={menu=false;searching=true})
                     DropdownMenuItem(text={Text(L("Refresh"))},enabled=!loading,onClick={menu=false;scope.launch{refreshChat()}})
                     DropdownMenuItem(text={Text(L("Attachments"))},onClick={menu=false;attachments=true})
                     DropdownMenuItem(text = { Text(L("Copy")) }, onClick = { clipboard.setText(AnnotatedString(chat.name)); menu = false })
@@ -476,6 +504,67 @@ import java.time.format.FormatStyle
     }
 }
 
+private data class ChatSearchHit(val message: ChatMessage, val month: String)
+
+/** Searches one conversation. Its months are read newest first, once, when the
+ *  first term is typed; later terms filter what has been read. */
+@Composable private fun ChatSearchScreen(model: AppModel, chat: ChatSummary, key: ByteArray, back: () -> Unit, open: (ChatSearchHit) -> Unit) {
+    BackHandler(onBack = back)
+    var query by remember { mutableStateOf("") }
+    var searched by remember { mutableStateOf(emptyList<ChatSearchHit>()) }
+    var checked by remember { mutableIntStateOf(0) }
+    var started by remember { mutableStateOf(false) }
+    var failure by remember { mutableStateOf<String?>(null) }
+    val focus = remember { FocusRequester() }
+    val term = query.trim()
+    LaunchedEffect(term) { if (term.isNotEmpty()) started = true }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    LaunchedEffect(started) {
+        if (!started) return@LaunchedEffect
+        try {
+            val client = model.client("backups")
+            for (month in chat.months) {
+                val name = ChatArchives.monthName(chat, month)
+                val item = client.backupObject(chat.archive.path + "/" + name + ".enc") ?: error(L("This file is not in the backup yet."))
+                val data = ChatArchives.open(client, item, name, key)
+                val rows = withContext(Dispatchers.Default) { ChatArchives.messages(data) }
+                currentCoroutineContext().ensureActive()
+                searched = searched + rows.asReversed()
+                    .filter { ChatDeletions.allows(client.identity, model.context, chat.archive.path, chat.id, it.time) }
+                    .map { ChatSearchHit(it, month) }
+                checked++
+            }
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) { failure = e.message ?: e.toString() }
+    }
+    val finished = checked >= chat.months.size || failure != null
+    val hits = remember(term, searched) {
+        if (term.isEmpty()) emptyList() else searched.filter { it.message.bubbleText(chat.isRoom).contains(term, ignoreCase = true) }
+    }
+    Column(Modifier.fillMaxSize()) {
+        PageBar(chat.name, back)
+        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).focusRequester(focus),
+            placeholder = { Text(L("Search this chat")) }, leadingIcon = { Icon(Icons.Outlined.Search, null) }, singleLine = true)
+        failure?.let { Note(it, error = true) }
+        if (started && !finished) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+            Text(L("Searching messages · {0} of {1} months checked", checked, chat.months.size),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (term.isNotEmpty() && hits.isEmpty() && finished && failure == null)
+            EmptyState(L("No results"), L("No messages match “{0}”.", term), Icons.Outlined.Search)
+        else LazyColumn(Modifier.weight(1f)) {
+            items(hits) { hit ->
+                val sender = if (hit.message.fromMe) L("Me") else hit.message.sender.ifEmpty { chat.name }
+                ListItem(overlineContent = { Text(sender + (hit.message.time?.let { " · " + ChatDates.short(it) } ?: ""), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    headlineContent = { Text(hit.message.bubbleText(chat.isRoom), maxLines = 3, overflow = TextOverflow.Ellipsis) },
+                    modifier = Modifier.clickable { open(hit) })
+            }
+        }
+    }
+}
+
 @Composable private fun ChatBubble(message: ChatMessage, chat: ChatSummary,model:AppModel,key:ByteArray) {
     if (message.type == 10000) {
         Text(message.text, Modifier.fillMaxWidth().padding(horizontal = 40.dp), style = MaterialTheme.typography.bodySmall,
@@ -503,7 +592,7 @@ import java.time.format.FormatStyle
                     ChatAttachmentBubble(model,message.attachment,chat.archive,key)
                 } else Box {
                     Column(Modifier.background(fill,RoundedCornerShape(5.dp)).padding(horizontal=12.dp,vertical=10.dp)) {
-                        SelectionContainer {Text(message.bubbleText(chat.isRoom),color=if(message.fromMe)Color.Black else MaterialTheme.colorScheme.onSurface,
+                        SelectionContainer {Text(linkedText(message.bubbleText(chat.isRoom)),color=if(message.fromMe)Color.Black else MaterialTheme.colorScheme.onSurface,
                             style=MaterialTheme.typography.bodyLarge.copy(fontSize=17.sp,lineHeight=24.sp))}
                         if(message.type in listOf(3,34,43,47)){Text(L("Attachment unavailable for this message"),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)}
                     }
@@ -610,6 +699,14 @@ private fun attachmentDetails(context:android.content.Context,attachment:ChatAtt
     return file.fileExtension.uppercase()+" · "+android.text.format.Formatter.formatShortFileSize(context,file.size)
 }
 
+private val chatLinkStyles=TextLinkStyles(SpanStyle(color=Color(0xFF576B95)))
+
+/** Bubble text whose http(s) links open in the browser through LocalUriHandler. */
+private fun linkedText(text:String):AnnotatedString = buildAnnotatedString {
+    append(text)
+    for(range in ChatLinks.ranges(text))addLink(LinkAnnotation.Url(text.substring(range),chatLinkStyles),range.first,range.last+1)
+}
+
 private fun chatAttachmentBitmap(file:File,pixels:Int):Bitmap? {
     val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true};BitmapFactory.decodeFile(file.path,bounds)
     if(bounds.outWidth<=0 || bounds.outHeight<=0)return null
@@ -640,7 +737,7 @@ private fun chatAttachmentBitmap(file:File,pixels:Int):Bitmap? {
     // dimensions, and a bubble that grew on load pushed the rows around.
     if((attachment.preview?:attachment).isImage || shown?.isImage == true)Box(Modifier.size(180.dp).clip(RoundedCornerShape(3.dp)).background(MaterialTheme.colorScheme.surfaceVariant).clickable{open=true},contentAlignment=Alignment.Center){
         when{
-            image!=null->Image(image!!.asImageBitmap(),attachment.userName,Modifier.fillMaxSize(),contentScale=if(archive.isWeChat) ContentScale.Fit else ContentScale.Crop)
+            image!=null->Image(image!!.asImageBitmap(),attachment.userName,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
             loading->CircularProgressIndicator(Modifier.size(24.dp),strokeWidth=2.dp)
             else->Icon(if(failure)Icons.Outlined.Refresh else Icons.Outlined.Photo,attachment.userName,tint=MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -696,7 +793,7 @@ private fun chatAttachmentBitmap(file:File,pixels:Int):Bitmap? {
         }catch(e:CancellationException){if((kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]?.isActive != false))failure=L("Loading was interrupted. Try again.");throw e}catch(e:Exception){failure=e.message}
     }
     Dialog(onDismissRequest=dismiss,properties=DialogProperties(usePlatformDefaultWidth=false)){
-        Surface(Modifier.fillMaxSize()){
+        Surface(Modifier.fillMaxSize().dragDownToClose(dismiss)){
             Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()){
                 PageBar(attachment.userName,dismiss,actions={
                     if(file!=null){IconButton(onClick={external(true)}){Icon(Icons.Outlined.Share,L("Share"))}}

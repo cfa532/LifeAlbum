@@ -336,8 +336,8 @@ import java.util.Date
     LaunchedEffect(model.identity?.scope) { model.refreshBackups(automatically = true) }
     var source by rememberSaveable { mutableStateOf("") }; var archive by rememberSaveable { mutableStateOf("") }; var trash by rememberSaveable { mutableStateOf(false) }
     var chatApp by rememberSaveable { mutableStateOf("") }
-    LaunchedEffect(model.weChatVisible) {
-        if (!model.weChatVisible && chatApp == ChatApp.WeChat.folder) chatApp = ""
+    LaunchedEffect(model.weChatShown) {
+        if (!model.weChatShown && chatApp == ChatApp.WeChat.folder) chatApp = ""
     }
     var discard by remember { mutableStateOf<DriveObject?>(null) }
     var contextItem by remember { mutableStateOf<DriveObject?>(null) }
@@ -345,7 +345,7 @@ import java.util.Date
     var itemAction by remember { mutableStateOf("") }
     if (trash) { FilesScreen(model, area = "backups", initialTrash = true, back = { trash = false }); return }
     if (archive.isNotEmpty()) { FilesScreen(model, initialPath = archive, area = "backups", back = { archive = "" }); return }
-    ChatApp.byFolder(chatApp)?.takeIf { it != ChatApp.WeChat || model.weChatVisible }?.let { app -> ChatListScreen(model, app) { chatApp = "" }; return }
+    ChatApp.byFolder(chatApp)?.takeIf { it != ChatApp.WeChat || model.weChatShown }?.let { app -> ChatListScreen(model, app) { chatApp = "" }; return }
     BackHandler(source.isNotEmpty()) { source = "" }
     val folders = model.backups.filter { it.folder }
     val roots = folders.filter { it.parent == "/" }.map { it.path }.toSet()
@@ -365,7 +365,7 @@ import java.util.Date
                 if (index > 0) InsetDivider(start = 52)
                 SyncedNavigationRow(syncedSourceName(name), icon = when (name) { "Photos" -> Icons.Outlined.PhotoLibrary; "Files" -> Icons.Outlined.Folder; else -> Icons.Outlined.Layers }, detail = archives.count { it.name == name }.let { if (it == 0) L("No backups listed") else L("{0} backup folder{1}", it, if (it == 1) "" else "s") }, action = { source = name; model.loadDevices(automatically = true) }) }
                 }
-            if (source.isEmpty() && model.weChatVisible) WeChatBackupSection(model) { chatApp = it.folder }
+            if (source.isEmpty() && model.weChatShown) WeChatBackupSection(model) { chatApp = it.folder }
             if (source.isEmpty() && ChatArchives.archives(ChatApp.Line, model.backups).isNotEmpty()) InsetSection {
                 SyncedNavigationRow(L("LINE"), Icons.Outlined.Forum, detail = "", action = { chatApp = ChatApp.Line.folder })
             }
@@ -653,7 +653,7 @@ private fun syncedSourceName(source: String): String = when (source) {
             InsetSection(L("Chat backup"), L("Show WeChat in Synced and add setup guides to Files. Backup stays off until you enable it in Synced."), emphasizedHeader = true) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(L("WeChat"), Modifier.weight(1f))
-                    Switch(checked = model.weChatVisible, enabled = !changingWeChat && credential.transport != "legacy", onCheckedChange = { visible ->
+                    Switch(checked = model.weChatShown, enabled = !changingWeChat && !model.hasWeChatArchive && credential.transport != "legacy", onCheckedChange = { visible ->
                         changingWeChat = true
                         weChatScope.launch {
                             try { model.setWeChatVisible(visible) }

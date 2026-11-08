@@ -1619,7 +1619,11 @@
     "← → to browse · Esc to close": "← → to browse · Esc to close",
     "Rendering…": "Rendering…",
     "Delete backed-up chat?": "Delete backed-up chat?",
-    "Delete the existing backup of “{0}”? It will be removed from all devices of this LePan account. Future backups will include only new messages. The original chat in WeChat is unchanged.": "Delete the existing backup of “{0}”? It will be removed from all devices of this LePan account. Future backups will include only new messages. The original chat in WeChat is unchanged."
+    "Delete the existing backup of “{0}”? It will be removed from all devices of this LePan account. Future backups will include only new messages. The original chat in WeChat is unchanged.": "Delete the existing backup of “{0}”? It will be removed from all devices of this LePan account. Future backups will include only new messages. The original chat in WeChat is unchanged.",
+    "Me": "Me",
+    "Search this chat": "Search this chat",
+    "No messages match “{0}”.": "No messages match “{0}”.",
+    "Searching messages · {0} of {1} months checked": "Searching messages · {0} of {1} months checked"
   },
   "zh-Hans": {
     " Upload runs when LifeDrive opens.": "打开乐盘后开始上传。",
@@ -3241,7 +3245,11 @@
     "← → to browse · Esc to close": "← → 浏览 · Esc 关闭",
     "Rendering…": "正在渲染…",
     "Delete backed-up chat?": "删除已备份的聊天？",
-    "Delete the existing backup of “{0}”? It will be removed from all devices of this LePan account. Future backups will include only new messages. The original chat in WeChat is unchanged.": "删除“{0}”已有的聊天备份？此乐盘账户的所有设备都将移除这些记录。之后只备份新消息，微信中的原聊天不受影响。"
+    "Delete the existing backup of “{0}”? It will be removed from all devices of this LePan account. Future backups will include only new messages. The original chat in WeChat is unchanged.": "删除“{0}”已有的聊天备份？此乐盘账户的所有设备都将移除这些记录。之后只备份新消息，微信中的原聊天不受影响。",
+    "Me": "我",
+    "Search this chat": "搜索此聊天",
+    "No messages match “{0}”.": "没有与“{0}”匹配的消息。",
+    "Searching messages · {0} of {1} months checked": "正在搜索消息 · 已检查 {0} / {1} 个月"
   },
   "zh-Hant": {
     " Upload runs when LifeDrive opens.": "開啟樂盤後開始上傳。",
@@ -4863,7 +4871,11 @@
     "← → to browse · Esc to close": "← → 瀏覽 · Esc 關閉",
     "Rendering…": "正在繪製…",
     "Delete backed-up chat?": "刪除已備份的聊天？",
-    "Delete the existing backup of “{0}”? It will be removed from all devices of this LePan account. Future backups will include only new messages. The original chat in WeChat is unchanged.": "刪除「{0}」已有的聊天備份？此樂盤帳戶的所有裝置都將移除這些記錄。之後只備份新訊息，微信中的原聊天不受影響。"
+    "Delete the existing backup of “{0}”? It will be removed from all devices of this LePan account. Future backups will include only new messages. The original chat in WeChat is unchanged.": "刪除「{0}」已有的聊天備份？此樂盤帳戶的所有裝置都將移除這些記錄。之後只備份新訊息，微信中的原聊天不受影響。",
+    "Me": "我",
+    "Search this chat": "搜尋此聊天",
+    "No messages match “{0}”.": "沒有與「{0}」相符的訊息。",
+    "Searching messages · {0} of {1} months checked": "正在搜尋訊息 · 已檢查 {0} / {1} 個月"
   },
   "ja": {
     " Upload runs when LifeDrive opens.": "LePanを開くとアップロードが始まります。",
@@ -6485,6 +6497,10 @@
     "← → to browse · Esc to close": "← → で移動 · Escで閉じる",
     "Rendering…": "描画中…",
     "Delete backed-up chat?": "バックアップしたチャットを削除しますか？",
-    "Delete the existing backup of “{0}”? It will be removed from all devices of this LePan account. Future backups will include only new messages. The original chat in WeChat is unchanged.": "「{0}」の既存のバックアップを削除しますか？このLePanアカウントの全端末から削除され、以後は新しいメッセージだけをバックアップします。WeChat内の元のチャットは変わりません。"
+    "Delete the existing backup of “{0}”? It will be removed from all devices of this LePan account. Future backups will include only new messages. The original chat in WeChat is unchanged.": "「{0}」の既存のバックアップを削除しますか？このLePanアカウントの全端末から削除され、以後は新しいメッセージだけをバックアップします。WeChat内の元のチャットは変わりません。",
+    "Me": "自分",
+    "Search this chat": "このチャットを検索",
+    "No messages match “{0}”.": "「{0}」に一致するメッセージはありません。",
+    "Searching messages · {0} of {1} months checked": "メッセージを検索中 · {0} / {1}か月を確認"
   }
 }

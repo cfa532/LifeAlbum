@@ -65,6 +65,7 @@ func (s *service) finishCatalogUpload(u *user, id string) (map[string]any, error
 		a.Complete = true
 		a.CommittedRevision = uint64(number(result["catalog_revision"]))
 		s.uploads[id] = a
+		s.retireSupersededFailures(a)
 		if err = s.saveUploads(); err != nil {
 			return nil, err
 		}
@@ -73,6 +74,19 @@ func (s *service) finishCatalogUpload(u *user, id string) (map[string]any, error
 	result["next_offset"] = a.Offset
 	s.wakeCommits()
 	return result, nil
+}
+
+// Nothing retries a failed upload, so without this its journal entry and staged
+// bytes stay until the device is revoked. A later version committed by the same
+// device replaces what they held. Other failures stay: for a phone's upload the
+// staged bytes may be the only copy left. Caller holds s.mu and saves the journal.
+func (s *service) retireSupersededFailures(committed upload) {
+	for id, a := range s.uploads {
+		if a.Local && a.Failed != "" && a.UserID == committed.UserID && a.DeviceID == committed.DeviceID && a.Area == committed.Area && a.Target == committed.Target && a.AcceptedAt <= committed.AcceptedAt {
+			_ = os.Remove(s.runtime.stagedPath(id))
+			delete(s.uploads, id)
+		}
+	}
 }
 
 func (s *service) commitCatalogUpload(u *user, id string, a upload) (map[string]any, error) {

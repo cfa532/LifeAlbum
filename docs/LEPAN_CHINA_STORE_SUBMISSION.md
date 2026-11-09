@@ -212,3 +212,45 @@ channel keeps its own series and its self-updater.
 
 - 2026-11-09: Tencent 应用宝 developer qualification approved, developer ID
   `7082452536054699009` (individual). App submission in progress.
+- 2026-11-09: Tencent 应用宝 app 1112544198 (LePan乐盘) SUBMITTED for review,
+  APK 0.1.34 (versionCode 37). Console shows 「您的应用上架申请正在审核中」 and
+  隐私合规「检测中」. Console quirks recorded during submission:
+  - Basic-info attachments live only in page state until a successful save;
+    never reload or re-enter the edit page between uploading and saving.
+  - Unchecking release terminals (车载端/PC/平板/其它) makes 保存 pop a
+    「发布终端修改确认」dialog; the save only fires after confirming it.
+  - The 电子版权证书 slot verifies a real XML-based e-copyright certificate
+    (uploading a 承诺函 PDF fails with error 4043 「电子版权不合法-无法读取xml
+    数据」). The accepted path for an individual developer without 软著 is the
+    signed 应用发布承诺函 photo (JPG) in 计算机软件著作权证书; the signed
+    photo is `~/Desktop/IMG_3361.jpg` (compressed copy
+    `/tmp/lepan-chengnuohu.jpg`).
+  - 特殊行业资质评估 must be answered (LePan: 我的应用不包含上述特殊功能)
+    before save passes.
+  - Attachments uploaded by direct DOM injection of the hidden file inputs
+    (DataTransfer + change event) work; synthetic clicks on antd radios/
+    checkboxes do not (use real Playwright clicks).
+  - A duplicate empty draft app 1112542312 exists; no console delete entry
+    found on the list card. Ignore or remove via 工单 later.
+- 2026-11-09: Huawei account (mainland, 方超, phone 186******47, verified)
+  logged in through the in-app browser and the HDC console (AppGallery Connect
+  renamed to HarmonyOS 开发者中心) inspected. **New-app creation only offers
+  HarmonyOS应用 (HAP/.app) and 元服务 — there is no Android APK path for new
+  apps.** Since HarmonyOS NEXT dropped AOSP, AppGallery accepts new listings
+  only as native ArkTS HarmonyOS apps; existing Android apps can keep
+  updating, but LePan cannot be listed without a full HarmonyOS port.
+  Huawei submission is therefore blocked for the china flavor APK; Huawei is
+  skipped unless a HarmonyOS port is ever built. (An unrelated old draft
+  HarmonyOS app `browser.leither.com` (HWB) exists in the console.)
+- 2026-11-09: Xiaomi account (方超, user 164603590) logged in. The developer
+  registration flow (dev.mi.com/xiaomihyperos/console/developer) was started:
+  the platform agreements were signed (step 1), and step 2 基础信息填写 shows
+  账户类型 offers only 企业开发者 with 企业组织类型 limited to
+  企业/政府/事业单位/港澳台企业/其他组织 — **no individual developer type
+  exists anymore**. The user confirmed and stopped the attempt; registration
+  left unfinished at step 2 (nothing submitted, no 人工审核 triggered).
+  Xiaomi is blocked for the individual identity; revisiting requires an
+  enterprise entity (or a future policy change). With Huawei also blocked
+  (HarmonyOS-only for new apps), mainland Android distribution for LePan
+  rests on 应用宝 alone.
+- Pending: 应用宝 review result (watch 站内信).

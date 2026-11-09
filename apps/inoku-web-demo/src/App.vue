@@ -680,15 +680,25 @@ async function loadFolderChoices(){
 async function loadTrashListing(){
   if(demoMode||authState.value!=="authenticated")return;
   const run=++trashListingRun;
+  // Only what was already in Trash when the node was asked: anything trashed from this page
+  // while the answer was on its way can be missing from it.
+  const asked=new Set(items.value.filter(item=>item.trashedAt&&item.trashPath).map(item=>item.id));
   try{
     const remoteTrash=await listLeitherTrash();
     if(run!==trashListingRun||authState.value!=="authenticated")return;
+    const listed=new Set<string>();
     for(const object of remoteTrash){
       const originalPath=object.original_path||object.path;
       const local=items.value.find(item=>item.remoteId===originalPath||item.id===originalPath);
-      if(local){local.trashedAt=local.trashedAt||Date.now();local.trashPath=object.trash_path;local.modified=t("Deleted from LifeDrive");local.protected=true}
+      if(local){local.trashedAt=local.trashedAt||Date.now();local.trashPath=object.trash_path;local.modified=t("Deleted from LifeDrive");local.protected=true;listed.add(local.id)}
       else items.value.push(remoteItem(object,true));
     }
+    // The node's Trash is the complete list. This browser saves its items across visits, so an
+    // entry deleted from another device would otherwise stay here for good, and the node would
+    // answer every Restore or Delete forever on it with "not found".
+    const gone=new Set<string>();
+    for(const item of items.value)if(item.trashedAt&&item.trashPath&&asked.has(item.id)&&!listed.has(item.id))for(const id of descendants(item.id))gone.add(id);
+    if(gone.size)await purge(gone);
   }catch{notify(t("Could not refresh Trash. Showing any saved items."))}
 }
 async function loadNodeHealth(){

@@ -366,7 +366,8 @@ flavor has no updater. Clients only offer a greater `versionCode`.
 4. Verify `android_update_info` advertises the new size and checksum, and that the file
    downloaded from `/mm/<package MiMei>` is byte-for-byte the signed APK. Also require
    `android_update_providers&package_id=<package MiMei>` to return a reachable public
-   provider. A successful package publication alone can leave the provider list empty,
+   provider. `android_update_publish` can take over a minute and the app answers "app busy"
+   while it runs, so use a long client timeout and do not retry during it. A successful package publication alone can leave the provider list empty,
    which prevents the Android client from offering the update.
 5. Same `versionCode` is a refresh: installed copies are not offered it. Raise
    `versionCode` in `app/build.gradle.kts` to push an update.
@@ -444,7 +445,11 @@ The production track and signing identity are in the dated log.
    export documentation because the app is available in France.
 5. App Store Connect needs the owner signed in (password, passkey or two-factor). Use a
    fresh browser tab: a page with unsaved changes blocks navigation with a "Leave site?"
-   prompt.
+   prompt. A newly created version starts with an **empty review attachment**, although
+   the notes carry over and point reviewers at it. Check it before submitting: the owner
+   attaches `LePan-App-Review-Access.zip`, rebuilt if needed from
+   `/root/lepan-review/LePan-Store-Review.identity.json` on AV1 and
+   `LEPAN_APP_REVIEW_INSTRUCTIONS.txt`. Keep the zip outside the repository and delete it after.
 6. If an earlier build is **Waiting for Review**, cancelling it is the only way to submit
    another, and it loses its place in the queue. Do it only on the owner's say-so, and not
    before the replacement is Ready to Submit. After cancelling, the version is editable

@@ -1,14 +1,14 @@
 # LePan China Android store submission
 
-Status: amendment order **2034870202277** (变更备案, created and submitted
-2026-10-31 by the user through the Aliyun console) is **awaiting Aliyun initial
-review**. It amends App filing 京ICP备2026073601号-2A: App name LePan →
-**LePan乐盘** and a new **Android platform** entry (package
-`uk.inoku.lifedrive`, domain lepan.org.cn, release-key public key and
-certificate MD5; iOS platform unchanged). The rejected duplicate order
-2033869586920 was abandoned first. Next: Aliyun 初审 → 管局审核 (possible MIIT
-SMS verification on the filing phone), then the Android platform is covered by
-the existing -2A filing number and store submission can proceed.
+Status: the amendment order 2034870202277 passed review — the Android platform
+is now covered by App filing **京ICP备2026073601号-2A** (App name LePan乐盘).
+The first store build is **0.1.34 (versionCode 37)**, built from HEAD with the
+china flavor (no self-updater, consent gate, Simplified Chinese label
+LePan乐盘). Signed by the user on 2026-11-09 with the release keystore;
+verified fingerprint match against the filing (SHA-256
+`460c8d3d…2d5844`, MD5 `985bd5ef…e77f44`): signed APK at
+`/private/tmp/LePan-china-0.1.34-37.apk`. Next: store submissions (Tencent
+应用宝 account registration first, then Huawei and Xiaomi).
 
 Nothing has been submitted to Xiaomi, Tencent or Huawei yet.
 This is the procedure and checklist; record actual submission IDs at the bottom
@@ -210,4 +210,5 @@ channel keeps its own series and its self-updater.
 
 ## Submission record
 
-(none yet)
+- 2026-11-09: Tencent 应用宝 developer qualification approved, developer ID
+  `7082452536054699009` (individual). App submission in progress.

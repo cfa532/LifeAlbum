@@ -5,11 +5,11 @@
   "command": "npx --yes @inoku/lepan@latest --upgrade",
   "androidUpdate": {
     "enabled": true,
-    "versionCode": 30,
-    "versionName": "0.1.28",
-    "size": 27450079,
-    "sha256": "2bcb86b921b89367eb39fcd9f6275cdf56abcb91893a685a2baed76fcee91869",
-    "cid": "QmZ76hFX1j9wwhokHnew6HUqxUKLtHF1Sn3oHEESTgKkAj",
+    "versionCode": 38,
+    "versionName": "0.1.35",
+    "size": 27679777,
+    "sha256": "35f938504c2ed1dd89b082ab7ea5b21fe87db77a2ba35a80326bbe82cfd62e6c",
+    "cid": "QmZCygwFwdSYyXiCDWKZ1keR9fb28WEwM5qyTyBAXsUeAG",
     "mission": "minor"
   }
 }

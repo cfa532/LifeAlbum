@@ -106,6 +106,10 @@ The October 6 refresh keeps Android 0.1.23 (26) but carries the later Android ch
 SHA-256 `64b3d98c6fc33b197a837558373256e46db1d50bd86c41cd888b859c6135303e`. The
 version code is unchanged, so devices already on 26 are not offered it; new installs
 and reinstalls get the refreshed package.
+On November 9 the direct APK advanced to Android **0.1.35 (38)**, CID
+`QmZCygwFwdSYyXiCDWKZ1keR9fb28WEwM5qyTyBAXsUeAG`, size 27,679,777 bytes, SHA-256
+`35f938504c2ed1dd89b082ab7ea5b21fe87db77a2ba35a80326bbe82cfd62e6c`,
+carrying the WeChat backup reader, instant deleting and connection retries.
 On October 30 the direct APK advanced to Android **0.1.28 (30)**, CID
 `QmZ76hFX1j9wwhokHnew6HUqxUKLtHF1Sn3oHEESTgKkAj`, size 27,450,079 bytes, SHA-256
 `2bcb86b921b89367eb39fcd9f6275cdf56abcb91893a685a2baed76fcee91869`,

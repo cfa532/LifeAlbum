@@ -52,15 +52,19 @@ export function requestThumbnail(name: string, item: ThumbnailItem, send: Group[
   });
 }
 
-// Asks the node for covers until each is ready or refused. The node makes them one
-// at a time, about a second each, and works only on covers still being asked for,
-// so a folder of a hundred photos needs a minute or two of asking at the delay it
-// names. Stops when the page that wanted them is gone, or when ten rounds in a row
-// bring nothing new (a node that has stopped making covers is not polled forever).
+// Asks the node for covers until each is ready or refused, while the page that wanted
+// them is shown, as the phones do. A cover the node is making comes in time; the node
+// makes them about one a second and works only on covers still being asked for. A failed
+// request says nothing about the files in it, and one failed request can hold a whole
+// batch, so they are asked again later rather than left as icons until the folder is
+// reopened. A hidden tab asks nothing: nobody is waiting, and the node would stop
+// counting these covers as on screen anyway.
 export async function awaitCovers<T>(items: T[], ask: (item: T) => Promise<NodeThumbnail>,
   ready: (item: T, url: string) => void, current: () => boolean): Promise<void> {
-  let waiting = items, idle = 0;
-  while (waiting.length && current() && idle < 10) {
+  const pause = (seconds: number) => new Promise(resolve => window.setTimeout(resolve, seconds * 1000));
+  let waiting = items;
+  while (waiting.length && current()) {
+    if (document.hidden) { await pause(3); continue; }
     const still: T[] = []; let delay = 3;
     await Promise.all(waiting.map(async item => {
       try {
@@ -68,10 +72,9 @@ export async function awaitCovers<T>(items: T[], ask: (item: T) => Promise<NodeT
         if (!current()) return;
         if (cover.status === "ready") ready(item, cover.url);
         else if (cover.status === "pending") { still.push(item); delay = Math.max(delay, cover.retryAfter); }
-      } catch { /* the file icon stays; browsing never reads the original */ }
+      } catch { still.push(item); delay = 30; }
     }));
-    idle = still.length < waiting.length ? 0 : idle + 1;
     waiting = still;
-    if (waiting.length && current()) await new Promise(resolve => window.setTimeout(resolve, Math.min(30, delay) * 1000));
+    if (waiting.length && current()) await pause(Math.min(30, delay));
   }
 }

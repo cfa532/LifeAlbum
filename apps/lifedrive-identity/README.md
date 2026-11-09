@@ -237,8 +237,10 @@ cache and one reply shape (`status`, JPEG `bytes`, `media_type`), so both native
 apps decode a single answer. `video_poster` keeps its historical name and now also
 serves photos (JPEG, PNG, WebP, GIF, TIFF; a still is decoded whole, up to 256 MiB,
 with its EXIF orientation applied by the service). `network.preview` returns the
-same shape for a share's files. Formats FFmpeg cannot decode (such as HEIC) answer
-`unsupported`/`unavailable`, and the phone then uses its own decoder. A shared
+same shape for a share's files. HEIC and HEIF covers come from the small thumbnail
+inside the file (found with `ffprobe`), not from decoding the tiled picture. A format
+the node cannot decode answers `unsupported`/`unavailable`, and the file keeps its icon;
+no client downloads an original to make a cover. A shared
 drive's thumbnail is keyed by connection, path and file version, survives restarts,
 needs no SMB session once stored, and is discarded when the connection is removed.
 Foreground SMB operations (`network.read`, `network.browse`, `network.stat` and the
@@ -312,8 +314,16 @@ photos of personal files.
 
 FFmpeg is optional: the service uses `ffmpeg` on its PATH for video posters and for photo
 formats the built-in decoder lacks. Without it, JPEG, PNG and GIF photos still get
-thumbnails from the built-in decoder (up to 64 MiB and 50 megapixels), and videos, WebP and
-TIFF answer `unavailable`, so the phone decodes them itself.
+thumbnails from the built-in decoder (up to 64 MiB and 50 megapixels), and videos, WebP,
+TIFF and HEIC answer `unavailable`, so those files keep an icon.
+
+Personal and shared-drive covers share one queue and two workers. A cover on screen stays
+wanted while its client keeps asking and is made in the order first asked; one nobody is
+asking for any more is dropped and made again if asked. A shared-drive cover also waits for
+foreground SMB work; a personal cover does not, because it reads IPFS, not the share.
+A failed cover backs off for five minutes and logs `key=` (the end of its cover key) and
+`reason=` (`timeout`, `read`, `budget`, `no_thumbnail`, `decode`, `other`). A refused format
+is logged once per run as `thumbnail unsupported`.
 The native `video_poster` entry returns `pending`, `ready` (JPEG `bytes` and
 `content_id`), or `unavailable`/`unsupported`, with `retry_after` for backoff.
 Requests use the existing authenticated household transport. The entry opens

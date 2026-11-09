@@ -39,8 +39,9 @@ const (
 // thumbnailFormat names the FFmpeg demuxer for a file, chosen from its
 // extension rather than accepting playlists or arbitrary input protocols
 // disguised as media. "raw" is never given to FFmpeg: its embedded preview is used
-// (thumbnails_raw.go). Empty means no thumbnail can be made here: the client
-// falls back to its own decoder, which is the only path for formats such as HEIC.
+// (thumbnails_raw.go), and "heif" is read through FFmpeg's mov demuxer from the
+// file's own small thumbnail (thumbnails_heif.go). Empty means no thumbnail can be
+// made here: the file keeps its icon, because browsing never reads an original.
 func thumbnailFormat(path string) (format string, image bool) {
 	switch strings.ToLower(filepath.Ext(path)) {
 	case ".mov", ".mp4", ".m4v":
@@ -62,6 +63,8 @@ func thumbnailFormat(path string) (format string, image bool) {
 	case ".dng", ".arw", ".sr2", ".srf", ".cr2", ".cr3", ".nef", ".nrw", ".raf", ".orf", ".rw2", ".pef",
 		".srw", ".raw", ".rwl", ".3fr", ".fff", ".iiq", ".mos", ".kdc", ".dcr":
 		return "raw", true
+	case ".heic", ".heif":
+		return "heif", true
 	}
 	return "", false
 }
@@ -75,7 +78,8 @@ type posterJob struct {
 	key, cid, format string
 	size             int64
 	image            bool
-	// read overrides the cache's content reader, for sources that are not IPFS.
+	// read fetches the file's bytes: the share's reader for a network cover, and
+	// for a personal one the IPFS reader that run binds to the job's deadline.
 	read func(start, count int64) ([]byte, error)
 	// Network jobs acquire their SMB session only in the worker, outside RunMApp.
 	generate func() ([]byte, int64, error)
@@ -99,25 +103,25 @@ func (j posterJob) readBudget() int64 {
 }
 
 type posterCache struct {
-	mu           sync.Mutex
-	root, ffmpeg string
-	jobs         chan posterJob
-	// Queued network covers by key, each with every reason it is still
-	// wanted; see coverClaim. A worker takes the most urgent one when it
-	// starts a cover, not when it was asked for. networkWake rouses an idle
+	mu                    sync.Mutex
+	root, ffmpeg, ffprobe string
+	// Queued covers by key, personal and shared-drive alike, each with every
+	// reason it is still wanted; see coverClaim. A worker takes the most urgent
+	// one when it starts a cover, not when it was asked for. wake rouses an idle
 	// worker; coverSeq orders asks.
-	network     map[string]*coverClaim
-	networkWake chan struct{}
-	coverSeq    uint64
+	claims   map[string]*coverClaim
+	wake     chan struct{}
+	coverSeq uint64
 	// When each device last asked for screen covers; see coverScreenTTL.
 	screenAsked map[string]time.Time
-	// Zero means queued/running (network covers: running); a future time
-	// backs off failed generation.
+	// Zero means running; a future time backs off failed generation.
 	active map[string]time.Time
 	// The newest page or ahead window each requester asked for, so an
 	// outdated one's queued covers stop delaying the one now on screen.
 	pages map[string]*coverPage
-	read  func(cid string, start, count int64) ([]byte, error)
+	read  func(ctx context.Context, cid string, start, count int64) ([]byte, error)
+	// Formats already logged as unsupported; see noteUnsupported.
+	unsupported map[string]bool
 	// The bytes the cover directory holds, counted once and then kept up to
 	// date by save, so a save need not list the directory; see save.
 	diskMu      sync.Mutex
@@ -179,31 +183,32 @@ func coverCacheDir(cfg config) string {
 	return filepath.Join(cfg.StateDir, "video-posters-v1")
 }
 
-// thumbnails is the one cache every source shares.
-// The network queue is deep because one request can warm a whole page of
-// covers; the personal-file queue only ever holds what a client named.
+// thumbnails is the one cache and one queue every source shares.
 func (rt *runtime) thumbnails() *posterCache {
 	rt.postersOnce.Do(func() {
 		ffmpeg, _ := exec.LookPath("ffmpeg")
-		p := &posterCache{root: coverCacheDir(rt.cfg), ffmpeg: ffmpeg,
-			jobs: make(chan posterJob, 32), network: map[string]*coverClaim{}, networkWake: make(chan struct{}, 1), screenAsked: map[string]time.Time{},
-			active: map[string]time.Time{}, pages: map[string]*coverPage{}, read: rt.readContent}
+		ffprobe, _ := exec.LookPath("ffprobe")
+		p := &posterCache{root: coverCacheDir(rt.cfg), ffmpeg: ffmpeg, ffprobe: ffprobe,
+			claims: map[string]*coverClaim{}, wake: make(chan struct{}, 1), screenAsked: map[string]time.Time{},
+			active: map[string]time.Time{}, pages: map[string]*coverPage{}, read: rt.readContentContext, unsupported: map[string]bool{}}
 		rt.posters = p
-		go p.work(p.jobs)
-		for i := 0; i < networkCoverWorkers; i++ {
-			go p.workNetwork()
+		for i := 0; i < coverWorkers; i++ {
+			go p.workCovers()
 		}
 	})
 	return rt.posters
 }
 
-// Cover workers draining the network lanes. A RAW cover costs the node a
-// second or three of mostly serialized share access: measured on gen8, one
-// worker ran jobs in 1.1 s, four in 2.8 s each and six in 4.5 s each, with
-// fullscreen reads slowing alongside -- the share, not the node's CPU, is the
-// limit, and extra workers only crowd the foreground. Two keep a cover
-// decoding while another reads, without that crowd.
-const networkCoverWorkers = 2
+// Cover workers draining the queue. A RAW cover costs the node a second or
+// three of mostly serialized share access: measured on gen8, one worker ran
+// jobs in 1.1 s, four in 2.8 s each and six in 4.5 s each, with fullscreen reads
+// slowing alongside -- the share, not the node's CPU, is the limit, and extra
+// workers only crowd the foreground. Two keep a cover decoding while another
+// reads, without that crowd.
+const coverWorkers = 2
+
+// How long one cover may take, reads included.
+const coverJobLimit = 30 * time.Second
 
 // One cover starts about every half-second, so one finishes about every
 // half-second: a steady stream reads as smooth progress, where several
@@ -258,55 +263,52 @@ func networkThumbnailKey(userID, drive, path, version string) string {
 // videoPoster serves the video_poster operation, which now also serves photos:
 // the name is historical and old clients rely on it. The caller has resolved
 // path to cid in the user's own catalog; knowing a content ID alone grants no
-// access. A format this node cannot decode answers "unsupported" and the client
-// uses its own decoder.
-func (rt *runtime) videoPoster(u *user, path, cid string, size int64) (map[string]any, error) {
+// access. A format this node cannot decode answers "unsupported" and the file
+// keeps its icon. asker is whose repeated asks keep the cover wanted; see
+// coverScreenTTL.
+func (rt *runtime) videoPoster(u *user, asker, path, cid string, size int64) (map[string]any, error) {
+	p := rt.thumbnails()
 	format, image := thumbnailFormat(path)
 	if format == "" || (image && size > posterImageBudget) {
+		p.noteUnsupported(path, format)
 		return map[string]any{"status": "unsupported", "retry_after": 300}, nil
 	}
 	if size <= 0 || !validSharedCID(cid) {
 		return nil, fmt.Errorf("lifedrive.file.not_found")
 	}
-	p := rt.thumbnails()
 	key := digest(u.ID + "\x00" + cid)
-	answer := map[string]any{"content_id": cid, "status": "pending", "retry_after": 3}
 	if data, ok := p.cached(key); ok {
 		reply := thumbnailReply(data)
 		reply["content_id"] = cid
 		return reply, nil
 	}
 	if !p.canMake(format, image) {
-		answer["status"], answer["retry_after"] = "unavailable", 300
-		return answer, nil
+		return map[string]any{"content_id": cid, "status": "unavailable", "retry_after": 300}, nil
+	}
+	state := p.claimCover(key, coverAsk{lane: laneScreen, asker: asker}, func() posterJob {
+		return posterJob{key: key, cid: cid, format: format, size: size, image: image}
+	})
+	return map[string]any{"content_id": cid, "status": state.status, "retry_after": state.retryAfter}, nil
+}
+
+// noteUnsupported logs each format this node refuses, once per run: a refusal
+// makes no job, so without this it would leave no trace. Only the extension is
+// logged, never the name, and the set is bounded against odd extensions.
+func (p *posterCache) noteUnsupported(path, format string) {
+	reason := "format"
+	if format != "" {
+		reason = "too_large"
+	}
+	ext := strings.ToLower(filepath.Ext(path))
+	if len(ext) > 12 {
+		ext = ext[:12]
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if retry, exists := p.active[key]; exists {
-		if retry.IsZero() {
-			return answer, nil
-		}
-		if time.Now().Before(retry) {
-			answer["status"], answer["retry_after"] = "unavailable", int(time.Until(retry).Seconds())+1
-			return answer, nil
-		}
+	if note := reason + ext; !p.unsupported[note] && len(p.unsupported) < 64 {
+		p.unsupported[note] = true
+		log.Printf("thumbnail unsupported reason=%s ext=%q", reason, ext)
 	}
-	for k, retry := range p.active {
-		if !retry.IsZero() && time.Now().After(retry) {
-			delete(p.active, k)
-		}
-	}
-	if len(p.active) >= 1024 {
-		answer["status"], answer["retry_after"] = "unavailable", 60
-		return answer, nil
-	}
-	select {
-	case p.jobs <- posterJob{key: key, cid: cid, format: format, size: size, image: image}:
-		p.active[key] = time.Time{}
-	default:
-		answer["retry_after"] = 10
-	}
-	return answer, nil
 }
 
 func validPoster(data []byte) bool {
@@ -317,13 +319,7 @@ func validPoster(data []byte) bool {
 	return err == nil && shape.Width > 0 && shape.Height > 0 && shape.Width <= 320 && shape.Height <= 320
 }
 
-func (p *posterCache) work(jobs <-chan posterJob) {
-	for job := range jobs {
-		p.run(job)
-	}
-}
-
-// One queued network cover and every reason it is still wanted. A file can be
+// One queued cover and every reason it is still wanted. A file can be
 // on screen, in the window ahead and in a folder listing at once, and the
 // strongest live reason decides when it is made: a later, more urgent ask
 // moves a cover forward instead of finding it already queued behind the
@@ -371,10 +367,10 @@ const (
 // what clients name.
 const coverListingMax = 256
 
-// wantNetworkCover records one ask for a queued cover. A screen re-ask keeps
+// wantCover records one ask for a queued cover. A screen re-ask keeps
 // the cover's place, so a page fills in display order; an ask in a newer ahead
 // window or listing takes that one's order. Holds p.mu.
-func (p *posterCache) wantNetworkCover(c *coverClaim, ask coverAsk, now time.Time) {
+func (p *posterCache) wantCover(c *coverClaim, ask coverAsk, now time.Time) {
 	p.coverSeq++
 	switch ask.lane {
 	case laneScreen:
@@ -425,32 +421,81 @@ func (p *posterCache) coverRank(c *coverClaim, now time.Time) (lane coverLane, s
 	return 0, 0, false
 }
 
-// pruneNetworkCovers drops covers nothing wants any more -- their tile
+// pruneCovers drops covers nothing wants any more -- their tile
 // scrolled away, their page, window or folder was replaced -- so they are made
 // again only when something asks. Holds p.mu.
-func (p *posterCache) pruneNetworkCovers(now time.Time) {
-	for key, c := range p.network {
+func (p *posterCache) pruneCovers(now time.Time) {
+	for key, c := range p.claims {
 		if _, _, ok := p.coverRank(c, now); !ok {
-			delete(p.network, key)
+			delete(p.claims, key)
 		}
 	}
 }
 
-func (p *posterCache) wakeNetwork() {
+func (p *posterCache) wakeWorkers() {
 	select {
-	case p.networkWake <- struct{}{}:
+	case p.wake <- struct{}{}:
 	default:
 	}
 }
 
-// nextNetworkCover removes and returns the most urgent queued cover: the
+// claimCover reports the state of a cover that is not on disk. One already queued
+// records this ask, which can move it forward; one neither queued, running nor
+// backing off after a failure is queued, built by job only then. This is the one
+// entry for every source, so personal files and shared drives share one order.
+func (p *posterCache) claimCover(key string, ask coverAsk, job func() posterJob) coverState {
+	retryPace := coverRetryPace(ask.lane)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	now := time.Now()
+	if claim := p.claims[key]; claim != nil {
+		p.wantCover(claim, ask, now)
+		return coverState{status: "pending", retryAfter: retryPace}
+	}
+	if retry, exists := p.active[key]; exists {
+		if retry.IsZero() {
+			return coverState{status: "pending", retryAfter: retryPace}
+		}
+		if now.Before(retry) {
+			return coverState{status: "unavailable", retryAfter: int(retry.Sub(now).Seconds()) + 1}
+		}
+		delete(p.active, key)
+	}
+	for old, retry := range p.active {
+		if !retry.IsZero() && now.After(retry) {
+			delete(p.active, old)
+		}
+	}
+	if ask.lane == laneListing && len(p.claims) >= coverListingMax {
+		if p.pruneCovers(now); len(p.claims) >= coverListingMax {
+			return coverState{status: "pending", retryAfter: retryPace}
+		}
+	}
+	// A full queue says nothing about this file, so it is not "unavailable",
+	// which a client takes as this file's answer: ask again shortly.
+	if len(p.active)+len(p.claims) >= 1024 {
+		return coverState{status: "pending", retryAfter: 10}
+	}
+	claim := &coverClaim{job: job()}
+	p.wantCover(claim, ask, now)
+	p.claims[key] = claim
+	p.wakeWorkers()
+	return coverState{status: "pending", retryAfter: retryPace}
+}
+
+// nextCover removes and returns the most urgent queued cover it may start: the
 // screen's, in the order first asked; then the newest ahead window's, in its
-// order; then the newest folder listing's. Holds p.mu.
-func (p *posterCache) nextNetworkCover(now time.Time) (posterJob, bool) {
-	p.pruneNetworkCovers(now)
+// order; then the newest folder listing's. A shared-drive cover waits while
+// shareFree is false; a personal cover reads IPFS, not the share, so it goes
+// ahead. Holds p.mu.
+func (p *posterCache) nextCover(now time.Time, shareFree bool) (posterJob, bool) {
+	p.pruneCovers(now)
 	var best *coverClaim
 	bestLane, bestSeq := laneListing+1, uint64(0)
-	for _, c := range p.network {
+	for _, c := range p.claims {
+		if !shareFree && c.job.generate != nil {
+			continue
+		}
 		lane, seq, _ := p.coverRank(c, now)
 		if lane < bestLane || lane == bestLane && seq < bestSeq {
 			best, bestLane, bestSeq = c, lane, seq
@@ -459,12 +504,12 @@ func (p *posterCache) nextNetworkCover(now time.Time) (posterJob, bool) {
 	if best == nil {
 		return posterJob{}, false
 	}
-	delete(p.network, best.job.key)
+	delete(p.claims, best.job.key)
 	p.active[best.job.key] = time.Time{}
 	return best.job, true
 }
 
-// Covers yield to foreground SMB work. Any operation holds them for a second
+// Shared-drive covers yield to foreground SMB work. Any operation holds them for a second
 // (a folder open's covers start promptly); a read of file bytes holds them for
 // three, because a fullscreen original arrives as a sequence of chunks whose
 // gaps are shorter than that -- without the longer hold, one cover slots
@@ -475,29 +520,28 @@ const (
 	coverStreamYield = 3 * time.Second
 )
 
-// A network worker chooses its cover only once it may start one -- after the
-// foreground yield and the start pace -- so it makes what is most urgent now,
-// not what was most urgent when it began waiting.
-func (p *posterCache) workNetwork() {
+// A worker chooses its cover only once it may start one -- after the start pace
+// -- so it makes what is most urgent now, not what was most urgent when it began
+// waiting. While only shared-drive covers are queued and the share is busy, the
+// pace also spaces out the checks.
+func (p *posterCache) workCovers() {
 	for {
 		p.mu.Lock()
-		waiting := len(p.network) > 0
+		waiting := len(p.claims) > 0
 		p.mu.Unlock()
 		if !waiting {
-			<-p.networkWake
+			<-p.wake
 			continue
 		}
-		for foregroundSMBIdle() < coverYieldWindow || foregroundReadIdle() < coverStreamYield {
-			time.Sleep(200 * time.Millisecond)
-		}
 		paceCoverStart()
+		shareFree := foregroundSMBIdle() >= coverYieldWindow && foregroundReadIdle() >= coverStreamYield
 		p.mu.Lock()
-		job, ok := p.nextNetworkCover(time.Now())
-		more := len(p.network) > 0
+		job, ok := p.nextCover(time.Now(), shareFree)
+		more := len(p.claims) > 0
 		p.mu.Unlock()
 		if more {
 			// The other worker may be asleep on the wake it missed.
-			p.wakeNetwork()
+			p.wakeWorkers()
 		}
 		if ok {
 			p.run(job)
@@ -507,7 +551,11 @@ func (p *posterCache) workNetwork() {
 
 func (p *posterCache) run(job posterJob) {
 	started := time.Now()
-	job, spent := p.timed(job)
+	// Every read of the job stops at its deadline: a stalled read used to hold
+	// this worker for up to its own 60 s after FFmpeg had been killed at 30 s.
+	ctx, cancel := context.WithTimeout(context.Background(), coverJobLimit)
+	defer cancel()
+	job, spent := p.timed(ctx, job)
 	var data []byte
 	var read int64
 	var err error
@@ -532,28 +580,57 @@ func (p *posterCache) run(job posterJob) {
 		p.active[job.key] = time.Now().Add(5 * time.Minute)
 	}
 	p.mu.Unlock()
-	// No file names, credentials or decoder stderr in the service log.
+	// No file names, credentials or decoder stderr in the service log. A failure
+	// names its reason and the end of its cover key, so repeats of one file show.
+	failure := ""
+	if err != nil {
+		failure = " key=" + job.key[max(0, len(job.key)-12):] + " reason=" + coverFailureReason(err)
+	}
 	if source == "network" {
-		log.Printf("thumbnail source=network ready=%t image=%t source_bytes=%d poster_bytes=%d ms=%d", err == nil, job.image, read, len(data), time.Since(started).Milliseconds())
+		log.Printf("thumbnail source=network ready=%t image=%t source_bytes=%d poster_bytes=%d ms=%d%s", err == nil, job.image, read, len(data), time.Since(started).Milliseconds(), failure)
 	} else {
-		log.Printf("thumbnail source=ipfs ready=%t image=%t source_bytes=%d poster_bytes=%d ms=%d read_ms=%d", err == nil, job.image, read, len(data), time.Since(started).Milliseconds(), time.Duration(spent.Load()).Milliseconds())
+		log.Printf("thumbnail source=ipfs ready=%t image=%t source_bytes=%d poster_bytes=%d ms=%d read_ms=%d%s", err == nil, job.image, read, len(data), time.Since(started).Milliseconds(), time.Duration(spent.Load()).Milliseconds(), failure)
 	}
 }
+
+// coverFailure is why generate could not make a cover. It is a fixed word, because
+// it goes in the service log, which must not carry names or decoder output.
+type coverFailure string
+
+func (f coverFailure) Error() string { return "poster unavailable: " + string(f) }
+
+func coverFailureReason(err error) string {
+	var failure coverFailure
+	if errors.As(err, &failure) {
+		return string(failure)
+	}
+	return "other"
+}
+
+// The input limits every FFmpeg and FFprobe run shares.
+var coverInputLimits = []string{"-protocol_whitelist", "http,tcp", "-rw_timeout", "5000000", "-probesize", "2097152", "-analyzeduration", "2000000"}
 
 // FFmpeg gets a private, seekable loopback endpoint for one already-authorized
 // file. Only requested spans reach it; the phone receives just the JPEG.
 // A photo is decoded whole; a video is sampled, and never read past its budget.
 func (p *posterCache) generate(job posterJob) ([]byte, int64, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), coverJobLimit)
 	defer cancel()
 	if job.format == "raw" {
 		return p.rawThumbnail(job)
+	}
+	if job.format == "heif" {
+		held, err := heldHeifJob(job)
+		if err != nil {
+			return nil, 0, err
+		}
+		job = held
 	}
 	orientation := 1
 	if job.image && job.format == "jpeg_pipe" {
 		// A camera JPEG usually carries its own small preview in the first 64 KiB. Use it,
 		// turned upright, and read nothing more; only a photo without one is decoded whole.
-		if prefix, e := p.readJob(job, 0, min(job.size, 65536)); e == nil {
+		if prefix, e := job.read(0, min(job.size, 65536)); e == nil {
 			var thumb []byte
 			orientation, thumb = exifInfo(prefix)
 			if out, ok := embeddedThumbnail(thumb, orientation); ok {
@@ -572,6 +649,7 @@ func (p *posterCache) generate(job posterJob) ([]byte, int64, error) {
 	token := "/" + randomID()
 	var mu sync.Mutex
 	var read int64
+	var failure coverFailure
 	server := &http.Server{ReadHeaderTimeout: 3 * time.Second, WriteTimeout: 30 * time.Second}
 	server.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != token || (r.Method != "GET" && r.Method != "HEAD") {
@@ -605,22 +683,19 @@ func (p *posterCache) generate(job posterJob) ([]byte, int64, error) {
 			}
 			count := min(job.chunk(), end-start, job.readBudget()-read)
 			if count <= 0 {
+				failure = "budget"
 				mu.Unlock()
 				cancel()
 				return
 			}
-			var data []byte
-			var e error
-			if job.read != nil {
-				data, e = job.read(start, count)
-			} else {
-				data, e = p.read(job.cid, start, count)
-			}
+			data, e := job.read(start, count)
 			read += int64(len(data))
-			mu.Unlock()
 			if e != nil || len(data) == 0 || int64(len(data)) > count {
+				failure = "read"
+				mu.Unlock()
 				return
 			}
+			mu.Unlock()
 			if _, e = w.Write(data); e != nil {
 				return
 			}
@@ -632,11 +707,12 @@ func (p *posterCache) generate(job posterJob) ([]byte, int64, error) {
 	})
 	go func() { _ = server.Serve(listener) }()
 	defer server.Close()
-	var output *posterOutput
+	output := &posterOutput{}
+	input := "http://" + listener.Addr().String() + token
 	// A photo has one frame. A video prefers a frame after an opening fade, and
 	// very short clips fall back to their first frame, within the same total
 	// time and source-byte budgets.
-	attempts, maxAlloc, scale := []string{"1", "0"}, "67108864", "scale=320:320:force_original_aspect_ratio=decrease"
+	attempts, maxAlloc, scale, stream, demuxer := []string{"1", "0"}, "67108864", "scale=320:320:force_original_aspect_ratio=decrease", "0:v:0", job.format
 	if job.image {
 		attempts, maxAlloc = []string{""}, "268435456"
 		// EXIF orientation is applied here, not left to the FFmpeg build.
@@ -644,24 +720,36 @@ func (p *posterCache) generate(job posterJob) ([]byte, int64, error) {
 			scale = orientationFilter(orientation) + scale
 		}
 	}
+	if job.format == "heif" {
+		demuxer = "mov"
+		var index int
+		if index, err = p.heifCoverStream(ctx, input); err != nil {
+			attempts = nil
+			mu.Lock()
+			if failure == "" {
+				failure = "no_thumbnail"
+			}
+			mu.Unlock()
+		}
+		stream = "0:" + strconv.Itoa(index)
+	}
 	for _, at := range attempts {
 		output = &posterOutput{}
-		args := []string{
+		args := append([]string{
 			"-nostdin", "-hide_banner", "-loglevel", "error", "-max_alloc", maxAlloc,
-			"-threads", "1", "-filter_threads", "1", "-protocol_whitelist", "http,tcp",
-			"-rw_timeout", "5000000", "-probesize", "2097152", "-analyzeduration", "2000000"}
+			"-threads", "1", "-filter_threads", "1"}, coverInputLimits...)
 		if job.image && job.format == "jpeg_pipe" {
 			args = append(args, "-noautorotate")
 		}
-		args = append(args, "-f", job.format)
-		if job.format == "mov" {
+		args = append(args, "-f", demuxer)
+		if demuxer == "mov" {
 			args = append(args, "-enable_drefs", "0")
 		}
 		if at != "" {
 			args = append(args, "-ss", at)
 		}
-		args = append(args, "-i", "http://"+listener.Addr().String()+token,
-			"-map", "0:v:0", "-an", "-sn", "-dn", "-frames:v", "1",
+		args = append(args, "-i", input,
+			"-map", stream, "-an", "-sn", "-dn", "-frames:v", "1",
 			"-vf", scale, "-threads", "1",
 			"-c:v", "mjpeg", "-q:v", "4", "-f", "image2pipe", "pipe:1")
 		cmd := exec.CommandContext(ctx, p.ffmpeg, args...)
@@ -671,43 +759,44 @@ func (p *posterCache) generate(job posterJob) ([]byte, int64, error) {
 			break
 		}
 	}
+	timedOut := ctx.Err() == context.DeadlineExceeded
 	cancel()
 	_ = server.Close()
 	// Closing the server cancels handlers; wait for any bounded read to end.
 	mu.Lock()
 	defer mu.Unlock()
+	if job.format == "heif" {
+		// Its one real read was the whole file; the rest came from memory.
+		read = job.size
+	}
 	if err != nil || !validPoster(output.data) {
 		// FFmpeg could not decode this photo; the built-in decoder may.
 		if job.image && goDecodable(job.format) {
 			data, more, e := p.goThumbnail(job, orientation)
 			return data, read + more, e
 		}
-		return nil, read, fmt.Errorf("poster unavailable")
+		switch {
+		case timedOut:
+			failure = "timeout"
+		case failure == "":
+			failure = "decode"
+		}
+		return nil, read, failure
 	}
 	return output.data, read, nil
 }
 
-// timed wraps a job's reads so the log can say how much of a thumbnail's time went to reading
-// the original (reads overlap, so this can exceed the total) and how much to decoding.
-func (p *posterCache) timed(job posterJob) (posterJob, *atomic.Int64) {
+// timed binds a personal cover's reads to its deadline, and measures them so the
+// log can say how much of a thumbnail's time went to reading the original (reads
+// overlap, so this can exceed the total) and how much to decoding.
+func (p *posterCache) timed(ctx context.Context, job posterJob) (posterJob, *atomic.Int64) {
 	var spent atomic.Int64
-	inner := job.read
 	job.read = func(start, count int64) ([]byte, error) {
 		began := time.Now()
 		defer func() { spent.Add(int64(time.Since(began))) }()
-		if inner != nil {
-			return inner(start, count)
-		}
-		return p.read(job.cid, start, count)
+		return p.read(ctx, job.cid, start, count)
 	}
 	return job, &spent
-}
-
-func (p *posterCache) readJob(job posterJob, start, count int64) ([]byte, error) {
-	if job.read != nil {
-		return job.read(start, count)
-	}
-	return p.read(job.cid, start, count)
 }
 
 // orientationFilter turns pixels upright for an EXIF orientation, with a
@@ -854,6 +943,11 @@ func parseThumbnailRequests(text string) ([]thumbnailRequest, error) {
 	return items, nil
 }
 
+// userCoverAsker is whose repeated asks keep a personal cover wanted. The catalog
+// layer knows the user, not the device, so two devices of one user browsing at
+// once share this clock; a cover that lapses on it is queued again by its next ask.
+func userCoverAsker(u *user) string { return "user\x00" + u.ID }
+
 // thumbnailBatch answers several personal files at once, each exactly as video_poster would,
 // in the order asked. A file that cannot be found answers "unavailable"; it never fails the rest.
 func (rt *runtime) thumbnailBatch(u *user, area string, v map[string]string) (map[string]any, error) {
@@ -875,7 +969,7 @@ func (rt *runtime) thumbnailBatch(u *user, area string, v map[string]string) (ma
 		}); err != nil || (item.ContentID != "" && o.CID != item.ContentID) {
 			continue
 		}
-		reply, err := rt.videoPoster(u, item.Path, o.CID, o.Size)
+		reply, err := rt.videoPoster(u, userCoverAsker(u), item.Path, o.CID, o.Size)
 		if err != nil {
 			continue
 		}

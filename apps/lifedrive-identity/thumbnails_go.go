@@ -2,8 +2,8 @@ package main
 
 // FFmpeg is not an installed requirement of the node, so photos have a built-in
 // decoder: JPEG, PNG and GIF through the standard library, and RAW through its
-// embedded JPEG preview. It is used when FFmpeg is absent or fails on a photo. Videos, WebP and TIFF still need FFmpeg; without
-// it the node answers "unavailable" and the phone decodes them itself.
+// embedded JPEG preview. It is used when FFmpeg is absent or fails on a photo. Videos, WebP, TIFF and HEIC still need FFmpeg; without
+// it the node answers "unavailable" and the file keeps its icon.
 
 import (
 	"bytes"
@@ -28,6 +28,9 @@ func goDecodable(format string) bool {
 
 // canMake reports whether this node can make a thumbnail for a format at all.
 func (p *posterCache) canMake(format string, image bool) bool {
+	if format == "heif" {
+		return p.ffmpeg != "" && p.ffprobe != ""
+	}
 	return p.ffmpeg != "" || (image && goDecodable(format))
 }
 
@@ -36,19 +39,11 @@ func (p *posterCache) goThumbnail(job posterJob, orientation int) ([]byte, int64
 	if job.size <= 0 || job.size > goThumbnailMaxBytes {
 		return nil, 0, errors.New("photo too large for the built-in decoder")
 	}
-	deadline := time.Now().Add(30 * time.Second)
-	data := make([]byte, 0, job.size)
-	for int64(len(data)) < job.size {
-		if time.Now().After(deadline) {
-			return nil, int64(len(data)), errors.New("photo read timed out")
-		}
-		part, err := p.readJob(job, int64(len(data)), min(job.chunk(), job.size-int64(len(data))))
-		if err != nil || len(part) == 0 {
-			return nil, int64(len(data)), fmt.Errorf("photo read failed")
-		}
-		data = append(data, part...)
-	}
+	data, err := job.readAll(time.Now().Add(coverJobLimit))
 	read := int64(len(data))
+	if err != nil {
+		return nil, read, err
+	}
 	shape, _, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil || shape.Width <= 0 || shape.Height <= 0 || shape.Width*shape.Height > goThumbnailMaxPixels {
 		return nil, read, errors.New("photo cannot be decoded here")
@@ -63,6 +58,22 @@ func (p *posterCache) goThumbnail(job posterJob, orientation int) ([]byte, int64
 		return nil, read, errors.New("photo thumbnail unavailable")
 	}
 	return out, read, nil
+}
+
+// readAll reads the whole file, stopping at deadline. A failure returns what was read.
+func (j posterJob) readAll(deadline time.Time) ([]byte, error) {
+	data := make([]byte, 0, j.size)
+	for int64(len(data)) < j.size {
+		if time.Now().After(deadline) {
+			return data, errors.New("photo read timed out")
+		}
+		part, err := j.read(int64(len(data)), min(j.chunk(), j.size-int64(len(data))))
+		if err != nil || len(part) == 0 {
+			return data, fmt.Errorf("photo read failed")
+		}
+		data = append(data, part...)
+	}
+	return data, nil
 }
 
 // shrink averages a few samples per output pixel, so a large photo costs about as much as a small one.

@@ -49,7 +49,7 @@ func (r *rawReader) at(off, n int64) ([]byte, error) {
 		if time.Now().After(r.deadline) {
 			return nil, errors.New("photo read timed out")
 		}
-		part, err := r.p.readJob(r.job, off+int64(len(data)), min(r.job.chunk(), n-int64(len(data))))
+		part, err := r.job.read(off+int64(len(data)), min(r.job.chunk(), n-int64(len(data))))
 		if err != nil || len(part) == 0 {
 			return nil, errors.New("photo read failed")
 		}

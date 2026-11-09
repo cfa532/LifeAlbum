@@ -51,7 +51,7 @@ func (s *service) snapshotSharePreviews(v map[string]string, r *managedShare) (m
 		if item.Path != "/" {
 			fileName = path.Base(item.Path)
 		}
-		if reply, err := s.runtime.videoPoster(owner, fileName, statHash(stat), statSize(stat)); err == nil {
+		if reply, err := s.runtime.videoPoster(owner, "share\x00"+r.Token, fileName, statHash(stat), statSize(stat)); err == nil {
 			for key, value := range reply {
 				row[key] = value
 			}

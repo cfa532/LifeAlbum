@@ -121,7 +121,7 @@ function navigateBackupPreview(direction:number){
   if(index<0||listing.length<2)return;
   void openBackupObject(listing[(index+direction+listing.length)%listing.length]!,direction);
 }
-let syncedRun=0;
+let syncedRun=0,syncedPageRun=0;
 // Sharing: links this user published, and a file someone else shared that can
 // be kept on this node.
 const sharedLinks=ref<ShareRecordRemote[]>([]),sharesLoading=ref(false);
@@ -724,7 +724,7 @@ function reconcileContentReset(){
   const known=new Set(recovered.value.map(item=>item.id));
   for(const item of items.value)if(item.blobId&&!known.has(item.id))recovered.value.push({...item,remoteId:undefined,parentId:null,trashedAt:null,trashPath:undefined,protected:false,detail:t("Saved in this browser before the drive changed")});
   clearCompletedImages();items.value=[];shares.value=[];remoteObjects.value={};sharedLinks.value=[];pendingDeliveries.value=[];
-  folderListingRun++;searchListingRun++;folderChoicesRun++;trashListingRun++;syncedRun++;contentSearchRun++;thumbnailRun++;
+  folderListingRun++;searchListingRun++;folderChoicesRun++;trashListingRun++;syncedRun++;syncedPageRun++;contentSearchRun++;thumbnailRun++;
   syncedFolders.value=[];backupTrash.value=[];syncedObjects.value=[];syncedPath.value="";for(const url of Object.values(syncedThumbs.value))releaseObjectUrl(url);syncedThumbs.value={};
   folderId.value=null;selected.value=null;modal.value=null;modalItemId.value=null;backupPreview.value=null;clearSelection();releasePreviewUrl();
   cacheScope=scope;cacheGeneration=generation;
@@ -1596,7 +1596,7 @@ async function loadSynced(){
     if(run!==syncedRun)return;
     syncedFolders.value=listing.objects;backupTrash.value=trash;
     // A trashed item is read at its trash path, never whatever now holds its old name.
-    void loadSyncedThumbnails(run,trash.map(object=>({...object,path:object.trash_path??object.path})));
+    void loadSyncedThumbnails(trash.map(object=>({...object,path:object.trash_path??object.path})),()=>run===syncedRun);
     if(listing.truncated)notify(t("Some backup folders could not be listed."),6500);
   }catch{if(run===syncedRun)syncedError.value=t("Your backups could not be loaded from LifeDrive.")}
   finally{if(run===syncedRun)syncedLoading.value=false}
@@ -1610,18 +1610,24 @@ async function openSynced(path:string,title=syncedTitle.value){
     if(run!==syncedRun||syncedPath.value!==path)return;
     syncedObjects.value=listing.objects.filter(object=>remoteParentPath(object.path)===path)
       .sort((a,b)=>Number(b.kind==="folder")-Number(a.kind==="folder")||a.display_name.localeCompare(b.display_name));
-    void loadSyncedThumbnails(run);
     if(listing.truncated)notify(t("This backup folder listing is incomplete because the node’s listing limit was reached."),6500);
   }catch{if(run===syncedRun)syncedError.value=t("This backup folder could not be loaded.")}
   finally{if(run===syncedRun)syncedListing.value=false}
 }
 // Photos and videos use the same node-generated derivatives as Files.
-async function loadSyncedThumbnails(run:number,objects=syncedObjects.value){
+async function loadSyncedThumbnails(objects:RemoteObject[],current:()=>boolean){
   await awaitCovers(objects.filter(object=>!syncedThumbs.value[object.path]&&["image","video"].includes(remoteMediaKind(object))),
     object=>fileThumbnail(object,"backups"),(object,url)=>{
       if(completedImages.has(thumbnailKey(object,"backups"))){releaseObjectUrl(url);return}
       syncedThumbs.value[object.path]=url;
-    },()=>run===syncedRun);
+    },current);
+}
+// The page of a backup folder now on screen, in its display order. Only these covers are
+// asked for, as in Files: a folder can hold thousands of files, and asking for all of them
+// made the node work through the folder in name order while the page shown waited its turn.
+function showSyncedPage(objects:RemoteObject[]){
+  const run=++syncedPageRun;
+  void loadSyncedThumbnails(objects,()=>run===syncedPageRun);
 }
 // A backup's cover, to show the moment its preview opens.
 function backupPoster(object:RemoteObject|null){return object&&["image","video"].includes(remoteMediaKind(object))?syncedThumbs.value[object.path]??"":""}
@@ -1878,7 +1884,7 @@ provide("lifedrive-app", {
   sharePasswordEnabled, shareSettingsValid, shareTitle, sharesLoading, shortDate, showSyncedApps, signOutOwner,
   sortAscending, sortBy, storageBusy, storageError, storageLimitGb, storageRestartRequired, storageSaving,
   storageSettings, storageUsagePercent, syncedApps, syncedBusy, syncedDeviceName, syncedError, syncedFolders,
-  syncedListing, syncedLoading, syncedObjects, syncedParent, syncedPath, syncedTab, syncedThumbs, syncedTitle, t,
+  syncedListing, syncedLoading, syncedObjects, syncedParent, syncedPath, syncedTab, syncedThumbs, syncedTitle, showSyncedPage, t,
   thumbnailUrls, toggleSharePassword, trashBackup, trashFromPreview, trashItems, updateManifest, upload,
   uploadRunning, usedBytes, videoLoading, viewMode,
 });

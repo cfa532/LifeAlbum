@@ -70,7 +70,7 @@ func (rt *runtime) catalogEntry(u *user, op string, v map[string]string) (map[st
 			return nil, errors.New("lifedrive.file.content_changed")
 		}
 		if op == "video_poster" {
-			return rt.videoPoster(u, path, o.CID, o.Size)
+			return rt.videoPoster(u, userCoverAsker(u), path, o.CID, o.Size)
 		}
 		view["supports_ranges"] = true
 		if op == "file_get_info" {

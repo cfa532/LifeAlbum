@@ -137,7 +137,7 @@ let contentSearchRun=0;
 // Pairing this browser: it draws a code the phone scans and approves, then
 // polls until that approval arrives. See householdClient.ts.
 const pairLabel=ref(defaultBrowserName()),pairCanvas=ref<HTMLCanvasElement|null>(null),pairCodeReady=ref(false),pairStatus=ref("");
-const showPairNodeInput=window.location.hostname==="drive.lepan.org";
+const showPairNodeInput=window.location.hostname==="drive.lepan.org"||window.location.hostname==="drive.lepan.org.cn";
 const pairNodeId=ref(linkedNodeId());
 let pairingRun=0,pairPollTimer:number|undefined;
 const ownerMid=ref("");

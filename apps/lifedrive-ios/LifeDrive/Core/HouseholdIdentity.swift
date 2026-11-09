@@ -168,7 +168,7 @@ actor HouseholdClient {
     }
 
     func call(_ op: String, _ values: [String: String] = [:], chunk: Data? = nil, binaryChunk: Bool = false) async throws -> [String: HproseValue] {
-        try await NodeConnection.shared.request(node: credential.nodeID, readOnly: NodeConnection.readOnly(op)) {
+        try await NodeConnection.shared.request(node: credential.nodeID, replayable: NodeConnection.replayable(op, values)) {
             try await self.callRecoveringLogin(op, values, chunk: chunk, binaryChunk: binaryChunk)
         }
     }
@@ -308,7 +308,7 @@ actor HouseholdClient {
             var request = URLRequest(url: url)
             request.setValue("bytes=\(start)-\(start + count - 1)", forHTTPHeaderField: "Range")
             let readRequest = request
-            let (data, response) = try await NodeConnection.shared.request(node: credential.nodeID, readOnly: true) {
+            let (data, response) = try await NodeConnection.shared.request(node: credential.nodeID, replayable: true) {
                 try await Self.reads.data(for: readRequest)
             }
             let http = response as? HTTPURLResponse
@@ -344,7 +344,7 @@ actor HouseholdClient {
             return try await fileRange(path, start: 0, count: size, area: area, contentID: contentID)
         }
         guard let url = try await fileURL(path, area: area, contentID: contentID) else { throw URLError(.cannotFindHost) }
-        let (data, response) = try await NodeConnection.shared.request(node: credential.nodeID, readOnly: true) {
+        let (data, response) = try await NodeConnection.shared.request(node: credential.nodeID, replayable: true) {
             try await Self.reads.data(for: URLRequest(url: url))
         }
         guard (response as? HTTPURLResponse)?.statusCode == 200, Int64(data.count) == size else {

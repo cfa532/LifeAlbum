@@ -269,6 +269,7 @@ final class NodeConnection: ObservableObject {
     private var generation = 0
     private var replies = 0
     private var nextCheck = Date.distantPast
+    private var failedChecks = 0
     private var probe: (@Sendable () async throws -> Void)?
     private var pending: Task<Void, Never>?
     private var timer: Task<Void, Never>?
@@ -283,14 +284,22 @@ final class NodeConnection: ObservableObject {
     }
     func reset() {
         generation += 1; pending?.cancel(); pending = nil; timer?.cancel()
-        nodeID = ""; probe = nil; offline = false; nextCheck = .distantPast
+        nodeID = ""; probe = nil; offline = false; nextCheck = .distantPast; failedChecks = 0
     }
-    func setActive(_ value: Bool) { active = value; schedule() }
+    /// Returning to the front is a new chance: the connection that failed may
+    /// have failed only because the app was suspended, so an Offline row is
+    /// checked at once rather than when its last wait runs out.
+    func setActive(_ value: Bool) {
+        active = value
+        if value { nextCheck = .distantPast; failedChecks = 0 }
+        schedule()
+    }
     func responded(_ node: String) {
         guard !nodeID.isEmpty, node == nodeID else { return }
         replies += 1
         let wasOffline = offline
         offline = false; timer?.cancel()
+        nextCheck = .distantPast; failedChecks = 0
         if wasOffline { recovered?() }
     }
     private func schedule() {
@@ -319,14 +328,21 @@ final class NodeConnection: ObservableObject {
             }
             guard !Task.isCancelled, run == generation else { return }
             if reached { responded(node) }
-            else if before == replies { offline = true }
-            nextCheck = Date().addingTimeInterval(300)
+            else if before == replies {
+                offline = true
+                // 15 s, doubling to 5 min. Only a check that was due counts, so a burst
+                // of failing requests cannot push the next one out.
+                if Date() >= nextCheck {
+                    failedChecks += 1
+                    nextCheck = Date().addingTimeInterval(min(300, 15 * pow(2, Double(min(failedChecks - 1, 5)))))
+                }
+            }
             pending = nil; schedule()
         }
         pending = task
         await task.value
     }
-    func request<T: Sendable>(node: String, readOnly: Bool,
+    func request<T: Sendable>(node: String, replayable: Bool,
                               action: @Sendable () async throws -> T) async throws -> T {
         let run = generation, before = replies
         do {
@@ -335,7 +351,7 @@ final class NodeConnection: ObservableObject {
             return result
         } catch {
             guard Self.connectionFailure(error), run == generation else { throw error }
-            if readOnly {
+            if replayable {
                 try await Task.sleep(for: .seconds(2))
                 guard run == generation else { throw CancellationError() }
                 do {
@@ -365,6 +381,15 @@ final class NodeConnection: ObservableObject {
             switch error { case .offline, .transport: return true; default: return false }
         }
         return false
+    }
+    /// May this household request go again after a lost connection? A read always
+    /// may. A catalog change may when it names its operation: the node keeps a receipt
+    /// per `operation_id` and answers a repeat with the first result, even when the
+    /// first attempt did land and only its reply was lost. Without an ID the node
+    /// would use each attempt's nonce, and the change would simply run twice.
+    nonisolated static func replayable(_ op: String, _ values: [String: String]) -> Bool {
+        readOnly(op) || (["folder_create", "object_move", "object_copy", "object_trash", "trash_restore", "object_purge"].contains(op)
+                         && values["operation_id"] != nil)
     }
     nonisolated static func readOnly(_ op: String) -> Bool {
         ["identity.get", "content.state", "drive_list", "trash_list", "drive_search", "health", "profile_get",

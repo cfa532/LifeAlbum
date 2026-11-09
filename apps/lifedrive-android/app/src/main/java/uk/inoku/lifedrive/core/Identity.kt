@@ -98,7 +98,9 @@ class HouseholdClient(val credential: Credential, private val context: Context) 
         return info.optString("nodeName")
     }
     suspend fun call(op: String, values: Map<String, String> = emptyMap(), chunk: ByteArray? = null, binaryChunk: Boolean = false): JSONObject {
-        return NodeConnection.request(credential.scope, NodeConnection.readOnly(op)) { callOnce(op, values, chunk, binaryChunk) }
+        // The legacy transport goes to the MApp's own entries, which keep no receipts.
+        val replayable = NodeConnection.readOnly(op) || (credential.transport != "legacy" && NodeConnection.repeatableChange(op, values))
+        return NodeConnection.request(credential.scope, replayable) { callOnce(op, values, chunk, binaryChunk) }
     }
     private suspend fun callOnce(op: String, values: Map<String, String>, chunk: ByteArray?, binaryChunk: Boolean, refreshEndpoint: Boolean = true): JSONObject {
         currentCoroutineContext().ensureActive()

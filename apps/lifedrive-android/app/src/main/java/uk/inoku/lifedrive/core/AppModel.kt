@@ -145,6 +145,8 @@ class AppModel(val context: Context) {
     }
     private fun discardPreview() { mediaReturnTarget = null; mediaPreview = null }
     var grid by mutableStateOf(preferences.getBoolean("grid", true))
+    /** Trash's own layout. It starts as the shared setting was, so nothing changes until it is used. */
+    var trashGrid by mutableStateOf(preferences.getBoolean("trash-grid", preferences.getBoolean("grid", true)))
     private val folderSorts = mutableStateMapOf<String, FileSort>()
     var searchContents by mutableStateOf(preferences.getBoolean("searchContents", false))
     var pendingPaths by mutableStateOf<Set<String>>(emptySet()); private set
@@ -252,7 +254,7 @@ class AppModel(val context: Context) {
     }
     fun client(area: String = "files") = DriveClient(context, identity ?: error(L("Connect to your node first.")), area)
     fun settings() = context.getSharedPreferences("sync-${identity?.scope ?: "unpaired"}", Context.MODE_PRIVATE)
-    fun setDisplay() { preferences.edit().putBoolean("grid", grid).putBoolean("searchContents", searchContents).apply() }
+    fun setDisplay() { preferences.edit().putBoolean("grid", grid).putBoolean("trash-grid", trashGrid).putBoolean("searchContents", searchContents).apply() }
 
     private fun fileSortKey(path: String, area: String, deleted: Boolean) =
         listOf(identity?.scope ?: "unpaired", area, if (deleted) "trash" else "folder", path).joinToString("\u001f")
@@ -338,7 +340,9 @@ class AppModel(val context: Context) {
         val preview = mediaPreview
         try { block() } catch (e: CancellationException) { throw e }
         catch (e: Exception) {
-            if (reportFailure && generation == expected) {
+            // Offline, the Offline row says so and clears itself on recovery, and a change has already
+            // rolled its rows back. One the node answered the check after is unexpected: report it.
+            if (reportFailure && generation == expected && !NodeConnection.offlineExplains(e)) {
                 val failure = e.message ?: L("The request could not be completed.")
                 if (preview != null && mediaPreview === preview) preview.message = failure else message = failure
             }
@@ -544,7 +548,7 @@ class AppModel(val context: Context) {
                 // NodeConnection already retried and updates the Offline row.
                 if (expected == generation && refreshing) {
                     if (e is ListingChangedException) toast = e.message
-                    else message = e.message ?: L("The file list could not be refreshed.")
+                    else if (!NodeConnection.offlineExplains(e)) message = e.message ?: L("The file list could not be refreshed.")
                 }
             }
             finally {
@@ -596,7 +600,7 @@ class AppModel(val context: Context) {
                 // Uploads may change the catalog while it is being paged.
                 // Keep the last complete list quietly until a later refresh;
                 // do not mark the new catalog token as successfully loaded.
-                if (expected == generation && !automatically) {
+                if (expected == generation && !automatically && !NodeConnection.offlineExplains(e)) {
                     message = e.message ?: L("The backup list could not be refreshed.")
                 }
             } finally {
@@ -887,9 +891,11 @@ class AppModel(val context: Context) {
         } else changeInBackground(action, items, destination)
     }
     /** A selection's change runs in WorkManager (DriveChangeWorker), so it keeps going in the
-     *  background. Its rows change here at once; the job's completion notice refreshes. */
+     *  background. Its rows change before the job is queued, and return if it cannot be; the
+     *  job's completion notice refreshes. */
     private fun changeInBackground(action: String, items: List<DriveObject>, destination: String) = work {
         val held = identity ?: error(L("Connect to your node first."))
+        val expected = generation
         val area = items.firstOrNull()?.area ?: return@work
         // A selected folder already includes its selected descendants. Trashed items
         // are separate entries even when one came from inside another, so each counts.
@@ -897,16 +903,20 @@ class AppModel(val context: Context) {
         if (action == "Move") selected.forEach { item -> check(destination != item.path && !destination.startsWith(item.path + "/")) { L("A folder cannot be moved into itself.") } }
         val op = when (action) { "Move" -> "object_move"; "Restore" -> "trash_restore"; "Delete permanently" -> "object_purge"; else -> "object_trash" }
         val key = when (op) { "object_trash" -> "path"; "trash_restore", "object_purge" -> "trash_path"; else -> "source_path" }
-        DriveChanges.enqueue(context, held, action, area, selected.map { item ->
+        val calls = selected.map { item ->
             // Restore returns each item to where it was, as iOS and the web client do.
             val parent = if (op == "trash_restore") parentOf(item.originalPath) else destination
             op to mapOf(key to item.readPath, "destination_parent" to parent, "name" to item.name) + objectExpectation(item)
-        })
+        }
+        val inTrash = op == "trash_restore" || op == "object_purge"
+        val before = listing(area, inTrash)
+        val ids = selected.map { it.id }.toSet()
+        // A listing already on its way must not bring the rows back.
+        revision++
+        setListing(area, if (inTrash) before.filterNot { it.id in ids } else before.filterNot { row -> selected.any { row.path == it.path || row.path.startsWith(it.path + "/") } }, inTrash)
+        try { DriveChanges.enqueue(context, held, action, area, calls) }
+        catch (e: Exception) { if (generation == expected) setListing(area, before, inTrash); throw e }
         if (op == "trash_restore") noteChanged(selected)
-        if (op == "trash_restore" || op == "object_purge") {
-            val ids = selected.map { it.id }.toSet()
-            setListing(area, listing(area, true).filterNot { it.id in ids }, true)
-        } else setListing(area, listing(area).filterNot { row -> selected.any { row.path == it.path || row.path.startsWith(it.path + "/") } })
     }
     /** Keeps every delivery whose link still names a folder, in the background like a selection change.
      *  One the node refuses, and one whose link is gone, stays waiting for the owner to decide. */

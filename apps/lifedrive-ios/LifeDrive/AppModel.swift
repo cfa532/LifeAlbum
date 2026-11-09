@@ -1609,7 +1609,7 @@ final class AppModel: ObservableObject {
             if notifySuccess && !reportedBySystem { showToast("\(completed) item\(completed == 1 ? "" : "s") \(verb).") }
         } else if completed == 0, let refusal {
             report(refusal)
-        } else {
+        } else if !(refusal.map(offlineExplains) ?? false) {
             message = L("{0} of {1} items {2}. Your node refused the rest.", completed, objects.count, verb)
         }
     }
@@ -1671,6 +1671,10 @@ final class AppModel: ObservableObject {
 
     /// Delete only the items covered by the confirmation, from one container.
     /// Items trashed afterwards are not part of this snapshot.
+    ///
+    /// The rows go when asked for, as one item's `purge` does. Each keeps its own
+    /// rollback, so a refusal, or a stop before the node was asked, returns only
+    /// the rows that are still there.
     func emptyTrash(_ confirmed: [DriveObject], backups: Bool) async {
         guard !busy, let expected = identity,
               let scopedClient = backups ? backupClient : client,
@@ -1678,28 +1682,35 @@ final class AppModel: ObservableObject {
               confirmed.allSatisfy({ $0.isBackup == backups && $0.trashPath != nil }) else { return }
         busy = true
         defer { busy = false }
+        let changes = confirmed.map { beginFileChange(FileChange(backups: backups, trashRemoved: [$0])) }
         await autoSync.beginUserWrite()
         defer { autoSync.endUserWrite() }
         listingRevision += 1
         var completed = 0
         var failure: Error?
+        var refusedAsCancelled = false
         trashBackgroundStopped = false
         _ = trashBackground.request()
         defer { trashBackground.finish(success: completed == confirmed.count) }
-        for object in confirmed {
-            guard sameDevice(as: expected), !Task.isCancelled, !trashBackgroundStopped else { break }
+        for (object, change) in zip(confirmed, changes) {
+            // Leaving this device clears every pending change with its listings.
+            guard sameDevice(as: expected) else { return }
+            if refusedAsCancelled || Task.isCancelled || trashBackgroundStopped {
+                finishFileChange(change, succeeded: false)
+                continue
+            }
             do {
                 try await scopedClient.purge(object.trashPath!)
                 completed += 1
                 trashBackground.update(fraction: Double(completed) / Double(confirmed.count),
                                        message: L("Deleting items from Trash…"))
                 guard sameDevice(as: expected) else { return }
-                listingRevision += 1
-                if backups { backupTrash.removeAll { $0.id == object.id } }
-                else { trashed.removeAll { $0.id == object.id } }
+                finishFileChange(change, succeeded: true)
             } catch {
+                guard sameDevice(as: expected) else { return }
                 failure = error
-                if Self.wasCancelled(error) { break }
+                refusedAsCancelled = Self.wasCancelled(error)
+                finishFileChange(change, succeeded: false)
             }
         }
         // The deletions are done; the refresh below needs no background session.
@@ -1711,7 +1722,7 @@ final class AppModel: ObservableObject {
         guard sameDevice(as: expected) else { return }
         if completed == confirmed.count {
             if !reportedBySystem { showToast(L("Deleted {0} item{1} from {2}.", completed, completed == 1 ? "" : "s", backups ? L("Backup Trash") : L("Files Trash"))) }
-        } else {
+        } else if !(failure.map(offlineExplains) ?? false) {
             message = L("Deleted {0} of {1} items. The remaining items were not confirmed deleted.", completed, confirmed.count)
                 + (failure.map { " " + phrase($0) } ?? "")
         }
@@ -2587,8 +2598,16 @@ final class AppModel: ObservableObject {
 
     private func report(_ error: Error) {
         // A cancelled call is a screen that closed, not a fault to announce.
-        if Self.wasCancelled(error) { return }
+        if Self.wasCancelled(error) || offlineExplains(error) { return }
         message = phrase(error)
+    }
+
+    /// A lost connection, already retried where that is safe, with a node that then
+    /// failed its check too. The Offline row says so and clears itself on recovery,
+    /// and a change has already rolled its rows back, so an alert would add nothing.
+    /// One the node answered that check after is unexpected, and is still reported.
+    private func offlineExplains(_ error: Error) -> Bool {
+        Self.isConnectionFailure(error) && NodeConnection.shared.offline
     }
 
     /// Whether a call ended because whoever asked for it went away. SwiftUI

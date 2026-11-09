@@ -15,6 +15,7 @@ object NodeConnection {
     @Volatile private var generation = 0L
     @Volatile private var replies = 0L
     private var nextCheck = 0L
+    private var failedChecks = 0
     private var probe: (suspend () -> Unit)? = null
     private var pending: Deferred<Unit>? = null
     private var timer: Job? = null
@@ -29,9 +30,16 @@ object NodeConnection {
     }
     fun reset() {
         generation++; pending?.cancel(); pending = null; timer?.cancel()
-        identity = ""; probe = null; offline = false; nextCheck = 0
+        identity = ""; probe = null; offline = false; nextCheck = 0; failedChecks = 0
     }
-    fun setActive(value: Boolean) { active = value; schedule() }
+    /** Returning to the front is a new chance: the connection that failed may have failed only
+     *  because the app was stopped, so an Offline row is checked at once rather than when its
+     *  last wait runs out. */
+    fun setActive(value: Boolean) {
+        active = value
+        if (value) { nextCheck = 0; failedChecks = 0 }
+        schedule()
+    }
     // Fire and forget: the state it updates lives on the main thread, but the caller is a request.
     fun responded(scope: String) {
         worker.launch {
@@ -39,6 +47,7 @@ object NodeConnection {
             replies++
             val wasOffline = offline
             offline = false; timer?.cancel()
+            nextCheck = 0; failedChecks = 0
             if (wasOffline) recovered?.invoke()
         }
     }
@@ -64,21 +73,36 @@ object NodeConnection {
                 catch (_: Exception) { }
             }
             if (run == generation) {
-                if (reached) responded(expected) else if (before == replies) offline = true
-                nextCheck = android.os.SystemClock.elapsedRealtime() + 300_000
+                if (reached) responded(expected) else if (before == replies) {
+                    offline = true
+                    // 15 s, doubling to 5 min. Only a check that was due counts, so a burst of
+                    // failing requests cannot push the next one out.
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    if (now >= nextCheck) {
+                        failedChecks++
+                        nextCheck = now + minOf(300_000L, 15_000L shl (failedChecks - 1).coerceIn(0, 5))
+                    }
+                }
                 pending = null; schedule()
             }
         }
         pending = task; task.start(); task.await()
     }
-    suspend fun <T> request(scope: String, readOnly: Boolean, action: suspend () -> T): T {
+    /** Whether [error] is a lost connection to a node that has now also failed a check. A request
+     *  does not wait for that check (see [request]), so whoever is deciding what to tell the person
+     *  waits for it here. */
+    suspend fun offlineExplains(error: Exception): Boolean = connectionFailure(error) && withContext(Dispatchers.Main.immediate) {
+        if (!offline) check(1)
+        offline
+    }
+    suspend fun <T> request(scope: String, replayable: Boolean, action: suspend () -> T): T {
         val run = generation; val before = replies
         try {
             return action().also { if (run == generation) responded(scope) }
         } catch (e: CancellationException) { throw e }
         catch (error: Exception) {
             if (!connectionFailure(error) || !(run == generation && scope == identity)) throw error
-            if (readOnly) {
+            if (replayable) {
                 delay(2000)
                 if (run != generation) throw CancellationException()
                 try { return action().also { if (run == generation) responded(scope) } }
@@ -92,6 +116,12 @@ object NodeConnection {
     }
     fun connectionFailure(error: Exception) = error is java.net.SocketException || error is java.net.SocketTimeoutException ||
         error is java.net.UnknownHostException || error is java.io.EOFException || error.message == L("Your node could not be reached.")
+    /** A catalog change may go again after a lost connection when it names its operation: the node
+     *  keeps a receipt per operation_id and answers a repeat with the first result, even when the
+     *  first attempt did land and only its reply was lost. Without an ID the node would use each
+     *  attempt's nonce, and the change would simply run twice. */
+    fun repeatableChange(op: String, values: Map<String, String>) =
+        op in setOf("folder_create", "object_move", "object_copy", "object_trash", "trash_restore", "object_purge") && "operation_id" in values
     fun readOnly(op: String) = op in setOf("identity.get", "content.state", "drive_list", "trash_list", "drive_search", "health", "profile_get",
         "storage_get", "devices.list", "household.members", "share_list", "pending_list", "file_read", "file.ticket", "access_check", "upload_status",
         "network.list", "network.browse", "network.read", "network.preview", "network.previews", "network.discover", "network.shares", "thumbnails")

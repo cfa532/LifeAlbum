@@ -14,6 +14,7 @@ import FilePagination from "./FilePagination.vue";
 import NetworkMediaPlayer from "./NetworkMediaPlayer.vue";
 import VideoLoadingSpinner from "./VideoLoadingSpinner.vue";
 import MediaDownloadProgress from "./MediaDownloadProgress.vue";
+import ZoomableImage from "./ZoomableImage.vue";
 import { imageDisplayUrl } from "./mediaDownload";
 
 const emit = defineEmits<{ notify: [message: string]; copy: [drive: NetworkDrive, entries: NetworkEntry[]]; share: [drive:NetworkDrive, entry:NetworkEntry] }>();
@@ -365,9 +366,9 @@ onBeforeUnmount(() => { if(entryClickTimer)clearTimeout(entryClickTimer);documen
         <div class="preview-stage">
           <div v-if="preview.failure" class="preview-placeholder"><h3>{{ preview.entry.name }}</h3><p>{{ preview.failure }}</p></div>
           <NetworkMediaPlayer v-else-if="preview.streaming && drive" :key="keyOf(preview.entry)" :drive="drive" :entry="preview.entry" :poster="thumbs[preview.entry.path]" :audio="preview.kind === 'audio'" @failure="streamFailed" />
-          <img v-else-if="!preview.url && thumbs[preview.entry.path]" class="preview-image" :src="thumbs[preview.entry.path]" :alt="preview.entry.name" />
+          <ZoomableImage v-else-if="!preview.url && thumbs[preview.entry.path]" class="preview-image" :src="thumbs[preview.entry.path]" :alt="preview.entry.name" />
           <div v-else-if="!preview.url&&!preview.streaming&&['image','video','audio','pdf'].includes(preview.kind)" class="preview-placeholder"></div>
-          <img v-else-if="preview.kind === 'image'" class="preview-image" :src="preview.url" :alt="preview.entry.name" />
+          <ZoomableImage v-else-if="preview.kind === 'image'" class="preview-image" :src="preview.url" :alt="preview.entry.name" />
           <video v-else-if="preview.kind === 'video'" :key="keyOf(preview.entry)" class="preview-video" :src="preview.url" controls autoplay playsinline
             @waiting="preview.videoWaiting=true" @canplay="preview.videoWaiting=false" @playing="preview.videoWaiting=false"
             @error="preview.videoWaiting=false;preview.failure=t('This video could not be loaded from LifeDrive.')"></video>

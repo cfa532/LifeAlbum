@@ -9,6 +9,7 @@ import { useSharedImages } from "./sharedImageCache";
 import { sharedImagePreview } from "./sharedImagePreview";
 import VideoLoadingSpinner from "./VideoLoadingSpinner.vue";
 import MediaDownloadProgress from "./MediaDownloadProgress.vue";
+import ZoomableImage from "./ZoomableImage.vue";
 import { mediaResponseBlob } from "./mediaDownload";
 type Entry={name:string;path:string;folder:boolean;size:number};
 const props=defineProps<{token:string;password:string;name:string;url:string}>();
@@ -72,7 +73,7 @@ onBeforeUnmount(()=>{lifetime.abort();window.removeEventListener("keydown",keydo
   <p v-if="!loading&&!error&&!entries.length">{{t("This folder is empty.")}}</p>
   <Teleport to="body"><div v-if="preview" class="modal-backdrop preview-backdrop shared-preview-backdrop" @click.self="closePreview"><section class="preview-modal" role="dialog" aria-modal="true" :aria-label="preview.name" @keydown.esc="closePreview">
    <header class="preview-header"><strong>{{preview.name}}</strong><div class="preview-header-actions"><a class="preview-action" :href="url(preview)" download target="_blank" rel="noopener"><Download :size="18"/>{{t("Download")}}</a><button autofocus class="preview-close" :aria-label="t('Close preview')" @click="closePreview"><X :size="23"/></button></div></header>
-   <div class="preview-stage" :key="preview.path"><div v-if="previewError" class="preview-placeholder"><h3>{{preview.name}}</h3><p>{{previewError}}</p></div><div v-else-if="previewLoading&&!previewUrl" class="preview-placeholder"><template v-if="downloadProgress === undefined && kind !== 'video'"><RefreshCw class="preview-spinner" :size="32"/><strong>{{t("Opening preview…")}}</strong></template></div><img v-else-if="kind==='image'" class="preview-image" :src="previewUrl" :alt="preview.name"/><video v-else-if="kind==='video'" class="preview-video" :src="previewUrl" controls autoplay playsinline
+   <div class="preview-stage" :key="preview.path"><div v-if="previewError" class="preview-placeholder"><h3>{{preview.name}}</h3><p>{{previewError}}</p></div><div v-else-if="previewLoading&&!previewUrl" class="preview-placeholder"><template v-if="downloadProgress === undefined && kind !== 'video'"><RefreshCw class="preview-spinner" :size="32"/><strong>{{t("Opening preview…")}}</strong></template></div><ZoomableImage v-else-if="kind==='image'" class="preview-image" :src="previewUrl" :alt="preview.name"/><video v-else-if="kind==='video'" class="preview-video" :src="previewUrl" controls autoplay playsinline
                 @waiting="videoWaiting=true" @canplay="videoWaiting=false" @playing="videoWaiting=false"
                 @error="videoWaiting=false;previewError=t('This video could not be loaded from LifeDrive.')"/><div v-else-if="kind==='audio'" class="preview-audio"><h2>{{preview.name}}</h2><audio :src="previewUrl" controls autoplay/></div><iframe v-else-if="kind==='pdf'" class="preview-pdf" :src="previewUrl" :title="preview.name"/><div v-else class="preview-placeholder"><h3>{{preview.name}}</h3><p>{{t("This file type does not have a browser preview. You can download it to open it in another app.")}}</p></div>
     <VideoLoadingSpinner v-if="kind==='video' && videoWaiting && !previewUrl && !previewError"/>

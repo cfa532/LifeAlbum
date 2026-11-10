@@ -47,6 +47,12 @@ import java.io.File
 import java.text.DateFormat
 import java.util.Date
 
+// Mainland reviewers require the always-available policy entry to open the
+// ICP-filed Chinese site; the global English site stays for other languages,
+// matching the first-launch consent link in PrivacyConsent.
+private fun siteUrl(path: String) =
+    if (Localization.language() == "zh-Hans") "https://lepan.org.cn$path" else "https://lepan.org$path"
+
 @Composable fun SettingsScreen(model: AppModel, navigate: (String) -> Unit) {
     var editor by remember { mutableStateOf("") }; var forget by remember { mutableStateOf(false) }
     LaunchedEffect(model.identity?.scope) { model.loadSettings(automatically = true) }
@@ -101,15 +107,15 @@ import java.util.Date
                     if (model.clearingCache) LinearProgressIndicator(Modifier.fillMaxWidth())
                     InsetDivider()
                     SettingsListRow(L("Support"), accent = true, action = {
-                        model.context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://lepan.org/support")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        model.context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(siteUrl("/support"))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                     })
                     InsetDivider()
                     SettingsListRow(L("Privacy policy"), accent = true, action = {
-                        model.context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://lepan.org/privacy")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        model.context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(siteUrl("/privacy"))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                     })
                     InsetDivider()
                     SettingsListRow(L("Delete your data"), accent = true, action = {
-                        model.context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://lepan.org/delete-data")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        model.context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(siteUrl("/delete-data"))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                     })
                 }
                 if (identity != null) InsetSection {

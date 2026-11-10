@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex">
+  <meta name="description" content="LePan乐盘 应用宝审核访问说明：使用官方演示节点与专用审核身份文件体验完整功能。">
+  <title>应用宝审核访问说明 · 乐盘</title>
+  <link rel="icon" href="/assets/icon.png">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body class="guide-page">
+<header>
+  <a class="brand" href="/"><img src="/assets/icon.png" alt="">LePan <small>乐盘</small></a>
+  <nav aria-label="主导航"><a href="/support">使用帮助</a><a href="/privacy">隐私政策</a><a href="/delete-data">删除数据</a></nav>
+</header>
+<main class="help-guide guide">
+  <p class="eyebrow">2026 年 11 月 10 日更新</p>
+  <h1>应用宝审核访问说明</h1>
+  <p class="lead">LePan乐盘是私人文件管理与备份应用，文件保存在用户自己的存储节点上。为便于审核，我们提供在线演示节点和专用审核身份文件，审核员无需安装服务器软件，无需注册账号，无密码、短信或其它设备批准。应用免费，不含广告与内购。</p>
+
+  <section class="stage">
+    <p class="part-label">审核身份文件</p>
+    <p><a class="button" href="/review/LePan-Review.identity.json" download>下载 LePan-Review.identity.json</a></p>
+    <p>该文件即登录凭据，可在多台审核设备上重复导入，每台设备会生成各自独立的设备密钥。此专用审核身份长期有效，没有有效期限制。请仅用于审核，勿公开传播。访问或隐私问题请联系 <a href="mailto:cfa532@yahoo.com?subject=LePan%20review">cfa532@yahoo.com</a>。</p>
+  </section>
+
+  <section class="stage">
+    <p class="part-label">登录步骤（Android）</p>
+    <ol>
+      <li>下载并保存上面的 <code>LePan-Review.identity.json</code>，保持文件完整，不要修改内容。</li>
+      <li>安装并打开 LePan乐盘，首次启动阅读并同意隐私政策。</li>
+      <li>在登录界面"你的姓名"中填写"应用宝审核"。</li>
+      <li>在"此设备名称"中填写一个便于识别的名称，例如"应用宝审核手机"。</li>
+      <li>点按"选择身份文件"，选中已保存的 JSON 文件，等待连接完成并进入"文件"页面。</li>
+    </ol>
+    <p>备选方式：复制 JSON 文件的全部文字内容，点按"粘贴邀请"导入。该文件是登录凭据，不是要上传到网盘的文档。演示盘为全新创建，"文件"和"已同步"初始为空，可自行上传内容体验。</p>
+  </section>
+
+  <section class="stage">
+    <p class="part-label">关于"连接节点"</p>
+    <p>应用中的"节点"是用户自己电脑上运行的免费节点软件（官网可下载），通过它把家里的电脑变成私人存储，不是必须配合使用的外部硬件。未连接节点时，应用显示连接引导界面；导入上述审核身份即连接到官方演示节点，可体验全部功能。应用不依赖任何外部配件即可安装、启动和浏览。</p>
+  </section>
+
+  <section class="stage">
+    <p class="part-label">建议体验步骤</p>
+    <ol>
+      <li><strong>文件存储与预览：</strong>在"文件"中新建一个审核专用文件夹，用添加照片或文件按钮从设备选择一张示例照片或文档，等待上传完成后打开预览；刷新或重开应用确认文件仍在。</li>
+      <li><strong>整理与恢复：</strong>对上传的条目重命名、复制或移动；移入回收站后再从回收站恢复。请只操作自己创建的内容。</li>
+      <li><strong>分享：</strong>选择一个示例条目创建分享链接，在浏览器中打开该链接查看接收方体验；可在 设置 → 分享 中管理或撤销链接。</li>
+      <li><strong>设备管理：</strong>设置 → 我的设备 查看已连接设备。审核身份具有普通文件与设备管理权限，不能管理服务器全局设置。请勿撤销其它审核设备。</li>
+      <li><strong>可选自动备份：</strong>设置 → 自动同步 可开启照片或文件夹备份（需系统权限），在"已同步"查看进度。建议使用非个人的示例内容。</li>
+    </ol>
+  </section>
+
+  <section class="stage">
+    <p class="part-label">重连与排障</p>
+    <p>身份文件可重复用于更多审核设备或重新安装后的设备。"忘记此设备"仅断开本地应用，不会删除节点上的文件；再次导入同一身份文件即可重连。如连接失败：确认设备可访问互联网、选择了完整的 JSON 文件，稍候重试一次；仍失败请附带应用版本与错误文字联系上述邮箱，不要在邮件中包含任何设备私钥。</p>
+  </section>
+
+  <footer><p>文件保存在你选择的兼容 Leither 节点上，不包含托管云存储账号。</p><p><a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener">京ICP备2026073601号-1</a></p></footer>
+</main>
+</body>
+</html>

@@ -47,6 +47,19 @@ installed apps retain the older links until their next app update.
 
 ## Deployment record
 
+Deployed on 2026-11-10 as Worker version
+`ffb1f0da-2ac6-45ce-bf8f-670e4a687fe6`, built with a temporary `npx wrangler`
+because the repository's `workerd` binary is still missing for this platform.
+Content edits: the homepage lead now reads "in your household" and the
+Share & receive slide mentions the request link; the support page pairs the
+Linux-or-Mac and Windows-or-Mac options, rewrites the installer and APK
+sentences, and prints the whole `--show-qr` command instead of describing it;
+command blocks moved from 13.5px to 18px to match guide body text. Simplified
+Chinese pages were updated to match. Verified live: the English and Simplified
+Chinese homepages and support pages, the 18px stylesheet, privacy, delete-data,
+and the download route. The Mainland mirror and GitHub Pages were not touched;
+zh-hant and ja still carry the previous wording pending translation.
+
 Deployed on 2026-10-30 as Worker version
 `75207cdf-e477-4c72-bb16-65f9603f75f4`: the author credit moved to the last
 footer line on all sixteen pages (below the storage note). The Mainland build

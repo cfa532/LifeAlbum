@@ -16,8 +16,8 @@
 </header>
 <main class="help-guide guide">
   <p class="eyebrow">开始使用</p>
-  <h1>两步完成乐盘设置。</h1>
-  <p class="lead">先在电脑和手机上安装乐盘，再把手机配对到电脑，并开启自动同步。</p>
+  <h1>两步完成乐盘设置</h1>
+  <p class="lead">先在电脑上安装乐盘服务端，在手机上安装乐盘应用。然后配对并开启备份。</p>
 
   <div class="parts">
     <section class="part" aria-labelledby="part1-title">
@@ -33,7 +33,7 @@
       <h2 id="part2-title">连接</h2>
       <ol class="steps" start="3">
         <li><a href="#pair"><strong>配对：</strong>用手机扫描电脑上显示的二维码。</a></li>
-        <li><a href="#autosync"><strong>开启自动同步，</strong>备份照片和文件夹。</a></li>
+        <li><a href="#autosync"><strong>开启自动同步，</strong>备份照片、文件和更多内容。</a></li>
       </ol>
     </section>
   </div>
@@ -43,15 +43,15 @@
 
     <section class="step" id="computer">
       <h2><span class="step-no">1</span>在电脑上安装服务端</h2>
-      <p>选一台可以一直开机的电脑。推荐使用 Linux，Mac 和 Windows 也可以。</p>
+      <p>选一台可以长期开机的设备。推荐使用 Linux 和 Mac，或 Windows 也可以。</p>
       <div class="options">
         <div class="option">
-          <h3>Linux <span class="tag">推荐</span></h3>
+          <h3>Linux 或 Mac <span class="tag">推荐</span></h3>
           <p>安装 Node.js 18 或更新版本，然后运行：</p>
           <pre><code>npx --yes @inoku/lepan@latest</code></pre>
         </div>
         <div class="option">
-          <h3>Mac 或 Windows</h3>
+          <h3>Windows 或 Mac</h3>
           <p>下载适合你电脑的安装包，打开即可。</p>
           <a class="button" href="https://lepan.org/download/">下载安装包 <span aria-hidden="true">↓</span></a>
         </div>
@@ -59,10 +59,10 @@
       <p>安装时会询问乐盘可以使用多少硬盘空间，完成后显示一个二维码。请让它留在屏幕上，第二步要用。</p>
       <details>
         <summary>安装程序做了什么</summary>
-        <p>它会使用电脑上已有的 Leither 节点，或自动下载一个，并设置为开机自动启动。空间上限只是限额，不会提前占用。Mac 和 Windows 安装包已自带 Node.js。</p>
+        <p>在节点上安装并配置乐盘服务。空间上限只是限额，不会提前占用。Mac 和 Windows 安装包已自带 Node.js。</p>
       </details>
       <details>
-        <summary>在 Mac 或 Windows 上使用命令行</summary>
+        <summary>如何在 Mac 或 Windows 上使用命令行</summary>
         <p>安装 Node.js 18 或更新版本后，同样的 <code>npx</code> 命令也可以在 Mac 的终端或 Windows 的管理员终端中运行。</p>
       </details>
     </section>
@@ -71,7 +71,7 @@
       <h2><span class="step-no">2</span>在手机上安装应用</h2>
       <p>下载<strong>乐盘（LePan）</strong>：iPhone 和 iPad 版，或 Android 版。</p>
       <p class="store-links"><a class="button" href="https://apps.apple.com/app/lepan/id6814447480">App Store <span aria-hidden="true">↗</span></a><a class="button" href="https://play.google.com/store/apps/details?id=uk.inoku.lifedrive">Google Play <span aria-hidden="true">↗</span></a><a class="button button-quiet" href="https://lepan.org/download/LePan.apk">Android 安装包 <span aria-hidden="true">↓</span></a></p>
-      <p class="small">无法使用 Google Play？直接下载 APK 安装包，并允许浏览器安装应用。应用只会在用到相关功能时，才请求照片、相机和本地网络权限。</p>
+      <p class="small">无法使用 Google Play？把 APK 安装包下载到你的安卓手机上并安装。应用只会在用到相关功能时，才请求照片、相机和本地网络权限。</p>
     </section>
   </section>
 
@@ -88,7 +88,9 @@
       <p>网盘随即打开。第一部配对的手机会成为管理员。</p>
       <details>
         <summary>二维码不见了，或窗口显示不全</summary>
-        <p>安装程序还会把二维码保存成图片，打开那张图片即可。在终端或 SSH 中，请先把窗口拉宽，再运行安装程序提示的 <code>--show-qr</code> 命令。</p>
+        <p>安装程序还会把二维码保存成图片，打开那张图片即可。在终端或 SSH 中，请先把窗口拉宽，然后运行：</p>
+        <pre><code>npx --yes @inoku/lepan@latest --show-qr '/path/to/lepan-pairing.json'</code></pre>
+        <p>请把路径替换为安装程序保存在电脑上的配对文件。</p>
       </details>
       <details>
         <summary>邀请过期了</summary>
@@ -97,7 +99,7 @@
       </details>
       <details>
         <summary>无法扫码</summary>
-        <p>改用<strong>粘贴邀请</strong>或<strong>选择身份文件</strong>。请用私密方式把邀请传到手机：拿到邀请就能访问网盘。</p>
+        <p>改用<strong>粘贴邀请</strong>或<strong>选择身份文件</strong>。请用私密方式把邀请文件传到手机：拿到邀请就能访问网盘。</p>
       </details>
     </section>
 

@@ -17,7 +17,7 @@
 <main class="help-guide guide">
   <p class="eyebrow">Get started</p>
   <h1>Set up LePan in two steps.</h1>
-  <p class="lead">First install LePan on a computer and on your phone. Then pair them and turn on backup.</p>
+  <p class="lead">First install LePan server on a computer and LePan app on your phone. Then pair them and turn on backup.</p>
 
   <div class="parts">
     <section class="part" aria-labelledby="part1-title">
@@ -33,7 +33,7 @@
       <h2 id="part2-title">Connect</h2>
       <ol class="steps" start="3">
         <li><a href="#pair"><strong>Pair</strong> your phone by scanning the QR code on the computer.</a></li>
-        <li><a href="#autosync"><strong>Turn on Auto sync</strong> to back up your photos and folders.</a></li>
+        <li><a href="#autosync"><strong>Turn on Auto sync</strong> to back up your photos, files and a lot more.</a></li>
       </ol>
     </section>
   </div>
@@ -46,12 +46,12 @@
       <p>Choose a computer that can stay on. Linux is recommended; Mac and Windows work too.</p>
       <div class="options">
         <div class="option">
-          <h3>Linux <span class="tag">Recommended</span></h3>
+          <h3>Linux or Mac <span class="tag">Recommended</span></h3>
           <p>Install Node.js 18 or later, then run:</p>
           <pre><code>npx --yes @inoku/lepan@latest</code></pre>
         </div>
         <div class="option">
-          <h3>Mac or Windows</h3>
+          <h3>Windows or Mac</h3>
           <p>Download the installer for your computer and open it.</p>
           <a class="button" href="https://lepan.org/download/">Download installer <span aria-hidden="true">↓</span></a>
         </div>
@@ -59,7 +59,7 @@
       <p>Setup asks how much disk space LePan may use, then shows a QR code. Leave it on screen for step 2.</p>
       <details>
         <summary>What the installer does</summary>
-        <p>It uses the Leither node already on the computer, or downloads one, and sets it to start with the computer. The space limit is a cap, not space reserved in advance. The Mac and Windows installers include Node.js.</p>
+        <p>It installs the LePan service on the node and sets it up. The space limit is a cap, not space reserved in advance. The Mac and Windows installers include Node.js.</p>
       </details>
       <details>
         <summary>Command line on Mac or Windows</summary>
@@ -71,7 +71,7 @@
       <h2><span class="step-no">2</span>Install the app on your phone</h2>
       <p>Get <strong>LePan</strong> for iPhone and iPad, or for Android.</p>
       <p class="store-links"><a class="button" href="https://apps.apple.com/app/lepan/id6814447480">App Store <span aria-hidden="true">↗</span></a><a class="button" href="https://play.google.com/store/apps/details?id=uk.inoku.lifedrive">Google Play <span aria-hidden="true">↗</span></a><a class="button button-quiet" href="https://lepan.org/download/LePan.apk">Android APK <span aria-hidden="true">↓</span></a></p>
-      <p class="small">No Google Play? Download the APK and allow installation from your browser. The app asks for photo, camera and local network access only when a feature needs it.</p>
+      <p class="small">No Google Play? Download the APK onto your Android phone and install it. The app asks for photo, camera and local network access only when a feature needs it.</p>
     </section>
   </section>
 
@@ -88,7 +88,9 @@
       <p>Your drive opens. The first phone you pair becomes the administrator.</p>
       <details>
         <summary>The QR code is gone or doesn’t fit the window</summary>
-        <p>Setup also saves the QR code as an image on the computer; open that image instead. In a terminal or over SSH, widen the window and run the <code>--show-qr</code> command that setup prints.</p>
+        <p>Setup also saves the QR code as an image on the computer; open that image instead. In a terminal or over SSH, widen the window and run:</p>
+        <pre><code>npx --yes @inoku/lepan@latest --show-qr '/path/to/lepan-pairing.json'</code></pre>
+        <p>Replace the path with the pairing file setup saved on the computer.</p>
       </details>
       <details>
         <summary>The invitation expired</summary>
@@ -97,7 +99,7 @@
       </details>
       <details>
         <summary>I can’t scan the code</summary>
-        <p>Tap <strong>Paste invitation</strong> or <strong>Choose identity file</strong> instead. Move the invitation to your phone privately: it gives access to the drive.</p>
+        <p>Tap <strong>Paste invitation</strong> or <strong>Choose identity file</strong> instead. Move the invitation file to your phone privately: it gives access to the drive.</p>
       </details>
     </section>
 
@@ -105,7 +107,7 @@
       <h2><span class="step-no">4</span>Turn on Auto sync</h2>
       <ol>
         <li>Open <strong>Settings → Auto sync</strong>.</li>
-        <li>Turn on <strong>Sync photos and videos</strong>. You can also choose folders to back up.</li>
+        <li>Turn on <strong>Sync photos and videos</strong>. You can also choose file folders to back up.</li>
         <li>Keep LePan open while the first backup runs.</li>
       </ol>
       <p>Your backups appear under <strong>Synced</strong>. The originals stay on your phone.</p>

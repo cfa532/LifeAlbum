@@ -614,7 +614,15 @@ func (s *service) handle(w http.ResponseWriter, r *http.Request) {
 			sessionExpiresAt = device.ExpiresAt
 		}
 	}
-	if err = s.save(); err != nil {
+	// A read reaches here having changed only its nonce, last-seen time and session
+	// expiry, so it coalesces like its nonce write above. This save holds s.mu, and
+	// fsyncing on every read made all requests queue behind a slow state disk.
+	if volatileReadRequest(req.Op) {
+		err = s.saveReadState()
+	} else {
+		err = s.save()
+	}
+	if err != nil {
 		s.fatal = true
 		failure(w, errors.New("identity storage unavailable"))
 		return

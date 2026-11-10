@@ -86,8 +86,11 @@ export default {
     });
     onBeforeUnmount(()=>{
       window.removeEventListener("keydown",copyShortcut);
+      app.showSyncedPage([]);
     });
     watch(()=>[app.syncedPath,app.syncedTab],()=>{clear();page.value=1});
+    // A page's covers are asked for while it is shown; a new page, sort or folder replaces the ask.
+    watch(()=>app.syncedTab==="apps"&&app.syncedPath?pagedObjects.value:[],objects=>app.showSyncedPage(objects),{immediate:true});
     watch([order,ascending,pageSize],()=>{page.value=1});
     watch(()=>objects.value.length,()=>{page.value=Math.min(page.value,Math.max(1,Math.ceil(objects.value.length/pageSize.value)))});
     return {...bindings,selecting,selectedPaths,batchBusy,order,ascending,objects,pagedObjects,archiveApps,archiveObject,page,pageSize,chosen,allSelected,clear,toggle,activate,batch,

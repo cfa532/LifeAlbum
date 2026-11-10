@@ -81,7 +81,7 @@ actor DriveClient {
         let fields = values
         do {
             if household != nil { return try await attempt(entry, fields, arguments: arguments, timeout: timeout, binaryChunk: binaryChunk) }
-            return try await NodeConnection.shared.request(node: reachabilityNodeID, readOnly: NodeConnection.readOnly(entry)) {
+            return try await NodeConnection.shared.request(node: reachabilityNodeID, replayable: NodeConnection.readOnly(entry)) {
                 try await self.attempt(entry, fields, arguments: arguments, timeout: timeout)
             }
         } catch let error as LifeDriveError where error.isAuthenticationFailure {

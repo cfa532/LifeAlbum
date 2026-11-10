@@ -108,6 +108,10 @@ const syncedTab=ref<"apps"|"trash">("apps"),syncedFolders=ref<RemoteObject[]>([]
 const syncedRoot=ref(""),syncedPath=ref(""),syncedTitle=ref(""),syncedObjects=ref<RemoteObject[]>([]),syncedListing=ref(false);
 // Covers for backup files, by path, drawn the way Files draws its own.
 const syncedThumbs=ref<Record<string,string>>({});
+const trashThumbs=ref<Record<string,string>>({}),trashThumbSources=new Map<string,string>();
+// Moves to Trash the node has not answered yet. Such a row has no trash path, so Restore and
+// Delete forever on it wait for the answer.
+const trashInFlight=ref(new Set<string>());
 const backupPreview=ref<RemoteObject|null>(null),backupPreviewUrl=ref("");
 const syncedSortBy=ref("Recently modified"),syncedSortAscending=ref(false);
 const backupPreviewItems=computed(()=>{
@@ -121,7 +125,7 @@ function navigateBackupPreview(direction:number){
   if(index<0||listing.length<2)return;
   void openBackupObject(listing[(index+direction+listing.length)%listing.length]!,direction);
 }
-let syncedRun=0;
+let syncedRun=0,syncedPageRun=0;
 // Sharing: links this user published, and a file someone else shared that can
 // be kept on this node.
 const sharedLinks=ref<ShareRecordRemote[]>([]),sharesLoading=ref(false);
@@ -133,14 +137,14 @@ let contentSearchRun=0;
 // Pairing this browser: it draws a code the phone scans and approves, then
 // polls until that approval arrives. See householdClient.ts.
 const pairLabel=ref(defaultBrowserName()),pairCanvas=ref<HTMLCanvasElement|null>(null),pairCodeReady=ref(false),pairStatus=ref("");
-const showPairNodeInput=window.location.hostname==="drive.lepan.org";
+const showPairNodeInput=window.location.hostname==="drive.lepan.org"||window.location.hostname==="drive.lepan.org.cn";
 const pairNodeId=ref(linkedNodeId());
 let pairingRun=0,pairPollTimer:number|undefined;
 const ownerMid=ref("");
 const storageSettings=ref<StorageSettings|null>(null),storageLimitGb=ref(""),storageBusy=ref(false),storageSaving=ref(false),storageError=ref(""),storageRestartRequired=ref(false);
 const profile=ref<UserProfile|null>(demoMode&&ownerSession.value?profiles.value[ownerSession.value.uid]??null:null),profileSaving=ref(false),profileSavePending=ref(false),profileSaveError=ref("");
 
-const activeView=ref<View>("files"), networkVisit=ref(0), folderId=ref<string|null>(null), viewMode=ref<"grid"|"list">("grid"), sortBy=ref("Recently modified"), sortAscending=ref(false);
+const activeView=ref<View>("files"), networkVisit=ref(0), folderId=ref<string|null>(null), viewMode=ref<"grid"|"list">("grid"), trashViewMode=ref<"grid"|"list">("grid"), sortBy=ref("Recently modified"), sortAscending=ref(false);
 const requestedFilePage=ref(1), filePageSize=ref(50), filesHeading=ref<HTMLElement|null>(null);
 const folderLoading=ref(false), folderLoadError=ref(""), searchLoading=ref(false), folderChoicesLoading=ref(false);
 let folderListingRun=0, searchListingRun=0, folderChoicesRun=0, trashListingRun=0;
@@ -680,15 +684,32 @@ async function loadFolderChoices(){
 async function loadTrashListing(){
   if(demoMode||authState.value!=="authenticated")return;
   const run=++trashListingRun;
+  // Only what was already in Trash when the node was asked: anything trashed from this page
+  // while the answer was on its way can be missing from it. A row left without a trash path by
+  // a reload during its move counts too: the node's list says where that item really is.
+  const asked=new Set(trashItems.value.filter(item=>item.remoteId&&!trashInFlight.value.has(item.id)).map(item=>item.id));
   try{
     const remoteTrash=await listLeitherTrash();
     if(run!==trashListingRun||authState.value!=="authenticated")return;
+    const listed=new Set<string>(),covers=new Map<string,RemoteObject>();
     for(const object of remoteTrash){
       const originalPath=object.original_path||object.path;
       const local=items.value.find(item=>item.remoteId===originalPath||item.id===originalPath);
-      if(local){local.trashedAt=local.trashedAt||Date.now();local.trashPath=object.trash_path;local.modified=t("Deleted from LifeDrive");local.protected=true}
+      if(local){local.trashedAt=local.trashedAt||Date.now();local.trashPath=object.trash_path;local.modified=t("Deleted from LifeDrive");local.protected=true;listed.add(local.id)}
       else items.value.push(remoteItem(object,true));
+      // A trashed file is read at its trash path, never whatever now holds its old name.
+      covers.set(local?.id??object.object_id,{...object,path:object.trash_path??object.path});
     }
+    // The node's Trash is the complete list. This browser saves its items across visits, so an
+    // entry deleted from another device would otherwise stay here for good, and the node would
+    // answer every Restore or Delete forever on it with "not found".
+    const gone=new Set<string>();
+    for(const item of items.value)if(item.trashedAt&&asked.has(item.id)&&!listed.has(item.id))for(const id of descendants(item.id))gone.add(id);
+    if(gone.size)await purge(gone);
+    for(const [id,url] of Object.entries(trashThumbs.value))if(!covers.has(id)){releaseObjectUrl(url);delete trashThumbs.value[id];trashThumbSources.delete(id)}
+    void awaitCovers([...covers].filter(([id,object])=>["image","video"].includes(remoteMediaKind(object))&&!(trashThumbs.value[id]&&trashThumbSources.get(id)===object.content_id)),
+      ([,object])=>fileThumbnail(object),([id,object],url)=>{releaseObjectUrl(trashThumbs.value[id]??"");trashThumbs.value[id]=url;trashThumbSources.set(id,object.content_id??"")},
+      ()=>run===trashListingRun&&activeView.value==="trash");
   }catch{notify(t("Could not refresh Trash. Showing any saved items."))}
 }
 async function loadNodeHealth(){
@@ -724,8 +745,8 @@ function reconcileContentReset(){
   const known=new Set(recovered.value.map(item=>item.id));
   for(const item of items.value)if(item.blobId&&!known.has(item.id))recovered.value.push({...item,remoteId:undefined,parentId:null,trashedAt:null,trashPath:undefined,protected:false,detail:t("Saved in this browser before the drive changed")});
   clearCompletedImages();items.value=[];shares.value=[];remoteObjects.value={};sharedLinks.value=[];pendingDeliveries.value=[];
-  folderListingRun++;searchListingRun++;folderChoicesRun++;trashListingRun++;syncedRun++;contentSearchRun++;thumbnailRun++;
-  syncedFolders.value=[];backupTrash.value=[];syncedObjects.value=[];syncedPath.value="";for(const url of Object.values(syncedThumbs.value))releaseObjectUrl(url);syncedThumbs.value={};
+  folderListingRun++;searchListingRun++;folderChoicesRun++;trashListingRun++;syncedRun++;syncedPageRun++;contentSearchRun++;thumbnailRun++;
+  syncedFolders.value=[];backupTrash.value=[];syncedObjects.value=[];syncedPath.value="";for(const url of [...Object.values(syncedThumbs.value),...Object.values(trashThumbs.value)])releaseObjectUrl(url);syncedThumbs.value={};trashThumbs.value={};trashThumbSources.clear();
   folderId.value=null;selected.value=null;modal.value=null;modalItemId.value=null;backupPreview.value=null;clearSelection();releasePreviewUrl();
   cacheScope=scope;cacheGeneration=generation;
   saveDriveState({version:4,contentScope:scope,contentGeneration:generation,recovered:recovered.value,items:[],transfers:transfers.value,shares:[],profiles:{}});
@@ -1217,18 +1238,54 @@ async function moveSelected(){
   for(const item of chosen){try{if(item.remoteId){const result=await moveOnLeither(item.remoteId,folderPath(parent),item.name);replaceRemotePrefix(result.source_path,result.destination_path)}item.parentId=parentId;item.modified=t("Just now");item.modifiedAt=now;completed++}catch{}}
   modal.value=null;clearSelection();notify(t("{0} of {1} item{2} moved.", completed, chosen.length, chosen.length===1?"":"s"))
 }
-function markTrashed(item:Item,trashPath?:string){const ids=descendants(item.id),ts=Date.now();for(const candidate of items.value)if(ids.has(candidate.id)){candidate.trashedAt=ts;candidate.originalParentId=candidate.parentId;candidate.modified=t("Deleted just now");candidate.modifiedAt=ts}item.trashPath=trashPath}
-async function trashOne(item:Item){let trashPath:string|undefined;if(item.remoteId){const result=await trashOnLeither(item.remoteId);trashPath=result.trash_path}markTrashed(item,trashPath)}
-async function trashItem(item:Item){const wasRemote=Boolean(item.remoteId);try{await trashOne(item);selected.value=null;menuId.value=null;notify(t("{0} moved to Trash{1}.", item.name, wasRemote?t(" on LifeDrive"):t(" locally")))}catch{notify(t("The item could not be moved to Trash on LifeDrive."))}}
-async function trashSelected(){const chosen=[...selectedItems.value];if(!chosen.length)return;let completed=0;for(const item of chosen){try{await trashOne(item);completed++}catch{}}clearSelection();notify(t("{0} of {1} item{2} moved to Trash.", completed, chosen.length, chosen.length===1?"":"s"))}
+// Returns how to undo the move, for when the node refuses it.
+function markTrashed(item:Item){
+  const ids=descendants(item.id),ts=Date.now(),undo:(()=>void)[]=[];
+  for(const candidate of items.value)if(ids.has(candidate.id)){
+    const {trashedAt,originalParentId,modified,modifiedAt}=candidate;
+    undo.push(()=>Object.assign(candidate,{trashedAt,originalParentId,modified,modifiedAt}));
+    candidate.trashedAt=ts;candidate.originalParentId=candidate.parentId;candidate.modified=t("Deleted just now");candidate.modifiedAt=ts;
+  }
+  return ()=>undo.forEach(step=>step());
+}
+// The item leaves its folder before the first await, so the screen never waits for the node.
+// Calls on one node run in the order they were made (nodeCallQueue), so a listing asked for
+// after this sees the move, and one already on its way cannot undo it (mergeRemoteListing).
+async function trashOne(item:Item){
+  const undo=markTrashed(item);
+  if(!item.remoteId)return;
+  trashInFlight.value.add(item.id);
+  try{item.trashPath=(await trashOnLeither(item.remoteId)).trash_path}
+  catch(error){undo();throw error}
+  finally{trashInFlight.value.delete(item.id)}
+}
+async function trashItem(item:Item){const wasRemote=Boolean(item.remoteId),moving=trashOne(item);selected.value=null;menuId.value=null;notify(t("{0} moved to Trash{1}.", item.name, wasRemote?t(" on LifeDrive"):t(" locally")));try{await moving}catch{notify(t("The item could not be moved to Trash on LifeDrive."))}}
+async function trashSelected(){
+  const chosen=[...selectedItems.value];if(!chosen.length)return;
+  const moving=Promise.allSettled(chosen.map(trashOne)),plural=chosen.length===1?"":"s";
+  clearSelection();notify(t("{0} of {1} item{2} moved to Trash.", chosen.length, chosen.length, plural));
+  // Whatever the node refused is back in its folder by now; say so only then.
+  const failed=(await moving).filter(result=>result.status==="rejected").length;
+  if(failed)notify(t("{0} of {1} item{2} moved to Trash.", chosen.length-failed, chosen.length, plural));
+}
 async function restore(item:Item){
   const wasRemote=Boolean(item.remoteId&&item.trashPath),originalParentPath=item.remoteId?.slice(0,item.remoteId.lastIndexOf("/"))||"/",parent=items.value.find(i=>!i.trashedAt&&i.kind==="folder"&&(i.id===item.originalParentId||i.remoteId===originalParentPath))??null;
   try{if(item.remoteId&&item.trashPath){const result=await restoreOnLeither(item.trashPath,parent?folderPath(parent):originalParentPath,item.name);replaceRemotePrefix(item.remoteId,result.destination_path)}for(const candidate of items.value)if(descendants(item.id).has(candidate.id))candidate.trashedAt=null;item.parentId=parent?.id??(originalParentPath==="/"?null:originalParentPath);item.trashPath=undefined;item.modified=t("Restored just now");item.modifiedAt=Date.now();notify(`${item.name} restored${wasRemote?t(" on LifeDrive"):t(" locally")}.`)}
   catch{notify(t("The item could not be restored on LifeDrive."))}
 }
-async function purge(ids:Set<string>){const gone=items.value.filter(i=>ids.has(i.id)),remaining=items.value.filter(i=>!ids.has(i.id));items.value=remaining;const used=new Set(remaining.map(i=>i.blobId).filter(Boolean));for(const id of new Set(gone.map(i=>i.blobId).filter(Boolean) as string[]))if(!used.has(id))await deleteFileBlob(id)}
-async function deleteForever(item:Item){if(!confirm(t("Permanently delete “{0}”? This cannot be undone.", item.name)))return;try{if(item.trashPath)await purgeOnLeither(item.trashPath);await purge(descendants(item.id));notify(t("{0} permanently removed from LifeDrive.", item.name))}catch{notify(t("Permanent deletion failed; the item remains in Trash."))}}
-async function emptyTrash(){if(!trashItems.value.length||!confirm(t("Permanently remove every item in Trash?")))return;const roots=[...trashItems.value],total=roots.length;let completed=0;for(const item of roots){try{if(item.trashPath)await purgeOnLeither(item.trashPath);await purge(descendants(item.id));completed++}catch{}}notify(completed===total?t("Trash emptied."):t("{0} of {1} Trash items permanently removed.", completed, total))}
+async function releaseBlobs(gone:Item[]){const used=new Set(items.value.map(i=>i.blobId).filter(Boolean));for(const id of new Set(gone.map(i=>i.blobId).filter(Boolean) as string[]))if(!used.has(id))await deleteFileBlob(id)}
+async function purge(ids:Set<string>){const gone=items.value.filter(i=>ids.has(i.id));items.value=items.value.filter(i=>!ids.has(i.id));await releaseBlobs(gone)}
+// The row leaves before the first await, and a listing already on its way must not bring it
+// back. The browser's own copy goes only once the node has agreed; a refusal returns the row.
+async function purgeOne(item:Item){
+  const ids=descendants(item.id),gone=items.value.filter(i=>ids.has(i.id));
+  trashListingRun++;items.value=items.value.filter(i=>!ids.has(i.id));
+  try{if(item.trashPath)await purgeOnLeither(item.trashPath)}
+  catch(error){items.value.push(...gone);throw error}
+  await releaseBlobs(gone);
+}
+async function deleteForever(item:Item){if(!confirm(t("Permanently delete “{0}”? This cannot be undone.", item.name)))return;try{await purgeOne(item);notify(t("{0} permanently removed from LifeDrive.", item.name))}catch{notify(t("Permanent deletion failed; the item remains in Trash."))}}
+async function emptyTrash(){if(!trashItems.value.length||!confirm(t("Permanently remove every item in Trash?")))return;const roots=[...trashItems.value],total=roots.length;const completed=(await Promise.allSettled(roots.map(purgeOne))).filter(result=>result.status==="fulfilled").length;notify(completed===total?t("Trash emptied."):t("{0} of {1} Trash items permanently removed.", completed, total))}
 function localDateTime(time:number){const date=new Date(time),offset=date.getTimezoneOffset()*60000;return new Date(time-offset).toISOString().slice(0,16)}
 function randomIndex(length:number){const limit=Math.floor(256/length)*length,bytes=new Uint8Array(1);do{crypto.getRandomValues(bytes)}while(bytes[0]>=limit);return bytes[0]%length}
 function generateSharePassword(){
@@ -1596,7 +1653,7 @@ async function loadSynced(){
     if(run!==syncedRun)return;
     syncedFolders.value=listing.objects;backupTrash.value=trash;
     // A trashed item is read at its trash path, never whatever now holds its old name.
-    void loadSyncedThumbnails(run,trash.map(object=>({...object,path:object.trash_path??object.path})));
+    void loadSyncedThumbnails(trash.map(object=>({...object,path:object.trash_path??object.path})),()=>run===syncedRun);
     if(listing.truncated)notify(t("Some backup folders could not be listed."),6500);
   }catch{if(run===syncedRun)syncedError.value=t("Your backups could not be loaded from LifeDrive.")}
   finally{if(run===syncedRun)syncedLoading.value=false}
@@ -1610,18 +1667,24 @@ async function openSynced(path:string,title=syncedTitle.value){
     if(run!==syncedRun||syncedPath.value!==path)return;
     syncedObjects.value=listing.objects.filter(object=>remoteParentPath(object.path)===path)
       .sort((a,b)=>Number(b.kind==="folder")-Number(a.kind==="folder")||a.display_name.localeCompare(b.display_name));
-    void loadSyncedThumbnails(run);
     if(listing.truncated)notify(t("This backup folder listing is incomplete because the node’s listing limit was reached."),6500);
   }catch{if(run===syncedRun)syncedError.value=t("This backup folder could not be loaded.")}
   finally{if(run===syncedRun)syncedListing.value=false}
 }
 // Photos and videos use the same node-generated derivatives as Files.
-async function loadSyncedThumbnails(run:number,objects=syncedObjects.value){
+async function loadSyncedThumbnails(objects:RemoteObject[],current:()=>boolean){
   await awaitCovers(objects.filter(object=>!syncedThumbs.value[object.path]&&["image","video"].includes(remoteMediaKind(object))),
     object=>fileThumbnail(object,"backups"),(object,url)=>{
       if(completedImages.has(thumbnailKey(object,"backups"))){releaseObjectUrl(url);return}
       syncedThumbs.value[object.path]=url;
-    },()=>run===syncedRun);
+    },current);
+}
+// The page of a backup folder now on screen, in its display order. Only these covers are
+// asked for, as in Files: a folder can hold thousands of files, and asking for all of them
+// made the node work through the folder in name order while the page shown waited its turn.
+function showSyncedPage(objects:RemoteObject[]){
+  const run=++syncedPageRun;
+  void loadSyncedThumbnails(objects,()=>run===syncedPageRun);
 }
 // A backup's cover, to show the moment its preview opens.
 function backupPoster(object:RemoteObject|null){return object&&["image","video"].includes(remoteMediaKind(object))?syncedThumbs.value[object.path]??"":""}
@@ -1878,8 +1941,8 @@ provide("lifedrive-app", {
   sharePasswordEnabled, shareSettingsValid, shareTitle, sharesLoading, shortDate, showSyncedApps, signOutOwner,
   sortAscending, sortBy, storageBusy, storageError, storageLimitGb, storageRestartRequired, storageSaving,
   storageSettings, storageUsagePercent, syncedApps, syncedBusy, syncedDeviceName, syncedError, syncedFolders,
-  syncedListing, syncedLoading, syncedObjects, syncedParent, syncedPath, syncedTab, syncedThumbs, syncedTitle, t,
-  thumbnailUrls, toggleSharePassword, trashBackup, trashFromPreview, trashItems, updateManifest, upload,
+  syncedListing, syncedLoading, syncedObjects, syncedParent, syncedPath, syncedTab, syncedThumbs, syncedTitle, showSyncedPage, t,
+  thumbnailUrls, toggleSharePassword, trashBackup, trashFromPreview, trashInFlight, trashItems, trashThumbs, trashViewMode, updateManifest, upload,
   uploadRunning, usedBytes, videoLoading, viewMode,
 });
 </script>

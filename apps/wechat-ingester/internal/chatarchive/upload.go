@@ -192,13 +192,13 @@ func Upload(c *lifedrive.Client, dir string, m *Manifest, tagsPath string) (Uplo
 			files = append(files, f)
 		}
 	}
-	type sent struct{ target, tag, replaced string }
+	type sent struct{ target, tag, id string }
 	var uploaded []sent
 	for _, f := range files {
 		target := path.Join(root, f.Path)
-		cid, present := existing[target]
+		_, present := existing[target]
 		if !present && tags[target] == f.Tag {
-			cid, present, err = acceptedObject(c, target)
+			_, present, err = acceptedObject(c, target)
 			if err != nil {
 				return res, err
 			}
@@ -207,14 +207,22 @@ func Upload(c *lifedrive.Client, dir string, m *Manifest, tagsPath string) (Uplo
 			res.Unchanged++
 			continue
 		}
+		// The listing shows the committed row even while a newer version waits
+		// to commit. Replacing against it would queue a second replacement of
+		// the same version, and only the first of those can ever commit.
+		expected, err := committedVersion(c, target)
+		if err != nil {
+			return res, err
+		}
 		data, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(f.Path)))
 		if err != nil {
 			return res, err
 		}
-		if err := uploadFile(c, target, data, cid); err != nil {
+		id, err := uploadFile(c, target, data, expected)
+		if err != nil {
 			return res, fmt.Errorf("upload %s: %w", f.Path, err)
 		}
-		uploaded = append(uploaded, sent{target, f.Tag, cid})
+		uploaded = append(uploaded, sent{target, f.Tag, id})
 		res.Uploaded++
 	}
 	if res.Uploaded > 0 {
@@ -228,9 +236,9 @@ func Upload(c *lifedrive.Client, dir string, m *Manifest, tagsPath string) (Uplo
 	// Returning before the commit let the next run replace the same file
 	// against the old version: the node rejected it as a conflict, silently,
 	// and the index stayed days old on every phone. A file counts as stored,
-	// and its tag is recorded, only once the node holds the new version.
+	// and its tag is recorded, only once the node reports this upload committed.
 	for _, u := range uploaded {
-		if err := waitCommitted(c, u.target, u.replaced); err != nil {
+		if err := waitCommitted(c, u.target, u.id); err != nil {
 			return res, err
 		}
 		tags[u.target] = u.tag
@@ -241,32 +249,47 @@ func Upload(c *lifedrive.Client, dir string, m *Manifest, tagsPath string) (Uplo
 	return res, nil
 }
 
-// waitCommitted returns once target is committed with a version other than
-// replaced. The node reports a rejected replacement only by keeping the old
-// committed version, so that is reported as a failure here.
-func waitCommitted(c *lifedrive.Client, target, replaced string) error {
+// committedVersion waits for any accepted version of target to settle, then
+// returns the catalog's content ID for it, or "" when the catalog has no such
+// file. It polls a read because upload_complete is a journaled write.
+func committedVersion(c *lifedrive.Client, target string) (string, error) {
 	deadline := time.Now().Add(15 * time.Minute)
 	for {
 		row, err := c.Backup("file_get_info", map[string]string{"path": target}, nil)
-		if err != nil && !strings.HasSuffix(err.Error(), ": lifedrive.file.not_found") {
-			return fmt.Errorf("confirm %s: %w", path.Base(target), err)
-		}
-		switch state, _ := row["storage_state"].(string); {
-		case err != nil:
-			return fmt.Errorf("node did not store %s", path.Base(target))
-		case state == "failed":
-			return fmt.Errorf("node reports a failed save of %s", path.Base(target))
-		case state == "committed":
-			if cid, _ := row["content_id"].(string); cid == "" || cid == replaced {
-				return fmt.Errorf("node kept the previous version of %s; its replacement was rejected", path.Base(target))
+		if err != nil {
+			if strings.HasSuffix(err.Error(), ": lifedrive.file.not_found") {
+				return "", nil
 			}
-			return nil
+			return "", fmt.Errorf("confirm %s: %w", path.Base(target), err)
+		}
+		if state, _ := row["storage_state"].(string); state != "staged" {
+			cid, _ := row["content_id"].(string)
+			return cid, nil
 		}
 		if time.Now().After(deadline) {
-			return fmt.Errorf("node has not committed %s after 15 minutes", path.Base(target))
+			return "", fmt.Errorf("node has not committed %s after 15 minutes", path.Base(target))
 		}
 		time.Sleep(time.Second)
 	}
+}
+
+// waitCommitted returns once upload id is committed. The node answers for the
+// upload itself. What the path holds cannot show that: packs are sealed once,
+// so a resend after a lost confirmation is the same CID and is not a rejection,
+// and a rejected replacement can leave some third version there, which is not
+// a success.
+func waitCommitted(c *lifedrive.Client, target, id string) error {
+	if _, err := committedVersion(c, target); err != nil {
+		return err
+	}
+	done, err := c.Backup("upload_complete", map[string]string{"upload_id": id, "defer_conversion": "1"}, nil)
+	if err != nil {
+		return fmt.Errorf("confirm %s: %w", path.Base(target), err)
+	}
+	if state, _ := done["storage_state"].(string); state != "committed" {
+		return fmt.Errorf("node reports %s as %q, not committed", path.Base(target), state)
+	}
+	return nil
 }
 
 // Exact-path reads also see durable accepted ingress whose new parent folders
@@ -333,20 +356,22 @@ func listCIDsOnce(c *lifedrive.Client, root string) (map[string]string, error) {
 	}
 }
 
-func uploadFile(c *lifedrive.Client, target string, data []byte, expected string) error {
+// uploadFile hands data to the node and returns the upload's ID, which later
+// asks the node what became of it.
+func uploadFile(c *lifedrive.Client, target string, data []byte, expected string) (string, error) {
 	token := make([]byte, 16)
 	if _, err := rand.Read(token); err != nil {
-		return err
+		return "", err
 	}
 	size := fmt.Sprint(len(data))
 	begun, err := c.Backup("upload_begin", map[string]string{"parent_path": path.Dir(target), "name": path.Base(target),
 		"size": size, "upload_token": hex.EncodeToString(token), "expected_content_id": expected, "node_staging": "1", "chat_revision": fmt.Sprint(c.ChatRevision)}, nil)
 	if err != nil {
-		return err
+		return "", err
 	}
 	id, _ := begun["upload_id"].(string)
 	if id == "" {
-		return fmt.Errorf("upload_begin returned no upload_id")
+		return "", fmt.Errorf("upload_begin returned no upload_id")
 	}
 	offset := 0
 	if n, ok := begun["next_offset"].(float64); ok {
@@ -357,16 +382,16 @@ func uploadFile(c *lifedrive.Client, target string, data []byte, expected string
 		written, err := c.Backup("upload_write", map[string]string{"upload_id": id, "offset": fmt.Sprint(offset),
 			"finish_upload": map[bool]string{true: "1", false: "0"}[end == len(data)], "kind": "file", "defer_conversion": "1"}, data[offset:end])
 		if err != nil {
-			return err
+			return "", err
 		}
 		next, _ := written["next_offset"].(float64)
 		if int(next) <= offset {
-			return fmt.Errorf("upload_write did not advance (offset %d)", offset)
+			return "", fmt.Errorf("upload_write did not advance (offset %d)", offset)
 		}
 		offset = int(next)
 		if offset == len(data) {
 			if state, _ := written["storage_state"].(string); state == "staged" || state == "committed" {
-				return nil
+				return id, nil
 			}
 		}
 	}
@@ -375,10 +400,10 @@ func uploadFile(c *lifedrive.Client, target string, data []byte, expected string
 			"target_path": str(begun["target_path"]), "size": size, "mime_type": "application/octet-stream", "kind": "file",
 			"expected_content_id": expected, "defer_finalize": "1", "defer_conversion": "1"}, nil)
 		if err != nil {
-			return err
+			return "", err
 		}
 		if done["state"] != "finalizing" {
-			return nil
+			return id, nil
 		}
 		time.Sleep(500 * time.Millisecond)
 	}

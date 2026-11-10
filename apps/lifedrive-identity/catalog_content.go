@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -14,10 +15,15 @@ import (
 // content by CID with byte ranges. Authorization happens before this call:
 // the caller has resolved the CID from the user's own catalog.
 func (rt *runtime) readContent(cid string, start int64, count int64) ([]byte, error) {
+	return rt.readContentContext(context.Background(), cid, start, count)
+}
+
+// readContentContext is readContent stopped early when ctx ends.
+func (rt *runtime) readContentContext(ctx context.Context, cid string, start int64, count int64) ([]byte, error) {
 	if !validSharedCID(cid) || start < 0 || count <= 0 {
 		return nil, errors.New("invalid content range")
 	}
-	req, err := http.NewRequest("GET", localLeitherOrigin+"/ipfs/"+cid, nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", localLeitherOrigin+"/ipfs/"+cid, nil)
 	if err != nil {
 		return nil, err
 	}

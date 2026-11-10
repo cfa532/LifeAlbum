@@ -23,6 +23,9 @@ export function supportedLanguage(tag: string): AppLanguage | undefined {
 }
 function initialLanguage(): AppLanguage {
   try { const saved = localStorage.getItem("ledrive.language"); if (saved && isAppLanguage(saved)) return saved; } catch {}
+  // The Mainland entry defaults to Simplified Chinese, like the lepan.org.cn site;
+  // an explicit choice in the language selector still wins and is remembered.
+  if (window.location.hostname === "drive.lepan.org.cn") return "zh-Hans";
   for (const tag of navigator.languages ?? [navigator.language]) { const locale = supportedLanguage(tag); if (locale) return locale; }
   return "en";
 }

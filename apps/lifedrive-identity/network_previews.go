@@ -65,12 +65,10 @@ func coverRow(state coverState) map[string]any {
 	}
 }
 
-// queueNetworkCover reports one file's cover state. A cover already queued
-// records this ask, which can move it forward; one neither cached, queued,
-// running nor backing off after a failure is queued.
+// queueNetworkCover reports one file's cover state. Cached covers answer here,
+// and the rest go through the one queue every source shares.
 func (s *service) queueNetworkCover(n networkDrive, password, filePath, version string, ask coverAsk) coverState {
 	thumbs := s.runtime.thumbnails()
-	retryPace := coverRetryPace(ask.lane)
 	key := networkThumbnailKey(n.UserID, n.ID, filePath, version)
 	if data, ok := thumbs.cached(key); ok {
 		return coverState{status: "ready", data: data}
@@ -80,36 +78,14 @@ func (s *service) queueNetworkCover(n networkDrive, password, filePath, version 
 	if err != nil || remote == "." || version == "" || format == "" || !thumbs.canMake(format, image) {
 		return coverState{status: "unavailable"}
 	}
-	thumbs.mu.Lock()
-	defer thumbs.mu.Unlock()
-	now := time.Now()
-	if claim := thumbs.network[key]; claim != nil {
-		thumbs.wantNetworkCover(claim, ask, now)
-		return coverState{status: "pending", retryAfter: retryPace}
-	}
-	if retry, exists := thumbs.active[key]; exists {
-		if retry.IsZero() {
-			return coverState{status: "pending", retryAfter: retryPace}
-		}
-		if time.Now().Before(retry) {
-			return coverState{status: "unavailable", retryAfter: int(time.Until(retry).Seconds()) + 1}
-		}
-		delete(thumbs.active, key)
-	}
-	for old, retry := range thumbs.active {
-		if !retry.IsZero() && time.Now().After(retry) {
-			delete(thumbs.active, old)
-		}
-	}
-	if ask.lane == laneListing && len(thumbs.network) >= coverListingMax {
-		if thumbs.pruneNetworkCovers(now); len(thumbs.network) >= coverListingMax {
-			return coverState{status: "pending", retryAfter: retryPace}
-		}
-	}
-	if len(thumbs.active)+len(thumbs.network) >= 1024 {
-		return coverState{status: "unavailable", retryAfter: 60}
-	}
-	job := posterJob{key: key, format: format, image: image,
+	return thumbs.claimCover(key, ask, func() posterJob {
+		return s.networkCoverJob(thumbs, n, password, remote, version, key, format, image)
+	})
+}
+
+// networkCoverJob is one queued shared-drive cover.
+func (s *service) networkCoverJob(thumbs *posterCache, n networkDrive, password, remote, version, key, format string, image bool) posterJob {
+	return posterJob{key: key, format: format, image: image,
 		generate: func() ([]byte, int64, error) {
 			return s.generateNetworkThumbnail(thumbs, n, password, remote, version, format, image)
 		},
@@ -126,11 +102,6 @@ func (s *service) queueNetworkCover(n networkDrive, password, filePath, version 
 			return thumbs.save(key, data)
 		},
 	}
-	claim := &coverClaim{job: job}
-	thumbs.wantNetworkCover(claim, ask, now)
-	thumbs.network[key] = claim
-	thumbs.wakeNetwork()
-	return coverState{status: "pending", retryAfter: retryPace}
 }
 
 // warmNetworkPreviews queues covers for a whole folder listing, in listing

@@ -100,11 +100,11 @@ func WriteStatus(c *lifedrive.Client, app string, s Status) error {
 		return err
 	}
 	target := statusPath(app)
-	cid := ""
-	if existing, err := listCIDs(c, path.Dir(target)); err == nil {
-		cid = existing[target]
+	expected, err := committedVersion(c, target)
+	if err != nil {
+		return err
 	}
-	if err := uploadFile(c, target, data, cid); err != nil {
+	if _, err := uploadFile(c, target, data, expected); err != nil {
 		return err
 	}
 	_, err = c.Backup("backups.commit", nil, nil)

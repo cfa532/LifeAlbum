@@ -6,7 +6,7 @@
 .help-guide details{margin:14px 0;padding:18px 22px;background:#fff;border:1px solid #d9e1d7;border-radius:14px}
 .help-guide summary{cursor:pointer;font-weight:600}
 .help-guide details[open] summary{margin-bottom:12px}
-.help-guide pre{max-width:100%;overflow-x:auto;padding:16px;border-radius:10px;background:#eef1ea;font-size:14px;line-height:1.6}
+.help-guide pre{max-width:100%;overflow-x:auto;padding:16px;border-radius:10px;background:#eef1ea;font-size:18px;line-height:1.6}
 .help-guide a:focus-visible,.help-guide summary:focus-visible{outline:3px solid #dd774a;outline-offset:4px}
 @media(max-width:650px){.help-guide .card{padding:20px}.help-guide details{padding:16px}.help-guide section{margin-top:36px}}
 /* Homepage: warm paper, restrained type, and a quiet illustration of a personal drive. */
@@ -141,7 +141,7 @@
 .guide .store-links .button:hover{background:#193c32}
 .guide .store-links .button-quiet{background:#fffefa;color:#284f40;border:1px solid #cfdacb}
 .guide .store-links .button-quiet:hover{background:#eaf0e3}
-.guide pre{margin:0;padding:12px 14px;border-radius:9px;background:#eef1ea;font-size:13.5px;overflow-x:auto}
+.guide pre{margin:0;padding:12px 14px;border-radius:9px;background:#eef1ea;font-size:18px;overflow-x:auto}
 .guide code{font-size:.92em}
 .guide details{max-width:700px;margin:8px 0;padding:0 18px;background:#fffefa;border:1px solid #e3e7dc;border-radius:11px}
 .guide details summary{padding:12px 0;font-weight:600;font-size:15px;cursor:pointer;color:#2f5545}

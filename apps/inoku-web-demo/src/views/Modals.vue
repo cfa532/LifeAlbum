@@ -6,9 +6,10 @@ import { inject } from "vue";
 import AvatarCropper from "../AvatarCropper.vue";
 import VideoLoadingSpinner from "../VideoLoadingSpinner.vue";
 import MediaDownloadProgress from "../MediaDownloadProgress.vue";
+import ZoomableImage from "../ZoomableImage.vue";
 import { Info, Download, MoreHorizontal, Link2, Move, Copy, Trash2, X, RefreshCw, FileVideo, FileIcon, FileAudio, ArrowLeft, ArrowRight, Upload, Check, ShieldCheck, Camera } from "lucide-vue-next";
 export default {
-  components: { MediaDownloadProgress, AvatarCropper, Info, Download, MoreHorizontal, Link2, Move, Copy, Trash2, X, RefreshCw, FileVideo, FileIcon, FileAudio, ArrowLeft, ArrowRight, Upload, Check, ShieldCheck, Camera },
+  components: { MediaDownloadProgress, AvatarCropper, ZoomableImage, Info, Download, MoreHorizontal, Link2, Move, Copy, Trash2, X, RefreshCw, FileVideo, FileIcon, FileAudio, ArrowLeft, ArrowRight, Upload, Check, ShieldCheck, Camera },
   setup: () => inject<Record<string, unknown>>("lifedrive-app")!,
 };
 </script>
@@ -20,7 +21,7 @@ export default {
         <div class="preview-stage">
           <div v-if="previewLoading&&!previewPoster(modalItem)" class="preview-placeholder"><template v-if="!mediaPreparing&&!videoLoading"><RefreshCw class="preview-spinner" :size="32"/><strong>{{ t("Opening preview…") }}</strong></template></div>
           <div v-else-if="previewError" class="preview-placeholder" role="alert"><FileVideo v-if="modalItem?.kind==='video'" :size="84"/><FileIcon v-else :size="84"/><h3>{{modalItem?.name}}</h3><p>{{previewError}}</p><button v-if="modalItem" class="preview-download" @click="openPreview(modalItem)"><RefreshCw :size="18"/>{{ t("Try again") }}</button><button v-if="modalItem" class="preview-download" @click="download(modalItem)"><Download :size="18"/>{{ t("Download file") }}</button></div>
-          <img v-else-if="modalItem?.kind==='image'&&(previewUrl||previewPoster(modalItem))" :key="`image:${previewRun}`" :data-preview-run="previewRun" class="preview-image" :src="previewUrl||previewPoster(modalItem)" :alt="modalItem.name"/>
+          <ZoomableImage v-else-if="modalItem?.kind==='image'&&(previewUrl||previewPoster(modalItem))" :key="`image:${previewRun}`" :data-preview-run="previewRun" class="preview-image" :src="previewUrl||previewPoster(modalItem)" :alt="modalItem.name"/>
           <!-- Native controls include a loading spinner; show them once our loading overlay clears. -->
           <video v-else-if="modalItem?.kind==='video'&&(previewUrl||previewPoster(modalItem))" :key="`video:${previewRun}`" :data-preview-run="previewRun" class="preview-video" :src="previewUrl||undefined" :poster="previewPoster(modalItem)||undefined" :controls="!videoLoading" autoplay @loadstart="videoLoading=true" @waiting="videoLoading=true" @playing="videoLoading=false" @canplay="videoLoading=false" @error="previewUrl&&mediaUnavailable($event)"></video>
           <div v-else-if="modalItem?.kind==='audio'&&previewUrl" class="preview-audio"><span :class="modalItem.accent"><FileAudio :size="54"/></span><h3>{{modalItem.name}}</h3><audio :src="previewUrl" controls autoplay></audio></div>
@@ -38,7 +39,7 @@ export default {
         <div class="preview-stage">
           <div v-if="previewError" class="preview-placeholder"><h3>{{backupPreview?.display_name}}</h3><p>{{previewError}}</p><button v-if="backupPreview" class="preview-download" @click="openBackupObject(backupPreview)"><RefreshCw :size="18"/>{{t("Try again")}}</button></div>
           <div v-else-if="!backupPreviewUrl&&!backupPoster(backupPreview)" class="preview-placeholder"><template v-if="!mediaPreparing&&!videoLoading"><RefreshCw class="preview-spinner" :size="32"/><strong>{{ t("Opening preview…") }}</strong></template></div>
-          <img v-else-if="backupPreview&&remoteMediaKind(backupPreview)==='image'" :key="`backup-image:${previewRun}`" :data-preview-run="previewRun" class="preview-image" :src="backupPreviewUrl||backupPoster(backupPreview)" :alt="backupPreview.display_name"/>
+          <ZoomableImage v-else-if="backupPreview&&remoteMediaKind(backupPreview)==='image'" :key="`backup-image:${previewRun}`" :data-preview-run="previewRun" class="preview-image" :src="backupPreviewUrl||backupPoster(backupPreview)" :alt="backupPreview.display_name"/>
           <video v-else-if="backupPreview&&remoteMediaKind(backupPreview)==='video'" :key="`backup-video:${previewRun}`" :data-preview-run="previewRun" class="preview-video" :src="backupPreviewUrl||undefined" :poster="backupPoster(backupPreview)||undefined" :controls="!videoLoading" autoplay @loadstart="videoLoading=true" @waiting="videoLoading=true" @playing="videoLoading=false" @canplay="videoLoading=false" @error="backupPreviewUrl&&mediaUnavailable($event)"></video>
           <div v-else-if="backupPreview&&remoteMediaKind(backupPreview)==='audio'" class="preview-audio"><span><FileAudio :size="54"/></span><h3>{{backupPreview.display_name}}</h3><audio :src="backupPreviewUrl" controls autoplay></audio></div>
           <iframe v-else-if="backupPreview&&remoteMediaKind(backupPreview)==='pdf'" class="preview-pdf" :src="backupPreviewUrl" :title="backupPreview.display_name"></iframe>

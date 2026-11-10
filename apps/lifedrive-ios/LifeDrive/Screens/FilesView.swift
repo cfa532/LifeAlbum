@@ -2151,7 +2151,8 @@ struct TrashView: View {
     @State private var viewerSelectionID: String?
     /// A viewer action that runs once the full-screen cover has closed.
     @State private var viewerAction: (() -> Void)?
-    @AppStorage("lifedrive.files.grid") private var gridView = true
+    /// Trash's own layout. It starts as the shared setting was, so nothing changes until it is used.
+    @AppStorage("lifedrive.trash.grid") private var gridView = UserDefaults.standard.object(forKey: "lifedrive.files.grid") as? Bool ?? true
 
     private var title: String { backups ? L("Backup Trash") : L("Files Trash") }
     private var area: DriveArea { backups ? .backup("/") : .files }

@@ -41,7 +41,7 @@ actor FileCache {
         }
         try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(),
                                                 withIntermediateDirectories: true)
-        let (downloaded, response) = try await NodeConnection.shared.request(node: nodeID, readOnly: true) {
+        let (downloaded, response) = try await NodeConnection.shared.request(node: nodeID, replayable: true) {
             let request = URLRequest(url: remote, cachePolicy: .reloadIgnoringLocalCacheData)
             let session = HouseholdStore.transport(for: remote)
             if let progress {
@@ -126,7 +126,7 @@ actor FileCache {
                 throw HouseholdError(L("LifeDrive could not find this file on your node."))
             }
             try Task.checkCancellation()
-            let (downloaded, response) = try await NodeConnection.shared.request(node: client.reachabilityNodeID, readOnly: true) {
+            let (downloaded, response) = try await NodeConnection.shared.request(node: client.reachabilityNodeID, replayable: true) {
                 try await HouseholdStore.transport(for: remote).download(for: URLRequest(url: remote, cachePolicy: .reloadIgnoringLocalCacheData))
             }
             defer { try? FileManager.default.removeItem(at: downloaded) }

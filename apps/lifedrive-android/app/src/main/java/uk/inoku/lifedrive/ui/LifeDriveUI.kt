@@ -607,6 +607,8 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
     val gridState = rememberLazyGridState()
     val listState = rememberLazyListState()
     var deleted by rememberSaveable(initialTrash) { mutableStateOf(initialTrash) }
+    // Trash keeps its own layout, so changing it leaves Files as it was.
+    val showGrid = if (deleted) model.trashGrid else model.grid
     var menu by remember { mutableStateOf(false) }; var sortMenu by remember { mutableStateOf(false) }
     var searchDialog by remember { mutableStateOf(false) }; var query by rememberSaveable { mutableStateOf("") }
     var contentMatches by remember { mutableStateOf<Set<String>>(emptySet()) }; var searching by remember { mutableStateOf(false) }; var skipped by remember { mutableIntStateOf(0) }
@@ -656,15 +658,15 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
         else deleted || item.parent == path
     }.sortedWith(Comparator { a, b -> model.compareFiles(a, b, fileSort) })
     val viewerTarget = model.mediaPreview?.let { it.items.getOrNull(it.page)?.id } ?: model.mediaReturnTarget
-    LaunchedEffect(viewerTarget, visible.map { it.id }, model.grid, model.mediaPreview == null) {
+    LaunchedEffect(viewerTarget, visible.map { it.id }, showGrid, model.mediaPreview == null) {
         val target = viewerTarget ?: return@LaunchedEffect
         // Network drives occupy the first slots of the list.
         val index = visible.indexOfFirst { it.id == target }.let { if (it >= 0) it + homeDrives.size else it }
         if (index >= 0) {
-            val alreadyVisible = if (model.grid) gridState.layoutInfo.visibleItemsInfo.any { it.index == index }
+            val alreadyVisible = if (showGrid) gridState.layoutInfo.visibleItemsInfo.any { it.index == index }
             else listState.layoutInfo.visibleItemsInfo.any { it.index == index }
             if (!alreadyVisible) {
-                if (model.grid) gridState.animateScrollToItem(index)
+                if (showGrid) gridState.animateScrollToItem(index)
                 else listState.animateScrollToItem(index)
             }
         }
@@ -722,7 +724,7 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
                                 // A deliberate reorder keeps the viewport's index and offset,
                                 // overriding key-based anchoring for this remeasure only.
                                 // Normal listing refreshes still follow stable file keys.
-                                if (model.grid) gridState.requestScrollToItem(gridState.firstVisibleItemIndex, gridState.firstVisibleItemScrollOffset)
+                                if (showGrid) gridState.requestScrollToItem(gridState.firstVisibleItemIndex, gridState.firstVisibleItemScrollOffset)
                                 else listState.requestScrollToItem(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
                                 model.chooseFileSort(path, area, deleted, sort)
                                 sortMenu = false
@@ -740,9 +742,9 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
                     DropdownMenuItem(text = { Text(L("Sort")) }, leadingIcon = { Icon(Icons.AutoMirrored.Outlined.Sort, null) },
                         trailingIcon = { Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null) }, onClick = { menu = false; sortMenu = true })
                     HorizontalDivider()
-                    DropdownMenuItem(text = { Text(if (model.grid) L("List view") else L("Grid view")) },
-                        leadingIcon = { Icon(if (model.grid) Icons.AutoMirrored.Outlined.List else Icons.Outlined.GridView, null) },
-                        onClick = { model.grid = !model.grid; model.setDisplay(); menu = false })
+                    DropdownMenuItem(text = { Text(if (showGrid) L("List view") else L("Grid view")) },
+                        leadingIcon = { Icon(if (showGrid) Icons.AutoMirrored.Outlined.List else Icons.Outlined.GridView, null) },
+                        onClick = { if (deleted) model.trashGrid = !model.trashGrid else model.grid = !model.grid; model.setDisplay(); menu = false })
                     DropdownMenuItem(text = { Text(L("Select")) }, leadingIcon = { Icon(Icons.Outlined.CheckBox, null) }, enabled = visible.isNotEmpty(), onClick = { selecting = true; menu = false })
                     if (!deleted && area == "files") {
                         HorizontalDivider()
@@ -775,7 +777,7 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
             val choose: (DriveObject, String) -> Unit = { item, choice -> selected = item; action = choice }
             // Covers fill their column. A fixed 104 dp cover (the iOS size) left two
             // columns with wide gutters on 360 dp phones, where three did not fit.
-            if (model.grid) {
+            if (showGrid) {
                 val state = gridState
                 NeighborCovers(model, visible) { state.layoutInfo.visibleItemsInfo.map { it.index - homeDrives.size }.filter { it >= 0 } }
                 FileBrowserGrid(state, Modifier.weight(1f)) {

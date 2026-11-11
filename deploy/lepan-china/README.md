@@ -84,6 +84,17 @@ were preserved.
 
 ## Deployment record
 
+2026-11-11: published release `20261111-134250-forwarding`, built from source
+commit `80a58d1`, matching lepan.org Worker version `a7781d29`. Support gains the
+optional step 5 for port forwarding (home-only is fine and safer; open the
+Leither port on the router and forward it to the LePan server; port shown in
+设置 → 存储 → Leither 端口), Update LePan becomes its own topic, the firewall
+check moves to Troubleshooting, topics are reordered, and the homepage bullet
+matches. Upload excluded `.DS_Store`; every file's SHA-256 matched the build.
+Verified live: Chinese and English homepages and support pages, privacy, the
+download chooser, and the ICP footer. Previous release `20261110-222217-entity`
+kept for rollback.
+
 2026-11-10: published release `20261110-222217-entity`. Added the application
 operator/developer statement (应用运营方及应用研发方：方超（个人开发者）) to the
 privacy policy in all four site languages, required by the 应用宝 review

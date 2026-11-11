@@ -47,6 +47,37 @@ installed apps retain the older links until their next app update.
 
 ## Deployment record
 
+Redeployed on 2026-11-11 as Worker version
+`a7781d29-b7fb-4f4b-b1d5-eaba22faf130` (same temporary `npx wrangler@4`): step 5
+starts with "Open the Leither port…" and forwards to "the LePan server" (also on
+the homepage); support topics are ordered Add devices and people, Share and
+receive, Update LePan, Use your files, Privacy, Troubleshooting. All four
+languages, verified live.
+
+Redeployed on 2026-11-11 as Worker version
+`f248f5d4-aff6-43e4-ac75-2d153087dc9e` (same temporary `npx wrangler@4`): step 5
+and the homepage describe forwarding from outside in ("open the Leither port on
+your router and forward it to the LePan computer") without a firewall clause;
+Troubleshooting → Can't connect now covers the computer's firewall. All four
+languages, verified live.
+
+Redeployed on 2026-11-11 as Worker version
+`ba5bfcbb-410a-4014-9632-5c1c9924777a` (same temporary `npx wrangler@4`): the
+support topics now start with Update LePan and end with Troubleshooting, and
+step 5 is reworded with the forwarding instructions first, then the optional,
+home-only note. All four languages, verified live.
+
+Deployed on 2026-11-11 as Worker version
+`7519be3d-a239-490b-93cc-4bd5e55a6a27`, built with a temporary `npx wrangler@4`
+(the repository's `workerd` binary is still missing for this platform). The
+support page gains an optional step 5, "Use LePan away from home": without port
+forwarding LePan works on the home network only, which is fine and safer; to
+forward, the port is in Settings → Storage → Leither port. The "Use it away from
+home" topic is removed and "Update LePan" is its own topic, out of
+Troubleshooting. The homepage "Good to know" bullet says the same. All four
+languages. Verified live: homepages and support pages in every language, and the
+download route. The Mainland mirror and GitHub Pages were not touched.
+
 Deployed on 2026-11-10 as Worker version
 `ffb1f0da-2ac6-45ce-bf8f-670e4a687fe6`, built with a temporary `npx wrangler`
 because the repository's `workerd` binary is still missing for this platform.

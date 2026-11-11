@@ -71,6 +71,15 @@ func storageStatus(c *ctx, sid, configured string, configuredBytes uint64, resta
 		"usage_available": false, "restart_required": restartRequired,
 		"data_distribution": "private-local", "published": false, "provider_advertised": false,
 	}
+	// Where this node's Leither runs and the port it listens on. Settings shows
+	// them beside the limit so the owner knows which port to forward on the
+	// router: without forwarding, the node is reachable only on the LAN.
+	if root, err := leitherRootDirectory(); err == nil {
+		result["leither_root"] = root
+		if port, found, err := leitherServicePort(root); err == nil && found {
+			result["leither_port"] = port
+		}
+	}
 	if stat := readRepoStat(c, sid); stat != nil {
 		result["used_bytes"] = stat.RepoSize
 		result["object_count"] = stat.NumObjects
@@ -241,6 +250,37 @@ func leitherRootFile(relative string) (string, error) {
 		}
 	}
 	return "", fmt.Errorf("%s was not found beside the running service", relative)
+}
+
+// leitherServicePort reads the port Leither listens on from the SystemVars.json
+// in its root, the file the installer and the identity service read. found is
+// false when neither spelling of the file exists; no default is assumed.
+func leitherServicePort(root string) (int, bool, error) {
+	for _, name := range []string{"SystemVars.json", "systemvars.json"} {
+		data, err := os.ReadFile(joinUnixPath(root, name))
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return 0, true, err
+		}
+		var vars struct{ ServicePort json.RawMessage }
+		if err := json.Unmarshal(data, &vars); err != nil {
+			return 0, true, fmt.Errorf("invalid Leither system variables")
+		}
+		value := string(vars.ServicePort)
+		if len(value) > 0 && value[0] == '"' {
+			if err := json.Unmarshal(vars.ServicePort, &value); err != nil {
+				return 0, true, fmt.Errorf("invalid Leither service port")
+			}
+		}
+		port, err := strconv.Atoi(value)
+		if err != nil || port < 1 || port > 65535 {
+			return 0, true, fmt.Errorf("invalid Leither service port")
+		}
+		return port, true, nil
+	}
+	return 0, false, nil
 }
 
 func directoryName(path string) string {

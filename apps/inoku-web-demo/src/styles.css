@@ -2318,6 +2318,11 @@ h1 {
   background: color-mix(in srgb, var(--paper) 58%, var(--surface));
 }
 
+.leither-location dl { display: grid; gap: 10px; margin: 0; }
+.leither-location dl div { display: flex; align-items: baseline; justify-content: space-between; gap: 18px; }
+.leither-location dt { flex: 0 0 auto; color: var(--muted); font-size: 13px; }
+.leither-location dd { min-width: 0; margin: 0; font-size: 14px; font-weight: 650; text-align: right; overflow-wrap: anywhere; }
+
 .storage-limit-heading {
   display: flex;
   align-items: center;

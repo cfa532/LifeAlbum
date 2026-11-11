@@ -57,6 +57,14 @@ func (rt *runtime) storageStatus(sid, configured string, configuredBytes uint64,
 		"storage_max_gb":  configuredBytes / decimalGigabyte,
 		"usage_available": false, "restart_required": restartRequired,
 		"data_distribution": "private-local", "published": false, "provider_advertised": false,
+		// The root discoverLeither found from the running process at startup.
+		"leither_root": rt.cfg.LeitherRoot,
+	}
+	// Settings shows the port beside the limit so the owner knows which port to
+	// forward on the router: without forwarding, the node is reachable only on
+	// the LAN. Read like every other use of it, from Leither's own file.
+	if port, found, err := leitherServicePort(rt.cfg.LeitherRoot); err == nil && found {
+		result["leither_port"] = port
 	}
 	if stat := rt.readRepoStat(sid); stat != nil {
 		result["used_bytes"] = stat.RepoSize

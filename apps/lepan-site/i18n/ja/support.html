@@ -34,6 +34,7 @@
       <ol class="steps" start="3">
         <li><a href="#pair">パソコンのQRコードをスキャンして、スマートフォンを<strong>ペアリング</strong>。</a></li>
         <li><a href="#autosync"><strong>自動同期をオン</strong>にして、写真とフォルダをバックアップ。</a></li>
+        <li><a href="#away"><strong>任意：</strong>ポートを転送して、外出先でもLePanを使う。</a></li>
       </ol>
     </section>
   </div>
@@ -122,18 +123,18 @@
         <p>自動同期のスイッチをオフにします。すでにパソコンにあるコピーは残ります。</p>
       </details>
     </section>
+
+    <section class="step" id="away">
+      <h2><span class="step-no">5</span>外出先でLePanを使う <span class="tag">任意</span></h2>
+      <p>ルーターでLeitherのポートを開放し、LePanサーバーに転送します。ポートは<strong>設定 → ストレージ → Leitherポート</strong>で確認できます（初期値4800）。</p>
+      <p>この手順は任意です。行わない場合、LePanは自宅のネットワーク内でのみ利用でき、データをより安全に保てます。スマートフォンは自宅のネットワークに戻るとバックアップを再開します。</p>
+    </section>
   </section>
 
   <section class="stage" id="more">
     <p class="part-label">セットアップが終わったら</p>
     <h2 class="topics-title">必要なときに詳しく</h2>
     <div class="topics">
-      <details class="topic" id="files">
-        <summary><strong>ファイルを使う</strong><span>アップロード、整理、ネットワークドライブ</span></summary>
-        <p><strong>ファイル</strong>でドライブを見られます。上部のボタンで写真やファイルをアップロードし、<strong>⋯</strong> メニューで新しいフォルダやゴミ箱を開きます。項目を選択すると、移動、名前の変更、ダウンロードができます。</p>
-        <p>管理者は <strong>⋯ → 共有ドライブを追加</strong> から、NASの共有フォルダなどのネットワークドライブを追加できます。フォルダと並んで表示されます。</p>
-        <p>iPhoneでは<strong>設定 → AppleのファイルにLePanを表示</strong>をオンにすると、ほかのアプリからドライブを開けます。</p>
-      </details>
       <details class="topic" id="devices">
         <summary><strong>デバイスや家族を追加</strong><span>別のスマートフォン、ブラウザ、家族</span></summary>
         <p><strong>設定 → マイデバイス</strong>を開きます：</p>
@@ -148,24 +149,28 @@
         <p>ファイルやフォルダで<strong>共有</strong>を選ぶとリンクが作られます。<strong>共有と受け取り</strong>タブにリンクが一覧表示され、いつでも取り消せます。</p>
         <p>ファイルを集めたいときは、同じタブで受取リンクを作ります。リンクを開いた人は、あなたが選んだフォルダにアップロードできます。</p>
       </details>
-      <details class="topic" id="away">
-        <summary><strong>外出先で使う</strong><span>どこからでもパソコンにアクセス</span></summary>
-        <p>同じWi-Fiでは、デバイスは直接つながります。外出先から使うには、ルーターでLeitherのポート（初期値4800）を転送し、パソコンのファイアウォールで許可してください。</p>
-      </details>
-      <details class="topic" id="help">
-        <summary><strong>トラブルシューティング</strong><span>接続できない、スマートフォンの紛失、アップデート</span></summary>
-        <h3>接続できない</h3>
-        <p>パソコンの電源が入っていて、ネットにつながり、スリープしていないか確認します。まず同じWi-Fiで試し、スマートフォンでLePanにローカルネットワークへのアクセスを許可してください。</p>
-        <h3>スマートフォンの紛失・買い替え</h3>
-        <p>ペアリング済みの別のデバイスで<strong>設定 → マイデバイス</strong>を開き、新しいスマートフォンをペアリングしてから、なくしたものを削除します。ペアリング済みのデバイスを2台用意しておけば、締め出されることはありません。</p>
-        <h3>LePanをアップデート</h3>
+      <details class="topic" id="update">
+        <summary><strong>LePanをアップデート</strong><span>アプリとサーバー</span></summary>
         <p>アプリはストアからアップデートします。サーバーをアップデートするには、次を実行します：</p>
         <pre><code>npx --yes @inoku/lepan@latest --upgrade</code></pre>
         <p>ファイル、ユーザー、デバイスはそのまま残ります。</p>
       </details>
+      <details class="topic" id="files">
+        <summary><strong>ファイルを使う</strong><span>アップロード、整理、ネットワークドライブ</span></summary>
+        <p><strong>ファイル</strong>でドライブを見られます。上部のボタンで写真やファイルをアップロードし、<strong>⋯</strong> メニューで新しいフォルダやゴミ箱を開きます。項目を選択すると、移動、名前の変更、ダウンロードができます。</p>
+        <p>管理者は <strong>⋯ → 共有ドライブを追加</strong> から、NASの共有フォルダなどのネットワークドライブを追加できます。フォルダと並んで表示されます。</p>
+        <p>iPhoneでは<strong>設定 → AppleのファイルにLePanを表示</strong>をオンにすると、ほかのアプリからドライブを開けます。</p>
+      </details>
       <details class="topic" id="privacy">
         <summary><strong>プライバシーとデータの削除</strong><span>LePanが保存するものと、その削除方法</span></summary>
         <p><a href="privacy.html">プライバシーポリシー</a>をお読みいただくか、<a href="delete-data.html">データの削除</a>をご覧ください。</p>
+      </details>
+      <details class="topic" id="help">
+        <summary><strong>トラブルシューティング</strong><span>接続できない、スマートフォンの紛失</span></summary>
+        <h3>接続できない</h3>
+        <p>パソコンの電源が入っていて、ネットにつながり、スリープしていないか確認します。まず同じWi-Fiで試し、スマートフォンでLePanにローカルネットワークへのアクセスを許可してください。同じWi-Fiでも接続できない場合は、パソコンのファイアウォールがLeitherのポート（初期値4800）への着信接続を許可しているか確認してください。外出先からは、<a href="#away">手順5</a>を済ませた場合にのみ接続できます。</p>
+        <h3>スマートフォンの紛失・買い替え</h3>
+        <p>ペアリング済みの別のデバイスで<strong>設定 → マイデバイス</strong>を開き、新しいスマートフォンをペアリングしてから、なくしたものを削除します。ペアリング済みのデバイスを2台用意しておけば、締め出されることはありません。</p>
       </details>
     </div>
   </section>

@@ -8,6 +8,7 @@ struct SettingsView: View {
     @State private var filesBusy = true
     @State private var filesError: String?
     @State private var showingFilesInfo = false
+    @State private var showingPortInfo = false
     /// Renewed each time the page appears, so the form is rebuilt scrolled to
     /// the top -- large title included -- instead of where it was left.
     @State private var formID = UUID()
@@ -133,7 +134,28 @@ struct SettingsView: View {
                 }
                 // Same row and place as Android's Storage section.
                 if let port = model.storage?.leitherPort {
-                    LabeledContent(L("Leither port"), value: String(port))
+                    LabeledContent {
+                        Text(String(port))
+                    } label: {
+                        // The same info button as Show LifeDrive in Apple Files.
+                        HStack {
+                            Text(L("Leither port"))
+                            Button { showingPortInfo = true } label: {
+                                Image(systemName: "info.circle")
+                                    .font(.system(size: 16))
+                                    .foregroundStyle(Color.accentColor)
+                                    .frame(width: 28, height: 28)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(L("About {0}", L("Leither port")))
+                        }
+                    }
+                    .alert(L("Leither port"), isPresented: $showingPortInfo) {
+                        Button(L("OK"), role: .cancel) {}
+                    } message: {
+                        Text(L("Without port forwarding, LePan works only on your local network. That is fine, and it keeps your data safer. To reach LePan from outside your home, open TCP port {0} on your router and forward it to the LePan server.", String(port)))
+                    }
                 }
             } header: {
                 Text(L("Storage"))

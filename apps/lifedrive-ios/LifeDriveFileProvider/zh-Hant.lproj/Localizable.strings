@@ -1464,6 +1464,7 @@
 "Wi-Fi only" = "僅 Wi-Fi";
 "Windows PC" = "Windows 電腦";
 "Windows or Mac: Download setup package from" = "Windows 或 Mac：從以下網址下載安裝套件：";
+"Without port forwarding, LePan works only on your local network. That is fine, and it keeps your data safer. To reach LePan from outside your home, open TCP port {0} on your router and forward it to the LePan server." = "未設定連接埠轉送時，樂盤只能在區域網路內使用。這樣完全可以，而且資料更安全。如需在家用網路之外存取樂盤，請在路由器上開放 TCP 連接埠 {0}，並將其轉送到樂盤伺服器。";
 "XLS" = "XLS";
 "YOUR LIFEDRIVE" = "你的樂盤";
 "YOUR PROFILE" = "你的資料";

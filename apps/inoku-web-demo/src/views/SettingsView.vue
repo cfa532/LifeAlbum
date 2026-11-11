@@ -2,11 +2,12 @@
 // A view of the app, fetched when it is first shown. Its markup uses the app's own state, which
 // App.vue provides as one object: the setup result is unwrapped like <script setup> bindings, so
 // the template reads and writes the same refs and calls the same functions as before.
-import { inject } from "vue";
+import { inject, ref } from "vue";
 import { RefreshCw, Info, Check, ChevronRight, ShieldCheck, Wifi } from "lucide-vue-next";
 export default {
   components: { RefreshCw, Info, Check, ChevronRight, ShieldCheck, Wifi },
-  setup: () => inject<Record<string, unknown>>("lifedrive-app")!,
+  // portInfo is this view's own: whether the Leither port explanation is open.
+  setup: () => ({ ...inject<Record<string, unknown>>("lifedrive-app")!, portInfo: ref(false) }),
 };
 </script>
 
@@ -41,7 +42,8 @@ export default {
               <p v-if="storageError" class="capacity-error">{{storageError}}</p>
             </div>
             <div v-if="storageSettings?.leither_port" class="storage-limit-section leither-location">
-              <dl><div><dt>{{ t("Leither port") }}</dt><dd>{{storageSettings.leither_port}}</dd></div></dl>
+              <dl><div><dt>{{ t("Leither port") }}<button class="leither-info" :aria-label="t(&quot;About {0}&quot;, t(&quot;Leither port&quot;))" :aria-expanded="portInfo" @click="portInfo=!portInfo"><Info :size="16"/></button></dt><dd>{{storageSettings.leither_port}}</dd></div></dl>
+              <p v-if="portInfo" class="capacity-note">{{ t("Without port forwarding, LePan works only on your local network. That is fine, and it keeps your data safer. To reach LePan from outside your home, open TCP port {0} on your router and forward it to the LePan server.", storageSettings.leither_port) }}</p>
             </div>
             <div class="settings-technical-link"><button class="text-button" @click="modal='info'"><Info :size="16"/>{{ t("View technical details") }}<ChevronRight :size="15"/></button></div>
           </section>

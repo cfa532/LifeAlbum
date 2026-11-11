@@ -1623,5 +1623,6 @@
   "Search this chat": "搜尋此聊天",
   "No messages match “{0}”.": "沒有與「{0}」相符的訊息。",
   "Searching messages · {0} of {1} months checked": "正在搜尋訊息 · 已檢查 {0} / {1} 個月",
-  "Leither port": "Leither 連接埠"
+  "Leither port": "Leither 連接埠",
+  "Without port forwarding, LePan works only on your local network. That is fine, and it keeps your data safer. To reach LePan from outside your home, open TCP port {0} on your router and forward it to the LePan server.": "未設定連接埠轉送時，樂盤只能在區域網路內使用。這樣完全可以，而且資料更安全。如需在家用網路之外存取樂盤，請在路由器上開放 TCP 連接埠 {0}，並將其轉送到樂盤伺服器。"
 }

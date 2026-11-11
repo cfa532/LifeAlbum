@@ -1464,6 +1464,7 @@
 "Wi-Fi only" = "Wi-Fiのみ";
 "Windows PC" = "Windows PC";
 "Windows or Mac: Download setup package from" = "WindowsまたはMac：次のURLからセットアップパッケージをダウンロードします。";
+"Without port forwarding, LePan works only on your local network. That is fine, and it keeps your data safer. To reach LePan from outside your home, open TCP port {0} on your router and forward it to the LePan server." = "ポート転送をしない場合、LePanはローカルネットワーク内でのみ使えます。それで問題なく、データもより安全です。自宅のネットワークの外からLePanにアクセスするには、ルーターでTCPポート{0}を開放し、LePanサーバーに転送してください。";
 "XLS" = "XLS";
 "YOUR LIFEDRIVE" = "あなたのLePan";
 "YOUR PROFILE" = "プロフィール";

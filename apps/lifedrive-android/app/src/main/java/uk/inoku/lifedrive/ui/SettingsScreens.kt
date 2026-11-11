@@ -91,8 +91,12 @@ private fun siteUrl(path: String) =
                         if (model.storage.optBoolean("restart_required")) Note(L("Restart Leither to apply the new limit"), error = true)
                         // Same row and place as iOS's Storage section.
                         model.storage.optLong("leither_port").takeIf { it > 0 }?.let { port ->
+                            var showingPortHelp by remember { mutableStateOf(false) }
                             InsetDivider()
-                            SettingsListRow(L("Leither port"), port.toString())
+                            SettingsListRow(L("Leither port"), port.toString(), help = { showingPortHelp = true })
+                            if (showingPortHelp) AlertDialog(onDismissRequest = { showingPortHelp = false }, title = { Text(L("Leither port")) },
+                                text = { Text(L("Without port forwarding, LePan works only on your local network. That is fine, and it keeps your data safer. To reach LePan from outside your home, open TCP port {0} on your router and forward it to the LePan server.", port.toString())) },
+                                confirmButton = { TextButton(onClick = { showingPortHelp = false }) { Text(L("OK")) } })
                         }
                     }
                     if (identity.transport != "legacy") FilesIntegrationSettings(model)
@@ -157,7 +161,8 @@ private fun siteUrl(path: String) =
 /** Settings uses plain labels, trailing values and inset separators like the iOS form. */
 @Composable internal fun SettingsListRow(title: String, value: String = "", navigation: Boolean = false,
     accent: Boolean = false, destructive: Boolean = false, enabled: Boolean = true,
-    middleEllipsis: Boolean = false, onLongClick: (() -> Unit)? = null, icon: ImageVector? = null, action: (() -> Unit)? = null) {
+    middleEllipsis: Boolean = false, onLongClick: (() -> Unit)? = null, icon: ImageVector? = null,
+    help: (() -> Unit)? = null, action: (() -> Unit)? = null) {
     val titleColor = when {
         destructive -> MaterialTheme.colorScheme.error
         accent -> MaterialTheme.colorScheme.primary
@@ -172,7 +177,15 @@ private fun siteUrl(path: String) =
         .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         if (icon != null) Icon(icon, null, Modifier.size(24.dp), tint = titleColor)
-        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = titleColor)
+        if (help == null) Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = titleColor)
+        // The same info button as ToggleRow's, right after the title.
+        // Unweighted, so the title keeps its width and the value takes the rest.
+        else Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, color = titleColor)
+            Box(Modifier.padding(start = 4.dp).size(28.dp).clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = help), contentAlignment = Alignment.Center) {
+                Icon(Icons.Outlined.Info, L("About {0}", title), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+            }
+        }
         if (value.isNotEmpty()) {
             Text(value, Modifier.weight(1.4f), textAlign = TextAlign.End, style = MaterialTheme.typography.bodyLarge,
                 color = if (action != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,

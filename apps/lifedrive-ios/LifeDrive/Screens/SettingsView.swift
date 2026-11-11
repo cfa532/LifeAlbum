@@ -131,6 +131,18 @@ struct SettingsView: View {
                     Label(L("Restart Leither to apply the new limit"), systemImage: "exclamationmark.triangle")
                         .foregroundStyle(.orange)
                 }
+                // Same rows, order and note as Android's Storage section.
+                if let root = model.storage?.leitherRoot {
+                    LabeledContent(L("Leither folder"), value: root)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                if let port = model.storage?.leitherPort {
+                    LabeledContent(L("Leither port"), value: String(port))
+                    Text(L("Without port forwarding, LePan works only on your local network. That is fine, and it keeps your data safer. To reach LePan from outside your home, open TCP port {0} on your router and forward it to the LePan server.", String(port)))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
             } header: {
                 Text(L("Storage"))
             }

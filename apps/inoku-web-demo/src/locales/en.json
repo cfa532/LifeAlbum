@@ -1622,5 +1622,8 @@
   "Me": "Me",
   "Search this chat": "Search this chat",
   "No messages match “{0}”.": "No messages match “{0}”.",
-  "Searching messages · {0} of {1} months checked": "Searching messages · {0} of {1} months checked"
+  "Searching messages · {0} of {1} months checked": "Searching messages · {0} of {1} months checked",
+  "Leither folder": "Leither folder",
+  "Leither port": "Leither port",
+  "Without port forwarding, LePan works only on your local network. That is fine, and it keeps your data safer. To reach LePan from outside your home, open TCP port {0} on your router and forward it to the LePan server.": "Without port forwarding, LeDrive works only on your local network. That is fine, and it keeps your data safer. To reach LeDrive from outside your home, open TCP port {0} on your router and forward it to the LeDrive server."
 }

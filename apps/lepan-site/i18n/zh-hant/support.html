@@ -34,6 +34,7 @@
       <ol class="steps" start="3">
         <li><a href="#pair"><strong>配對：</strong>用手機掃描電腦上顯示的 QR Code。</a></li>
         <li><a href="#autosync"><strong>開啟自動同步，</strong>備份照片和資料夾。</a></li>
+        <li><a href="#away"><strong>選用：</strong>轉送連接埠，在外面也能使用樂盤。</a></li>
       </ol>
     </section>
   </div>
@@ -122,18 +123,18 @@
         <p>關閉自動同步中的開關即可。已經儲存到電腦上的副本會保留。</p>
       </details>
     </section>
+
+    <section class="step" id="away">
+      <h2><span class="step-no">5</span>在外面使用樂盤 <span class="tag">選用</span></h2>
+      <p>請在路由器上開放 Leither 連接埠，並將其轉送到樂盤伺服器端。連接埠請見<strong>設定 → 儲存空間 → Leither 連接埠</strong>（預設 4800）。</p>
+      <p>此步驟為選用。不設定時，樂盤僅能在家用網路內使用，資料更安全。手機回到家用網路後會繼續備份。</p>
+    </section>
   </section>
 
   <section class="stage" id="more">
     <p class="part-label">設定完成後</p>
     <h2 class="topics-title">需要時再深入瞭解</h2>
     <div class="topics">
-      <details class="topic" id="files">
-        <summary><strong>使用檔案</strong><span>上傳、整理、網盤</span></summary>
-        <p>在<strong>檔案</strong>中瀏覽網盤。用頂部按鈕上傳照片或檔案，<strong>⋯</strong> 選單裡有新增資料夾和垃圾桶。選取項目即可移動、重新命名或下載。</p>
-        <p>管理員可以在 <strong>⋯ → 新增共用磁碟</strong>中加入網盤（例如 NAS 共用資料夾），它會顯示在你的資料夾旁邊。</p>
-        <p>在 iPhone 上，開啟<strong>設定 → 在 Apple「檔案」中顯示樂盤</strong>，就能從其他 App 存取網盤。</p>
-      </details>
       <details class="topic" id="devices">
         <summary><strong>新增裝置和家人</strong><span>另一部手機、瀏覽器、家人</span></summary>
         <p>開啟<strong>設定 → 我的裝置</strong>：</p>
@@ -148,24 +149,28 @@
         <p>在檔案或資料夾上選擇<strong>分享</strong>即可產生連結。<strong>分享與接收</strong>標籤頁列出你的連結，隨時可以撤銷。</p>
         <p>要收集檔案，在同一頁面建立收件連結。開啟連結的人可以把檔案上傳到你指定的資料夾。</p>
       </details>
-      <details class="topic" id="away">
-        <summary><strong>在外面使用</strong><span>隨時隨地存取你的電腦</span></summary>
-        <p>在同一個 Wi-Fi 下，裝置會直接連線。在外面使用時，需要在路由器上轉發 Leither 連接埠（預設 4800），並在電腦防火牆中放行。</p>
-      </details>
-      <details class="topic" id="help">
-        <summary><strong>常見問題</strong><span>連不上、手機遺失、更新</span></summary>
-        <h3>連不上</h3>
-        <p>檢查電腦是否開機、連網且沒有休眠。先在同一個 Wi-Fi 下嘗試，並在手機上允許樂盤存取區域網路。</p>
-        <h3>手機遺失或更換</h3>
-        <p>在另一台已配對的裝置上開啟<strong>設定 → 我的裝置</strong>，先配對新手機，再移除遺失的手機。保留第二台已配對裝置，就不會被鎖在外面。</p>
-        <h3>更新樂盤</h3>
+      <details class="topic" id="update">
+        <summary><strong>更新樂盤</strong><span>App 和伺服器端</span></summary>
         <p>App 在 App 商店中更新。更新伺服器端請執行：</p>
         <pre><code>npx --yes @inoku/lepan@latest --upgrade</code></pre>
         <p>檔案、使用者和裝置都會保留。</p>
       </details>
+      <details class="topic" id="files">
+        <summary><strong>使用檔案</strong><span>上傳、整理、網盤</span></summary>
+        <p>在<strong>檔案</strong>中瀏覽網盤。用頂部按鈕上傳照片或檔案，<strong>⋯</strong> 選單裡有新增資料夾和垃圾桶。選取項目即可移動、重新命名或下載。</p>
+        <p>管理員可以在 <strong>⋯ → 新增共用磁碟</strong>中加入網盤（例如 NAS 共用資料夾），它會顯示在你的資料夾旁邊。</p>
+        <p>在 iPhone 上，開啟<strong>設定 → 在 Apple「檔案」中顯示樂盤</strong>，就能從其他 App 存取網盤。</p>
+      </details>
       <details class="topic" id="privacy">
         <summary><strong>隱私與刪除資料</strong><span>樂盤儲存什麼，如何刪除</span></summary>
         <p>請閱讀<a href="privacy.html">隱私權政策</a>，或檢視<a href="delete-data.html">刪除資料</a>。</p>
+      </details>
+      <details class="topic" id="help">
+        <summary><strong>常見問題</strong><span>連不上、手機遺失</span></summary>
+        <h3>連不上</h3>
+        <p>檢查電腦是否開機、連網且沒有休眠。先在同一個 Wi-Fi 下嘗試，並在手機上允許樂盤存取區域網路。如果在同一個 Wi-Fi 下仍然連不上，請檢查電腦防火牆是否允許 Leither 連接埠（預設 4800）的傳入連線。在外面時，只有完成<a href="#away">第 5 步</a>後才能連線。</p>
+        <h3>手機遺失或更換</h3>
+        <p>在另一台已配對的裝置上開啟<strong>設定 → 我的裝置</strong>，先配對新手機，再移除遺失的手機。保留第二台已配對裝置，就不會被鎖在外面。</p>
       </details>
     </div>
   </section>

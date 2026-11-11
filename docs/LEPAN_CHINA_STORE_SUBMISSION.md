@@ -253,4 +253,29 @@ channel keeps its own series and its self-updater.
   enterprise entity (or a future policy change). With Huawei also blocked
   (HarmonyOS-only for new apps), mainland Android distribution for LePan
   rests on 应用宝 alone.
-- Pending: 应用宝 review result (watch 站内信).
+- 2026-11-10: 应用宝 REJECTED the first submission with four findings:
+  (1) 体验问题 — reviewer saw the unconnected state and asked for an online +
+  offline screen-recording video, reading the node requirement as external
+  hardware; (2) 隐私政策 lacked a concrete operator/developer entity;
+  (3) missing 软著; (4) the resident privacy entry in Settings opened the
+  English site. Fixes: entity statement added to all four privacy pages and
+  deployed (release `20261110-222217-entity`); SettingsScreens.kt links made
+  language-aware (zh-Hans → lepan.org.cn); china flavor bumped to 0.1.35(38),
+  signed, uploaded, and the app RESUBMITTED (审核中 again, 隐私合规「未发现风险」
+  from the first round's scan). No 软著 provided per the developer's decision;
+  the signed 承诺函 photo stays in the copyright slot. A reviewer guide with a
+  dedicated no-expiry review identity is published at
+  https://lepan.org.cn/review/ (page + `LePan-Review.identity.json`, device
+  `S6zbtCyRgDwluDxDyqZgN0_gbbD` "YingYongBao Review" on the Shanghai
+  household). The console exposes no 审核备注 field and the 工单系统 only
+  offers structural requests, so the guide link has no in-console delivery
+  channel; options are e-mailing the review contact or appending it to the
+  (public) 版本特性说明 on a future resubmission.
+- 2026-11-10: sent the reviewer-guide e-mail to yybcomplain@tencent.com from
+  cfa532@icloud.com (user-authorized; Mail.app cannot set a Reply-To header,
+  so the body names cfa532@qq.com and 18601125347 as the reply channels).
+  Subject: 「LePan乐盘(1112544198) 上架审核测试说明——演示节点与审核身份文件」;
+  body links https://lepan.org.cn/review/ and summarizes all four rejection
+  fixes.
+- Pending: 应用宝 second-round review result; Mate30 tester-import test +
+  sample content for the demo drive.

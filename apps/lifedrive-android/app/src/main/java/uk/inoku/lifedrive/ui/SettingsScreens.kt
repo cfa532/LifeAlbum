@@ -47,6 +47,12 @@ import java.io.File
 import java.text.DateFormat
 import java.util.Date
 
+// Mainland reviewers require the always-available policy entry to open the
+// ICP-filed Chinese site; the global English site stays for other languages,
+// matching the first-launch consent link in PrivacyConsent.
+private fun siteUrl(path: String) =
+    if (Localization.language() == "zh-Hans") "https://lepan.org.cn$path" else "https://lepan.org$path"
+
 @Composable fun SettingsScreen(model: AppModel, navigate: (String) -> Unit) {
     var editor by remember { mutableStateOf("") }; var forget by remember { mutableStateOf(false) }
     LaunchedEffect(model.identity?.scope) { model.loadSettings(automatically = true) }
@@ -83,6 +89,16 @@ import java.util.Date
                         InsetDivider()
                         SettingsListRow(L("Limit"), "${model.storage.optLong("storage_max_gb")} GB", action = { editor = "Storage limit" })
                         if (model.storage.optBoolean("restart_required")) Note(L("Restart Leither to apply the new limit"), error = true)
+                        // Same rows, order and note as iOS's Storage section.
+                        model.storage.optString("leither_root").takeIf { it.isNotBlank() }?.let { root ->
+                            InsetDivider()
+                            SettingsListRow(L("Leither folder"), root, middleEllipsis = true)
+                        }
+                        model.storage.optLong("leither_port").takeIf { it > 0 }?.let { port ->
+                            InsetDivider()
+                            SettingsListRow(L("Leither port"), port.toString())
+                            Note(L("Without port forwarding, LePan works only on your local network. That is fine, and it keeps your data safer. To reach LePan from outside your home, open TCP port {0} on your router and forward it to the LePan server.", port.toString()))
+                        }
                     }
                     if (identity.transport != "legacy") FilesIntegrationSettings(model)
                 }
@@ -101,15 +117,15 @@ import java.util.Date
                     if (model.clearingCache) LinearProgressIndicator(Modifier.fillMaxWidth())
                     InsetDivider()
                     SettingsListRow(L("Support"), accent = true, action = {
-                        model.context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://lepan.org/support")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        model.context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(siteUrl("/support"))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                     })
                     InsetDivider()
                     SettingsListRow(L("Privacy policy"), accent = true, action = {
-                        model.context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://lepan.org/privacy")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        model.context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(siteUrl("/privacy"))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                     })
                     InsetDivider()
                     SettingsListRow(L("Delete your data"), accent = true, action = {
-                        model.context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://lepan.org/delete-data")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        model.context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(siteUrl("/delete-data"))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                     })
                 }
                 if (identity != null) InsetSection {

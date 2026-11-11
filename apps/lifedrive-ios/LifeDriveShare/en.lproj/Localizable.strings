@@ -567,6 +567,8 @@
 "LePan Photo Backup" = "LePan Photo Backup";
 "LePan stores your files on your own devices. Read the Privacy Policy to see how your information is handled; you can use LePan once you agree." = "LePan stores your files on your own devices. Read the Privacy Policy to see how your information is handled; you can use LePan once you agree.";
 "Leither app ID" = "Leither app ID";
+"Leither folder" = "Leither folder";
+"Leither port" = "Leither port";
 "Let anyone upload files to a folder using a link. Files are saved only after you approve them." = "Let anyone upload files to a folder using a link. Files are saved only after you approve them.";
 "LifeDrive" = "LePan";
 "LifeDrive Files integration is disabled" = "LePan Files integration is disabled";
@@ -1463,6 +1465,7 @@
 "Wi-Fi only" = "Wi-Fi only";
 "Windows PC" = "Windows PC";
 "Windows or Mac: Download setup package from" = "Windows or Mac: Download setup package from";
+"Without port forwarding, LePan works only on your local network. That is fine, and it keeps your data safer. To reach LePan from outside your home, open TCP port {0} on your router and forward it to the LePan server." = "Without port forwarding, LePan works only on your local network. That is fine, and it keeps your data safer. To reach LePan from outside your home, open TCP port {0} on your router and forward it to the LePan server.";
 "XLS" = "XLS";
 "YOUR LIFEDRIVE" = "YOUR LIFEDRIVE";
 "YOUR PROFILE" = "YOUR PROFILE";

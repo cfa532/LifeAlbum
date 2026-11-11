@@ -34,6 +34,7 @@
       <ol class="steps" start="3">
         <li><a href="#pair"><strong>Pair</strong> your phone by scanning the QR code on the computer.</a></li>
         <li><a href="#autosync"><strong>Turn on Auto sync</strong> to back up your photos, files and a lot more.</a></li>
+        <li><a href="#away"><strong>Optional:</strong> forward a port to use LePan away from home.</a></li>
       </ol>
     </section>
   </div>
@@ -124,18 +125,18 @@
         <p>Turn off the switches in Auto sync. Copies already on your computer stay there.</p>
       </details>
     </section>
+
+    <section class="step" id="away">
+      <h2><span class="step-no">5</span>Use LePan away from home <span class="tag">Optional</span></h2>
+      <p>Open the Leither port on your router and forward it to the LePan server. The port is listed under <strong>Settings → Storage → Leither port</strong> (default 4800).</p>
+      <p>This step is optional. Without it, LePan is available on your home network only, which keeps your data more secure. Your phone catches up on backups when it is back home.</p>
+    </section>
   </section>
 
   <section class="stage" id="more">
     <p class="part-label">When you’re set up</p>
     <h2 class="topics-title">Learn more as you need it</h2>
     <div class="topics">
-      <details class="topic" id="files">
-        <summary><strong>Use your files</strong><span>Upload, organize, network drives</span></summary>
-        <p>Open <strong>Files</strong> to browse your drive. Use the buttons at the top to upload photos or files, and the <strong>⋯</strong> menu for a new folder and Trash. Select items to move, rename or download them.</p>
-        <p>Administrators can add a network drive, such as a NAS share, from <strong>⋯ → Add Shared Drive</strong>. It appears next to your folders.</p>
-        <p>On iPhone, turn on <strong>Settings → Show LePan in Apple Files</strong> to open your drive from other apps.</p>
-      </details>
       <details class="topic" id="devices">
         <summary><strong>Add devices and people</strong><span>Another phone, a browser, family</span></summary>
         <p>Open <strong>Settings → My devices</strong>:</p>
@@ -150,24 +151,28 @@
         <p>Choose <strong>Share</strong> on a file or folder to create a link. The <strong>Share &amp; receive</strong> tab lists your links; revoke one at any time.</p>
         <p>To collect files, create a request link there. People who open it can upload into a folder you choose.</p>
       </details>
-      <details class="topic" id="away">
-        <summary><strong>Use it away from home</strong><span>Reach your computer from anywhere</span></summary>
-        <p>On the same Wi-Fi, devices connect directly. From outside, forward the Leither port (4800 by default) on your router and allow it through the computer’s firewall.</p>
-      </details>
-      <details class="topic" id="help">
-        <summary><strong>Troubleshooting</strong><span>Can’t connect, lost phone, updates</span></summary>
-        <h3>Can’t connect</h3>
-        <p>Check that the computer is on, online and not asleep. Try on the same Wi-Fi first, and allow local network access for LePan on the phone.</p>
-        <h3>Lost or replaced phone</h3>
-        <p>On another paired device, open <strong>Settings → My devices</strong>, pair the new phone, then remove the lost one. Keep a second paired device so you are never locked out.</p>
-        <h3>Update LePan</h3>
+      <details class="topic" id="update">
+        <summary><strong>Update LePan</strong><span>The app and the server</span></summary>
         <p>Update the app from its store. To update the server, run:</p>
         <pre><code>npx --yes @inoku/lepan@latest --upgrade</code></pre>
         <p>Your files, users and devices are kept.</p>
       </details>
+      <details class="topic" id="files">
+        <summary><strong>Use your files</strong><span>Upload, organize, network drives</span></summary>
+        <p>Open <strong>Files</strong> to browse your drive. Use the buttons at the top to upload photos or files, and the <strong>⋯</strong> menu for a new folder and Trash. Select items to move, rename or download them.</p>
+        <p>Administrators can add a network drive, such as a NAS share, from <strong>⋯ → Add Shared Drive</strong>. It appears next to your folders.</p>
+        <p>On iPhone, turn on <strong>Settings → Show LePan in Apple Files</strong> to open your drive from other apps.</p>
+      </details>
       <details class="topic" id="privacy">
         <summary><strong>Privacy and deleting data</strong><span>What LePan stores and how to remove it</span></summary>
         <p>Read the <a href="privacy.html">privacy policy</a>, or see <a href="delete-data.html">Delete your data</a>.</p>
+      </details>
+      <details class="topic" id="help">
+        <summary><strong>Troubleshooting</strong><span>Can’t connect, lost phone</span></summary>
+        <h3>Can’t connect</h3>
+        <p>Check that the computer is on, online and not asleep. Try on the same Wi-Fi first, and allow local network access for LePan on the phone. If it still can’t connect on the same Wi-Fi, check that the computer’s firewall allows incoming connections on the Leither port (4800 by default). Away from home, LePan connects only after <a href="#away">step 5</a>.</p>
+        <h3>Lost or replaced phone</h3>
+        <p>On another paired device, open <strong>Settings → My devices</strong>, pair the new phone, then remove the lost one. Keep a second paired device so you are never locked out.</p>
       </details>
     </div>
   </section>

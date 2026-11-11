@@ -567,6 +567,8 @@
 "LePan Photo Backup" = "樂盤照片備份";
 "LePan stores your files on your own devices. Read the Privacy Policy to see how your information is handled; you can use LePan once you agree." = "樂盤將檔案儲存在你自己的裝置上。請閱讀《隱私政策》，了解你的資訊如何被處理；同意後即可使用樂盤。";
 "Leither app ID" = "Leither App ID";
+"Leither folder" = "Leither 目錄";
+"Leither port" = "Leither 連接埠";
 "Let anyone upload files to a folder using a link. Files are saved only after you approve them." = "任何人都可以透過連結將檔案上傳至資料夾。只有在你核准後，檔案才會儲存。";
 "LifeDrive" = "樂盤";
 "LifeDrive Files integration is disabled" = "樂盤檔案整合已停用";
@@ -1463,6 +1465,7 @@
 "Wi-Fi only" = "僅 Wi-Fi";
 "Windows PC" = "Windows 電腦";
 "Windows or Mac: Download setup package from" = "Windows 或 Mac：從以下網址下載安裝套件：";
+"Without port forwarding, LePan works only on your local network. That is fine, and it keeps your data safer. To reach LePan from outside your home, open TCP port {0} on your router and forward it to the LePan server." = "未設定連接埠轉送時，樂盤只能在區域網路內使用。這樣完全可以，而且資料更安全。如需在家用網路之外存取樂盤，請在路由器上開放 TCP 連接埠 {0}，並將其轉送到樂盤伺服器。";
 "XLS" = "XLS";
 "YOUR LIFEDRIVE" = "你的樂盤";
 "YOUR PROFILE" = "你的資料";

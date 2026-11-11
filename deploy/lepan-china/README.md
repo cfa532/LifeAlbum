@@ -84,6 +84,34 @@ were preserved.
 
 ## Deployment record
 
+2026-11-11: published release `20261111-134250-forwarding`, built from source
+commit `80a58d1`, matching lepan.org Worker version `a7781d29`. Support gains the
+optional step 5 for port forwarding (home-only is fine and safer; open the
+Leither port on the router and forward it to the LePan server; port shown in
+设置 → 存储 → Leither 端口), Update LePan becomes its own topic, the firewall
+check moves to Troubleshooting, topics are reordered, and the homepage bullet
+matches. Upload excluded `.DS_Store`; every file's SHA-256 matched the build.
+Verified live: Chinese and English homepages and support pages, privacy, the
+download chooser, and the ICP footer. Previous release `20261110-222217-entity`
+kept for rollback.
+
+2026-11-10: published release `20261110-222217-entity`. Added the application
+operator/developer statement (应用运营方及应用研发方：方超（个人开发者）) to the
+privacy policy in all four site languages, required by the 应用宝 review
+(problem 2). Verified live on https://lepan.org.cn/privacy; ICP footer intact.
+
+2026-11-10: created the tester invitation on this node's LifeDrive household.
+`lifeDrive-owner.sh` (current repo copy; the deployed 0.7.85 copy has stale
+`/home/pi/demo` defaults — pass `LIFEDRIVE_WORKDIR=/home/admin/.local/share/leither`)
+ran with `LIFEDRIVE_ADD_DEVICE=1 LIFEDRIVE_OWNER_NAME=shanghai
+LIFEDRIVE_DEVICE_LABEL=Tester` and registered device `GDHUeZ5PIMO8tTy0WLiJW7Yi2Al`
+on drive `5Ua9PcpQRh-HXBTW9zOs87BMNIh`. The invitation file
+`lifeDrive-tester-20261110T143421Z.identity.json` (`lifedrive-device-identity`,
+imported through the mobile app's pairing import) was copied to the operator's
+Desktop as `lepan-tester-20261110.identity.json` for handing to testers and
+store reviewers. The household was initialized 2026-10-30 (owner name
+`shanghai`, primary-browser identity beside the workdir).
+
 2026-10-30: published release `20261030-153955-footer`. Removed the
 author/contact footer line (name and email) from every Mainland page, as
 requested for this mirror; `build.py` now strips the line that overseas pages

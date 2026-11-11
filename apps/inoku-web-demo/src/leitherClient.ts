@@ -45,6 +45,9 @@ export type StorageSettings = {
   object_count?: number;
   usage_available: boolean;
   restart_required: boolean;
+  // The running Leither's directory and listening port; absent from older nodes.
+  leither_root?: string;
+  leither_port?: number;
   data_distribution: "private-local";
   published: false;
   provider_advertised: false;

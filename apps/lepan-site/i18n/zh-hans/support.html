@@ -34,6 +34,7 @@
       <ol class="steps" start="3">
         <li><a href="#pair"><strong>配对：</strong>用手机扫描电脑上显示的二维码。</a></li>
         <li><a href="#autosync"><strong>开启自动同步，</strong>备份照片、文件和更多内容。</a></li>
+        <li><a href="#away"><strong>可选：</strong>转发端口，在外面也能使用乐盘。</a></li>
       </ol>
     </section>
   </div>
@@ -124,18 +125,18 @@
         <p>关闭自动同步中的开关即可。已经保存到电脑上的副本会保留。</p>
       </details>
     </section>
+
+    <section class="step" id="away">
+      <h2><span class="step-no">5</span>在外面使用乐盘 <span class="tag">可选</span></h2>
+      <p>请在路由器上开放 Leither 端口，并将其转发到乐盘服务端。端口见<strong>设置 → 存储 → Leither 端口</strong>（默认 4800）。</p>
+      <p>此步骤为可选。不设置时，乐盘仅可在家庭网络内使用，数据更安全。手机回到家庭网络后会继续备份。</p>
+    </section>
   </section>
 
   <section class="stage" id="more">
     <p class="part-label">设置完成后</p>
     <h2 class="topics-title">需要时再深入了解</h2>
     <div class="topics">
-      <details class="topic" id="files">
-        <summary><strong>使用文件</strong><span>上传、整理、网盘</span></summary>
-        <p>在<strong>文件</strong>中浏览网盘。用顶部按钮上传照片或文件，<strong>⋯</strong> 菜单里有新建文件夹和回收站。选中项目即可移动、重命名或下载。</p>
-        <p>管理员可以在 <strong>⋯ → 添加共享盘</strong>中加入网盘（例如 NAS 共享），它会显示在你的文件夹旁边。</p>
-        <p>在 iPhone 上，打开<strong>设置 → 在 Apple“文件”中显示乐盘</strong>，就能从其他应用访问网盘。</p>
-      </details>
       <details class="topic" id="devices">
         <summary><strong>添加设备和家人</strong><span>另一部手机、浏览器、家人</span></summary>
         <p>打开<strong>设置 → 我的设备</strong>：</p>
@@ -150,24 +151,28 @@
         <p>在文件或文件夹上选择<strong>分享</strong>即可生成链接。<strong>分享与接收</strong>标签页列出你的链接，随时可以撤销。</p>
         <p>要收集文件，在同一页面创建收件链接。打开链接的人可以把文件上传到你指定的文件夹。</p>
       </details>
-      <details class="topic" id="away">
-        <summary><strong>在外面使用</strong><span>随时随地访问你的电脑</span></summary>
-        <p>在同一个 Wi-Fi 下，设备会直接连接。在外面使用时，需要在路由器上转发 Leither 端口（默认 4800），并在电脑防火墙中放行。</p>
-      </details>
-      <details class="topic" id="help">
-        <summary><strong>常见问题</strong><span>连不上、手机丢失、更新</span></summary>
-        <h3>连不上</h3>
-        <p>检查电脑是否开机、联网且没有休眠。先在同一个 Wi-Fi 下尝试，并在手机上允许乐盘访问本地网络。</p>
-        <h3>手机丢失或更换</h3>
-        <p>在另一台已配对的设备上打开<strong>设置 → 我的设备</strong>，先配对新手机，再移除丢失的手机。保留第二台已配对设备，就不会被锁在外面。</p>
-        <h3>更新乐盘</h3>
+      <details class="topic" id="update">
+        <summary><strong>更新乐盘</strong><span>应用和服务端</span></summary>
         <p>应用在应用商店中更新。更新服务端请运行：</p>
         <pre><code>npx --yes @inoku/lepan@latest --upgrade</code></pre>
         <p>文件、用户和设备都会保留。</p>
       </details>
+      <details class="topic" id="files">
+        <summary><strong>使用文件</strong><span>上传、整理、网盘</span></summary>
+        <p>在<strong>文件</strong>中浏览网盘。用顶部按钮上传照片或文件，<strong>⋯</strong> 菜单里有新建文件夹和回收站。选中项目即可移动、重命名或下载。</p>
+        <p>管理员可以在 <strong>⋯ → 添加共享盘</strong>中加入网盘（例如 NAS 共享），它会显示在你的文件夹旁边。</p>
+        <p>在 iPhone 上，打开<strong>设置 → 在 Apple“文件”中显示乐盘</strong>，就能从其他应用访问网盘。</p>
+      </details>
       <details class="topic" id="privacy">
         <summary><strong>隐私与删除数据</strong><span>乐盘保存什么，如何删除</span></summary>
         <p>请阅读<a href="privacy.html">隐私政策</a>，或查看<a href="delete-data.html">删除数据</a>。</p>
+      </details>
+      <details class="topic" id="help">
+        <summary><strong>常见问题</strong><span>连不上、手机丢失</span></summary>
+        <h3>连不上</h3>
+        <p>检查电脑是否开机、联网且没有休眠。先在同一个 Wi-Fi 下尝试，并在手机上允许乐盘访问本地网络。如果在同一个 Wi-Fi 下仍然连不上，请检查电脑防火墙是否允许 Leither 端口（默认 4800）的传入连接。在外面时，只有完成<a href="#away">第 5 步</a>后才能连接。</p>
+        <h3>手机丢失或更换</h3>
+        <p>在另一台已配对的设备上打开<strong>设置 → 我的设备</strong>，先配对新手机，再移除丢失的手机。保留第二台已配对设备，就不会被锁在外面。</p>
       </details>
     </div>
   </section>

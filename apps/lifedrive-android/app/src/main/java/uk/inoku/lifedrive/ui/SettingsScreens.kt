@@ -82,21 +82,23 @@ private fun siteUrl(path: String) =
                     if (model.uploadStatus.isNotEmpty()) InsetSection { Note(model.uploadStatus) }
                     InsetSection(L("Storage")) {
                         SettingsListRow(L("Username"), model.profile.optString("display_name").ifBlank { L("Add username") }, action = { editor = "Username" })
-                        if (model.storage.optBoolean("usage_available")) {
+                        model.storage?.let { storage ->
                             InsetDivider()
-                            SettingsListRow(L("Used"), android.text.format.Formatter.formatShortFileSize(model.context, model.storage.optLong("used_bytes")))
-                        }
-                        InsetDivider()
-                        SettingsListRow(L("Limit"), "${model.storage.optLong("storage_max_gb")} GB", action = { editor = "Storage limit" })
-                        if (model.storage.optBoolean("restart_required")) Note(L("Restart Leither to apply the new limit"), error = true)
-                        // Same row and place as iOS's Storage section.
-                        model.storage.optLong("leither_port").takeIf { it > 0 }?.let { port ->
-                            var showingPortHelp by remember { mutableStateOf(false) }
-                            InsetDivider()
-                            SettingsListRow(L("Leither port"), port.toString(), help = { showingPortHelp = true })
-                            if (showingPortHelp) AlertDialog(onDismissRequest = { showingPortHelp = false }, title = { Text(L("Leither port")) },
-                                text = { Text(L("To reach LePan from outside, forward TCP port {0} on your router to the port of Leither service. Without it, LePan works on your home network only, which is safer.", port.toString())) },
-                                confirmButton = { TextButton(onClick = { showingPortHelp = false }) { Text(L("OK")) } })
+                            SettingsListRow(L("Limit"), "${storage.optLong("storage_max_gb")} GB", action = { editor = "Storage limit" })
+                            if (storage.optBoolean("usage_available")) {
+                                InsetDivider()
+                                SettingsListRow(L("Used"), android.text.format.Formatter.formatShortFileSize(model.context, storage.optLong("used_bytes")))
+                            }
+                            if (storage.optBoolean("restart_required")) Note(L("Restart Leither to apply the new limit"), error = true)
+                            // Same row and place as iOS's Storage section.
+                            storage.optLong("leither_port").takeIf { it > 0 }?.let { port ->
+                                var showingPortHelp by remember { mutableStateOf(false) }
+                                InsetDivider()
+                                SettingsListRow(L("Leither port"), port.toString(), help = { showingPortHelp = true })
+                                if (showingPortHelp) AlertDialog(onDismissRequest = { showingPortHelp = false }, title = { Text(L("Leither port")) },
+                                    text = { Text(L("To reach LePan from outside, forward TCP port {0} on your router to port {0} on the Leither service. Without it, LePan works on your home network only, which is safer.", port)) },
+                                    confirmButton = { TextButton(onClick = { showingPortHelp = false }) { Text(L("OK")) } })
+                            }
                         }
                     }
                     if (identity.transport != "legacy") FilesIntegrationSettings(model)
@@ -141,12 +143,12 @@ private fun siteUrl(path: String) =
     if (editor == "Device name") model.identity?.let { held ->
         DeviceNameDialog(model, held.device, held.label) { editor = "" }
     }
-    else if (editor.isNotEmpty()) EditDialog(editor, when (editor) { "Username" -> model.profile.optString("display_name"); else -> model.storage.optLong("storage_max_gb").toString() }, save = { value ->
+    else if (editor.isNotEmpty()) EditDialog(editor, when (editor) { "Username" -> model.profile.optString("display_name"); else -> model.storage?.optLong("storage_max_gb")?.toString().orEmpty() }, save = { value ->
         when (editor) {
             "Username" -> model.saveSetting("profile_set", mapOf("display_name" to value, "bio" to model.profile.optString("bio"), "avatar_action" to "keep"))
             else -> if ((value.toLongOrNull() ?: 0) in 1..9_223_372_036L) model.saveSetting("storage_set_limit", mapOf("storage_max_gb" to value)) else model.message = L("Enter a whole number from 1 to 9223372036 GB.")
         }
-    }, dismiss = { editor = "" })
+    }, dismiss = { editor = "" }, supportingText = if (editor == "Storage limit") L("After changing the storage limit, you must restart the Leither service.") else null)
 }
 
 /** Shows the node's name; a long press still copies the complete ID. */

@@ -44,6 +44,7 @@
     "Adds LifeDrive as a location in the Files app, where you can browse, open and save your drive. It runs independently of Auto sync.": "Adds LePan as a location in the Files app, where you can browse, open and save your drive. It runs independently of Auto sync.",
     "Adjust profile picture": "Adjust profile picture",
     "Advanced details": "Advanced details",
+    "After changing the storage limit, you must restart the Leither service.": "After changing the storage limit, you must restart the Leither service.",
     "After this device connects, open Settings → My devices. Add another device for the same person, or invite another person to create a separate private drive.": "After this device connects, open Settings → My devices. Add another device for the same person, or invite another person to create a separate private drive.",
     "Agree and continue": "Agree and continue",
     "Agree and enable": "Agree and enable",
@@ -1625,7 +1626,8 @@
     "No messages match “{0}”.": "No messages match “{0}”.",
     "Searching messages · {0} of {1} months checked": "Searching messages · {0} of {1} months checked",
     "Leither port": "Leither port",
-    "To reach LePan from outside, forward TCP port {0} on your router to the port of Leither service. Without it, LePan works on your home network only, which is safer.": "To reach LePan from outside, forward TCP port {0} on your router to the port of Leither service. Without it, LePan works on your home network only, which is safer."
+    "To reach LePan from outside, forward TCP port {0} on your router to the port of Leither service. Without it, LePan works on your home network only, which is safer.": "To reach LePan from outside, forward TCP port {0} on your router to the port of Leither service. Without it, LePan works on your home network only, which is safer.",
+    "To reach LePan from outside, forward TCP port {0} on your router to port {0} on the Leither service. Without it, LePan works on your home network only, which is safer.": "To reach LePan from outside, forward TCP port {0} on your router to port {0} on the Leither service. Without it, LePan works on your home network only, which is safer."
   },
   "zh-Hans": {
     " Upload runs when LifeDrive opens.": "打开乐盘后开始上传。",
@@ -1672,6 +1674,7 @@
     "Adds LifeDrive as a location in the Files app, where you can browse, open and save your drive. It runs independently of Auto sync.": "将乐盘添加为“文件”App 中的位置，以浏览、打开和保存网盘文件。此功能独立于自动同步。",
     "Adjust profile picture": "调整头像",
     "Advanced details": "高级详情",
+    "After changing the storage limit, you must restart the Leither service.": "更改存储上限后，必须重启 Leither 服务。",
     "After this device connects, open Settings → My devices. Add another device for the same person, or invite another person to create a separate private drive.": "此设备连接后，打开“设置”→“我的设备”。可以为同一用户添加其他设备，也可以邀请其他用户创建独立的私人网盘。",
     "Agree and continue": "同意并继续",
     "Agree and enable": "同意并启用",
@@ -3253,7 +3256,8 @@
     "No messages match “{0}”.": "没有与“{0}”匹配的消息。",
     "Searching messages · {0} of {1} months checked": "正在搜索消息 · 已检查 {0} / {1} 个月",
     "Leither port": "Leither 端口",
-    "To reach LePan from outside, forward TCP port {0} on your router to the port of Leither service. Without it, LePan works on your home network only, which is safer.": "如需在外访问乐盘，请在路由器上将 TCP 端口 {0} 转发到 Leither 服务的端口。不转发时，乐盘仅限家庭网络使用，更安全。"
+    "To reach LePan from outside, forward TCP port {0} on your router to the port of Leither service. Without it, LePan works on your home network only, which is safer.": "如需在外访问乐盘，请在路由器上将 TCP 端口 {0} 转发到 Leither 服务的端口。不转发时，乐盘仅限家庭网络使用，更安全。",
+    "To reach LePan from outside, forward TCP port {0} on your router to port {0} on the Leither service. Without it, LePan works on your home network only, which is safer.": "如需在外访问乐盘，请将路由器上TCP端口{0}转发到Leither服务的{0}端口。不转发时，乐盘仅限家庭网络使用，更安全。"
   },
   "zh-Hant": {
     " Upload runs when LifeDrive opens.": "開啟樂盤後開始上傳。",
@@ -3300,6 +3304,7 @@
     "Adds LifeDrive as a location in the Files app, where you can browse, open and save your drive. It runs independently of Auto sync.": "將樂盤加入「檔案」App 中的位置，以瀏覽、開啟和儲存雲端硬碟檔案。此功能獨立於自動同步。",
     "Adjust profile picture": "調整頭像",
     "Advanced details": "進階詳細資訊",
+    "After changing the storage limit, you must restart the Leither service.": "變更儲存上限後，必須重新啟動 Leither 服務。",
     "After this device connects, open Settings → My devices. Add another device for the same person, or invite another person to create a separate private drive.": "此裝置連接後，開啟「設定」→「我的裝置」。可以為同一位使用者新增其他裝置，也可以邀請其他使用者建立獨立的私人雲端硬碟。",
     "Agree and continue": "同意並繼續",
     "Agree and enable": "同意並啟用",
@@ -3985,7 +3990,7 @@
     "On My iPhone": "我的 iPhone",
     "On a device you already use, open Settings → My devices, check the match code is the same, and approve. If no request is listed, pull the list down to refresh. This screen continues on its own.": "在已使用的裝置上開啟「設定 → 我的裝置」，核對相同的確認碼並核准。若沒有請求，請下拉重新整理。此頁面將自動繼續。",
     "On that device, open LePan and go to Settings → Set up users → Scan QR code. The code works for ten minutes. Keep it private.": "在那台裝置上開啟樂盤，前往「設定 → 設定使用者 → 掃描 QR Code」。此 QR Code 十分鐘內有效，請妥善保密。",
-    "On the same Wi-Fi or local network, devices connect directly. For access away from home, forward the Leither port (4800 by default) on your router and allow it through the computer’s firewall. Windows and Mac setup configure the firewall automatically.": "在同一個 Wi-Fi 或區域網路上，裝置可直接連線。若要從外部網路存取，請在路由器上轉送 Leither 連接埠（預設為 4800），並允許該連接埠通過電腦的防火牆。Windows 和 Mac 安裝程式會自動設定防火牆。",
+    "On the same Wi-Fi or local network, devices connect directly. For access away from home, forward the Leither port (4800 by default) on your router and allow it through the computer’s firewall. Windows and Mac setup configure the firewall automatically.": "在同一個 Wi-Fi 或區域網路上，裝置可直接連線。若要從外部網路存取，請在路由器上轉發 Leither 通訊埠（預設為 4800），並允許該通訊埠通過電腦的防火牆。Windows 和 Mac 安裝程式會自動設定防火牆。",
     "On your computer, open": "在電腦上開啟",
     "On your phone: Settings → My devices → Pair a browser. This browser stays paired when you close or reopen it, until seven days without use. Remove it from My devices on your phone at any time.": "在手機上開啟「設定 → 我的裝置 → 配對瀏覽器」。關閉或重新開啟瀏覽器後仍保持配對，連續七天未使用後到期。可隨時從手機的「我的裝置」中移除。",
     "Only approve a browser whose code you are scanning yourself. This session lasts 15 minutes.": "僅核准你親自掃描配對碼的瀏覽器。此工作階段持續 15 分鐘。",
@@ -4880,8 +4885,9 @@
     "Search this chat": "搜尋此聊天",
     "No messages match “{0}”.": "沒有與「{0}」相符的訊息。",
     "Searching messages · {0} of {1} months checked": "正在搜尋訊息 · 已檢查 {0} / {1} 個月",
-    "Leither port": "Leither 連接埠",
-    "To reach LePan from outside, forward TCP port {0} on your router to the port of Leither service. Without it, LePan works on your home network only, which is safer.": "如需在外存取樂盤，請在路由器上將 TCP 連接埠 {0} 轉送到 Leither 服務的連接埠。不轉送時，樂盤僅限家用網路使用，更安全。"
+    "Leither port": "Leither 通訊埠",
+    "To reach LePan from outside, forward TCP port {0} on your router to the port of Leither service. Without it, LePan works on your home network only, which is safer.": "如需在外存取樂盤，請在路由器上將 TCP 通訊埠 {0} 轉發到 Leither 服務的通訊埠。不轉發時，樂盤僅限家用網路使用，更安全。",
+    "To reach LePan from outside, forward TCP port {0} on your router to port {0} on the Leither service. Without it, LePan works on your home network only, which is safer.": "如需在外存取樂盤，請將路由器上的 TCP 通訊埠 {0} 轉發到 Leither 服務的 {0} 通訊埠。不轉發時，樂盤僅限家用網路使用，更安全。"
   },
   "ja": {
     " Upload runs when LifeDrive opens.": "LePanを開くとアップロードが始まります。",
@@ -4928,6 +4934,7 @@
     "Adds LifeDrive as a location in the Files app, where you can browse, open and save your drive. It runs independently of Auto sync.": "ファイルアプリにLePanを追加し、閲覧・開く・保存を行えます。自動同期とは独立して動作します。",
     "Adjust profile picture": "プロフィール写真を調整",
     "Advanced details": "詳細情報",
+    "After changing the storage limit, you must restart the Leither service.": "ストレージ上限を変更した後は、Leitherサービスを再起動する必要があります。",
     "After this device connects, open Settings → My devices. Add another device for the same person, or invite another person to create a separate private drive.": "このデバイスを接続した後、「設定」→「マイデバイス」を開きます。同じユーザーの別のデバイスを追加したり、別のユーザーを招待して個別のプライベートドライブを作成したりできます。",
     "Agree and continue": "同意して続ける",
     "Agree and enable": "同意して有効にする",
@@ -6509,6 +6516,7 @@
     "No messages match “{0}”.": "「{0}」に一致するメッセージはありません。",
     "Searching messages · {0} of {1} months checked": "メッセージを検索中 · {0} / {1}か月を確認",
     "Leither port": "Leitherポート",
-    "To reach LePan from outside, forward TCP port {0} on your router to the port of Leither service. Without it, LePan works on your home network only, which is safer.": "外部からLePanにアクセスするには、ルーターでTCPポート{0}をLeitherサービスのポートに転送します。転送しない場合、LePanは自宅のネットワーク内のみで使え、より安全です。"
+    "To reach LePan from outside, forward TCP port {0} on your router to the port of Leither service. Without it, LePan works on your home network only, which is safer.": "外部からLePanにアクセスするには、ルーターでTCPポート{0}をLeitherサービスのポートに転送します。転送しない場合、LePanは自宅のネットワーク内のみで使え、より安全です。",
+    "To reach LePan from outside, forward TCP port {0} on your router to port {0} on the Leither service. Without it, LePan works on your home network only, which is safer.": "外部からLePanにアクセスするには、ルーターでTCPポート{0}をLeitherサービスのポート{0}に転送します。転送しない場合、LePanは自宅のネットワーク内のみで使え、より安全です。"
   }
 }

@@ -65,6 +65,7 @@ final class AppModel: ObservableObject {
     private var renamingDevices: Set<String> = []
     private var settingsTask: Task<Void, Never>?
     private var settingsRequestID: UUID?
+    private var storageTask: Task<Void, Never>?
     @Published private(set) var settingsLoading = false
     @Published private(set) var storage: StorageSettings?
     private var profileRevision = 0
@@ -696,7 +697,7 @@ final class AppModel: ObservableObject {
         }
         PendingUploads.save(uploadQueue, scope: stored.cacheIdentity)
         let cached = NodeInfoCache.load(for: stored)
-        storage = cached.storage
+        storage = stored.household?.administrator == false ? nil : cached.storage
         profile = cached.profile
         serverVersion = cached.version
         nodeName = cached.nodeName
@@ -2274,12 +2275,13 @@ final class AppModel: ObservableObject {
         NodeInfoCache.save(snapshot, for: identity)
     }
 
-    private enum SettingsPart: CaseIterable, Sendable { case storage, profile, deviceName, version }
+    private enum SettingsPart: CaseIterable, Sendable { case profile, deviceName, version }
 
     /// Own the load independently of SwiftUI rebuilding or removing Settings.
-    /// Each result becomes visible as it arrives; storage cannot hold up profile.
     func loadSettings(automatically: Bool = false) {
-        guard settingsTask == nil, let client, let expected = identity else { return }
+        guard let client, let expected = identity else { return }
+        loadStorage(client: client, expected: expected, automatically: automatically)
+        guard settingsTask == nil else { return }
         let request = UUID()
         let revision = deviceNameRevision
         settingsRequestID = request
@@ -2301,10 +2303,37 @@ final class AppModel: ObservableObject {
     }
 
     private func cancelSettingsLoad() {
+        cancelStorageLoad()
         settingsRequestID = nil
         settingsTask?.cancel()
         settingsTask = nil
         settingsLoading = false
+    }
+
+    private func loadStorage(client: DriveClient, expected: DeviceIdentity, automatically: Bool) {
+        guard storageTask == nil, expected.household?.administrator != false else { return }
+        storageTask = Task { [weak self] in
+            guard let self else { return }
+            defer { if !Task.isCancelled { self.storageTask = nil } }
+            do {
+                let value = try await client.storage()
+                guard !Task.isCancelled, self.sameDevice(as: expected) else { return }
+                self.saveStorage(value)
+            } catch {
+                guard !Task.isCancelled, self.sameDevice(as: expected) else { return }
+                self.reportRefresh(error, automatically: automatically)
+            }
+        }
+    }
+
+    private func cancelStorageLoad() {
+        storageTask?.cancel()
+        storageTask = nil
+    }
+
+    private func saveStorage(_ value: StorageSettings) {
+        storage = value.preservingUsage(from: storage)
+        saveNodeInfo()
     }
 
     private func loadSettingsPart(_ part: SettingsPart, client: DriveClient,
@@ -2318,18 +2347,6 @@ final class AppModel: ObservableObject {
                 let value = try await client.health().version
                 guard stillCurrent() else { return }
                 serverVersion = value
-            case .storage:
-                // Node-wide storage settings are available only to administrators.
-                // Ordinary paired users can still open Settings and edit their profile.
-                if expected.household?.administrator == false {
-                    guard stillCurrent() else { return }
-                    storage = nil
-                    saveNodeInfo()
-                    return
-                }
-                let value = try await client.storage()
-                guard stillCurrent() else { return }
-                storage = value
             case .profile:
                 await refreshProfile()
             case .deviceName:
@@ -2354,8 +2371,8 @@ final class AppModel: ObservableObject {
         do {
             let saved = try await client.setStorageLimit(gb: gb)
             guard sameDevice(as: expected) else { return nil }
-            storage = saved
-            saveNodeInfo()
+            cancelStorageLoad()
+            saveStorage(saved)
             showToast(saved.restartRequired
                       ? L("Storage limit saved. Restart Leither for it to take effect.")
                       : L("Storage limit saved."), duration: .seconds(6))

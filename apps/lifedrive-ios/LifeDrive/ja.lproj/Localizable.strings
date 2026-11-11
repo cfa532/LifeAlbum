@@ -43,6 +43,7 @@
 "Adds LifeDrive as a location in the Files app, where you can browse, open and save your drive. It runs independently of Auto sync." = "ファイルアプリにLePanを追加し、閲覧・開く・保存を行えます。自動同期とは独立して動作します。";
 "Adjust profile picture" = "プロフィール写真を調整";
 "Advanced details" = "詳細情報";
+"After changing the storage limit, you must restart the Leither service." = "ストレージ上限を変更した後は、Leitherサービスを再起動する必要があります。";
 "After this device connects, open Settings → My devices. Add another device for the same person, or invite another person to create a separate private drive." = "このデバイスを接続した後、「設定」→「マイデバイス」を開きます。同じユーザーの別のデバイスを追加したり、別のユーザーを招待して個別のプライベートドライブを作成したりできます。";
 "Agree and continue" = "同意して続ける";
 "Agree and enable" = "同意して有効にする";
@@ -1346,6 +1347,7 @@
 "This video format cannot stream on this iPhone yet. MP4 and MOV videos can stream without a full download." = "このiPhoneでは、この動画形式のストリーミング再生にまだ対応していません。MP4とMOVは全体をダウンロードせずに再生できます。";
 "This video's contents have changed." = "この動画の内容が変更されました。";
 "Those items could not be read from your photo library." = "写真ライブラリからこれらの項目を読み取れませんでした。";
+"To reach LePan from outside, forward TCP port {0} on your router to port {0} on the Leither service. Without it, LePan works on your home network only, which is safer." = "外部からLePanにアクセスするには、ルーターでTCPポート{0}をLeitherサービスのポート{0}に転送します。転送しない場合、LePanは自宅のネットワーク内のみで使え、より安全です。";
 "To reach LePan from outside, forward TCP port {0} on your router to the port of Leither service. Without it, LePan works on your home network only, which is safer." = "外部からLePanにアクセスするには、ルーターでTCPポート{0}をLeitherサービスのポートに転送します。転送しない場合、LePanは自宅のネットワーク内のみで使え、より安全です。";
 "To reconnect you will need an invitation from another paired device, or the node operator." = "再接続には、別のペアリング済みデバイスまたはノード運用者からの招待が必要です。";
 "Today" = "今日";

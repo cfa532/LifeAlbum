@@ -75,7 +75,8 @@ class AppModel(val context: Context) {
     val sharesCheckedRecently get() = sharesCheckedAt != 0L && android.os.SystemClock.elapsedRealtime() - sharesCheckedAt < 30_000
     var deliveries by mutableStateOf<List<JSONObject>>(emptyList()); private set
     var profile by mutableStateOf(JSONObject()); private set
-    var storage by mutableStateOf(JSONObject()); private set
+    var storage by mutableStateOf<JSONObject?>(null); private set
+    private var storageRefreshJob: Job? = null
     var serverVersion by mutableStateOf(""); private set
     /** Leither's name for the node, shown in place of its ID. */
     var nodeName by mutableStateOf(""); private set
@@ -182,6 +183,7 @@ class AppModel(val context: Context) {
         discardPreview()
         contentGeneration = ContentReset.generation(context, credential)
         generation++; revision++
+        storageRefreshJob?.cancel()
         activeJob?.cancel(); refreshJob?.cancel()
         backupRefreshJob?.cancel(); backupRefreshJob = null; refreshingBackups = false
         backupChangeJob?.cancel()
@@ -428,6 +430,7 @@ class AppModel(val context: Context) {
         ChatKeyStore(context).forget()
         discardPreview()
         generation++; revision++
+        storageRefreshJob?.cancel()
         refreshJob?.cancel(); refreshJob = null; refreshInFlight = false; refreshing = false
         foregroundRefresh?.cancel()
         refreshAgain = false; refreshAgainVisible = false; hasFilesListing = false
@@ -455,16 +458,25 @@ class AppModel(val context: Context) {
         forgetNetworkDrives()
         objects = emptyList(); backups = emptyList(); trash = emptyList(); backupTrash = emptyList()
         devices = emptyList(); pendingDevices = emptyList(); members = emptyList(); shares = emptyList(); sharesCheckedAt = 0L; deliveries = emptyList()
-        profile = JSONObject(); storage = JSONObject(); serverVersion = ""; nodeName = ""; pendingPaths = emptySet(); busy = false
+        profile = JSONObject(); storage = null; serverVersion = ""; nodeName = ""; pendingPaths = emptySet(); busy = false
         context.contentResolver.notifyChange(DocumentsContract.buildRootsUri("${context.packageName}.documents"), null)
         pairing = true
     }
     private fun cache() = context.getSharedPreferences("metadata-${identity?.scope}", Context.MODE_PRIVATE)
     private fun restoreCache() {
-        if (identity == null) return
-        contentGeneration = ContentReset.generation(context, identity!!)
+        val held = identity ?: return
+        contentGeneration = ContentReset.generation(context, held)
+        val canReadStorage = held.transport == "legacy" || held.admin
+        val preferences = cache()
+        storage = if (canReadStorage) runCatching {
+            preferences.getString("storage", null)?.let { JSONObject(it) }
+        }.getOrNull() else null
         runCatching {
-            val cached = JSONObject(cache().getString("snapshot", "{}")!!)
+            val cached = JSONObject(preferences.getString("snapshot", "{}")!!)
+            // Migrate the old snapshot's storage independently of the listing generation.
+            if (canReadStorage && storage == null) {
+                cached.optJSONObject("storage")?.takeIf { it.has("storage_max_gb") }?.let(::saveStorage)
+            }
             if (cached.optLong("generation", 0) != contentGeneration) return
             // Older snapshots can contain duplicate paths from paged backup
             // listings. Repair them before any keyed grid or list sees them,
@@ -478,16 +490,27 @@ class AppModel(val context: Context) {
             hasBackupListing = cached.optBoolean("hasBackupListing", backups.isNotEmpty())
             backupCatalogToken = cached.optString("backupCatalogToken")
             devices = cached.rows("devices"); members = cached.rows("members")
-            profile = cached.optJSONObject("profile") ?: JSONObject(); storage = cached.optJSONObject("storage") ?: JSONObject(); serverVersion = cached.optString("version"); nodeName = cached.optString("nodeName")
+            profile = cached.optJSONObject("profile") ?: JSONObject(); serverVersion = cached.optString("version"); nodeName = cached.optString("nodeName")
         }
     }
+    private fun saveStorage(value: JSONObject) {
+        val cached = storage
+        if (!value.optBoolean("usage_available") && cached?.optBoolean("usage_available") == true) {
+            value.put("usage_available", true)
+            value.put("used_bytes", cached.optLong("used_bytes"))
+            value.put("object_count", cached.optLong("object_count"))
+        }
+        storage = value
+        cache().edit().putString("storage", value.toString()).apply()
+    }
+
     private fun saveCache() {
         if (identity == null || pendingPaths.isNotEmpty()) return
         cache().edit().putString("snapshot", obj("generation" to contentGeneration, "files" to JSONArray(objects.map { it.raw }), "backups" to JSONArray(backups.map { it.raw }),
             "trash" to JSONArray(trash.map { it.raw }), "backupTrash" to JSONArray(backupTrash.map { it.raw }),
             "hasFilesListing" to hasFilesListing,
             "hasBackupListing" to hasBackupListing, "backupCatalogToken" to backupCatalogToken,
-            "devices" to JSONArray(devices), "members" to JSONArray(members), "profile" to profile, "storage" to storage, "version" to serverVersion, "nodeName" to nodeName).toString()).apply()
+            "devices" to JSONArray(devices), "members" to JSONArray(members), "profile" to profile, "version" to serverVersion, "nodeName" to nodeName).toString()).apply()
     }
     fun setForegroundActive(active: Boolean) {
         if (isForeground == active) return
@@ -704,17 +727,24 @@ class AppModel(val context: Context) {
     }
 
     fun loadSettings(automatically: Boolean = false) {
-        if (identity == null) return
+        val held = identity ?: return
         appUpdater.check()
-        if (identity?.transport != "legacy") loadDevices(automatically)
+        if (held.transport != "legacy") loadDevices(automatically)
         val expected = generation; val c = client()
         work(reportFailure = !automatically) { refreshProfile() }
-        listOf("storage_get", "health").forEach { op -> work(reportFailure = !automatically) {
-            val result = withContext(Dispatchers.IO) { c.call(op) }
-            if (expected == generation) {
-                when (op) { "storage_get" -> storage = result; else -> serverVersion = result.optString("server_version") }; saveCache()
+        if ((held.transport == "legacy" || held.admin) && storageRefreshJob?.isActive != true) {
+            storageRefreshJob = work(reportFailure = !automatically) {
+                val value = withContext(Dispatchers.IO) { c.call("storage_get") }
+                if (expected == generation) saveStorage(value)
             }
-        } }
+        }
+        work(reportFailure = !automatically) {
+            val result = withContext(Dispatchers.IO) { c.call("health") }
+            if (expected == generation) {
+                serverVersion = result.optString("server_version")
+                saveCache()
+            }
+        }
         work(reportFailure = !automatically) {
             val name = withContext(Dispatchers.IO) { c.household.nodeName() }
             if (expected == generation) { nodeName = name; saveCache() }
@@ -810,7 +840,18 @@ class AppModel(val context: Context) {
         withContext(Dispatchers.IO) { HouseholdClient(current, context).call(op, values) }
         if (identity?.scope == current.scope) loadDevices()
     }
-    fun saveSetting(op: String, values: Map<String, String>) = exclusive { withContext(Dispatchers.IO) { client().call(op, values) }; loadSettings() }
+    fun saveSetting(op: String, values: Map<String, String>) = exclusive {
+        val expected = generation
+        val c = client()
+        val value = withContext(Dispatchers.IO) { c.call(op, values) }
+        if (expected != generation) return@exclusive
+        if (op == "storage_set_limit") {
+            storageRefreshJob?.cancel()
+            saveStorage(value)
+        } else {
+            loadSettings()
+        }
+    }
     fun listing(area: String, deleted: Boolean = false): List<DriveObject> = if (area == "backups") { if (deleted) backupTrash else backups } else { if (deleted) trash else objects }
     private fun setListing(area: String, values: List<DriveObject>, deleted: Boolean = false) {
         if (area == "backups") { if (deleted) backupTrash = values else backups = values } else { if (deleted) trash = values else objects = values }

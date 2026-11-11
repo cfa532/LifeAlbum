@@ -115,10 +115,6 @@ struct SettingsView: View {
                 }
 
                 if let storage = model.storage {
-                    if storage.usageAvailable {
-                        LabeledContent(L("Used"),
-                                       value: ByteCountFormatter.string(fromByteCount: storage.usedBytes, countStyle: .file))
-                    }
                     Button {
                         editor = SettingsEditorDraft(content: .storage(storage.maxGB))
                     } label: {
@@ -127,6 +123,10 @@ struct SettingsView: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel(L("Storage limit, {0} gigabytes", storage.maxGB))
                     .accessibilityHint(L("Opens the storage limit editor"))
+                    if storage.usageAvailable {
+                        LabeledContent(L("Used"),
+                                       value: ByteCountFormatter.string(fromByteCount: storage.usedBytes, countStyle: .file))
+                    }
                 }
                 if model.storage?.restartRequired == true {
                     Label(L("Restart Leither to apply the new limit"), systemImage: "exclamationmark.triangle")
@@ -154,7 +154,7 @@ struct SettingsView: View {
                     .alert(L("Leither port"), isPresented: $showingPortInfo) {
                         Button(L("OK"), role: .cancel) {}
                     } message: {
-                        Text(L("To reach LePan from outside, forward TCP port {0} on your router to the port of Leither service. Without it, LePan works on your home network only, which is safer.", String(port)))
+                        Text(L("To reach LePan from outside, forward TCP port {0} on your router to port {0} on the Leither service. Without it, LePan works on your home network only, which is safer.", String(port)))
                     }
                 }
             } header: {
@@ -371,6 +371,10 @@ private struct StorageLimitEditor: View {
                 .disabled(savingStorage || parsedStorageGB == nil || parsedStorageGB == maximumStorageGB)
             }
             .buttonStyle(.bordered)
+
+            Text(L("After changing the storage limit, you must restart the Leither service."))
+                .font(.footnote)
+                .foregroundStyle(.secondary)
 
             if !storageGB.isEmpty && parsedStorageGB == nil {
                 Text(L("Enter a whole number from 1 to {0} GB.", String(maximumStorageGB)))

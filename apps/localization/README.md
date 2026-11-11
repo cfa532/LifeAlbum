@@ -21,6 +21,8 @@ iOS follows the device or per-app language setting. The main app, Share extensio
 
 Edit `catalog.json`, the shared source for all three clients. Each locale must have the same keys. English message keys are stable lookup identifiers; their displayed English values can differ (for example, the historical `LifeDrive` key displays `LePan`). Use `{0}`, `{1}`, etc. for values inserted into complete messages. Preserve these placeholders; CJK translations may omit placeholders used only for an English plural suffix.
 
+Use **端口转发** for “port forwarding” in Simplified Chinese (`zh-Hans`) and **通訊埠轉發** in Traditional Chinese (`zh-Hant`). Use the same wording in sentences that give forwarding instructions.
+
 From the repository root, export the catalog with:
 
 ```sh

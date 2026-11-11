@@ -43,6 +43,7 @@
   "Adds LifeDrive as a location in the Files app, where you can browse, open and save your drive. It runs independently of Auto sync.": "Adds LeDrive as a location in the Files app, where you can browse, open and save your drive. It runs independently of Auto sync.",
   "Adjust profile picture": "Adjust profile picture",
   "Advanced details": "Advanced details",
+  "After changing the storage limit, you must restart the Leither service.": "After changing the storage limit, you must restart the Leither service.",
   "After this device connects, open Settings → My devices. Add another device for the same person, or invite another person to create a separate private drive.": "After this device connects, open Settings → My devices. Add another device for the same person, or invite another person to create a separate private drive.",
   "Agree and continue": "Agree and continue",
   "Agree and enable": "Agree and enable",
@@ -1624,5 +1625,6 @@
   "No messages match “{0}”.": "No messages match “{0}”.",
   "Searching messages · {0} of {1} months checked": "Searching messages · {0} of {1} months checked",
   "Leither port": "Leither port",
-  "To reach LePan from outside, forward TCP port {0} on your router to the port of Leither service. Without it, LePan works on your home network only, which is safer.": "To reach LeDrive from outside, forward TCP port {0} on your router to the port of Leither service. Without it, LeDrive works on your home network only, which is safer."
+  "To reach LePan from outside, forward TCP port {0} on your router to the port of Leither service. Without it, LePan works on your home network only, which is safer.": "To reach LeDrive from outside, forward TCP port {0} on your router to the port of Leither service. Without it, LeDrive works on your home network only, which is safer.",
+  "To reach LePan from outside, forward TCP port {0} on your router to port {0} on the Leither service. Without it, LePan works on your home network only, which is safer.": "To reach LeDrive from outside, forward TCP port {0} on your router to port {0} on the Leither service. Without it, LeDrive works on your home network only, which is safer."
 }

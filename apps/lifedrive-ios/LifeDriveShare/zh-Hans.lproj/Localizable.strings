@@ -43,6 +43,7 @@
 "Adds LifeDrive as a location in the Files app, where you can browse, open and save your drive. It runs independently of Auto sync." = "将乐盘添加为“文件”App 中的位置，以浏览、打开和保存网盘文件。此功能独立于自动同步。";
 "Adjust profile picture" = "调整头像";
 "Advanced details" = "高级详情";
+"After changing the storage limit, you must restart the Leither service." = "更改存储上限后，必须重启 Leither 服务。";
 "After this device connects, open Settings → My devices. Add another device for the same person, or invite another person to create a separate private drive." = "此设备连接后，打开“设置”→“我的设备”。可以为同一用户添加其他设备，也可以邀请其他用户创建独立的私人网盘。";
 "Agree and continue" = "同意并继续";
 "Agree and enable" = "同意并启用";
@@ -1346,6 +1347,7 @@
 "This video format cannot stream on this iPhone yet. MP4 and MOV videos can stream without a full download." = "此 iPhone 暂不支持流式播放该视频格式。MP4 和 MOV 视频无需完整下载即可播放。";
 "This video's contents have changed." = "此视频内容已更改。";
 "Those items could not be read from your photo library." = "无法从照片图库读取这些项目。";
+"To reach LePan from outside, forward TCP port {0} on your router to port {0} on the Leither service. Without it, LePan works on your home network only, which is safer." = "如需在外访问乐盘，请将路由器上TCP端口{0}转发到Leither服务的{0}端口。不转发时，乐盘仅限家庭网络使用，更安全。";
 "To reach LePan from outside, forward TCP port {0} on your router to the port of Leither service. Without it, LePan works on your home network only, which is safer." = "如需在外访问乐盘，请在路由器上将 TCP 端口 {0} 转发到 Leither 服务的端口。不转发时，乐盘仅限家庭网络使用，更安全。";
 "To reconnect you will need an invitation from another paired device, or the node operator." = "重新连接需要其他已配对设备或节点运营者提供邀请。";
 "Today" = "今天";

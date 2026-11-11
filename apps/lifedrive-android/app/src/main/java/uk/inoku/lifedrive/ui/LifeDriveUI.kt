@@ -368,10 +368,12 @@ import java.io.File
         Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
     }
 }
-@Composable fun EditDialog(title: String, initial: String, hint: String = "", save: (String) -> Unit, dismiss: () -> Unit) {
+@Composable fun EditDialog(title: String, initial: String, hint: String = "", save: (String) -> Unit,
+    dismiss: () -> Unit, supportingText: String? = null) {
     var value by remember { mutableStateOf(initial) }
     AlertDialog(onDismissRequest = dismiss, title = { Text(L(title)) }, text = {
-        OutlinedTextField(value, { value = it }, label = { Text(L(hint.ifEmpty { title })) }, singleLine = true)
+        OutlinedTextField(value, { value = it }, label = { Text(L(hint.ifEmpty { title })) }, singleLine = true,
+            supportingText = supportingText?.let { message -> { Text(message) } })
     }, confirmButton = { TextButton(onClick = { save(value); dismiss() }, enabled = value.isNotBlank()) { Text(L("Save")) } }, dismissButton = { TextButton(onClick = dismiss) { Text(L("Cancel")) } })
 }
 @Composable fun Confirm(title: String, message: String, action: String, confirm: () -> Unit, dismiss: () -> Unit) {

@@ -179,9 +179,9 @@ struct ShareRecord: Identifiable, Hashable, Sendable {
 struct StorageSettings: Codable, Sendable {
     let maxBytes: Int64
     let maxGB: Int64
-    let usedBytes: Int64
-    let objectCount: Int64
-    let usageAvailable: Bool
+    private(set) var usedBytes: Int64
+    private(set) var objectCount: Int64
+    private(set) var usageAvailable: Bool
     let restartRequired: Bool
     // The port Leither listens on. Optional so settings cached before it
     // existed still decode, and absent from older nodes.
@@ -195,6 +195,15 @@ struct StorageSettings: Codable, Sendable {
         usageAvailable = record["usage_available"]?.boolValue ?? false
         restartRequired = record["restart_required"]?.boolValue ?? false
         leitherPort = record["leither_port"]?.intValue.flatMap { $0 > 0 ? $0 : nil }
+    }
+
+    func preservingUsage(from cached: Self?) -> Self {
+        guard !usageAvailable, let cached, cached.usageAvailable else { return self }
+        var latest = self
+        latest.usedBytes = cached.usedBytes
+        latest.objectCount = cached.objectCount
+        latest.usageAvailable = true
+        return latest
     }
 }
 

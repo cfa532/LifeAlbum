@@ -43,6 +43,7 @@
   "Adds LifeDrive as a location in the Files app, where you can browse, open and save your drive. It runs independently of Auto sync.": "将乐盘添加为“文件”App 中的位置，以浏览、打开和保存网盘文件。此功能独立于自动同步。",
   "Adjust profile picture": "调整头像",
   "Advanced details": "高级详情",
+  "After changing the storage limit, you must restart the Leither service.": "更改存储上限后，必须重启 Leither 服务。",
   "After this device connects, open Settings → My devices. Add another device for the same person, or invite another person to create a separate private drive.": "此设备连接后，打开“设置”→“我的设备”。可以为同一用户添加其他设备，也可以邀请其他用户创建独立的私人网盘。",
   "Agree and continue": "同意并继续",
   "Agree and enable": "同意并启用",
@@ -1624,5 +1625,6 @@
   "No messages match “{0}”.": "没有与“{0}”匹配的消息。",
   "Searching messages · {0} of {1} months checked": "正在搜索消息 · 已检查 {0} / {1} 个月",
   "Leither port": "Leither 端口",
-  "To reach LePan from outside, forward TCP port {0} on your router to the port of Leither service. Without it, LePan works on your home network only, which is safer.": "如需在外访问乐盘，请在路由器上将 TCP 端口 {0} 转发到 Leither 服务的端口。不转发时，乐盘仅限家庭网络使用，更安全。"
+  "To reach LePan from outside, forward TCP port {0} on your router to the port of Leither service. Without it, LePan works on your home network only, which is safer.": "如需在外访问乐盘，请在路由器上将 TCP 端口 {0} 转发到 Leither 服务的端口。不转发时，乐盘仅限家庭网络使用，更安全。",
+  "To reach LePan from outside, forward TCP port {0} on your router to port {0} on the Leither service. Without it, LePan works on your home network only, which is safer.": "如需在外访问乐盘，请将路由器上TCP端口{0}转发到Leither服务的{0}端口。不转发时，乐盘仅限家庭网络使用，更安全。"
 }

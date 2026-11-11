@@ -48,6 +48,12 @@ installed apps retain the older links until their next app update.
 ## Deployment record
 
 Redeployed on 2026-11-11 as Worker version
+`33e1fb5b-7755-419b-aebc-c46b693d4a86` (same temporary `npx wrangler@4`), from
+6d38359: step 5 and the homepage say to forward the TCP port shown in Settings →
+Storage → Leither port "to the port of Leither service", not to "the LePan
+server". All four languages, verified live.
+
+Redeployed on 2026-11-11 as Worker version
 `a7781d29-b7fb-4f4b-b1d5-eaba22faf130` (same temporary `npx wrangler@4`): step 5
 starts with "Open the Leither port…" and forwards to "the LePan server" (also on
 the homepage); support topics are ordered Add devices and people, Share and

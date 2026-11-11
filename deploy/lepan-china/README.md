@@ -84,6 +84,12 @@ were preserved.
 
 ## Deployment record
 
+2026-11-11: published release `20261111-142626-leither-port` from 6d38359:
+step 5 and the homepage say to forward the port "to the port of Leither
+service". Checksums matched; verified live on the Chinese and English
+homepages and support pages, privacy, the download chooser and the ICP footer.
+Previous release `20261111-134250-forwarding` kept for rollback.
+
 2026-11-11: published release `20261111-134250-forwarding`, built from source
 commit `80a58d1`, matching lepan.org Worker version `a7781d29`. Support gains the
 optional step 5 for port forwarding (home-only is fine and safer; open the

@@ -89,15 +89,10 @@ private fun siteUrl(path: String) =
                         InsetDivider()
                         SettingsListRow(L("Limit"), "${model.storage.optLong("storage_max_gb")} GB", action = { editor = "Storage limit" })
                         if (model.storage.optBoolean("restart_required")) Note(L("Restart Leither to apply the new limit"), error = true)
-                        // Same rows, order and note as iOS's Storage section.
-                        model.storage.optString("leither_root").takeIf { it.isNotBlank() }?.let { root ->
-                            InsetDivider()
-                            SettingsListRow(L("Leither folder"), root, middleEllipsis = true)
-                        }
+                        // Same row and place as iOS's Storage section.
                         model.storage.optLong("leither_port").takeIf { it > 0 }?.let { port ->
                             InsetDivider()
                             SettingsListRow(L("Leither port"), port.toString())
-                            Note(L("Without port forwarding, LePan works only on your local network. That is fine, and it keeps your data safer. To reach LePan from outside your home, open TCP port {0} on your router and forward it to the LePan server.", port.toString()))
                         }
                     }
                     if (identity.transport != "legacy") FilesIntegrationSettings(model)

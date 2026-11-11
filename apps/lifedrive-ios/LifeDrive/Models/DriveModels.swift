@@ -183,9 +183,8 @@ struct StorageSettings: Codable, Sendable {
     let objectCount: Int64
     let usageAvailable: Bool
     let restartRequired: Bool
-    // The running Leither's directory and listening port. Optional so settings
-    // cached before these existed still decode, and absent from older nodes.
-    let leitherRoot: String?
+    // The port Leither listens on. Optional so settings cached before it
+    // existed still decode, and absent from older nodes.
     let leitherPort: Int64?
 
     init(_ record: [String: HproseValue]) {
@@ -195,7 +194,6 @@ struct StorageSettings: Codable, Sendable {
         objectCount = record["object_count"]?.intValue ?? 0
         usageAvailable = record["usage_available"]?.boolValue ?? false
         restartRequired = record["restart_required"]?.boolValue ?? false
-        leitherRoot = record["leither_root"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 }
         leitherPort = record["leither_port"]?.intValue.flatMap { $0 > 0 ? $0 : nil }
     }
 }

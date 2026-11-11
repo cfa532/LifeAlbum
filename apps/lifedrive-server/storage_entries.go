@@ -71,11 +71,8 @@ func storageStatus(c *ctx, sid, configured string, configuredBytes uint64, resta
 		"usage_available": false, "restart_required": restartRequired,
 		"data_distribution": "private-local", "published": false, "provider_advertised": false,
 	}
-	// Where this node's Leither runs and the port it listens on. Settings shows
-	// them beside the limit so the owner knows which port to forward on the
-	// router: without forwarding, the node is reachable only on the LAN.
+	// The port Leither listens on, which Settings shows beside the limit.
 	if root, err := leitherRootDirectory(); err == nil {
-		result["leither_root"] = root
 		if port, found, err := leitherServicePort(root); err == nil && found {
 			result["leither_port"] = port
 		}

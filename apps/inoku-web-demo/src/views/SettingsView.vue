@@ -40,12 +40,8 @@ export default {
               <p v-if="storageRestartRequired" class="capacity-restart"><Check :size="17"/>{{ t("Saved. Restart the server to use the new limit.") }}</p>
               <p v-if="storageError" class="capacity-error">{{storageError}}</p>
             </div>
-            <div v-if="storageSettings?.leither_root||storageSettings?.leither_port" class="storage-limit-section leither-location">
-              <dl>
-                <div v-if="storageSettings.leither_root"><dt>{{ t("Leither folder") }}</dt><dd><code>{{storageSettings.leither_root}}</code></dd></div>
-                <div v-if="storageSettings.leither_port"><dt>{{ t("Leither port") }}</dt><dd>{{storageSettings.leither_port}}</dd></div>
-              </dl>
-              <p v-if="storageSettings.leither_port" class="capacity-note"><Wifi :size="17"/><span>{{ t("Without port forwarding, LePan works only on your local network. That is fine, and it keeps your data safer. To reach LePan from outside your home, open TCP port {0} on your router and forward it to the LePan server.", storageSettings.leither_port) }}</span></p>
+            <div v-if="storageSettings?.leither_port" class="storage-limit-section leither-location">
+              <dl><div><dt>{{ t("Leither port") }}</dt><dd>{{storageSettings.leither_port}}</dd></div></dl>
             </div>
             <div class="settings-technical-link"><button class="text-button" @click="modal='info'"><Info :size="16"/>{{ t("View technical details") }}<ChevronRight :size="15"/></button></div>
           </section>

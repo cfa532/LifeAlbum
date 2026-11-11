@@ -1623,7 +1623,5 @@
   "Search this chat": "搜索此聊天",
   "No messages match “{0}”.": "没有与“{0}”匹配的消息。",
   "Searching messages · {0} of {1} months checked": "正在搜索消息 · 已检查 {0} / {1} 个月",
-  "Leither folder": "Leither 目录",
-  "Leither port": "Leither 端口",
-  "Without port forwarding, LePan works only on your local network. That is fine, and it keeps your data safer. To reach LePan from outside your home, open TCP port {0} on your router and forward it to the LePan server.": "未设置端口转发时，乐盘只能在局域网内使用。这样完全可以，而且数据更安全。如需在家庭网络之外访问乐盘，请在路由器上开放 TCP 端口 {0}，并将其转发到乐盘服务器。"
+  "Leither port": "Leither 端口"
 }

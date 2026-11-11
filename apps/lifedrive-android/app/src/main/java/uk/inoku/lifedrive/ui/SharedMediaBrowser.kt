@@ -147,7 +147,7 @@ import java.io.File
         else if (streaming && active) AndroidView(factory = { SharedNativePlayer(it, share, entry, failure = { message -> failure = message }, preparation = { streamPreparing = it }) }, modifier = Modifier.fillMaxSize(), onRelease = { it.close() })
         else if (prepared == null && cover != null) Image(cover.asImageBitmap(),entry.name,Modifier.fillMaxSize(),contentScale=ContentScale.Fit)
         else if (prepared == null) Unit
-        else if (prepared?.second != null) ZoomableImage(entry, prepared!!.second!!, me.saket.telephoto.zoomable.rememberZoomableState(), {})
+        else if (prepared?.second != null) ZoomableImage(entry.name, prepared!!.second!!, me.saket.telephoto.zoomable.rememberZoomableState(), {})
         else if (entry.mime == "application/pdf") PDFPreview(prepared!!.first)
         else Text(L("This file type does not have a preview."), color = Color.White)
         if (active && failure == null && (preparing || streaming && streamPreparing)) {

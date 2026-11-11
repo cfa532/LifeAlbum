@@ -581,14 +581,14 @@ internal fun Modifier.swipeDownToDismiss(enabled: () -> Boolean, onDrag: (Offset
                     if (active && item.mime.startsWith("video/")) VideoLoadingSpinner()
                 }
             }
-            file == null && cover != null -> ZoomableImage(item, cover!!, zoom, onLongClick)
+            file == null && cover != null -> ZoomableImage(item.name, cover!!, zoom, onLongClick)
             file == null -> Unit
             item.mime.startsWith("image/") -> {
                 val bitmap = prepared.bitmap
                 LaunchedEffect(active, bitmap) {
                     if (active && bitmap != null) mediaLoaded()
                 }
-                bitmap?.let { ZoomableImage(item, it, zoom, onLongClick) }
+                bitmap?.let { ZoomableImage(item.name, it, zoom, onLongClick) }
                 if (bitmap == null) Column(Modifier.padding(24.dp)) {
                     Text(L("Android could not preview this image format."))
                     TextButton(onClick = { model.exclusive { openExternal(model.context, exportCopy(model.context, file), item.mime) } }) { Text(L("Open in another app")) }
@@ -776,13 +776,13 @@ internal fun decodeGalleryImage(file: File): Bitmap? {
  * so the cover and the full photo occupy the same bounds and the zoom carries
  * over when one replaces the other.
  */
-@Composable internal fun ZoomableImage(item: DriveObject, image: Bitmap, zoom: me.saket.telephoto.zoomable.ZoomableState,
+@Composable internal fun ZoomableImage(name: String, image: Bitmap, zoom: me.saket.telephoto.zoomable.ZoomableState,
                                      onLongClick: (Offset) -> Unit) {
     LaunchedEffect(image.width * 10_000L / maxOf(1, image.height)) {
         zoom.setContentLocation(me.saket.telephoto.zoomable.ZoomableContentLocation.scaledToFitAndCenterAligned(
             androidx.compose.ui.geometry.Size(1000f * image.width / maxOf(1, image.height), 1000f)))
     }
-    Image(image.asImageBitmap(), item.name, Modifier.fillMaxSize().clipToBounds().zoomable(zoom, onLongClick = onLongClick),
+    Image(image.asImageBitmap(), name, Modifier.fillMaxSize().clipToBounds().zoomable(zoom, onLongClick = onLongClick),
         alignment = Alignment.Center, contentScale = ContentScale.Fit)
 }
 

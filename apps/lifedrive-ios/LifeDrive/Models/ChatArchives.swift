@@ -418,14 +418,15 @@ actor ChatAttachmentFiles {
     func cover(_ item: ChatAttachment, archive: ChatArchive, key: SymmetricKey, client: DriveClient) async throws -> UIImage? {
         let cache = DownloadedContentCache.shared
         let generation = await cache.generation
+        // The original replaces the compressed preview as soon as it is local.
+        if let original = item.userFile, original.isImage,
+           let image = try await coverFile(original, archive: archive, key: key, client: client, generation: generation, download: false) {
+            return image
+        }
         if archive.isWeChat {
             guard let thumbnail = item.weChatThumbnail, thumbnail.isImage else { return nil }
             return try await coverFile(thumbnail, archive: archive, key: key, client: client, generation: generation,
                                        download: true, preserveSize: true)
-        }
-        if let original = item.userFile, original.isImage,
-           let image = try await coverFile(original, archive: archive, key: key, client: client, generation: generation, download: false) {
-            return image
         }
         guard let preview = item.preview, preview.isImage else { return nil }
         return try await coverFile(preview, archive: archive, key: key, client: client, generation: generation, download: true)

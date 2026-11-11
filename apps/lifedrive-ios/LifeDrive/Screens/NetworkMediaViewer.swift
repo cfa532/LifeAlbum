@@ -3,9 +3,10 @@ import SwiftUI
 
 struct VideoLoadingSpinner: View {
     var color: Color = .white
+    var label: String = L("Loading video")
     var body: some View {
         ProgressView().controlSize(.large).tint(color)
-            .accessibilityLabel(L("Loading video"))
+            .accessibilityLabel(label)
             .allowsHitTesting(false)
     }
 }
@@ -13,9 +14,10 @@ struct VideoLoadingSpinner: View {
 /// Byte progress becomes an activity indicator while the complete image decodes.
 struct MediaPreparationProgress: View {
     let progress: Double?
+    var tint: Color = .white
     private var rendering: Bool { (progress ?? 0) >= 1 }
     var body: some View {
-        ProgressView(value: rendering ? nil : progress).progressViewStyle(.linear).tint(.white)
+        ProgressView(value: rendering ? nil : progress).progressViewStyle(.linear).tint(tint)
             .accessibilityLabel(L(rendering ? "Rendering…" : "Downloading…"))
             .allowsHitTesting(false)
     }

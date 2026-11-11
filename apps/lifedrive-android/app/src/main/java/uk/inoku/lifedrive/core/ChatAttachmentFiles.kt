@@ -63,6 +63,19 @@ object ChatAttachmentFiles {
         }
     }
 
+    /** Local-only probe for an already verified restore; never downloads. */
+    suspend fun cachedFile(context:Context,identity:Credential,item:ChatAttachment,archive:ChatArchive,key:ByteArray):File?=withContext(Dispatchers.IO){
+        val generation=ContentReset.generation(context,identity)
+        val localGeneration=MediaLocalFiles.generation
+        val scope="${identity.scope}:$generation:$localGeneration:${archive.path}:${hex(sha(key))}"
+        val token=hex(sha("$scope:${item.id}:${item.sha256}".toByteArray()))
+        val target=File(File(context.cacheDir,"drive-${identity.scope}/chat-$token"),validName(item.fileName))
+        val marker=File(target.parentFile,".verified.sha256")
+        if(target.isFile && target.length()==item.size && marker.isFile && marker.readText()==item.sha256 && !CacheRetention.expired(target)){
+            CacheRetention.touch(target);target
+        }else null
+    }
+
     private suspend fun pack(client:DriveClient,archive:ChatArchive,key:ByteArray,name:String,scope:String):ByteArray {
         val token="$scope:$name"
         packs.get(token)?.let{return it}

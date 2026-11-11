@@ -720,14 +720,21 @@ private fun chatAttachmentBitmap(file:File,pixels:Int):Bitmap? {
     var loading by remember{mutableStateOf(false)}
     var failure by remember{mutableStateOf(false)}
     var open by remember{mutableStateOf(false)}
-    LaunchedEffect(attachment.sha256, shown?.sha256){
+    LaunchedEffect(attachment.sha256, shown?.sha256, open){
         val identity=model.identity
         if(shown?.isImage == true && identity!=null){
             loading=true
             try{
-                val file=ChatAttachmentFiles.file(model.context,identity,shown,archive,key)
-                val decoded = withContext(Dispatchers.Default) {
-                    if (archive.isWeChat) BitmapFactory.decodeFile(file.path) else chatAttachmentBitmap(file, 1024)
+                // The original replaces the compressed preview as soon as it is local;
+                // the viewer that just closed (open) is what usually makes it local.
+                val original=attachment.userFile
+                val cached=if(original!=null&&original.isImage)ChatAttachmentFiles.cachedFile(model.context,identity,original,archive,key)else null
+                val decoded=if(cached!=null)withContext(Dispatchers.Default){chatAttachmentBitmap(cached,1024)}
+                else{
+                    val file=ChatAttachmentFiles.file(model.context,identity,shown,archive,key)
+                    withContext(Dispatchers.Default){
+                        if (archive.isWeChat) BitmapFactory.decodeFile(file.path) else chatAttachmentBitmap(file, 1024)
+                    }
                 }
                 if(model.identity?.scope==identity.scope)image=decoded
             }catch(e:CancellationException){throw e}catch(_:Exception){failure=true}finally{loading=false}
@@ -766,6 +773,7 @@ private fun chatAttachmentBitmap(file:File,pixels:Int):Bitmap? {
     var failure by remember{mutableStateOf<String?>(null)}
     var retry by remember{mutableIntStateOf(0)}
     var received by remember{mutableLongStateOf(0)}
+    var cover by remember{mutableStateOf<Bitmap?>(null)}
     val shown=attachment.userFile?:attachment
     val scope=rememberCoroutineScope()
     fun external(share:Boolean){
@@ -796,6 +804,18 @@ private fun chatAttachmentBitmap(file:File,pixels:Int):Bitmap? {
             if(model.identity?.scope==identity.scope){file=restored;bitmap=image}
         }catch(e:CancellationException){if((kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]?.isActive != false))failure=L("Loading was interrupted. Try again.");throw e}catch(e:Exception){failure=e.message}
     }
+    LaunchedEffect(attachment.sha256,shown.sha256){
+        cover=null
+        val identity=model.identity
+        val thumb=if(archive.isWeChat)attachment.weChatThumbnail else attachment.preview
+        if(shown.kind=="image"&&thumb!=null&&thumb.isImage&&identity!=null){
+            try{
+                val thumbFile=ChatAttachmentFiles.file(context,identity,thumb,archive,key)
+                val decoded=withContext(Dispatchers.Default){if(archive.isWeChat)BitmapFactory.decodeFile(thumbFile.path)else chatAttachmentBitmap(thumbFile,1024)}
+                if(model.identity?.scope==identity.scope)cover=decoded
+            }catch(e:CancellationException){throw e}catch(_:Exception){}
+        }
+    }
     Dialog(onDismissRequest=dismiss,properties=DialogProperties(usePlatformDefaultWidth=false)){
         Surface(Modifier.fillMaxSize().dragDownToClose(dismiss)){
             Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()){
@@ -808,12 +828,16 @@ private fun chatAttachmentBitmap(file:File,pixels:Int):Bitmap? {
                         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                             VideoLoadingSpinner(MaterialTheme.colorScheme.primary)
                         }
+                    file==null&&shown.kind=="image"->Box(Modifier.weight(1f).fillMaxWidth()){
+                        if(cover!=null)Image(cover!!.asImageBitmap(),attachment.userName,Modifier.fillMaxSize(),contentScale=ContentScale.Fit)
+                        LinearProgressIndicator(progress={if(shown.size==0L)0f else (received.toDouble()/shown.size).toFloat()},modifier=Modifier.align(Alignment.BottomCenter).fillMaxWidth())
+                    }
                     file==null->Column(Modifier.weight(1f).fillMaxWidth().padding(32.dp),verticalArrangement=Arrangement.Center,horizontalAlignment=Alignment.CenterHorizontally){
                         LinearProgressIndicator(progress={if(shown.size==0L)0f else (received.toDouble()/shown.size).toFloat()})
                         Text(L("Downloading…"))
                         Text(android.text.format.Formatter.formatShortFileSize(context,received)+" / "+android.text.format.Formatter.formatShortFileSize(context,shown.size))
                     }
-                    bitmap!=null->Image(bitmap!!.asImageBitmap(),attachment.userName,Modifier.weight(1f).fillMaxWidth(),contentScale=ContentScale.Fit)
+                    bitmap!=null->Box(Modifier.weight(1f).fillMaxWidth()){ZoomableImage(attachment.userName,bitmap!!,me.saket.telephoto.zoomable.rememberZoomableState(),{})}
                     shown.kind=="video"->{
                         var waiting by remember { mutableStateOf(true) }
                         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {

@@ -393,7 +393,7 @@ private struct ChatMessagePage: View {
         .sheet(item: $selectedAttachment) { attachment in
             ChatAttachmentViewer(attachment: attachment, archive: chat.archive, key: key)
                 .onDisappear {
-                    if !chat.archive.isWeChat { refreshedCover = ChatCoverRefresh(id: attachment.id) }
+                    refreshedCover = ChatCoverRefresh(id: attachment.id)
                 }
         }
         .task {
@@ -1140,6 +1140,7 @@ private struct ChatAttachmentViewer: View {
     @State private var received:Int64=0
     @State private var sharing=false
     @State private var lease:MediaCacheLease?
+    @State private var placeholder:UIImage?
     private var shown:ChatAttachment {attachment.userFile ?? attachment}
     var body: some View {
         NavigationStack {
@@ -1161,10 +1162,23 @@ private struct ChatAttachmentViewer: View {
                     VStack(spacing:16){Text(failure);Button(L("Retry")){reload+=1}}.padding()
                 } else if shown.kind == "video" {
                     Color.clear.overlay { VideoLoadingSpinner(color: .primary) }
-                } else {
-                    Color.clear.overlay(alignment: .bottom) {
-                        MediaPreparationProgress(progress: shown.size > 0 ? Double(received) / Double(shown.size) : nil)
+                } else if shown.kind == "image" {
+                    Group {
+                        if let placeholder {
+                            Image(uiImage: placeholder).resizable().scaledToFit()
+                        } else {
+                            Color.clear
+                        }
                     }
+                    .overlay(alignment: .bottom) {
+                        MediaPreparationProgress(progress: shown.size > 0 ? Double(received) / Double(shown.size) : nil, tint: .primary)
+                    }
+                } else {
+                    Color.clear
+                        .overlay { VideoLoadingSpinner(color: .primary, label: L("Loading…")) }
+                        .overlay(alignment: .bottom) {
+                            MediaPreparationProgress(progress: shown.size > 0 ? Double(received) / Double(shown.size) : nil, tint: .primary)
+                        }
                 }
             }
             .navigationTitle(attachment.userName).navigationBarTitleDisplayMode(.inline)
@@ -1186,6 +1200,16 @@ private struct ChatAttachmentViewer: View {
                     lease=await ChatAttachmentFiles.shared.leaseForFile(file)
                     url=file
                 } catch is CancellationError {if !Task.isCancelled{failure=L("Loading was interrupted. Try again.")}} catch {failure=error.localizedDescription}
+            }
+            .task(id:shown.id+":"+shown.sha256) {
+                placeholder=nil
+                guard shown.kind == "image", let identity = model.identity else { return }
+                do {
+                    let client=DriveClient(identity:identity,backups:true)
+                    let cover=try await ChatAttachmentFiles.shared.cover(attachment,archive:archive,key:key,client:client)
+                    guard !Task.isCancelled,identity.cacheIdentity==model.identity?.cacheIdentity else { return }
+                    placeholder=cover
+                } catch is CancellationError {} catch {}
             }
         }
     }

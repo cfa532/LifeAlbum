@@ -50,6 +50,8 @@ func thumbnailFormat(path string) (format string, image bool) {
 		return "matroska", false
 	case ".avi":
 		return "avi", false
+	case ".wmv":
+		return "asf", false
 	case ".jpg", ".jpeg":
 		return "jpeg_pipe", true
 	case ".png":

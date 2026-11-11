@@ -846,6 +846,7 @@ func mediaType(for name: String) -> String {
         "dcr": "image/x-kodak-dcr",
         "jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png", "gif": "image/gif",
         "webp": "image/webp", "heic": "image/heic", "mp4": "video/mp4", "mov": "video/quicktime",
+        "avi": "video/x-msvideo", "wmv": "video/x-ms-wmv",
         "flv": "video/x-flv", "m4v": "video/x-m4v", "webm": "video/webm", "mp3": "audio/mpeg", "m4a": "audio/mp4",
         "wav": "audio/wav", "flac": "audio/flac", "pdf": "application/pdf", "txt": "text/plain",
     ]
@@ -855,7 +856,7 @@ func mediaType(for name: String) -> String {
 func driveKind(for name: String) -> String {
     let ext = (name as NSString).pathExtension.lowercased()
     if ["jpg", "jpeg", "png", "gif", "webp", "heic", "heif", "avif", "bmp", "tif", "tiff", "arw", "sr2", "srf", "dng", "cr2", "cr3", "crw", "nef", "nrw", "raf", "orf", "rw2", "pef", "srw", "raw", "rwl", "3fr", "fff", "iiq", "x3f", "mos", "kdc", "dcr"].contains(ext) { return "image" }
-    if ["mp4", "mov", "m4v", "webm", "mkv", "avi", "flv"].contains(ext) { return "video" }
+    if ["mp4", "mov", "m4v", "webm", "mkv", "avi", "wmv", "flv"].contains(ext) { return "video" }
     if ["mp3", "m4a", "aac", "wav", "flac", "ogg", "opus"].contains(ext) { return "audio" }
     if ext == "pdf" { return "pdf" }
     return "file"

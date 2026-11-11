@@ -85,8 +85,21 @@ struct FileBrowserCollection<Row: View>: UIViewControllerRepresentable {
 
 @MainActor
 final class FileBrowserCellVisibility: ObservableObject {
-    @Published var visible = false
-    var row: Int?
+    @Published private(set) var row: Int?
+    private(set) var displayedRow: Int?
+    private var publishScheduled = false
+
+    func setDisplayedRow(_ row: Int?) {
+        displayedRow = row
+        guard self.row != row, !publishScheduled else { return }
+        publishScheduled = true
+        // UIKit can report display changes during updateUIViewController.
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            publishScheduled = false
+            if self.row != displayedRow { self.row = displayedRow }
+        }
+    }
 }
 
 private struct FileBrowserHostedRow<Row: View>: View {
@@ -94,20 +107,21 @@ private struct FileBrowserHostedRow<Row: View>: View {
     let row: Row
 
     var body: some View {
-        row.environment(\.fileBrowserCellVisible, visibility.visible)
+        row.environment(\.fileBrowserCellVisible, visibility.row != nil)
             .environment(\.fileBrowserCellRow, visibility.row)
     }
 }
 
 private final class FileBrowserCell: UICollectionViewListCell {
-    let visibility = FileBrowserCellVisibility()
+    private(set) var visibility = FileBrowserCellVisibility()
     var entry: FileBrowserEntry?
     var rowState: AnyHashable?
 
     override func prepareForReuse() {
         super.prepareForReuse()
-        if visibility.visible { visibility.visible = false }
+        visibility.setDisplayedRow(nil)
         contentConfiguration = nil
+        visibility = FileBrowserCellVisibility()
         entry = nil
         rowState = nil
     }
@@ -193,6 +207,7 @@ final class FileBrowserCollectionController: UICollectionViewController {
     }
 
     func stopVisibleRows() {
+        window = nil
         for case let cell as FileBrowserCell in collectionView.visibleCells {
             stopDisplaying(cell)
         }
@@ -201,8 +216,7 @@ final class FileBrowserCollectionController: UICollectionViewController {
     override func collectionView(_ collectionView: UICollectionView, willDisplay cell: UICollectionViewCell, forItemAt indexPath: IndexPath) {
         guard let cell = cell as? FileBrowserCell, let id = source.itemIdentifier(for: indexPath) else { return }
         configure(cell, id: id)
-        cell.visibility.row = indexPath.row
-        cell.visibility.visible = true
+        cell.visibility.setDisplayedRow(indexPath.row)
         if let entry = cell.entry { visibility?(entry, true) }
     }
 
@@ -212,8 +226,8 @@ final class FileBrowserCollectionController: UICollectionViewController {
     }
 
     private func stopDisplaying(_ cell: FileBrowserCell) {
-        guard cell.visibility.visible else { return }
-        cell.visibility.visible = false
+        guard cell.visibility.displayedRow != nil else { return }
+        cell.visibility.setDisplayedRow(nil)
         if let entry = cell.entry { visibility?(entry, false) }
         cell.contentConfiguration = nil
     }
@@ -239,14 +253,25 @@ final class FileBrowserCollectionController: UICollectionViewController {
     /// the scroll direction without asking on every scroll frame.
     private var windowFirst = -1
     private var windowCount = 0
+    private var windowReportScheduled = false
     private func reportWindow() {
-        guard window != nil else { return }
+        guard window != nil, !windowReportScheduled else { return }
+        windowReportScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            windowReportScheduled = false
+            reportSettledWindow()
+        }
+    }
+
+    private func reportSettledWindow() {
+        guard let window else { return }
         let rows = collectionView.indexPathsForVisibleItems.map(\.row).sorted()
         guard let first = rows.first, let last = rows.last, last >= first, first != windowFirst || last - first + 1 != windowCount else { return }
         let direction = first >= windowFirst ? 1 : -1
         windowFirst = first
         windowCount = last - first + 1
-        window?(first, windowCount, direction)
+        window(first, windowCount, direction)
     }
 
     @objc private func refreshListing() {

@@ -485,6 +485,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = uk.inoku.lifedrive;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_OBJC_BRIDGING_HEADER = LifeDrive/Core/VLCStreamBridge.h;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Debug;

@@ -1920,6 +1920,35 @@ private struct VideoPlayerScreen: View {
     @State private var failed = false
 
     var body: some View {
+        #if DEBUG && canImport(MobileVLCKit)
+        if active && VLCVideoView.supports(shown.object.displayName) {
+            let object = shown.object
+            VLCVideoView(size: object.size, cover: shown.cover) {
+                guard let client = model.client(for: object), let scope = model.identity?.cacheIdentity else {
+                    throw HproseError.malformedResponse
+                }
+                let cache = DownloadedContentCache.shared
+                let lease = await cache.lease(.file(object))
+                return { offset, count in
+                    guard model.identity?.cacheIdentity == scope else { throw CancellationError() }
+                    defer { withExtendedLifetime(lease) {} }
+                    let data = try await cache.fileRange(object, client: client, offset: offset, count: count)
+                    try Task.checkCancellation()
+                    guard model.identity?.cacheIdentity == scope else { throw CancellationError() }
+                    return data
+                }
+            }
+            .id(object.id)
+            .ignoresSafeArea()
+        } else {
+            nativePlayer
+        }
+        #else
+        nativePlayer
+        #endif
+    }
+
+    private var nativePlayer: some View {
         ZStack(alignment: .topLeading) {
             Color.clear.ignoresSafeArea()
             GalleryVideoPlayer(player: player)

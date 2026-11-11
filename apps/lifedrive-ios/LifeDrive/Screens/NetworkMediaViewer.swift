@@ -121,6 +121,22 @@ private struct NetworkStreamingVideo: View {
     @State private var playing = false
     @State private var error = ""
     var body: some View {
+        #if DEBUG && canImport(MobileVLCKit)
+        if active && VLCVideoView.supports(source.entry.name) {
+            VLCVideoView(size: source.entry.size, cover: cover) {
+                { offset, count in try await source.read(offset: offset, count: count) }
+            }
+            .id(source.id)
+            .ignoresSafeArea()
+        } else {
+            nativePlayer
+        }
+        #else
+        nativePlayer
+        #endif
+    }
+
+    private var nativePlayer: some View {
         ZStack {
             Color.clear.ignoresSafeArea()
             GalleryVideoPlayer(player: player).ignoresSafeArea()
@@ -139,7 +155,7 @@ private struct NetworkStreamingVideo: View {
             guard active else { return }
             playing = false; loading = true; error = ""
             let ext = (source.entry.name as NSString).pathExtension.lowercased()
-            guard !["mkv", "webm", "avi", "flv"].contains(ext) else {
+            guard !["mkv", "webm", "avi", "wmv", "flv"].contains(ext) else {
                 loading = false; error = L("This video format cannot stream on this iPhone yet. MP4 and MOV videos can stream without a full download.")
                 return
             }

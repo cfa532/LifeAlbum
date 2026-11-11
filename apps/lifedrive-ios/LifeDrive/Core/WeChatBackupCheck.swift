@@ -72,7 +72,8 @@ enum WeChatBackupCheck {
                           item.contentType.preferredMIMEType=="application/vnd.openxmlformats-officedocument.presentationml.presentation" || item.contentType.preferredMIMEType=="application/vnd.ms-powerpoint" else {
                         throw HouseholdError("The restored presentation lost its original filename or file type.")
                     }
-                    guard QLPreviewController.canPreview(url as NSURL) else{throw HouseholdError("The restored presentation is not recognized by Quick Look.")}
+                    let canPreview = await MainActor.run { QLPreviewController.canPreview(url as NSURL) }
+                    guard canPreview else { throw HouseholdError("The restored presentation is not recognized by Quick Look.") }
                     result["phase"]="rendering_presentation";save()
                     let request=QLThumbnailGenerator.Request(fileAt:url,size:CGSize(width:360,height:480),scale:1,representationTypes:.thumbnail)
                     let rendered=try await withCheckedThrowingContinuation{(continuation:CheckedContinuation<Bool,Error>) in

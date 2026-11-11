@@ -278,4 +278,8 @@ channel keeps its own series and its self-updater.
   body links https://lepan.org.cn/review/ and summarizes all four rejection
   fixes.
 - Pending: 应用宝 second-round review result; Mate30 tester-import test +
-  sample content for the demo drive.
+  sample content for the demo drive. Agreed fallback if rejected again on the
+  体验问题: the developer imports the identity file on the Mate30 personally
+  (`~/Desktop/lepan-tester-20261110.identity.json`, or the review identity
+  from https://lepan.org.cn/review/), records connected + offline screen
+  videos, and uploads them with the next resubmission.

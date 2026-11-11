@@ -95,7 +95,7 @@ private fun siteUrl(path: String) =
                             InsetDivider()
                             SettingsListRow(L("Leither port"), port.toString(), help = { showingPortHelp = true })
                             if (showingPortHelp) AlertDialog(onDismissRequest = { showingPortHelp = false }, title = { Text(L("Leither port")) },
-                                text = { Text(L("Without port forwarding, LePan works only on your local network. That is fine, and it keeps your data safer. To reach LePan from outside your home, open TCP port {0} on your router and forward it to the LePan server.", port.toString())) },
+                                text = { Text(L("To reach LePan from outside, forward TCP port {0} on your router to the port of Leither service. Without it, LePan works on your home network only, which is safer.", port.toString())) },
                                 confirmButton = { TextButton(onClick = { showingPortHelp = false }) { Text(L("OK")) } })
                         }
                     }

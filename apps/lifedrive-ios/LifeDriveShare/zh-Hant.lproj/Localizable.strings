@@ -1346,6 +1346,7 @@
 "This video format cannot stream on this iPhone yet. MP4 and MOV videos can stream without a full download." = "此 iPhone 暫不支援串流播放此影片格式。MP4 和 MOV 影片無需完整下載即可播放。";
 "This video's contents have changed." = "此影片內容已變更。";
 "Those items could not be read from your photo library." = "無法從照片圖庫讀取這些項目。";
+"To reach LePan from outside, forward TCP port {0} on your router to the port of Leither service. Without it, LePan works on your home network only, which is safer." = "如需在外存取樂盤，請在路由器上將 TCP 連接埠 {0} 轉送到 Leither 服務的連接埠。不轉送時，樂盤僅限家用網路使用，更安全。";
 "To reconnect you will need an invitation from another paired device, or the node operator." = "重新連接需要其他已配對裝置或節點營運者提供邀請。";
 "Today" = "今天";
 "Too large for this link (max {0})" = "超出此連結的大小上限（最大 {0}）";
@@ -1464,7 +1465,6 @@
 "Wi-Fi only" = "僅 Wi-Fi";
 "Windows PC" = "Windows 電腦";
 "Windows or Mac: Download setup package from" = "Windows 或 Mac：從以下網址下載安裝套件：";
-"Without port forwarding, LePan works only on your local network. That is fine, and it keeps your data safer. To reach LePan from outside your home, open TCP port {0} on your router and forward it to the LePan server." = "未設定連接埠轉送時，樂盤只能在區域網路內使用。這樣完全可以，而且資料更安全。如需在家用網路之外存取樂盤，請在路由器上開放 TCP 連接埠 {0}，並將其轉送到樂盤伺服器。";
 "XLS" = "XLS";
 "YOUR LIFEDRIVE" = "你的樂盤";
 "YOUR PROFILE" = "你的資料";

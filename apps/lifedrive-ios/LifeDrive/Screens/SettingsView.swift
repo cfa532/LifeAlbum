@@ -154,7 +154,7 @@ struct SettingsView: View {
                     .alert(L("Leither port"), isPresented: $showingPortInfo) {
                         Button(L("OK"), role: .cancel) {}
                     } message: {
-                        Text(L("Without port forwarding, LePan works only on your local network. That is fine, and it keeps your data safer. To reach LePan from outside your home, open TCP port {0} on your router and forward it to the LePan server.", String(port)))
+                        Text(L("To reach LePan from outside, forward TCP port {0} on your router to the port of Leither service. Without it, LePan works on your home network only, which is safer.", String(port)))
                     }
                 }
             } header: {

@@ -1346,6 +1346,7 @@
 "This video format cannot stream on this iPhone yet. MP4 and MOV videos can stream without a full download." = "This video format cannot stream on this iPhone yet. MP4 and MOV videos can stream without a full download.";
 "This video's contents have changed." = "This video's contents have changed.";
 "Those items could not be read from your photo library." = "Those items could not be read from your photo library.";
+"To reach LePan from outside, forward TCP port {0} on your router to the port of Leither service. Without it, LePan works on your home network only, which is safer." = "To reach LePan from outside, forward TCP port {0} on your router to the port of Leither service. Without it, LePan works on your home network only, which is safer.";
 "To reconnect you will need an invitation from another paired device, or the node operator." = "To reconnect you will need an invitation from another paired device, or the node operator.";
 "Today" = "Today";
 "Too large for this link (max {0})" = "Too large for this link (max {0})";
@@ -1464,7 +1465,6 @@
 "Wi-Fi only" = "Wi-Fi only";
 "Windows PC" = "Windows PC";
 "Windows or Mac: Download setup package from" = "Windows or Mac: Download setup package from";
-"Without port forwarding, LePan works only on your local network. That is fine, and it keeps your data safer. To reach LePan from outside your home, open TCP port {0} on your router and forward it to the LePan server." = "Without port forwarding, LePan works only on your local network. That is fine, and it keeps your data safer. To reach LePan from outside your home, open TCP port {0} on your router and forward it to the LePan server.";
 "XLS" = "XLS";
 "YOUR LIFEDRIVE" = "YOUR LIFEDRIVE";
 "YOUR PROFILE" = "YOUR PROFILE";

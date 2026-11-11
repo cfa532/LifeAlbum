@@ -43,7 +43,7 @@ export default {
             </div>
             <div v-if="storageSettings?.leither_port" class="storage-limit-section leither-location">
               <dl><div><dt>{{ t("Leither port") }}<button class="leither-info" :aria-label="t(&quot;About {0}&quot;, t(&quot;Leither port&quot;))" :aria-expanded="portInfo" @click="portInfo=!portInfo"><Info :size="16"/></button></dt><dd>{{storageSettings.leither_port}}</dd></div></dl>
-              <p v-if="portInfo" class="capacity-note">{{ t("Without port forwarding, LePan works only on your local network. That is fine, and it keeps your data safer. To reach LePan from outside your home, open TCP port {0} on your router and forward it to the LePan server.", storageSettings.leither_port) }}</p>
+              <p v-if="portInfo" class="capacity-note">{{ t("To reach LePan from outside, forward TCP port {0} on your router to the port of Leither service. Without it, LePan works on your home network only, which is safer.", storageSettings.leither_port) }}</p>
             </div>
             <div class="settings-technical-link"><button class="text-button" @click="modal='info'"><Info :size="16"/>{{ t("View technical details") }}<ChevronRight :size="15"/></button></div>
           </section>

@@ -437,6 +437,19 @@ The production track and signing identity are in the dated log.
    `manageAppVersionAndBuildNumber=false`. It uses the Apple account signed in to Xcode and
    ends with "Upload succeeded". Processing takes fifteen to thirty minutes; the build
    shows in TestFlight as Processing, then Ready to Submit.
+
+   Run it under a **system-first PATH**:
+
+   ```bash
+   PATH=/usr/bin:/bin:/usr/sbin:/sbin xcodebuild -exportArchive …
+   ```
+
+   Xcode's ipa step invokes `/usr/bin/rsync` (Apple's openrsync) by absolute path, and
+   openrsync spawns its server through `PATH`. With Homebrew's rsync first, the server
+   rejects Apple's `--extended-attributes` extension and the export dies with
+   `exportArchive Copy failed` (diagnosed 2026-11-12; build 124 was uploaded without
+   symbols because of it). A system-first PATH makes both rsync ends openrsync and the
+   symbol staging succeeds.
 4. **Export compliance.** `ITSAppUsesNonExemptEncryption = false` is in the app's
    `Info.plist`, so builds from 59 on skip the question. The app uses encryption only
    through Apple's frameworks (CryptoKit, Security, URLSession) and bundles no

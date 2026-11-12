@@ -1031,6 +1031,7 @@
 "Select page" = "选择此页";
 "Selected chat apps appear on the Synced page with their backed-up chats." = "选中的聊天应用会和已备份的聊天记录一起显示在“已同步”页面。";
 "Send" = "发送";
+"Send a copy" = "发送副本";
 "Send files in your browser" = "在浏览器中发送文件";
 "Send files to this LifeDrive. You can add files here; you cannot see what the drive already holds." = "向此乐盘发送文件。你可以添加文件，但无法查看已有内容。";
 "Send invitation" = "发送邀请";
@@ -1051,6 +1052,7 @@
 "Settings" = "设置";
 "Setup Instructions" = "设置说明";
 "Share" = "分享";
+"Share a link" = "分享链接";
 "Share browser URL" = "分享浏览器网址";
 "Share link" = "分享链接";
 "Share link created" = "分享链接已创建";

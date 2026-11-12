@@ -1031,6 +1031,7 @@
 "Select page" = "選取此頁";
 "Selected chat apps appear on the Synced page with their backed-up chats." = "選取的聊天應用會和已備份的聊天記錄一起顯示在「已同步」頁面。";
 "Send" = "傳送";
+"Send a copy" = "傳送副本";
 "Send files in your browser" = "在瀏覽器中傳送檔案";
 "Send files to this LifeDrive. You can add files here; you cannot see what the drive already holds." = "向此樂盤傳送檔案。你可以新增檔案，但無法檢視已有內容。";
 "Send invitation" = "傳送邀請";
@@ -1051,6 +1052,7 @@
 "Settings" = "設定";
 "Setup Instructions" = "設定說明";
 "Share" = "分享";
+"Share a link" = "分享連結";
 "Share browser URL" = "分享瀏覽器網址";
 "Share link" = "分享連結";
 "Share link created" = "分享連結已建立";

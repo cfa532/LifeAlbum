@@ -1031,6 +1031,7 @@
 "Select page" = "Select page";
 "Selected chat apps appear on the Synced page with their backed-up chats." = "Selected chat apps appear on the Synced page with their backed-up chats.";
 "Send" = "Send";
+"Send a copy" = "Send a copy";
 "Send files in your browser" = "Send files in your browser";
 "Send files to this LifeDrive. You can add files here; you cannot see what the drive already holds." = "Send files to this LePan. You can add files here; you cannot see what the drive already holds.";
 "Send invitation" = "Send invitation";
@@ -1051,6 +1052,7 @@
 "Settings" = "Settings";
 "Setup Instructions" = "Setup Instructions";
 "Share" = "Share";
+"Share a link" = "Share a link";
 "Share browser URL" = "Share browser URL";
 "Share link" = "Share link";
 "Share link created" = "Share link created";

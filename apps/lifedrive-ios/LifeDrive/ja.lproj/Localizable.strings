@@ -1031,6 +1031,7 @@
 "Select page" = "このページを選択";
 "Selected chat apps appear on the Synced page with their backed-up chats." = "選択したチャットアプリは、バックアップ済みのチャットとともに「同期済み」ページに表示されます。";
 "Send" = "送信";
+"Send a copy" = "コピーを送信";
 "Send files in your browser" = "ブラウザでファイルを送信";
 "Send files to this LifeDrive. You can add files here; you cannot see what the drive already holds." = "このLePanにファイルを送信します。ファイルを追加できますが、既存の内容は見られません。";
 "Send invitation" = "招待を送信";
@@ -1051,6 +1052,7 @@
 "Settings" = "設定";
 "Setup Instructions" = "セットアップ手順";
 "Share" = "共有";
+"Share a link" = "リンクを共有";
 "Share browser URL" = "ブラウザ用URLを共有";
 "Share link" = "共有リンク";
 "Share link created" = "共有リンクを作成しました";

@@ -53,6 +53,8 @@ struct FilesView: View {
     @State private var renaming: DriveObject?
     @State private var newName = ""
     @State private var sharing: DriveObject?
+    @State private var shareChoice: DriveObject?
+    @State private var sending: DriveObject?
     @State private var requestingInto: String?
     @State private var relocating: (objects: [DriveObject], copy: Bool)?
     /// Selection starts from the toolbar; holding an item opens its menu.
@@ -301,6 +303,16 @@ struct FilesView: View {
             .onChange(of: picking) { _, chosen in uploadPicked(chosen) }
             .sheet(item: $sharing) { object in
                 NavigationStack { ShareComposerView(object: object, destination: nil) }
+            }
+            .confirmationDialog(L("Share"), item: $shareChoice, titleVisibility: .visible) { object in
+                Button(L("Share a link")) { sharing = object }
+                Button(L("Send a copy")) { sending = object }
+                Button(L("Cancel"), role: .cancel) {}
+            } message: { object in
+                Text(object.displayName)
+            }
+            .sheet(item: $sending) { object in
+                FileSendSheet(object: object)
             }
             .sheet(item: requestDestination) { destination in
                 NavigationStack { ShareComposerView(object: nil, destination: destination.path) }
@@ -648,9 +660,9 @@ struct FilesView: View {
     /// Both layouts use this one action list, including the managed Share flow.
     private func itemActions(for object: DriveObject) -> [FileItemMenuAction] {
         var actions: [FileItemMenuAction] = []
-        // A link to this file or folder, through the share composer.
-        actions.append(FileItemMenuAction(id: "share", title: L("Share"), icon: "link") {
-            sharing = object
+        // One Share covers both a link to the item and sending the file itself.
+        actions.append(FileItemMenuAction(id: "share", title: L("Share"), icon: "square.and.arrow.up") {
+            if object.isFolder { sharing = object } else { shareChoice = object }
         })
         if area.isFiles && object.isFolder {
             actions.append(FileItemMenuAction(id: "request", title: L("Request files"), icon: "tray.and.arrow.down") {
@@ -713,8 +725,9 @@ struct FilesView: View {
                     Button {
                         let object = selected.first
                         endSelection()
-                        sharing = object
-                    } label: { Image(systemName: "link") }
+                        guard let object else { return }
+                        if object.isFolder { sharing = object } else { shareChoice = object }
+                    } label: { Image(systemName: "square.and.arrow.up") }
                         .disabled(chosen.count != 1)
                         .accessibilityLabel(L("Share"))
                     Button { relocating = (selected, false) } label: { Image(systemName: "folder") }
@@ -2405,6 +2418,56 @@ struct TrashView: View {
             Label(L("Delete permanently"), systemImage: "trash.slash")
         }
     }
+}
+
+/// Sends the file itself to AirDrop, Messages or any app, once a local copy
+/// exists. A link is the lighter way to share; this is for the bytes.
+private struct FileSendSheet: View {
+    let object: DriveObject
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var url: URL?
+    @State private var received: Int64 = 0
+    @State private var failure: String?
+    @State private var reload = 0
+    var body: some View {
+        Group {
+            if let url {
+                FileShareSheet(url: url) { dismiss() }
+            } else if let failure {
+                VStack(spacing: 16) {
+                    Text(failure)
+                    Button(L("Retry")) { reload += 1 }
+                    Button(L("Cancel")) { dismiss() }
+                }.padding()
+            } else {
+                VStack(spacing: 16) {
+                    Text(L("Preparing {0}…", object.displayName)).multilineTextAlignment(.center)
+                    MediaPreparationProgress(progress: object.size > 0 ? Double(received) / Double(object.size) : nil, tint: .primary)
+                        .frame(maxWidth: 320)
+                }.padding(40)
+            }
+        }
+        .task(id: "\(object.storageKey):\(reload)") {
+            url = nil; failure = nil; received = 0
+            do {
+                let file = try await model.cachedCopy(of: object) { done, _ in received = done }
+                guard !Task.isCancelled else { return }
+                url = file
+            } catch is CancellationError {} catch { failure = error.localizedDescription }
+        }
+    }
+}
+
+private struct FileShareSheet: UIViewControllerRepresentable {
+    let url: URL
+    let completion: () -> Void
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        let controller = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+        controller.completionWithItemsHandler = { _, _, _, _ in completion() }
+        return controller
+    }
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
 
 /// Regular folders and both trash areas share the same covers, typography,

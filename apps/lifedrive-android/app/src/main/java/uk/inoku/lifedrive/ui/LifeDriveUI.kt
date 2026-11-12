@@ -816,7 +816,7 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
                 val ready = chosen.isNotEmpty() && !model.busy
                 val danger = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.error)
                 // A link covers one file or folder, so Share needs exactly one.
-                IconButton(onClick = { sharing = visible.firstOrNull { it.id in chosen }; endSelection() }, enabled = chosen.size == 1 && !model.busy) { Icon(Icons.Outlined.Link, L("Share")) }
+                IconButton(onClick = { visible.firstOrNull { it.id in chosen }?.let { selected = it; action = "Share" }; endSelection() }, enabled = chosen.size == 1 && !model.busy) { Icon(Icons.Outlined.Share, L("Share")) }
                 IconButton(onClick = { batchAction = "Move" }, enabled = ready) { Icon(Icons.AutoMirrored.Outlined.DriveFileMove, L("Move")) }
                 val copy = if (area == "backups") "Copy to Files" else "Copy"
                 IconButton(onClick = { batchAction = copy }, enabled = ready) { Icon(Icons.Outlined.ContentCopy, L(copy)) }
@@ -895,14 +895,14 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
     val deleted = item.trash != null
     DropdownMenu(expanded, dismiss) {
         val choices = if (item.network) buildList {
-            add("Share" to Icons.Outlined.Link)
+            add("Share" to Icons.Outlined.Share)
             add("Copy to Files" to Icons.Outlined.ContentCopy)
             if (!item.folder) {
                 add("Download" to Icons.Outlined.FileDownload)
             }
         }
         else if (deleted) listOf("Restore" to Icons.Outlined.Restore, "Delete permanently" to Icons.Outlined.DeleteForever) else buildList {
-            add("Share" to Icons.Outlined.Link)
+            add("Share" to Icons.Outlined.Share)
             if (item.folder && item.area == "files") add("Request files" to Icons.Outlined.FileUpload)
             if (!item.folder) {
                 add("Download" to Icons.Outlined.FileDownload)
@@ -947,14 +947,63 @@ fun sizeLabel(size: Long): String = when { size >= 1_000_000_000 -> "%.1f GB".fo
                 }
             }
         }
-        "Share" -> LaunchedEffect(item.id) {
+        "Share" -> if (item.folder) LaunchedEffect(item.id) {
+            // A folder has no bytes to hand over; only its link can be shared.
             dismiss(); sharing = item
         }
     }
     if (action == "Request files" && item.folder && item.area == "files") {
         ShareComposer(model, null, initialDestination = item.path, dismiss = dismiss)
     }
+    if (action == "Share" && !item.folder) {
+        ShareItemDialog(model, item, onLink = { sharing = item; dismiss() }, dismiss = dismiss)
+    }
     sharing?.let { ShareComposer(model, it) { sharing = null } }
+}
+
+/** One Share entry covering both ways: a link through the composer, or the
+ *  file itself through the system share sheet (nearby shares, apps, etc.). */
+@Composable private fun ShareItemDialog(model: AppModel, item: DriveObject, onLink: () -> Unit, dismiss: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var stage by remember { mutableStateOf("choose") }
+    var received by remember(item.id) { mutableLongStateOf(0L) }
+    var failed by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(stage, item.id) {
+        if (stage != "prepare") return@LaunchedEffect
+        failed = null; received = 0
+        val held = model.identity
+        if (held == null) { failed = L("Connect to your node first."); stage = "fail"; return@LaunchedEffect }
+        try {
+            val local = model.localCopy(item) { done, _ -> received = done }
+            if (model.identity?.scope == held.scope) {
+                uk.inoku.lifedrive.platform.shareAttachment(context, uk.inoku.lifedrive.platform.exportCopy(context, local), item.mime)
+                dismiss()
+            }
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { failed = e.message ?: e.toString(); stage = "fail" }
+    }
+    when (stage) {
+        "choose" -> AlertDialog(onDismissRequest = dismiss, title = { Text(L("Share")) }, text = {
+            Column {
+                Row(Modifier.fillMaxWidth().clickable { onLink() }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Icon(Icons.Outlined.Link, null); Text(L("Share a link"))
+                }
+                Row(Modifier.fillMaxWidth().clickable { stage = "prepare" }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Icon(Icons.Outlined.Share, null); Text(L("Send a copy"))
+                }
+            }
+        }, confirmButton = { TextButton(onClick = dismiss) { Text(L("Cancel")) } })
+        "prepare" -> AlertDialog(onDismissRequest = dismiss, title = { Text(L("Share")) }, text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(L("Preparing {0}…", item.name))
+                LinearProgressIndicator(progress = { if (item.size == 0L) 0f else (received.toDouble() / item.size).toFloat() }, Modifier.fillMaxWidth())
+                Text(android.text.format.Formatter.formatShortFileSize(context, received) + " / " + android.text.format.Formatter.formatShortFileSize(context, item.size),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }, confirmButton = {})
+        else -> AlertDialog(onDismissRequest = dismiss, title = { Text(L("Share")) }, text = { Text(failed.orEmpty()) },
+            confirmButton = { TextButton(onClick = { stage = "prepare" }) { Text(L("Retry")) } },
+            dismissButton = { TextButton(onClick = dismiss) { Text(L("Cancel")) } })
+    }
 }
 
 @Composable private fun BatchDialog(model: AppModel, items: List<DriveObject>, action: String, dismiss: () -> Unit) {

@@ -106,6 +106,10 @@ The October 6 refresh keeps Android 0.1.23 (26) but carries the later Android ch
 SHA-256 `64b3d98c6fc33b197a837558373256e46db1d50bd86c41cd888b859c6135303e`. The
 version code is unchanged, so devices already on 26 are not offered it; new installs
 and reinstalls get the refreshed package.
+On November 12 the direct APK advanced to Android **0.1.36 (39)**, CID
+`QmUCcN3aL8A3bNmKP9rpVFBdetQ24qBswABsSQGwSTNmZB`, size 27,696,161 bytes, SHA-256
+`2561ce788da403ba40ce82964b039cf17af1582693270fb238963fe176ba5755`,
+carrying system file sharing beside share links and chat media refinements.
 On November 9 the direct APK advanced to Android **0.1.35 (38)**, CID
 `QmZCygwFwdSYyXiCDWKZ1keR9fb28WEwM5qyTyBAXsUeAG`, size 27,679,777 bytes, SHA-256
 `35f938504c2ed1dd89b082ab7ea5b21fe87db77a2ba35a80326bbe82cfd62e6c`,

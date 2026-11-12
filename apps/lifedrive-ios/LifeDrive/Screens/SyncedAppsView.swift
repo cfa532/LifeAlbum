@@ -90,9 +90,16 @@ private struct WeChatBackupSection: View {
         (summaryScope == cacheScope ? summary : nil) ?? ChatBackupCache.summary(scope:cacheScope,app:"WeChat")
     }
 
+    @State private var revisionStamp: String?
+    @State private var revisionValue = ""
     private var revision: String {
-        model.backupObjects.filter { $0.parentPath == "/WeChat" }
+        let objects = model.backupObjects
+        let stamp = objects.isEmpty ? "empty" : "\(model.contentGeneration):\(objects.count):\(objects.first!.id):\(objects.last!.id)"
+        if revisionStamp == stamp { return revisionValue }
+        revisionStamp = stamp
+        revisionValue = objects.filter { $0.parentPath == "/WeChat" }
             .map { $0.path + ":" + $0.contentID }.sorted().joined(separator: "|")
+        return revisionValue
     }
 
     var body: some View {
@@ -189,7 +196,7 @@ private struct WeChatBackupSection: View {
             let file=try ChatCrypto.keyFile(try await ChatArchives.read(archive.keyFile,with:client))
             guard let key=await Task.detached(priority:.userInitiated,operation:{ChatKeyStore.load(salt:file.salt)}).value else{continue}
             let data=try await ChatArchives.open(archive.index,name:"index.json",key:key,with:client)
-            if let label=try ChatArchives.accountLabel(from:data,archive:archive) { labels.append(label) }
+            if let label=try await Task.detached(priority:.userInitiated){try ChatArchives.accountLabel(from:data,archive:archive)}.value { labels.append(label) }
         }
         return labels
     }

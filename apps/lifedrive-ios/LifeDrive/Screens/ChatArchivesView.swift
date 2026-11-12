@@ -59,7 +59,18 @@ private struct ChatListPage: View {
     }
 
 
-    private var cachedArchives: [ChatArchive] { ChatArchives.archives(for: app, in: model.backupObjects) }
+    @State private var cachedArchivesStamp: String?
+    @State private var cachedArchivesValue: [ChatArchive] = []
+    /// The listing is only scanned when it actually changes; deriving this on
+    /// every body evaluation walked the whole backup listing again and again.
+    private var cachedArchives: [ChatArchive] {
+        let objects = model.backupObjects
+        let stamp = objects.isEmpty ? "empty" : "\(model.contentGeneration):\(objects.count):\(objects.first!.id):\(objects.last!.id)"
+        if cachedArchivesStamp == stamp { return cachedArchivesValue }
+        cachedArchivesStamp = stamp
+        cachedArchivesValue = ChatArchives.archives(for: app, in: objects)
+        return cachedArchivesValue
+    }
     private var archives: [ChatArchive] { discoveredArchives ?? cachedArchives }
     private var discoveryKey: String {
         (model.identity?.cacheIdentity ?? "unpaired") + ".g\(model.contentGeneration):" +

@@ -199,7 +199,13 @@ enum ChatArchives {
         var current=object
         for attempt in 0..<3 {
             let generation=await DownloadedContentCache.shared.generation
-            do { return try ChatCrypto.open(try await read(current,with:client,version:version),name:name,key:key) }
+            do {
+                let bytes=try await read(current,with:client,version:version)
+                // Plain async functions inherit the caller's executor; without
+                // this hop the decrypt of every chat file ran on the main
+                // thread and froze the chat pages while they opened.
+                return try await Task.detached(priority:.userInitiated){try ChatCrypto.open(bytes,name:name,key:key)}.value
+            }
             catch is CancellationError {throw CancellationError()}
             catch {
                 await DownloadedContentCache.shared.discard(cacheKey(current,version:version),generation:generation)
@@ -641,9 +647,18 @@ enum ChatKeyStore {
 
 /// Account-wide deletion times; message keys and plaintext never leave the phone.
 enum ChatDeletions {
+    private static let lock = NSLock()
+    private static var cache: [String: [String: Int64]] = [:]
     private static func key(_ archive:String)->String {HouseholdStore.cacheKey("chat-deletions:"+archive)}
+    /// The list evaluates this for every row on every body update; the reads
+    /// are memoized so scrolling never pays for them again.
     static func cached(_ archive:String)->[String:Int64] {
-        (UserDefaults.standard.dictionary(forKey:key(archive)) ?? [:]).compactMapValues {($0 as? NSNumber)?.int64Value}
+        lock.lock()
+        if let hit = cache[archive] { lock.unlock(); return hit }
+        lock.unlock()
+        let value = (UserDefaults.standard.dictionary(forKey:key(archive)) ?? [:]).compactMapValues {($0 as? NSNumber)?.int64Value}
+        lock.lock(); cache[archive] = value; lock.unlock()
+        return value
     }
     static func allows(_ archive:String,_ id:String,_ time:Date?)->Bool {
         let cutoff=cached(archive)[id] ?? 0
@@ -657,6 +672,7 @@ enum ChatDeletions {
             guard scope==key(archive) else{throw CancellationError()}
             let cutoffs=(result["cutoffs"]?.mapValue ?? [:]).compactMapValues{$0.intValue}
             UserDefaults.standard.set(cutoffs,forKey:scope)
+            lock.lock(); cache[archive] = cutoffs; lock.unlock()
             return cutoffs
         }catch {
             if error.localizedDescription.contains("not available in household mode"){return [:]}
@@ -669,6 +685,7 @@ enum ChatDeletions {
         guard scope==key(chat.archive.path),let cutoff=result["cutoff"]?.intValue else{throw CancellationError()}
         var values=cached(chat.archive.path);values[chat.id]=max(values[chat.id] ?? 0,cutoff)
         UserDefaults.standard.set(values,forKey:scope)
+        lock.lock(); cache[chat.archive.path] = values; lock.unlock()
     }
     static func allows(_ attachment:ChatAttachment,archive:String,conversation:String?=nil)->Bool {
         let cutoffs=cached(archive)

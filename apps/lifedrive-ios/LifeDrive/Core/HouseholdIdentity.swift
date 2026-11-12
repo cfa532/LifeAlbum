@@ -26,6 +26,8 @@ struct HouseholdCredential: Codable, Sendable, Equatable {
 
 enum HouseholdStore {
     private static let service = "uk.inoku.lifedrive.household"
+    private static let scopeLock = NSLock()
+    private static var cachedScope: String?
     static func load(_ account: String = "active") -> HouseholdCredential? {
         var result: CFTypeRef?
         guard SecItemCopyMatching([kSecClass: kSecClassGenericPassword, kSecAttrService: service,
@@ -43,11 +45,26 @@ enum HouseholdStore {
             item[kSecAttrAccessible] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
             guard SecItemAdd(item as CFDictionary, nil) == errSecSuccess else { throw HouseholdError(L("Could not save this device identity.")) }
         } else if status != errSecSuccess { throw HouseholdError(L("Could not update this device identity.")) }
+        scopeLock.lock(); cachedScope = nil; scopeLock.unlock()
     }
-    static func forget() { SecItemDelete([kSecClass: kSecClassGenericPassword, kSecAttrService: service] as CFDictionary) }
+    static func forget() {
+        SecItemDelete([kSecClass: kSecClassGenericPassword, kSecAttrService: service] as CFDictionary)
+        scopeLock.lock(); cachedScope = nil; scopeLock.unlock()
+    }
 
     static func cacheKey(_ value: String) -> String {
-        let scope = load().map { "\($0.nodeID):\($0.userID):\($0.driveMID)" } ?? "legacy"
+        // Each call used to make a synchronous securityd round-trip; deriving
+        // cache keys for every chat row froze the chat list for seconds. The
+        // scope only changes through save() and forget().
+        scopeLock.lock()
+        let cached = cachedScope
+        scopeLock.unlock()
+        let scope: String
+        if let cached { scope = cached }
+        else {
+            scope = load().map { "\($0.nodeID):\($0.userID):\($0.driveMID)" } ?? "legacy"
+            scopeLock.lock(); cachedScope = scope; scopeLock.unlock()
+        }
         return SHA256.hash(data: Data("\(scope):\(value)".utf8)).map { String(format: "%02x", $0) }.joined()
     }
 

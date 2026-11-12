@@ -277,7 +277,22 @@ channel keeps its own series and its self-updater.
   Subject: 「LePan乐盘(1112544198) 上架审核测试说明——演示节点与审核身份文件」;
   body links https://lepan.org.cn/review/ and summarizes all four rejection
   fixes.
-- Pending: 应用宝 second-round review result; Mate30 tester-import test +
+- 2026-11-11: second submission REJECTED (18:32) with a single finding:
+  【隐私检测问题】隐私政策内容缺少【传感器信息】— the scan report used was
+  generated 2026-11-10 23:09, before the sensor/MAC disclosure went live at
+  14:36 on 2026-11-11. Notably the 体验问题/外设 finding did NOT recur; the
+  tester instructions in 版本特性说明 satisfied the reviewer. Resubmitted
+  unchanged the same evening (审核中); the fresh privacy scan should fetch the
+  updated https://lepan.org.cn/privacy and pass.
+- 2026-11-12: third submission REJECTED — single finding: 隐私政策缺少【剪切板信息】
+  disclosure. The scan (2026-11-11 18:50) confirmed the sensor fix PASSED; the
+  only detected behavior left is `ClipboardManager.setPrimaryClip` (user-tapped
+  copy of share links / node IDs; no background reads). Added a clipboard
+  bullet to all four privacy pages and deployed release
+  `20261112-191522-clipboard` to lepan.org.cn; resubmitted unchanged (fourth
+  submission, 审核中). The global lepan.org pages carry the same wording in the
+  repo and follow the site's own deploy.
+- Pending: 应用宝 fourth-round review result; Mate30 tester-import test +
   sample content for the demo drive. Agreed fallback if rejected again on the
   体验问题: the developer imports the identity file on the Mate30 personally
   (`~/Desktop/lepan-tester-20261110.identity.json`, or the review identity

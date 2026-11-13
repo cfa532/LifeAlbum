@@ -47,6 +47,12 @@ installed apps retain the older links until their next app update.
 
 ## Deployment record
 
+Redeployed on 2026-11-13 as Worker version `42c33e23-9361-4a68-aa77-06e79077ff25`
+from `deploy/inoku-deeplink` (repository Wrangler), from c440181: removed the
+application operator/developer entity sentence from the privacy policy in all
+four languages; the clipboard disclosure stays. Verified live on lepan.org and
+mirrored to lepan.org.cn as release `20261113-145428-entity`.
+
 Redeployed on 2026-11-11 as Worker version
 `33e1fb5b-7755-419b-aebc-c46b693d4a86` (same temporary `npx wrangler@4`), from
 6d38359: step 5 and the homepage say to forward the TCP port shown in Settings →

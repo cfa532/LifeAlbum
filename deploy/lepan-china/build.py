@@ -19,6 +19,12 @@ pages = ('index', 'support', 'privacy', 'delete-data')
 
 def prepare(html, page, english=False):
     prefix = '/en/' if english else '/'
+    # Mainland Android users install through YingYongBao; Google Play is not
+    # reachable there, so the mirror points the store button at our listing.
+    html = html.replace('https://play.google.com/store/apps/details?id=uk.inoku.lifedrive', 'https://sj.qq.com/appdetail/uk.inoku.lifedrive')
+    html = html.replace('>Google Play <span aria-hidden="true">↗</span>', '>应用宝 <span aria-hidden="true">↗</span>')
+    html = html.replace('无法使用 Google Play？把', '不方便使用应用宝？把')
+    html = html.replace('No Google Play? Download the APK', 'No app store? Download the APK')
     # Only the chooser is mirrored in Shanghai; deeper files such as the APK stay on lepan.org.
     html = html.replace('href="https://lepan.org/download/"', 'href="/en/download/"' if english else 'href="/download/"')
     html = html.replace('href="./"', f'href="{prefix}"')

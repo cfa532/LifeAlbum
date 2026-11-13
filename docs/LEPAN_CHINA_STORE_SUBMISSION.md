@@ -292,8 +292,16 @@ channel keeps its own series and its self-updater.
   `20261112-191522-clipboard` to lepan.org.cn; resubmitted unchanged (fourth
   submission, 审核中). The global lepan.org pages carry the same wording in the
   repo and follow the site's own deploy.
-- Pending: 应用宝 fourth-round review result; Mate30 tester-import test +
-  sample content for the demo drive. Agreed fallback if rejected again on the
+- 2026-11-13: **上架成功。** The fourth submission passed review — the
+  clipboard disclosure cleared the last privacy finding (隐私合规「未发现风险」,
+  all 28 checks green) — and LePan乐盘 0.1.35 (38) is LIVE on 应用宝:
+  https://sj.qq.com/appdetail/uk.inoku.lifedrive. The Mainland mirror's store
+  button now points there instead of Google Play (build.py rewrites the link
+  and the 无法使用 Google Play note for the mirror only; global lepan.org
+  keeps Google Play), deployed as release `20261113-144246-yyb`.
+- Pending: store-update routine for future china releases (bump china flavor,
+  sign, upload a new version through 申请上架); Mate30 tester-import test and
+  demo-drive content whenever needed. Agreed fallback if rejected again on the
   体验问题: the developer imports the identity file on the Mate30 personally
   (`~/Desktop/lepan-tester-20261110.identity.json`, or the review identity
   from https://lepan.org.cn/review/), records connected + offline screen

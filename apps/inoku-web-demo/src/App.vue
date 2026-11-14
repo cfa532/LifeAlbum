@@ -12,11 +12,11 @@ import {
 import { savedThumbnail, keepThumbnail } from "./thumbnailStorage";
 import { awaitCovers } from "./thumbnails";
 import { deleteFileBlob, getFileBlob, LIFEDRIVE_APP_ID, loadDriveState, putFileBlob, saveDriveState } from "./driveStorage";
-import { forgetHousehold, isNodeId, linkedNodeId, needsPlainHTTP, nodeUrl, startNodeDownload } from "./leitherRuntime";
+import { forgetHousehold, isNodeId, linkedNodeId, needsPlainHTTP, nodeUrl, startNodeDownload, useShareNode } from "./leitherRuntime";
 import { browserImageBlob, needsImageConversion } from "./imagePreview";
 import { CancelledUpload, confirmUploadCancellation, type UploadCancellationTicket, type UploadCancellationResult, fetchNodeFile, copyBackupToFiles, copyOnLeither, createShareOnLeither, driveDownloadUrl, fileContentUrl, uploadOverLink, openShare as resolveShareToken, openShareOnNode, shareContentUrl, createFolderOnLeither, getLeitherHealth, getNodeName, getOwnerProfile, getStorageSettings, LEITHER_NODE_URL, listLeitherObjects, searchLeither, listLeitherTrash, listSharesOnLeither, moveOnLeither, pinSharedFile, purgeOnLeither, readFromLeither, restoreOnLeither, revokeShareOnLeither, setOwnerProfile, setStorageMax, trashOnLeither, fileThumbnail, type RemoteObject, type ShareRecordRemote, type StorageArea, type StorageSettings, uploadProfileAvatar, uploadToLeither, randomId, listPendingDeliveries, acceptPendingDelivery, rejectPendingDelivery, type PendingDelivery } from "./leitherClient";
 import { beginBrowserPairing, finishBrowserPairing, forgetHouseholdDevice, householdBinding, householdCall, loadHousehold, HouseholdSessionEnded, householdGeneration, householdScope, ContentChanged, startNodeConnection, type HouseholdBinding } from "./householdClient";
-import { finishOpenTrace, traceStep } from "./openTrace";
+import { finishOpenTrace, hideOpenTrace, traceStep } from "./openTrace";
 import { defaultBrowserName } from "./browserName";
 import { checkNode, nodeConnection, stopNodeConnection } from "./nodeConnection";
 import type { NetworkDrive, NetworkEntry } from "./networkDrives";
@@ -1401,6 +1401,10 @@ async function resolveShare(password:string){
   sharePasswordBusy.value=true;
   const began=performance.now();
   try{
+    const query=new URLSearchParams(location.search);
+    const sender=query.get("n")??query.get("node");
+    if(sender!==null)await useShareNode(sender);
+    hideOpenTrace();
     const resolved=await resolveShareToken(activeShareToken.value,password);
     sharedVisitor.value={
       name:resolved.name,kind:resolved.share.kind,source:resolved.share.source,
@@ -1425,6 +1429,7 @@ async function resolveShare(password:string){
     shareAccessError.value=code.includes("expired")?t("This share link has expired."):
       code.includes("exhausted")?t("This share link has reached its viewer limit."):
       code.includes("not_found")?t("This share link is no longer available."):
+      code.includes("node_unreachable")?t("The sender’s node could not be reached."):
       t("LifeDrive could not open this share link.");
   }finally{sharePasswordBusy.value=false;traceStep("share_open",began);finishOpenTrace()}
 }

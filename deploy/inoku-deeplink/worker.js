@@ -163,12 +163,9 @@ export default {
     const name = (url.searchParams.get("name") || "").slice(0, 255);
     if (name) query.set("name", name);
     const app = `lifedrive://${route[1]}/${route[2]}?${query}`;
-    const browser = `http://drive.lepan.org/?n=${encodeURIComponent(node)}#share=${route[2]}`;
-    // LifeDrive exists only on iPhone and iPad, and there an installed app
-    // takes the link before this page is ever reached. Everywhere else the
-    // "Open in LifeDrive" choice cannot work, so a token share goes straight to
-    // the browser client. An iPad in desktop mode reports a Mac and is sent on
-    // too; it can still open the app from Files or a tapped link.
+    const browser = `https://gw.lepan.org/n/${node}/entry?aid=FKI2uZtAp6ZjUeecxQ4PvBq4bvK&ver=last&n=${node}#share=${route[2]}`;
+    // Keep the desktop browser path on HTTPS. iOS retains its app-open choice
+    // and the same HTTPS browser fallback.
     if (route[1] === "share" && !/iPhone|iPad|iPod/.test(request.headers.get("User-Agent") || "")) {
       return new Response(null, {
         status: 302,

@@ -20,10 +20,17 @@ https://lepan.org/share/<token>?n=<sender-node-id>
 ```
 
 Web, iOS and Android generate this same public URL for managed shares and
-request links. `http://drive.lepan.org/?n=<sender-node-id>#share=<token>` is the
-direct browser destination used by the landing page and native browser actions;
-it resolves the same share, but is not the URL to generate when sharing or copying.
-Existing links in either format continue to work.
+request links. Its browser destination is the LePan HTTPS gateway's
+`/n/<sender-node-id>/entry` route. The sender node serves the client and
+resolves the token. Legacy browser URLs on `http://drive.lepan.org/` still
+resolve the sender from `n` when the browser allows HTTP.
+
+Network-drive downloads in the HTTPS viewer use
+`/n/<sender-node-id>/tus/<port>/lifedrive/download/<ticket>`. The gateway
+streams the response from the sender's relay and preserves byte ranges.
+The HTTPS route supports the standard relay ports 8010 and 3000.
+The HTTPS entry page loads its JavaScript modules under a build-specific URL
+so a cached `:last` asset cannot keep an older viewer active after publication.
 
 The sender node ID is required to resolve a token. The app resolves the public
 share with no recipient credentials, checks the sender's password/expiry gate,
@@ -74,10 +81,10 @@ SVGs. These page changes do not require a LifeDrive installer release.
 The association names `96LBXG78A7.uk.inoku.lifedrive`; the app entitlement contains
 `applinks:lepan.org`. See Apple's [associated-domain documentation](https://developer.apple.com/documentation/xcode/supporting-associated-domains).
 
-The link landing page supplies an explicit `lifedrive://share/...` or
-`lifedrive://ipfs/...` button for browsers that stay on the web. Token shares also
-offer the existing HTTP browser client, with the sender node ID and `#share=`
-token retained. Landing pages have no analytics and do not cache share links.
+For token shares the Worker redirects desktop browsers to the HTTPS viewer
+with the sender node ID and the token in the URL fragment. On iOS the landing
+page offers both `lifedrive://share/...` and the HTTPS viewer. The IPFS landing
+page offers `lifedrive://ipfs/...`. Share landing responses are not cached.
 
 The domain routes and association file were deployed and verified on 2026-09-11.
 The iOS app is installed on cPhone, and the matching identity service and MApp

@@ -12,6 +12,7 @@
 //	/n/<nodeid>/webapi/       ->  http://<node address>/webapi/
 //	/n/<nodeid>/ws/           ->  ws://<node address>/ws/
 //	/n/<nodeid>/mm/<mid>:...  ->  http://<node address>/mm/<mid>:...
+//	/n/<nodeid>/tus/<port>/lifedrive/download/<ticket> -> the node's download relay
 //
 // It holds no household state and needs no configuration per household: the node
 // id is in the request and the address comes from Leither. Adding a household
@@ -23,12 +24,14 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"log"
 	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
 	"os"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -114,6 +117,12 @@ type gatewayError string
 func (e gatewayError) Error() string { return string(e) }
 
 const errNotResolved = gatewayError("no reachable address for that node")
+
+var (
+	nodeIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{27}$`)
+	downloadRoute = regexp.MustCompile(`^/tus/(8010|3000)(/lifedrive/download/[A-Za-z0-9_-]{43})$`)
+	webAssetRoute = regexp.MustCompile(`^/web/[a-f0-9]{16}(/mm/[A-Za-z0-9_-]{27}:(?:last|[0-9]+)/(?:assets/)?[A-Za-z0-9_.-]+\.(?:js|wasm))$`)
+)
 
 // sharedAddressSpace is RFC 6598 carrier-grade NAT, 100.64.0.0/10. Tailscale
 // hands out addresses from it, and a node publishes its Tailscale address
@@ -217,6 +226,30 @@ func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "address a node as /n/<nodeid>/...", http.StatusNotFound)
 		return
 	}
+	var downloadPort string
+	if strings.HasPrefix(rest, "/web/") {
+		asset := webAssetRoute.FindStringSubmatch(rest)
+		if asset == nil || !strings.HasPrefix(asset[1], "/mm/"+g.appID+":") {
+			http.NotFound(w, r)
+			return
+		}
+		rest = asset[1]
+	}
+	if rest == "/tus" || strings.HasPrefix(rest, "/tus/") {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		route := downloadRoute.FindStringSubmatch(rest)
+		if route == nil || !nodeIDPattern.MatchString(nodeID) || r.URL.RawQuery != "" {
+			http.NotFound(w, r)
+			return
+		}
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			w.Header().Set("Allow", "GET, HEAD")
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		downloadPort, rest = route[1], route[2]
+	}
 	// Preflight is answered here and never forwarded. Leither answers OPTIONS
 	// with Access-Control-Allow-Origin: * , and a browser rejects a wildcard
 	// origin for a credentialed request -- which every LifeDrive call is, because
@@ -249,6 +282,14 @@ func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "that node could not be reached", http.StatusBadGateway)
 		return
 	}
+	if downloadPort != "" {
+		host, _, err := net.SplitHostPort(address)
+		if err != nil {
+			http.Error(w, "that node could not be reached", http.StatusBadGateway)
+			return
+		}
+		address = net.JoinHostPort(host, downloadPort)
+	}
 
 	target := &url.URL{Scheme: "http", Host: address}
 	proxy := &httputil.ReverseProxy{
@@ -265,7 +306,11 @@ func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// the entry so the next request re-resolves instead of failing until the
 		// TTL expires.
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
-			log.Printf("proxy %s -> %s: %v", nodeID, address, err)
+			if downloadPort != "" {
+				log.Printf("download relay for %s at %s unavailable", nodeID, address)
+			} else {
+				log.Printf("proxy %s -> %s: %v", nodeID, address, err)
+			}
 			g.mu.Lock()
 			delete(g.cache, nodeID)
 			g.mu.Unlock()
@@ -273,6 +318,17 @@ func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		},
 		// No response timeout: uploads and long polls run through here.
 		Transport: g.transport,
+	}
+	if downloadPort != "" {
+		proxy.ModifyResponse = func(response *http.Response) error {
+			if response.StatusCode >= 300 && response.StatusCode < 400 {
+				return errors.New("unexpected download relay redirect")
+			}
+			response.Header.Del("Cache-Control") // The gateway sets no-store on every outcome.
+			response.Header.Del("Referrer-Policy")
+			response.Header.Set("X-Accel-Buffering", "no")
+			return nil
+		}
 	}
 	proxy.ServeHTTP(w, r)
 }

@@ -1,4 +1,5 @@
-import { copyFile, readFile, unlink, writeFile } from "node:fs/promises";
+import { copyFile, readFile, readdir, unlink, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import vue from "@vitejs/plugin-vue";
@@ -39,7 +40,10 @@ const leitherModuleLoader = String.raw`(() => {
   // application, drive.lepan.org included, so the bundle is the published
   // object's own file. Leither answers /lifedrive.js at a bound domain's root
   // with the boot page, not the bundle.
-  module.src = nodeOrigin + "/mm/" + encodeURIComponent(appId) + ":" + encodeURIComponent(version) + "/lifedrive.js";
+  const gateway = location.origin === "https://gw.lepan.org"
+    && location.pathname.match(/^\/n\/[A-Za-z0-9_-]{27}(?=\/entry$)/);
+  module.src = nodeOrigin + (gateway ? gateway[0] + "/web/__LEPAN_WEB_BUILD__" : "")
+    + "/mm/" + encodeURIComponent(appId) + ":" + encodeURIComponent(version) + "/lifedrive.js";
   document.head.appendChild(module);
 })()`;
 
@@ -71,15 +75,21 @@ function inlineLifeDriveStyle() {
     async closeBundle() {
       const htmlPath = resolve(outputDirectory, "index.html");
       const stylePath = resolve(outputDirectory, "style.css");
-      const [sourceHtml, sourceStyle] = await Promise.all([
+      const [sourceHtml, sourceStyle, assets] = await Promise.all([
         readFile(htmlPath, "utf8"),
         readFile(stylePath, "utf8"),
+        readdir(outputDirectory, { recursive: true, withFileTypes: true }),
       ]);
       const stylePattern = /<link[^>]*href="style\.css"[^>]*>/;
       if (!stylePattern.test(sourceHtml)) {
         throw new Error("LifeDrive build did not contain the expected style.css tag.");
       }
-      const html = sourceHtml.replace(
+      const assetPaths = assets.filter(asset => asset.isFile() && /\.(?:js|wasm|css)$/.test(asset.name))
+        .map(asset => resolve(asset.parentPath, asset.name)).sort();
+      const hash = createHash("sha256").update(sourceHtml);
+      for (const assetPath of assetPaths) hash.update(await readFile(assetPath));
+      const build = hash.digest("hex").slice(0, 16);
+      const html = sourceHtml.replace("__LEPAN_WEB_BUILD__", build).replace(
         stylePattern,
         () => `<style>${sourceStyle.replace(/<\/style/gi, "<\\/style")}</style>`,
       );

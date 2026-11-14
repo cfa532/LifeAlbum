@@ -320,12 +320,12 @@ const remembered = (nodeId: string) => `lifedrive.node.${nodeId}`;
 // so it is answered here rather than discovered as a string of failed fetches.
 export const needsPlainHTTP = typeof window !== "undefined" && window.location.protocol === "https:";
 
-async function findNode(nodeId: string): Promise<string> {
+async function findNode(nodeId: string, verifyCached = false): Promise<string> {
   if (needsPlainHTTP) return "";
   // A remembered address is the node's until a request there fails; refreshNode()
   // then forgets it. Checking it first cost a health call before the first request.
   const cached = localStorage.getItem(remembered(nodeId));
-  if (cached) {
+  if (cached && (!verifyCached || await respondsAsNode(cached, nodeId, 1500))) {
     void preferHouseholdRouteLater(cached, nodeId);
     return cached;
   }
@@ -334,9 +334,11 @@ async function findNode(nodeId: string): Promise<string> {
   // They are asked four at a time rather than in turn, so a seed that is down
   // does not hold up the ones behind it; the first that leads to a healthy
   // address ends the search.
-  const seeds = [...(Array.isArray(param?.ips) ? param.ips.map(normalizeNode).filter(Boolean) : []),
+  const entryHost = ["drive.lepan.org", "drive.lepan.org.cn"].includes(window.location.hostname)
+    ? [window.location.origin] : [];
+  const seeds = [...entryHost, ...(Array.isArray(param?.ips) ? param.ips.map(normalizeNode).filter(Boolean) : []),
                  ...entryNodes()];
-  const candidate = await firstAnswer(seeds, async seed => {
+  const candidate = await firstAnswer([...new Set(seeds)], async seed => {
     const answer = await ask(seed, "node_ips", `&node_id=${encodeURIComponent(nodeId)}`);
     const advertised = Array.isArray(answer?.addresses) ? answer.addresses as string[] : [];
     return firstResponding(routable(advertised), nodeId);
@@ -383,6 +385,27 @@ export async function useNode(nodeId: string): Promise<void> {
   foundNodeId = found ? nodeId : "";
 }
 
+// A public share page has no paired household. Verify the sender before
+// handing its share token to the node used by previews, uploads and downloads.
+export async function useShareNode(nodeId: string): Promise<void> {
+  if (!isNodeId(nodeId)) throw new Error("lifedrive.share.node_unreachable");
+  const origin = window.location.origin;
+  let sender = "";
+  if (needsPlainHTTP) {
+    const gateway = `${origin}/n/${nodeId}`;
+    if (origin === "https://gw.lepan.org" && location.pathname === `/n/${nodeId}/entry`
+        && await respondsAsNode(gateway, nodeId)) sender = gateway;
+  } else {
+    sender = isNodeAddress(window.location.hostname) && await respondsAsNode(origin, nodeId, 1500)
+      ? origin
+      : await findNode(nodeId, true);
+  }
+  if (!sender) throw new Error("lifedrive.share.node_unreachable");
+  resolvedNodeUrl = sender;
+  resolvedNodeId = nodeId;
+  foundNodeId = nodeId;
+}
+
 export function nodeUrl(): string {
   return resolvedNodeUrl;
 }
@@ -422,7 +445,14 @@ export async function refreshNode(): Promise<void> {
 export function nodeDownloadUrl(ticket: string, port: number): string {
   const url = new URL(nodeUrl());
   if (url.protocol !== "http:" && url.protocol !== "https:" || !Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Invalid download address");
-  url.port = String(port); url.pathname = `/lifedrive/download/${encodeURIComponent(ticket)}`; url.search = ""; url.hash = "";
+  const downloadPath = `/lifedrive/download/${encodeURIComponent(ticket)}`;
+  if (url.origin === "https://gw.lepan.org" && /^\/n\/[A-Za-z0-9_-]{27}$/.test(url.pathname)) {
+    url.pathname += `/tus/${port}${downloadPath}`;
+  } else {
+    url.port = String(port);
+    url.pathname = downloadPath;
+  }
+  url.search = ""; url.hash = "";
   return url.href;
 }
 export function startNodeDownload(url: string, name: string) {

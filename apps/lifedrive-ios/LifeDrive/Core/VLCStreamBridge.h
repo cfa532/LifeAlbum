@@ -1,7 +1,6 @@
 #ifndef LEPAN_VLC_STREAM_BRIDGE_H
 #define LEPAN_VLC_STREAM_BRIDGE_H
 
-#if __has_include(<MobileVLCKit/MobileVLCKit.h>)
 #import <MobileVLCKit/MobileVLCKit.h>
 
 NS_ASSUME_NONNULL_BEGIN
@@ -13,6 +12,4 @@ NS_ASSUME_NONNULL_BEGIN
 
 VLCMedia * _Nullable LePanVLCMedia(id<LePanVLCInput> input);
 NS_ASSUME_NONNULL_END
-#endif
-
 #endif

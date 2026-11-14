@@ -1933,7 +1933,6 @@ private struct VideoPlayerScreen: View {
     @State private var failed = false
 
     var body: some View {
-        #if DEBUG && canImport(MobileVLCKit)
         if active && VLCVideoView.supports(shown.object.displayName) {
             let object = shown.object
             VLCVideoView(size: object.size, cover: shown.cover) {
@@ -1956,9 +1955,6 @@ private struct VideoPlayerScreen: View {
         } else {
             nativePlayer
         }
-        #else
-        nativePlayer
-        #endif
     }
 
     private var nativePlayer: some View {

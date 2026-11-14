@@ -1,4 +1,3 @@
-#if DEBUG
 import Foundation
 
 /// Bridges libVLC's synchronous decoder thread to the authenticated async
@@ -64,4 +63,3 @@ final class VLCByteReader: NSObject, @unchecked Sendable {
         }
     }
 }
-#endif

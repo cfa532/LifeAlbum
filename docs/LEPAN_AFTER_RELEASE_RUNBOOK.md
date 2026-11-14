@@ -425,6 +425,7 @@ The production track and signing identity are in the dated log.
 2. Archive:
 
    ```bash
+   apps/lifedrive-ios/install-mobilevlckit.sh
    xcodebuild -project apps/lifedrive-ios/LifeDrive.xcodeproj -scheme LifeDrive -configuration Release \
      -destination 'generic/platform=iOS' -archivePath /private/tmp/LePan-store-<ver>-<build>.xcarchive \
      -allowProvisioningUpdates archive

@@ -1,4 +1,3 @@
-#if DEBUG && canImport(MobileVLCKit)
 import AVFoundation
 import MobileVLCKit
 import SwiftUI
@@ -6,16 +5,30 @@ import SwiftUI
 extension VLCByteReader: LePanVLCInput {}
 
 struct VLCVideoView: UIViewControllerRepresentable {
-    let size: Int64
+    enum Source {
+        case stream(size: Int64, prepare: @MainActor () async throws -> VLCByteReader.ReadRange)
+        case file(URL)
+    }
+
+    let source: Source
     let cover: UIImage?
-    let prepare: @MainActor () async throws -> VLCByteReader.ReadRange
+
+    init(size: Int64, cover: UIImage?, prepare: @escaping @MainActor () async throws -> VLCByteReader.ReadRange) {
+        source = .stream(size: size, prepare: prepare)
+        self.cover = cover
+    }
+
+    init(file: URL, cover: UIImage?) {
+        source = .file(file)
+        self.cover = cover
+    }
 
     static func supports(_ name: String) -> Bool {
         ["mkv", "webm", "avi", "wmv"].contains((name as NSString).pathExtension.lowercased())
     }
 
     func makeUIViewController(context: Context) -> PlayerController {
-        PlayerController(size: size, cover: cover, prepare: prepare)
+        PlayerController(source: source, cover: cover)
     }
 
     func updateUIViewController(_ controller: PlayerController, context: Context) {
@@ -33,16 +46,14 @@ struct VLCVideoView: UIViewControllerRepresentable {
         private let errorLabel = UILabel()
         private let toggle = UIButton(type: .system)
         private let scrubber = UISlider()
-        private let size: Int64
-        private let prepare: @MainActor () async throws -> VLCByteReader.ReadRange
+        private let source: Source
         private let player = VLCMediaPlayer()
         private var reader: VLCByteReader?
         private var preparation: Task<Void, Never>?
         private var hasStartedPlayback = false
 
-        init(size: Int64, cover: UIImage?, prepare: @escaping @MainActor () async throws -> VLCByteReader.ReadRange) {
-            self.size = size
-            self.prepare = prepare
+        init(source: Source, cover: UIImage?) {
+            self.source = source
             super.init(nibName: nil, bundle: nil)
             self.cover.image = cover
         }
@@ -105,19 +116,27 @@ struct VLCVideoView: UIViewControllerRepresentable {
             scrubber.value = 0
             spinner.startAnimating()
             refreshControls()
-            preparation = Task { [weak self, prepare, size] in
+            preparation = Task { [weak self, source] in
                 do {
-                    let read = try await prepare()
-                    try Task.checkCancellation()
-                    guard let self else { return }
-                    let reader = VLCByteReader(size: size, read: read)
-                    guard reader.size > 0, let media = LePanVLCMedia(reader) else {
-                        showFailure()
-                        return
+                    let media: VLCMedia
+                    switch source {
+                    case .file(let url):
+                        media = VLCMedia(url: url)
+                    case .stream(let size, let prepare):
+                        let read = try await prepare()
+                        try Task.checkCancellation()
+                        let reader = VLCByteReader(size: size, read: read)
+                        guard reader.size > 0, let streamMedia = LePanVLCMedia(reader) else {
+                            self?.showFailure()
+                            return
+                        }
+                        self?.reader = reader
+                        media = streamMedia
                     }
+                    guard let self else { return }
+                    try Task.checkCancellation()
                     try? AVAudioSession.sharedInstance().setCategory(.playback)
                     try? AVAudioSession.sharedInstance().setActive(true)
-                    self.reader = reader
                     player.media = media
                     player.play()
                 } catch is CancellationError {
@@ -146,7 +165,7 @@ struct VLCVideoView: UIViewControllerRepresentable {
         }
 
         private func refreshPlayback() {
-            guard reader != nil else { return }
+            guard player.media != nil else { return }
             let state = player.state
             if state == .error {
                 showFailure()
@@ -176,7 +195,7 @@ struct VLCVideoView: UIViewControllerRepresentable {
             let playing = player.isPlaying
             toggle.setImage(UIImage(systemName: playing ? "pause.fill" : "play.fill"), for: .normal)
             toggle.accessibilityLabel = L(playing ? "Pause" : "Play")
-            toggle.isEnabled = !errorLabel.isHidden || (reader != nil && (player.canPause || player.state == .ended || player.state == .paused))
+            toggle.isEnabled = !errorLabel.isHidden || (player.media != nil && (player.canPause || player.state == .ended || player.state == .paused))
             scrubber.isEnabled = player.isSeekable && errorLabel.isHidden && player.state != .ended
             if !scrubber.isTracking, player.position.isFinite {
                 scrubber.value = player.position
@@ -201,4 +220,3 @@ struct VLCVideoView: UIViewControllerRepresentable {
         }
     }
 }
-#endif

@@ -33,29 +33,15 @@ the original downloads. The indicator changes to “Rendering…” during decod
 and disappears when the image is ready. Streaming media uses an activity bar
 while preparing or buffering. Closing the viewer or a failure ends the indicator.
 
-### MKV, WebM, AVI and WMV playback prototype
+### MKV, WebM, AVI and WMV playback
 
-Build the `LifeDrive` Debug scheme from the CocoaPods workspace to enable
-MobileVLCKit. Use a temporary copy because CocoaPods updates the Xcode project:
+Debug and Release builds use MobileVLCKit for these formats. Files, network
+drives and shared links use LePan's existing authenticated range readers and
+disk cache. Chat archives play the cached original attachment.
 
-```bash
-prototype=$(mktemp -d "${TMPDIR:-/tmp}/lepan-vlc.XXXXXX")
-rsync -a --exclude xcuserdata apps/lifedrive-ios/ "$prototype/"
-(cd "$prototype" && pod install)
-open "$prototype/LifeDrive.xcworkspace"
-```
-
-In the temporary workspace, choose **Product → Scheme → Edit Scheme** and set
-the **Run** build configuration to **Debug**.
-
-The prototype uses LePan's authenticated range readers and disk cache for MKV,
-WebM, AVI and WMV in Files, network drives and shared links. To verify it on an iPhone,
-open a large sample of each format from a Leither node, start playback, scrub
-into a section that hasn't played yet, then reopen and replay a cached section.
-Use a full pass through each sample before checking offline replay. Standard
-Xcode project builds use the existing Apple player. Before enabling VLC in an
-App Store build, review the licenses and redistribution obligations for the
-exact framework and its bundled components.
+To verify playback on an iPhone, open a large sample from a Leither node,
+scrub into a section that hasn't played yet, then reopen and replay a cached
+section. Play the entire sample before checking offline replay.
 
 ## Pairing defaults
 
@@ -710,11 +696,18 @@ extension index shows the extension.
 ## Building
 
 ```bash
+apps/lifedrive-ios/install-mobilevlckit.sh
 xcodebuild -project apps/lifedrive-ios/LifeDrive.xcodeproj -scheme LifeDrive \
   -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' build
 ```
 
-No package manager and no dependencies. The Xcode project uses a synchronized
+The setup script verifies the SHA-256 digest of VideoLAN's MobileVLCKit 3.7.3
+archive and installs the framework into the ignored `Vendor/` directory. It
+also accepts the path to an already downloaded archive. The app embeds the
+framework and its upstream license file. Review redistribution requirements for
+the framework and its bundled components before App Store distribution.
+
+The Xcode project uses a synchronized
 file-system group, so a new file under `LifeDrive/` joins the app target by
 existing; `Info.plist` is the one membership exception. `LifeDriveFileProvider/`
 and `LifeDriveShare/` are separate embedded extension targets, `Shared/`

@@ -1157,7 +1157,9 @@ private struct ChatAttachmentViewer: View {
         NavigationStack {
             Group {
                 if let url {
-                    if shown.format != "wechat-dat",QLPreviewController.canPreview(url as NSURL) {
+                    if VLCVideoView.supports(shown.fileName) {
+                        VLCVideoView(file: url, cover: nil).id(url)
+                    } else if shown.format != "wechat-dat",QLPreviewController.canPreview(url as NSURL) {
                         ChatAttachmentQuickLook(url:url).id(url)
                     } else {
                         VStack(spacing:16){

@@ -1,5 +1,6 @@
 build/
 DerivedData/
+Vendor/
 *.xcuserstate
 xcuserdata/
 *.xcworkspace/xcuserdata/

@@ -7,6 +7,9 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A10000C1 /* MobileVLCKit.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = A10000C0 /* MobileVLCKit.xcframework */; };
+		A10000C2 /* MobileVLCKit.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = A10000C0 /* MobileVLCKit.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		A10000C5 /* COPYING.txt in Resources */ = {isa = PBXBuildFile; fileRef = A10000C4 /* COPYING.txt */; };
 		B1000002 /* LifeDriveFileProvider.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = B1000001 /* LifeDriveFileProvider.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		B3000000 /* LifeDrive/Core/DeviceIdentity.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000000 /* LifeDrive/Core/DeviceIdentity.swift */; };
 		B3000001 /* LifeDrive/Core/HouseholdIdentity.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000001 /* LifeDrive/Core/HouseholdIdentity.swift */; };
@@ -48,6 +51,17 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
+		A10000C3 /* Embed Frameworks */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 10;
+			files = (
+				A10000C2 /* MobileVLCKit.xcframework in Embed Frameworks */,
+			);
+			name = "Embed Frameworks";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		B1000003 /* Embed Foundation Extensions */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
@@ -75,6 +89,8 @@
 
 /* Begin PBXFileReference section */
 		A1000001 /* LifeDrive.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = LifeDrive.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A10000C0 /* MobileVLCKit.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = MobileVLCKit.xcframework; path = Vendor/MobileVLCKit-3.7.3-319ed2c0-79128878/MobileVLCKit.xcframework; sourceTree = SOURCE_ROOT; };
+		A10000C4 /* COPYING.txt */ = {isa = PBXFileReference; lastKnownFileType = text; name = COPYING.txt; path = Vendor/MobileVLCKit-3.7.3-319ed2c0-79128878/COPYING.txt; sourceTree = SOURCE_ROOT; };
 		B1000001 /* LifeDriveFileProvider.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = LifeDriveFileProvider.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		B2000000 /* LifeDrive/Core/DeviceIdentity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LifeDrive/Core/DeviceIdentity.swift; sourceTree = SOURCE_ROOT; };
 		B2000001 /* LifeDrive/Core/HouseholdIdentity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LifeDrive/Core/HouseholdIdentity.swift; sourceTree = SOURCE_ROOT; };
@@ -172,6 +188,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A10000C1 /* MobileVLCKit.xcframework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -209,6 +226,8 @@
 				D1000010 /* LifeDriveShare */,
 				E1000010 /* LifeDrivePhotos */,
 				E1000012 /* PhotoBackupShared */,
+				A10000C0 /* MobileVLCKit.xcframework */,
+				A10000C4 /* COPYING.txt */,
 				A1000031 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -252,6 +271,7 @@
 				A1000041 /* Sources */,
 				A1000020 /* Frameworks */,
 				A1000042 /* Resources */,
+				A10000C3 /* Embed Frameworks */,
 				B1000003 /* Embed Foundation Extensions */,
 				E1000003 /* Embed Foundation Extensions */,
 			);
@@ -379,6 +399,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A10000C5 /* COPYING.txt in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -509,6 +530,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = uk.inoku.lifedrive;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_OBJC_BRIDGING_HEADER = LifeDrive/Core/VLCStreamBridge.h;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Release;

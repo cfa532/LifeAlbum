@@ -123,7 +123,6 @@ private struct NetworkStreamingVideo: View {
     @State private var playing = false
     @State private var error = ""
     var body: some View {
-        #if DEBUG && canImport(MobileVLCKit)
         if active && VLCVideoView.supports(source.entry.name) {
             VLCVideoView(size: source.entry.size, cover: cover) {
                 { offset, count in try await source.read(offset: offset, count: count) }
@@ -133,9 +132,6 @@ private struct NetworkStreamingVideo: View {
         } else {
             nativePlayer
         }
-        #else
-        nativePlayer
-        #endif
     }
 
     private var nativePlayer: some View {
@@ -156,8 +152,7 @@ private struct NetworkStreamingVideo: View {
         .task(id: active) {
             guard active else { return }
             playing = false; loading = true; error = ""
-            let ext = (source.entry.name as NSString).pathExtension.lowercased()
-            guard !["mkv", "webm", "avi", "wmv", "flv"].contains(ext) else {
+            guard (source.entry.name as NSString).pathExtension.lowercased() != "flv" else {
                 loading = false; error = L("This video format cannot stream on this iPhone yet. MP4 and MOV videos can stream without a full download.")
                 return
             }

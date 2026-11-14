@@ -1,6 +1,5 @@
 #import "VLCStreamBridge.h"
 
-#if __has_include(<MobileVLCKit/MobileVLCKit.h>)
 #import <objc/runtime.h>
 
 // The MobileVLCKit distribution exposes the libVLC symbols without its C headers.
@@ -48,4 +47,3 @@ VLCMedia *LePanVLCMedia(id<LePanVLCInput> input) {
     libvlc_media_release(descriptor);
     return media;
 }
-#endif

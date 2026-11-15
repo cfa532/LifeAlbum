@@ -1487,7 +1487,15 @@ async function sendLinkUploads(){
     const transfer:Transfer={id:`t_${randomId()}`,name:row.name,kind:fileKind(row.name,row.file.type),status:"active",progress:0,detail:t("Sending")};
     row.transferId=transfer.id;transfers.value.unshift(transfer);uploadControllers.set(transfer.id,controller);
     try{
-      const stored=await uploadOverLink(row.file,activeShareToken.value,linkUploadPassword.value,progress=>{row.progress=progress;if(progress<100){row.saving=false;row.detail=t("Sending")}updateTransfer(transfer.id,{progress,saving:row.saving,detail:row.detail})},controller.signal,{
+      const stored=await uploadOverLink(row.file,activeShareToken.value,linkUploadPassword.value,(progress,sentBytes)=>{
+        row.progress=progress;
+        if(progress<100){
+          row.saving=false;
+          const sentSize=sentBytes<1_000_000?formatSize(sentBytes):`${(sentBytes/1_000_000).toLocaleString(language.value,{maximumFractionDigits:1})} ${t("MB")}`;
+          row.detail=t("Sending · {0} of {1}",sentSize,formatSize(row.size));
+        }
+        updateTransfer(transfer.id,{progress,saving:row.saving,detail:row.detail});
+      },controller.signal,{
         checkpoint:ticket=>updateTransfer(transfer.id,{cancellation:{...ticket}}),
         saving:()=>{controller.signal.throwIfAborted();row.saving=true;row.detail=t("Upload is complete. The server is saving the file.");updateTransfer(transfer.id,{saving:true,detail:row.detail})},
         retrying:(retry,maxRetries)=>{row.saving=false;row.detail=t("Retrying upload automatically. {0}",`${retry}/${maxRetries}`);updateTransfer(transfer.id,{saving:false,detail:row.detail})},
@@ -1989,7 +1997,7 @@ provide("lifedrive-app", {
             <div v-for="entry in visibleLinkUploads" :key="`${entry.name}-${entry.file.lastModified}-${entry.size}`" class="link-upload-file" :class="entry.status">
               <div>
                 <strong>{{entry.name}}</strong>
-                <small>{{formatSize(entry.size)}} · {{entry.status==='sending'?`${entry.detail} ${entry.progress}%`:entry.detail}}</small>
+                <small>{{entry.status==='sending'?entry.detail:`${formatSize(entry.size)} · ${entry.detail}`}}</small>
                 <span v-if="entry.status==='sending'" class="storage-track"><span :style="{width:`${entry.progress}%`}"></span></span>
               </div>
               <button v-if="!entry.saving" class="text-button" :aria-label="t(&quot;Cancel {0}&quot;, entry.name)" @click="removeLinkUpload(entry)">{{ t("Cancel") }}</button>

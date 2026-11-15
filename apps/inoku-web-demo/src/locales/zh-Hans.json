@@ -1027,6 +1027,7 @@
   "Send invitation": "发送邀请",
   "Send the password separately from the link.": "请将密码与链接分开发送。",
   "Sending": "正在发送",
+  "Sending · {0} of {1}": "正在发送 · {0} / {1}",
   "Sending the pass…": "正在发送通行凭证…",
   "Sending to LifeDrive": "正在发送到乐盘",
   "Sending · {0}%": "正在发送 · {0}%",

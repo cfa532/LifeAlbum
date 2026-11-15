@@ -566,7 +566,7 @@ type LinkUploadResult = { display_name: string; plaintext_size: number; uploads_
 
 export async function uploadOverLink(
   file: File, token: string, password: string,
-  onProgress?: (progress: number) => void, signal?: AbortSignal,
+  onProgress?: (progress: number, sentBytes: number) => void, signal?: AbortSignal,
   lifecycle: UploadLifecycle = {}, dir = "",
 ): Promise<LinkUploadResult> {
   // Stable across a reload/reselection. Include content samples as well as
@@ -627,7 +627,7 @@ async function uploadOverLinkAttempt(
   file: File,
   token: string,
   password: string,
-  onProgress?: (progress: number) => void,
+  onProgress?: (progress: number, sentBytes: number) => void,
   signal?: AbortSignal,
   lifecycle: UploadLifecycle = {},
   // For a file chosen as part of a folder: the folder it sat in, relative to the folder the sender chose.
@@ -659,7 +659,7 @@ async function uploadOverLinkAttempt(
   } catch(error) {
     throw new LinkUploadInterrupted(error instanceof Error?error.message:String(error),true);
   }
-  if(begun.stored){onProgress?.(100);return begun}
+  if(begun.stored){onProgress?.(100,file.size);return begun}
   const uploadId = begun.upload_id;
   const ticket: UploadCancellationTicket = {kind:"link",node:nodeUrl(),...credentials,uploadID:uploadId,size:file.size,completionRequested:false};
   lifecycle.checkpoint?.(ticket);
@@ -668,7 +668,8 @@ async function uploadOverLinkAttempt(
   let chunkSize = Math.max(minChunkSize, Math.min(maxChunkSize, Math.floor(Number(begun.chunk_size) || 1024 * 1024)));
   let offset = Number(begun.next_offset ?? 0);
   if(!Number.isSafeInteger(offset)||offset<0||offset>file.size)throw new Error("lifedrive.upload.invalid_offset");
-  onProgress?.(Math.max(1,Math.min(95,Math.round(offset/Math.max(1,file.size)*95))));
+  const reportStagedProgress = () => onProgress?.(Math.round(offset / Math.max(1, file.size) * 95), offset);
+  reportStagedProgress();
   // Failed resumable transfers keep their staged bytes for the next begin.
   try {
     signal?.throwIfAborted();
@@ -688,14 +689,14 @@ async function uploadOverLinkAttempt(
       const duration = performance.now() - startedAt;
       if (bytes.byteLength === chunkSize && duration < 500) chunkSize = Math.min(maxChunkSize, chunkSize * 2);
       else if (duration > 3000) chunkSize = Math.max(minChunkSize, Math.floor(chunkSize / 2));
-      onProgress?.(Math.max(2, Math.min(95, Math.round((offset / Math.max(1, file.size)) * 95))));
+      reportStagedProgress();
     }
     signal?.throwIfAborted();
     lifecycle.saving?.();
     ticket.completionRequested=true;lifecycle.checkpoint?.(ticket);
     const stored = await call<{ display_name: string; plaintext_size: number; uploads_used: number; max_uploads: number; held_for_owner?: boolean }>(
       "link_upload_complete", { upload_id: uploadId, name: file.name, size: String(file.size) });
-    onProgress?.(100);
+    onProgress?.(100,file.size);
     return stored;
   } catch (error) {
     if(signal?.aborted) throw new CancelledUpload(await confirmUploadCancellation(ticket), ticket);

@@ -1027,6 +1027,7 @@
   "Send invitation": "傳送邀請",
   "Send the password separately from the link.": "請將密碼與連結分開傳送。",
   "Sending": "正在傳送",
+  "Sending · {0} of {1}": "正在傳送 · {0} / {1}",
   "Sending the pass…": "正在傳送通行憑證…",
   "Sending to LifeDrive": "正在傳送到樂盤",
   "Sending · {0}%": "正在傳送 · {0}%",

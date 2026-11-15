@@ -1027,6 +1027,7 @@
   "Send invitation": "招待を送信",
   "Send the password separately from the link.": "パスワードはリンクとは別に送ってください。",
   "Sending": "送信中",
+  "Sending · {0} of {1}": "送信中 · {1} 中 {0}",
   "Sending the pass…": "認証情報を送信中…",
   "Sending to LifeDrive": "LeDriveに送信中",
   "Sending · {0}%": "送信中 · {0}%",

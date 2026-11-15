@@ -187,9 +187,11 @@ private fun deliveryCaption(model: AppModel, row: JSONObject): String {
     return L("{0} · discarded {1} unless kept", origin, java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(discardAt * 1000)))
 }
 
+private const val REQUEST_FILE_SIZE_LIMIT_MB = 20L * 1024
+
 @Composable fun ShareComposer(model: AppModel, item: DriveObject?, initialDestination: String = "/", dismiss: () -> Unit) {
     var destination by remember { mutableStateOf(item?.path ?: initialDestination) }; var password by remember { mutableStateOf(if (item == null) b64(randomBytes(3)) else "") }
-    var days by remember { mutableStateOf("7") }; var viewers by remember { mutableStateOf(if (item == null) "5000" else "10") }; var maxMB by remember { mutableStateOf("100") }
+    var days by remember { mutableStateOf("7") }; var viewers by remember { mutableStateOf("10") }; var maxMB by remember { mutableStateOf("100") }
     var autoApprove by remember { mutableStateOf(true) }
     var createdURL by remember { mutableStateOf<String?>(null) }
     if (createdURL != null) {
@@ -224,7 +226,9 @@ private fun deliveryCaption(model: AppModel, row: JSONObject): String {
         model.exclusive {
             val duration = days.toLongOrNull() ?: error(L("Enter a number of days")); check(duration in 1..365)
             val limit = viewers.toIntOrNull() ?: error(L("Enter an opening limit")); check(limit in 1..10000) { L("Choose an opening limit from 1 to 10000.") }
-            val mb = maxMB.toLongOrNull() ?: error(L("Enter a size limit")); check(mb in 1..2048) { L("Choose a size limit from 1 to 2048 MB.") }; val bytes = mb * 1024 * 1024
+            val mb = maxMB.toLongOrNull() ?: error(L("Enter a size limit"))
+            check(mb in 1L..REQUEST_FILE_SIZE_LIMIT_MB) { L("Choose a size limit between 1 MB and {0} MB.", REQUEST_FILE_SIZE_LIMIT_MB) }
+            val bytes = mb * 1024 * 1024
             if (item == null || password.isNotEmpty()) check(password.length in 4..64) { L("Use a password from 4 to 64 characters.") }
             val token = b64(randomBytes(24))
             val values = mapOf("token" to token, "path" to destination, "kind" to if (item == null) "upload" else if (item.folder) "folder" else "file",

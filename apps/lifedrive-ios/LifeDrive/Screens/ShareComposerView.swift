@@ -8,6 +8,8 @@ struct NetworkShareTarget: Identifiable, Sendable {
 
 /// The same managed-link settings and confirmation as the web client.
 struct ShareComposerView: View {
+    private static let requestFileSizeLimitMB = 20 * 1024
+
     let object: DriveObject?
     var destination: String?
     var network: NetworkShareTarget? = nil
@@ -33,7 +35,7 @@ struct ShareComposerView: View {
     private var settingsValid: Bool {
         expires > Date() && (1...10000).contains(maxUses) &&
         (!needsPassword || (4...64).contains(password.utf16.count)) &&
-        (!isUploadLink || (1...2048).contains(sizeLimitMB))
+        (!isUploadLink || (1...Self.requestFileSizeLimitMB).contains(sizeLimitMB))
     }
 
     var body: some View {
@@ -81,7 +83,7 @@ struct ShareComposerView: View {
         .navigationTitle(isUploadLink ? L("Request files") : L("Share"))
         .onAppear {
             if let destination { chosenDestination = destination }
-            if isUploadLink && password.isEmpty { maxUses = 5000; generatePassword() }
+            if isUploadLink && password.isEmpty { generatePassword() }
         }
         .interactiveDismissDisabled(publishing)
         .toolbar {
@@ -109,7 +111,7 @@ struct ShareComposerView: View {
                         }
                     }
                     LabeledContent(L("Maximum file size (MB)")) {
-                        TextField("1–2048", value: $sizeLimitMB, format: .number)
+                        TextField("1–\(Self.requestFileSizeLimitMB)", value: $sizeLimitMB, format: .number)
                             .keyboardType(.numberPad).multilineTextAlignment(.trailing)
                     }
                 }

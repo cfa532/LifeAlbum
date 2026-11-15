@@ -112,8 +112,9 @@ node-wide drive. In household mode the identity service owns the whole path,
 in `apps/lifedrive-identity/link_uploads.go`, with the same rules:
 
 - `share_create` with kind `upload` records a link for a committed Files folder
-  (the root included). A password and a per-file size limit up to 2048 MB are
+  (the root included). A password and a per-file size limit up to 20 GiB are
   required. Nothing is published; `share_list` and `share_revoke` include it.
+  The request dialog defaults to 10 files and 100 MB per file.
 - A visitor opens the link through `share_open`, which returns its limits
   without counting an opening. `link_upload_begin`, `_write`, `_complete` and
   `_abort` stay the public MApp entries; in household mode each forwards the

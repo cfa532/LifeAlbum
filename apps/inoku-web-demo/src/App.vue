@@ -92,7 +92,9 @@ const pairedBinding=ref<HouseholdBinding|null>(null);
 const pendingDeliveries=ref<PendingDelivery[]>([]),pendingBusy=ref("");
 // Request files: an upload link, a password-protected way for someone with no
 // LifeDrive account to send files into one folder.
-const requestMaxMb=ref(100), requestMaxUploads=ref(5000), requestPassword=ref(""), requestBusy=ref(false), requestAutoApprove=ref(true);
+const requestFileSizeLimitMb = 20 * 1024;
+const requestDefaultMaxUploads = 10;
+const requestMaxMb=ref(100), requestMaxUploads=ref(requestDefaultMaxUploads), requestPassword=ref(""), requestBusy=ref(false), requestAutoApprove=ref(true);
 // My devices, as the phone shows it: this user's devices, requests waiting for
 // approval, and for an administrator the people on this node.
 type DeviceRow={id:string;label:string;platform:string;state:string;last_seen?:number;manage_devices?:boolean;added_at?:number;revoked_at?:number;expires_at?:number;sync_root?:string};
@@ -255,7 +257,7 @@ const visibleLinkUploads=computed(()=>[
 const linkUploadWaiting=computed(()=>linkUploads.value.filter(row=>row.status==="ready").length), linkUploadFailed=computed(()=>linkUploads.value.filter(row=>row.status==="failed").length);
 const linkUploadPending=computed(()=>linkUploads.value.filter(entry=>entry.status==="ready"||entry.status==="failed").length);
 const linkUploadRetry=computed(()=>linkUploadPending.value>0&&(linkUploadPaused.value||!linkUploads.value.some(entry=>entry.status==="ready")));
-const requestSettingsValid=computed(()=>Number.isInteger(requestMaxUploads.value)&&requestMaxUploads.value>0&&requestMaxUploads.value<=5000&&Number(requestMaxMb.value)>0&&Number(requestMaxMb.value)<=2048&&Date.parse(shareExpiresAt.value)>Date.now()&&requestPassword.value.length>=4&&requestPassword.value.length<=64);
+const requestSettingsValid=computed(()=>Number.isInteger(requestMaxUploads.value)&&requestMaxUploads.value>0&&requestMaxUploads.value<=5000&&Number(requestMaxMb.value)>0&&Number(requestMaxMb.value)<=requestFileSizeLimitMb&&Date.parse(shareExpiresAt.value)>Date.now()&&requestPassword.value.length>=4&&requestPassword.value.length<=64);
 const shareSettingsValid=computed(()=>Number.isInteger(shareMaxDownloads.value)&&shareMaxDownloads.value>0&&shareMaxDownloads.value<=10000&&Date.parse(shareExpiresAt.value)>Date.now()&&(!sharePasswordEnabled.value||(sharePassword.value.length>=4&&sharePassword.value.length<=64)));
 const activeProfile=computed(()=>profile.value??undefined);
 const ownerDisplayName=computed(()=>activeProfile.value?.displayName.trim()||ownerSession.value?.publicUsername||ownerSession.value?.deviceLabel||t("LifeDrive owner"));
@@ -1312,7 +1314,7 @@ function openNetworkShare(drive:NetworkDrive,entry:NetworkEntry){
 function toggleSharePassword(){sharePasswordEnabled.value=!sharePasswordEnabled.value;if(sharePasswordEnabled.value&&!sharePassword.value)generateSharePassword()}
 function openRequestFiles(item:Item|null){
   modalItemId.value=item?.id??null;shareExpiresAt.value=localDateTime(Date.now()+7*24*60*60*1000);
-  requestMaxMb.value=100;requestMaxUploads.value=5000;requestAutoApprove.value=true;requestPassword.value="";generateRequestPassword();
+  requestMaxMb.value=100;requestMaxUploads.value=requestDefaultMaxUploads;requestAutoApprove.value=true;requestPassword.value="";generateRequestPassword();
   shareCreatedToken.value="";shareLink.value="";menuId.value=null;addMenu.value=false;modal.value="requestFiles";
 }
 function generateRequestPassword(){generateSharePassword();requestPassword.value=sharePassword.value}
@@ -1331,7 +1333,7 @@ async function createRequestLink(){
   }catch(error){
     const code=error instanceof Error?error.message:"";
     notify(code.includes("invalid_path")?t("That folder is not on your LifeDrive yet, so it cannot receive files."):
-      code.includes("invalid_size_limit")?t("Choose a size limit between 1 MB and 2048 MB."):
+      code.includes("invalid_size_limit")?t("Choose a size limit between 1 MB and {0} MB.", requestFileSizeLimitMb):
       code.includes("password")?t("An upload link needs a password of 4-64 characters."):
       t("LifeDrive could not create that upload link."));
   }
@@ -1939,7 +1941,7 @@ provide("lifedrive-app", {
   applyProfileCrop, profileCropSource, profileDraftInitials, profileFileInput, profileSaveError, profileSavePending, profileSaving, protectionFilter,
   purgeBackup, query, receiveLiveUrl, receiveBusy, receiveError, receiveNeedsPassword, receivePassword, receivePinned,
   receiveSaveName, receivedFile, receivedLinkText, ref, rejectDelivery, remoteKind, remoteMediaKind, removeDevice, removeTransfer,
-  rename, renameDevice, requestBusy, requestLinks, requestMaxMb, requestMaxUploads, requestPassword,
+  rename, renameDevice, requestBusy, requestFileSizeLimitMb, requestLinks, requestMaxMb, requestMaxUploads, requestPassword,
   requestSettingsValid, resetFilters, restore, restoreBackup, retry, revokeShare, saveProfile, saveReceivedFile,
   saveStorageLimit, saved, searchContents, searchItems, searchLoading, selected, selectedItems, serverUsedBytes,
   setKindFilter, shareItems, shareCreating, shareExpiresAt, shareLink, shareLinkFor, shareMaxDownloads, sharePassword,

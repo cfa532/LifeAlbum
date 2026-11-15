@@ -30,7 +30,7 @@ import (
 
 const (
 	pendingRoot        = "/.lifedrive-pending"
-	maxUploadLinkBytes = int64(2048) << 20
+	maxUploadLinkBytes = int64(20) << 30
 	// How long a transfer may sit idle before its staged bytes are released, so an interrupted upload
 	// can be picked up again the next day.
 	linkUploadIdleSeconds = 24 * 60 * 60

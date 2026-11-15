@@ -83,7 +83,7 @@ export default {
         <template v-if="!shareLink">
           <div class="share-settings">
             <label class="field-label">{{ t("Expiry date") }}<input v-model="shareExpiresAt" type="datetime-local" :min="localDateTime(Date.now()+60000)"/></label>
-            <label class="field-label">{{ t("Size limit per file (MB)") }}<input v-model.number="requestMaxMb" type="number" min="1" max="2048" inputmode="numeric"/></label>
+            <label class="field-label">{{ t("Size limit per file (MB)") }}<input v-model.number="requestMaxMb" type="number" min="1" :max="requestFileSizeLimitMb" inputmode="numeric"/></label>
           </div>
           <label class="field-label">{{ t("File limit") }}<input v-model.number="requestMaxUploads" type="number" min="1" max="5000" inputmode="numeric"/></label>
           <label class="share-option"><input v-model="requestAutoApprove" type="checkbox"/><span>{{ t("Approve files automatically") }}</span></label>

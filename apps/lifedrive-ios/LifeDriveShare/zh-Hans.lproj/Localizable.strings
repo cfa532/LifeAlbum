@@ -179,8 +179,7 @@
 "Choose a limit larger than the data already stored on this Leither node." = "请选择大于此 Leither 节点已存数据量的上限。";
 "Choose a shared folder" = "选择共享文件夹";
 "Choose a shared folder. Alias is the name shown in Files. Files remain read-only." = "请选择共享文件夹。别名是在“文件”中显示的名称。文件为只读。";
-"Choose a size limit between 1 MB and 2048 MB." = "请选择 1 MB 至 2048 MB 的大小上限。";
-"Choose a size limit from 1 to 2048 MB." = "请选择 1 至 2048 MB 的大小上限。";
+"Choose a size limit between 1 MB and {0} MB." = "请选择 1 MB 至 {0} MB 的大小上限。";
 "Choose again" = "重新选择";
 "Choose an image smaller than 1.5 MB." = "请选择小于 1.5 MB 的图片。";
 "Choose an opening limit from 1 to 10000." = "请选择 1 至 10000 次的打开次数上限。";

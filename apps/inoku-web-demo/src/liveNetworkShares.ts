@@ -1,7 +1,6 @@
 import { householdCall } from "./householdClient";
 import { randomId, runPublic, sharePasswordDigest, viewerToken, type ShareRecordRemote } from "./leitherClient";
 import type { NetworkEntry } from "./networkDrives";
-import { nodeDownloadUrl } from "./leitherRuntime";
 import { t } from "./i18n";
 
 export async function createNetworkShare(id:string,path:string,kind:string,expiresAt:string,maxViewers:number,password:string) {
@@ -23,9 +22,8 @@ export function liveShareClient(token:string,password:string) {
   return runPublic<T>("network_share",{op,token,viewer,password_hash,...values},[],signal);
  }
  return {
-  async download(entry:NetworkEntry,signal?:AbortSignal){
-   const result=await call<{ticket:string;name:string;port:number}>("download",{path:entry.path,version:entry.folder?"":entry.version},signal);
-   return {url:nodeDownloadUrl(result.ticket,result.port),name:result.name};
+  download(entry:NetworkEntry,signal?:AbortSignal){
+   return call<{ticket:string;name:string;port:number}>("download",{path:entry.path,version:entry.folder?"":entry.version},signal);
   },
   async stat(path:string,signal?:AbortSignal){return call<{folder:boolean;size:number;version:string}>("stat",{path},signal)},
   async browse(path:string,signal?:AbortSignal){return (await call<{entries:NetworkEntry[]}>("browse",{path},signal)).entries},

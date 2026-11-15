@@ -1,0 +1,12 @@
+[Unit]
+Description=Renew the LePan direct download TLS certificate
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/lifedrive-download-https/issuer.env
+EnvironmentFile=/etc/lifedrive-download-https/dns.env
+StateDirectory=lifedrive-download-acme
+UMask=0077
+ExecStart=/usr/local/libexec/lifedrive-renew-download-certificate

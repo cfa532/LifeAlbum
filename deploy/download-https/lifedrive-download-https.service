@@ -1,0 +1,16 @@
+[Unit]
+Description=LePan direct HTTPS download relay
+After=network.target
+
+[Service]
+User=pi
+ExecStart=/usr/local/libexec/lifedrive-download-https -cert=/etc/lifedrive-download-https/tls/cert.pem -key=/etc/lifedrive-download-https/tls/key.pem
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=on-failure
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+
+[Install]
+WantedBy=multi-user.target

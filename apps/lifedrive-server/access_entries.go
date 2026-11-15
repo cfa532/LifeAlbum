@@ -1,6 +1,7 @@
 package lapp
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"strings"
@@ -305,14 +306,8 @@ func entryDriveGetState(c *ctx) (any, error) {
 
 // entryNodeIPs resolves a node id to the addresses it currently answers on.
 //
-// This is the lookup the node-id gateway needs: a browser on an HTTPS origin
-// cannot use these addresses itself, because Leither advertises them as bare
-// host:port and a browser blocks http:// subresources from a secure page. The
-// gateway calls this, connects on the browser's behalf, and the address never
-// reaches the page. See docs/LIFEDRIVE_NODE_ID_GATEWAY.md.
-//
-// Public by design and public already: TweetWeb serves the same value from its
-// own get_node_ips entry. It reveals nothing the DHT does not.
+// Include the optional public HTTPS download endpoints only when this request
+// reaches the node that owns them. The sidecar is operator-managed node state.
 func entryNodeIPs(c *ctx) (any, error) {
 	if failure := versionFailure(c); failure != nil {
 		return failure, nil
@@ -333,5 +328,20 @@ func entryNodeIPs(c *ctx) (any, error) {
 			addresses = append(addresses, address)
 		}
 	}
-	return ok(c, map[string]any{"node_id": nodeID, "addresses": addresses}), nil
+	result := map[string]any{"node_id": nodeID, "addresses": addresses}
+	hostID, _ := c.api.GetVar("", "hostid")
+	if hostID == nodeID {
+		if path, err := leitherRootFile("lifeDrive.download-https.json"); err == nil {
+			if data, err := os.ReadFile(path); err == nil {
+				var endpoints struct {
+					Remote string   `json:"remote"`
+					LAN    []string `json:"lan"`
+				}
+				if json.Unmarshal(data, &endpoints) == nil {
+					result["download_https"] = map[string]any{"remote": endpoints.Remote, "lan": endpoints.LAN}
+				}
+			}
+		}
+	}
+	return ok(c, result), nil
 }

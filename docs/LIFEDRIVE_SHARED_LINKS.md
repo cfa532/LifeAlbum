@@ -25,12 +25,33 @@ request links. Its browser destination is the LePan HTTPS gateway's
 resolves the token. Legacy browser URLs on `http://drive.lepan.org/` still
 resolve the sender from `n` when the browser allows HTTP.
 
-Network-drive downloads in the HTTPS viewer use
-`/n/<sender-node-id>/tus/<port>/lifedrive/download/<ticket>`. The gateway
-streams the response from the sender's relay and preserves byte ranges.
-The HTTPS route supports the standard relay ports 8010 and 3000.
+For a live network-drive folder, **Download ZIP** uses the sender's public
+download address. **Download ZIP over LAN** uses a local address advertised
+by the same node. The viewer requests a short-lived ticket over HTTPS.
+On a node with direct TLS configured, the browser streams the archive from
+that node's HTTPS listener. On other nodes the viewer passes the ticket to
+the node's HTTP entry page in the URL fragment and starts the archive on
+the node's relay at port 8010 or 3000.
+Individual file downloads in the HTTPS viewer still use the gateway's
+`/n/<sender-node-id>/tus/<port>/lifedrive/download/<ticket>` route.
 The HTTPS entry page loads its JavaScript modules under a build-specific URL
 so a cached `:last` asset cannot keep an older viewer active after publication.
+
+The [direct download listener](../deploy/download-https/main.go) runs beside
+the node's existing transfer relay. Set the public hostname and a LAN
+hostname in the certificate, use DNS-only records, and allow TCP 8443 on
+the node. The root-owned `lifeDrive.download-https.json` next to the running
+Leither binary advertises the listener, for example
+
+```json
+{"remote":"https://downloads.example.com:8443","lan":["https://downloads-lan.example.com:8443"]}
+```
+
+The bundled systemd units use Lego to renew a DNS-validated certificate
+daily. The credential remains in a root-only environment file. A certificate
+reload leaves in-progress ZIP streams open.
+See the [gen8 direct HTTPS runbook](LEPAN_GEN8_DOWNLOAD_HTTPS.md) for the
+live DNS records, firewall rule and certificate renewal setup.
 
 The sender node ID is required to resolve a token. The app resolves the public
 share with no recipient credentials, checks the sender's password/expiry gate,

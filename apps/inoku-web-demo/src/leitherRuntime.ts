@@ -186,13 +186,14 @@ export function isNodeId(nodeId: string): boolean {
 }
 
 // One published entry, over GET, as the gateway itself used to ask it.
-async function ask(base: string, entry: string, extra = "", within = 6000): Promise<Record<string, unknown> | null> {
+async function ask(base: string, entry: string, extra = "", within = 6000, signal?: AbortSignal): Promise<Record<string, unknown> | null> {
   const url = `${base}/entry?aid=${encodeURIComponent(LIFEDRIVE_APP_ID)}` +
     `&ver=${encodeURIComponent(LIFEDRIVE_APP_VERSION)}&entry=${encodeURIComponent(entry)}${extra}`;
   const began = performance.now();
   let result: Record<string, unknown> | null = null;
   try {
-    const answer = await fetch(url, { signal: AbortSignal.timeout(within) });
+    const timeout = AbortSignal.timeout(within);
+    const answer = await fetch(url, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
     if (answer.ok) {
       const payload = await answer.json() as { success?: boolean; data?: Record<string, unknown> };
       result = payload.success === false ? null : payload.data ?? null;
@@ -408,6 +409,54 @@ export async function useShareNode(nodeId: string): Promise<void> {
 
 export function nodeUrl(): string {
   return resolvedNodeUrl;
+}
+
+export function isPublicShareGateway(): boolean {
+  return /^https:\/\/gw\.lepan\.org\/n\/[A-Za-z0-9_-]{27}$/.test(resolvedNodeUrl);
+}
+
+function httpsDownloadOrigin(value: unknown): string {
+  if (typeof value !== "string") return "";
+  try {
+    const url = new URL(value);
+    if (url.protocol === "https:" && !url.username && !url.password &&
+        url.pathname === "/" && !url.search && !url.hash) return url.origin;
+  } catch { /* ignore an invalid operator setting */ }
+  return "";
+}
+
+// Ask the verified sender through HTTPS. A node with a TLS listener advertises
+// its download origins separately from Leither's plain HTTP addresses.
+export async function shareDownloadAddresses(signal: AbortSignal): Promise<{ lan: string[]; remote: string }> {
+  if (!isPublicShareGateway() || !isNodeId(resolvedNodeId)) return { lan: [], remote: "" };
+  const response = await ask(resolvedNodeUrl, "node_ips", `&node_id=${encodeURIComponent(resolvedNodeId)}`, 6000, signal);
+  if (response?.node_id !== resolvedNodeId) return { lan: [], remote: "" };
+  const tls = response.download_https as { remote?: unknown; lan?: unknown } | undefined;
+  if (tls) {
+    return {
+      remote: httpsDownloadOrigin(tls.remote),
+      lan: Array.isArray(tls.lan) ? [...new Set(tls.lan.map(httpsDownloadOrigin).filter(Boolean))] : [],
+    };
+  }
+  const advertised = Array.isArray(response.addresses)
+    ? response.addresses.filter((address): address is string => typeof address === "string")
+    : [];
+  const addresses = [...new Set(routable(advertised)
+    .filter(address => /^http:\/\/(?:\d+(?:\.\d+){3}|\[[0-9a-f:]+\]):\d+$/i.test(address))
+    .map(normalizeNode).filter(Boolean))];
+  const lan = addresses.filter(isHouseholdAddress);
+  const publicIPv4 = addresses.find(address => {
+    if (isHouseholdAddress(address)) return false;
+    const host = new URL(address).hostname;
+    if (host.startsWith("[")) return false;
+    const [a, b, c] = host.split(".").map(Number);
+    return a > 0 && a < 224 && a !== 127 && !(a === 169 && b === 254) &&
+      !(a === 100 && b >= 64 && b <= 127) && !(a === 26 && b === 26 && c === 26) &&
+      !(a === 198 && (b === 18 || b === 19));
+  });
+  const publicIPv6 = addresses.find(address => /^http:\/\/\[[23][0-9a-f]{3}:/i.test(address) &&
+    !/^http:\/\/\[2001:(?:0?:|db8:)/i.test(address));
+  return { lan, remote: publicIPv4 || publicIPv6 || "" };
 }
 
 // Who answers at the node's resolved address: this node, some other machine

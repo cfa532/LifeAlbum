@@ -182,7 +182,7 @@ onBeforeUnmount(()=>{window.removeEventListener("keydown",previewKeydown);lifeti
    <button class="icon-button" :disabled="loading||!!busy" :aria-label="t('Refresh')" @click="browse(currentPath)">
     <RefreshCw :size="17"/>
    </button>
-   <button v-if="canSaveFolder" class="secondary-button" :disabled="loading||!!busy" @click="saveFolder({name:pieces.at(-1)||name,path:currentPath,folder:true,size:0,version:''})">
+   <button v-if="canSaveFolder&&!publicShare" class="secondary-button" :disabled="loading||!!busy" @click="saveFolder({name:pieces.at(-1)||name,path:currentPath,folder:true,size:0,version:''})">
     <Folder :size="16"/>{{t("Save folder")}}
    </button>
    <button class="primary-button" :disabled="loading||!!busy" @click="download(currentFolder)">

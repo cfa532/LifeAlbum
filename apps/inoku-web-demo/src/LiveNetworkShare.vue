@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
-import { ArrowLeft, ArrowRight, Download, Folder, Network, RefreshCw, X } from "lucide-vue-next";
+import { ArrowLeft, ArrowRight, Download, Folder, RefreshCw, X } from "lucide-vue-next";
 import { liveShareClient, liveShareError } from "./liveNetworkShares";
-import { isPublicShareGateway, LIFEDRIVE_APP_ID, LIFEDRIVE_APP_VERSION, nodeDownloadUrl, shareDownloadAddresses, startNodeDownload } from "./leitherRuntime";
+import { isPublicShareGateway, LIFEDRIVE_APP_ID, LIFEDRIVE_APP_VERSION, nodeDownloadUrl, shareDownloadOrigin, startNodeDownload } from "./leitherRuntime";
 import { t } from "./i18n";
 import SharedFileListing from "./SharedFileListing.vue";
 import { useSharedImages } from "./sharedImageCache";
@@ -21,7 +21,6 @@ const props=defineProps<{token:string;password:string;name:string;folder:boolean
 const client=liveShareClient(props.token,props.password);
 const publicShare=isPublicShareGateway();
 const entries=ref<NetworkEntry[]>([]),currentPath=ref("/"),loading=ref(false),error=ref(""),busy=ref("");
-const lanChoices=ref<string[]>([]);
 const rootFile=ref<NetworkEntry|null>(null),preview=ref<{name:string;kind:string;url:string}|null>(null),media=ref<HTMLMediaElement|null>(null);
 const previewLoading=ref(false),previewError=ref(""),orderedEntries=ref<NetworkEntry[]>([]);
 const directProgress=ref<number|null|undefined>(undefined),streamWaiting=ref(false);
@@ -48,7 +47,6 @@ const pieces=computed(()=>currentPath.value.split("/").filter(Boolean));
 const currentFolder=computed<NetworkEntry>(()=>({name:pieces.value.at(-1)||props.name,path:currentPath.value,folder:true,size:0,version:""}));
 async function browse(path:string){
  if(busy.value)return;
- lanChoices.value=[];
  const run=++listingRun;loading.value=true;error.value="";
  try{const list=await client.browse(path,lifetime.signal);if(run!==listingRun)return;entries.value=list;currentPath.value=path}
  catch(e){if(run===listingRun)error.value=liveShareError(e)}finally{if(run===listingRun)loading.value=false}
@@ -90,21 +88,19 @@ async function open(entry:NetworkEntry){
  }finally{if(run===previewRun){previewLoading.value=false;directProgress.value=undefined}}
 }
 function downloadPreview(){const entry=previewFiles.value[previewIndex.value]??rootFile.value;if(entry)void download(entry)}
-async function download(entry:NetworkEntry,route:"default"|"lan"="default",origin=""){
+async function download(entry:NetworkEntry){
  if(transfer)return;
  const controller=new AbortController();transfer=controller;error.value="";busy.value=t("Preparing file…");
  try{
-  if(publicShare&&entry.folder&&!origin){
-   const addresses=await shareDownloadAddresses(controller.signal);
+  let origin="";
+  if(publicShare&&entry.folder){
+   origin=await shareDownloadOrigin(controller.signal);
    controller.signal.throwIfAborted();
-   if(route==="lan"&&addresses.lan.length>1){lanChoices.value=addresses.lan;return}
-   origin=route==="lan"?addresses.lan[0]??"":addresses.remote;
    if(!origin){
-    error.value=route==="lan"?t("No LAN download address is available."):t("No public download address is available.");
+    error.value=t("No public download address is available.");
     return;
    }
   }
-  lanChoices.value=[];
   const ticket=await client.download(entry,controller.signal);
   controller.signal.throwIfAborted();
   if(origin){
@@ -189,19 +185,10 @@ onBeforeUnmount(()=>{window.removeEventListener("keydown",previewKeydown);lifeti
    <button v-if="canSaveFolder" class="secondary-button" :disabled="loading||!!busy" @click="saveFolder({name:pieces.at(-1)||name,path:currentPath,folder:true,size:0,version:''})">
     <Folder :size="16"/>{{t("Save folder")}}
    </button>
-   <button v-if="publicShare" class="secondary-button" :disabled="loading||!!busy" :aria-expanded="!!lanChoices.length" aria-controls="lan-download-addresses" @click="lanChoices.length?lanChoices=[]:download(currentFolder,'lan')">
-    <Network :size="16"/>{{t("Download ZIP over LAN")}}
-   </button>
    <button class="primary-button" :disabled="loading||!!busy" @click="download(currentFolder)">
     <Download :size="16"/>{{t("Download ZIP")}}
    </button>
   </div>
-  <fieldset v-if="publicShare" v-show="lanChoices.length" id="lan-download-addresses" class="live-share-toolbar">
-   <legend>{{t("Choose the node’s local address.")}}</legend>
-   <button v-for="address in lanChoices" :key="address" class="secondary-button" :disabled="loading||!!busy" @click="download(currentFolder,'lan',address)">
-    {{address.split("://")[1]}}
-   </button>
-  </fieldset>
   <p v-if="loading" role="status">{{t("Loading…")}}</p>
   <p v-if="error" class="capacity-error" role="alert">{{error}}</p>
   <p v-if="busy" role="status">{{busy}} <button class="text-button" @click="transfer?.abort();previewRead?.abort()">{{t("Cancel")}}</button></p>

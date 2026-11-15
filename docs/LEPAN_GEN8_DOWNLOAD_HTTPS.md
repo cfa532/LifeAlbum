@@ -153,10 +153,10 @@ directory as root with mode `0644`.
 ```
 
 The file is node configuration outside the published application. Gen8's
-`node_ips` response exposes it as `download_https`. Open a fresh folder
-share and confirm that **Download ZIP over LAN** and **Download ZIP**
-request the LAN and public origins over HTTPS. Check the ZIP header and
-compare the same byte range from each route.
+`node_ips` response exposes it as `download_https`. From a separate
+network, open a fresh folder share and confirm that **Download ZIP**
+streams from the public HTTPS origin. Check the ZIP header. The public
+viewer uses the `remote` field for shared-folder ZIPs.
 
 Check renewal by running `systemctl start lifedrive-download-certificate.service`
 and checking the service result and timer. Confirm that the served

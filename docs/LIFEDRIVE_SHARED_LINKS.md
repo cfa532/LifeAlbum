@@ -26,8 +26,7 @@ resolves the token. Legacy browser URLs on `http://drive.lepan.org/` still
 resolve the sender from `n` when the browser allows HTTP.
 
 For a live network-drive folder, **Download ZIP** uses the sender's public
-download address. **Download ZIP over LAN** uses a local address advertised
-by the same node. The viewer requests a short-lived ticket over HTTPS.
+download address. The viewer requests a short-lived ticket over HTTPS.
 On a node with direct TLS configured, the browser streams the archive from
 that node's HTTPS listener. On other nodes the viewer passes the ticket to
 the node's HTTP entry page in the URL fragment and starts the archive on
@@ -38,13 +37,13 @@ The HTTPS entry page loads its JavaScript modules under a build-specific URL
 so a cached `:last` asset cannot keep an older viewer active after publication.
 
 The [direct download listener](../deploy/download-https/main.go) runs beside
-the node's existing transfer relay. Set the public hostname and a LAN
-hostname in the certificate, use DNS-only records, and allow TCP 8443 on
+the node's existing transfer relay. Set the public hostname in the
+certificate, use a DNS-only record, and allow TCP 8443 on
 the node. The root-owned `lifeDrive.download-https.json` next to the running
 Leither binary advertises the listener, for example
 
 ```json
-{"remote":"https://downloads.example.com:8443","lan":["https://downloads-lan.example.com:8443"]}
+{"remote":"https://downloads.example.com:8443"}
 ```
 
 The bundled systemd units use Lego to renew a DNS-validated certificate

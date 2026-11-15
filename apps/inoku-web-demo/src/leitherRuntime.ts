@@ -425,26 +425,20 @@ function httpsDownloadOrigin(value: unknown): string {
   return "";
 }
 
-// Ask the verified sender through HTTPS. A node with a TLS listener advertises
-// its download origins separately from Leither's plain HTTP addresses.
-export async function shareDownloadAddresses(signal: AbortSignal): Promise<{ lan: string[]; remote: string }> {
-  if (!isPublicShareGateway() || !isNodeId(resolvedNodeId)) return { lan: [], remote: "" };
+// Ask the verified sender through HTTPS for its public ZIP download origin.
+// A node with a TLS listener advertises it separately from Leither's HTTP addresses.
+export async function shareDownloadOrigin(signal: AbortSignal): Promise<string> {
+  if (!isPublicShareGateway() || !isNodeId(resolvedNodeId)) return "";
   const response = await ask(resolvedNodeUrl, "node_ips", `&node_id=${encodeURIComponent(resolvedNodeId)}`, 6000, signal);
-  if (response?.node_id !== resolvedNodeId) return { lan: [], remote: "" };
-  const tls = response.download_https as { remote?: unknown; lan?: unknown } | undefined;
-  if (tls) {
-    return {
-      remote: httpsDownloadOrigin(tls.remote),
-      lan: Array.isArray(tls.lan) ? [...new Set(tls.lan.map(httpsDownloadOrigin).filter(Boolean))] : [],
-    };
-  }
+  if (response?.node_id !== resolvedNodeId) return "";
+  const tls = response.download_https as { remote?: unknown } | undefined;
+  if (tls) return httpsDownloadOrigin(tls.remote);
   const advertised = Array.isArray(response.addresses)
     ? response.addresses.filter((address): address is string => typeof address === "string")
     : [];
   const addresses = [...new Set(routable(advertised)
     .filter(address => /^http:\/\/(?:\d+(?:\.\d+){3}|\[[0-9a-f:]+\]):\d+$/i.test(address))
     .map(normalizeNode).filter(Boolean))];
-  const lan = addresses.filter(isHouseholdAddress);
   const publicIPv4 = addresses.find(address => {
     if (isHouseholdAddress(address)) return false;
     const host = new URL(address).hostname;
@@ -456,7 +450,7 @@ export async function shareDownloadAddresses(signal: AbortSignal): Promise<{ lan
   });
   const publicIPv6 = addresses.find(address => /^http:\/\/\[[23][0-9a-f]{3}:/i.test(address) &&
     !/^http:\/\/\[2001:(?:0?:|db8:)/i.test(address));
-  return { lan, remote: publicIPv4 || publicIPv6 || "" };
+  return publicIPv4 || publicIPv6 || "";
 }
 
 // Who answers at the node's resolved address: this node, some other machine

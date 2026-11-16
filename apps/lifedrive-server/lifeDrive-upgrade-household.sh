@@ -64,7 +64,12 @@ case "$(uname -s)" in
     binary="$root/lifedrive-identity/lifedrive-identity-linux-$arch"
     service_root=$(systemctl show lifedrive-identity.service --property=WorkingDirectory --value)
     service_command=$(systemctl show lifedrive-identity.service --property=ExecStart --value)
-    if [[ "$service_root" != "$root" || "$service_command" != *"path=$binary ;"* ]]; then
+    service_binary=$(sed -n 's/.*path=\([^ ;]*\) ;.*/\1/p' <<< "$service_command" | head -1)
+    # Compare real paths: a unit may name the same directory through a symlink
+    # (gen8's runs from /home/pi/demo, a link to /mnt/6T2/demo).
+    if [[ -z "$service_root" || -z "$service_binary" ||
+          "$(readlink -f -- "$service_root")" != "$(readlink -f -- "$root")" ||
+          "$(readlink -f -- "$service_binary")" != "$(readlink -f -- "$binary")" ]]; then
       echo "The identity service does not match this installation. Restart its service manually; activation is incomplete." >&2
       exit 1
     fi

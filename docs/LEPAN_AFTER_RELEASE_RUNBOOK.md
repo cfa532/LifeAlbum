@@ -235,6 +235,13 @@ sequence and finish section 1.2. Then rerun the same pinned installer. Do not
 republish npm, remove application versions, change the source tag, or hand a
 household node the publishing key.
 
+Releases up to 0.7.92 compared the identity unit's paths as text. gen8's unit runs
+from `/home/pi/demo`, a symlink to its Leither root `/mnt/6T2/demo`, so the 0.7.92
+installer installed and synced everything, then stopped with "The identity service does
+not match this installation" without restarting the service. In that case confirm the
+installed binary equals the release's, then `sudo systemctl restart lifedrive-identity`
+and run section 1.5. Later releases compare real paths.
+
 ### 1.3a gen8's upgrade stalls while "Synchronizing the published LePan application"
 
 On October 19, 2026 gen8's installer sat at `MiMeiSync` for over 20 minutes (and its first

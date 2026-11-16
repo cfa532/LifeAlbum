@@ -1,5 +1,7 @@
 # LePan node domains
 
+Why this design, and the alternatives with and without SSL: [LePan download options](LEPAN_DOWNLOAD_OPTIONS.md).
+
 Every LePan node gets its own DNS name under `drive.lepan.org` and its own
 certificate, so browsers can download from it directly over HTTPS on TCP 8443
 (the identity service's download relay, `apps/lifedrive-identity/README.md`).

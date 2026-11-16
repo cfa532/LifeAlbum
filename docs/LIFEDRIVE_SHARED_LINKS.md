@@ -44,6 +44,12 @@ longer reach a plain-HTTP node.
 
 ## Public transfer design
 
+The options that were weighed, with and without SSL, and why each was chosen
+or rejected are recorded in [LePan download options](LEPAN_DOWNLOAD_OPTIONS.md).
+In short: a node with its own certificate streams anything over HTTPS on 8443;
+without one, a network-drive folder downloads as a ZIP of up to 4 GiB, and a
+larger folder is shared from Files, whose files download at any size.
+
 Send the file bytes directly between the recipient and the sender's node,
 including individual files and **Download ZIP**. The gateway can resolve
 the node, serve the viewer, and request a short-lived ticket. The cloud
